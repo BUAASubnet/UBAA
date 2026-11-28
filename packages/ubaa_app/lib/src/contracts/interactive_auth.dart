@@ -7,10 +7,12 @@ class InteractiveLoginCompletion {
   const InteractiveLoginCompletion({
     required this.user,
     required this.settings,
+    this.finishDiagnostics,
   });
 
   final UserSummary user;
   final BackendRouteSettings settings;
+  final Future<void> Function(bool accepted)? finishDiagnostics;
 }
 
 /// 独立于旧非交互 UbaaBackend 的页面验证通路。

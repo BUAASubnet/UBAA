@@ -17,6 +17,7 @@ mixin ControllerAuthenticationCompletion on ControllerState {
     UserSummary? profile,
     int epoch, {
     ConnectionMode? resolvedRoute,
+    Future<void> Function(bool)? finishDiagnostics,
   }) async {
     final scope = internalCaptureSessionScope();
     if (!scope.isCurrent || scope.lifecycle != epoch) return;
@@ -49,6 +50,7 @@ mixin ControllerAuthenticationCompletion on ControllerState {
         scope,
         current,
         username: username ?? input.username.trim(),
+        finishDiagnostics: finishDiagnostics,
       );
       if (current()) {
         internalEndAuthTelemetry(
@@ -90,6 +92,7 @@ mixin ControllerAuthenticationCompletion on ControllerState {
     SessionScope scope,
     bool Function() current, {
     required String username,
+    required Future<void> Function(bool)? finishDiagnostics,
   }) async {
     if (internalUser?.username != null && internalUser!.username != username ||
         internalLocalAccount != null &&
@@ -147,7 +150,7 @@ mixin ControllerAuthenticationCompletion on ControllerState {
       );
     }
     if (!current()) return;
-    await internalRetainCurrentAccount(
+    final accepted = await internalRetainCurrentAccount(
       username: username,
       retainSession: input.rememberPassword,
     );
@@ -157,6 +160,10 @@ mixin ControllerAuthenticationCompletion on ControllerState {
     internalSessionRecoveryStatus = SessionRecoveryStatus.ready;
     _releaseCompletionLoading();
     internalSetPhase(AppPhase.home);
+    if (finishDiagnostics != null) {
+      await finishDiagnostics(accepted && current());
+      if (!current()) return;
+    }
     unawaited(
       internalAutomaticSchoolAction(
         () => internalQueueProfileRefresh(force: true),

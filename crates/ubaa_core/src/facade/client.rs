@@ -368,6 +368,12 @@ impl UbaaClient {
     ///
     /// 客户端没有配置目录或替换后的路线配置无法持久化时返回错误。
     pub fn set_default_route_policy(&mut self, policy: RoutePolicy) -> Result<()> {
+        self.save_default_route_policy(policy)?;
+        self.clear_interactive_context();
+        Ok(())
+    }
+
+    pub(super) fn save_default_route_policy(&mut self, policy: RoutePolicy) -> Result<()> {
         self.direct_runtime.ensure_primary_client()?;
         let Some(config_dir) = self.config_dir.as_ref() else {
             return Err(UbaaError::new(
@@ -401,7 +407,6 @@ impl UbaaClient {
         {
             tracing::warn!("全量撤销业务会话缓存失败");
         }
-        self.clear_interactive_context();
         Ok(())
     }
 }

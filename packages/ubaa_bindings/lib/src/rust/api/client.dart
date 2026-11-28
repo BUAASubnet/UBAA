@@ -653,6 +653,12 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   Future<BridgeFinanceResult> financeIncomes();
 
+  /// 宿主完成账号接纳后提交暂存诊断，取消或接纳失败时丢弃。
+  Future<void> finishInteractiveLoginDiagnostics({
+    required BridgeInteractiveLogin login,
+    required bool accepted,
+  });
+
   Future<BridgeRoutedGrades> grades({required String term});
 
   Future<BridgeRoutedGradeOverview> gradesOverview();

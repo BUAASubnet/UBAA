@@ -26,6 +26,7 @@ pub struct RawDiagnostics(Arc<Mutex<Journal>>);
 struct Journal {
     enabled: bool,
     state: SessionState,
+    awaiting_account_acceptance: bool,
     started_ms: u64,
     generation: u64,
     binding: Option<Arc<SharedBinding>>,
@@ -107,6 +108,7 @@ impl DiagnosticAttempt {
             .or(profile.username.as_deref())?;
         let mut journal = self.0.diagnostics.lock();
         if !journal.accepts(self.0.generation)
+            || journal.awaiting_account_acceptance
             || journal
                 .account
                 .as_ref()
@@ -197,6 +199,7 @@ impl Journal {
             state,
             generation: self.generation + 1,
             binding: self.binding.clone(),
+            awaiting_account_acceptance: self.awaiting_account_acceptance,
             ..Self::default()
         }
     }
@@ -271,28 +274,55 @@ impl RawDiagnostics {
 
     /// 本机退出立即清空、停采，并废弃此前已开始的请求。
     pub fn end_local_session(&self) {
-        self.advance(SessionState::SignedOut, |_| true);
+        self.advance(SessionState::SignedOut, false, |_| true);
     }
 
     /// 后端开始关闭时永久废弃此缓冲，无需等待业务锁。
     pub fn close(&self) {
-        self.advance(SessionState::Closed, |_| true);
+        self.advance(SessionState::Closed, false, |_| true);
     }
 
     /// 显式登录在等待会话文件锁之前更换归属代次。
     pub(crate) fn begin_explicit(&self, generation: u64, current: impl FnOnce() -> bool) -> u64 {
-        self.advance(SessionState::Open, |observed| {
+        self.begin_login(generation, false, current)
+    }
+
+    pub(crate) fn begin_interactive(&self, generation: u64, current: impl FnOnce() -> bool) -> u64 {
+        self.begin_login(generation, true, current)
+    }
+
+    fn begin_login(&self, generation: u64, defer: bool, current: impl FnOnce() -> bool) -> u64 {
+        self.advance(SessionState::Open, defer, |observed| {
             observed == generation && current()
         })
         .unwrap_or(generation)
     }
 
-    fn advance(&self, state: SessionState, current: impl FnOnce(u64) -> bool) -> Option<u64> {
+    pub(crate) fn accept_interactive(
+        &self,
+        generation: u64,
+        current: impl FnOnce() -> bool,
+    ) -> bool {
+        let mut journal = self.lock();
+        if !journal.accepts(generation) || !journal.awaiting_account_acceptance || !current() {
+            return false;
+        }
+        journal.awaiting_account_acceptance = false;
+        true
+    }
+
+    fn advance(
+        &self,
+        state: SessionState,
+        defer: bool,
+        current: impl FnOnce(u64) -> bool,
+    ) -> Option<u64> {
         let mut journal = self.lock();
         if journal.state == SessionState::Closed || !current(journal.generation) {
             return None;
         }
-        let next = journal.next(state);
+        let mut next = journal.next(state);
+        next.awaiting_account_acceptance = defer;
         let generation = next.generation;
         let previous = std::mem::replace(&mut *journal, next);
         drop(journal);

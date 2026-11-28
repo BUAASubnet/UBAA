@@ -81,6 +81,72 @@ async fn verify(bridge: &BridgeClient) -> Result<BridgeRequiredSession, BridgeEr
 }
 
 #[tokio::test]
+async fn 显式换号验票和继续均不能提前导出新账号() {
+    use crate::api::shared_account::BridgeSharedAccount;
+
+    for (cancelled, accepted) in [(true, true), (false, false), (false, true)] {
+        let (bridge, scenario, root) = bridge();
+        verify(&bridge).await.unwrap();
+        assert!(bridge.export_raw_diagnostics().contains(PRIOR));
+        bridge.end_local_session();
+        scenario.other.store(true, Ordering::SeqCst);
+        let login = bridge.begin_interactive_login(OTHER.into()).unwrap();
+        let ready = bridge
+            .login_quietly(&login, OTHER.into(), "synthetic-password".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            ready.readiness,
+            crate::api::client::BridgeLoginReadiness::Partial
+        );
+        assert!(
+            !bridge.export_raw_diagnostics().contains(OTHER),
+            "单路验票通过还未接纳账号"
+        );
+        if cancelled {
+            assert!(
+                bridge
+                    .continue_interactive_login(&login, BridgeConnectionMode::WebVpn, false)
+                    .await
+                    .is_err()
+            );
+            bridge.cancel_interactive_login();
+        } else {
+            bridge
+                .continue_interactive_login(&login, BridgeConnectionMode::Direct, false)
+                .await
+                .unwrap();
+            for (name, contents) in [
+                ("materials.lock", ""),
+                ("transaction.v1", "UBAA1:C"),
+                ("account-generation.v1", "UBAA1:2"),
+            ] {
+                std::fs::write(root.join(name), contents).unwrap();
+            }
+            bridge
+                .bind_shared_account(
+                    &BridgeSharedAccount::capture(root.to_string_lossy().into(), 2, true).unwrap(),
+                    Some(OTHER.into()),
+                )
+                .await
+                .unwrap();
+        }
+        verify(&bridge).await.unwrap();
+        assert!(
+            !bridge.export_raw_diagnostics().contains(OTHER),
+            "宿主尚未接纳账号"
+        );
+        bridge
+            .finish_interactive_login_diagnostics(&login, accepted)
+            .await;
+        assert_eq!(
+            bridge.export_raw_diagnostics().contains(OTHER),
+            !cancelled && accepted
+        );
+    }
+}
+
+#[tokio::test]
 async fn 前置核验返回其他账号后重登只导出绑定账号的记录() {
     let (bridge, scenario, _root) = bridge();
     verify(&bridge).await.unwrap();

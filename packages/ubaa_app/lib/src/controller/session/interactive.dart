@@ -513,16 +513,30 @@ mixin ControllerInteractiveAuthentication on ControllerState {
       route,
       pinRoute: pinRoute,
     );
-    if (!internalIsCurrentInteractive(backend, generation, revision)) return;
-    internalClearVerificationState();
-    internalReleaseLoginSecret();
-    internalApplyRouteSettings(completion.settings);
-    await internalCompleteAuthenticatedLogin(
-      internalInteractiveInput(form),
-      completion.user,
-      internalLifecycleEpoch,
-      resolvedRoute: route,
-    );
+    var pendingDiagnostics = completion.finishDiagnostics;
+    Future<void> finishDiagnostics(bool accepted) async {
+      final finish = pendingDiagnostics;
+      pendingDiagnostics = null;
+      if (finish != null) await finish(accepted);
+    }
+
+    try {
+      if (!internalIsCurrentInteractive(backend, generation, revision)) return;
+      internalClearVerificationState();
+      internalReleaseLoginSecret();
+      internalApplyRouteSettings(completion.settings);
+      await internalCompleteAuthenticatedLogin(
+        internalInteractiveInput(form),
+        completion.user,
+        internalLifecycleEpoch,
+        resolvedRoute: route,
+        finishDiagnostics: pendingDiagnostics == null
+            ? null
+            : finishDiagnostics,
+      );
+    } finally {
+      if (pendingDiagnostics != null) await finishDiagnostics(false);
+    }
   }
 
   @internal

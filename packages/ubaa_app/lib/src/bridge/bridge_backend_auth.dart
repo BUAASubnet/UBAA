@@ -69,7 +69,13 @@ mixin BridgeBackendAuth {
   Future<InteractiveLoginCompletion> continueInteractiveLogin(
     ConnectionMode route, {
     bool pinRoute = false,
-  }) => bridgeContinueInteractiveLogin(_context, route, pinRoute: pinRoute);
+  }) => bridgeContinueInteractiveLogin(
+    _context,
+    route,
+    pinRoute: pinRoute,
+    finishDiagnostics:
+        client.contractVersion() == _supportedBridgeContractVersion,
+  );
   void discardInteractiveCaptcha(ConnectionMode route) =>
       bridgeDiscardInteractiveCaptcha(_context, route);
   void cancelInteractiveLogin() => bridgeCancelInteractiveLogin(_context);

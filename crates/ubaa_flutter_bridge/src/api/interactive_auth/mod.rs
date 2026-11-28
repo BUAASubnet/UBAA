@@ -335,10 +335,15 @@ impl BridgeClient {
         catch_panic(async {
             let mut guard = self.inner.lock().await;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            let outcome = client
-                .continue_interactive_login(&login.inner, selected_route.into(), pin_ready_route)
-                .map(map_login_outcome)
-                .map_err(|error| BridgeError::from_core(error, None))?;
+            let result = client
+                .continue_interactive_login_for_host(
+                    &login.inner,
+                    selected_route.into(),
+                    pin_ready_route,
+                )
+                .map_err(|error| BridgeError::from_core(error, None));
+            client.discard_cancelled_interactive_login();
+            let outcome = map_login_outcome(result?);
             Ok(BridgeInteractiveLoginCompletion {
                 outcome,
                 settings: BridgeRouteSettings {
@@ -348,6 +353,18 @@ impl BridgeClient {
             })
         })
         .await
+    }
+
+    /// 宿主完成账号接纳后提交暂存诊断，取消或接纳失败时丢弃。
+    pub async fn finish_interactive_login_diagnostics(
+        &self,
+        login: &BridgeInteractiveLogin,
+        accepted: bool,
+    ) {
+        let mut guard = self.inner.lock().await;
+        if let Some(client) = guard.as_mut() {
+            client.finish_interactive_login_diagnostics(&login.inner, accepted);
+        }
     }
 }
 

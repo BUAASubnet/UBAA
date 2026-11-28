@@ -14,7 +14,8 @@ use crate::domain::{
 };
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use state::{
-    InteractiveContext, PendingCaptcha, StoredRoute, route_at, route_index, safe_interactive_error,
+    InteractiveContext, PendingCaptcha, PendingLoginDiagnostics, StoredRoute, route_at,
+    route_index, safe_interactive_error,
 };
 use std::sync::Arc;
 
@@ -64,11 +65,12 @@ impl UbaaClient {
         login.claim_preparation()?;
         let diagnostic_generation = self
             .raw_diagnostics
-            .begin_explicit(previous_generation, || login.is_active());
+            .begin_interactive(previous_generation, || login.is_active());
         self.guard_latest_session_ownership()?;
         // 这里只清旧上下文，不能撤销刚刚同步登记的当前意图。
         self.interactive.context = None;
         self.interactive.current_login = None;
+        self.interactive.pending_diagnostics = None;
         self.direct_runtime.clear_memory();
         self.webvpn_runtime.clear_memory();
         self.direct_auth.clear();
@@ -307,6 +309,41 @@ impl UbaaClient {
         selected_route: ConnectionMode,
         pin_ready_route: bool,
     ) -> Result<LoginOutcome> {
+        let outcome =
+            self.continue_interactive_login_for_host(login, selected_route, pin_ready_route)?;
+        self.finish_interactive_login_diagnostics(login, true);
+        Ok(outcome)
+    }
+
+    /// 结束路线验证，将显式登录的诊断保留到宿主接纳账号为止。
+    ///
+    /// # Errors
+    /// 路线未就绪、会话失效或配置保存失败时返回原错误。
+    pub fn continue_interactive_login_for_host(
+        &mut self,
+        login: &InteractiveLoginHandle,
+        selected_route: ConnectionMode,
+        pin_ready_route: bool,
+    ) -> Result<LoginOutcome> {
+        let result = self.continue_interactive_route(login, selected_route, pin_ready_route);
+        if result.is_err()
+            && let Some(context) = self.interactive.context.as_mut()
+            && context.login.same(login)
+            && !context.keep_route_policy
+        {
+            for route in &mut context.routes {
+                route.diagnostics = None;
+            }
+        }
+        result
+    }
+
+    fn continue_interactive_route(
+        &mut self,
+        login: &InteractiveLoginHandle,
+        selected_route: ConnectionMode,
+        pin_ready_route: bool,
+    ) -> Result<LoginOutcome> {
         self.ensure_interactive(login)?;
         let context = self
             .interactive
@@ -357,10 +394,66 @@ impl UbaaClient {
             }
         };
         if let Some(policy) = required_policy {
-            self.set_default_route_policy(policy)?;
+            self.save_default_route_policy(policy)?;
         }
-        self.clear_interactive_context();
+        let context = self
+            .interactive
+            .context
+            .take()
+            .ok_or_else(invalid_interaction)?;
+        if keep_route_policy {
+            self.clear_interactive_context();
+        } else {
+            self.direct_auth.clear();
+            self.webvpn_auth.clear();
+            self.interactive.pending_diagnostics = Some(Box::new(PendingLoginDiagnostics {
+                generation: context.diagnostic_generation,
+                routes: context
+                    .routes
+                    .map(|route| route.profile.map(|profile| (profile, route.diagnostics))),
+            }));
+        }
         Ok(outcome)
+    }
+
+    /// 只有仍有效的宿主登录句柄能确认对应的显式登录记录。
+    pub fn finish_interactive_login_diagnostics(
+        &mut self,
+        login: &InteractiveLoginHandle,
+        accepted: bool,
+    ) {
+        if !self
+            .interactive
+            .current_login
+            .as_ref()
+            .is_some_and(|current| current.same(login))
+        {
+            return;
+        }
+        let Some(pending) = self.interactive.pending_diagnostics.take() else {
+            return;
+        };
+        if accepted
+            && login.is_active()
+            && self.direct_runtime.ensure_session_revision().is_ok()
+            && self.webvpn_runtime.ensure_session_revision().is_ok()
+            && self
+                .raw_diagnostics
+                .accept_interactive(pending.generation, || login.is_active())
+        {
+            for (index, route) in pending.routes.into_iter().enumerate() {
+                let runtime = self.runtime_for(route_at(index));
+                if let Some((profile, attempt)) = route
+                    && runtime.has_local_session()
+                {
+                    let attempt =
+                        attempt.unwrap_or_else(|| runtime.diagnostics.pending(pending.generation));
+                    runtime.confirm_diagnostic_identity(attempt, &profile, || login.is_active());
+                }
+            }
+        }
+        self.interactive.current_login = None;
+        login.revoke_if_current();
     }
 
     fn ensure_interactive(&mut self, login: &InteractiveLoginHandle) -> Result<()> {
@@ -475,9 +568,9 @@ impl UbaaClient {
         index: usize,
         profile: UserProfile,
     ) -> Result<()> {
-        let attempt = context.routes[index].diagnostics.take();
         let username = context.login.username();
         if !super::auth::login_profile_matches(&profile, username, true) {
+            context.routes[index].diagnostics = None;
             let (runtime, auth) = self.route_parts_for(route_at(index));
             runtime.clear_with(|| auth.clear())?;
             context.routes[index].state = InteractiveRouteState::Failed;
@@ -492,7 +585,9 @@ impl UbaaClient {
             ));
             return Ok(());
         }
-        if let Some(attempt) = attempt {
+        if context.keep_route_policy
+            && let Some(attempt) = context.routes[index].diagnostics.take()
+        {
             self.runtime_for(route_at(index))
                 .confirm_diagnostic_identity(attempt, &profile, || context.login.is_active());
         }
@@ -537,6 +632,7 @@ impl UbaaClient {
     pub(super) fn clear_interactive_context(&mut self) {
         self.verified_login = None;
         self.interactive.cancellation.cancel();
+        self.interactive.pending_diagnostics = None;
         let had_login = self.interactive.current_login.take().is_some();
         if self.interactive.context.take().is_some() || had_login {
             self.direct_auth.clear();

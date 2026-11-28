@@ -418,7 +418,7 @@ abstract class ControllerOperations extends ChangeNotifier {
   @internal
   Future<void> internalRequireReadSession({FeatureId? feature});
   @internal
-  Future<void> internalRetainCurrentAccount({
+  Future<bool> internalRetainCurrentAccount({
     required String username,
     required bool retainSession,
   });
@@ -565,6 +565,7 @@ abstract class ControllerOperations extends ChangeNotifier {
     UserSummary? profile,
     int epoch, {
     ConnectionMode? resolvedRoute,
+    Future<void> Function(bool)? finishDiagnostics,
   });
   @internal
   Future<void> internalMutateCredential(
