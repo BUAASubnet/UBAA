@@ -36,6 +36,39 @@ void main() {
     expect(backend.loginCalls, 0);
     controller.dispose();
   });
+  testWidgets('希冀建票遇到本机锁忙只提示手动重试', (tester) async {
+    final backend = RouteBusinessBackend();
+    final controller = await start(backend);
+    addTearDown(controller.dispose);
+    await controller.recoverSession(
+      feature: FeatureId.judge,
+      refreshHomeAfter: false,
+    );
+    const query = FeatureQuery(term: 'synthetic-locked');
+    backend.judgeTicketError = BackendException(
+      UbaaErrorCode.timeout,
+      retryable: true,
+      kind: UbaaErrorKind.internal,
+      diagnostic: ErrorDiagnostic.parse(
+        '{"source":"crates/ubaa_core/src/facade/judge_scan.rs:122","stage":"cache","reason":"cache_busy"}',
+      ),
+    );
+
+    await controller.refreshFeatureQuery(FeatureId.judge, query);
+    expect(backend.judgeTickets, 1);
+    expect(
+      controller.snapshots[FeatureId.judge]!.error?.message,
+      '本机缓存正在使用，请稍后重试',
+    );
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(backend.judgeTickets, 1);
+
+    backend.judgeTicketError = null;
+    backend.fail = false;
+    await controller.refreshFeatureQuery(FeatureId.judge, query);
+    expect(controller.snapshots[FeatureId.judge]!.error, isNull);
+  });
   testWidgets('业务退避在后台和待确认写入时停止，恢复后不提交且新查询撤销旧任务', (tester) async {
     final backend = BusinessBackend();
     final controller = await start(backend);
@@ -229,6 +262,8 @@ class BusinessBackend extends fixtures.FakeRecoveryBackend
 
 class RouteBusinessBackend extends BusinessBackend
     implements RequiredSessionBackend, ProgressiveReadBackend {
+  BackendException? judgeTicketError;
+  int judgeTickets = 0;
   @override
   Future<RecoveredRouteSession> recoverRequiredSession(
     FeatureId feature,
@@ -249,5 +284,13 @@ class RouteBusinessBackend extends BusinessBackend
   Future<FeatureReadTask?> beginFeatureRead(
     FeatureId feature,
     FeatureQuery? query,
-  ) async => null;
+  ) async {
+    if (feature == FeatureId.judge &&
+        query?.term == 'synthetic-locked' &&
+        judgeTicketError != null) {
+      judgeTickets++;
+      throw judgeTicketError!;
+    }
+    return null;
+  }
 }

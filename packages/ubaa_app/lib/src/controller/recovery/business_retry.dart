@@ -50,7 +50,8 @@ mixin ControllerBusinessRetry on ControllerState {
     final key = (feature, query == null);
     final previous = internalBusinessRetries.remove(key);
     previous?.timer?.cancel();
-    if (!controllerTemporaryRecoveryFailure(error) ||
+    if (error?.diagnostic?.isCacheBusy == true ||
+        !controllerTemporaryRecoveryFailure(error) ||
         epoch != internalLifecycleEpoch ||
         internalDisposed ||
         internalIsSigningOut ||
