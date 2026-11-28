@@ -523,6 +523,11 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
     message: '请稍后再次操作',
     actionLabel: '重试',
   ),
+  (UbaaErrorCode.networkError, 'campus_network_required') => (
+    title: '该服务仅限校园网访问',
+    message: '请切换到 WebVPN 后重试',
+    actionLabel: '重试',
+  ),
   (UbaaErrorCode.permissionDenied, 'http_forbidden') => (
     title: '学校服务拒绝访问',
     message: '请核对当前连接方式；若仍无法访问，请到「设置 › 诊断信息」分享完整诊断',

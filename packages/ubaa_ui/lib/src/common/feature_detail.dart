@@ -885,6 +885,13 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
                   message: '暂时无法加载该功能，请稍后重试。',
                   retryable: true,
                 ),
+            allowManualRetry:
+                widget.feature == FeatureId.bykc &&
+                widget.query?.view == FeatureQueryView.bykcStatistics &&
+                widget.snapshot.error?.code == UbaaErrorCode.networkError &&
+                widget.snapshot.error?.resolvedRoute == ConnectionMode.direct &&
+                widget.snapshot.error?.diagnostic?.reason ==
+                    'campus_network_required',
             onRetry: () => widget.onRetry(),
           ),
         ),
