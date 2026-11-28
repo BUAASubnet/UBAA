@@ -6,6 +6,11 @@ import '../../support/navigation.dart';
 import '../../support/write_harness.dart';
 
 void main() {
+  testWidgets('在线概览学期次数未知时不显示零次进度', (tester) async {
+    await _open(tester, termCount: null, termTarget: 16);
+    expect(find.text('本学期认定次数 --'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+  });
   testWidgets('记录部分空页不冒称没有记录并保留重试', (tester) async {
     await _open(
       tester,
@@ -153,6 +158,8 @@ const _records = YgdkHomeRecords(
 );
 Future<void> _open(
   WidgetTester tester, {
+  int? termCount = 0,
+  int? termTarget,
   YgdkHomeRecords records = _records,
   bool partial = false,
   int classifyId = 31,
@@ -185,7 +192,8 @@ Future<void> _open(
                   : null,
               overview: id == FeatureId.ygdk
                   ? YgdkOverview(
-                      termCount: 0,
+                      termCount: termCount,
+                      termTarget: termTarget,
                       weekCount: 0,
                       weekTarget: 3,
                       classifyId: classifyId,

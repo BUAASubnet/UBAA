@@ -401,6 +401,58 @@ async fn 阳光打卡commit路线变化由core在任何http前拒绝并消费意
 }
 
 #[tokio::test]
+async fn 阳光概览普通和固定路线读取区分未知统计与实际零次() {
+    const ITEMS: &str = r#"{"code":1,"result":{"list":[{"item_id":2,"name":"跑步","sort":1}]}}"#;
+
+    for pinned in [false, true] {
+        for expected in [None, Some(0)] {
+            let root = test_root("ygdk-overview-count");
+            let store = seed_sessions(&root, true, false);
+            let mut reads = authority_requests(ITEMS);
+            let count_url = "https://ygdk.buaa.edu.cn/api/Front/Clockin/Clockin/getCount";
+            reads[2] = match expected {
+                None => ExpectedRequest::new(
+                    HttpMethod::Post,
+                    count_url,
+                    HttpResponse::new(503, count_url, vec![]),
+                ),
+                Some(_) => response_request(
+                    HttpMethod::Post,
+                    count_url,
+                    r#"{"code":1,"result":{"term_count":0}}"#,
+                ),
+            };
+            let direct =
+                MockTransport::new([oauth_request(), login_request()].into_iter().chain(reads));
+            let client = BridgeClient::from_core(
+                UbaaClient::with_routing(
+                    direct.clone(),
+                    MockTransport::new([]),
+                    store,
+                    RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+                    NeverProbe,
+                )
+                .unwrap(),
+            );
+            let data = if pinned {
+                client
+                    .ygdk_overview_on_route(BridgeConnectionMode::Direct)
+                    .await
+                    .unwrap()
+                    .data
+            } else {
+                client.ygdk_overview().await.unwrap().data
+            };
+            assert_eq!(data.summary.term_count, expected, "固定路线={pinned}");
+            assert_eq!(data.items[0].item_id, ITEM_ID);
+            direct.assert_exhausted().unwrap();
+            client.dispose().await.unwrap();
+            std::fs::remove_dir_all(root).unwrap();
+        }
+    }
+}
+
+#[tokio::test]
 async fn 阳光打卡caller_pinned双读取不执行auto探测或跨路线回退() {
     let root = test_root("ygdk-pinned-readback");
     let _ = std::fs::remove_dir_all(&root);

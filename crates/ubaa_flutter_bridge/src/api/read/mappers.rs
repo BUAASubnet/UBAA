@@ -596,7 +596,7 @@ pub(crate) fn map_ygdk_summary(v: domain::YgdkTermSummary) -> BridgeYgdkTermSumm
     BridgeYgdkTermSummary {
         term_id: v.term_id,
         term_name: v.term_name,
-        term_count: v.term_count,
+        term_count: (!v.term_count_unobserved).then_some(v.term_count),
         term_target: v.term_target,
         week_count: v.week_count,
         week_target: v.week_target,

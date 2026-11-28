@@ -106,7 +106,7 @@ part 'bridge_backend_auth.dart';
 part 'bridge_backend_read.dart';
 part 'bridge_backend_write.dart';
 
-const _supportedBridgeContractVersion = 89;
+const _supportedBridgeContractVersion = 90;
 const _previousBridgeContractVersion = 54;
 
 bool isCurrentBridgeContractVersion(int version) =>

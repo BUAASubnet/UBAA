@@ -126,7 +126,8 @@ YgdkReminderSettings? observedReminderProgress(
   final weekDone =
       (overview.weekCount ?? -1) >= 4 && current.weekDoneKey != weekKey;
   final termDone =
-      overview.termCount >= 16 && current.termDoneKey != week.responseTerm;
+      (overview.termCount ?? 0) >= 16 &&
+      current.termDoneKey != week.responseTerm;
   return !weekDone && !termDone
       ? null
       : current.copyWith(

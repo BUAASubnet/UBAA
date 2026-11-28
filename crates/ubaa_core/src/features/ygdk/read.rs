@@ -124,14 +124,11 @@ pub(crate) async fn get_overview_context_once(
         .await,
     )?;
     ensure_active_credential(runtime, generation, &credential)?;
-    let observed_count = parse_envelope(&count)?
-        .as_object()
-        .and_then(super::parser::observed_term_count)
-        .is_some();
     let overview = parse_overview(&classify, &items, &count, &term)?;
+    let complete = count_complete && term_complete && !overview.summary.term_count_unobserved;
     Ok(YgdkOverviewContext {
         overview,
-        complete: count_complete && term_complete && observed_count,
+        complete,
         generation,
         credential,
     })

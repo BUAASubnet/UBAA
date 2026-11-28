@@ -25091,7 +25091,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return BridgeYgdkTermSummary(
       termId: dco_decode_opt_box_autoadd_i_32(arr[0]),
       termName: dco_decode_opt_String(arr[1]),
-      termCount: dco_decode_i_32(arr[2]),
+      termCount: dco_decode_opt_box_autoadd_i_32(arr[2]),
       termTarget: dco_decode_opt_box_autoadd_i_32(arr[3]),
       weekCount: dco_decode_opt_box_autoadd_i_32(arr[4]),
       weekTarget: dco_decode_opt_box_autoadd_i_32(arr[5]),
@@ -36445,7 +36445,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_termId = sse_decode_opt_box_autoadd_i_32(deserializer);
     var var_termName = sse_decode_opt_String(deserializer);
-    var var_termCount = sse_decode_i_32(deserializer);
+    var var_termCount = sse_decode_opt_box_autoadd_i_32(deserializer);
     var var_termTarget = sse_decode_opt_box_autoadd_i_32(deserializer);
     var var_weekCount = sse_decode_opt_box_autoadd_i_32(deserializer);
     var var_weekTarget = sse_decode_opt_box_autoadd_i_32(deserializer);
@@ -47256,7 +47256,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_box_autoadd_i_32(self.termId, serializer);
     sse_encode_opt_String(self.termName, serializer);
-    sse_encode_i_32(self.termCount, serializer);
+    sse_encode_opt_box_autoadd_i_32(self.termCount, serializer);
     sse_encode_opt_box_autoadd_i_32(self.termTarget, serializer);
     sse_encode_opt_box_autoadd_i_32(self.weekCount, serializer);
     sse_encode_opt_box_autoadd_i_32(self.weekTarget, serializer);

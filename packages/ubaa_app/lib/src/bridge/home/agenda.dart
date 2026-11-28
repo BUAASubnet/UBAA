@@ -118,7 +118,7 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
       ygdk.add(
         BridgeHomeYgdk(
           weekCount: overview.weekCount,
-          termCount: overview.termCount,
+          termCount: overview.termCount ?? 0,
         ),
       );
     }

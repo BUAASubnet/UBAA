@@ -3405,7 +3405,7 @@ class BridgeYgdkSubmitTarget {
 class BridgeYgdkTermSummary {
   final int? termId;
   final String? termName;
-  final int termCount;
+  final int? termCount;
   final int? termTarget;
   final int? weekCount;
   final int? weekTarget;
@@ -3417,7 +3417,7 @@ class BridgeYgdkTermSummary {
   const BridgeYgdkTermSummary({
     this.termId,
     this.termName,
-    required this.termCount,
+    this.termCount,
     this.termTarget,
     this.weekCount,
     this.weekTarget,

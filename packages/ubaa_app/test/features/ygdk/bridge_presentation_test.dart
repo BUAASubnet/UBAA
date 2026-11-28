@@ -98,6 +98,28 @@ void registerYgdkPresentationTests() {
     expect(result.isEmpty, isFalse);
     expect(client.calls, ['ygdkOverview']);
   });
+  test('无缓存和固定路线概览保留学期次数未知', () async {
+    final backend = BridgeBackend(
+      FixtureCharacterizationBridgeClient(
+        ygdkOverviewFixture: const BridgeYgdkOverview(
+          summary: BridgeYgdkTermSummary(termCount: null, termTarget: 16),
+          classifyId: 31,
+          classifyName: '合成体育',
+          defaultItemId: 7,
+          defaultItemName: '合成跑步',
+          items: [],
+        ),
+      ),
+    );
+    final ordinary = await backend.loadFeature(FeatureId.ygdk);
+    final pinned = await backend.loadYgdkOverviewOnRoute(
+      route: ConnectionMode.direct,
+    );
+    for (final result in [ordinary, pinned]) {
+      expect((result.overview as YgdkOverview).termCount, isNull);
+      expect(result.summary, '学期次数未知');
+    }
+  });
   test('阳光项目typed投影不替代原独立提交目标，固定回读保留相同概要', () async {
     final client = FixtureCharacterizationBridgeClient();
     final backend = BridgeBackend(client);

@@ -541,7 +541,7 @@ pub struct BridgeYgdkItem {
 pub struct BridgeYgdkTermSummary {
     pub term_id: Option<i32>,
     pub term_name: Option<String>,
-    pub term_count: i32,
+    pub term_count: Option<i32>,
     pub term_target: Option<i32>,
     pub week_count: Option<i32>,
     pub week_target: Option<i32>,

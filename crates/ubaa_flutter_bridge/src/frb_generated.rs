@@ -31076,7 +31076,7 @@ impl SseDecode for crate::api::read::BridgeYgdkTermSummary {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_termId = <Option<i32>>::sse_decode(deserializer);
         let mut var_termName = <Option<String>>::sse_decode(deserializer);
-        let mut var_termCount = <i32>::sse_decode(deserializer);
+        let mut var_termCount = <Option<i32>>::sse_decode(deserializer);
         let mut var_termTarget = <Option<i32>>::sse_decode(deserializer);
         let mut var_weekCount = <Option<i32>>::sse_decode(deserializer);
         let mut var_weekTarget = <Option<i32>>::sse_decode(deserializer);
@@ -53751,7 +53751,7 @@ impl SseEncode for crate::api::read::BridgeYgdkTermSummary {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Option<i32>>::sse_encode(self.term_id, serializer);
         <Option<String>>::sse_encode(self.term_name, serializer);
-        <i32>::sse_encode(self.term_count, serializer);
+        <Option<i32>>::sse_encode(self.term_count, serializer);
         <Option<i32>>::sse_encode(self.term_target, serializer);
         <Option<i32>>::sse_encode(self.week_count, serializer);
         <Option<i32>>::sse_encode(self.week_target, serializer);

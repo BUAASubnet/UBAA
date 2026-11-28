@@ -30,6 +30,9 @@ pub struct YgdkTermSummary {
     pub term_id: Option<i32>,
     pub term_name: Option<String>,
     pub term_count: i32,
+    /// 在线统计无可用次数时供 Bridge 区分未知和零；持久缓存另有完整度。
+    #[serde(skip)]
+    pub term_count_unobserved: bool,
     pub term_target: Option<i32>,
     pub week_count: Option<i32>,
     pub week_target: Option<i32>,
