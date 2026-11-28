@@ -111,7 +111,11 @@ fn error(error: CacheError) -> LocalError {
         CacheError::InvalidInput => LocalError::InvalidInput,
         CacheError::Inactive => LocalError::RegistrationRequired,
         CacheError::Superseded => LocalError::StaleIdentity,
-        _ => LocalError::AgendaCorrupt,
+        CacheError::Busy => LocalError::AgendaBusy,
+        CacheError::Capacity => LocalError::AgendaCapacity,
+        CacheError::Unavailable => LocalError::AgendaUnavailable,
+        CacheError::UnsupportedVersion => LocalError::AgendaUnsupportedVersion,
+        CacheError::Corrupt => LocalError::AgendaCorrupt,
     }
 }
 fn time(raw: &str) -> LocalResult<AgendaTime> {
@@ -536,4 +540,51 @@ fn deliver_file(
             Ok(())
         })
         .map_err(|_| LocalError::StaleIdentity)?
+}
+
+#[test]
+fn 日程命令按本机故障原因输出稳定错误码和处置() {
+    for (cause, code, hint) in [
+        (
+            CacheError::Busy,
+            "agenda_busy",
+            "本机日程正在使用，请稍后重试",
+        ),
+        (
+            CacheError::Capacity,
+            "agenda_capacity",
+            "本次日程操作超出容量限制，请减少处理范围或数据量后重试",
+        ),
+        (
+            CacheError::Unavailable,
+            "agenda_unavailable",
+            "本机日程存储暂不可用，请检查存储访问权限后重试",
+        ),
+        (
+            CacheError::UnsupportedVersion,
+            "agenda_unsupported_version",
+            "本机日程格式暂不支持，请检查应用版本并保留原文件",
+        ),
+        (
+            CacheError::Corrupt,
+            "agenda_corrupt",
+            "本机日程无法读取，已保留原文件",
+        ),
+    ] {
+        let mut stdout = Vec::new();
+        let exit = render(
+            true,
+            "list",
+            Err(error(cause)),
+            &mut stdout,
+            &mut Vec::new(),
+        );
+        let value: Value = serde_json::from_slice(&stdout).unwrap();
+        assert_eq!(exit, 7);
+        assert_eq!(value["schemaVersion"], crate::CLI_JSON_SCHEMA_VERSION);
+        assert_eq!(value["meta"]["accountState"], "active");
+        assert_eq!(value["error"]["code"], code);
+        assert_eq!(value["error"]["message"], hint);
+        assert_eq!(value["error"]["retryable"], false);
+    }
 }

@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:ubaa:cli:json:schema:19",
+  "$id": "urn:ubaa:cli:json:schema:20",
   "title": "UBAA CLI JSON envelope",
   "oneOf": [
     { "$ref": "#/$defs/resolvedRoutedEnvelope" },
@@ -21,7 +21,7 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 19
+          "const": 20
         },
         "ok": {
           "type": "boolean"
@@ -1954,7 +1954,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "meta"],
       "properties": {
-        "schemaVersion": { "const": 19 },
+        "schemaVersion": { "const": 20 },
         "ok": { "type": "boolean" },
         "data": {},
         "error": { "$ref": "#/$defs/error" },
@@ -2189,7 +2189,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "error", "meta"],
       "properties": {
-        "schemaVersion": { "const": 19 },
+        "schemaVersion": { "const": 20 },
         "ok": { "const": false },
         "error": { "$ref": "#/$defs/error" },
         "meta": { "$ref": "#/$defs/unresolvedRoutedMeta" }
@@ -2346,7 +2346,7 @@
       "required": ["schemaVersion", "ok", "data", "meta"],
       "properties": {
         "agendaRegistration": { "$ref": "#/$defs/agendaRegistration" },
-        "schemaVersion": { "const": 19 },
+        "schemaVersion": { "const": 20 },
         "ok": { "type": "boolean" },
         "data": { "$ref": "#/$defs/aggregateAuthData" },
         "error": { "$ref": "#/$defs/error" },
@@ -2422,7 +2422,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "data", "meta"],
       "properties": {
-        "schemaVersion": { "const": 19 },
+        "schemaVersion": { "const": 20 },
         "ok": { "const": true },
         "data": { "$ref": "#/$defs/aggregateLogoutData" },
         "meta": { "$ref": "#/$defs/aggregateMeta" }
@@ -2682,7 +2682,7 @@
             "type": "object",
             "properties": {
               "schemaVersion": {
-                "const": 19
+                "const": 20
               },
               "ok": {
                 "const": true
@@ -2818,7 +2818,7 @@
             "type": "object",
             "properties": {
               "schemaVersion": {
-                "const": 19
+                "const": 20
               },
               "ok": {
                 "const": false
@@ -2864,6 +2864,10 @@
                       "cache_missing",
                       "cache_corrupt",
                       "agenda_corrupt",
+                      "agenda_busy",
+                      "agenda_capacity",
+                      "agenda_unavailable",
+                      "agenda_unsupported_version",
                       "invalid_input",
                       "not_found"
                     ]
