@@ -345,7 +345,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
         if (outcome == null) failure = failureMessage;
       }
     } on Object catch (error) {
-      failure = attempted ? '结果未确认，请刷新后查看，勿重复提交' : failureMessage;
+      failure = UbaaFeedback.writeFailure(error, failureMessage, attempted);
       failureDetails = error;
     } finally {
       // 过期等原因未被消费的意图立即释放，避免阻塞下一次操作。
