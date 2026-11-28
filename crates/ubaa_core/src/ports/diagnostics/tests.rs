@@ -296,6 +296,58 @@ async fn 门锁诊断遮蔽专用显示材料并保留普通字段() {
     }
 }
 
+#[tokio::test]
+async fn 单点登录诊断遮蔽验证码地址图片和登录页挑战() {
+    let image = b"\xff\xd8fixture-sso-image";
+    let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, image);
+    let page = r#"<form id="fm1"><input name="execution" value="fixture-sso-execution"></form><script>config.captcha = { type: 'image', id: 'fixture-sso-challenge' };</script>"#;
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let login = route_url(route, crate::upstream::SSO_LOGIN_URL);
+        let captcha = route_url(
+            route,
+            &crate::upstream::sso_captcha_url("fixture-sso-challenge"),
+        );
+        let unrelated = route_url(route, "https://example.test/captcha?captchaId=ordinary-id");
+        let mut image_response = HttpResponse::new(200, &captcha, image.to_vec());
+        image_response
+            .headers
+            .insert("Content-Type".into(), vec!["image/jpeg".into()]);
+        let text = record_exchanges(
+            route,
+            vec![
+                (
+                    HttpRequest::get(&login),
+                    HttpResponse::new(200, &login, page.as_bytes().to_vec()),
+                ),
+                (HttpRequest::get(&captcha), image_response),
+                (
+                    HttpRequest::get(&unrelated),
+                    HttpResponse::new(200, &unrelated, b"ordinary body".to_vec()),
+                ),
+            ],
+        )
+        .await;
+        assert!(
+            !text.contains("fixture-sso-"),
+            "{route:?} 的挑战材料进入了诊断"
+        );
+        assert!(!text.contains(&encoded), "{route:?} 的验证码图片进入了诊断");
+        let report: Value = serde_json::from_str(&text).unwrap();
+        for record in &report["records"].as_array().unwrap()[..2] {
+            assert!(record["elapsed_ms"].is_u64());
+            assert_eq!(record["response"]["status"], 200);
+            assert_eq!(record["response"]["body_capture"], "redacted");
+        }
+        assert_eq!(report["records"][1]["response"]["body_bytes"], image.len());
+        assert_eq!(
+            report["records"][1]["response"]["headers"]["Content-Type"],
+            json!(["image/jpeg"])
+        );
+        assert_eq!(report["records"][2]["url"], unrelated);
+        assert_eq!(report["records"][2]["response"]["body"], "ordinary body");
+    }
+}
+
 const CGYY_MOBILE_RESERVATION: &str = "https://cgyy.buaa.edu.cn/venue-zhjs/mobileReservation";
 
 fn cgyy_diagnostic_exchanges(route: ConnectionMode) -> Vec<(HttpRequest, HttpResponse)> {

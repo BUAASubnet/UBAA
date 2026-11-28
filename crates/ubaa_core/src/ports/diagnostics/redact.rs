@@ -18,20 +18,33 @@ fn private(key: &str) -> bool {
             | "auth_key"
     )
 }
-fn private_query(key: &str) -> bool {
+fn private_query(key: &str, target: Option<&Url>) -> bool {
     private(key)
         || matches!(
             key.to_ascii_lowercase().as_str(),
             "sign" | "time" | "once" | "student" | "token"
         )
+        || (key.eq_ignore_ascii_case("captchaId")
+            && target.is_some_and(|url| {
+                url.host_str() == Some("sso.buaa.edu.cn") && url.path() == "/captcha"
+            }))
+}
+fn upstream_url(raw: &str) -> Option<Url> {
+    let parsed = Url::parse(raw).ok()?;
+    if parsed.host_str() == Some("d.buaa.edu.cn") {
+        Url::parse(&crate::connection::from_webvpn_url(raw).ok()?).ok()
+    } else {
+        Some(parsed)
+    }
 }
 pub(super) fn url(raw: &str) -> String {
+    let target = upstream_url(raw);
     let (base, fragment) = raw
         .split_once('#')
         .map_or((raw, None), |(base, fragment)| (base, Some(fragment)));
     let mut output = base.split_once('?').map_or_else(
         || base.into(),
-        |(path, query)| format!("{path}?{}", redact_pairs(query)),
+        |(path, query)| format!("{path}?{}", redact_pairs(query, target.as_ref())),
     );
     if let Some(fragment) = fragment {
         output.push('#');
@@ -41,24 +54,24 @@ pub(super) fn url(raw: &str) -> String {
         {
             output.push_str(path);
             output.push('?');
-            output.push_str(&redact_pairs(query));
+            output.push_str(&redact_pairs(query, target.as_ref()));
         } else {
-            output.push_str(&redact_pairs(fragment));
+            output.push_str(&redact_pairs(fragment, target.as_ref()));
         }
     }
     output
 }
-fn redact_pairs(query: &str) -> String {
+fn redact_pairs(query: &str, target: Option<&Url>) -> String {
     let pairs = url::form_urlencoded::parse(query.as_bytes());
     if !pairs
         .clone()
-        .any(|(key, value)| private_query(&key) || value.contains('?'))
+        .any(|(key, value)| private_query(&key, target) || value.contains('?'))
     {
         return query.into();
     }
     let mut result = url::form_urlencoded::Serializer::new(String::new());
     for (key, value) in pairs {
-        if private_query(&key) || value.contains('?') {
+        if private_query(&key, target) || value.contains('?') {
             result.append_pair(&key, HIDDEN);
         } else {
             result.append_pair(&key, &value);
@@ -176,13 +189,20 @@ fn fields(value: &mut Value, private_field: &impl Fn(&str) -> bool) -> bool {
     }
 }
 pub(super) fn body(request_url: &str, bytes: &[u8]) -> Option<String> {
-    let path = Url::parse(request_url).ok()?;
+    let path = upstream_url(request_url)?;
     if path.path() == "/wengine-vpn/cookie"
         || path.path().ends_with("/casapi/index.php")
         || path.path().ends_with("/getHxyTimestampAndSignature2")
         || path.path().ends_with("/get-bh-course-url")
+        || (path.host_str() == Some("sso.buaa.edu.cn") && path.path() == "/captcha")
     {
         return Some(HIDDEN.into());
+    }
+    if path.host_str() == Some("sso.buaa.edu.cn") && path.path() == "/login" {
+        let page = String::from_utf8_lossy(bytes);
+        if page.contains("config.captcha") || crate::upstream::extract_execution(&page).is_some() {
+            return Some(HIDDEN.into());
+        }
     }
     let Ok(mut data) = serde_json::from_slice::<Value>(bytes) else {
         return [
