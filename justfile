@@ -237,7 +237,7 @@ flutter-test *args:
 
 # 默认定位手写源码；历史验收元数据不混入结果。
 source-files:
-    rg --files apps crates packages scripts -g '!**/cargokit/**' -g '!**/frb_generated.rs' -g '!**/lib/src/rust/**'
+    @python3 scripts/lib/source_files.py
 
 prune-target:
     python3 scripts/build/cache.py prune-target

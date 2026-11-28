@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from scripts.lib import layout
+from scripts.lib import layout, source_files
 
 ROOT = Path(__file__).resolve().parents[3]
 CHECKER = ROOT / 'scripts/check/layout.sh'
@@ -16,7 +16,7 @@ class LayoutGateTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.git('init', '-q')
-        for path in (CHECKER, Path(layout.__file__).resolve()):
+        for path in (CHECKER, Path(layout.__file__).resolve(), Path(source_files.__file__).resolve()):
             target = self.root / path.relative_to(ROOT)
             target.parent.mkdir(parents=True, exist_ok=True)
             copyfile(path, target)
@@ -60,7 +60,7 @@ class LayoutGateTest(unittest.TestCase):
             self.assertIn(f'src/{name}.swift：1001 行', result.stdout)
 
     def test_generated_vendored_and_ignored_exclusions(self):
-        header = '\n'.join(marker.decode() for marker in layout.GENERATED_HEADERS) + '\n'
+        header = '\n'.join(marker.decode() for marker in source_files.GENERATED_HEADERS) + '\n'
         long = '// 行\n' * 1001
         self.write_source('.gitignore', 'ignored/\n')
         self.write_source('ignored/source.rs', long)
@@ -77,7 +77,7 @@ class LayoutGateTest(unittest.TestCase):
         self.assertIn('manual.dart', result.stdout)
 
     def test_source_extensions_are_scanned(self):
-        for extension in ('rs dart kt kts ets ts tsx js cjs py java swift m mm c cc cpp h hpp sh').split():
+        for extension in ('rs dart kt kts ets ts tsx js mjs cjs py java swift m mm c cc cpp h hpp sh').split():
             with self.subTest(extension=extension):
                 self.assertTrue(layout.supported(f'src/source.{extension}', []))
 
@@ -99,6 +99,6 @@ class LayoutGateTest(unittest.TestCase):
                         return subprocess.CompletedProcess(command, 73)
                     return run(command, **kwargs)
 
-                with patch.object(layout.subprocess, 'run', side_effect=fail_selected):
+                with patch.object(subprocess, 'run', side_effect=fail_selected):
                     with self.assertRaisesRegex(ValueError, '退出码 73'):
                         layout.main(self.root)

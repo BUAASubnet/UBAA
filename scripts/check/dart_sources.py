@@ -6,6 +6,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from repo import ROOT as REPOSITORY
+from source_files import classify
 
 WORD = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
 
@@ -188,8 +189,7 @@ class SourceClosure:
 
     def excluded(self, path):
         relative = path.relative_to(self.workspace).as_posix()
-        return relative.startswith(('packages/ubaa_bindings/lib/src/rust/',
-                                    'packages/ubaa_bindings/cargokit/'))
+        return classify(relative, path.read_bytes) != 'handwritten'
 
     def resolve(self, parent, uri):
         if any(character in uri for character in ('%', '?', '#', '\\')):
