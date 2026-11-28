@@ -109,6 +109,9 @@ part 'bridge_backend_write.dart';
 const _supportedBridgeContractVersion = 89;
 const _previousBridgeContractVersion = 54;
 
+bool isCurrentBridgeContractVersion(int version) =>
+    version == _supportedBridgeContractVersion;
+
 /// 基于 FRB opaque client 的生产后端。
 ///
 /// 该适配器只负责把 bridge 的 typed 结果投影到应用层；请求 URL、Cookie、
@@ -190,10 +193,10 @@ class BridgeBackend
   }) : _appService = appService,
        _context = BridgeContext(client, configDirectory: configDirectory) {
     final contractVersion = client.contractVersion();
-    if (contractVersion != _supportedBridgeContractVersion &&
+    if (!isCurrentBridgeContractVersion(contractVersion) &&
         contractVersion != _previousBridgeContractVersion) {
       _appService?.dispose();
-      _disposeIncompatibleBridgeClient(client);
+      unawaited(disposeIncompatibleBridgeClient(client));
       throw const InitializationException(
         InitializationFailure.bridgeIncompatible,
       );
@@ -239,9 +242,9 @@ class BridgeBackend
   Future<void>? _closing;
 }
 
-void _disposeIncompatibleBridgeClient(BridgeClient client) {
+Future<void> disposeIncompatibleBridgeClient(BridgeClient client) async {
   try {
-    unawaited(client.dispose().catchError((Object _) {}));
+    await client.dispose();
   } on Object {
     // 合同已不兼容，释放失败也不能继续启动该 backend。
   }

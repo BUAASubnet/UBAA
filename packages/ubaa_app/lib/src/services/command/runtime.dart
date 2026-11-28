@@ -9,6 +9,8 @@ import '../../contracts/lifecycle.dart';
 import '../../contracts/recovery.dart';
 import '../../contracts/session_recovery.dart';
 import '../../bridge/auth/required_session.dart';
+import '../../bridge/bridge_backend.dart'
+    show isCurrentBridgeContractVersion, disposeIncompatibleBridgeClient;
 import '../session_recovery.dart';
 import '../shared_consumer.dart';
 
@@ -405,6 +407,20 @@ final class CommandRuntime {
       return await _deliver(await command.fail(authentication: true));
     } on _LocalFailure catch (error) {
       return await _deliver(await command.failure(failure: error.failure));
+    } on InitializationException catch (error) {
+      if (error.failure == InitializationFailure.bridgeIncompatible) {
+        try {
+          await _wait(
+            io.writeStderr(
+              utf8.encode('命令宿主与原生 Bridge 的合同版本不一致，请使用同一命令包中的原生库。\n'),
+            ),
+          );
+        } on Object {
+          cancel();
+          return stoppedExitCode;
+        }
+      }
+      return await _deliver(await command.fail(authentication: false));
     } on BridgeError catch (error) {
       return await _deliver(
         await command.failure(
@@ -602,6 +618,12 @@ final class _CommandBackend
       if (closed) {
         await client.dispose();
         throw const RecoveryInterrupted(RecoveryStopReason.closed);
+      }
+      if (!isCurrentBridgeContractVersion(client.contractVersion())) {
+        await disposeIncompatibleBridgeClient(client);
+        throw const InitializationException(
+          InitializationFailure.bridgeIncompatible,
+        );
       }
       if (native case final scope?) {
         await client.bindSharedAccount(

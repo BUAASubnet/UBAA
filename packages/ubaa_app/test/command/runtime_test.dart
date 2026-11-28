@@ -11,6 +11,7 @@ import 'package:ubaa_platform/shared_accounts.dart';
 import '../../../ubaa_platform/test/support/test_tmp.dart';
 import '../../../ubaa_platform/test/support/shared_account_worker.dart'
     show syntheticWindowsMaterials;
+import '../support/bridge/fixtures.dart' show currentBridgeContractVersion;
 
 class _Opaque {
   @override
@@ -253,6 +254,8 @@ class _Client extends _Opaque implements BridgeClient {
   _Client(this.invoke);
   final Future<BridgeCommandAttempt> Function(int attempt) invoke;
   int attempts = 0, recoveries = 0, logins = 0, disposals = 0, logouts = 0;
+  @override
+  int contractVersion() => currentBridgeContractVersion;
   @override
   Future<void> bindSharedAccount({
     required BridgeSharedAccount scope,
