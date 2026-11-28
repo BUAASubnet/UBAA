@@ -395,6 +395,59 @@ async fn 容量淘汰明确报告且保留完整记录() {
 }
 
 #[tokio::test]
+async fn 放不下的新暂存不淘汰先前暂存() {
+    let diagnostics = RawDiagnostics::default();
+    diagnostics.enable();
+    let owner = bind(&diagnostics);
+    let transport = RecordingTransport {
+        inner: Fixture,
+        diagnostics: diagnostics.clone(),
+        route: ConnectionMode::Direct,
+    };
+    let confirmed = "https://example.test/confirmed";
+    for index in 0..32 {
+        let length = if index == 31 { 768 } else { 1024 } * 1024;
+        diagnostics
+            .capture_for(
+                owner,
+                transport.capture(
+                    super::super::HttpMethod::Get,
+                    confirmed.into(),
+                    false,
+                    async { Ok(HttpResponse::new(200, confirmed, vec![b'x'; length])) },
+                ),
+            )
+            .await
+            .unwrap();
+    }
+    let attempt = diagnostics.pending(diagnostics.generation());
+    attempt
+        .scope(async {
+            transport
+                .execute(HttpRequest::get("https://example.test/first-pending"))
+                .await
+                .unwrap();
+            let large = "https://example.test/binary-captcha";
+            transport
+                .capture(super::super::HttpMethod::Get, large.into(), false, async {
+                    Ok(HttpResponse::new(200, large, vec![0xff; 256 * 1024]))
+                })
+                .await
+                .unwrap();
+        })
+        .await;
+    let journal = diagnostics.lock();
+    assert!(
+        journal
+            .records
+            .iter()
+            .any(|record| record.text.contains("first-pending"))
+    );
+    assert_eq!(journal.records.len(), 33);
+    assert_eq!(journal.dropped, 1);
+}
+
+#[tokio::test]
 async fn 清空诊断后忽略上一轮请求的迟到响应() {
     let diagnostics = RawDiagnostics::default();
     diagnostics.enable();

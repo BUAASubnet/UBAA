@@ -438,6 +438,18 @@ impl RawDiagnostics {
             journal.dropped += 1;
             return;
         }
+        if id.attempt.is_some() && journal.bytes + text.len() > MAX_BYTES {
+            let confirmed_bytes: usize = journal
+                .records
+                .iter()
+                .filter(|record| record.id.attempt.is_none())
+                .map(|record| record.text.len())
+                .sum();
+            if confirmed_bytes + text.len() > MAX_BYTES {
+                journal.dropped += 1;
+                return;
+            }
+        }
         while journal.records.len() >= MAX_RECORDS || journal.bytes + text.len() > MAX_BYTES {
             // 待确认记录不能挤掉已确认的故障现场。预算由两类记录共用。
             let pending = journal

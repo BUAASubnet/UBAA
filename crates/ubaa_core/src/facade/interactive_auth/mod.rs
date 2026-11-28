@@ -630,8 +630,12 @@ impl UbaaClient {
     }
 
     pub(super) fn clear_interactive_context(&mut self) {
-        self.verified_login = None;
         self.interactive.cancellation.cancel();
+        self.clear_interactive_state();
+    }
+
+    pub(super) fn clear_interactive_state(&mut self) {
+        self.verified_login = None;
         self.interactive.pending_diagnostics = None;
         let had_login = self.interactive.current_login.take().is_some();
         if self.interactive.context.take().is_some() || had_login {
@@ -650,7 +654,7 @@ impl UbaaClient {
         {
             // 先确认修订再清 pending，不能让旧实例误走普通入口的空会话同步分支。
             let _ = self.guard_latest_session_ownership();
-            self.clear_interactive_context();
+            self.clear_interactive_state();
         }
     }
 

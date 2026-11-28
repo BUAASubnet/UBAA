@@ -3,7 +3,7 @@ use std::fmt;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::sync::{
-    RwLock,
+    Arc, RwLock,
     atomic::{AtomicBool, Ordering},
 };
 
@@ -353,7 +353,7 @@ pub struct BridgeClient {
     pub(super) raw_diagnostics: ubaa_core::facade::RawDiagnostics,
     pub(crate) network_control: ubaa_core::facade::ClientNetworkControl,
     pub(super) close_control: ubaa_core::facade::ClientCloseControl,
-    pub(crate) inner: super::read_pool::ClientPool,
+    pub(crate) inner: Arc<super::read_pool::ClientPool>,
     pub(crate) write_intents: tokio::sync::Mutex<HashMap<String, super::write::PendingEntry>>,
     pub(crate) auth_control: RwLock<ubaa_core::facade::InteractiveLoginCancellation>,
     pub(crate) is_disposed: AtomicBool,
@@ -396,7 +396,7 @@ impl BridgeClient {
             auth_control: RwLock::new(client.interactive_login_cancellation()),
             is_disposed: AtomicBool::new(false),
             bhpan_transfers: std::sync::Mutex::new(Vec::new()),
-            inner: super::read_pool::ClientPool::new(client),
+            inner: Arc::new(super::read_pool::ClientPool::new(client)),
             write_intents: tokio::sync::Mutex::new(HashMap::new()),
         }
     }
@@ -472,9 +472,9 @@ impl BridgeClient {
         username: String,
         password: String,
     ) -> Result<BridgeLoginOutcome, BridgeError> {
-        self.cancel_bhpan_transfers();
         self.cancel_interactive_login();
         if username.trim().is_empty() || password.is_empty() {
+            self.cancel_bhpan_transfers();
             return Err(BridgeError::local(
                 BridgeErrorCode::InvalidInput,
                 BridgeErrorKind::Input,
@@ -482,6 +482,7 @@ impl BridgeClient {
                 "username and password are required",
             ));
         }
+        let login = self.begin_interactive_login(username.clone())?;
         catch_panic(async {
             let mut guard = self.inner.lock().await;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
@@ -490,7 +491,7 @@ impl BridgeClient {
                 password: ubaa_core::facade::SecretValue::new(password),
             };
             let result = client
-                .login(input)
+                .login_for(&login.inner, input)
                 .await
                 .map(map_login_outcome)
                 .map_err(|error| BridgeError::from_core(error, None));

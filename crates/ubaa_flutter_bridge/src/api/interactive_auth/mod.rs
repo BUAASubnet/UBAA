@@ -3,6 +3,8 @@
 use std::fmt;
 use std::sync::atomic::Ordering;
 
+use flutter_rust_bridge::BaseAsyncRuntime;
+
 use ubaa_core::facade::{
     CaptchaAnswer, CaptchaChallenge, DualLoginInput, InteractiveLoginHandle,
     InteractiveLoginOutcome, InteractiveRouteState, LoginReadiness, SecretValue,
@@ -218,11 +220,15 @@ impl BridgeClient {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .cancel();
-        if let Ok(mut guard) = self.inner.try_lock() {
-            if let Some(client) = guard.as_mut() {
-                client.discard_cancelled_interactive_login();
-            }
-        }
+        let inner = self.inner.clone();
+        crate::frb_generated::FLUTTER_RUST_BRIDGE_HANDLER
+            .async_runtime()
+            .spawn(async move {
+                let mut guard = inner.lock().await;
+                if let Some(client) = guard.as_mut() {
+                    client.discard_cancelled_interactive_login();
+                }
+            });
     }
 
     /// 准备同步登记的两路验证状态。

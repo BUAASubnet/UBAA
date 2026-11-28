@@ -81,6 +81,85 @@ async fn verify(bridge: &BridgeClient) -> Result<BridgeRequiredSession, BridgeEr
 }
 
 #[tokio::test]
+async fn 排队的公开登录不能越过本机退出开启采集() {
+    let mut observed = Vec::new();
+    for fixed in [false, true] {
+        let (bridge, _, _root) = bridge();
+        verify(&bridge).await.unwrap();
+        let busy = bridge.inner.lock().await;
+        let queued = async {
+            if fixed {
+                bridge
+                    .login_required_route(
+                        BridgeConnectionMode::Direct,
+                        ACCOUNT.into(),
+                        "synthetic-password".into(),
+                    )
+                    .await
+                    .map(|_| ())
+            } else {
+                bridge
+                    .login(ACCOUNT.into(), "synthetic-password".into())
+                    .await
+                    .map(|_| ())
+            }
+        };
+        tokio::pin!(queued);
+        assert!(futures_util::poll!(&mut queued).is_pending());
+        bridge.end_local_session();
+        drop(busy);
+        let result = queued.await;
+        let report: serde_json::Value =
+            serde_json::from_str(&bridge.export_raw_diagnostics()).unwrap();
+        observed.push((
+            report["enabled"].as_bool(),
+            report["started_requests"].as_u64(),
+            result.err().map(|failure| failure.code),
+        ));
+    }
+    assert_eq!(
+        observed,
+        vec![(Some(false), Some(0), Some(BridgeErrorCode::InvalidInput)); 2]
+    );
+}
+
+#[tokio::test]
+async fn 同步取消验证码不等待会话文件锁() {
+    let (bridge, _, root) = bridge();
+    let login = bridge.begin_interactive_login(ACCOUNT.into()).unwrap();
+    bridge
+        .login_quietly(&login, ACCOUNT.into(), "synthetic-password".into())
+        .await
+        .unwrap();
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(root.join(".session.lock"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    std::thread::scope(|threads| {
+        let (started, calling) = std::sync::mpsc::channel();
+        let (finished, returned) = std::sync::mpsc::channel();
+        let bridge = &bridge;
+        threads.spawn(move || {
+            started.send(()).unwrap();
+            bridge.cancel_interactive_login();
+            let _ = finished.send(());
+        });
+        calling.recv().unwrap();
+        let immediate = returned.recv_timeout(Duration::from_millis(500)).is_ok();
+        lock.unlock().unwrap();
+        assert!(immediate, "同步取消等待了会话文件锁");
+    });
+    assert!(
+        bridge
+            .continue_interactive_login(&login, BridgeConnectionMode::Direct, false)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
 async fn 显式换号验票和继续均不能提前导出新账号() {
     use crate::api::shared_account::BridgeSharedAccount;
 
