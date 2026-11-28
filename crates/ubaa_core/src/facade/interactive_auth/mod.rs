@@ -451,6 +451,9 @@ impl UbaaClient {
                     runtime.confirm_diagnostic_identity(attempt, &profile, || login.is_active());
                 }
             }
+        } else {
+            drop(pending);
+            self.raw_diagnostics.discard_interactive();
         }
         self.interactive.current_login = None;
         login.revoke_if_current();
@@ -639,6 +642,7 @@ impl UbaaClient {
         self.interactive.pending_diagnostics = None;
         let had_login = self.interactive.current_login.take().is_some();
         if self.interactive.context.take().is_some() || had_login {
+            self.raw_diagnostics.discard_interactive();
             self.direct_auth.clear();
             self.webvpn_auth.clear();
         }

@@ -49,6 +49,61 @@ async fn 完整诊断从本次登录重新采集() {
     }
 }
 
+#[tokio::test]
+async fn 取消或拒绝接纳后同一会话验票恢复诊断采集() {
+    const STAGED: &str = "synthetic-unaccepted-login-response";
+    for cancel in [true, false] {
+        let mut fixture = Fixture::new(RoutePolicy::Direct);
+        {
+            let mut scenario = fixture.direct.state.lock().unwrap();
+            scenario.page = PLAIN_PAGE.into();
+            scenario.post_body = STAGED.into();
+        }
+        let diagnostics = fixture.client.raw_diagnostics();
+        diagnostics.enable();
+        let login = fixture
+            .client
+            .interactive_login_cancellation()
+            .begin(SYNTHETIC_USERNAME)
+            .unwrap();
+        fixture
+            .client
+            .prepare_quiet_login_for(&login)
+            .await
+            .unwrap();
+        fixture
+            .client
+            .submit_quiet_login(&login, input())
+            .await
+            .unwrap();
+        fixture
+            .client
+            .continue_interactive_login_for_host(&login, ConnectionMode::Direct, false)
+            .unwrap();
+        assert!(!diagnostics.export_json().contains(STAGED));
+
+        if cancel {
+            fixture.client.interactive_login_cancellation().cancel();
+            fixture.client.discard_cancelled_interactive_login();
+        } else {
+            fixture
+                .client
+                .finish_interactive_login_diagnostics(&login, false);
+        }
+        let verified = fixture.client.auth_status().await.unwrap();
+        assert_eq!(
+            verified.profile.unwrap().school_id.as_deref(),
+            Some(SYNTHETIC_USERNAME)
+        );
+        let report = diagnostics.export_json();
+        assert!(
+            report.contains("serviceValidate"),
+            "正常验票应恢复采集，取消={cancel}"
+        );
+        assert!(!report.contains(STAGED), "拒绝接纳的登录暂存不得进入诊断");
+    }
+}
+
 async fn login_for_diagnostics(fixture: &mut Fixture, account: &str, response: &str) {
     {
         let mut state = fixture.direct.state.lock().unwrap();

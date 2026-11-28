@@ -311,6 +311,11 @@ impl RawDiagnostics {
         true
     }
 
+    /// 交互被撤销后恢复正常采集，暂存记录仍由调用方丢弃。
+    pub(crate) fn discard_interactive(&self) {
+        self.lock().awaiting_account_acceptance = false;
+    }
+
     fn advance(
         &self,
         state: SessionState,
