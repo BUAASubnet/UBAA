@@ -5,13 +5,9 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'academic_client.dart';
 import 'bykc_client.dart' show fixtureBykcCatalogRead;
 
-const fixtureWebVpnRoute = BridgeRouteDecision(
-  policy: BridgeRoutePolicy.webVpn,
-  resolvedRoute: BridgeConnectionMode.webVpn,
-  network: BridgeNetworkState.offCampus,
-  initialRoute: BridgeConnectionMode.webVpn,
-  usedFallback: false,
-);
+import 'fixture_route.dart';
+
+export 'fixture_route.dart' show fixtureWebVpnRoute;
 
 class FixtureSetterRecordingBackend extends BridgeBackend {
   FixtureSetterRecordingBackend(super.client, this.events);

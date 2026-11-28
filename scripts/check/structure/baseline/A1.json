@@ -8,6 +8,5 @@
   "dir:scripts/tests/checks": 20,
   "file:crates/ubaa_core/src/internal/runtime.rs": 1066,
   "file:crates/ubaa_flutter_bridge/src/api/read/mappers.rs": 1018,
-  "file:packages/ubaa_app/test/support/bridge/recording_client.dart": 1003,
   "file:packages/ubaa_ui/test/features/spoc_classroom/player_page_test.dart": 1001
 }

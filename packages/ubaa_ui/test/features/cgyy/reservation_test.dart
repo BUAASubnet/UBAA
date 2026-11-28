@@ -4,7 +4,8 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/write_harness.dart';
 import '../../support/navigation.dart';
-import '../../support/ui/cgyy_writes.dart' show fixtureFillCgyyForm;
+import '../../support/ui/cgyy_writes.dart'
+    show fixtureCgyyTextField, fixtureFillCgyyForm;
 
 const _cgyyUiFirstAction = CgyyReserveAction(
   venueSiteId: 3,
@@ -308,13 +309,6 @@ Future<void> _pumpCgyyShell(
   await openFeature(tester, FeatureId.cgyy);
   await tester.pumpAndSettle();
 }
-
-Finder fixtureCgyyTextField(String label) => find.byWidgetPredicate(
-  (widget) =>
-      widget is TextField &&
-      widget.decoration?.labelText?.contains(label) == true,
-  description: 'label 含“$label”的场馆表单输入框',
-);
 
 Finder _cgyyButtonFor(String title) {
   final card = find.ancestor(of: find.text(title), matching: find.byType(Card));

@@ -6,6 +6,7 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/write_harness.dart';
 import '../../support/ui/ygdk_writes.dart'
     show
+        fixtureYgdkSnapshots,
         fixtureOpenAndFillYgdkForm,
         fixtureOpenYgdkDetails,
         fixturePumpYgdkShell,
@@ -525,30 +526,6 @@ void _registerYgdkWriteResultTests() {
     );
   });
 }
-
-Map<FeatureId, FeatureSnapshot> fixtureYgdkSnapshots() =>
-    <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.ygdk
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '跑步项目',
-                    actions: <FeatureAction>[
-                      YgdkSubmitAction(
-                        classifyId: 31,
-                        itemId: 7,
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
-        ),
-    };
 
 WriteIntent _validYgdkIntent({ConnectionMode route = ConnectionMode.direct}) =>
     WriteIntent(

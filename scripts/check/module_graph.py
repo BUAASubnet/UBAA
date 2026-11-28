@@ -13,7 +13,7 @@ from dart_sources import SourceClosure, package_manifest, workspace_for
 from dart_layers import layer_violations
 from ratchet import compare_snapshots, comparison_ref
 from repo import ROOT
-from source_files import git_blobs, git_entries, third_party, worktree_paths
+from source_files import git, git_blobs, git_entries, third_party, worktree_paths
 
 
 def libraries(closure):
@@ -72,13 +72,13 @@ def library_graph(closure, members, owners):
     return graph
 
 
-def check_cycles(graph, seeds, workspace):
+def check_cycles(graph, workspace):
     complete, active = set(), []
 
     def visit(p):
         if p in active:
             cycle = active[active.index(p):] + [p]
-            raise ValueError("library 循环依赖：" + " → ".join(
+            raise ValueError("D3 library 循环依赖：" + " → ".join(
                 item.relative_to(workspace).as_posix() for item in cycle))
         if p in complete:
             return
@@ -88,7 +88,7 @@ def check_cycles(graph, seeds, workspace):
         active.pop()
         complete.add(p)
 
-    for p in sorted(seeds):
+    for p in sorted(graph):
         visit(p)
 
 
@@ -105,7 +105,7 @@ def inspect(root, limit, package_name=None, package_lib=None):
         if path.is_relative_to(root) and lines > limit:
             raise ValueError(f'library 规模超限：{path.relative_to(root)} {lines} > {limit}')
     graph = library_graph(closure, members, owners)
-    check_cycles(graph, graph, closure.workspace)
+    check_cycles(graph, closure.workspace)
     local_sizes = {p: size for p, size in sizes.items() if p.is_relative_to(root)}
     largest = max(local_sizes, key=local_sizes.get) if local_sizes else None
     return {"libraries": len(local_sizes), "maximum_lines": sizes.get(largest, 0),
@@ -117,8 +117,7 @@ def size_limit(path):
 
 
 def dart_input(path):
-    return (path.startswith(('apps/', 'packages/')) and not third_party(path)
-            and (path.endswith('.dart') or package_manifest(path)))
+    return not third_party(path) and (path.endswith('.dart') or package_manifest(path))
 
 
 def dart_snapshot(root, *, index=False, reference=None):
@@ -162,13 +161,13 @@ def main(reference=None):
     if errors:
         raise ValueError('\n'.join(errors))
 
-    for closure, members, owners, sizes, _ in (index, worktree) if index is not worktree else (worktree,):
-        graph = library_graph(closure, members, owners)
-        cycle_roots = [root / path for path in sizes
-                       if path.startswith(('packages/ubaa_app/lib/', 'packages/ubaa_ui/lib/'))]
-        check_cycles(graph, cycle_roots, root)
-    print(f'A2、D1 检查通过：{len(worktree[0].sources)} 个源码文件，{len(worktree[1])} 个 library')
-    print('ubaa_app 和 ubaa_ui 生产库的自有依赖闭包无环')
+    closure, members, owners, _, _ = worktree
+    check_cycles(library_graph(closure, members, owners), root)
+    if index is not worktree and git(root, 'diff', '--cached', '--name-only', '-z',
+                                     '--', '*.dart', '*/pubspec.yaml'):
+        closure, members, owners, _, _ = index
+        check_cycles(library_graph(closure, members, owners), root)
+    print(f'A2、D1、D3 检查通过：{len(worktree[0].sources)} 个源码文件，{len(worktree[1])} 个 library')
 
 
 if __name__ == "__main__":

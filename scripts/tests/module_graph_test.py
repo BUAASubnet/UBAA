@@ -105,6 +105,20 @@ class ModuleGraphTest(unittest.TestCase):
             'packages/ubaa_ui/pubspec.yaml': 'name: ubaa_ui\n',
         })
 
+    def test_D3_拒绝生产范围以外的自有依赖环(self):
+        path = 'packages/ubaa_host/test/support/'
+        files = {
+            'packages/ubaa_host/pubspec.yaml': 'name: ubaa_host\n',
+            path + 'first.dart': "import 'second.dart';\n",
+            path + 'second.dart': 'class Shared {}\n',
+        }
+        self.scan_workspace(files)
+        cycle = {path + 'second.dart': "export 'first.dart';\n"}
+        with self.assertRaisesRegex(ValueError, 'D3.*循环.*first.dart.*second.dart'):
+            self.scan_workspace({**files, **cycle})
+        with self.assertRaisesRegex(ValueError, 'D3.*循环.*first.dart.*second.dart'):
+            self.scan_workspace(files, reference=files, staged=cycle)
+
     def scan(self, files, limit=100):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
