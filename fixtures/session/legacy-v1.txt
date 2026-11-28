@@ -1,0 +1,2 @@
+# 会话格式 v1（未版本化的单路线 JSON）
+{"mode":"webvpn","cookies":[{"name":"W","value":"fixture-session-v1","domain":"sso.buaa.edu.cn","host_only":true,"path":"/","secure":true,"expires_at":null,"created_at":1000,"max_age":null}],"authenticated_at":20,"last_activity":21}
