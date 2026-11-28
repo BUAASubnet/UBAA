@@ -27,6 +27,44 @@ def worktree_paths(root):
                    for path in paths.split(b'\0') if path})
 
 
+def git_entries(root, reference=None):
+    if reference:
+        raw = git(root, 'ls-tree', '-r', '-z', reference)
+    else:
+        raw = git(root, 'ls-files', '--stage', '-z', '--cached')
+    for entry in raw.split(b'\0'):
+        if not entry:
+            continue
+        metadata, path = entry.split(b'\t', 1)
+        mode, middle, last = metadata.decode('ascii').split()
+        if not reference and last != '0':
+            raise ValueError('仓库存在未解决的 index 冲突，无法建立结构快照')
+        yield path.decode('utf-8', errors='surrogateescape'), last if reference else middle, mode
+
+
+def git_blobs(root, entries):
+    # 按对象读取，避免每个文件分别执行 ls-files/show；路径不进入行分隔协议。
+    oids = list(dict.fromkeys(oid for _, oid in entries))
+    if not oids:
+        return {}
+    output = git(root, 'cat-file', '--batch', payload=('\n'.join(oids) + '\n').encode('ascii'))
+    cursor, blobs = 0, {}
+    for oid in oids:
+        end = output.find(b'\n', cursor)
+        header = output[cursor:end].split()
+        if (end < 0 or len(header) != 3 or header[0] != oid.encode('ascii')
+                or header[1] != b'blob' or not header[2].isdigit()):
+            raise ValueError('Git cat-file 未返回完整的 blob')
+        size = int(header[2])
+        start, cursor = end + 1, end + 2 + size
+        if cursor > len(output) or output[cursor - 1:cursor] != b'\n':
+            raise ValueError('Git cat-file 返回的 blob 被截断')
+        blobs[oid] = output[start:cursor - 1]
+    if cursor != len(output):
+        raise ValueError('Git cat-file 返回了多余的 blob 数据')
+    return {path: blobs[oid] for path, oid in entries}
+
+
 def source_candidate(path):
     return path.endswith(tuple(EXTENSIONS))
 
@@ -40,11 +78,22 @@ def classify(path, read):
         return None
     if third_party(path):
         return 'third_party'
+    relative = Path(path)
     if (path == 'crates/ubaa_flutter_bridge/src/frb_generated.rs'
             or path.startswith('packages/ubaa_bindings/lib/src/rust/')):
-        header = b'\n'.join(read().split(b'\n', 8)[:8])
-        if all(marker in header for marker in GENERATED_HEADERS):
-            return 'generated'
+        markers = GENERATED_HEADERS
+    elif (relative.stem == 'GeneratedPluginRegistrant'
+          and (relative.parent.as_posix().endswith(('/macos/Flutter', '/ios/Runner'))
+               or relative.parent.as_posix().endswith('/android/app/src/main/java/io/flutter/plugins'))
+          and path.startswith('apps/')):
+        markers = (b'Generated file. Do not edit.',)
+    elif path == 'packages/ubaa_domain/lib/src/privacy/bundled_policy.dart':
+        markers = ('由 docs/site/tech/privacy-policy.md 生成。'.encode(),)
+    else:
+        return 'handwritten'
+    header = b'\n'.join(read().split(b'\n', 8)[:8])
+    if all(marker in header for marker in markers):
+        return 'generated'
     return 'handwritten'
 
 

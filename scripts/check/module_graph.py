@@ -9,11 +9,11 @@ import sys
 sys.dont_write_bytecode = True
 CHECK_DIR = Path(__file__).resolve().parent
 sys.path[:0] = [str(CHECK_DIR), str(CHECK_DIR.parent / 'lib'), str(CHECK_DIR / 'structure')]
-from dart_sources import SourceClosure, workspace_for
-from dart_layers import layer_errors
-from ratchet import compare, load, previous
+from dart_sources import SourceClosure, package_manifest, workspace_for
+from dart_layers import layer_violations
+from ratchet import compare_snapshots, comparison_ref
 from repo import ROOT
-from source_files import handwritten_paths
+from source_files import git_blobs, git_entries, third_party, worktree_paths
 
 
 def libraries(closure):
@@ -116,26 +116,58 @@ def size_limit(path):
     return 2000 if path.startswith('packages/ubaa_ui/') else 1000
 
 
-def main(reference=None):
-    root = ROOT.resolve()
-    closure = SourceClosure(root)
-    for path in handwritten_paths(root):
-        if path.endswith('.dart') and path.startswith(('apps/', 'packages/')):
+def dart_input(path):
+    return (path.startswith(('apps/', 'packages/')) and not third_party(path)
+            and (path.endswith('.dart') or package_manifest(path)))
+
+
+def dart_snapshot(root, *, index=False, reference=None):
+    if index or reference:
+        return git_blobs(root, [(path, oid) for path, oid, mode in git_entries(root, reference)
+                                if dart_input(path) and mode in {'100644', '100755'}])
+    return {path: (root / path).read_bytes() for path in worktree_paths(root)
+            if dart_input(path) and (root / path).is_file()}
+
+
+def measure(root, contents):
+    closure = SourceClosure(root, contents=contents)
+    for path in contents:
+        if path.endswith('.dart'):
             closure.add(root / path)
     members, owners = libraries(closure)
     sizes = {path.relative_to(root).as_posix(): lines
              for path, lines in library_sizes(closure, members).items()}
-    errors = compare('A2', sizes, load(root, 'A2'), previous(root, 'A2', reference), size_limit,
-                     lambda path, lines: f'{path}：{lines} 行')
-    errors.extend(layer_errors(closure, reference))
+    return closure, members, owners, sizes, layer_violations(closure)
+
+
+def main(reference=None):
+    root = ROOT.resolve()
+    reference = comparison_ref(root, reference)
+    index_contents = dart_snapshot(root, index=True)
+    worktree_contents = dart_snapshot(root)
+    worktree = measure(root, worktree_contents)
+    index = worktree if index_contents == worktree_contents else measure(root, index_contents)
+    prior = None
+
+    def prior_metric(position):
+        nonlocal prior
+        if prior is None:
+            prior = measure(root, dart_snapshot(root, reference=reference) if reference else {})
+        return prior[position]
+
+    errors = compare_snapshots(root, 'A2', reference, index[3], worktree[3], size_limit,
+                               lambda path, lines: f'{path}：{lines} 行', lambda: prior_metric(3))
+    errors.extend(compare_snapshots(root, 'D1', reference, index[4], worktree[4], lambda _: 0,
+                                    lambda key, count: f'{key}：{count} 处', lambda: prior_metric(4)))
     if errors:
         raise ValueError('\n'.join(errors))
 
-    graph = library_graph(closure, members, owners)
-    cycle_roots = [root / path for path in sizes
-                   if path.startswith(('packages/ubaa_app/lib/', 'packages/ubaa_ui/lib/'))]
-    check_cycles(graph, cycle_roots, root)
-    print(f'A2、D1 检查通过：{len(closure.sources)} 个源码文件，{len(members)} 个 library')
+    for closure, members, owners, sizes, _ in (index, worktree) if index is not worktree else (worktree,):
+        graph = library_graph(closure, members, owners)
+        cycle_roots = [root / path for path in sizes
+                       if path.startswith(('packages/ubaa_app/lib/', 'packages/ubaa_ui/lib/'))]
+        check_cycles(graph, cycle_roots, root)
+    print(f'A2、D1 检查通过：{len(worktree[0].sources)} 个源码文件，{len(worktree[1])} 个 library')
     print('ubaa_app 和 ubaa_ui 生产库的自有依赖闭包无环')
 
 

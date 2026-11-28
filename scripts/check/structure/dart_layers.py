@@ -3,9 +3,6 @@ from collections import Counter
 
 import yaml
 
-from ratchet import compare, load, previous
-
-
 PRODUCTION_DEPENDENCIES = {
     'ubaa_platform': {'ubaa_domain'},
     'ubaa_app': {'ubaa_bindings', 'ubaa_domain', 'ubaa_platform'},
@@ -18,10 +15,9 @@ PRODUCTION_DEPENDENCIES = {
 }
 
 
-def layer_errors(closure, reference):
+def layer_violations(closure):
     root = closure.workspace
     packages = {lib.parent.relative_to(root).parts: name for name, lib in closure.packages.items()}
-    baseline = load(root, 'D1')
     violations, existing_edges = Counter(), set()
     for path, directives in closure.directives.items():
         relative = path.relative_to(root)
@@ -40,20 +36,17 @@ def layer_errors(closure, reference):
                 continue
             key = f'{relative.as_posix()} -> {uri}'
             violations[key] += 1
-            if key in (baseline or {}):
-                existing_edges.add((source, dependency))
+            existing_edges.add((source, dependency))
 
-    errors = compare('D1', violations, baseline, previous(root, 'D1', reference), lambda _: 0,
-                     lambda key, count: f'{key}：{count} 处')
     for source, lib in sorted(closure.packages.items()):
         manifest = lib.parent / 'pubspec.yaml'
         try:
-            declared = yaml.safe_load(manifest.read_text()).get('dependencies') or {}
+            declared = yaml.safe_load(closure.read(manifest)).get('dependencies') or {}
         except yaml.YAMLError as error:
             raise ValueError(f'无法解析 {manifest.relative_to(root)}') from error
         permitted = PRODUCTION_DEPENDENCIES.get(source, set())
         own_dependencies = set(declared) & closure.packages.keys()
         for dependency in sorted(own_dependencies - permitted):
             if (source, dependency) not in existing_edges:
-                errors.append(f'D1 {manifest.relative_to(root)}：禁止生产依赖 {dependency}')
-    return errors
+                violations[f'{manifest.relative_to(root)}：禁止生产依赖 {dependency}'] = 1
+    return violations

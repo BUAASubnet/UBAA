@@ -17,6 +17,14 @@ class SourceFilesTest(unittest.TestCase):
             ('packages/ubaa_bindings/lib/src/rust/frb_generated.dart', generated, 'generated'),
             ('packages/ubaa_bindings/lib/src/rust/manual.dart', b'', 'handwritten'),
             ('packages/ubaa_bindings/cargokit/build_tool/lib/main.dart', b'', 'third_party'),
+            ('apps/ubaa_flutter/macos/Flutter/GeneratedPluginRegistrant.swift',
+             b'// Generated file. Do not edit.', 'generated'),
+            ('apps/ubaa_flutter/macos/Flutter/Manual.swift',
+             b'// Generated file. Do not edit.', 'handwritten'),
+            ('packages/ubaa_domain/lib/src/privacy/bundled_policy.dart',
+             '// 由 docs/site/tech/privacy-policy.md 生成。'.encode(), 'generated'),
+            ('packages/ubaa_domain/lib/src/privacy/policy.dart',
+             '// 由 docs/site/tech/privacy-policy.md 生成。'.encode(), 'handwritten'),
             ('scripts/README.md', b'', None),
         ]
         for path, content, expected in cases:

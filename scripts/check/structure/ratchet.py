@@ -27,26 +27,40 @@ def load(root, rule, reference=None, *, index=False):
     return values
 
 
-def previous(root, rule, reference):
-    if not reference or set(reference) == {'0'}:
-        # 本地也支持尚无提交的新仓库。
-        refs = git(root, 'rev-parse', '--revs-only', 'HEAD')
-        if not refs:
-            return None
-        reference = 'HEAD'
-    return load(root, rule, reference)
+def comparison_ref(root, reference):
+    if reference and set(reference) != {'0'}:
+        return reference
+    return 'HEAD' if git(root, 'rev-parse', '--revs-only', 'HEAD') else None
+
+
+def compare_snapshots(root, rule, reference, index, worktree, limit, describe, measure_reference):
+    prior = load(root, rule, reference) if reference else None
+    candidate = load(root, rule)
+    staged = load(root, rule, index=True)
+    if prior is None:
+        # 首次登记只允许继承比较提交中已经出现的违例。
+        prior = {key: value for key, value in measure_reference().items() if value > limit(key)}
+        if staged is None:
+            # 首次登记文件可尚未暂存，暂存源码仍不能超过比较提交的实测值。
+            staged = prior
+        candidate = candidate or {}
+    errors = []
+    if index != worktree or staged != candidate:
+        errors.extend(compare(f'{rule} index', index, staged, prior, limit, describe,
+                              report_reductions=False))
+    errors.extend(compare(f'{rule} worktree', worktree, candidate, prior, limit, describe))
+    return errors
 
 
 def compare(rule, measured, allowances, prior, limit, describe, *, report_reductions=True):
-    if allowances is None and prior is not None:
+    if allowances is None:
         return [f'{rule}：清空额度时保留 baseline 文件，内容写为 {{}}']
-    allowances = allowances or {}
     errors = []
     for key in sorted(measured.keys() | allowances.keys()):
         actual = measured.get(key, 0)
         normal = limit(key)
         allowed = allowances.get(key, normal)
-        prior_allowed = prior.get(key, normal) if prior is not None else allowed
+        prior_allowed = prior.get(key, normal)
         if allowed > prior_allowed:
             errors.append(f'{rule} {key}：额度 {allowed} > {prior_allowed}')
         if actual > allowed:

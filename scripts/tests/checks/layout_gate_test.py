@@ -27,6 +27,10 @@ class LayoutGateTest(unittest.TestCase):
     def git(self, *args):
         subprocess.run(['git', '-C', str(self.root), *args], check=True)
 
+    def commit_fixture(self):
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 '-c', 'commit.gpgSign=false', 'commit', '-qm', '比较提交')
+
     def write_source(self, relative, contents):
         path = self.root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -51,6 +55,8 @@ class LayoutGateTest(unittest.TestCase):
 
     def test_existing_oversize_file_cannot_grow(self):
         self.write_baseline({'file:src/source.rs': 1001})
+        self.git('add', '--', 'scripts/check/structure/baseline/A1.json')
+        self.commit_fixture()
         self.write_source('src/source.rs', '// 行\n' * 1002)
         result = self.run_checker()
         self.assertNotEqual(result.returncode, 0)
@@ -67,6 +73,8 @@ class LayoutGateTest(unittest.TestCase):
 
     def test_existing_oversize_passes_and_reduction_suggests_lower_allowance(self):
         self.write_baseline({'file:src/source.rs': 1002})
+        self.git('add', '--', 'scripts/check/structure/baseline/A1.json')
+        self.commit_fixture()
         self.write_source('src/source.rs', '// 行\n' * 1002)
         result = self.run_checker()
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -75,6 +83,18 @@ class LayoutGateTest(unittest.TestCase):
         result = self.run_checker()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('src/source.rs：1001 行（额度 1002，可收紧）', result.stdout)
+
+    def test_first_baseline_accepts_only_reference_violations(self):
+        self.write_source('src/existing.rs', '// 行\n' * 1001)
+        self.git('add', '--', 'src/existing.rs')
+        self.commit_fixture()
+        self.write_baseline({'file:src/existing.rs': 1001})
+        self.assertEqual(self.run_checker().returncode, 0)
+        self.write_source('src/new.rs', '// 行\n' * 1001)
+        self.write_baseline({'file:src/existing.rs': 1001, 'file:src/new.rs': 1001})
+        result = self.run_checker()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('file:src/new.rs：额度 1001 > 1000', result.stderr)
 
     def test_candidate_cannot_raise_committed_allowance(self):
         self.write_baseline({'file:src/source.rs': 1001})

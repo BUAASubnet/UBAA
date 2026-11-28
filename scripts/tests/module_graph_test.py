@@ -1,6 +1,7 @@
 """模块门禁关注真实 library 和依赖，不能仅通过拆文件绕过规模限制。"""
 
 import importlib.util
+import json
 from pathlib import Path
 import subprocess
 import tempfile
@@ -14,16 +15,74 @@ spec.loader.exec_module(module_graph)
 
 
 class ModuleGraphTest(unittest.TestCase):
-    def scan_workspace(self, files):
+    def scan_workspace(self, files, *, staged=None, reference=None):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
-            subprocess.run(['git', 'init', '-q', directory], check=True)
-            for name, source in files.items():
-                path = root / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(source)
+
+            def git(*args):
+                subprocess.run(['git', '-C', directory, *args], check=True)
+
+            def write(snapshot):
+                for name, source in snapshot.items():
+                    path = root / name
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_text(source)
+
+            git('init', '-q')
+            if reference is not None:
+                write(reference)
+                git('add', '--', *reference)
+                git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                    '-c', 'commit.gpgSign=false', 'commit', '-qm', '比较提交')
+            if staged is not None:
+                write(staged)
+                git('add', '--', *staged)
+            write(files)
             with patch.object(module_graph, 'ROOT', root), patch('dart_sources.REPOSITORY', root):
                 module_graph.main()
+
+    def test_A2_拒绝首次额度掩盖新增超限(self):
+        manifest = {'packages/ubaa_host/pubspec.yaml': 'name: ubaa_host\n'}
+        path = 'packages/ubaa_host/lib/host.dart'
+        baseline = 'scripts/check/structure/baseline/A2.json'
+        self.scan_workspace({baseline: json.dumps({path: 1001})},
+                            reference={**manifest, path: '// 行\n' * 1001})
+        with self.assertRaisesRegex(ValueError, 'A2.*额度 1001 > 1000'):
+            self.scan_workspace({path: '// 行\n' * 1001, baseline: json.dumps({path: 1001})},
+                                reference=manifest)
+
+    def test_D1_拒绝首次额度掩盖新增逆向导入(self):
+        manifests = {'packages/ubaa_ui/pubspec.yaml': 'name: ubaa_ui\n',
+                     'packages/ubaa_platform/pubspec.yaml': 'name: ubaa_platform\n',
+                     'packages/ubaa_platform/lib/b.dart': 'class B {}\n'}
+        path = 'packages/ubaa_ui/lib/a.dart'
+        baseline = 'scripts/check/structure/baseline/D1.json'
+        allowance = {baseline: json.dumps({f'{path} -> package:ubaa_platform/b.dart': 1})}
+        illegal = {path: "import 'package:ubaa_platform/b.dart';\n"}
+        self.scan_workspace(allowance, reference={**manifests, **illegal})
+        with self.assertRaisesRegex(ValueError, 'D1.*额度 1 > 0'):
+            self.scan_workspace({**allowance, **illegal}, reference=manifests)
+
+    def test_A2_仅暂存版本超限(self):
+        path = 'packages/ubaa_host/lib/host.dart'
+        with self.assertRaisesRegex(ValueError, 'A2 index.*1001.*1000'):
+            self.scan_workspace({path: '// 行\n' * 1000}, staged={
+                'packages/ubaa_host/pubspec.yaml': 'name: ubaa_host\n',
+                path: '// 行\n' * 1001,
+            })
+
+    def test_D1_仅暂存版本的清单或源码违规(self):
+        manifest = 'packages/ubaa_ui/pubspec.yaml'
+        path = 'packages/ubaa_ui/lib/a.dart'
+        clean = {manifest: 'name: ubaa_ui\n', path: ''}
+        for changed in ({manifest: 'name: ubaa_ui\ndependencies: {ubaa_platform: any}\n'},
+                        {path: "import 'package:ubaa_platform/b.dart';\n"}):
+            with self.subTest(changed=changed), self.assertRaisesRegex(ValueError, 'D1 index'):
+                self.scan_workspace(clean, staged={
+                    **clean, **changed,
+                    'packages/ubaa_platform/pubspec.yaml': 'name: ubaa_platform\n',
+                    'packages/ubaa_platform/lib/b.dart': 'class B {}\n',
+                })
 
     def test_宿主未被导入的library也受聚合上限约束(self):
         self.assertRaisesRegex(ValueError, 'A2.*ubaa_app_host.dart.*1001.*1000', self.scan_workspace, {

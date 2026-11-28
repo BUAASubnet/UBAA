@@ -7,9 +7,9 @@ import sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from source_files import classify, git, source_candidate, third_party, worktree_paths
+from source_files import classify, git_blobs, git_entries, source_candidate, third_party, worktree_paths
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'check/structure'))
-from ratchet import compare, load, previous
+from ratchet import compare_snapshots, comparison_ref
 
 FILE_LIMIT = 1000
 DIRECTORY_LIMIT = 16
@@ -31,57 +31,21 @@ def record(path, content, directories, measured):
     measured[f'file:{path}'] = lines
 
 
-def index_entries(root, errors):
+def git_measurement(root, errors, reference=None):
     entries = []
-    for entry in git(root, 'ls-files', '--stage', '-z', '--cached').split(b'\0'):
-        if not entry:
-            continue
-        metadata, path_bytes = entry.split(b'\t', 1)
-        mode, oid, stage = metadata.decode('ascii').split()
-        if stage != '0':
-            raise ValueError('仓库存在未解决的 index 冲突，无法建立结构快照')
-        path = path_bytes.decode('utf-8', errors='surrogateescape')
+    for path, oid, mode in git_entries(root, reference):
         if not supported(path, errors):
             continue
         if mode == '120000':
             errors.append(f'源码符号链接不允许：{path}')
         elif mode not in {'100644', '100755'}:
-            errors.append(f'源码 index mode 不受支持（{mode}）：{path}')
+            errors.append(f'源码 Git mode 不受支持（{mode}）：{path}')
         else:
             entries.append((path, oid))
-    return entries
+    return measure(git_blobs(root, entries).items())
 
 
-def index_blobs(root, entries):
-    # 按对象读取，避免每个文件分别执行 ls-files/show；路径不进入行分隔协议。
-    oids = list(dict.fromkeys(oid for _, oid in entries))
-    if not oids:
-        return {}
-    output = git(root, 'cat-file', '--batch', payload=('\n'.join(oids) + '\n').encode('ascii'))
-    cursor, blobs = 0, {}
-    for oid in oids:
-        end = output.find(b'\n', cursor)
-        header = output[cursor:end].split()
-        if (end < 0 or len(header) != 3 or header[0] != oid.encode('ascii')
-                or header[1] != b'blob' or not header[2].isdigit()):
-            raise ValueError('Git cat-file 未返回完整的 index blob')
-        size = int(header[2])
-        start, cursor = end + 1, end + 2 + size
-        if cursor > len(output) or output[cursor - 1:cursor] != b'\n':
-            raise ValueError('Git cat-file 返回的 index blob 被截断')
-        blobs[oid] = output[start:cursor - 1]
-    if cursor != len(output):
-        raise ValueError('Git cat-file 返回了多余的 index blob 数据')
-    return blobs
-
-
-def snapshots(root, errors):
-    index, worktree = {}, {}
-    index_directories, worktree_directories = Counter(), Counter()
-    entries = index_entries(root, errors)
-    blobs = index_blobs(root, entries)
-    for path, oid in entries:
-        record(path, blobs[oid], index_directories, index)
+def worktree_content(root, errors):
     for path in worktree_paths(root):
         if not supported(path, errors):
             continue
@@ -89,10 +53,15 @@ def snapshots(root, errors):
         if absolute.is_symlink():
             errors.append(f'源码符号链接不允许：{path}')
         elif absolute.is_file():
-            record(path, absolute.read_bytes(), worktree_directories, worktree)
-    index.update({f'dir:{path}': count for path, count in index_directories.items()})
-    worktree.update({f'dir:{path}': count for path, count in worktree_directories.items()})
-    return index, worktree
+            yield path, absolute.read_bytes()
+
+
+def measure(contents):
+    measured, directories = {}, Counter()
+    for path, content in contents:
+        record(path, content, directories, measured)
+    measured.update({f'dir:{path}': count for path, count in directories.items()})
+    return measured
 
 
 def limit(key):
@@ -107,18 +76,13 @@ def description(key, actual):
 
 def main(root, reference=None):
     errors = []
-    index, worktree = snapshots(root, errors)
-    prior = previous(root, 'A1', reference)
-    candidate = load(root, 'A1')
-    staged = load(root, 'A1', index=True)
-    # 首次建立 baseline 时，未暂存的额度也要覆盖已有 index 源码。
-    if staged is None and prior is None:
-        staged = candidate
-    for name, measured, allowances in (('index', index, staged), ('worktree', worktree, candidate)):
-        if name == 'index' and index == worktree and staged == candidate:
-            continue
-        errors.extend(compare(f'A1 {name}', measured, allowances, prior, limit, description,
-                              report_reductions=name == 'worktree'))
+    reference = comparison_ref(root, reference)
+    index = git_measurement(root, errors)
+    worktree = measure(worktree_content(root, errors))
+    errors.extend(compare_snapshots(
+        root, 'A1', reference, index, worktree, limit, description,
+        lambda: git_measurement(root, errors, reference) if reference else {},
+    ))
     for error in errors:
         print(f'layout check: {error}', file=sys.stderr)
     if errors:
