@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:meta/meta.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/src/contracts/lifecycle.dart';
 import 'package:ubaa_app/src/contracts/offline.dart';
 import '../state/models.dart' show controllerHomeDefaultFeatures;
 import '../state/state.dart' show ControllerState;
@@ -163,6 +164,9 @@ mixin ControllerOfflineCache on ControllerState {
 
   @internal
   Future<void> internalRejectMismatchedAccount() async {
+    if (internalBackend case final RawDiagnosticsLifecycle backend) {
+      backend.endLocalSession();
+    }
     internalClearCurrentSessionGrant();
     internalLocalDataGeneration++;
     internalSessionLifecycle.invalidate();

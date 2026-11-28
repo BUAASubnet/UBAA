@@ -79,6 +79,15 @@ impl UbaaClient {
     }
     /// 绑定已捕获的本机撤销版本，不采用或恢复新会话。
     pub fn bind_shared_account(&mut self, guard: Option<super::SharedAccountGuard>) {
+        self.bind_shared_account_with_diagnostics(guard, None);
+    }
+
+    /// 同时传入诊断所需的账号名，仍需与已核验的上游身份比对。
+    pub fn bind_shared_account_with_diagnostics(
+        &mut self,
+        guard: Option<super::SharedAccountGuard>,
+        username: Option<String>,
+    ) {
         let same = match (&self.direct_runtime.shared_account, &guard) {
             (Some(previous), Some(next)) => previous.same_scope(next),
             (None, None) => true,
@@ -90,6 +99,8 @@ impl UbaaClient {
             self.webvpn_runtime.reset_msa();
             self.cloud_print = None;
         }
+        self.raw_diagnostics
+            .bind_shared_account(guard.clone(), username);
         self.direct_runtime.shared_account.clone_from(&guard);
         self.webvpn_runtime.shared_account = guard;
     }

@@ -11,6 +11,7 @@ use super::{HttpFileRange, HttpRequest, HttpResponse, HttpTransferObserver, Http
 use crate::{
     domain::{ConnectionMode, UserProfile},
     error::Result,
+    facade::SharedAccountGuard,
 };
 mod redact;
 
@@ -27,7 +28,7 @@ struct Journal {
     state: SessionState,
     started_ms: u64,
     generation: u64,
-    expected_account: Option<String>,
+    binding: Option<Arc<SharedBinding>>,
     account: Option<VerifiedAccount>,
     attempt: u64,
     sequence: u64,
@@ -47,6 +48,11 @@ enum SessionState {
 
 struct VerifiedAccount {
     school_id: String,
+    username: Option<String>,
+}
+
+struct SharedBinding {
+    guard: SharedAccountGuard,
     username: Option<String>,
 }
 
@@ -105,7 +111,7 @@ impl DiagnosticAttempt {
                 .account
                 .as_ref()
                 .is_some_and(|bound| bound.school_id != school_id)
-            || journal.expected_account.as_deref().is_some_and(|expected| {
+            || journal.expected_account().is_some_and(|expected| {
                 school_id != expected && profile.username.as_deref() != Some(expected)
             })
             || !current()
@@ -150,6 +156,10 @@ impl CaptureScope {
 }
 
 impl Journal {
+    fn expected_account(&self) -> Option<&str> {
+        self.binding.as_ref()?.username.as_deref()
+    }
+
     fn accepts(&self, generation: u64) -> bool {
         generation == self.generation && self.state == SessionState::Open
     }
@@ -164,6 +174,7 @@ impl Journal {
             },
             state,
             generation: self.generation + 1,
+            binding: self.binding.clone(),
             ..Self::default()
         }
     }
@@ -188,11 +199,34 @@ impl RawDiagnostics {
     /// 只在用户主动导出时调用，内容可能包含个人数据和认证凭据。
     #[must_use]
     pub fn export_json(&self) -> String {
+        let binding = self.lock().binding.clone();
+        // 锁内只核对绑定快照。材料事务繁忙时这次导出直接返回空记录。
+        let permit = binding
+            .as_ref()
+            .and_then(|binding| binding.guard.try_acquire_current().ok());
         let journal = self.lock();
+        let binding_confirmed = match (&binding, &journal.binding) {
+            (None, None) => true,
+            (Some(captured), Some(current)) => {
+                permit.is_some()
+                    && Arc::ptr_eq(captured, current)
+                    && journal.expected_account().is_some_and(|expected| {
+                        journal
+                            .account
+                            .as_ref()
+                            .is_some_and(|account| account.matches(expected))
+                    })
+            }
+            _ => false,
+        };
         let records: Vec<Value> = journal
             .records
             .iter()
-            .filter(|record| record.id.attempt.is_none() && journal.accepts(record.id.generation))
+            .filter(|record| {
+                binding_confirmed
+                    && record.id.attempt.is_none()
+                    && journal.accepts(record.id.generation)
+            })
             .filter_map(|record| serde_json::from_str(&record.text).ok())
             .collect();
         json!({
@@ -244,21 +278,45 @@ impl RawDiagnostics {
         Some(generation)
     }
 
-    /// 宿主转交固定共享账号的用户名，认证通过后仍需和上游身份比对。
-    pub fn bind_expected_account(&self, username: String) {
+    pub(crate) fn bind_shared_account(
+        &self,
+        guard: Option<SharedAccountGuard>,
+        username: Option<String>,
+    ) {
         let mut journal = self.lock();
         if journal.state == SessionState::Closed {
             return;
         }
-        if journal
-            .account
-            .as_ref()
-            .is_some_and(|account| !account.matches(&username))
-        {
-            let next = journal.next(SessionState::Open);
-            *journal = next;
-        }
-        journal.expected_account = Some(username);
+        let binding = guard.map(|guard| {
+            let username = username.or_else(|| {
+                let previous = journal.binding.as_ref()?;
+                previous
+                    .guard
+                    .same_scope(&guard)
+                    .then(|| previous.username.clone())
+                    .flatten()
+            });
+            Arc::new(SharedBinding { guard, username })
+        });
+        let expected = binding.as_ref().and_then(|bound| bound.username.as_deref());
+        let clear = (journal.binding.is_some() && binding.is_none())
+            || expected.is_some_and(|expected| {
+                journal
+                    .account
+                    .as_ref()
+                    .is_some_and(|account| !account.matches(expected))
+            });
+        let previous = clear.then(|| {
+            let next = journal.next(if journal.state == SessionState::SignedOut {
+                SessionState::SignedOut
+            } else {
+                SessionState::Open
+            });
+            std::mem::replace(&mut *journal, next)
+        });
+        journal.binding = binding;
+        drop(journal);
+        drop(previous);
     }
 
     pub(crate) fn generation(&self) -> u64 {

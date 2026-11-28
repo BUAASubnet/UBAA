@@ -147,7 +147,7 @@ async fn 受控密码恢复核验前不可导出且取消时保留原记录() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn 共享材料锁延迟核验时隐藏暂存并在核验失败后保留原记录() {
+async fn 共享绑定无法核对或已被另一消费者替换时导出为空() {
     use crate::api::shared_account::BridgeSharedAccount;
 
     let (bridge, scenario, root) = bridge();
@@ -166,6 +166,7 @@ async fn 共享材料锁延迟核验时隐藏暂存并在核验失败后保留�
         .await
         .unwrap();
     verify(&bridge).await.unwrap();
+    assert!(bridge.export_raw_diagnostics().contains(PRIOR));
     scenario.recovery.store(true, Ordering::SeqCst);
     scenario.pause_validation.store(true, Ordering::SeqCst);
     let bridge = Arc::new(bridge);
@@ -199,13 +200,14 @@ async fn 共享材料锁延迟核验时隐藏暂存并在核验失败后保留�
     scenario.validation_released.notified().await;
     assert!(!login.is_finished());
     let report = bridge.export_raw_diagnostics();
-    assert!(report.contains(PRIOR));
+    assert!(!report.contains(PRIOR), "材料事务进行中无法确认当前绑定");
     assert!(!report.contains(RECOVERY));
     std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
     lock.unlock().unwrap();
+    assert!(!bridge.export_raw_diagnostics().contains(PRIOR));
     assert!(login.await.unwrap().is_err());
     let report = bridge.export_raw_diagnostics();
-    assert!(report.contains(PRIOR));
+    assert!(!report.contains(PRIOR));
     assert!(!report.contains(RECOVERY));
 }
 

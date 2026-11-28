@@ -5,6 +5,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_app/src/contracts/backend.dart';
 import 'package:ubaa_app/src/contracts/interactive_auth.dart';
+import 'package:ubaa_app/src/contracts/lifecycle.dart';
 import 'package:ubaa_app/src/controller/error_mapper.dart';
 import '../state/activity.dart';
 import '../state/state.dart' show ControllerState;
@@ -146,6 +147,9 @@ mixin ControllerInteractiveAuthentication on ControllerState {
     UiError? recordedFailure;
     try {
       if (beginning) {
+        if (backend case final RawDiagnosticsLifecycle diagnostics) {
+          diagnostics.endLocalSession();
+        }
         await internalLocalAccountStore?.signOut();
         if (!internalIsCurrentInteractive(
           backend,
