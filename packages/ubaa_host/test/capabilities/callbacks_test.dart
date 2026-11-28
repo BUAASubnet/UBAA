@@ -73,7 +73,6 @@ void _registerCallbackTests() {
     backend.resetReadCalls();
     await shell.onRefresh();
     expect(backend.loadedFeatures, [
-      FeatureId.schedule,
       FeatureId.signin,
       FeatureId.spoc,
       FeatureId.judge,

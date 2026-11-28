@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:meta/meta.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -24,7 +25,8 @@ mixin ControllerHomeSources on ControllerState {
   Future<FeatureResult?> internalReadCachedHomeDay(String date) async {
     final day = homeParseDate(date);
     if (day == null) return null;
-    return _cachedHomeCalendar(this, day, includeCourses: true);
+    return _liveHomeScheduleDay(this, day) ??
+        await _cachedHomeCalendar(this, day, includeCourses: true);
   }
 
   @internal
@@ -66,11 +68,8 @@ mixin ControllerHomeSources on ControllerState {
         ),
       );
     }
-    var cache = internalReadCaches.home;
-    if (cache == null ||
-        !identical(cache.backend, backend) ||
-        cache.lifecycle != internalLifecycleEpoch ||
-        cache.epoch != internalReadCacheEpoch) {
+    var cache = internalCurrentHomeCache;
+    if (cache == null) {
       cache = HomeSupplementCache(
         backend,
         internalLifecycleEpoch,
@@ -84,6 +83,9 @@ mixin ControllerHomeSources on ControllerState {
     }
     final entry = HomeSupplementEntry();
     cache.entries[source] = entry;
+    if (source == HomeSupplement.currentWeek) {
+      internalScheduleRefreshAttemptedAt = clock.now();
+    }
     unawaited(
       internalFetchHomeSupplement(
         cache,

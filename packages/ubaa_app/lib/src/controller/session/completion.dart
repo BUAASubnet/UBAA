@@ -155,6 +155,7 @@ mixin ControllerAuthenticationCompletion on ControllerState {
     if (internalError == null) internalAutomaticCredentialBlocked = false;
     internalManualAuthenticationRequired = false;
     internalSessionRecoveryStatus = SessionRecoveryStatus.ready;
+    internalScheduleRefreshAttemptedAt = null;
     _releaseCompletionLoading();
     internalSetPhase(AppPhase.home);
     unawaited(

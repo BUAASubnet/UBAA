@@ -29,6 +29,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(backend.signedIn, isTrue);
       expect(find.byType(UbaaMainShell), findsOneWidget);
+      expect(backend.features, isNot(contains(FeatureId.schedule)));
+      expect(
+        backend.queries
+            .where((q) => q.view == FeatureQueryView.scheduleWeek)
+            .single
+            .week,
+        10,
+      );
       backend.features.clear();
       backend.queries.clear();
 
@@ -39,7 +47,6 @@ void main() {
       expect(
         backend.features,
         unorderedEquals([
-          FeatureId.schedule,
           FeatureId.signin,
           FeatureId.spoc,
           FeatureId.judge,

@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../parity/backend.dart';
@@ -18,24 +19,48 @@ class GradeWatchBackend extends GradesOldBackend {
     FeatureId feature,
     FeatureQuery query,
   ) async {
-    if (feature == FeatureId.schedule &&
-        {
-          FeatureQueryView.summary,
-          FeatureQueryView.scheduleToday,
-        }.contains(query.view)) {
-      return const FeatureResult.success(
-        resolvedRoute: ConnectionMode.direct,
-        details: [
-          FeatureDetail(
-            title: '合成今日课程',
-            presentation: TodayCoursePresentation(
-              // 成绩提醒夹具保持今日课表；日程切换由独立日历用例覆盖。
-              time: '09:00–待定',
-              place: '合成教学楼 A101',
+    if (feature == FeatureId.schedule) {
+      final today = homeCampusTime(clock.now());
+      if (query.view == FeatureQueryView.scheduleWeeks && query.term != null) {
+        final monday = DateTime(
+          today.year,
+          today.month,
+          today.day - today.weekday + 1,
+        );
+        return FeatureResult.success(
+          resolvedRoute: ConnectionMode.direct,
+          details: [
+            FeatureDetail(
+              title: '合成教学周',
+              presentation: WeekPresentation(
+                requestTerm: query.term!,
+                responseTerm: query.term!,
+                number: 1,
+                current: true,
+                startDate: homeDateKey(monday),
+                endDate: homeDateKey(monday.add(const Duration(days: 6))),
+              ),
             ),
-          ),
-        ],
-      );
+          ],
+        );
+      }
+      if (query.view == FeatureQueryView.scheduleWeek) {
+        return FeatureResult.success(
+          resolvedRoute: ConnectionMode.direct,
+          details: [
+            FeatureDetail(
+              title: '合成今日课程',
+              presentation: ScheduleCoursePresentation(
+                courseCode: 'SCHEDULE-SAFE',
+                dayOfWeek: today.weekday,
+                // 时间待定让成绩提醒用例保留今日课表。
+                beginTime: '09:00',
+                place: '合成教学楼 A101',
+              ),
+            ),
+          ],
+        );
+      }
     }
     final result = await super.loadFeatureQuery(feature, query);
     if (feature != FeatureId.grades ||

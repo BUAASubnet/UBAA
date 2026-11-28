@@ -57,6 +57,10 @@ mixin ControllerOfflineCache on ControllerState {
             .confirmAppServiceAccount();
       }
       for (final projection in projections) {
+        if (projection.feature == FeatureId.schedule &&
+            internalUsesWeeklyHomeSchedule) {
+          continue;
+        }
         final supplement =
             (projection.feature == FeatureId.bykc &&
                 projection.readContext.query?.view ==

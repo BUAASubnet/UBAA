@@ -18,6 +18,7 @@ final class HomeCoordinator {
     required this.changed,
     this.readCachedWeek,
     this.readCachedDay,
+    this.scheduleRefreshDue,
     this.reportUserRejection,
     this.scheduleBackground = scheduleMicrotask,
     DateTime Function()? now,
@@ -29,6 +30,7 @@ final class HomeCoordinator {
   final Future<void> Function(FeatureId) retryMain;
   final Future<FeatureResult?> Function(DateTime)? readCachedWeek;
   final Future<FeatureResult?> Function(String)? readCachedDay;
+  final bool Function()? scheduleRefreshDue;
   final void Function(Object?)? reportUserRejection;
   final void Function(void Function()) scheduleBackground;
   final VoidCallback changed;
@@ -50,6 +52,8 @@ final class HomeCoordinator {
   int _epoch = -1, _generation = 0, _agenda = -1;
   bool _active = false, _online = false, _blocked = false, _disposed = false;
   bool _readDays = false;
+  bool _weeklySchedule = false;
+  int _scheduleRevision = 0;
   bool _forceDayReads = false;
   bool _scheduled = false, _projecting = false, _dirtyProjection = false;
   bool _projected = false;
@@ -64,6 +68,13 @@ final class HomeCoordinator {
   HomeState get state => _state;
   bool _offline = false;
 
+  bool get _canRefreshSchedule =>
+      _active &&
+      !_blocked &&
+      _weeklySchedule &&
+      !_supplementTasks.containsKey(HomeSupplement.currentWeek) &&
+      scheduleRefreshDue?.call() == true;
+
   void update({
     required Object owner,
     Object? contentScope,
@@ -75,11 +86,19 @@ final class HomeCoordinator {
     required bool blocked,
     required bool foreground,
     bool readDays = true,
+    bool weeklySchedule = false,
+    int scheduleRevision = 0,
     bool offline = false,
   }) {
     if (_disposed) return;
     final offlineChanged = offline != _offline;
     _offline = offline;
+    final scheduleChanged =
+        weeklySchedule != _weeklySchedule ||
+        scheduleRevision != _scheduleRevision;
+    _weeklySchedule = weeklySchedule;
+    _scheduleRevision = scheduleRevision;
+    if (scheduleChanged) _cachedDayTasks.clear();
     final newOwner = owner != _owner;
     final nextContentScope = contentScope ?? owner;
     final newContentScope = nextContentScope != _contentScope;
@@ -129,7 +148,7 @@ final class HomeCoordinator {
     _blocked = blocked;
     _snapshots = Map.of(snapshots);
     if (newOwner || newEpoch) {
-      _forceDayReads = !newOwner;
+      _forceDayReads = _weeklySchedule ? _refresh != null : !newOwner;
       _epoch = epoch;
       // 新的一轮刷新重新核验展示日期；当前内容仍保留。
       _dayAttempts.clear();
@@ -173,7 +192,9 @@ final class HomeCoordinator {
         blockingChanged ||
         ready ||
         daysReady ||
-        offlineChanged) {
+        offlineChanged ||
+        scheduleChanged ||
+        _canRefreshSchedule) {
       _state = _compose();
       _schedule();
     }
@@ -205,18 +226,24 @@ final class HomeCoordinator {
       if (_disposed) return;
       _now = clock();
       if (_active && !_blocked) {
+        if (_canRefreshSchedule) {
+          unawaited(_load(HomeSupplement.currentWeek, force: true));
+        }
         if (_online) {
           for (final source in HomeSupplement.values) {
+            if (_weeklySchedule && source == HomeSupplement.currentWeek) {
+              continue;
+            }
             if (_supplementAttempts.add(source)) unawaited(_load(source));
           }
         }
-        final schedule = _scheduleState();
         if (_readDays) _restoreVisibleDay();
-        if (_online &&
-            _readDays &&
-            schedule.remote &&
-            _dayAttempts.add(schedule.date)) {
-          unawaited(_loadDay(schedule.date, force: _forceDayReads));
+        if (_online && _readDays) {
+          for (final date in _scheduleDates()) {
+            if (_dayAttempts.add(date)) {
+              unawaited(_loadDay(date, force: _forceDayReads));
+            }
+          }
         }
         if (_dirtyProjection && !_projecting) unawaited(_project());
       }
@@ -297,7 +324,10 @@ final class HomeCoordinator {
       } on Object catch (error, stack) {
         complete.completeError(error, stack);
       } finally {
-        if (identical(_refresh, complete.future)) _refresh = null;
+        if (identical(_refresh, complete.future)) {
+          _refresh = null;
+          if (_weeklySchedule) _forceDayReads = false;
+        }
         _publish();
       }
     }());

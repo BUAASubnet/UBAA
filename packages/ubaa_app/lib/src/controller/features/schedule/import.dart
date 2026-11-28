@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:meta/meta.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -50,6 +51,9 @@ mixin ControllerScheduleImport on ControllerState {
           account == internalLocalAccount?.id,
     );
     internalScheduleImportScopes[term] = scope;
+    if (term == internalAgendaSchoolScope?.term) {
+      internalScheduleRefreshAttemptedAt = clock.now();
+    }
     internalScheduleImports[term] = const ScheduleImportState(
       status: ScheduleImportStatus.running,
     );
@@ -115,8 +119,11 @@ mixin ControllerScheduleImport on ControllerState {
         if (progress.finished) {
           if (progress.saved && scope.valid) {
             internalAgendaEpoch++;
-            internalNotify();
             await _publishImportedWeek(term, scope, progress.route);
+            if (scope.valid) {
+              internalInvalidateHomeSchedule();
+              internalNotify();
+            }
           }
           break;
         }

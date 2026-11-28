@@ -368,6 +368,11 @@ mixin ControllerOfflineStartup on ControllerState {
       internalError = session.error;
       if (result case ControllerRecoveredSession(:final profile)) {
         internalUser = profile;
+        if (request.replacedRoute != null ||
+            (request.replacedAllRoutes &&
+                internalBackend is! RequiredSessionBackend)) {
+          internalScheduleRefreshAttemptedAt = null;
+        }
         internalInvalidateReadPlansAfterLogin(request);
       }
     }
