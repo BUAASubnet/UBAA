@@ -32,6 +32,8 @@
 
 地址和 `Location` 的查询与片段均遮盖票据、签名、账号及媒体密钥。JSON 正文及其字符串化的 JSON 对象和数组也按同一规则处理，字符串化字段仍保持字符串。研讨室业务登录响应中的 `access_token`，以及验证码挑战响应中的 `secretKey` 和 `token`，在 Direct 和 WebVPN 两条路线均会遮盖。课堂签名、签名映射、casapi 及网关 Cookie 快照不录制正文。`body_capture=redacted` 表示正文已处理，`body_bytes` 仍是原始大小。
 
+研讨室门锁读取响应遮盖门锁码 `qrCode`、有效期原文 `dueDate` 和预约摘要 `orderView`，保留 HTTP 状态、耗时和业务信封中的普通字段。
+
 `redaction_scope=selected_fields` 表示只遮盖指定字段。其余响应仍可能包含个人数据、Cookie 和业务 Token，只私下发送给可信任的维护者，不发到群聊、论坛或 GitHub Issues 等公开场所。该信息不自动上传，不保存到偏好存储。
 
 完整诊断只导出已确认属于当前绑定账号的响应。原始缓冲保存在 Core 内存中。同一账号在不同路线上的已确认记录可以合并，派生读取沿用原路线的归属。普通错误历史仍可保留七天。

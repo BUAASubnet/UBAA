@@ -198,11 +198,15 @@ pub(super) fn body(request_url: &str, bytes: &[u8]) -> Option<String> {
     };
     let cgyy_login = path.path().ends_with("/venue-zhjs-server/api/login");
     let cgyy_captcha = path.path().ends_with("/venue-zhjs-server/api/captcha/get");
+    let cgyy_lock = path
+        .path()
+        .ends_with("/venue-zhjs-server/api/orders/lock/code");
     let private_field = |key: &str| {
         private(key)
             || (cgyy_login && key.eq_ignore_ascii_case("access_token"))
             || (cgyy_captcha
                 && (key.eq_ignore_ascii_case("secretKey") || key.eq_ignore_ascii_case("token")))
+            || (cgyy_lock && matches!(key, "qrCode" | "dueDate" | "orderView"))
     };
     fields(&mut data, &private_field).then(|| data.to_string())
 }

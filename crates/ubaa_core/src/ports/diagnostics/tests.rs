@@ -210,14 +210,89 @@ async fn 原始响应保留未知字段重复响应头和重试顺序() {
     );
 }
 
-struct CgyyDiagnosticTransport(Mutex<VecDeque<(HttpRequest, HttpResponse)>>);
+struct DiagnosticFixtureTransport(Mutex<VecDeque<(HttpRequest, HttpResponse)>>);
 
 #[async_trait]
-impl HttpTransport for CgyyDiagnosticTransport {
+impl HttpTransport for DiagnosticFixtureTransport {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
         let (expected, response) = self.0.lock().unwrap().pop_front().unwrap();
         assert_eq!(request, expected);
         Ok(response)
+    }
+}
+
+async fn record_exchanges(
+    route: ConnectionMode,
+    exchanges: Vec<(HttpRequest, HttpResponse)>,
+) -> String {
+    let diagnostics = RawDiagnostics::default();
+    diagnostics.enable();
+    let owner = bind(&diagnostics);
+    let transport = RecordingTransport {
+        inner: DiagnosticFixtureTransport(Mutex::new(exchanges.iter().cloned().collect())),
+        diagnostics: diagnostics.clone(),
+        route,
+    };
+    for (request, response) in exchanges {
+        assert_eq!(
+            diagnostics
+                .capture_for(owner, transport.execute(request))
+                .await
+                .unwrap(),
+            response
+        );
+    }
+    diagnostics.export_json()
+}
+
+fn route_url(route: ConnectionMode, direct: &str) -> String {
+    match route {
+        ConnectionMode::Direct => direct.into(),
+        ConnectionMode::WebVpn => crate::connection::to_webvpn_url(direct).unwrap(),
+    }
+}
+
+#[tokio::test]
+async fn 门锁诊断遮蔽专用显示材料并保留普通字段() {
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let url = route_url(
+            route,
+            "https://cgyy.buaa.edu.cn/venue-zhjs-server/api/orders/lock/code",
+        );
+        let body = json!({
+            "code": 200,
+            "message": "读取成功",
+            "data": {
+                "qrCode": "fixture-lock-code",
+                "dueDate": "fixture-lock-due",
+                "orderView": {
+                    "tradeNo": "fixture-lock-order",
+                    "orderName": "fixture-lock-name",
+                    "reservationDate": "fixture-lock-date",
+                },
+            },
+        });
+        let text = record_exchanges(
+            route,
+            vec![(
+                HttpRequest::get(&url),
+                HttpResponse::new(200, &url, body.to_string().into_bytes()),
+            )],
+        )
+        .await;
+        assert!(
+            !text.contains("fixture-lock-"),
+            "{route:?} 的门锁材料进入了诊断"
+        );
+        let report: Value = serde_json::from_str(&text).unwrap();
+        let record = &report["records"][0];
+        assert!(record["elapsed_ms"].is_u64());
+        assert_eq!(record["response"]["status"], 200);
+        assert_eq!(record["response"]["body_capture"], "redacted");
+        let body: Value =
+            serde_json::from_str(record["response"]["body"].as_str().unwrap()).unwrap();
+        assert_eq!(body["code"], 200);
+        assert_eq!(body["message"], "读取成功");
     }
 }
 
@@ -314,7 +389,7 @@ async fn 研讨室诊断遮蔽凭据并保留普通字段() {
         let owner = bind(&diagnostics);
         let exchanges = cgyy_diagnostic_exchanges(route);
         let transport = RecordingTransport {
-            inner: CgyyDiagnosticTransport(Mutex::new(exchanges.iter().cloned().collect())),
+            inner: DiagnosticFixtureTransport(Mutex::new(exchanges.iter().cloned().collect())),
             diagnostics: diagnostics.clone(),
             route,
         };
