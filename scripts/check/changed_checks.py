@@ -228,7 +228,14 @@ OHOS = ('apps/ubaa_ohos/', 'packages/ubaa_bindings/ohos/', 'packages/flutter_sec
 DOCUMENT_ROOTS = ('docs/', 'scripts/', '.github/', 'crates/ubaa_command/', 'tools/core_live/',
                   'crates/ubaa_core/', 'crates/ubaa_flutter_bridge/', 'crates/ubaa_test_support/',
                   *OHOS, *(folder + '/' for folder in PACKAGES.values()))
-SCRIPT_EXTENSIONS = {'.py', '.sh', '.cjs', '.js', '.mjs', '.ts', '.pl', '.yml', '.yaml', '.json', '.txt', '.env'}
+SCRIPT_EXTENSIONS = {'.dart', '.py', '.sh', '.cjs', '.js', '.mjs', '.ts', '.pl', '.yml', '.yaml', '.json', '.txt', '.env'}
+DART_STRUCTURE_FILES = {
+    'scripts/check/dart_sources.py', 'scripts/check/structure/dart_ast.dart',
+    'scripts/check/structure/dart_guard.py', 'scripts/tests/structure/dart_fixtures.py',
+    'scripts/check/structure/ratchet.py', 'scripts/lib/source_files.py',
+    *(f'scripts/check/structure/baseline/{rule}.json'
+      for rule in ('A3', 'B1', 'B2', 'B2-params', 'C1-Dart')),
+}
 MAINTENANCE_INPUTS = {
     'justfile', 'scripts/check/shell.sh', 'scripts/tests/maintenance-gates.sh',
     'scripts/build/flutter.sh', 'scripts/release/verify-flutter-artifact.sh',
@@ -294,9 +301,13 @@ def select_checks(root, paths, mode='commit', previous=None):
     if mode not in {'commit', 'full'}:
         raise ValueError('检查模式只接受 commit 或 full')
     paths = tuple(paths)
-    structure = any(changes_handwritten_source(root, path, previous)
-                    or (path.startswith(('apps/', 'packages/')) and path.endswith('/pubspec.yaml'))
-                    for path in paths)
+    handwritten = {path for path in paths if changes_handwritten_source(root, path, previous)}
+    dart_manifests = {path for path in paths if path.startswith(('apps/', 'packages/'))
+                      and path.endswith('/pubspec.yaml')}
+    structure = bool(handwritten or dart_manifests)
+    dart_structure = (bool(dart_manifests or DART_STRUCTURE_FILES.intersection(paths)
+                           or {'pubspec.yaml', 'pubspec.lock'}.intersection(paths))
+                      or any(path.endswith('.dart') for path in handwritten))
     selected, production = set(), set()
     rust_paths, risk_paths, native_checks = set(), set(), set()
     rust_crates = set()
@@ -438,7 +449,7 @@ def select_checks(root, paths, mode='commit', previous=None):
     docs = any(path.endswith('.md') for path in paths)
     return {'rust': bool(rust_paths) or full, 'rust_crates': sorted(rust_crates),
             'rust_workspace': bool(rust_paths & {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'}),
-            'scripts': scripts, 'structure': structure, 'docs': docs, 'full': full, 'risk': risk and not full,
+            'scripts': scripts, 'structure': structure, 'dart_structure': dart_structure, 'docs': docs, 'full': full, 'risk': risk and not full,
             'cargo_lock': scripts or docs,
             'maintenance': maintenance,
             'live_launchers': any(path.startswith('scripts/live/') or path in LIVE_LAUNCHER_INPUTS
@@ -468,7 +479,9 @@ def commands(plan):
         result.append(['just', 'check-strict'])
     else:
         if plan['structure'] and not plan['scripts']:
-            result.append(['just', 'structure-check'])
+            result.append(['just', 'structure-source-check'])
+        if plan['dart_structure']:
+            result.append(['just', 'structure-dart-check'])
         crates = [] if plan['rust_workspace'] else plan['rust_crates']
         if plan['rust']:
             result.append(['just', 'check', *crates])

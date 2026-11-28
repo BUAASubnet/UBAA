@@ -6,7 +6,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from repo import ROOT as REPOSITORY
-from source_files import classify
+from source_files import classify, git_blobs, git_entries, third_party, worktree_paths
 
 WORD = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
 
@@ -178,6 +178,18 @@ def workspace_for(root):
 def package_manifest(path):
     return (path.startswith(('apps/', 'packages/'))
             and path.count('/') == 2 and path.endswith('/pubspec.yaml'))
+
+
+def dart_input(path):
+    return not third_party(path) and (path.endswith('.dart') or package_manifest(path))
+
+
+def dart_snapshot(root, *, index=False, reference=None):
+    if index or reference:
+        return git_blobs(root, [(path, oid) for path, oid, mode in git_entries(root, reference)
+                                if dart_input(path) and mode in {'100644', '100755'}])
+    return {path: (root / path).read_bytes() for path in worktree_paths(root)
+            if dart_input(path) and (root / path).is_file()}
 
 
 class SourceClosure:

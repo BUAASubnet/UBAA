@@ -78,9 +78,23 @@ test("dev Flutter 在静态分析后把选中的包传给非 golden 测试入口
   const commands = flutter.steps.filter((step) => step.run);
   assert.deepEqual(commands.map(({ run }) => run), [
     "bash scripts/check/flutter-workspace.sh analyze",
+    "just structure-dart-check",
     'bash scripts/check/flutter-workspace.sh test-non-golden "$FLUTTER_PACKAGES"',
   ]);
-  assert.equal(commands[1].env.FLUTTER_PACKAGES, "${{ needs.changes.outputs.flutter_packages }}");
+  assert.equal(commands.at(-1).env.FLUTTER_PACKAGES, "${{ needs.changes.outputs.flutter_packages }}");
+});
+test("Flutter 在根依赖解析后运行 Dart AST 守卫并传递比较基线", () => {
+  for (const [workflowName, jobName, baseline] of [
+    ["dev", "flutter", "${{ github.event.pull_request.base.sha || github.event.before }}"],
+    ["ci", "flutter-analysis", "${{ github.event.pull_request.base.sha }}"],
+  ]) {
+    const { steps } = workflow(workflowName).jobs[jobName];
+    const analyze = steps.findIndex(step => step.run === "bash scripts/check/flutter-workspace.sh analyze");
+    const guard = steps.findIndex(step => step.run === "just structure-dart-check");
+    assert.ok(analyze >= 0 && guard > analyze, workflowName);
+    assert.equal(steps[guard].env?.UBAA_STRUCTURE_BASE, baseline, workflowName);
+    assert.equal(steps.find(step => step.uses?.startsWith("actions/checkout@")).with?.["fetch-depth"], 0);
+  }
 });
 test("dev 夜间定时或手动运行，以只读权限复用 dev 的完整验收", () => {
   const nightly = workflow("dev-nightly");

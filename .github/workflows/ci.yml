@@ -195,6 +195,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           ref: ${{ inputs.checkout_ref }}
       - uses: ./.github/actions/toolchain
         with:
@@ -202,6 +203,10 @@ jobs:
       - uses: ./.github/actions/flutter
       - name: 全工作区统一格式和静态分析
         run: bash scripts/check/flutter-workspace.sh analyze
+      - name: 检查 Dart AST 结构额度
+        env:
+          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha }}
+        run: just structure-dart-check
 
   flutter-tests:
     needs: plan

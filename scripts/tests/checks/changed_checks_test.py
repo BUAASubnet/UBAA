@@ -33,7 +33,7 @@ class ChangedChecksTest(unittest.TestCase):
                 self.assertTrue(any(command[:2] == ['just', 'check'] and 'ubaa-core' in command
                                     for command in gates.commands(plan)))
                 self.assertEqual(plan['native'], [])
-                self.assertIn(['just', 'structure-check'], gates.commands(plan))
+                self.assertIn(['just', 'structure-source-check'], gates.commands(plan))
 
     def test_auth_storage_and_bridge_api_use_l1_plus(self):
         for path in ['crates/ubaa_core/src/auth/automatic.rs',
@@ -45,7 +45,7 @@ class ChangedChecksTest(unittest.TestCase):
                 self.assertTrue(plan['risk'])
                 self.assertEqual(plan['packages'], [])
                 self.assertTrue(any(command[:2] == ['just', 'check-risk'] for command in gates.commands(plan)))
-                self.assertIn(['just', 'structure-check'], gates.commands(plan))
+                self.assertIn(['just', 'structure-source-check'], gates.commands(plan))
 
     def test_plain_docs_and_scripts_select_only_relevant_checks(self):
         common = [['just', 'check-sensitive'], ['git', 'diff', '--check']]
@@ -66,20 +66,30 @@ class ChangedChecksTest(unittest.TestCase):
                      'apps/ubaa_ohos/pubspec.yaml', 'services/app_service/src/version.mjs'):
             with self.subTest(path=path):
                 commands = gates.commands(self.plan(path))
-                self.assertIn(['just', 'structure-check'], commands)
+                self.assertIn(['just', 'structure-source-check'], commands)
                 self.assertNotIn(['just', 'module-check'], commands)
+
+    def test_Dart结构检查选择手写源码及AST守卫输入(self):
+        for path in ('packages/ubaa_ui/lib/src/example.dart',
+                     'apps/ubaa_ohos/lib/main.dart',
+                     'scripts/check/structure/baseline/C1-Dart.json',
+                     'scripts/check/structure/dart_ast.dart'):
+            with self.subTest(path=path):
+                self.assertIn(['just', 'structure-dart-check'], gates.commands(self.plan(path)))
+        self.assertNotIn(['just', 'structure-dart-check'],
+                         gates.commands(self.plan('crates/ubaa_core/src/domain/projection.rs')))
 
     def test_structure_skips_generated_and_vendored_sources(self):
         for path in ('packages/ubaa_bindings/lib/src/rust/frb_generated.dart',
                      'packages/ubaa_bindings/cargokit/build_tool/lib/build_tool.dart'):
             with self.subTest(path=path):
-                self.assertNotIn(['just', 'structure-check'], gates.commands(self.plan(path)))
+                self.assertNotIn(['just', 'structure-source-check'], gates.commands(self.plan(path)))
 
     def test_script_check_already_includes_structure_check(self):
         commands = gates.commands(self.plan('scripts/check/docs_links.py',
                                             'packages/ubaa_ui/lib/src/example.dart'))
         self.assertIn(['just', 'script-check', 'scoped'], commands)
-        self.assertNotIn(['just', 'structure-check'], commands)
+        self.assertNotIn(['just', 'structure-source-check'], commands)
 
     def test_maintenance_gate_follows_artifact_and_permission_inputs(self):
         command = ['bash', './scripts/tests/maintenance-gates.sh']

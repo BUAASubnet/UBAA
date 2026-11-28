@@ -9,11 +9,11 @@ import sys
 sys.dont_write_bytecode = True
 CHECK_DIR = Path(__file__).resolve().parent
 sys.path[:0] = [str(CHECK_DIR), str(CHECK_DIR.parent / 'lib'), str(CHECK_DIR / 'structure')]
-from dart_sources import SourceClosure, package_manifest, workspace_for
+from dart_sources import SourceClosure, dart_snapshot, workspace_for
 from dart_layers import layer_violations
 from ratchet import compare_snapshots, comparison_ref
 from repo import ROOT
-from source_files import git, git_blobs, git_entries, third_party, worktree_paths
+from source_files import git
 
 
 def libraries(closure):
@@ -114,18 +114,6 @@ def inspect(root, limit, package_name=None, package_lib=None):
 
 def size_limit(path):
     return 2000 if path.startswith('packages/ubaa_ui/') else 1000
-
-
-def dart_input(path):
-    return not third_party(path) and (path.endswith('.dart') or package_manifest(path))
-
-
-def dart_snapshot(root, *, index=False, reference=None):
-    if index or reference:
-        return git_blobs(root, [(path, oid) for path, oid, mode in git_entries(root, reference)
-                                if dart_input(path) and mode in {'100644', '100755'}])
-    return {path: (root / path).read_bytes() for path in worktree_paths(root)
-            if dart_input(path) and (root / path).is_file()}
 
 
 def measure(root, contents):

@@ -81,7 +81,9 @@ jobs:
     if: needs.changes.outputs.flutter == 'true'
     runs-on: ubuntu-latest
     steps:
-      - *checkout
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - uses: ./.github/actions/toolchain
         with:
           rust: false
@@ -89,6 +91,10 @@ jobs:
         uses: ./.github/actions/flutter
       - name: 检查 Dart 格式和静态分析
         run: bash scripts/check/flutter-workspace.sh analyze
+      - name: 检查 Dart AST 结构额度
+        env:
+          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: just structure-dart-check
       - name: 测试受影响的 Flutter 包（排除 golden）
         env:
           FLUTTER_PACKAGES: ${{ needs.changes.outputs.flutter_packages }}
