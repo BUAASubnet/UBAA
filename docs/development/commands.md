@@ -106,7 +106,7 @@ just check-changed base=<阶段开始提交> mode=full
 
 `script-check` 与 `check-strict` 共用 `_script-contracts`，执行脚本自测、原生清单、源码布局和依赖图、合同版本和差异空白检查。两者也通过 `_script-specialized` 执行维护与 live launcher 合同、隐私政策、文档断链、工具版本、产品版本和 Cargo 命令锁定检查。`script-check scoped` 由按改动检查分开选择专项。`check-strict` 还执行 Dart AST 与 Rust 结构检查、Cargo metadata、fmt、Clippy、Core 合同、其余 workspace 测试、构建和 Rustdoc。
 
-结构 baseline 放在 `scripts/check/structure/baseline/`。实测值超过默认阈值且没有存量额度，或超过已登记额度时，检查失败。实测值降低后可收紧额度，额度清空后保留内容为 `{}` 的文件。按改动检查将显式基线用于比较额度，默认与本地 HEAD 比较。dev 推送检查使用推送前提交，PR 使用目标提交。
+结构 baseline 放在 `scripts/check/structure/baseline/`。实测值超过默认阈值且没有存量额度，或超过已登记额度时，检查失败。实测值降低后可收紧额度，额度清空后保留内容为 `{}` 的文件。按改动检查将显式基线用于比较额度，默认与本地 HEAD 比较。dev 推送检查使用推送前提交，PR 使用目标提交。各规则的执行入口和失败夹具见[结构与合同规则登记](guard-rules.md)。
 
 Dart AST 检查复用 `just flutter-dependencies` 准备的根包配置，分别核对暂存区与工作区。A3 的函数行数上限是 100，B1 的普通形参上限是 7，B2 的构造形参上限是 15。B2 同时冻结 `UbaaMainShell`、`FeatureDetailView`、`FeatureDetailList`、`UbaaAppHost` 和 `AgendaView` 的构造形参名，可以删除既有名称。C1 阻止给自有枚举和 sealed 类型新增无条件的 `default:` 或 `_` 兜底。确需兜底时，在对应分支紧上一行写 `// structure: open-set <理由>`。
 
