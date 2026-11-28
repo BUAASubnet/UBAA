@@ -85,6 +85,11 @@ class ChangedChecksTest(unittest.TestCase):
         commands = gates.commands(self.plan('crates/ubaa_command/src/io/schema.rs'))
         self.assertIn(['just', 'script-check', 'scoped'], commands)
 
+    def test_显式基线时即使只改测试也检查提交说明(self):
+        plan = self.plan('packages/ubaa_app/test/sample_test.dart')
+        self.assertIn(['just', 'test-diff-check'], gates.commands(plan, compare_commits=True))
+        self.assertNotIn(['just', 'test-diff-check'], gates.commands(plan))
+
     def test_Rust结构检查选择手写源码及Clippy守卫输入(self):
         for path in ('crates/ubaa_core/src/domain/projection.rs', 'tools/core_live/src/main.rs',
                      'scripts/check/structure/baseline/F1.json',

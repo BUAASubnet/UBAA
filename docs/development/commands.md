@@ -114,6 +114,8 @@ Rust C1 读取当前平台上 Cargo 工作区各构建目标的 Clippy JSON 诊�
 
 P3 通过 `just script-check` 核对 CLI JSON Schema，通过 `just structure-dart-check` 核对已生成的 Bridge Dart 公开 DTO 与签名。任何快照形状变化均须提升对应合同版本。按 [Bridge 合同](../contracts/flutter-bridge.md)更新 Rust 和 Dart 后，用 `python3 scripts/check/structure/contract_shape.py bridge --write` 更新快照。CLI 用同一命令的 `cli --write` 参数。合并验收另用 FRB 重新生成检查核对 Rust 源码和 Dart 绑定。
 
+T4 通过 `just test-diff-check` 检查比较基线到 HEAD 的测试提交。本地用 `just check-changed base=<基线>` 执行，dev 推送使用推送前提交，PR 使用目标提交。检测到 Rust 或 Dart 常见断言反转、新增跳过或删除具名测试时，在对应提交正文写 `覆盖由哪里保留：…`，指出保留行为的用例或已变更的合同。合并提交检查相对于各父提交均新增的改动。
+
 live launcher 合同使用假程序和虚构凭据，不请求学校。
 
 `just dependency-audit`（由 `scripts/release/dependency-audit.sh` 实现）是独立的联网入口：

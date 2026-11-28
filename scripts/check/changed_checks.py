@@ -486,8 +486,10 @@ def select_checks(root, paths, mode='commit', previous=None):
             'notes': sorted(notes)}
 
 
-def commands(plan):
+def commands(plan, *, compare_commits=False):
     result = [['just', 'check-sensitive'], ['git', 'diff', '--check']]
+    if compare_commits and not (plan['scripts'] or plan['full']):
+        result.append(['just', 'test-diff-check'])
     if plan['app_service_content']:
         result.append(['just', 'app-service-content-check'])
     if plan['app_service']:
@@ -541,13 +543,14 @@ def main():
         return
     plan = select_checks(ROOT, paths, args.mode, previous_reader(ROOT, args.base))
     level = 'full' if plan['full'] else 'L1+' if plan['risk'] else 'L1'
-    print(json.dumps({'级别': level, '改动': paths, '命令': commands(plan), '专项说明': plan['notes']},
+    checks = commands(plan, compare_commits=bool(args.base))
+    print(json.dumps({'级别': level, '改动': paths, '命令': checks, '专项说明': plan['notes']},
                      ensure_ascii=False, indent=2), flush=True)
     if args.run:
         environment = os.environ.copy()
         if args.base:
             environment['UBAA_STRUCTURE_BASE'] = args.base
-        for command in commands(plan):
+        for command in checks:
             subprocess.run(command, cwd=ROOT, env=environment, check=True)
 
 
