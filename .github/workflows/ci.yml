@@ -71,12 +71,18 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           ref: ${{ inputs.checkout_ref }}
       - uses: ./.github/actions/toolchain
       - uses: ./.github/actions/rust_cache
         with:
           kind: checks
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: 检查 Rust 枚举通配和 lint 抑制理由
+        if: runner.os == 'Linux'
+        env:
+          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha }}
+        run: just structure-rust-check
       - name: 默认 feature 与测试注入边界
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp

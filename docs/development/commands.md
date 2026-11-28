@@ -30,7 +30,7 @@ just check-changed base=<阶段开始提交>
 ```
 
 - `just check-changed` 默认覆盖暂存、未暂存、未跟踪、移动与删除；显式基线还覆盖分支上的提交。它调用 `scripts/check/changed_checks.py`，自动选择 L1 或 L1+。
-- 手写源码或自有 Dart 包的 pubspec 改动会选中 `just structure-source-check`。手写 Dart 源码、Pub 清单或 Dart AST 检查器改动还会选中 `just structure-dart-check`。脚本或完整验收已包含的检查只执行一次。
+- 手写源码或自有 Dart 包的 pubspec 改动会选中 `just structure-source-check`。手写 Dart 源码、Pub 清单或 Dart AST 检查器改动还会选中 `just structure-dart-check`。手写 Rust 源码、Cargo 工作区配置或 Rust 结构检查器改动会选中 `just structure-rust-check`。脚本或完整验收已包含的检查只执行一次。
 - 需要完整确定性验收时显式使用 `mode=full`。仓库没有 `mode=push`。
 
 | 改动 | 提交前执行范围 |
@@ -40,7 +40,7 @@ just check-changed base=<阶段开始提交>
 | 应用服务源码、配置、Schema、共享样例及相关门禁脚本 | 在原有检查范围上增加 `just app-service-check`；Schema 和共享样例仍触发完整验收 |
 | 公告来源、渠道配置、应用服务发布工具或内容校验及其依赖 | 运行 `just app-service-content-check`；公告来源、站点代码或共用解析器变化时另构建文档站 |
 | 网站隐私政策或应用内政策生成物 | 检查正文摘要、元数据和生成物；完整与脚本门禁已包含政策检查 |
-| 普通 Rust / CLI 展示代码 | L1：敏感扫描、差异空白、`just structure-source-check` 和 `just check` |
+| 普通 Rust / CLI 展示代码 | L1：敏感扫描、差异空白、`just structure-source-check`、`just structure-rust-check` 和 `just check` |
 | 普通 Dart 展示代码、资源或测试 | Dart 手写源码执行结构检查。生产代码沿本地普通依赖和开发依赖选择消费者，普通测试只检查所属包 |
 | 原生平台目录或原生测试 | 官方宿主按路径选择 Flutter 包和对应原生集成用例。FFI 或安全边界按高风险路径追加专项检查，OHOS 另行验证 |
 | 安全、协议、并发、存储、公共合同、跨语言边界、依赖配置或未知影响 | L1+ 或完整确定性验收，由选择脚本按路径和依赖结果决定；无法判断时进入完整验收 |
@@ -78,9 +78,10 @@ just check-changed base=<阶段开始提交> mode=full
 
 | 入口 | 实际范围和失败条件 |
 |---|---|
-| `just structure-check` | 运行源码分类、布局和依赖图检查及 Dart AST 棘轮 |
+| `just structure-check` | 运行源码布局、Dart 依赖图、Dart AST 和 Rust 结构检查 |
 | `just structure-source-check` | 运行 `layout-check` 和 `module-check` |
 | `just structure-dart-check` | 用根 Pub 工作区的 analyzer 核对手写生产 Dart 的函数行数、参数数、构造参数数和自有枚举或 sealed 类型的 switch 兜底 |
+| `just structure-rust-check` | 离线运行 Clippy 枚举通配专项，检查 Rust lint 抑制属性的理由 |
 | `just layout-check` | 手写源码 1000 行、每目录直属源码 16 个，以及目录命名。现有超限由 A1 baseline 限定 |
 | `just check-sensitive` | 分别扫描 index blob 与未忽略工作区候选；读取或工具失败非零 |
 | `just docs-link-check` | 只读检查 Markdown 相对目标、站内路由及标题锚点；历史范围见下文 |
@@ -103,11 +104,13 @@ just check-changed base=<阶段开始提交> mode=full
 | `just flutter-codegen-check` | 锁定 FRB codegen 2.13.0 重生成，只写 FRB 生成路径并格式化生成 Rust 文件，检查 index、工作区及未跟踪生成文件；禁用 Web 输出 |
 | `git diff --check` | 检查当前差异中的空白错误；提交前另查 `git diff --cached --check`，验收提交范围时传入基线 |
 
-`script-check` 与 `check-strict` 共用 `_script-contracts`，执行脚本自测、原生清单、源码布局和依赖图、合同版本和差异空白检查。两者也通过 `_script-specialized` 执行维护与 live launcher 合同、隐私政策、文档断链、工具版本、产品版本和 Cargo 命令锁定检查。`script-check scoped` 由按改动检查分开选择专项。`check-strict` 还执行 Dart AST 棘轮、Cargo metadata、fmt、Clippy、Core 合同、其余 workspace 测试、构建和 Rustdoc。
+`script-check` 与 `check-strict` 共用 `_script-contracts`，执行脚本自测、原生清单、源码布局和依赖图、合同版本和差异空白检查。两者也通过 `_script-specialized` 执行维护与 live launcher 合同、隐私政策、文档断链、工具版本、产品版本和 Cargo 命令锁定检查。`script-check scoped` 由按改动检查分开选择专项。`check-strict` 还执行 Dart AST 与 Rust 结构检查、Cargo metadata、fmt、Clippy、Core 合同、其余 workspace 测试、构建和 Rustdoc。
 
 结构 baseline 放在 `scripts/check/structure/baseline/`。实测值超过默认阈值且没有存量额度，或超过已登记额度时，检查失败。实测值降低后可收紧额度，额度清空后保留内容为 `{}` 的文件。按改动检查将显式基线用于比较额度，默认与本地 HEAD 比较。dev 推送检查使用推送前提交，PR 使用目标提交。
 
 Dart AST 检查复用 `just flutter-dependencies` 准备的根包配置，分别核对暂存区与工作区。A3 的函数行数上限是 100，B1 的普通形参上限是 7，B2 的构造形参上限是 15。B2 同时冻结 `UbaaMainShell`、`FeatureDetailView`、`FeatureDetailList`、`UbaaAppHost` 和 `AgendaView` 的构造形参名，可以删除既有名称。C1 阻止给自有枚举和 sealed 类型新增无条件的 `default:` 或 `_` 兜底。确需兜底时，在对应分支紧上一行写 `// structure: open-set <理由>`。
+
+Rust C1 读取当前平台上 Cargo 工作区各构建目标的 Clippy JSON 诊断，只计自有枚举的通配。F1 检查手写 Rust 中的 `allow` 和 `expect` 属性，包括 `cfg_attr` 里的条件属性。新增抑制在属性内写非空的 `reason`。dev 推送及完整验收的 Linux Rust 作业都执行这两项检查。
 
 live launcher 合同使用假程序和虚构凭据，不请求学校。
 

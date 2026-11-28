@@ -79,6 +79,15 @@ class ChangedChecksTest(unittest.TestCase):
         self.assertNotIn(['just', 'structure-dart-check'],
                          gates.commands(self.plan('crates/ubaa_core/src/domain/projection.rs')))
 
+    def test_Rust结构检查选择手写源码及Clippy守卫输入(self):
+        for path in ('crates/ubaa_core/src/domain/projection.rs', 'tools/core_live/src/main.rs',
+                     'scripts/check/structure/baseline/F1.json',
+                     'scripts/check/structure/rust_guard.py'):
+            with self.subTest(path=path):
+                self.assertIn(['just', 'structure-rust-check'], gates.commands(self.plan(path)))
+        self.assertNotIn(['just', 'structure-rust-check'],
+                         gates.commands(self.plan('packages/ubaa_domain/lib/example.dart')))
+
     def test_structure_skips_generated_and_vendored_sources(self):
         for path in ('packages/ubaa_bindings/lib/src/rust/frb_generated.dart',
                      'packages/ubaa_bindings/cargokit/build_tool/lib/build_tool.dart'):

@@ -236,6 +236,13 @@ DART_STRUCTURE_FILES = {
     *(f'scripts/check/structure/baseline/{rule}.json'
       for rule in ('A3', 'B1', 'B2', 'B2-params', 'C1-Dart')),
 }
+RUST_STRUCTURE_FILES = {
+    'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
+    'scripts/check/structure/rust_guard.py', 'scripts/check/structure/rust_source.py',
+    'scripts/check/structure/ratchet.py', 'scripts/lib/source_files.py',
+    'scripts/tests/structure/rust_fixtures.py',
+    'scripts/check/structure/baseline/C1-Rust.json', 'scripts/check/structure/baseline/F1.json',
+}
 MAINTENANCE_INPUTS = {
     'justfile', 'scripts/check/shell.sh', 'scripts/tests/maintenance-gates.sh',
     'scripts/build/flutter.sh', 'scripts/release/verify-flutter-artifact.sh',
@@ -308,6 +315,8 @@ def select_checks(root, paths, mode='commit', previous=None):
     dart_structure = (bool(dart_manifests or DART_STRUCTURE_FILES.intersection(paths)
                            or {'pubspec.yaml', 'pubspec.lock'}.intersection(paths))
                       or any(path.endswith('.dart') for path in handwritten))
+    rust_structure = (bool(RUST_STRUCTURE_FILES.intersection(paths))
+                      or any(path.endswith('.rs') for path in handwritten))
     selected, production = set(), set()
     rust_paths, risk_paths, native_checks = set(), set(), set()
     rust_crates = set()
@@ -449,7 +458,8 @@ def select_checks(root, paths, mode='commit', previous=None):
     docs = any(path.endswith('.md') for path in paths)
     return {'rust': bool(rust_paths) or full, 'rust_crates': sorted(rust_crates),
             'rust_workspace': bool(rust_paths & {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'}),
-            'scripts': scripts, 'structure': structure, 'dart_structure': dart_structure, 'docs': docs, 'full': full, 'risk': risk and not full,
+            'scripts': scripts, 'structure': structure, 'dart_structure': dart_structure,
+            'rust_structure': rust_structure, 'docs': docs, 'full': full, 'risk': risk and not full,
             'cargo_lock': scripts or docs,
             'maintenance': maintenance,
             'live_launchers': any(path.startswith('scripts/live/') or path in LIVE_LAUNCHER_INPUTS
@@ -482,6 +492,8 @@ def commands(plan):
             result.append(['just', 'structure-source-check'])
         if plan['dart_structure']:
             result.append(['just', 'structure-dart-check'])
+        if plan['rust_structure']:
+            result.append(['just', 'structure-rust-check'])
         crates = [] if plan['rust_workspace'] else plan['rust_crates']
         if plan['rust']:
             result.append(['just', 'check', *crates])

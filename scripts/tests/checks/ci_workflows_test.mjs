@@ -66,9 +66,22 @@ test("dev Rust 执行 Clippy、Core 合同及其余工作区测试", () => {
   assert.deepEqual(commands, [
     "cargo fmt --all -- --check",
     "cargo clippy --locked --workspace --all-targets -- -D warnings",
+    "just structure-rust-check",
     "just core-test-contract",
     "cargo test --locked --workspace --exclude ubaa-core",
   ]);
+});
+test("Rust CI 用比较基线运行 Clippy 结构守卫", () => {
+  for (const [workflowName, jobName, baseline] of [
+    ["dev", "rust", "${{ github.event.pull_request.base.sha || github.event.before }}"],
+    ["ci", "rust-checks", "${{ github.event.pull_request.base.sha }}"],
+  ]) {
+    const { steps } = workflow(workflowName).jobs[jobName];
+    const checkout = steps.find(step => step.uses?.startsWith("actions/checkout@"));
+    const guard = steps.find(step => step.run?.split("\n").includes("just structure-rust-check"));
+    assert.equal(checkout.with?.["fetch-depth"], 0, workflowName);
+    assert.equal(guard?.env?.UBAA_STRUCTURE_BASE, baseline, workflowName);
+  }
 });
 test("dev Flutter 在静态分析后把选中的包传给非 golden 测试入口", () => {
   const { changes, flutter } = workflow("dev").jobs;

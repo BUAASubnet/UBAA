@@ -1,0 +1,139 @@
+"""用实际 Clippy 和本地对照仓库验证 Rust 结构检查。"""
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+REPO = Path(__file__).resolve().parents[3]
+sys.path[:0] = [str(REPO / 'scripts/check/structure'), str(REPO / 'scripts/lib')]
+
+import rust_guard as gate
+
+
+class RustFixtureTest(unittest.TestCase):
+    source = 'src/lib.rs'
+
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
+        self.run_command('git', 'init', '-q')
+        self.write('Cargo.toml', '''
+[package]
+name = "structure-fixture"
+version = "0.1.0"
+edition = "2024"
+[workspace]
+exclude = ["external"]
+[dependencies]
+outside = { path = "external" }
+''')
+        self.write('external/Cargo.toml', '''
+[package]
+name = "outside"
+version = "0.1.0"
+edition = "2024"
+''')
+        self.write(
+            'external/src/lib.rs',
+            'pub enum Kind { First, Second, Third }\n',
+        )
+        self.write('rust-toolchain.toml', (REPO / 'rust-toolchain.toml').read_text())
+        self.write(self.source, '')
+        self.run_command('cargo', 'generate-lockfile', '--offline')
+
+    def run_command(self, *argv):
+        subprocess.run(argv, cwd=self.root, check=True, capture_output=True)
+
+    def write(self, relative, contents):
+        path = self.root / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(contents)
+
+    def commit(self, *paths):
+        self.run_command('git', 'add', '--', *paths)
+        self.run_command('git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                         '-c', 'commit.gpgSign=false', 'commit', '-qm', '比较提交')
+
+    def check(self):
+        with patch.object(gate, 'ROOT', self.root):
+            gate.main()
+
+    def test_新增通配和无理由抑制阻断且存量不变通过(self):
+        source = '''
+pub enum Kind { First, Second, Third }
+pub enum Pair { First, Second }
+pub fn own(kind: Kind) -> i32 {
+    use Kind as Chosen;
+    match kind { Chosen::First => 0, _ => 1 }
+}
+type Alias = Kind;
+pub fn type_alias(kind: Alias) -> i32 {
+    match kind { Alias::First => 0, _ => 1 }
+}
+pub fn two(kind: Pair) -> i32 {
+    match kind { Pair::First => 0, _ => 1 }
+}
+pub fn external(kind: outside::Kind) -> i32 {
+    match kind { outside::Kind::First => 0, _ => 1 }
+}
+pub mod aliased {
+    use outside::{Kind as Chosen};
+    pub fn external(kind: Chosen) -> i32 {
+        match kind { Chosen::First => 0, _ => 1 }
+    }
+}
+
+pub mod via_glob {
+    use outside::*;
+    pub fn external(kind: Kind) -> i32 {
+        match kind { Kind::First => 0, _ => 1 }
+    }
+}
+pub trait Marker { fn external_self(&self) -> i32; }
+impl Marker for outside::Kind {
+    fn external_self(&self) -> i32 {
+        match self { Self::First => 0, _ => 1 }
+    }
+}
+
+#[allow(unused_variables)]
+pub fn suppressed(value: u32) {}
+#[cfg_attr(any(), expect(unused_variables))]
+pub fn disabled_cfg(_value: u32) {}
+#[expect(unused_variables, reason = "夹具用参数触发 lint")]
+pub fn explained(value: u32) {}
+// #[allow(unused_variables)]
+pub const TEXT: &str = r#"#[allow(unused_variables)]"#;
+'''
+        self.write(self.source, source)
+        with self.assertRaises(ValueError) as failure:
+            self.check()
+        output = str(failure.exception)
+        self.assertRegex(output, r'C1-Rust .*:own:Kind')
+        self.assertRegex(output, r'C1-Rust .*:two:Pair')
+        self.assertRegex(output, r'C1-Rust .*:type_alias:Kind')
+        self.assertNotRegex(output, r'C1-Rust .*:external(?:_self)?:')
+        self.assertRegex(output, r'F1 .*:suppressed:.*unused_variables')
+        self.assertRegex(output, r'F1 .*:disabled_cfg:.*unused_variables')
+        self.assertNotRegex(output, r'F1 .*:explained:')
+
+        self.commit('Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', self.source, 'external')
+        baselines = []
+        for rule, values in gate.measure(self.root, [self.source]).items():
+            baseline = f'scripts/check/structure/baseline/{rule}.json'
+            self.write(baseline, json.dumps(values))
+            baselines.append(baseline)
+        self.check()
+        self.commit(*baselines)
+
+        self.write(self.source, source + '\n#[allow(dead_code)]\nfn appended() {}\n')
+        self.run_command('git', 'add', '--', self.source)
+        self.write(self.source, source)
+        with self.assertRaisesRegex(ValueError, r'F1 index .*:appended:allow:dead_code'):
+            self.check()
+
+
+if __name__ == '__main__':
+    unittest.main()
