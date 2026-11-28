@@ -1,41 +1,403 @@
+use serde::Serialize;
 use serde_json::{Value, to_value};
-use ubaa_command::{CliFeature, bhpan::BhpanOutput};
+use ubaa_command::{
+    CliFeature,
+    bhpan::{BhpanEntry, BhpanOutput, BhpanShareEntry},
+};
 use ubaa_core::facade::{
-    EvaluationCourse, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation,
-    IhomeHistory, IhomeNotice, IhomePage, IhomeReply, SigninClass,
+    BhpanDownloadPreparation, BhpanItemKind, BhpanListRange, BhpanPermission, BhpanScope,
+    BhpanSize, BykcActionResult, BykcCourse, BykcCoursePage, BykcStatistic, BykcStatistics,
+    CgyyDayInfo, CgyyOrder, CgyyOrdersPage, CgyyPurposeType, CgyyReservationResult, CgyyTimeSlot,
+    CgyyVenueSite, EvaluationBatchResult, EvaluationCourse, EvaluationCourseOutcome,
+    EvaluationCourseResult, EvaluationCoursesResponse, EvaluationProgress, EvaluationSubmitTarget,
+    IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation, IhomeHistory,
+    IhomeNotice, IhomePage, IhomeReply, LibBookArea, LibBookAreaDetail, LibBookBooking,
+    LibBookBookingsPage, LibBookCancelResult, LibBookLibrary, LibBookReserveResult, LibBookSeat,
+    LibBookStorey, LibBookTimeSlot, SigninActionResult, SigninClass, YgdkClockinSubmitResult,
+    YgdkOverview,
 };
 
+use super::RoutedSample;
 use crate::common::{campus_metrics, campus_network, campus_profile, finance_incomes};
 
-pub(super) fn routed_service_success_representatives() -> Vec<(CliFeature, Value)> {
+fn example(feature: CliFeature, paths: &'static str, data: impl Serialize) -> RoutedSample {
+    (feature, paths, to_value(data).unwrap())
+}
+
+pub(super) async fn routed_service_success_representatives() -> Vec<RoutedSample> {
+    use CliFeature::{Finance, Ihome, Network, Portal, Signin, Ygdk};
+
+    let (records, _) = crate::ygdk::records_success().await;
+
     let mut samples = vec![
-        (CliFeature::Portal, to_value(campus_profile()).unwrap()),
-        (CliFeature::Portal, to_value(campus_metrics()).unwrap()),
-        (CliFeature::Network, to_value(campus_network()).unwrap()),
-        (CliFeature::Finance, to_value(finance_incomes()).unwrap()),
-        (CliFeature::Bhpan, to_value(BhpanOutput::Login).unwrap()),
-        (
-            CliFeature::Signin,
-            to_value(Vec::<SigninClass>::new()).unwrap(),
+        example(Portal, "profile", campus_profile()),
+        example(Portal, "metrics", campus_metrics()),
+        example(Network, "usage", campus_network()),
+        example(Finance, "incomes", finance_incomes()),
+        example(
+            Signin,
+            "today",
+            vec![SigninClass {
+                course_id: "synthetic-course".into(),
+                course_name: "合成课程".into(),
+                class_begin_time: "2026-11-29 08:00:00".into(),
+                class_end_time: "2026-11-29 09:00:00".into(),
+                sign_status: Some(1),
+                ..Default::default()
+            }],
         ),
-        (CliFeature::LibBook, serde_json::json!([])),
-        (
-            CliFeature::Evaluation,
-            to_value(Vec::<EvaluationCourse>::new()).unwrap(),
+        example(
+            Signin,
+            "perform",
+            SigninActionResult {
+                code: 0,
+                success: true,
+                message: "已签到".into(),
+            },
         ),
-        (
-            CliFeature::Ygdk,
-            serde_json::json!({
-                "success": true, "message": "阳光打卡已提交", "recordId": 77
-            }),
+        example(Ygdk, "overview", YgdkOverview::default()),
+        (Ygdk, "records", records["data"].clone()),
+        example(
+            Ygdk,
+            "submit",
+            YgdkClockinSubmitResult {
+                success: true,
+                message: "阳光打卡已提交".into(),
+                record_id: Some(77),
+            },
         ),
     ];
+    samples.extend(reservation_samples());
+    samples.extend(libbook_samples());
+    samples.extend(evaluation_samples());
+    samples.extend(bhpan_samples());
     samples.extend(
-        ihome_samples()
+        ["list", "detail", "config", "notices", "notice"]
             .into_iter()
-            .map(|data| (CliFeature::Ihome, data)),
+            .zip(ihome_samples())
+            .map(|(command, data)| (Ihome, command, data)),
     );
     samples
+}
+
+fn reservation_samples() -> [RoutedSample; 9] {
+    use CliFeature::{Bykc, Cgyy};
+    [
+        example(
+            Bykc,
+            "courses",
+            BykcCoursePage {
+                content: vec![BykcCourse::default()],
+                total_elements: 1,
+                total_pages: 1,
+                size: 1,
+                number: 0,
+            },
+        ),
+        example(
+            Bykc,
+            "statistics",
+            BykcStatistics {
+                total_valid_count: Some(0),
+                categories: vec![BykcStatistic::default()],
+            },
+        ),
+        example(
+            Bykc,
+            "select|deselect|sign",
+            BykcActionResult {
+                message: "操作完成".into(),
+            },
+        ),
+        example(
+            Cgyy,
+            "sites",
+            vec![CgyyVenueSite {
+                id: 1,
+                ..Default::default()
+            }],
+        ),
+        example(
+            Cgyy,
+            "purposes",
+            vec![CgyyPurposeType {
+                key: 1,
+                name: "讨论".into(),
+            }],
+        ),
+        example(
+            Cgyy,
+            "day",
+            CgyyDayInfo {
+                venue_site_id: 1,
+                reservation_date: "2026-11-29".into(),
+                available_dates: vec!["2026-11-29".into()],
+                time_slots: vec![CgyyTimeSlot {
+                    id: 1,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        ),
+        example(
+            Cgyy,
+            "orders",
+            CgyyOrdersPage {
+                content: vec![CgyyOrder {
+                    id: 1,
+                    ..Default::default()
+                }],
+                total_elements: 1,
+                total_pages: 1,
+                size: 1,
+                number: 0,
+            },
+        ),
+        example(
+            Cgyy,
+            "detail",
+            CgyyOrder {
+                id: 1,
+                ..Default::default()
+            },
+        ),
+        example(
+            Cgyy,
+            "submit",
+            CgyyReservationResult {
+                success: true,
+                message: "预约完成".into(),
+                receipt: None,
+            },
+        ),
+    ]
+}
+
+fn libbook_samples() -> [RoutedSample; 7] {
+    use CliFeature::LibBook;
+
+    let booking = LibBookBooking {
+        id: "synthetic-booking".into(),
+        day: "2026-11-29".into(),
+        ..Default::default()
+    };
+    [
+        example(
+            LibBook,
+            "libraries",
+            vec![LibBookLibrary {
+                id: "synthetic-library".into(),
+                storeys: vec![LibBookStorey {
+                    id: "synthetic-storey".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        ),
+        example(
+            LibBook,
+            "areas",
+            vec![LibBookArea {
+                id: "synthetic-area".into(),
+                ..Default::default()
+            }],
+        ),
+        example(
+            LibBook,
+            "area-detail",
+            LibBookAreaDetail {
+                id: "synthetic-area".into(),
+                available_dates: vec!["2026-11-29".into()],
+                time_slots: vec![LibBookTimeSlot {
+                    id: "synthetic-slot".into(),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        ),
+        example(
+            LibBook,
+            "seats",
+            vec![LibBookSeat {
+                id: "synthetic-seat".into(),
+                ..Default::default()
+            }],
+        ),
+        example(
+            LibBook,
+            "bookings",
+            LibBookBookingsPage {
+                bookings: vec![booking.clone()],
+                page: 1,
+                limit: 1,
+                total: 1,
+            },
+        ),
+        example(
+            LibBook,
+            "reserve",
+            LibBookReserveResult {
+                booking: Some(booking),
+                success: true,
+                message: "预约完成".into(),
+            },
+        ),
+        example(
+            LibBook,
+            "cancel",
+            LibBookCancelResult {
+                success: true,
+                message: "取消完成".into(),
+            },
+        ),
+    ]
+}
+
+fn evaluation_samples() -> [RoutedSample; 3] {
+    use CliFeature::Evaluation;
+
+    let course = EvaluationCourse {
+        id: "synthetic-course".into(),
+        kcmc: "合成课程".into(),
+        bpmc: "合成批次".into(),
+        ..Default::default()
+    };
+    [
+        example(
+            Evaluation,
+            "all",
+            EvaluationCoursesResponse {
+                courses: vec![course.clone()],
+                progress: EvaluationProgress {
+                    total_courses: 1,
+                    evaluated_courses: 0,
+                    pending_courses: 1,
+                },
+            },
+        ),
+        example(Evaluation, "pending", vec![course]),
+        example(
+            Evaluation,
+            "submit-pending",
+            EvaluationBatchResult {
+                success: true,
+                outcome_unknown: false,
+                items: vec![EvaluationCourseResult {
+                    target: EvaluationSubmitTarget {
+                        rwid: "synthetic-task".into(),
+                        wjid: "synthetic-questionnaire".into(),
+                        kcdm: "synthetic-course".into(),
+                        bpdm: None,
+                    },
+                    course_name: "合成课程".into(),
+                    outcome: EvaluationCourseOutcome::Success,
+                    message: "评教完成".into(),
+                }],
+            },
+        ),
+    ]
+}
+
+fn bhpan_samples() -> [RoutedSample; 9] {
+    use BhpanOutput::{
+        DownloadPreparation, Downloaded, Entries, Login, Shares, Stat, SuggestedName, Write,
+    };
+    use CliFeature::Bhpan;
+
+    let entry = BhpanEntry {
+        locator: "synthetic-entry".into(),
+        name: "示例文件".into(),
+        kind: BhpanItemKind::File,
+        scope: BhpanScope::Personal,
+        bytes: Some(10),
+        created_at: None,
+        modified_at: None,
+    };
+    let share = BhpanShareEntry {
+        link: "https://fixture.invalid/share/example".into(),
+        title: "示例分享".into(),
+        expires_at: "2027-01-01".into(),
+        password_required: false,
+        limited_times: 1,
+        permissions: vec![BhpanPermission::Display],
+        can_update: true,
+    };
+    [
+        example(Bhpan, "login", Login),
+        example(
+            Bhpan,
+            "roots|list|recycle list|share open",
+            Entries {
+                items: vec![entry.clone()],
+                range: BhpanListRange::Unknown,
+            },
+        ),
+        example(
+            Bhpan,
+            "stat",
+            Stat {
+                item: entry.clone(),
+                size: BhpanSize {
+                    folders: 0,
+                    files: 1,
+                    bytes: 10,
+                },
+            },
+        ),
+        example(
+            Bhpan,
+            "suggest-name",
+            SuggestedName {
+                name: "示例文件".into(),
+            },
+        ),
+        example(
+            Bhpan,
+            "share history|share records",
+            Shares {
+                shares: vec![share.clone()],
+            },
+        ),
+        example(
+            Bhpan,
+            "mkdir|rename|move|copy|delete|recycle restore|recycle delete-forever|share save|upload|upload-fast",
+            Write {
+                item: Some(entry),
+                share: None,
+            },
+        ),
+        example(
+            Bhpan,
+            "share create|share update|share cancel",
+            Write {
+                item: None,
+                share: Some(share),
+            },
+        ),
+        example(
+            Bhpan,
+            "download",
+            Downloaded {
+                bytes: 10,
+                batch: false,
+                destination: "示例文件".into(),
+            },
+        ),
+        example(
+            Bhpan,
+            "download-prepare",
+            DownloadPreparation {
+                preparation: BhpanDownloadPreparation {
+                    host: "fixture.invalid".into(),
+                    port: 443,
+                    method: "GET".into(),
+                    header_names: vec!["Accept".into()],
+                    batch: false,
+                    destination_verified: false,
+                },
+            },
+        ),
+    ]
 }
 
 fn ihome_samples() -> [Value; 5] {

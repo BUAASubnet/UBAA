@@ -2676,8 +2676,126 @@
           }
         ]
       },
+      "agendaLocalCommandSuccess": {
+        "type": "object",
+        "properties": {
+          "schemaVersion": { "const": 20 },
+          "ok": { "const": true },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "feature": { "const": "agenda" },
+              "operation": { "type": "string" },
+              "accountState": { "const": "active" }
+            },
+            "required": ["feature", "operation", "accountState"],
+            "additionalProperties": false
+          },
+          "data": { "type": "object" }
+        },
+        "required": ["schemaVersion", "ok", "meta", "data"],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "properties": {
+              "meta": { "properties": { "operation": { "enum": ["create", "complete", "reopen"] } } },
+              "data": {
+                "properties": { "item": { "$ref": "#/$defs/agendaItem" } },
+                "required": ["item"],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "properties": {
+              "meta": { "properties": { "operation": { "enum": ["edit"] } } },
+              "data": {
+                "properties": {
+                  "item": { "$ref": "#/$defs/agendaItem" },
+                  "successorId": { "$ref": "#/$defs/nullableString" }
+                },
+                "required": ["item", "successorId"],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "properties": {
+              "meta": { "properties": { "operation": { "enum": ["delete"] } } },
+              "data": {
+                "properties": { "id": { "type": "string" }, "deleted": { "const": true } },
+                "required": ["id", "deleted"],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "properties": {
+              "meta": { "properties": { "operation": { "enum": ["overlay_set", "overlay_clear"] } } },
+              "data": {
+                "properties": {
+                  "overlay": {
+                    "type": ["object", "null"],
+                    "properties": {
+                      "key": {
+                        "type": "object",
+                        "properties": {
+                          "source": { "type": "string" },
+                          "upstream_id": { "type": "string" }
+                        },
+                        "required": ["source", "upstream_id"],
+                        "additionalProperties": false
+                      },
+                      "completed_at": { "type": ["object", "null"] },
+                      "completion_override": { "type": "boolean" },
+                      "hidden": { "type": "boolean" },
+                      "note": { "$ref": "#/$defs/nullableString" },
+                      "updated_at": { "type": "object" },
+                      "deleted_at": { "type": ["object", "null"] },
+                      "locally_modified": { "type": "boolean" }
+                    },
+                    "required": ["key", "completed_at", "completion_override", "hidden", "note", "updated_at", "deleted_at", "locally_modified"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["overlay"],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "properties": {
+              "meta": { "properties": { "operation": { "enum": ["clear"] } } },
+              "data": {
+                "properties": { "clearedUnsynced": { "type": "integer", "minimum": 0 } },
+                "required": ["clearedUnsynced"],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "properties": {
+              "meta": { "properties": { "operation": { "enum": ["export"] } } },
+              "data": {
+                "properties": {
+                  "from": { "type": "string" },
+                  "to": { "type": "string" },
+                  "exportedCount": { "type": "integer", "minimum": 0 },
+                  "skippedUnknownTimeCount": { "type": "integer", "minimum": 0 },
+                  "delivery": { "const": "file" },
+                  "schoolCacheIncluded": { "type": "boolean" },
+                  "sources": { "type": ["array", "null"], "items": { "type": "object" } }
+                },
+                "required": ["from", "to", "exportedCount", "skippedUnknownTimeCount", "delivery", "schoolCacheIncluded", "sources"],
+                "additionalProperties": false
+              }
+            }
+          }
+        ]
+      },
       "agendaEnvelope": {
         "oneOf": [
+          { "$ref": "#/$defs/agendaLocalCommandSuccess" },
           {
             "type": "object",
             "properties": {
