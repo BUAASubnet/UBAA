@@ -10,7 +10,7 @@ use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 
 #[track_caller]
 pub(super) fn error(message: impl Into<String>) -> UbaaError {
-    UbaaError::upstream_changed(message).with_diagnostic("parse", "response_shape_invalid")
+    UbaaError::response_shape_invalid(message)
 }
 
 pub(super) fn text(map: &Map<String, Value>, keys: &[&str]) -> String {

@@ -348,6 +348,12 @@ impl UbaaError {
         )
     }
 
+    /// 已收到响应，但数据结构不符合已有协议。
+    #[track_caller]
+    pub fn response_shape_invalid(message: impl Into<String>) -> Self {
+        Self::upstream_changed(message).with_diagnostic("parse", "response_shape_invalid")
+    }
+
     /// 构造不可重试的解析错误。
     #[track_caller]
     pub fn parse_error(message: impl Into<String>) -> Self {

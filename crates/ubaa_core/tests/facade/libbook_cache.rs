@@ -46,6 +46,8 @@ impl HttpTransport for CacheTransport {
         let input: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
         let body = match path.as_str() {
             _ if mode == 4 => r#"{"code":1,"data":{}}"#,
+            _ if mode == 6 => r#"{"code":1,"data":{"list":{}}}"#,
+            _ if mode == 7 => r#"{"code":1,"data":[]}"#,
             "/v4/space/pcTopFor" => {
                 assert_eq!(input["day"], "2026-09-22");
                 r#"{"code":1,"data":{"list":[{"id":"p1","name":"合成楼馆"}]}}"#
@@ -284,6 +286,45 @@ fn 图书馆缓存重读保留逐日时段且旧详情不扩张序列化() {
             .contains("schedule")
     );
     drop(cache);
+    drop(client);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 普通图书馆列表区分异常形状与显式空数组() {
+    let root = test_root("libbook-list-shape");
+    let (mut client, _, transport) = setup(&root);
+    for mode in [4, 6, 7, 0] {
+        transport.mode.store(mode, Ordering::SeqCst);
+        let results = [
+            client
+                .libbook_libraries("2026-09-22")
+                .await
+                .map(|v| v.data.len()),
+            client
+                .libbook_areas("p1", Some("f1"), "2026-09-22")
+                .await
+                .map(|v| v.data.len()),
+            client
+                .libbook_seats("a1", "2026-09-22", "08:00", "09:00")
+                .await
+                .map(|v| v.data.len()),
+        ];
+        for result in results {
+            match mode {
+                0 => assert_eq!(result.unwrap(), 1),
+                7 => assert_eq!(result.unwrap(), 0),
+                _ => {
+                    let error = result.unwrap_err().error;
+                    assert_eq!(error.code, ubaa_core::facade::ErrorCode::UpstreamChanged);
+                    assert_eq!(
+                        error.diagnostic().reason.as_deref(),
+                        Some("response_shape_invalid")
+                    );
+                }
+            }
+        }
+    }
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
 }

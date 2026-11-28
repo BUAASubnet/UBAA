@@ -33,7 +33,7 @@ pub(crate) async fn get_libraries(
 ) -> Result<Vec<LibBookLibrary>> {
     get_libraries_observed(runtime, day)
         .await
-        .map(|(data, _)| data)
+        .and_then(require_list_shape)
 }
 
 pub(crate) async fn get_libraries_observed(
@@ -56,7 +56,7 @@ pub(crate) async fn get_areas(
 ) -> Result<Vec<LibBookArea>> {
     get_areas_observed(runtime, premises_id, storey_id, day)
         .await
-        .map(|(data, _)| data)
+        .and_then(require_list_shape)
 }
 
 pub(crate) async fn get_areas_observed(
@@ -126,7 +126,7 @@ pub(crate) async fn get_seats(
 ) -> Result<Vec<LibBookSeat>> {
     get_seats_observed(runtime, area_id, day, start_time, end_time)
         .await
-        .map(|(data, _)| data)
+        .and_then(require_list_shape)
 }
 
 pub(crate) async fn get_seats_observed(
@@ -142,6 +142,13 @@ pub(crate) async fn get_seats_observed(
         parse_seats(&body),
         super::observed::list_complete(&body, &["list", "seats"]),
     ))
+}
+
+fn require_list_shape<T>((data, complete): (Vec<T>, bool)) -> Result<Vec<T>> {
+    if data.is_empty() && !complete {
+        return Err(error("图书馆列表响应结构无效"));
+    }
+    Ok(data)
 }
 
 /// 查询当前用户的预约记录。
