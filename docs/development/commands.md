@@ -112,6 +112,8 @@ Dart AST 检查复用 `just flutter-dependencies` 准备的根包配置，分别
 
 Rust C1 读取当前平台上 Cargo 工作区各构建目标的 Clippy JSON 诊断，只计手写源码中直接报告的自有枚举通配。dev 推送及完整验收的 Rust C1 作业使用 Linux 编译目标，覆盖范围不含 Windows、Android 专属代码及宏展开。F1 在同一作业检查手写 Rust 中的 `allow` 和 `expect` 属性，包括 `cfg_attr` 里的条件属性。新增抑制在属性内写非空的 `reason`。
 
+P3 通过 `just script-check` 核对 CLI JSON Schema，通过 `just structure-dart-check` 核对已生成的 Bridge Dart 公开 DTO 与签名。任何快照形状变化均须提升对应合同版本。按 [Bridge 合同](../contracts/flutter-bridge.md)更新 Rust 和 Dart 后，用 `python3 scripts/check/structure/contract_shape.py bridge --write` 更新快照。CLI 用同一命令的 `cli --write` 参数。合并验收另用 FRB 重新生成检查核对 Rust 源码和 Dart 绑定。
+
 live launcher 合同使用假程序和虚构凭据，不请求学校。
 
 `just dependency-audit`（由 `scripts/release/dependency-audit.sh` 实现）是独立的联网入口：

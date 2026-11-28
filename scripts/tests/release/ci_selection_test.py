@@ -52,6 +52,11 @@ class SelectionTest(unittest.TestCase):
                 self.assertEqual(changes.select([path])['flutter_packages'], list(plan.PACKAGES))
         self.assertEqual(changes.select(None)['flutter_packages'], list(plan.PACKAGES))
 
+    def test_devBridge版本变化进入Flutter合同检查(self):
+        selected = changes.select(['crates/ubaa_flutter_bridge/src/api/client.rs'])
+        self.assertTrue(selected['flutter'])
+        self.assertEqual(selected['flutter_packages'], [])
+
     def test_devFlutter入口不重复准备且只运行所选非golden测试(self):
         private = Path(os.environ.get('UBAA_TEST_TMP') or ROOT / 'target/test_tmp') / 'ci_selection'
         private.mkdir(parents=True, exist_ok=True)

@@ -231,6 +231,10 @@ DOCUMENT_ROOTS = ('docs/', 'scripts/', '.github/', 'crates/ubaa_command/', 'tool
 SCRIPT_EXTENSIONS = {'.dart', '.py', '.sh', '.cjs', '.js', '.mjs', '.ts', '.pl', '.yml', '.yaml', '.json', '.txt', '.env'}
 DART_STRUCTURE_FILES = {
     'scripts/check/dart_sources.py', 'scripts/check/structure/dart_ast.dart',
+    'scripts/check/structure/bridge_shape.dart', 'scripts/check/structure/contract_shape.py',
+    'scripts/check/structure/baseline/P3-bridge.json',
+    'scripts/tests/structure/contract_shape_fixtures.py',
+    'crates/ubaa_flutter_bridge/src/api/client.rs',
     'scripts/check/structure/dart_guard.py', 'scripts/tests/structure/dart_fixtures.py',
     'scripts/check/structure/ratchet.py', 'scripts/lib/source_files.py',
     *(f'scripts/check/structure/baseline/{rule}.json'
@@ -314,13 +318,16 @@ def select_checks(root, paths, mode='commit', previous=None):
     structure = bool(handwritten or dart_manifests)
     dart_structure = (bool(dart_manifests or DART_STRUCTURE_FILES.intersection(paths)
                            or {'pubspec.yaml', 'pubspec.lock'}.intersection(paths))
-                      or any(path.endswith('.dart') for path in handwritten))
+                      or any(path.endswith('.dart') for path in handwritten)
+                      or any(path.startswith('packages/ubaa_bindings/lib/src/rust/api/')
+                             for path in paths))
     rust_structure = (bool(RUST_STRUCTURE_FILES.intersection(paths))
                       or any(path.endswith('.rs') for path in handwritten))
     selected, production = set(), set()
     rust_paths, risk_paths, native_checks = set(), set(), set()
     rust_crates = set()
-    scripts = site = app_service = privacy_policy = maintenance = False
+    scripts = 'crates/ubaa_command/src/io/schema.rs' in paths
+    site = app_service = privacy_policy = maintenance = False
     app_service_content = False
     full = mode == 'full'
     codegen = protocol = False

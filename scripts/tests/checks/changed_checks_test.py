@@ -72,12 +72,18 @@ class ChangedChecksTest(unittest.TestCase):
     def test_Dart结构检查选择手写源码及AST守卫输入(self):
         for path in ('packages/ubaa_ui/lib/src/example.dart',
                      'apps/ubaa_ohos/lib/main.dart',
-            'scripts/check/structure/baseline/C1-Dart-dispatch.json',
+                     'scripts/check/structure/baseline/C1-Dart-dispatch.json',
+                     'scripts/check/structure/baseline/P3-bridge.json',
+                     'packages/ubaa_bindings/lib/src/rust/api/client.dart',
                      'scripts/check/structure/dart_ast.dart'):
             with self.subTest(path=path):
                 self.assertIn(['just', 'structure-dart-check'], gates.commands(self.plan(path)))
         self.assertNotIn(['just', 'structure-dart-check'],
                          gates.commands(self.plan('crates/ubaa_core/src/domain/projection.rs')))
+
+    def test_CLI合同版本改动选择脚本合同(self):
+        commands = gates.commands(self.plan('crates/ubaa_command/src/io/schema.rs'))
+        self.assertIn(['just', 'script-check', 'scoped'], commands)
 
     def test_Rust结构检查选择手写源码及Clippy守卫输入(self):
         for path in ('crates/ubaa_core/src/domain/projection.rs', 'tools/core_live/src/main.rs',

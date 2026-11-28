@@ -36,7 +36,8 @@ def select(paths):
         'rust': shared or any(path.startswith(('crates/', 'tools/', 'fixtures/')) or
                              path in {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'} for path in paths),
         'flutter': shared or any(path.startswith(('apps/', 'packages/')) or
-                                path in FLUTTER_WORKSPACE_INPUTS for path in paths),
+                                path in FLUTTER_WORKSPACE_INPUTS or
+                                path == 'crates/ubaa_flutter_bridge/src/api/client.rs' for path in paths),
         'flutter_packages': flutter_packages(paths, shared),
         'worker': shared or any(path.startswith(('services/app_service/', 'docs/contracts/app-service',
                                                  'docs/site/announcements/')) or
