@@ -431,16 +431,7 @@ final class CommandRuntime {
       );
     } on BridgeAgendaError catch (error) {
       return await _deliver(
-        await command.failure(
-          failure: switch (error.failure) {
-            BridgeAgendaFailure.inactive || BridgeAgendaFailure.superseded =>
-              BridgeCommandFailure.authentication,
-            BridgeAgendaFailure.corrupt ||
-            BridgeAgendaFailure.unsupportedVersion =>
-              BridgeCommandFailure.agendaCorrupt,
-            _ => BridgeCommandFailure.storage,
-          },
-        ),
+        await command.agendaOpenFailure(failure: error.failure),
       );
     } on Object {
       return await _deliver(await command.fail(authentication: false));

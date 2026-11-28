@@ -378,3 +378,44 @@ fn 云盘写入缺少确认时不读取密码或账号材料() {
     assert!(prepare_input(plan, &mut input, &CommandControl::default()).is_err());
     assert_eq!(input.position(), 0);
 }
+
+#[test]
+fn 导出超限的实际错误输出符合公开合同() {
+    let fixture = Fixture::new();
+    let mut draft: serde_json::Value = serde_json::from_str(DRAFT).unwrap();
+    draft["notes"] = serde_json::json!("长".repeat(21_000));
+    draft["rrule"] = serde_json::json!("FREQ=DAILY;COUNT=600");
+    assert_eq!(
+        fixture
+            .run(
+                &["create", "--input", "-", "--confirm-local-write"],
+                &draft.to_string()
+            )
+            .0,
+        0
+    );
+    let output = fixture.root.join("export.ics");
+    let (code, value, _) = fixture.run(
+        &[
+            "export",
+            "--from",
+            "2026-12-01",
+            "--to",
+            "2028-10-01",
+            "--output",
+            output.to_str().unwrap(),
+        ],
+        "",
+    );
+    assert_eq!(code, 7);
+    assert_eq!(value["meta"]["operation"], "export");
+    assert_eq!(value["meta"]["accountState"], "active");
+    assert_eq!(value["error"]["code"], "agenda_capacity");
+    assert!(!output.exists());
+    let schema = serde_json::from_str(include_str!(
+        "../../../../docs/contracts/cli-json.schema.json"
+    ))
+    .unwrap();
+    jsonschema::validate(&schema, &value).unwrap();
+    fixture.finish();
+}

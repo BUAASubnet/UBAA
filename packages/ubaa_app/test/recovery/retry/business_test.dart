@@ -64,6 +64,13 @@ void main() {
     await tester.pumpAndSettle();
     expect(backend.judgeTickets, 1);
 
+    final recoveries = backend.routeRecoveries;
+    controller.onNetworkChanged(online: false);
+    controller.onNetworkChanged();
+    await tester.pumpAndSettle();
+    expect(backend.routeRecoveries, recoveries);
+    expect(backend.judgeTickets, 1);
+
     backend.judgeTicketError = null;
     backend.fail = false;
     await controller.refreshFeatureQuery(FeatureId.judge, query);
@@ -264,10 +271,12 @@ class RouteBusinessBackend extends BusinessBackend
     implements RequiredSessionBackend, ProgressiveReadBackend {
   BackendException? judgeTicketError;
   int judgeTickets = 0;
+  int routeRecoveries = 0;
   @override
   Future<RecoveredRouteSession> recoverRequiredSession(
     FeatureId feature,
   ) async {
+    routeRecoveries++;
     if (feature == FeatureId.grades && authError != null) throw authError!;
     return const RecoveredRouteSession(
       route: ConnectionMode.direct,

@@ -190,7 +190,6 @@ async fn 显式换号验票和继续均不能提前导出新账号() {
                     .await
                     .is_err()
             );
-            bridge.cancel_interactive_login();
         } else {
             bridge
                 .continue_interactive_login(&login, BridgeConnectionMode::Direct, false)
@@ -216,6 +215,16 @@ async fn 显式换号验票和继续均不能提前导出新账号() {
             !bridge.export_raw_diagnostics().contains(OTHER_RESPONSE),
             "宿主尚未接纳账号"
         );
+        if cancelled {
+            bridge.cancel_interactive_login();
+            bridge
+                .inner
+                .lock()
+                .await
+                .as_mut()
+                .unwrap()
+                .discard_cancelled_interactive_login();
+        }
         bridge
             .finish_interactive_login_diagnostics(&login, accepted)
             .await;

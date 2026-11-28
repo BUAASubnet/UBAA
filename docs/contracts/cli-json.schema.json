@@ -2833,7 +2833,16 @@
                     "enum": [
                       "list",
                       "show",
-                      "unsynced"
+                      "unsynced",
+                      "create",
+                      "edit",
+                      "delete",
+                      "complete",
+                      "reopen",
+                      "overlay_set",
+                      "overlay_clear",
+                      "clear",
+                      "export"
                     ]
                   },
                   "accountState": {

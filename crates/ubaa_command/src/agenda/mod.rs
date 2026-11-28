@@ -56,6 +56,22 @@ impl LocalError {
     }
 }
 
+impl From<ubaa_core::facade::CacheError> for LocalError {
+    fn from(error: ubaa_core::facade::CacheError) -> Self {
+        use ubaa_core::facade::CacheError;
+        match error {
+            CacheError::InvalidInput => LocalError::InvalidInput,
+            CacheError::Inactive => LocalError::RegistrationRequired,
+            CacheError::Superseded => LocalError::StaleIdentity,
+            CacheError::Busy => LocalError::AgendaBusy,
+            CacheError::Capacity => LocalError::AgendaCapacity,
+            CacheError::Unavailable => LocalError::AgendaUnavailable,
+            CacheError::UnsupportedVersion => LocalError::AgendaUnsupportedVersion,
+            CacheError::Corrupt => LocalError::AgendaCorrupt,
+        }
+    }
+}
+
 mod execute;
 pub use execute::{SharedAgendaResult, execute_shared_agenda};
 pub(crate) use execute::{confirmed, input_path, validate_arguments, validate_input};

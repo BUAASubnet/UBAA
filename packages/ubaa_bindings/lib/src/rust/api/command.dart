@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'agenda.dart';
+import 'agenda/models.dart';
 import 'client.dart';
 import 'command/output.dart';
 import 'offline.dart';
@@ -18,6 +19,11 @@ import 'shared_account.dart';
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeCommand>>
 abstract class BridgeCommand implements RustOpaqueInterface {
+  /// 将打开日程库的本机错误交给日程命令的错误投影。
+  Future<BridgeCommandResult> agendaOpenFailure({
+    required BridgeAgendaFailure failure,
+  });
+
   void cancel();
 
   Future<BridgeCommandResult?> earlyResult();

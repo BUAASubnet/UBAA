@@ -62,6 +62,90 @@ final class _OlderBridge implements BridgeClient {
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  testWidgets('命令宿主打开日程库时保留版本和锁忙错误', (tester) async {
+    await tester.runAsync(() async {
+      await initializeRustLibrary();
+      final directory = createTestTempDirectory(
+        'ubaa_flutter_command_agenda_open',
+        fallbackRoot: Directory.systemTemp,
+      );
+      addTearDown(() => directory.deleteSync(recursive: true));
+      final materials = SecureMaterialStore(
+        transport: syntheticWindowsMaterials(directory),
+        coordinator: MaterialCoordinator(
+          directory: Directory.fromUri(directory.uri.resolve('coordination/')),
+        ),
+      );
+      await materials.probe();
+      final state = await SecureLocalAccountStore(materials)
+          .retain('synthetic-command-user', retainSession: false);
+
+      Future<({int exit, Map<String, dynamic> envelope})> list() async {
+        final input = _Input();
+        final exit =
+            await CommandRuntime(
+              io: input,
+              openMaterials: (_) async => CommandMaterials(
+                directory: directory.path,
+                materials: materials,
+              ),
+            ).run([
+              'ubaa-cli',
+              '--json',
+              'agenda',
+              'list',
+              '--from',
+              '2026-12-01',
+              '--to',
+              '2026-12-02',
+            ], budget: const Duration(seconds: 10));
+        return (
+          exit: exit,
+          envelope:
+              jsonDecode(utf8.decode(input.output)) as Map<String, dynamic>,
+        );
+      }
+
+      expect((await list()).exit, 0);
+      final db = File.fromUri(
+        directory.uri.resolve('agenda/${state.account!.id}.sqlite'),
+      );
+      if (Platform.isMacOS) {
+        final sqlite = await Process.start('/usr/bin/sqlite3', [
+          '-batch',
+          db.path,
+        ]);
+        final locked = sqlite.stdout
+            .transform(utf8.decoder)
+            .transform(const LineSplitter())
+            .firstWhere((line) => line == 'locked');
+        try {
+          sqlite.stdin.writeln("BEGIN EXCLUSIVE; SELECT 'locked';");
+          await sqlite.stdin.flush();
+          await locked.timeout(const Duration(seconds: 5));
+          final result = await list();
+          expect(result.exit, 7);
+          expect(result.envelope['error']['code'], 'agenda_busy');
+          expect(result.envelope['meta']['accountState'], 'active');
+        } finally {
+          await sqlite.stdin.close();
+          await sqlite.exitCode;
+        }
+      }
+      // SQLite 文件头偏移 60–63 存放大端序 user_version。
+      final header = await db.open(mode: FileMode.writeOnlyAppend);
+      try {
+        await header.setPosition(60);
+        await header.writeFrom([0, 0, 0, 99]);
+      } finally {
+        await header.close();
+      }
+      final result = await list();
+      expect(result.exit, 7);
+      expect(result.envelope['error']['code'], 'agenda_unsupported_version');
+      expect(result.envelope['meta']['accountState'], 'active');
+    });
+  });
   testWidgets('命令宿主在共享绑定前拒绝并关闭旧版原生 Bridge', (tester) async {
     await tester.runAsync(() async {
       await initializeRustLibrary();
