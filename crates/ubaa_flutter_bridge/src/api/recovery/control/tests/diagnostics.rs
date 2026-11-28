@@ -5,6 +5,7 @@ use ubaa_core::facade::testing::{HttpMethod, sso_fixture_response, sso_fixture_t
 const ACCOUNT: &str = "fixture-user";
 const PRIOR: &str = "synthetic-confirmed-response";
 const OTHER: &str = "synthetic-other-identity";
+const OTHER_RESPONSE: &str = "synthetic-other-verification-response";
 const RECOVERY: &str = "synthetic-password-recovery-response";
 
 #[derive(Default)]
@@ -33,13 +34,13 @@ impl HttpTransport for School {
                 state.validation_released.notify_one();
             }
             let (name, marker) = if other {
-                (OTHER, OTHER)
+                (OTHER, OTHER_RESPONSE)
             } else if state.recovery.load(Ordering::SeqCst) {
                 (ACCOUNT, RECOVERY)
             } else {
                 (ACCOUNT, PRIOR)
             };
-            serde_json::json!({"user":name,"attributes":{"employeeNumber":[name],"name":[marker]}})
+            serde_json::json!({"user":name,"attributes":{"employeeNumber":[name],"name":[name]},"fixtureMarker":marker})
                 .to_string()
         } else if request.method == HttpMethod::Get {
             r#"<form id="fm1"><input name="execution" value="synthetic-form"></form>"#.into()
@@ -179,7 +180,7 @@ async fn 显式换号验票和继续均不能提前导出新账号() {
             crate::api::client::BridgeLoginReadiness::Partial
         );
         assert!(
-            !bridge.export_raw_diagnostics().contains(OTHER),
+            !bridge.export_raw_diagnostics().contains(OTHER_RESPONSE),
             "单路验票通过还未接纳账号"
         );
         if cancelled {
@@ -212,16 +213,15 @@ async fn 显式换号验票和继续均不能提前导出新账号() {
         }
         verify(&bridge).await.unwrap();
         assert!(
-            !bridge.export_raw_diagnostics().contains(OTHER),
+            !bridge.export_raw_diagnostics().contains(OTHER_RESPONSE),
             "宿主尚未接纳账号"
         );
         bridge
             .finish_interactive_login_diagnostics(&login, accepted)
             .await;
-        assert_eq!(
-            bridge.export_raw_diagnostics().contains(OTHER),
-            !cancelled && accepted
-        );
+        let report = bridge.export_raw_diagnostics();
+        assert_eq!(report.contains(OTHER_RESPONSE), !cancelled && accepted);
+        assert!(!report.contains(OTHER));
     }
 }
 
@@ -248,7 +248,10 @@ async fn 前置核验返回其他账号后重登只导出绑定账号的记录()
         .await
         .unwrap();
     let report = bridge.export_raw_diagnostics();
-    assert!(!report.contains(OTHER), "报告包含另一账号的验票响应");
+    assert!(
+        !report.contains(OTHER_RESPONSE),
+        "报告包含另一账号的验票响应"
+    );
     assert!(report.contains(PRIOR));
     assert!(report.contains(RECOVERY));
 }

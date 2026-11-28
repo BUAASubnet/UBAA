@@ -35,9 +35,9 @@ impl HttpTransport for ProfileTransport {
             cache.deactivate().unwrap();
         }
         let body = if info && mode == 9 && call == 1 {
-            r#"{"code":1,"data":{"name":"synthetic-first-profile"}}"#
+            r#"{"code":1,"data":{"name":"synthetic-first-profile"},"message":"synthetic-first-profile-response"}"#
         } else if info && mode == 9 {
-            r#"{"code":0,"data":{"username":"another-user","name":"synthetic-other-profile"}}"#
+            r#"{"code":0,"data":{"username":"another-user","name":"synthetic-other-profile"},"message":"synthetic-other-profile-response"}"#
         } else if (info && mode == 7) || (!info && mode == 8) {
             r#"{"code":0,"data":{}}"#
         } else if (info && mode == 2) || (!info && mode == 3) {
@@ -79,9 +79,9 @@ async fn 用户中心资料匹配才导出资料和激活链() {
             assert_eq!(transport.calls.load(Ordering::SeqCst), 4);
             assert!(report.contains("/serviceValidate"));
             for marker in [
-                "synthetic-first-profile",
+                "synthetic-first-profile-response",
                 "synthetic-activation",
-                "synthetic-other-profile",
+                "synthetic-other-profile-response",
             ] {
                 assert!(!report.contains(marker), "资料归属未确认时导出了 {marker}");
             }

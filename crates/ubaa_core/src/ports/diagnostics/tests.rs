@@ -1,5 +1,7 @@
 use super::*;
 
+mod credential_redaction;
+
 fn bind(diagnostics: &RawDiagnostics) -> ConfirmedOwner {
     diagnostics
         .pending(diagnostics.generation())

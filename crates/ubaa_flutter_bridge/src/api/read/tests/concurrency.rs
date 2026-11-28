@@ -10,6 +10,8 @@ use ubaa_test_support::{
     SessionSnapshot, SessionStore,
 };
 
+const VERIFIED_RESPONSE: &str = "synthetic-confirmed-verification";
+
 struct NoProbe;
 impl GatewayProbe for NoProbe {
     fn probe(&self, _: std::time::Duration) -> NetworkState {
@@ -61,7 +63,7 @@ impl HttpTransport for Transport {
             return Ok(ticket);
         }
         let body = if request.url.contains("/serviceValidate?") {
-            r#"{"user":"fixture-user","attributes":{"employeeNumber":["fixture-user"]}}"#
+            r#"{"user":"fixture-user","attributes":{"employeeNumber":["fixture-user"]},"fixtureMarker":"synthetic-confirmed-verification"}"#
         } else if request.url.ends_with("/logout") {
             if let Some(started) = &self.logout_started {
                 started.notify_one();
@@ -149,7 +151,8 @@ async fn 瞬时核验失败仅在材料未变时保留路线采集() {
         transport.verification_failure.store(0, Ordering::SeqCst);
         bridge.schedule_today().await.unwrap();
         let report = bridge.export_raw_diagnostics();
-        assert!(report.contains("fixture-user"));
+        assert!(report.contains(VERIFIED_RESPONSE));
+        assert!(!report.contains("fixture-user"));
         assert!(!report.contains("synthetic-verification-failure"));
         assert_eq!(report.contains("teachingSchedule/detail.do"), failure != 2);
     }
@@ -481,7 +484,7 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
         .unwrap(),
     ));
     bridge.auth_status().await.unwrap();
-    assert!(bridge.export_raw_diagnostics().contains("fixture-user"));
+    assert!(bridge.export_raw_diagnostics().contains(VERIFIED_RESPONSE));
     let login = bridge
         .begin_interactive_login("fixture-user".into())
         .unwrap();
@@ -497,7 +500,7 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
     });
     // 旧记录清空说明准备已领取资格，文件锁仍阻止清理槽位完成。
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
-        while bridge.export_raw_diagnostics().contains("fixture-user") {
+        while bridge.export_raw_diagnostics().contains(VERIFIED_RESPONSE) {
             tokio::task::yield_now().await;
         }
     })
