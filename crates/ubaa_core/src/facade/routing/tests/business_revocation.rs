@@ -148,6 +148,22 @@ fn prepare_identity_read(client: &mut UbaaClient) {
         .remember_account_name(Some("fixture-user"));
 }
 
+#[test]
+#[ignore = "D-1 补齐主会话失效夹具"]
+fn 主会话失效撤销对应路线的主会话() {
+    let (_path, mut client) = setup("main-session-expired", RouteConfig::default());
+    prepare_identity_read(&mut client);
+    todo!("D-1 注入主会话失效，断言持久槽与共享认证代次被撤销");
+}
+
+#[test]
+#[ignore = "D-1 补齐业务子系统认证失效夹具"]
+fn 业务子系统认证失效保留主会话() {
+    let (_path, mut client) = setup("subsystem-authentication-expired", RouteConfig::default());
+    prepare_identity_read(&mut client);
+    todo!("D-1 注入局部认证失败，断言主会话持久槽和共享认证代次仍可用");
+}
+
 fn persist_identity(client: &mut UbaaClient) {
     let route = ConnectionMode::Direct;
     let mut group = client.fork_parallel_readonly().unwrap();
