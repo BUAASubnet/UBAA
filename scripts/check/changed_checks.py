@@ -234,7 +234,7 @@ DART_STRUCTURE_FILES = {
     'scripts/check/structure/dart_guard.py', 'scripts/tests/structure/dart_fixtures.py',
     'scripts/check/structure/ratchet.py', 'scripts/lib/source_files.py',
     *(f'scripts/check/structure/baseline/{rule}.json'
-      for rule in ('A3', 'B1', 'B2', 'B2-params', 'C1-Dart')),
+      for rule in ('A3', 'B1', 'B2', 'B2-params', 'C1-Dart-dispatch')),
 }
 RUST_STRUCTURE_FILES = {
     'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',

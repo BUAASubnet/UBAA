@@ -19,7 +19,7 @@ from source_files import classify
 ROOT = REPO
 CONFIG = REPO / '.dart_tool/package_config.json'
 SCRIPT = Path(__file__).with_name('dart_ast.dart')
-LIMITS = {'A3': 100, 'B1': 7, 'B2': 15, 'B2-params': 0, 'C1-Dart': 0}
+LIMITS = {'A3': 100, 'B1': 7, 'B2': 15, 'B2-params': 0, 'C1-Dart-dispatch': 0}
 
 
 def package_config(snapshot, packages, temp):

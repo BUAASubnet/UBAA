@@ -37,7 +37,12 @@ bool hasWildcard(
   ResolvedUnitResult result,
 ) => switch (pattern) {
   WildcardPattern(type: final annotation) =>
-    annotation == null || result.typeSystem.isSubtypeOf(type, annotation.type!),
+    annotation == null ||
+        result.typeSystem.isSubtypeOf(
+          result.typeSystem.promoteToNonNull(type),
+          annotation.type!,
+        ),
+  NullCheckPattern() => hasWildcard(pattern.pattern, type, result),
   ParenthesizedPattern() => hasWildcard(pattern.pattern, type, result),
   LogicalOrPattern() =>
     hasWildcard(pattern.leftOperand, type, result) ||
@@ -53,6 +58,7 @@ class UnitCheck {
   final Set<String> owned;
   final Map<String, Map<String, int>> metrics;
   final names = <String, int>{};
+  final dispatches = <String, int>{};
 
   String qualified(String owner, String name) {
     final key = scoped(owner, name);
@@ -112,6 +118,11 @@ class UnitCheck {
   }
 
   void dispatch(Expression subject, Iterable<AstNode> arms, String owner) {
+    final number = dispatches.update(
+      owner,
+      (value) => value + 1,
+      ifAbsent: () => 1,
+    );
     final type = subject.staticType;
     if (type is! InterfaceType) return;
     final element = type.element;
@@ -121,7 +132,6 @@ class UnitCheck {
     }
     final source = element.firstFragment.libraryFragment.source.fullName;
     if (!owned.contains(source)) return;
-    final expression = subject.toSource().replaceAll(RegExp(r'\s+'), ' ');
     for (final arm in arms) {
       final pattern = switch (arm) {
         SwitchExpressionCase() => arm.guardedPattern,
@@ -134,7 +144,12 @@ class UnitCheck {
               pattern.whenClause == null &&
               hasWildcard(pattern.pattern, type, result));
       if (fallback && !openSet(arm)) {
-        add('C1-Dart', '$owner:${element.name}:$expression', 1, count: true);
+        add(
+          'C1-Dart-dispatch',
+          '$owner:switch#$number:${element.name}',
+          1,
+          count: true,
+        );
       }
     }
   }
@@ -189,7 +204,7 @@ Future<void> main(List<String> arguments) async {
   final targets = (input['targets'] as Map).cast<String, String>();
   final owned = (input['owned'] as List).cast<String>().toSet();
   final metrics = {
-    for (final rule in ['A3', 'B1', 'B2', 'B2-params', 'C1-Dart'])
+    for (final rule in ['A3', 'B1', 'B2', 'B2-params', 'C1-Dart-dispatch'])
       rule: <String, int>{},
   };
 

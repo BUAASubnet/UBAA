@@ -110,7 +110,7 @@ just check-changed base=<阶段开始提交> mode=full
 
 Dart AST 检查复用 `just flutter-dependencies` 准备的根包配置，分别核对暂存区与工作区。A3 的函数行数上限是 100，B1 的普通形参上限是 7，B2 的构造形参上限是 15。B2 同时冻结 `UbaaMainShell`、`FeatureDetailView`、`FeatureDetailList`、`UbaaAppHost` 和 `AgendaView` 的构造形参名，可以删除既有名称。C1 阻止给自有枚举和 sealed 类型新增无条件的 `default:` 或 `_` 兜底。确需兜底时，在对应分支紧上一行写 `// structure: open-set <理由>`。
 
-Rust C1 读取当前平台上 Cargo 工作区各构建目标的 Clippy JSON 诊断，只计自有枚举的通配。F1 检查手写 Rust 中的 `allow` 和 `expect` 属性，包括 `cfg_attr` 里的条件属性。新增抑制在属性内写非空的 `reason`。dev 推送及完整验收的 Linux Rust 作业都执行这两项检查。
+Rust C1 读取当前平台上 Cargo 工作区各构建目标的 Clippy JSON 诊断，只计手写源码中直接报告的自有枚举通配。dev 推送及完整验收的 Rust C1 作业使用 Linux 编译目标，覆盖范围不含 Windows、Android 专属代码及宏展开。F1 在同一作业检查手写 Rust 中的 `allow` 和 `expect` 属性，包括 `cfg_attr` 里的条件属性。新增抑制在属性内写非空的 `reason`。
 
 live launcher 合同使用假程序和虚构凭据，不请求学校。
 

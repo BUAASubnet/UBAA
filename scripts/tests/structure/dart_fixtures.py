@@ -38,6 +38,44 @@ class DartFixtureTest(unittest.TestCase):
         with patch.object(gate, 'ROOT', self.root):
             gate.main()
 
+    def test_局部改名保留额度但不同分派不能抵销(self):
+        contents = '''
+enum Stage { first, second }
+int read(Stage stage) {
+  return (switch (stage) { Stage.first => 1, _ => 2 }) +
+      (switch (stage) { Stage.first => 3, Stage.second => 4 });
+}
+'''
+        self.write(self.source, contents)
+        self.commit('packages/sample/pubspec.yaml', self.source)
+        stock = gate.measure(self.root, gate.dart_snapshot(self.root))
+        path = next(f'scripts/check/structure/baseline/{rule}.json'
+                    for rule in stock if rule.startswith('C1-Dart'))
+        self.write(path, json.dumps(stock[Path(path).stem]))
+        self.commit(path)
+        with self.subTest('局部改名'):
+            self.write(self.source, contents.replace('stage', 'renamed'))
+            self.check()
+        with self.subTest('转移兜底'):
+            self.write(self.source, contents.replace('_ => 2', 'Stage.second => 2')
+                       .replace('Stage.second => 4', '_ => 4'))
+            with self.assertRaisesRegex(ValueError, r'C1-Dart.*read'):
+                self.check()
+
+    def test_可空枚举显式处理空值后的兜底仍阻断(self):
+        for pattern in ('_?', 'Stage _'):
+            with self.subTest(pattern=pattern):
+                self.write(self.source, f'''
+enum Stage {{ first, second }}
+int read(Stage? stage) => switch (stage) {{
+  null => 0,
+  Stage.first => 1,
+  {pattern} => 2,
+}};
+''')
+                with self.assertRaisesRegex(ValueError, r'C1-Dart.*read'):
+                    self.check()
+
     def test_新增违例阻断且存量不变通过(self):
         parameters = [f'int p{index}' for index in range(16)]
         contents = '''
@@ -83,8 +121,8 @@ int external(int value) => switch (value) { 0 => 0, _ => 1 };
         for rule, symbol in [('A3', 'long'), ('B1', 'many'), ('B2', 'Wide'),
                              ('B2-params', 'AgendaView'), ('C1-Dart', 'onStage'),
                              ('C1-Dart', 'onState'), ('C1-Dart', 'missingReason')]:
-            self.assertRegex(message, rf'{rule} .*{symbol}')
-        self.assertNotRegex(message, r'C1-Dart .*(:allowed|:external)')
+            self.assertRegex(message, rf'{rule}(?:-dispatch)? .*{symbol}')
+        self.assertNotRegex(message, r'C1-Dart(?:-dispatch)? .*(:allowed|:external)')
 
         self.commit('packages/sample/pubspec.yaml', self.source)
         stock = gate.measure(self.root, gate.dart_snapshot(self.root))
