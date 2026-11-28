@@ -18,7 +18,7 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 
 目录树与组织约束见[代码与目录组织](../architecture/code-organization.md)和 [ADR 0006](../adr/0006-explicit-dart-modules.md)。
 
-`just module-check` 补充 library 聚合规模、part 归属与依赖环检查；内部 Controller 操作使用 `@internal`，宿主不得绕过公共 API。独立测试不依赖聚合入口注册；原生入口必须登记到可执行清单。
+`just module-check` 检查 library 聚合规模、part 归属和生产依赖方向，并检查从 `ubaa_app` 和 `ubaa_ui` 的生产库可达的依赖环。内部 Controller 操作使用 `@internal`，宿主须通过公共 API 调用。独立测试直接注册，原生入口必须登记到可执行清单。
 
 ## 跨宿主边界
 
@@ -35,8 +35,19 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 
 共享 Dart 的依赖方向：
 
-- 平台 app → `ubaa_host` → `ubaa_app`/`ubaa_ui`/`ubaa_platform`。
-- `ubaa_app` 经唯一的 `BridgeBackend` 使用 bindings；`ubaa_ui` 生产代码只消费 domain 与 Flutter。
+| 包 | 允许依赖的自有生产包 |
+|---|---|
+| `ubaa_domain`、`ubaa_bindings`、三个 OHOS 插件 | 无 |
+| `ubaa_platform` | `ubaa_domain` |
+| `ubaa_ui` | `ubaa_domain` |
+| `ubaa_app` | `ubaa_domain`、`ubaa_platform`、`ubaa_bindings` |
+| `ubaa_host` | `ubaa_app`、`ubaa_domain`、`ubaa_platform`、`ubaa_ui` |
+| `ubaa_flutter` | `ubaa_host`、`ubaa_app`、`ubaa_bindings`、`ubaa_platform` |
+| `ubaa_ohos` | `ubaa_host`、`ubaa_bindings`、`ubaa_platform`、三个 OHOS 插件 |
+| `ubaa_test_support` | `ubaa_app`、`ubaa_bindings`、`ubaa_domain`、`ubaa_platform`、`ubaa_ui` |
+
+`ubaa_ui` 的三处既有 Platform 引用由 D1 baseline 限定。`ubaa_app` 经唯一的 `BridgeBackend` 使用 bindings。
+
 - `ubaa_domain` 定义不可变的 `WriteState/WriteOutcome`。
 - `ubaa_app` 的 `WriteCoordinator` 是唯一的写入状态机，独占待确认意图、提交和失效状态；`WriteReceiptVerifier` 只编排只读核对和安全结果提示。
 - Host 注入状态和 prepare/cancel/confirm 三个命令。缺少任一命令或领域能力时，UI 关闭写入口。

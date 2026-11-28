@@ -1,0 +1,5 @@
+{
+  "packages/ubaa_ui/lib/src/features/coursework/spoc_classroom_access.dart -> package:ubaa_platform/ubaa_platform.dart": 1,
+  "packages/ubaa_ui/lib/src/features/spoc_classroom/player_controls.dart -> package:ubaa_platform/ubaa_platform.dart": 1,
+  "packages/ubaa_ui/lib/src/features/spoc_classroom/player_page.dart -> package:ubaa_platform/ubaa_platform.dart": 1
+}

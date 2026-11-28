@@ -83,7 +83,8 @@ UI 模型与 callback 经构造参数传递。`part` 只用于同一局部 State
 结构约束由 `just structure-check` 调度布局和模块检查，入口见[开发命令](../development/commands.md)。
 
 - 受管手写源码每文件至多 1,000 行、每目录直属源码至多 16 个，包括 Python、CJS 和 MJS。现有超限写入 A1 baseline，额度只许收紧。FRB 生成文件与 Cargokit 排除在外。
-- library 聚合规模、part 唯一归属和管理范围内的导入/导出环同时检查。UI library 上限 2,000 行，Bridge/Controller 上限 1,000 行，不能靠增加部件绕过。
+- 全部自有 Dart 包和 app 的源码都检查 library 聚合规模和 part 唯一归属。UI library 上限 2,000 行，其余 1,000 行。聚合时加总 library 和全部 part，现有超限按 A2 baseline 纳入棘轮。
+- 自有包的生产 `lib` 导入、导出和 pubspec 的生产依赖遵循[工程规范中的依赖方向](../development/engineering-standards.md#跨宿主边界)。D1 baseline 记录现有三处 UI 到 Platform 的引用。
 - 依赖环从 `ubaa_ui` 和 `ubaa_app` 的 `lib` 播种并沿自有源码依赖验证。
 - 原生入口与清单保持双向一致，辅助文件中的真实账号标记也要检查；真实和人工入口不进入默认 CI。
 - 公开 API 编译、类型、内部成员边界、行为、golden 与 FRB 生成一致性各自保留独立覆盖。

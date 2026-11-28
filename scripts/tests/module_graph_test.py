@@ -2,8 +2,10 @@
 
 import importlib.util
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPT = Path(__file__).resolve().parents[1] / "check" / "module_graph.py"
 spec = importlib.util.spec_from_file_location("module_graph", SCRIPT)
@@ -12,6 +14,38 @@ spec.loader.exec_module(module_graph)
 
 
 class ModuleGraphTest(unittest.TestCase):
+    def scan_workspace(self, files):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            subprocess.run(['git', 'init', '-q', directory], check=True)
+            for name, source in files.items():
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(source)
+            with patch.object(module_graph, 'ROOT', root), patch('dart_sources.REPOSITORY', root):
+                module_graph.main()
+
+    def test_宿主未被导入的library也受聚合上限约束(self):
+        self.assertRaisesRegex(ValueError, 'A2.*ubaa_app_host.dart.*1001.*1000', self.scan_workspace, {
+            'packages/ubaa_host/pubspec.yaml': 'name: ubaa_host\n',
+            'packages/ubaa_host/lib/ubaa_app_host.dart': "part 'callbacks.dart';\n" + '// 行\n' * 499,
+            'packages/ubaa_host/lib/callbacks.dart': "part of 'ubaa_app_host.dart';\n" + '// 行\n' * 500,
+        })
+
+    def test_生产库禁止逆向导入其他层(self):
+        self.assertRaisesRegex(ValueError, 'D1.*ubaa_ui.*ubaa_platform', self.scan_workspace, {
+            'packages/ubaa_ui/pubspec.yaml': 'name: ubaa_ui\n',
+            'packages/ubaa_ui/lib/a.dart': "import 'package:ubaa_platform/b.dart';\n",
+            'packages/ubaa_platform/pubspec.yaml': 'name: ubaa_platform\n',
+            'packages/ubaa_platform/lib/b.dart': 'class B {}\n',
+        })
+
+    def test_仅声明的逆向生产依赖也会失败(self):
+        self.assertRaisesRegex(ValueError, 'D1.*ubaa_domain/pubspec.yaml.*ubaa_ui', self.scan_workspace, {
+            'packages/ubaa_domain/pubspec.yaml': 'name: ubaa_domain\ndependencies: {ubaa_ui: any}\n',
+            'packages/ubaa_ui/pubspec.yaml': 'name: ubaa_ui\n',
+        })
+
     def scan(self, files, limit=100):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

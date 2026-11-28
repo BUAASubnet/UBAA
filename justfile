@@ -253,7 +253,7 @@ quality-tools-bootstrap:
     bash scripts/bootstrap/quality-tools.sh
 
 module-check:
-    python3 scripts/check/module_graph.py
+    bash scripts/tools/python.sh scripts/check/module_graph.py
 
 # 在当前原生 runner 构建指定平台；例如 platform=macos、android-apk、ios-simulator。
 [positional-arguments]

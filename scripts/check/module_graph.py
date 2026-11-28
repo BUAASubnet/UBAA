@@ -1,31 +1,26 @@
 #!/usr/bin/env python3
-"""检查手写 Dart library 的聚合规模、part 归属和模块依赖环。"""
+"""检查自有 Dart library 的聚合规模、part 归属和依赖方向。"""
+
+import os
 
 from pathlib import Path
 import sys
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+CHECK_DIR = Path(__file__).resolve().parent
+sys.path[:0] = [str(CHECK_DIR), str(CHECK_DIR.parent / 'lib'), str(CHECK_DIR / 'structure')]
 from dart_sources import SourceClosure, workspace_for
-
-
-sys.dont_write_bytecode = True
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
+from dart_layers import layer_errors
+from ratchet import compare, load, previous
 from repo import ROOT
+from source_files import handwritten_paths
 
 
-
-def inspect(root, limit, package_name=None, package_lib=None):
-    root = root.resolve()
-    scan_root = (package_lib or root).resolve()
-    closure = SourceClosure(workspace_for(scan_root),
-                            {package_name: scan_root} if package_name else None)
-    for path in sorted(scan_root.rglob("*.dart")):
-        closure.add(path)
+def libraries(closure):
     sources, directives, resolve = closure.sources, closure.directives, closure.resolve
 
     def label(path):
-        return str(path.relative_to(closure.workspace))
+        return path.relative_to(closure.workspace).as_posix()
 
     owners = {}
     for p, items in directives.items():
@@ -52,11 +47,16 @@ def inspect(root, limit, package_name=None, package_lib=None):
         if child not in members.get(owner, []):
             raise ValueError(f"part 没有有效归属：{label(child)}")
 
-    sizes = {p: sum(len(sources[c].splitlines()) for c in children)
-             for p, children in members.items()}
-    for p, lines in sizes.items():
-        if p.is_relative_to(root) and lines > limit:
-            raise ValueError(f"library 规模超限：{p.relative_to(root)} {lines} > {limit}")
+    return members, owners
+
+
+def library_sizes(closure, members):
+    return {path: sum(len(closure.sources[child].splitlines()) for child in children)
+            for path, children in members.items()}
+
+
+def library_graph(closure, members, owners):
+    directives, resolve = closure.directives, closure.resolve
     graph = {p: set() for p in members}
     for p, children in members.items():
         for child in children:
@@ -69,13 +69,17 @@ def inspect(root, limit, package_name=None, package_lib=None):
                 if target in graph:
                     graph[p].add(target)
 
+    return graph
+
+
+def check_cycles(graph, seeds, workspace):
     complete, active = set(), []
 
     def visit(p):
         if p in active:
             cycle = active[active.index(p):] + [p]
             raise ValueError("library 循环依赖：" + " → ".join(
-                label(item) for item in cycle))
+                item.relative_to(workspace).as_posix() for item in cycle))
         if p in complete:
             return
         active.append(p)
@@ -84,29 +88,59 @@ def inspect(root, limit, package_name=None, package_lib=None):
         active.pop()
         complete.add(p)
 
-    for p in graph:
+    for p in sorted(seeds):
         visit(p)
+
+
+def inspect(root, limit, package_name=None, package_lib=None):
+    root = root.resolve()
+    scan_root = (package_lib or root).resolve()
+    closure = SourceClosure(workspace_for(scan_root),
+                            {package_name: scan_root} if package_name else None)
+    for path in sorted(scan_root.rglob('*.dart')):
+        closure.add(path)
+    members, owners = libraries(closure)
+    sizes = library_sizes(closure, members)
+    for path, lines in sizes.items():
+        if path.is_relative_to(root) and lines > limit:
+            raise ValueError(f'library 规模超限：{path.relative_to(root)} {lines} > {limit}')
+    graph = library_graph(closure, members, owners)
+    check_cycles(graph, graph, closure.workspace)
     local_sizes = {p: size for p, size in sizes.items() if p.is_relative_to(root)}
     largest = max(local_sizes, key=local_sizes.get) if local_sizes else None
     return {"libraries": len(local_sizes), "maximum_lines": sizes.get(largest, 0),
             "largest": str(largest.relative_to(root)) if largest else ""}
 
 
-def main():
-    scopes = [
-        ("ubaa_ui", "src", 2000),
-        ("ubaa_app", "src/bridge", 1000),
-        ("ubaa_app", "src/controller", 1000),
-    ]
-    for name, relative, limit in scopes:
-        package = ROOT / "packages" / name / "lib"
-        result = inspect(package / relative, limit, name, package)
-        print(f"{name}/{relative}：{result['libraries']} 个 library，无环；"
-              f"最大 {result['maximum_lines']}/{limit} 行（{result['largest']}）")
+def size_limit(path):
+    return 2000 if path.startswith('packages/ubaa_ui/') else 1000
+
+
+def main(reference=None):
+    root = ROOT.resolve()
+    closure = SourceClosure(root)
+    for path in handwritten_paths(root):
+        if path.endswith('.dart') and path.startswith(('apps/', 'packages/')):
+            closure.add(root / path)
+    members, owners = libraries(closure)
+    sizes = {path.relative_to(root).as_posix(): lines
+             for path, lines in library_sizes(closure, members).items()}
+    errors = compare('A2', sizes, load(root, 'A2'), previous(root, 'A2', reference), size_limit,
+                     lambda path, lines: f'{path}：{lines} 行')
+    errors.extend(layer_errors(closure, reference))
+    if errors:
+        raise ValueError('\n'.join(errors))
+
+    graph = library_graph(closure, members, owners)
+    cycle_roots = [root / path for path in sizes
+                   if path.startswith(('packages/ubaa_app/lib/', 'packages/ubaa_ui/lib/'))]
+    check_cycles(graph, cycle_roots, root)
+    print(f'A2、D1 检查通过：{len(closure.sources)} 个源码文件，{len(members)} 个 library')
+    print('ubaa_app 和 ubaa_ui 生产库的自有依赖闭包无环')
 
 
 if __name__ == "__main__":
     try:
-        main()
-    except ValueError as error:
+        main(os.environ.get('UBAA_STRUCTURE_BASE'))
+    except (OSError, ValueError) as error:
         raise SystemExit(str(error)) from error

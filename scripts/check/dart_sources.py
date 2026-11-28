@@ -191,7 +191,7 @@ class SourceClosure:
         relative = path.relative_to(self.workspace).as_posix()
         return classify(relative, path.read_bytes) != 'handwritten'
 
-    def resolve(self, parent, uri):
+    def resolve(self, parent, uri, *, include_generated=False):
         if any(character in uri for character in ('%', '?', '#', '\\')):
             raise ValueError('不支持的 Dart URI 编码、查询、片段或反斜线；请使用规范源码路径')
         if uri.startswith('dart:'):
@@ -216,7 +216,7 @@ class SourceClosure:
             raise ValueError('Dart 导入指向受保护或非源码位置')
         if not target.is_file():
             raise ValueError(f'Dart 导入不存在：{uri}')
-        if self.excluded(target):
+        if not include_generated and self.excluded(target):
             return None
         return target
 
