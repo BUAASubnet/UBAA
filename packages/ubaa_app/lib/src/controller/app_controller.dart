@@ -561,10 +561,15 @@ extension AppControllerSigninQr on AppController {
       throw const BackendException(UbaaErrorCode.unsupported);
     }
     final route = internalRoutePolicyGeneration;
-    final value = await (backend as SigninQrBackend).fetchSigninQr(
-      courseId,
-      offset,
-    );
+    final SigninQr value;
+    try {
+      value = await (backend as SigninQrBackend).fetchSigninQr(
+        courseId,
+        offset,
+      );
+    } on BackendException catch (error, stack) {
+      Error.throwWithStackTrace(UbaaErrorMapper.fromException(error), stack);
+    }
     scope.checkCurrent();
     if (!identical(internalBackend, backend) ||
         route != internalRoutePolicyGeneration) {

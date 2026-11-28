@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/coursework/signin_qr_sheet.dart';
 
 const _qr = 'https://example.invalid/signin';
@@ -64,6 +65,51 @@ void main() {
     expect(fetches, 3);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets('获取二维码遇到认证失败时保留登录提示', (tester) async {
+    await _open(
+      tester,
+      fetch: (_) async => throw const UiError(
+        code: UbaaErrorCode.authenticationRequired,
+        title: '需要登录',
+        message: '请先登录后再继续',
+      ),
+    );
+    expect(find.text('请先登录后再继续'), findsOneWidget);
+    expect(_retry, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final (stage, hint) in [
+    ('fetch', '请稍后再次操作'),
+    ('render', '二维码图片生成失败，请重新保存'),
+    ('save', '图片保存失败，请检查保存权限或位置'),
+  ]) {
+    testWidgets('保存二维码在 $stage 阶段失败时显示对应提示', (tester) async {
+      await _open(
+        tester,
+        fetch: (offset) async {
+          if (stage == 'fetch' && offset != Duration.zero) {
+            throw const UiError(
+              code: UbaaErrorCode.upstreamUnavailable,
+              title: '学校服务限制请求频率',
+              message: '请稍后再次操作',
+            );
+          }
+          return _qr;
+        },
+        renderPng: (_) async {
+          if (stage == 'render') throw StateError('合成渲染失败');
+          return Uint8List.fromList([1]);
+        },
+        save: (_, _) async => throw StateError('合成保存失败'),
+      );
+      await tester.tap(_save);
+      await tester.pump();
+      expect(find.text(hint), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
 
   testWidgets('在途二维码请求切到后台后失败，上课状态查询次数保持为零', (tester) async {
     final request = Completer<String>();

@@ -227,6 +227,7 @@ class AgendaSyncStatusCard extends StatelessWidget {
 
   static String _failureHint(Object error) => switch (error) {
     UiError() => error.message,
+    AgendaException(failure: AgendaFailure.busy) => '本机日程正在使用，请稍后重试',
     AgendaException(failure: AgendaFailure.superseded) => '登录状态或网络已变化，请刷新后再试',
     AgendaException(
       failure: AgendaFailure.corrupt || AgendaFailure.unsupportedVersion,

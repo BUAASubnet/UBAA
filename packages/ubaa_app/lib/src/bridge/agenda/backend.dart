@@ -1,6 +1,7 @@
 import 'package:ubaa_platform/shared_accounts.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import '../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../context.dart';
 import 'models.dart';
 import 'school.dart';
@@ -154,7 +155,9 @@ final class BridgeAgendaBackend
     if (error.local != null) {
       throw AgendaException(AgendaFailure.values.byName(error.local!.name));
     }
-    if (error.remote != null) throw bridgeMapError(error.remote!);
+    if (error.remote case final remote?) {
+      throw UbaaErrorMapper.fromException(bridgeMapError(remote));
+    }
     throw const AgendaException(AgendaFailure.unavailable);
   }
 

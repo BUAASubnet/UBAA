@@ -9,6 +9,34 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/privacy.dart';
 
 void main() {
+  testWidgets('取码限流经宿主保留诊断提示', (tester) {
+    return withClock(Clock.fixed(DateTime.utc(2026, 11, 19, 0, 10)), () async {
+      final backend = _Backend()
+        ..qrError = BackendException(
+          UbaaErrorCode.upstreamUnavailable,
+          kind: UbaaErrorKind.upstream,
+          diagnostic: ErrorDiagnostic.parse(
+            '{"source":"crates/ubaa_core/src/error/mod.rs:140","stage":"http","reason":"http_rate_limited"}',
+          ),
+        );
+      await tester.pumpWidget(
+        UbaaAppHost(
+          preferenceValues: acceptedPrivacyPreferences(),
+          backend: backend,
+          initialDestination: UiDestination.study,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await openFeature(tester, FeatureId.signin);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, '上课'));
+      await tester.pumpAndSettle();
+      expect(find.text('请稍后再次操作'), findsOneWidget);
+      expect(backend.qrTargets, ['课次']);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  });
+
   testWidgets('二维码面板经宿主在线查询，上课后关闭并更新课程状态', (tester) {
     return withClock(Clock.fixed(DateTime.utc(2026, 11, 19, 0, 10)), () async {
       final backend = _Backend();
@@ -41,6 +69,7 @@ void main() {
 final class _Backend
     implements UbaaBackend, SigninQrBackend, SigninReadbackBackend {
   int statusReads = 0;
+  BackendException? qrError;
   final qrTargets = <String>[];
 
   @override
@@ -66,6 +95,7 @@ final class _Backend
   @override
   Future<SigninQr> fetchSigninQr(String courseId, Duration offset) async {
     qrTargets.add(courseId);
+    if (qrError case final error?) throw error;
     return const SigninQr(content: '合成二维码', timestamp: 1700000000000);
   }
 
