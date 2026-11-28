@@ -166,6 +166,20 @@ async fn 显式换号验票和继续均不能提前导出新账号() {
 
     for (cancelled, accepted) in [(true, true), (false, false), (false, true)] {
         let (bridge, scenario, root) = bridge();
+        for (name, contents) in [
+            ("materials.lock", ""),
+            ("transaction.v1", "UBAA1:C"),
+            ("account-generation.v1", "UBAA1:1"),
+        ] {
+            std::fs::write(root.join(name), contents).unwrap();
+        }
+        bridge
+            .bind_shared_account(
+                &BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap(),
+                Some(ACCOUNT.into()),
+            )
+            .await
+            .unwrap();
         verify(&bridge).await.unwrap();
         assert!(bridge.export_raw_diagnostics().contains(PRIOR));
         bridge.end_local_session();
@@ -191,18 +205,20 @@ async fn 显式换号验票和继续均不能提前导出新账号() {
                     .is_err()
             );
             bridge.cancel_interactive_login();
+            // 持有同一把客户端锁，确保取消清理先于下一次验票。
+            bridge
+                .inner
+                .lock()
+                .await
+                .as_mut()
+                .unwrap()
+                .discard_cancelled_interactive_login();
         } else {
             bridge
                 .continue_interactive_login(&login, BridgeConnectionMode::Direct, false)
                 .await
                 .unwrap();
-            for (name, contents) in [
-                ("materials.lock", ""),
-                ("transaction.v1", "UBAA1:C"),
-                ("account-generation.v1", "UBAA1:2"),
-            ] {
-                std::fs::write(root.join(name), contents).unwrap();
-            }
+            std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
             bridge
                 .bind_shared_account(
                     &BridgeSharedAccount::capture(root.to_string_lossy().into(), 2, true).unwrap(),
