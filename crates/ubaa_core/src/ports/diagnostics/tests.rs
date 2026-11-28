@@ -505,6 +505,70 @@ async fn 研讨室诊断遮蔽凭据并保留普通字段() {
 }
 
 #[tokio::test]
+async fn 完整诊断请求侧只记录方法和地址() {
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let login = route_url(
+            route,
+            "https://cgyy.buaa.edu.cn/venue-zhjs-server/api/login",
+        );
+        let check = route_url(
+            route,
+            "https://cgyy.buaa.edu.cn/venue-zhjs-server/api/captcha/check",
+        );
+        let text = record_exchanges(
+            route,
+            vec![
+                (
+                    HttpRequest::post(&login, Vec::new())
+                        .with_header("Sso-Token", "fixture-request-sso")
+                        .with_header("sign", "fixture-request-signature"),
+                    HttpResponse::new(200, &login, br#"{"code":200}"#.to_vec()),
+                ),
+                (
+                    HttpRequest::post(
+                        &check,
+                        b"token=fixture-request-token&pointJson=fixture-request-point".to_vec(),
+                    )
+                    .with_header("Content-Type", "application/x-www-form-urlencoded")
+                    .with_header("cgAuthorization", "fixture-request-access"),
+                    HttpResponse::new(
+                        200,
+                        &check,
+                        br#"{"code":200,"data":{"success":true}}"#.to_vec(),
+                    ),
+                ),
+            ],
+        )
+        .await;
+        for (field, sentinel) in [
+            ("Sso-Token", "fixture-request-sso"),
+            ("sign", "fixture-request-signature"),
+            ("cgAuthorization", "fixture-request-access"),
+            ("token", "fixture-request-token"),
+            ("pointJson", "fixture-request-point"),
+        ] {
+            assert!(
+                !text.contains(sentinel),
+                "{route:?} 的请求材料 {field} 进入了诊断"
+            );
+        }
+        let report: Value = serde_json::from_str(&text).unwrap();
+        let records = report["records"].as_array().unwrap();
+        assert_eq!(records.len(), 2);
+        for (record, url) in records.iter().zip([login, check]) {
+            assert_eq!(record["method"], json!(super::super::HttpMethod::Post));
+            assert_eq!(record["url"], url);
+            assert!(record["elapsed_ms"].is_u64());
+            assert_eq!(record["response"]["status"], 200);
+        }
+        assert_eq!(
+            records[1]["response"]["body"],
+            r#"{"code":200,"data":{"success":true}}"#
+        );
+    }
+}
+
+#[tokio::test]
 async fn 容量淘汰明确报告且保留完整记录() {
     let diagnostics = RawDiagnostics::default();
     diagnostics.enable();
