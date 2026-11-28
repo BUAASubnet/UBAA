@@ -171,6 +171,12 @@ async fn 诊断遮蔽认证跳转的参数并保留普通查询与片段() {
                 &routed("https://print.lib.buaa.edu.cn/api/client/Auth/SSOLogin"),
                 "/api/client/Auth/UniEntry?SessionId=fixture-private-print&Func=ordinary-function",
             ),
+            redirect_exchange(
+                &routed("https://app.buaa.edu.cn/uc/api/oauth/index"),
+                &routed(
+                    "https://ygdk.buaa.edu.cn/?code=fixture-private-root#/other?code=ordinary-fragment",
+                ),
+            ),
         ];
         let text = record_exchanges(route, cases.into()).await;
         assert!(
@@ -193,6 +199,10 @@ async fn 诊断遮蔽认证跳转的参数并保留普通查询与片段() {
         assert!(location(2).starts_with("/h5/index.html#/cas/?cas="));
         assert!(location(3).starts_with("?loginName="));
         assert!(location(4).ends_with("&Func=ordinary-function"));
+        assert!(
+            location(5).ends_with("#/other?code=ordinary-fragment"),
+            "{route:?}"
+        );
     }
 }
 

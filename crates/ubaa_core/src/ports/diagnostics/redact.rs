@@ -18,7 +18,7 @@ fn private(key: &str) -> bool {
             | "auth_key"
     )
 }
-fn private_query(key: &str, target: Option<&Url>) -> bool {
+fn private_query(key: &str, target: Option<&Url>, fragment_path: Option<&str>) -> bool {
     if private(key)
         || matches!(
             key.to_ascii_lowercase().as_str(),
@@ -33,7 +33,10 @@ fn private_query(key: &str, target: Option<&Url>) -> bool {
     let fields: &[&str] = match (target.host_str(), target.path()) {
         (Some("sso.buaa.edu.cn"), "/captcha") => &["captchaId"],
         (Some("chaxun.icw.buaa.edu.cn"), "/gxzhcxzhb/login") => &["Userid", "Cypt", "Stamp"],
-        (Some("ygdk.buaa.edu.cn"), "/" | "/api/Front/Clockin/User/campusAppLogin") => &["code"],
+        (Some("ygdk.buaa.edu.cn"), "/") if matches!(fragment_path, None | Some("/home")) => {
+            &["code"]
+        }
+        (Some("ygdk.buaa.edu.cn"), "/api/Front/Clockin/User/campusAppLogin") => &["code"],
         (Some("bhpan.buaa.edu.cn"), "/oauth2/signin") => &["login_challenge"],
         (Some("booking.lib.buaa.edu.cn"), "/h5/index.html" | "/v4/login/cas") => &["cas"],
         (Some("iclass.buaa.edu.cn"), "/") => &["loginName"],
@@ -64,7 +67,7 @@ fn redact_url(raw: &str, target: Option<&Url>) -> String {
         .map_or((raw, None), |(base, fragment)| (base, Some(fragment)));
     let mut output = base.split_once('?').map_or_else(
         || base.into(),
-        |(path, query)| format!("{path}?{}", redact_pairs(query, target)),
+        |(path, query)| format!("{path}?{}", redact_pairs(query, target, None)),
     );
     if let Some(fragment) = fragment {
         output.push('#');
@@ -74,24 +77,24 @@ fn redact_url(raw: &str, target: Option<&Url>) -> String {
         {
             output.push_str(path);
             output.push('?');
-            output.push_str(&redact_pairs(query, target));
+            output.push_str(&redact_pairs(query, target, Some(path)));
         } else {
-            output.push_str(&redact_pairs(fragment, target));
+            output.push_str(&redact_pairs(fragment, target, Some("")));
         }
     }
     output
 }
-fn redact_pairs(query: &str, target: Option<&Url>) -> String {
+fn redact_pairs(query: &str, target: Option<&Url>, fragment_path: Option<&str>) -> String {
     let pairs = url::form_urlencoded::parse(query.as_bytes());
     if !pairs
         .clone()
-        .any(|(key, value)| private_query(&key, target) || value.contains('?'))
+        .any(|(key, value)| private_query(&key, target, fragment_path) || value.contains('?'))
     {
         return query.into();
     }
     let mut result = url::form_urlencoded::Serializer::new(String::new());
     for (key, value) in pairs {
-        if private_query(&key, target) || value.contains('?') {
+        if private_query(&key, target, fragment_path) || value.contains('?') {
             result.append_pair(&key, HIDDEN);
         } else {
             result.append_pair(&key, &value);
