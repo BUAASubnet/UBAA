@@ -1,4 +1,6 @@
-"""源码规模超限只告警，Dart 模块规则仍由独立门禁阻断。"""
+"""布局棘轮检查工作区和 Git index，并保留文件分类与读错保护。"""
+import json
+import os
 from pathlib import Path
 from shutil import copyfile
 import subprocess
@@ -16,7 +18,8 @@ class LayoutGateTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.git('init', '-q')
-        for path in (CHECKER, Path(layout.__file__).resolve(), Path(source_files.__file__).resolve()):
+        for path in (CHECKER, Path(layout.__file__).resolve(), Path(source_files.__file__).resolve(),
+                     ROOT / 'scripts/check/structure/ratchet.py'):
             target = self.root / path.relative_to(ROOT)
             target.parent.mkdir(parents=True, exist_ok=True)
             copyfile(path, target)
@@ -31,22 +34,58 @@ class LayoutGateTest(unittest.TestCase):
 
     def run_checker(self):
         return subprocess.run(['bash', str(self.root / 'scripts/check/layout.sh')], cwd=ROOT,
-                              text=True, capture_output=True, check=False)
+                              text=True, capture_output=True, check=False,
+                              env={key: value for key, value in os.environ.items()
+                                   if key != 'UBAA_STRUCTURE_BASE'})
 
-    def test_overlong_source_and_crowded_directory_warn_without_failing(self):
+    def write_baseline(self, allowances):
+        self.write_source('scripts/check/structure/baseline/A1.json', json.dumps(allowances))
+
+    def test_new_oversize_file_fails(self):
         self.write_source('src/含 空格.rs', '// 行\n' * 1000)
+        self.assertEqual(self.run_checker().returncode, 0)
+        self.write_source('src/含 空格.rs', '// 行\n' * 1000 + '// 无尾换行')
+        result = self.run_checker()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('src/含 空格.rs：1001 行 > 1000', result.stderr)
+
+    def test_existing_oversize_file_cannot_grow(self):
+        self.write_baseline({'file:src/source.rs': 1001})
+        self.write_source('src/source.rs', '// 行\n' * 1002)
+        result = self.run_checker()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('src/source.rs：1002 行 > 1001', result.stderr)
+
+    def test_new_crowded_directory_fails(self):
         for number in range(16):
             self.write_source(f'crowded/source_{number}.dart', '')
+        self.assertEqual(self.run_checker().returncode, 0)
+        self.write_source('crowded/extra.mjs', '')
         result = self.run_checker()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn('warning', result.stdout)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('crowded：17 个文件 > 16', result.stderr)
 
-        self.write_source('src/含 空格.rs', '// 行\n' * 1000 + '// 无尾换行')
-        self.write_source('crowded/extra.dart', '')
+    def test_existing_oversize_passes_and_reduction_suggests_lower_allowance(self):
+        self.write_baseline({'file:src/source.rs': 1002})
+        self.write_source('src/source.rs', '// 行\n' * 1002)
         result = self.run_checker()
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn('layout warning: src/含 空格.rs：1001 行', result.stdout)
-        self.assertIn('layout warning: crowded：17 个文件', result.stdout)
+        self.assertNotIn('可收紧', result.stdout)
+        self.write_source('src/source.rs', '// 行\n' * 1001)
+        result = self.run_checker()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('src/source.rs：1001 行（额度 1002，可收紧）', result.stdout)
+
+    def test_candidate_cannot_raise_committed_allowance(self):
+        self.write_baseline({'file:src/source.rs': 1001})
+        self.git('add', '--', 'scripts/check/structure/baseline/A1.json')
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 '-c', 'commit.gpgSign=false', 'commit', '-qm', '已有额度')
+        self.write_baseline({'file:src/source.rs': 1002})
+        self.write_source('src/source.rs', '// 行\n' * 1002)
+        result = self.run_checker()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('file:src/source.rs：额度 1002 > 1001', result.stderr)
 
     def test_index_and_worktree_are_independent(self):
         for name, staged, worktree in [('index', 1001, 1000), ('worktree', 1000, 1001)]:
@@ -55,9 +94,9 @@ class LayoutGateTest(unittest.TestCase):
             self.git('add', '--', relative)
             self.write_source(relative, '// 行\n' * worktree)
         result = self.run_checker()
-        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotEqual(result.returncode, 0)
         for name in ('index', 'worktree'):
-            self.assertIn(f'src/{name}.swift：1001 行', result.stdout)
+            self.assertIn(f'{name} src/{name}.swift：1001 行', result.stderr)
 
     def test_generated_vendored_and_ignored_exclusions(self):
         header = '\n'.join(marker.decode() for marker in source_files.GENERATED_HEADERS) + '\n'
@@ -70,11 +109,11 @@ class LayoutGateTest(unittest.TestCase):
         self.write_source('src/.rs', header + long)
         self.write_source('packages/ubaa_bindings/lib/src/rust/manual.dart', long)
         result = self.run_checker()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        warnings = [line for line in result.stdout.splitlines() if line.startswith('layout warning:')]
-        self.assertEqual(len(warnings), 2, warnings)
-        self.assertIn('src/.rs', result.stdout)
-        self.assertIn('manual.dart', result.stdout)
+        self.assertNotEqual(result.returncode, 0)
+        violations = [line for line in result.stderr.splitlines() if '行 > 1000' in line]
+        self.assertEqual(len(violations), 2, violations)
+        self.assertIn('src/.rs', result.stderr)
+        self.assertIn('manual.dart', result.stderr)
 
     def test_source_extensions_are_scanned(self):
         for extension in ('rs dart kt kts ets ts tsx js mjs cjs py java swift m mm c cc cpp h hpp sh').split():

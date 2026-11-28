@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""分别统计 Git index 与工作树的手写源码规模，报告超限。"""
+"""分别检查 Git index 与工作树的手写源码规模。"""
+import os
 from collections import Counter
 from pathlib import Path, PurePosixPath
 import sys
@@ -7,6 +8,11 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from source_files import classify, git, source_candidate, third_party, worktree_paths
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'check/structure'))
+from ratchet import compare, load, previous
+
+FILE_LIMIT = 1000
+DIRECTORY_LIMIT = 16
 
 
 def supported(path, errors):
@@ -16,14 +22,13 @@ def supported(path, errors):
     return source_candidate(path) and not third_party(path)
 
 
-def record(path, content, directories, violations):
+def record(path, content, directories, measured):
     if classify(path, lambda: content) != 'handwritten':
         return
     directories[str(PurePosixPath(path).parent)] += 1
     # 与 awk 的 NR 一致：最后一行没有换行符时也计一行，空文件计零行。
     lines = content.count(b'\n') + int(bool(content) and not content.endswith(b'\n'))
-    if lines > 1000:
-        violations.add(('file', path, str(lines)))
+    measured[f'file:{path}'] = lines
 
 
 def index_entries(root, errors):
@@ -71,12 +76,12 @@ def index_blobs(root, entries):
 
 
 def snapshots(root, errors):
-    violations = set()
+    index, worktree = {}, {}
     index_directories, worktree_directories = Counter(), Counter()
     entries = index_entries(root, errors)
     blobs = index_blobs(root, entries)
     for path, oid in entries:
-        record(path, blobs[oid], index_directories, violations)
+        record(path, blobs[oid], index_directories, index)
     for path in worktree_paths(root):
         if not supported(path, errors):
             continue
@@ -84,28 +89,45 @@ def snapshots(root, errors):
         if absolute.is_symlink():
             errors.append(f'源码符号链接不允许：{path}')
         elif absolute.is_file():
-            record(path, absolute.read_bytes(), worktree_directories, violations)
-    for directories in (index_directories, worktree_directories):
-        violations.update(('dir', path, str(count)) for path, count in directories.items()
-                          if count > 16)
-    return violations
+            record(path, absolute.read_bytes(), worktree_directories, worktree)
+    index.update({f'dir:{path}': count for path, count in index_directories.items()})
+    worktree.update({f'dir:{path}': count for path, count in worktree_directories.items()})
+    return index, worktree
 
 
-def main(root):
+def limit(key):
+    return FILE_LIMIT if key.startswith('file:') else DIRECTORY_LIMIT
+
+
+def description(key, actual):
+    kind, path = key.split(':', 1)
+    unit = '行' if kind == 'file' else '个文件'
+    return f'{path}：{actual} {unit}'
+
+
+def main(root, reference=None):
     errors = []
-    violations = snapshots(root, errors)
-    for kind, path, count in sorted(violations):
-        size = f'{count} 行（上限 1000）' if kind == 'file' else f'{count} 个文件（上限 16）'
-        print(f'layout warning: {path}：{size}')
+    index, worktree = snapshots(root, errors)
+    prior = previous(root, 'A1', reference)
+    candidate = load(root, 'A1') or {}
+    staged = load(root, 'A1', index=True)
+    # 首次建立 baseline 时，未暂存的额度也要覆盖已有 index 源码。
+    if staged is None:
+        staged = candidate if prior is None else {}
+    for name, measured, allowances in (('index', index, staged), ('worktree', worktree, candidate)):
+        if name == 'index' and index == worktree and staged == candidate:
+            continue
+        errors.extend(compare(f'A1 {name}', measured, allowances, prior, limit, description,
+                              report_reductions=name == 'worktree'))
     for error in errors:
         print(f'layout check: {error}', file=sys.stderr)
     if errors:
         raise ValueError(f'layout check failed: {len(errors)} 个问题')
-    print(f'layout check passed: {len(violations)} 项告警')
+    print('layout check passed')
 
 
 if __name__ == '__main__':
     try:
-        main(Path(sys.argv[1]))
+        main(Path(sys.argv[1]), os.environ.get('UBAA_STRUCTURE_BASE'))
     except (OSError, ValueError) as error:
         raise SystemExit(f'layout check: {error}') from error
