@@ -46,6 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           ref: ${{ inputs.checkout_ref }}
       - uses: ./.github/actions/toolchain
       - uses: ./.github/actions/shellcheck
@@ -55,6 +56,7 @@ jobs:
       - name: 通用脚本、格式、文档和敏感材料检查
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
+          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           just check-sensitive
           just script-check

@@ -280,3 +280,16 @@ test("发布作业始终清理 runner 临时签名和商店密钥", () => {
     assert.equal(cleanup.run, "python3 scripts/release/platforms/apple_signing.py cleanup");
   }
 });
+
+test("结构额度按 PR 目标或 dev 推送前版本比较", () => {
+  for (const [name, reference] of [
+    ["dev", "${{ github.event.pull_request.base.sha || github.event.before }}"],
+    ["ci", "${{ github.event.pull_request.base.sha }}"],
+  ]) {
+    const { steps } = workflow(name).jobs.scripts;
+    const checkout = steps.find(step => step.uses?.startsWith("actions/checkout@"));
+    const check = steps.find(step => step.run?.split("\n").includes("just script-check"));
+    assert.equal(checkout.with?.["fetch-depth"], 0, name);
+    assert.equal(check.env?.UBAA_STRUCTURE_BASE, reference, name);
+  }
+});

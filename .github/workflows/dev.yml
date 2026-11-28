@@ -31,8 +31,9 @@ jobs:
   scripts:
     runs-on: ubuntu-latest
     steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
       - id: toolchain
         uses: ./.github/actions/toolchain
       - &setup_node
@@ -51,6 +52,7 @@ jobs:
       - name: 检查脚本、合同和敏感材料
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
+          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
         run: |-
           just check-sensitive
           just script-check
@@ -60,7 +62,8 @@ jobs:
     if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     steps:
-      - *checkout
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/toolchain
       - uses: ./.github/actions/rust_cache
         with:

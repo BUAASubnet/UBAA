@@ -109,11 +109,11 @@ def main(root, reference=None):
     errors = []
     index, worktree = snapshots(root, errors)
     prior = previous(root, 'A1', reference)
-    candidate = load(root, 'A1') or {}
+    candidate = load(root, 'A1')
     staged = load(root, 'A1', index=True)
     # 首次建立 baseline 时，未暂存的额度也要覆盖已有 index 源码。
-    if staged is None:
-        staged = candidate if prior is None else {}
+    if staged is None and prior is None:
+        staged = candidate
     for name, measured, allowances in (('index', index, staged), ('worktree', worktree, candidate)):
         if name == 'index' and index == worktree and staged == candidate:
             continue

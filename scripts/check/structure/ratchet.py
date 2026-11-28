@@ -28,15 +28,19 @@ def load(root, rule, reference=None, *, index=False):
 
 
 def previous(root, rule, reference):
-    if not reference:
+    if not reference or set(reference) == {'0'}:
         # 本地也支持尚无提交的新仓库。
         refs = git(root, 'rev-parse', '--revs-only', 'HEAD')
         if not refs:
             return None
-    return load(root, rule, reference or 'HEAD')
+        reference = 'HEAD'
+    return load(root, rule, reference)
 
 
 def compare(rule, measured, allowances, prior, limit, describe, *, report_reductions=True):
+    if allowances is None and prior is not None:
+        return [f'{rule}：清空额度时保留 baseline 文件，内容写为 {{}}']
+    allowances = allowances or {}
     errors = []
     for key in sorted(measured.keys() | allowances.keys()):
         actual = measured.get(key, 0)

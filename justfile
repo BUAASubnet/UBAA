@@ -95,8 +95,7 @@ script-check scope="all":
 _script-contracts:
     just script-test
     just integration-check
-    just layout-check
-    just module-check
+    just structure-check
     just contract-version-check
     git diff --check
 
@@ -129,6 +128,8 @@ check-sensitive:
 layout-check:
     bash ./scripts/check/layout.sh
     PYTHONDONTWRITEBYTECODE=1 python3 scripts/check/directory_names.py
+
+structure-check: layout-check module-check
 
 # 纯静态交叉校验 CLI、Bridge 和应用服务的合同版本。
 contract-version-check:

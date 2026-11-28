@@ -87,6 +87,19 @@ class LayoutGateTest(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn('file:src/source.rs：额度 1002 > 1001', result.stderr)
 
+    def test_cleared_allowances_keep_the_baseline_for_future_comparison(self):
+        path = 'scripts/check/structure/baseline/A1.json'
+        self.write_baseline({'file:src/source.rs': 1001})
+        self.git('add', '--', path)
+        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
+                 '-c', 'commit.gpgSign=false', 'commit', '-qm', '已有额度')
+        (self.root / path).unlink()
+        result = self.run_checker()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('清空额度时保留 baseline 文件', result.stderr)
+        self.write_baseline({})
+        self.assertEqual(self.run_checker().returncode, 0)
+
     def test_index_and_worktree_are_independent(self):
         for name, staged, worktree in [('index', 1001, 1000), ('worktree', 1000, 1001)]:
             relative = f'src/{name}.swift'

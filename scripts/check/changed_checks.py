@@ -2,6 +2,7 @@
 """按 Git 改动规划本地确定性检查；未知输入保守执行完整门禁。"""
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -12,6 +13,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from repo import ROOT, workspace_packages
 import rust_workspace
+from source_files import classify
 PACKAGES = workspace_packages()
 
 CODEGEN = ['env', 'CARGO_INCREMENTAL=0', 'CARGO_BUILD_JOBS=1', 'just', 'flutter-codegen-check']
@@ -77,6 +79,22 @@ def previous_reader(root, base=''):
         except subprocess.CalledProcessError:
             return None
     return read
+
+
+def changes_handwritten_source(root, path, previous):
+    absolute = root / path
+
+    def old_content():
+        text = previous(path) if previous else None
+        return (text or '').encode()
+
+    if absolute.is_file():
+        kind = classify(path, absolute.read_bytes)
+        if kind == 'generated' and previous is not None:
+            text = previous(path)
+            return text is not None and classify(path, lambda: text.encode()) == 'handwritten'
+        return kind == 'handwritten'
+    return classify(path, old_content) == 'handwritten'
 
 
 BRIDGE = 'ubaa_flutter_bridge'
@@ -276,6 +294,9 @@ def select_checks(root, paths, mode='commit', previous=None):
     if mode not in {'commit', 'full'}:
         raise ValueError('检查模式只接受 commit 或 full')
     paths = tuple(paths)
+    structure = any(changes_handwritten_source(root, path, previous)
+                    or (path.startswith(('apps/', 'packages/')) and path.endswith('/pubspec.yaml'))
+                    for path in paths)
     selected, production = set(), set()
     rust_paths, risk_paths, native_checks = set(), set(), set()
     rust_crates = set()
@@ -417,7 +438,7 @@ def select_checks(root, paths, mode='commit', previous=None):
     docs = any(path.endswith('.md') for path in paths)
     return {'rust': bool(rust_paths) or full, 'rust_crates': sorted(rust_crates),
             'rust_workspace': bool(rust_paths & {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'}),
-            'scripts': scripts, 'docs': docs, 'full': full, 'risk': risk and not full,
+            'scripts': scripts, 'structure': structure, 'docs': docs, 'full': full, 'risk': risk and not full,
             'cargo_lock': scripts or docs,
             'maintenance': maintenance,
             'live_launchers': any(path.startswith('scripts/live/') or path in LIVE_LAUNCHER_INPUTS
@@ -446,6 +467,8 @@ def commands(plan):
     if plan['full']:
         result.append(['just', 'check-strict'])
     else:
+        if plan['structure'] and not plan['scripts']:
+            result.append(['just', 'structure-check'])
         crates = [] if plan['rust_workspace'] else plan['rust_crates']
         if plan['rust']:
             result.append(['just', 'check', *crates])
@@ -468,8 +491,6 @@ def commands(plan):
         if plan['versions']:
             result.append(['just', 'version-check'])
     if plan['packages']:
-        if not plan['full'] and not plan['scripts']:
-            result.append(['just', 'module-check'])
         result.append(['bash', 'scripts/check/flutter-workspace.sh', 'check', *plan['packages']])
     result.extend(plan['native'])
     result.extend(plan['extra'])
@@ -491,8 +512,11 @@ def main():
     print(json.dumps({'级别': level, '改动': paths, '命令': commands(plan), '专项说明': plan['notes']},
                      ensure_ascii=False, indent=2), flush=True)
     if args.run:
+        environment = os.environ.copy()
+        if args.base:
+            environment['UBAA_STRUCTURE_BASE'] = args.base
         for command in commands(plan):
-            subprocess.run(command, cwd=ROOT, check=True)
+            subprocess.run(command, cwd=ROOT, env=environment, check=True)
 
 
 if __name__ == '__main__':

@@ -30,22 +30,22 @@ just check-changed base=<阶段开始提交>
 ```
 
 - `just check-changed` 默认覆盖暂存、未暂存、未跟踪、移动与删除；显式基线还覆盖分支上的提交。它调用 `scripts/check/changed_checks.py`，自动选择 L1 或 L1+。
-- 混合改动会合并所需检查，共用检查只执行一次。
+- 手写源码或自有 Dart 包的 pubspec 改动会选中 `just structure-check`。混合改动合并所需检查，脚本或完整门禁已经纳入的检查只执行一次。
 - 需要完整确定性验收时显式使用 `mode=full`。仓库没有 `mode=push`。
 
 | 改动 | 提交前执行范围 |
 |---|---|
 | 根目录或已知工程目录中的 Markdown、文档图片 | L1：敏感扫描、差异空白、文档断链与静态 Cargo 命令锁定扫描。文档站及其 npm 配置另运行站点构建 |
-| 普通脚本、justfile、workflow | L1：敏感扫描、差异空白和 `just script-check`，不启动 Rust、Flutter 或 FRB 编译 |
+| 普通脚本、justfile、workflow | L1：敏感扫描、差异空白、`just script-check scoped` 和 Cargo 命令锁定扫描。按路径追加专项检查 |
 | 应用服务源码、配置、Schema、共享样例及相关门禁脚本 | 在原有检查范围上增加 `just app-service-check`；Schema 和共享样例仍触发完整验收 |
 | 公告来源、渠道配置、应用服务发布工具或内容校验及其依赖 | 运行 `just app-service-content-check`；公告来源、站点代码或共用解析器变化时另构建文档站 |
 | 网站隐私政策或应用内政策生成物 | 检查正文摘要、元数据和生成物；完整与脚本门禁已包含政策检查 |
-| 普通 Rust / CLI 展示代码 | L1：敏感扫描、差异空白和 `just check`；共用脚本、布局、版本与文档检查已包含其中 |
-| 普通 Dart 展示代码、资源或测试 | 共用静态检查及布局检查；生产代码沿本地普通依赖和开发依赖选择消费者，普通测试只检查所属包 |
-| 原生平台目录或原生测试 | 提交前检查所属 Flutter 包，推送前或 CI 执行原生集成及对应平台专项；涉及 FFI 或安全边界时立即完整验收 |
+| 普通 Rust / CLI 展示代码 | L1：敏感扫描、差异空白、`just structure-check` 和 `just check` |
+| 普通 Dart 展示代码、资源或测试 | Dart 手写源码执行结构检查。生产代码沿本地普通依赖和开发依赖选择消费者，普通测试只检查所属包 |
+| 原生平台目录或原生测试 | 官方宿主按路径选择 Flutter 包和对应原生集成用例。FFI 或安全边界按高风险路径追加专项检查，OHOS 另行验证 |
 | 安全、协议、并发、存储、公共合同、跨语言边界、依赖配置或未知影响 | L1+ 或完整确定性验收，由选择脚本按路径和依赖结果决定；无法判断时进入完整验收 |
 
-以下路径自动进入完整范围：Core/Bridge、Fixture、Dart Domain、Platform/Host 生产代码、App 中展示目录以外的生产代码、CLI 执行与凭据读取、UI 写操作与缓存管理，以及凭据读取与签名权限脚本。
+认证与会话、缓存持久化、写入、Bridge/FFI、凭据和签名等路径由选择器判定为 L1+。L1+ 在相关 Rust 检查上增加 `check-risk`，并按改动选中 Flutter 消费者和原生专项。依赖配置或无法识别的路径可能触发完整验收。
 
 - 路径选择不能判断所有语义。其他目录中出现安全、协议、并发、存储或跨语言影响时，显式选择 `mode=full`。
 - 未知路径或无法解析的本地依赖也执行完整验收。
@@ -65,7 +65,7 @@ FRB 生成检查的触发条件：
 just check-changed base=<阶段开始提交> mode=full
 ```
 
-该入口依次运行敏感扫描、差异空白、应用服务检查与应用服务合同检查、一次 `check-strict`、全部 Flutter 包、原生集成和一次 FRB 生成检查；文档站受影响时再构建站点。
+该入口依次运行敏感扫描、差异空白、应用服务内容检查、应用服务检查、一次 `check-strict`、全部 Flutter 包、原生集成和一次 FRB 生成检查。文档站受影响时再构建站点。
 
 - `check-strict` 已包含布局、脚本合同、版本及文档检查，不再另跑普通 `check`、`script-check` 或默认 `check-changed`。
 - 空工作树也可显式执行 `mode=full`。
@@ -78,13 +78,14 @@ just check-changed base=<阶段开始提交> mode=full
 
 | 入口 | 实际范围和失败条件 |
 |---|---|
-| `just layout-check` | 手写源码 1000 行/目录 16 文件棘轮、现有精确 baseline 及目录命名 |
+| `just structure-check` | 依次运行 `layout-check` 和 `module-check` |
+| `just layout-check` | 手写源码 1000 行、每目录直属源码 16 个，以及目录命名。现有超限由 A1 baseline 限定 |
 | `just check-sensitive` | 分别扫描 index blob 与未忽略工作区候选；读取或工具失败非零 |
 | `just docs-link-check` | 只读检查 Markdown 相对目标、站内路由及标题锚点；历史范围见下文 |
 | `just tool-version-check` | 校验版本镜像及全部第三方 Action 的 SHA 锁定 |
 | `just version-check` | 只读核对根 `version.toml`、各平台与自有包声明，以及锁文件中的自有包版本 |
 | `just dependency-audit` | 显式联网运行锁定版本的 cargo-deny，检查 Rust advisories、licenses、bans 和 sources；缺少固定工具或版本不符失败 |
-| `just contract-version-check` | CLI/Bridge 常量、JSON Schema、Dart 接受版本与当前文档声明静态一致性；应用服务 Schema、Core、服务端与文档的版本一致性 |
+| `just contract-version-check` | 核对 CLI/Bridge 代码常量、JSON Schema 和 Dart 接受版本，以及应用服务 Schema、Core 与服务端的版本 |
 | `just app-service-check` | 检查 `feature` 与 `error_kind` 枚举，按应用服务的独立锁文件安装 npm 依赖，运行格式、类型、构建、Schema 样例与隔离 PostgreSQL 测试。使用 `scripts/tools/versions.env` 中的 Node 主版本 |
 | `just app-service-content-check` | 按站点 npm 锁文件安装依赖，校验渠道配置与正式公告；用合成公告验证网站构建和列表，用模拟的 `gh` 命令验证发布与部署的触发和前置条件 |
 | `just privacy-policy-check` | 使用固定 Python 工具只读核对网站政策的版本、正文摘要、变更要点和应用内生成物；由按改动检查、`script-check` 与 `check-strict` 调用 |
@@ -92,18 +93,17 @@ just check-changed base=<阶段开始提交> mode=full
 | `just app-service-e2e` | 显式联调 Core、真实 Dart FFI 与宿主。先准备锁定 Node 主版本、应用服务依赖（`just app-service-check`）和 Flutter 依赖（`just flutter-dependencies`）。用 Debug 构建、回环 HTTP 和隔离的本地 PostgreSQL/JSON 配置验证上传、丢响应重试、关闭清理、删除交错、跨进程重启、更新门控及公告已读；用本机 `openssl` 生成自签证书检查 TLS 拒绝。`CI` 非空或 `UBAA_TELEMETRY=0` 时直接失败，普通检查和 CI 不调用 |
 | `just shell-check` / `just shell-check-strict` | 全部候选 Shell 运行 bash -n；严格模式必须存在 ShellCheck 0.11.0，宽松模式缺失时明确 SKIP |
 | `just cargo-lock-check` | 静态扫描文档、Shell、workflow 与 justfile 中的 Cargo 命令锁定要求，与 CLI 二进制合同使用相同范围和规则，无需编译 Rust |
-| `just script-check` | 严格 ShellCheck、脚本自测、Shell 合同、布局、原生清单、文档、版本和 Cargo 命令锁定检查 |
-| `just check` / `just check-strict` | 相同的 Rust、CLI 和脚本检查；仅 ShellCheck 必需性不同。普通 Rust 提交使用前者，推送与完整验收使用后者 |
+| `just script-check` | 严格 ShellCheck、脚本自测、原生清单、结构和合同版本。默认还执行文档、版本、Cargo 命令锁定和脚本专项，`scoped` 由选择器按变更补专项 |
+| `just check` | Rust 格式、选定 crate 的 Clippy 和测试 |
+| `just check-risk` | 追加 Core 测试边界合同和选定 crate 的高风险检查 |
+| `just check-strict` | 严格 ShellCheck、全套脚本检查和 Rust workspace 完整验收 |
 | `just flutter-check` | 对根 Pub workspace 的八个成员执行一次锁定 pub get、一次 format 检查和一次多目录 analyze，再逐包 test（`UBAA_FLUTTER_TEST_JOBS` 可设并行包数，默认 1：8 核本机并行反而更慢）；golden 使用 macOS 基准 |
 | `just flutter-codegen-check` | 锁定 FRB codegen 2.13.0 重生成，只写 FRB 生成路径并格式化生成 Rust 文件，检查 index、工作区及未跟踪生成文件；禁用 Web 输出 |
 | `git diff --check` | 检查当前差异中的空白错误；提交前另查 `git diff --cached --check`，验收提交范围时传入基线 |
 
-`script-check` 与 Rust 检查共用 `_script-contracts`。`check` 和 `check-strict` 在此基础上通过 `_rust-shell-contracts` 追加：
+`script-check` 与 `check-strict` 共用 `_script-contracts`，执行脚本自测、原生清单、结构检查、合同版本和差异空白检查。两者也通过 `_script-specialized` 执行维护与 live launcher 合同、隐私政策、文档断链、工具版本、产品版本和 Cargo 命令锁定检查。`script-check scoped` 由按改动检查分开选择专项。`check-strict` 还执行 Cargo metadata、fmt、Clippy、Core 合同、其余 workspace 测试、构建和 Rustdoc。
 
-- Python 脚本自测、原生清单、文档断链、工具版本镜像、完整自有依赖闭包；
-- layout/contract-versions/flutter-toolchains/maintenance-gates/live-launchers 五个 Shell 合同脚本；
-- 实际布局与版本 checker、静态 Cargo 命令锁定扫描；
-- Cargo metadata/fmt/Clippy、Core 关闭/开启 test-contract 的合同、其余 workspace 测试、构建、文档和差异检查。
+结构 baseline 放在 `scripts/check/structure/baseline/`。实测值超过默认阈值且没有存量额度，或超过已登记额度时，检查失败。实测值降低后可收紧额度，额度清空后保留内容为 `{}` 的文件。按改动检查将显式基线用于比较额度，默认与本地 HEAD 比较。dev 推送检查使用推送前提交，PR 使用目标提交。
 
 live launcher 合同使用假程序和虚构凭据，不请求学校。
 
@@ -113,20 +113,20 @@ live launcher 合同使用假程序和虚构凭据，不请求学校。
 - 它检查 `CARGO_DENY_VERSION` 锁定的 cargo-deny，并允许 cargo-deny 按配置从 RustSec advisory 数据库获取或更新安全公告。CI 安装同一版本后显式调用。
 - 没有网络时如实记录未运行。离线 Cargo metadata 或 release-preflight 的许可证材料不等于 advisory 审计通过。
 
-这三个入口均不隐含完整 Flutter、FRB 生成、原生设备或学校实测。`fmt` recipe 也只执行格式检查，不写文件。
+`check`、`check-risk` 和 `check-strict` 均无需完整 Flutter、FRB 生成、原生设备或学校实测。`fmt` recipe 也只执行格式检查，不写文件。
 
 ## 聚焦回归与原生验证
 
 | 命令 | 用途 |
 |---|---|
-| `just source-files` | 定位手写源码，排除生成文件与历史验收元数据 |
+| `just source-files` | 列出 Git 跟踪和未被忽略的手写源码，包括 `tools/` 与 `.mjs`。排除 FRB 生成文件和 Cargokit |
 | `just flutter-test ubaa_app test/features/grades` | 固定 SDK 的包内普通测试，不解析依赖或选择设备 |
 | `cargo test --locked -p ubaa-command --all-targets` | 公共命令、输入、JSON/退出码与共享日程回归 |
 | `cargo test --locked -p ubaa-core-live --all-targets` | Core-live 参数、真实子进程拒绝路径与 facade 分层 |
 | `just command-build host debug` | 构建桌面命令；Linux AOT 只需 Dart、Rust 与 libsecret 开发依赖 |
 | `just core-test-contract` | 默认 Core 编译/Rustdoc、启用 test-contract 的全目标测试，以及注入关闭时的预期编译失败合同 |
 | `just test` / `just fmt` | 前者执行 Core test-contract 合同及其余 workspace 测试；后者仅执行 Cargo 格式检查，不写文件 |
-| `just module-check` | 自有源码完整依赖闭包、环、library 聚合尺寸与 part 归属 |
+| `just module-check` | `ubaa_ui` 和 `ubaa_app` 生产库的依赖闭包、环、part 归属和指定范围的 library 聚合尺寸 |
 | `just integration-check` / `just integration-list` | 校验并查看保留的原生能力和宿主 smoke 入口 |
 | `just integration-test` | 默认 macOS：宿主 smoke、网络恢复、插件、FFI 缓存、共享账号生命周期、命令输入边界。按清单生成一个临时聚合入口，一次构建、一次启动依次运行，`suite=ci-isolated` 改为逐文件运行以便定位 |
 | `just integration-test suite=synthetic/cache/bridge_test.dart platform=macos` | 按精确路径与平台执行；device 未填时回退为平台 |
