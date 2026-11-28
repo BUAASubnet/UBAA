@@ -59,7 +59,7 @@ impl UbaaClient {
         let (resolution, read) = crate::facade::routing::read_with_fallback!(self, resolution, {
             let (runtime, auth) = self.route_parts_for(resolution.mode);
             let mut clear_workflow = || auth.clear();
-            crate::features::user::get_user_info(runtime, &mut clear_workflow).await
+            crate::features::user::read_user_info(runtime, &mut clear_workflow).await
         });
         scope.route = resolution.mode;
         if let Some(ticket) = &mut ticket {
@@ -75,15 +75,17 @@ impl UbaaClient {
                 return Err(OfflineReadError::Read(error));
             }
         };
-        if let Err(error) = verify_identity(cache, &read.data, resolution) {
+        let (profile, attempt) = read.data;
+        if let Err(error) = verify_identity(cache, &profile, resolution) {
             if let Some(ticket) = &ticket {
                 cache.failure(ticket, fetched_at);
             }
             return Err(error);
         }
+        attempt.confirm_profile(&profile);
         if let Some(ticket) = &ticket {
             let payload =
-                CachePayload::DisplayProfile(CachedDisplayProfile::from_profile(&read.data));
+                CachePayload::DisplayProfile(CachedDisplayProfile::from_profile(&profile));
             match cache.publish(ticket, payload, fetched_at) {
                 Ok(()) => {}
                 Err(error @ (CacheError::Inactive | CacheError::Superseded)) => {
@@ -96,7 +98,7 @@ impl UbaaClient {
             }
         }
         Ok(OfflineRefresh {
-            data: read.data,
+            data: profile,
             resolution,
             online_route: None,
             scope,

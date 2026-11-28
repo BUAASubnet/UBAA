@@ -122,12 +122,26 @@ impl DiagnosticAttempt {
             school_id: school_id.to_owned(),
             username: profile.username.clone(),
         });
-        for record in &mut journal.records {
-            if self.0.owns(&record.id) {
-                record.id.attempt = None;
-            }
-        }
+        self.0.publish(&mut journal);
         Some(ConfirmedOwner(self.0.generation))
+    }
+
+    pub(crate) fn confirm_profile(self, profile: &UserProfile) {
+        let mut journal = self.0.diagnostics.lock();
+        if journal.accepts(self.0.generation)
+            && journal.account.as_ref().is_some_and(|account| {
+                if let Some(id) = profile.school_id.as_deref() {
+                    account.school_id == id.trim()
+                } else {
+                    profile
+                        .username
+                        .as_deref()
+                        .is_some_and(|name| account.matches(name.trim()))
+                }
+            })
+        {
+            self.0.publish(&mut journal);
+        }
     }
 }
 
@@ -150,6 +164,14 @@ impl Drop for DiagnosticAttempt {
 }
 
 impl CaptureScope {
+    fn publish(&self, journal: &mut Journal) {
+        for record in &mut journal.records {
+            if self.owns(&record.id) {
+                record.id.attempt = None;
+            }
+        }
+    }
+
     fn owns(&self, id: &CaptureId) -> bool {
         id.generation == self.generation && id.attempt == self.attempt
     }

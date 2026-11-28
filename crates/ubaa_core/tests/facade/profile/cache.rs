@@ -15,21 +15,30 @@ impl HttpTransport for ProfileTransport {
         if let Some(response) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
             return Ok(response);
         }
-        self.calls.fetch_add(1, Ordering::SeqCst);
+        let call = self.calls.fetch_add(1, Ordering::SeqCst);
+        let mode = self.mode.load(Ordering::SeqCst);
         let url = url::Url::parse(&request.url).unwrap();
         if url.path() == "/api/login" {
-            return Ok(HttpResponse::new(200, request.url, Vec::new()));
+            let body = if mode == 9 {
+                b"synthetic-activation".to_vec()
+            } else {
+                Vec::new()
+            };
+            return Ok(HttpResponse::new(200, request.url, body));
         }
         assert_eq!(request.method, ubaa_core::facade::testing::HttpMethod::Get);
         assert_eq!(request.body, [] as [u8; 0]);
         assert!(url.path() == "/serviceValidate" || url.query().is_none());
-        let mode = self.mode.load(Ordering::SeqCst);
         let info = url.path() == "/api/uc/userinfo";
         assert!(info || url.path() == "/serviceValidate");
         if info && let Some(cache) = self.close.lock().unwrap().take() {
             cache.deactivate().unwrap();
         }
-        let body = if (info && mode == 7) || (!info && mode == 8) {
+        let body = if info && mode == 9 && call == 1 {
+            r#"{"code":1,"data":{"name":"synthetic-first-profile"}}"#
+        } else if info && mode == 9 {
+            r#"{"code":0,"data":{"username":"another-user","name":"synthetic-other-profile"}}"#
+        } else if (info && mode == 7) || (!info && mode == 8) {
             r#"{"code":0,"data":{}}"#
         } else if (info && mode == 2) || (!info && mode == 3) {
             r#"{"code":0,"data":{"username":"another-user"}}"#
@@ -49,6 +58,38 @@ impl HttpTransport for ProfileTransport {
             request.url,
             body.as_bytes().to_vec(),
         ))
+    }
+}
+
+#[tokio::test]
+async fn 用户中心资料匹配才导出资料和激活链() {
+    for mode in [0, 9] {
+        let root = test_root(&format!("profile-diagnostic-identity-{mode}"));
+        let (mut client, cache, transport) = setup(&root);
+        transport.mode.store(mode, Ordering::SeqCst);
+        let diagnostics = client.raw_diagnostics();
+        diagnostics.enable();
+        let result = client.refresh_cached_profile(&cache).await;
+        let report = diagnostics.export_json();
+        if mode == 9 {
+            assert!(matches!(
+                result,
+                Err(OfflineReadError::IdentityMismatch { .. })
+            ));
+            assert_eq!(transport.calls.load(Ordering::SeqCst), 4);
+            assert!(report.contains("/serviceValidate"));
+            for marker in [
+                "synthetic-first-profile",
+                "synthetic-activation",
+                "synthetic-other-profile",
+            ] {
+                assert!(!report.contains(marker), "资料归属未确认时导出了 {marker}");
+            }
+        } else {
+            assert!(result.is_ok());
+            assert!(report.contains("/api/uc/userinfo"));
+        }
+        let _ = std::fs::remove_dir_all(root);
     }
 }
 fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, ProfileTransport) {
