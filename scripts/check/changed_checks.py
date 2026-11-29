@@ -27,15 +27,23 @@ def git_paths(root, *args):
 def changed_paths(root, base=''):
     base = base.removeprefix('base=')
     # --no-renames 同时保留移动前后的路径，避免漏掉原模块。
-    paths = git_paths(root, 'diff', '--name-only', '--no-renames', '-z', '--')
-    paths |= git_paths(root, 'diff', '--cached', '--name-only', '--no-renames', '-z', 'HEAD', '--')
-    paths |= git_paths(root, 'ls-files', '--others', '--exclude-standard', '-z')
+    scopes = [(), ('--cached', 'HEAD')]
     if base:
         revision = subprocess.check_output(
             ['git', '-C', str(root), 'rev-parse', '--verify', '--end-of-options', f'{base}^{{commit}}'],
             text=True, stderr=subprocess.PIPE).strip()
-        paths |= git_paths(root, 'diff', '--name-only', '--no-renames', '-z', f'{revision}...HEAD', '--')
-    return sorted(paths)
+        scopes.append((f'{revision}...HEAD',))
+    paths = git_paths(root, 'ls-files', '--others', '--exclude-standard', '-z')
+    removed = False
+    for scope in scopes:
+        output = subprocess.check_output(
+            ['git', '-C', str(root), 'diff', '--name-status', '--no-renames', '-z', *scope, '--'],
+            stderr=subprocess.PIPE)
+        entries = iter(output.split(b'\0')[:-1])
+        for status, path in zip(entries, entries, strict=True):
+            removed |= status == b'D'
+            paths.add(path.decode('utf-8', errors='surrogateescape'))
+    return sorted(paths), removed
 
 
 def dependents(root, seeds):
@@ -416,7 +424,7 @@ def native_suites(path, host_platform):
     return set()
 
 
-def select_checks(root, paths, mode='commit', previous=None):
+def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renamed=False):
     if mode not in {'commit', 'full'}:
         raise ValueError('检查模式只接受 commit 或 full')
     paths = tuple(paths)
@@ -439,6 +447,7 @@ def select_checks(root, paths, mode='commit', previous=None):
         name: any(matches(path) for path in paths)
         for name, matches in PATH_CHECKS.items()
     }
+    checks['docs'] |= deleted_or_renamed
     scripts = ('crates/ubaa_command/src/io/schema.rs' in paths
                or any(script_input(path) for path in active_paths if not path.startswith(OHOS)))
     maintenance = any(maintenance_input(path) for path in active_paths)
@@ -606,11 +615,12 @@ def main():
     parser.add_argument('--run', action='store_true', help='执行计划；默认仅显示')
     args = parser.parse_args()
     base = structure_base(ROOT, args.base)
-    paths = changed_paths(ROOT, args.base)
+    paths, removed = changed_paths(ROOT, args.base)
     if not paths and not base and args.mode != 'full':
         print('没有待检查改动；检查已提交分支时请传入 --base。')
         return
-    plan = select_checks(ROOT, paths, args.mode, previous_reader(ROOT, args.base))
+    plan = select_checks(ROOT, paths, args.mode, previous_reader(ROOT, args.base),
+                         deleted_or_renamed=removed)
     level = 'full' if plan['full'] else 'L1+' if plan['risk'] else 'L1'
     checks = commands(plan, compare_commits=bool(base))
     print(json.dumps({'级别': level, '改动': paths, '命令': checks, '专项说明': plan['notes']},

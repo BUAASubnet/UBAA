@@ -22,8 +22,8 @@ spec.loader.exec_module(gates)
 
 
 class ChangedChecksTest(unittest.TestCase):
-    def plan(self, *paths):
-        return gates.select_checks(ROOT, paths)
+    def plan(self, *paths, deleted_or_renamed=False):
+        return gates.select_checks(ROOT, paths, deleted_or_renamed=deleted_or_renamed)
 
     def test_core_parsers_and_dtos_use_l1(self):
         for path in ['crates/ubaa_core/src/features/cgyy/parser.rs',
@@ -134,6 +134,13 @@ class ChangedChecksTest(unittest.TestCase):
         script = 'scripts/check/example.py'
         self.assertNotIn(command, gates.commands(self.plan(script)))
         self.assertEqual(gates.commands(self.plan(script, 'scripts/README.md')).count(command), 1)
+
+    def test_docs_link_gate_follows_deleted_or_renamed_paths(self):
+        command = ['just', 'docs-link-check']
+        self.assertIn(command, gates.commands(self.plan(
+            'packages/ubaa_ui/lib/src/features/removed.dart', deleted_or_renamed=True)))
+        self.assertNotIn(command, gates.commands(self.plan(
+            'packages/ubaa_ui/lib/src/features/removed.dart')))
 
     def test_tool_versions_gate_follows_mirrors_and_workflows(self):
         command = ['just', 'tool-version-check']
@@ -275,7 +282,7 @@ class ChangedChecksTest(unittest.TestCase):
                                      ['merge-base', 'origin/dev', 'HEAD'])
 
     def test_clean_worktree_with_comparison_base_runs_test_diff_check(self):
-        with patch.object(gates, 'changed_paths', return_value=[]), patch.object(
+        with patch.object(gates, 'changed_paths', return_value=([], False)), patch.object(
                 gates, 'structure_base', return_value='upstream-base'), patch.object(
                 gates.sys, 'argv', ['changed_checks.py', '--run']), patch.object(
                 gates.subprocess, 'run') as run, patch('builtins.print'):
@@ -484,13 +491,21 @@ class ChangedChecksTest(unittest.TestCase):
             git('add', 'staged.dart')
             (repo / 'new name.dart').write_text('changed')
             (repo / '中文\n未跟踪.dart').write_text('new')
-            self.assertEqual(set(gates.changed_paths(repo, base)),
+            paths, removed = gates.changed_paths(repo, base)
+            self.assertTrue(removed)
+            self.assertEqual(set(paths),
                              {'old.dart', 'new name.dart', 'staged.dart', '中文\n未跟踪.dart'})
             self.assertEqual(gates.changed_paths(repo, 'base=' + base), gates.changed_paths(repo, base))
             # 暂存改动被工作区反向覆盖时，净差异为零仍必须检查暂存内容。
             git('add', 'new name.dart')
             (repo / 'new name.dart').write_text('old')
-            self.assertIn('new name.dart', gates.changed_paths(repo))
+            paths, removed = gates.changed_paths(repo)
+            self.assertIn('new name.dart', paths)
+            self.assertFalse(removed)
+            (repo / 'new name.dart').unlink()
+            self.assertTrue(gates.changed_paths(repo)[1])
+            git('rm', '-q', '-f', 'new name.dart')
+            self.assertTrue(gates.changed_paths(repo)[1])
             with self.assertRaises(subprocess.CalledProcessError):
                 gates.changed_paths(repo, 'missing-ref')
 

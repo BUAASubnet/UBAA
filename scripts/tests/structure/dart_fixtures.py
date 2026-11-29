@@ -39,6 +39,14 @@ class DartFixtureTest(unittest.TestCase):
         with patch.object(gate, 'ROOT', self.root):
             gate.main()
 
+    def prepare_parameter_baseline(self, source):
+        self.write(self.source, source)
+        self.commit('packages/sample/pubspec.yaml', self.source)
+        measured = gate.measure(self.root, gate.dart_snapshot(self.root))
+        path = 'scripts/check/structure/baseline/B2-params.json'
+        self.write(path, json.dumps(measured['B2-params']))
+        self.commit(path)
+
     def test_插入分派调整顺序和重命名无关变量均通过(self):
         first = 'switch (left) { Stage.first => 1, _ => 2 }'
         second = 'switch (right) { Stage.first => 1, Stage.second => 2 }'
@@ -224,7 +232,74 @@ int external(int value) => switch (value) { 0 => 0, _ => 1 };
         original = stock['B2-params']
         self.write(path, json.dumps({key.replace(':added', ':other'): value
                                     for key, value in original.items()}))
-        with self.assertRaisesRegex(ValueError, r'B2-params .*AgendaView:other.*额度 1 > 0'):
+        self.check()
+
+    def test_B2参数同一构造器等量改名通过(self):
+        original = '''
+class UbaaMainShell {
+  UbaaMainShell({int oldName = 0});
+}
+'''
+        self.prepare_parameter_baseline(original)
+        updated = original.replace('oldName', 'newName')
+        self.write(self.source, updated)
+        baseline = json.loads((self.root / 'scripts/check/structure/baseline/B2-params.json').read_text())
+        self.write('scripts/check/structure/baseline/B2-params.json',
+                   json.dumps({key.replace(':oldName', ':newName'): value for key, value in baseline.items()}))
+        self.check()
+
+    def test_B2参数只增加失败(self):
+        original = '''
+class UbaaMainShell {
+  UbaaMainShell({int kept = 0});
+}
+'''
+        self.prepare_parameter_baseline(original)
+        self.write(self.source, original.replace('kept = 0', 'kept = 0, int added = 0'))
+        with self.assertRaisesRegex(ValueError, r'B2-params .*UbaaMainShell:added.*1 > 0'):
+            self.check()
+
+    def test_B2参数同一构造器删一加二失败(self):
+        original = '''
+class UbaaMainShell {
+  UbaaMainShell({int oldA = 0, int oldB = 0});
+}
+'''
+        self.prepare_parameter_baseline(original)
+        updated = original.replace('oldA = 0, int oldB = 0',
+                                    'newA = 0, int newB = 0, int newC = 0')
+        self.write(self.source, updated)
+        baseline = json.loads((self.root / 'scripts/check/structure/baseline/B2-params.json').read_text())
+        renamed = {}
+        for key, value in baseline.items():
+            if key.endswith(':oldA'):
+                renamed[key.replace(':oldA', ':newA')] = value
+                renamed[key.replace(':oldA', ':newC')] = value
+            else:
+                renamed[key.replace(':oldB', ':newB')] = value
+        self.write('scripts/check/structure/baseline/B2-params.json', json.dumps(renamed))
+        with self.assertRaisesRegex(ValueError, r'B2-params .*UbaaMainShell:newC.*额度 1 > 0'):
+            self.check()
+
+    def test_B2参数跨构造器删一加一失败(self):
+        original = '''
+class FeatureDetailView {
+  FeatureDetailView({int oldName = 0});
+}
+class FeatureDetailList {
+  FeatureDetailList();
+}
+'''
+        self.prepare_parameter_baseline(original)
+        updated = original.replace('FeatureDetailView({int oldName = 0})', 'FeatureDetailView()')
+        updated = updated.replace('FeatureDetailList();', 'FeatureDetailList({int newName = 0});')
+        self.write(self.source, updated)
+        baseline = json.loads((self.root / 'scripts/check/structure/baseline/B2-params.json').read_text())
+        self.write('scripts/check/structure/baseline/B2-params.json', json.dumps({
+            key.replace('FeatureDetailView:oldName', 'FeatureDetailList:newName'): value
+            for key, value in baseline.items()
+        }))
+        with self.assertRaisesRegex(ValueError, r'B2-params .*FeatureDetailList:newName.*额度 1 > 0'):
             self.check()
 
 
