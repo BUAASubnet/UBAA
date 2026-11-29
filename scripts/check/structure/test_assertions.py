@@ -42,7 +42,11 @@ RUST_TEXT = re.compile(COMMENTS + r'''|(?:br|cr|r)(\#*)"[\s\S]*?"\1|'''
 @dataclass(frozen=True)
 class Case:
     body: str
-    skipped: bool
+    skip_kind: str
+
+    @property
+    def skipped(self):
+        return self.skip_kind != 'none'
 
 
 def test_path(path):
@@ -80,7 +84,7 @@ def python_cases(source):
                        for decorator in node.decorator_list) or
                    any(isinstance(call, ast.Call) and ast.unparse(call.func) == 'self.skipTest'
                        for call in ast.walk(node)))
-        yield node.name, body, skipped
+        yield node.name, body, 'unconditional' if skipped else 'none'
 
 
 def named_cases(source, code, ends):
@@ -96,13 +100,19 @@ def named_cases(source, code, ends):
             if code[index] == '{':
                 block = index
             index = ends.get(index, index) + 1
-        skipped = bool(match[2]) or (index < end and option[1] not in {'false', 'null'})
+        if match[2] or (index < end and option[1] == 'true'):
+            skip_kind = 'unconditional'
+        elif index < end and option[1] not in {'false', 'null'}:
+            skip_kind = 'conditional'
+        else:
+            skip_kind = 'none'
         if match[1] in {'group', 'describe'}:
-            if skipped:
+            if skip_kind != 'none':
                 skipped_groups.append(end)
             continue
         body = source[block + 1:ends[block]] if block is not None else source[match.end():index]
-        yield match[4], body, skipped or any(opening < group_end for group_end in skipped_groups)
+        group_skip = any(opening < group_end for group_end in skipped_groups)
+        yield match[4], body, 'unconditional' if group_skip else skip_kind
 
 
 def cases(path, source):
@@ -121,9 +131,9 @@ def cases(path, source):
             attrs, name = match.groups()
             if not RUST_TEST.search(attrs):
                 continue
-            skipped = bool(RUST_SKIP.search(attrs))
+            skipped = 'unconditional' if RUST_SKIP.search(attrs) else 'none'
         else:
-            name, skipped = match[1], False
+            name, skipped = match[1], 'none'
         opening = code.find('{', match.end())
         if opening in ends:
             yield name, source[opening + 1:ends[opening]], skipped
@@ -228,7 +238,7 @@ def findings(root, before, after):
                 continue
             target = candidates.popleft()
         current = new.pop(target)
-        if current.skipped and not previous.skipped:
+        if current.skip_kind == 'unconditional' and previous.skip_kind != 'unconditional':
             yield identity, '新增跳过', None
         if previous.body != current.body:
             for slot in reversals(identity[0], previous.body, current.body):

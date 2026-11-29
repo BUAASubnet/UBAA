@@ -81,6 +81,22 @@ class TestAssertionsTest(unittest.TestCase):
         })
         self.assertIn('新增跳过', self.check(succeeds=False))
 
+    def test_Dart条件跳过扩大为无条件跳过(self):
+        self.commit('保留条件跳过', {
+            DART_TEST: "test('连接成功', () {\n  expect(isReady, isTrue);\n}, skip: !Platform.isWindows);\n",
+        })
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        self.commit('扩大为无条件跳过', {
+            DART_TEST: "test('连接成功', () {\n  expect(isReady, isTrue);\n}, skip: true);\n",
+        })
+        self.assertIn('新增跳过', self.check(succeeds=False))
+
+    def test_Dart条件跳过保持条件通过(self):
+        self.commit('保留条件跳过', {
+            DART_TEST: "test('连接成功', () {\n  expect(isReady, isTrue);\n}, skip: !Platform.isWindows);\n",
+        })
+        self.check()
+
     def test_只在合并提交反转的断言也需要说明(self):
         branch = self.git('branch', '--show-current').strip()
         self.git('switch', '-qc', 'side')
