@@ -244,6 +244,14 @@ async fn 主会话失效撤销对应路线的主会话() {
         assert!(!parent.webvpn_runtime.authentication_revoked());
         direct.assert_exhausted().unwrap();
         webvpn.assert_exhausted().unwrap();
+        assert_eq!(
+            direct.fast_connect_requests().unwrap(),
+            [] as [HttpRequest; 0]
+        );
+        assert_eq!(
+            webvpn.fast_connect_requests().unwrap(),
+            [] as [HttpRequest; 0]
+        );
     }
 }
 
