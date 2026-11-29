@@ -2,6 +2,7 @@ part of 'bridge_backend.dart';
 
 mixin BridgeBackendRead {
   BridgeContext get _context;
+  BridgeBackendLifecycle get _lifecycle;
   BridgeClient get client;
 
   Future<SigninQr> fetchSigninQr(String courseId, Duration offset) =>
@@ -257,4 +258,12 @@ mixin BridgeBackendRead {
   Future<FeatureResult> loadEvaluationOnRoute({
     required ConnectionMode route,
   }) => bridgeLoadEvaluationOnRoute(_context, route: route);
+
+  String exportRawDiagnostics() => _lifecycle.exportRawDiagnostics();
+  void endLocalSession() => _lifecycle.endLocalSession();
+  Future<void> deactivateOfflineAccount() =>
+      _lifecycle.deactivateOfflineAccount();
+  Future<void> clearOfflineAccount({required String accountId}) =>
+      _lifecycle.clearOfflineAccount(accountId: accountId);
+  Future<void> dispose() => _lifecycle.dispose();
 }

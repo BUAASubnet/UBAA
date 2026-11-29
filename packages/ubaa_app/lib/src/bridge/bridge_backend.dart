@@ -236,36 +236,12 @@ class BridgeBackend
   BridgeClient get client => _context.client;
   String? get configDirectory => _context.configDirectory;
 
+  @override
   late final _lifecycle = BridgeBackendLifecycle(
     _context,
     agenda: () => agenda,
     appService: _appService,
   );
-
-  @override
-  Future<void> bindSharedAccount(SharedAccountBinding binding) =>
-      _lifecycle.bindSharedAccount(binding, () => client);
-  @override
-  Future<void> logoutSharedAccount(
-    SharedAccountBinding revoked, {
-    required bool clearCache,
-  }) => _lifecycle.logoutSharedAccount(
-    revoked,
-    clearCache: clearCache,
-    clearAppServiceAccount: clearAppServiceAccount,
-  );
-  @override
-  String exportRawDiagnostics() => _lifecycle.exportRawDiagnostics();
-  @override
-  void endLocalSession() => _lifecycle.endLocalSession();
-  @override
-  Future<void> deactivateOfflineAccount() =>
-      _lifecycle.deactivateOfflineAccount();
-  @override
-  Future<void> clearOfflineAccount({required String accountId}) =>
-      _lifecycle.clearOfflineAccount(accountId: accountId);
-  @override
-  Future<void> dispose() => _lifecycle.dispose();
 }
 
 Future<void> disposeIncompatibleBridgeClient(BridgeClient client) async {

@@ -3,6 +3,9 @@ part of 'bridge_backend.dart';
 mixin BridgeBackendAppService {
   BridgeAppService? get _appService;
   BridgeContext get _context;
+  BridgeBackendLifecycle get _lifecycle;
+  BridgeClient get client;
+  AgendaService get agenda;
 
   Future<AppServiceView> _appServiceView(
     Future<BridgeAppServiceState> Function(BridgeAppService) read,
@@ -76,4 +79,15 @@ mixin BridgeBackendAppService {
       // Core 在入队时仍按共享代次校验账号。
     }
   }
+
+  Future<void> bindSharedAccount(SharedAccountBinding binding) =>
+      _lifecycle.bindSharedAccount(binding, () => client);
+  Future<void> logoutSharedAccount(
+    SharedAccountBinding revoked, {
+    required bool clearCache,
+  }) => _lifecycle.logoutSharedAccount(
+    revoked,
+    clearCache: clearCache,
+    clearAppServiceAccount: clearAppServiceAccount,
+  );
 }
