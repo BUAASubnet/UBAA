@@ -50,6 +50,13 @@ mixin ControllerAcademicWeeks on ControllerState {
         ),
       );
     }
+    final previous = internalReadCaches.weeks;
+    if (previous != null && internalWeeksCurrent(previous)) {
+      final existing = previous.entries[term];
+      if (existing != null && (existing.pending || !forceRefresh)) {
+        return existing.completer.future;
+      }
+    }
     final cache = internalReadCaches.weeksFor(
       internalBackend,
       internalLifecycleEpoch,
