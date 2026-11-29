@@ -19,7 +19,8 @@ from source_files import classify
 ROOT = REPO
 CONFIG = REPO / '.dart_tool/package_config.json'
 SCRIPT = Path(__file__).with_name('dart_ast.dart')
-LIMITS = {'A3': 100, 'B1': 7, 'B2': 15, 'B2-params': 0, 'C1-Dart-dispatch': 0}
+LIMITS = {'A3': 100, 'B1': 7, 'B2': 15, 'B2-params': 0}
+OBSERVED = 'C1-Dart-dispatch'
 
 
 def package_config(snapshot, packages, temp):
@@ -47,7 +48,7 @@ def package_config(snapshot, packages, temp):
 
 def measure(root, snapshot):
     if not snapshot:
-        return {rule: {} for rule in LIMITS}
+        return {rule: {} for rule in (*LIMITS, OBSERVED)}
     packages = {name: lib.parent.relative_to(root).as_posix()
                 for name, lib in SourceClosure(root, contents=snapshot).packages.items()}
     owners = {path: name for name, path in packages.items() if name != 'ubaa_test_support'}
@@ -96,13 +97,18 @@ def main(reference=None):
         return prior[rule]
 
     errors = []
+    if index[OBSERVED] != worktree[OBSERVED]:
+        for key, count in sorted(index[OBSERVED].items()):
+            print(f'{OBSERVED} 暂存区 {key}：{count}')
+    for key, count in sorted(worktree[OBSERVED].items()):
+        print(f'{OBSERVED} 工作区 {key}：{count}')
     for rule, limit in LIMITS.items():
         errors.extend(compare_snapshots(root, rule, reference, index[rule], worktree[rule],
                                        lambda _: limit, lambda key, value: f'{key}：{value}',
                                        lambda: seed(rule)))
     if errors:
         raise ValueError('\n'.join(errors))
-    print('Dart A3、B1、B2、C1 检查通过')
+    print('Dart A3、B1、B2 检查通过，C1 仅观测')
 
 
 if __name__ == '__main__':

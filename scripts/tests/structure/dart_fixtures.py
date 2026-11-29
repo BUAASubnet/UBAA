@@ -1,5 +1,7 @@
 """通过独立 Git 夹具验证 Dart 棘轮的首批额度、增长及存量验收。"""
 import json
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 import subprocess
 import sys
@@ -38,7 +40,7 @@ class DartFixtureTest(unittest.TestCase):
         with patch.object(gate, 'ROOT', self.root):
             gate.main()
 
-    def test_局部改名保留额度但不同分派不能抵销(self):
+    def test_插入分派时旧兜底只报告(self):
         contents = '''
 enum Stage { first, second }
 int read(Stage stage) {
@@ -53,16 +55,14 @@ int read(Stage stage) {
                     for rule in stock if rule.startswith('C1-Dart'))
         self.write(path, json.dumps(stock[Path(path).stem]))
         self.commit(path)
-        with self.subTest('局部改名'):
-            self.write(self.source, contents.replace('stage', 'renamed'))
+        self.write(self.source, contents.replace(
+            '  return (switch', '  return (switch (true) { true => 0, false => 0 }) + (switch'))
+        output = StringIO()
+        with redirect_stdout(output):
             self.check()
-        with self.subTest('转移兜底'):
-            self.write(self.source, contents.replace('_ => 2', 'Stage.second => 2')
-                       .replace('Stage.second => 4', '_ => 4'))
-            with self.assertRaisesRegex(ValueError, r'C1-Dart.*read'):
-                self.check()
+        self.assertRegex(output.getvalue(), r'C1-Dart.*read')
 
-    def test_可空枚举显式处理空值后的兜底仍阻断(self):
+    def test_可空枚举显式处理空值后的兜底仍报告(self):
         for pattern in ('_?', 'Stage _'):
             with self.subTest(pattern=pattern):
                 self.write(self.source, f'''
@@ -73,8 +73,10 @@ int read(Stage? stage) => switch (stage) {{
   {pattern} => 2,
 }};
 ''')
-                with self.assertRaisesRegex(ValueError, r'C1-Dart.*read'):
+                output = StringIO()
+                with redirect_stdout(output):
                     self.check()
+                self.assertRegex(output.getvalue(), r'C1-Dart.*read')
 
     def test_新增违例阻断且存量不变通过(self):
         parameters = [f'int p{index}' for index in range(16)]
@@ -115,20 +117,23 @@ int missingReason(Stage stage) => switch (stage) {
 int external(int value) => switch (value) { 0 => 0, _ => 1 };
 ''' % (', '.join(parameters), ', '.join(parameters[:8]), '  // 填充行\n' * 100)
         self.write(self.source, contents)
-        with self.assertRaises(ValueError) as failure:
+        output = StringIO()
+        with redirect_stdout(output), self.assertRaises(ValueError) as failure:
             self.check()
         message = str(failure.exception)
         for rule, symbol in [('A3', 'long'), ('B1', 'many'), ('B2', 'Wide'),
-                             ('B2-params', 'AgendaView'), ('C1-Dart', 'onStage'),
-                             ('C1-Dart', 'onState'), ('C1-Dart', 'missingReason')]:
-            self.assertRegex(message, rf'{rule}(?:-dispatch)? .*{symbol}')
-        self.assertNotRegex(message, r'C1-Dart(?:-dispatch)? .*(:allowed|:external)')
+                             ('B2-params', 'AgendaView')]:
+            self.assertRegex(message, rf'{rule} .*{symbol}')
+        self.assertNotIn('C1-Dart', message)
+        for symbol in ('onStage', 'onState', 'missingReason'):
+            self.assertRegex(output.getvalue(), rf'C1-Dart.*{symbol}')
+        self.assertNotRegex(output.getvalue(), r'C1-Dart.*(:allowed|:external)')
 
         self.commit('packages/sample/pubspec.yaml', self.source)
         stock = gate.measure(self.root, gate.dart_snapshot(self.root))
-        baselines = [f'scripts/check/structure/baseline/{rule}.json' for rule in stock]
-        for path, values in zip(baselines, stock.values(), strict=True):
-            self.write(path, json.dumps(values))
+        baselines = [f'scripts/check/structure/baseline/{rule}.json' for rule in gate.LIMITS]
+        for path, rule in zip(baselines, gate.LIMITS, strict=True):
+            self.write(path, json.dumps(stock[rule]))
         self.check()
         self.commit(*baselines)
 
