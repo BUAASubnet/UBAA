@@ -143,6 +143,9 @@ fn masks_cookie(name: &str, url: &Url) -> bool {
         ) => {
             matches!(name, "SESS_ID" | "CK_LC" | "CK_VL")
         }
+        (Some("space.lib.buaa.edu.cn"), "/meta-local/opac/users/loans") => {
+            name == "meta-opac.session"
+        }
         (Some("space.lib.buaa.edu.cn"), "/meta-local/opac/cas/rosetta") => {
             matches!(name, "meta-opac.session" | "_zte_sid_")
         }

@@ -294,6 +294,34 @@ async fn 诊断遮蔽已证会话_cookie_且保留同名域外值() {
     }
 }
 
+async fn assert_loan_list_cookie_redacted(route: ConnectionMode) {
+    let url = route_url(
+        route,
+        "https://space.lib.buaa.edu.cn/meta-local/opac/users/loans?page=1&pageSize=20",
+    );
+    let mut response = HttpResponse::new(200, &url, Vec::new());
+    response.headers.insert(
+        "Set-Cookie".into(),
+        vec!["meta-opac.session=fixture-loan-refresh; Path=/meta-local; Secure; HttpOnly".into()],
+    );
+    let text = record_exchanges(route, vec![(HttpRequest::get(url), response)]).await;
+    assert!(!text.contains("fixture-loan-refresh"), "{route:?}");
+    assert_eq!(
+        records(&text)[0]["response"]["headers"]["Set-Cookie"],
+        json!(["meta-opac.session=[已隐藏]; Path=/meta-local; Secure; HttpOnly"])
+    );
+}
+
+#[tokio::test]
+async fn 直连诊断遮蔽借阅列表刷新会话() {
+    assert_loan_list_cookie_redacted(ConnectionMode::Direct).await;
+}
+
+#[tokio::test]
+async fn 网关诊断遮蔽借阅列表刷新会话() {
+    assert_loan_list_cookie_redacted(ConnectionMode::WebVpn).await;
+}
+
 #[tokio::test]
 async fn 云盘诊断遮盖签名地址对象授权与分享材料() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
