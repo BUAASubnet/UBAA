@@ -469,10 +469,19 @@ void main() {
       ],
     );
 
+    final evaluationIntent = await controller
+        .prepareEvaluationWrite(const <EvaluationSubmitTarget>[
+          EvaluationSubmitTarget(
+            rwid: 'task-41031',
+            wjid: 'questionnaire-41032',
+            kcdm: 'course-code-41033',
+            bpdm: 'teacher-code-41034',
+          ),
+        ]);
     await controller.setRoutePolicy(RoutePolicy.webvpn);
     backend.resetReadCalls();
     await controller.refreshEvaluationAfterWrite(
-      expectedRoute: ConnectionMode.direct,
+      expectedRoute: evaluationIntent.resolvedRoute,
     );
     expect(backend.evaluationReadbackRoutes, <ConnectionMode>[
       ConnectionMode.direct,
