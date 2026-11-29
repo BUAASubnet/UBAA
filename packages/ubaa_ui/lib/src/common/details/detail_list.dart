@@ -9,13 +9,6 @@ import '../../shared/dialogs/sheet.dart'
     show showUiSheet, UiSheetBody, UiInfoRow;
 import '../../features/academic/content.dart'
     show AcademicResultContent, uiSupportsAcademicContent;
-import '../../features/coursework/assignment_content.dart'
-    show
-        AssignmentCard,
-        AssignmentContent,
-        uiAssignmentSearchValues,
-        uiSupportsAssignmentContent;
-import '../../features/coursework/spoc_files_access.dart' show SpocFilesAccess;
 import '../../features/coursework/course_participation.dart'
     show CourseParticipationContent, uiSupportsParticipationContent;
 import '../../features/exam/timeline.dart' show uiAcademicSearchValues;
@@ -58,7 +51,6 @@ class FeatureDetailList extends StatefulWidget {
     this.query,
     this.onQuery,
     this.onNavigate,
-    this.filesAccess,
     this.onFetchSigninQr,
     this.onSaveSigninQr,
     this.onCheckSigninStatus,
@@ -70,8 +62,6 @@ class FeatureDetailList extends StatefulWidget {
     this.ygdkFormContext,
     this.onEvaluationWrite,
     this.onYgdkSubmitWrite,
-    this.onSpocSubmitWrite,
-    this.pickSpocSubmitFile,
     this.onPickYgdkPhoto,
     this.onCaptureYgdkPhoto,
   });
@@ -90,7 +80,6 @@ class FeatureDetailList extends StatefulWidget {
   final FeatureQuery? query;
   final Future<void> Function(FeatureQuery query)? onQuery;
   final Future<void> Function(FeatureReadNavigation)? onNavigate;
-  final SpocFilesAccess? filesAccess;
   final SigninCourseQrFetcher? onFetchSigninQr;
   final SigninQrImageSaver? onSaveSigninQr;
   final SigninStatusChecker? onCheckSigninStatus;
@@ -102,8 +91,6 @@ class FeatureDetailList extends StatefulWidget {
   final YgdkFormContext? ygdkFormContext;
   final EvaluationSubmitStarter? onEvaluationWrite;
   final YgdkSubmitStarter? onYgdkSubmitWrite;
-  final SpocSubmitStarter? onSpocSubmitWrite;
-  final SpocSubmitFilePicker? pickSpocSubmitFile;
   final YgdkPhotoPicker? onPickYgdkPhoto;
   final YgdkPhotoPicker? onCaptureYgdkPhoto;
 
@@ -178,7 +165,6 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
               .where((detail) {
                 final values = <String>[
                   detail.title,
-                  ...uiAssignmentSearchValues(detail.presentation),
                   ...uiAcademicSearchValues(detail.presentation),
                   if (detail.presentation case YgdkRecordPresentation record)
                     ...uiYgdkRecordSearchValues(record),
@@ -213,15 +199,7 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
             child: Center(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    widget.feature == FeatureId.judge
-                        ? '暂无符合条件的希冀作业'
-                        : widget.feature == FeatureId.spoc
-                        ? '暂无符合条件的 SPOC 作业'
-                        : '没有匹配的详情',
-                  ),
-                ],
+                children: [const Text('没有匹配的详情')],
               ),
             ),
           )
@@ -233,15 +211,6 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
             onSaveSigninQr: widget.onSaveSigninQr,
             onCheckSigninStatus: widget.onCheckSigninStatus,
             evaluationRow: (detail) => _evaluationCourseRow(detail, setState),
-          )
-        : uiSupportsAssignmentContent(widget.feature, details)
-        ? AssignmentContent(
-            details: details,
-            onNavigate: widget.onNavigate,
-            filesAccess: widget.filesAccess,
-            onSpocSubmitWrite: widget.onSpocSubmitWrite,
-            pickSpocSubmitFile: widget.pickSpocSubmitFile,
-            writesEnabled: widget.writesEnabled,
           )
         : uiSupportsAcademicContent(widget.feature, details)
         ? AcademicResultContent(
@@ -261,19 +230,6 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
   }
 
   Widget _buildRow(BuildContext context, FeatureDetail detail) {
-    if (uiSupportsAssignmentContent(widget.feature, [detail])) {
-      return LayoutBuilder(
-        builder: (context, constraints) => AssignmentCard(
-          detail: detail,
-          wide: constraints.maxWidth >= 708,
-          onNavigate: widget.onNavigate,
-          filesAccess: widget.filesAccess,
-          onSpocSubmitWrite: widget.onSpocSubmitWrite,
-          pickSpocSubmitFile: widget.pickSpocSubmitFile,
-          writesEnabled: widget.writesEnabled,
-        ),
-      );
-    }
     if (widget.feature == FeatureId.ygdk) {
       if (detail.presentation case YgdkRecordPresentation record) {
         return YgdkRecordCard(record);

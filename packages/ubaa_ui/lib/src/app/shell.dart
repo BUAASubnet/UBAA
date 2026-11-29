@@ -50,9 +50,9 @@ import 'app_service/notices.dart' show AppServiceNotices;
 import 'app_service/settings.dart' show AppServiceControls;
 import 'write_readback_notice.dart' show WriteReadbackNotice;
 import '../common/feature_detail.dart' show FeatureDetailView;
-import '../features/coursework/spoc_classroom_access.dart'
-    show SpocClassroomAccess;
-import '../features/coursework/spoc_files_access.dart' show SpocFilesAccess;
+import '../features/coursework/assignment_access.dart'
+    show AssignmentDetailAccess;
+import '../features/coursework/assignment_view.dart' show AssignmentDetailView;
 import '../common/read_navigator.dart'
     show FeatureReadNavigator, FeatureReadNavigatorState, FeatureReadPage;
 import 'account/campus_account_loader.dart';
@@ -166,22 +166,19 @@ class UbaaMainShell extends StatefulWidget {
     this.onPrepareCgyySubmitWrite,
     this.onPrepareEvaluationWrite,
     this.onPrepareYgdkSubmitWrite,
-    this.onPrepareSpocSubmitWrite,
-    this.onPickSpocSubmitFile,
+    AssignmentDetailAccess spocFilesAccess = const AssignmentDetailAccess(),
     this.onPickYgdkPhoto,
     this.onCaptureYgdkPhoto,
-    this.spocFilesAccess,
     this.courseHub,
     this.onNeedCourseHub,
     this.onLeaveCourseHub,
     this.onRefreshCourseHub,
     this.onSetJudgeLink,
-    this.spocClassroomAccess,
     this.onDiscardWriteIntent,
     this.onCommitWrite,
     this.onRefreshYgdkAfterWrite,
     super.key,
-  });
+  }) : assignmentAccess = spocFilesAccess;
   final UserSummary? user;
   final Clock? homeClock;
   final Map<FeatureId, FeatureSnapshot> snapshots;
@@ -292,18 +289,14 @@ class UbaaMainShell extends StatefulWidget {
   final CgyyReservationPreparer? onPrepareCgyySubmitWrite;
   final EvaluationSubmitPreparer? onPrepareEvaluationWrite;
   final YgdkSubmitPreparer? onPrepareYgdkSubmitWrite;
-  final SpocSubmitPreparer? onPrepareSpocSubmitWrite;
-  final SpocSubmitFilePicker? onPickSpocSubmitFile;
+  final AssignmentDetailAccess assignmentAccess;
   final YgdkPhotoPicker? onPickYgdkPhoto;
 
-  /// SPOC 附件、我的提交与课件的读取和下载；未接线的宿主为 null。
-  final SpocFilesAccess? spocFilesAccess;
   final ValueListenable<CourseHubSnapshot>? courseHub;
   final VoidCallback? onNeedCourseHub;
   final VoidCallback? onLeaveCourseHub;
   final Future<void> Function()? onRefreshCourseHub;
   final SetJudgeLink? onSetJudgeLink;
-  final SpocClassroomAccess? spocClassroomAccess;
   final YgdkPhotoPicker? onCaptureYgdkPhoto;
   final WriteIntentDiscarder? onDiscardWriteIntent;
   final Future<WriteCommitResult> Function(String intentId)? onCommitWrite;

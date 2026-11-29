@@ -104,9 +104,6 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
     );
   }
 
-  Future<WriteIntent> _prepareSpocSubmitWrite(SpocSubmitInput input) =>
-      _controller.prepareSpocSubmitAssignment(input.action, input.file.path);
-
   CloudPrintAccess? get _cloudPrintAccess {
     final service = _controller.cloudPrintService;
     if (service == null) return null;
@@ -184,10 +181,12 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       financeService: _controller.financeService,
       campusAccountService: _controller.campusAccountService,
       bhpanService: _controller.bhpanService,
-      spocFilesAccess: _spocFilesAccess,
-      spocClassroomAccess: _spocClassroomAccess,
-      onPrepareSpocSubmitWrite: _prepareSpocSubmitWrite,
-      onPickSpocSubmitFile: _pickSpocSubmitFile,
+      spocFilesAccess: AssignmentDetailAccess(
+        files: _spocFilesAccess,
+        classroom: _spocClassroomAccess,
+        prepare: _controller.prepareSpocSubmitAssignment,
+        pickFile: _pickSpocSubmitFile,
+      ),
       cloudPrintService: _cloudPrintAccess,
       onPickBhpanFile: widget.bhpanFilePicker.pick,
       onPickBhpanDownload: widget.bhpanFileSaver.select,

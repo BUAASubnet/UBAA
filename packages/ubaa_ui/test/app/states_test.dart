@@ -1,3 +1,4 @@
+import 'package:ubaa_ui/src/features/coursework/assignment_view.dart';
 import 'package:ubaa_ui/src/features/bykc/detail_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -775,6 +776,14 @@ void _registerSharedStateTests() {
               body: feature == FeatureId.bykc
                   ? BykcDetailView(
                       key: ValueKey((feature, status)),
+                      snapshot: snapshot,
+                      onBack: () {},
+                      onRetry: () async => retryCalls++,
+                    )
+                  : feature == FeatureId.spoc || feature == FeatureId.judge
+                  ? AssignmentDetailView(
+                      key: ValueKey((feature, status)),
+                      feature: feature,
                       snapshot: snapshot,
                       onBack: () {},
                       onRetry: () async => retryCalls++,

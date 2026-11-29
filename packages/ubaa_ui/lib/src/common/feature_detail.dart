@@ -16,9 +16,6 @@ import '../features/cgyy/lock_display.dart' show UbaaCgyyLockDisplayView;
 import '../features/cgyy/reservation_flow.dart' show CgyyReservationFlow;
 import '../features/coursework/coursework_overview.dart'
     show CourseworkOverview;
-import '../features/coursework/spoc_files_access.dart' show SpocFilesAccess;
-import '../features/coursework/assignment_filters.dart'
-    show AssignmentListFilters;
 import '../features/grades/flow.dart' show GradesFlow;
 import '../features/libbook/reservation_flow.dart'
     show LibbookReservationFlow, LibbookReservationFlowState;
@@ -50,7 +47,6 @@ bool uiReadableCachedContent(FeatureSnapshot snapshot) =>
 class FeatureDetailView extends StatefulWidget {
   const FeatureDetailView({
     required this.feature,
-    this.filesAccess,
     this.isLanding = false,
     this.paginationGeneration = 0,
     this.loadingMore = false,
@@ -80,8 +76,6 @@ class FeatureDetailView extends StatefulWidget {
     this.onCgyySubmitWrite,
     this.onEvaluationWrite,
     this.onYgdkSubmitWrite,
-    this.onSpocSubmitWrite,
-    this.onPickSpocSubmitFile,
     this.onPickYgdkPhoto,
     this.onCaptureYgdkPhoto,
     this.onQuery,
@@ -123,7 +117,6 @@ class FeatureDetailView extends StatefulWidget {
   final String? reminderError;
   final ValueChanged<bool>? onReminderChanged;
   final FeatureId feature;
-  final SpocFilesAccess? filesAccess;
   final FeatureSnapshot snapshot;
   final FeatureQuery? query;
   final VoidCallback onBack;
@@ -137,8 +130,6 @@ class FeatureDetailView extends StatefulWidget {
   final CgyyReservationStarter? onCgyySubmitWrite;
   final EvaluationSubmitStarter? onEvaluationWrite;
   final YgdkSubmitStarter? onYgdkSubmitWrite;
-  final SpocSubmitStarter? onSpocSubmitWrite;
-  final SpocSubmitFilePicker? onPickSpocSubmitFile;
   final YgdkPhotoPicker? onPickYgdkPhoto;
   final YgdkPhotoPicker? onCaptureYgdkPhoto;
   final Future<void> Function(FeatureQuery query)? onQuery;
@@ -175,13 +166,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
   final _scheduleKey = GlobalKey<ScheduleFlowState>();
   final _searchController = TextEditingController();
   bool _panelOpen = false;
-  late AssignmentListFilters _assignmentFilters = AssignmentListFilters(
-    isSpoc: widget.feature == FeatureId.spoc,
-  );
-  bool get _isAssignmentList =>
-      (widget.feature == FeatureId.judge || widget.feature == FeatureId.spoc) &&
-      (widget.query?.view ?? FeatureQueryView.summary) ==
-          FeatureQueryView.summary;
   void selectScheduleTerm() => _scheduleKey.currentState?.selectTerm();
 
   /// 筛选只调整当前列表；没有可调条件的页面不提供入口。
@@ -220,8 +204,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
       FeatureId.evaluation ||
       FeatureId.signin => _activeFilterControls != null,
       FeatureId.bykc => false,
-      FeatureId.spoc || FeatureId.judge =>
-        _isAssignmentList || view == FeatureQueryView.judgeBatchDetails,
+      FeatureId.spoc || FeatureId.judge => false,
       FeatureId.classroom => view == FeatureQueryView.summary,
       FeatureId.libbook => view == FeatureQueryView.libbookBookings,
       FeatureId.cgyy => view == FeatureQueryView.cgyyOrders,
@@ -257,13 +240,12 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     FeatureId.grades => '搜索课程名称',
     FeatureId.classroom => '搜索教学楼或教室',
     FeatureId.bykc => '搜索课程',
-    FeatureId.spoc || FeatureId.judge => '搜索课程名称或作业标题',
     FeatureId.evaluation => '搜索课程或教师',
     FeatureId.signin => '搜索课程',
     FeatureId.libbook => '搜索场馆或座位',
     FeatureId.cgyy => '搜索研讨室或日期',
     FeatureId.ygdk => '搜索打卡记录',
-    FeatureId.schedule => '搜索课程',
+    FeatureId.schedule || FeatureId.spoc || FeatureId.judge => '搜索课程',
   };
 
   @protected
@@ -666,11 +648,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
 
   @protected
   FeatureFilterControls? get filterControls {
-    final kind = uiFeatureFilterKind(
-      widget.feature,
-      widget.query,
-      assignmentList: _isAssignmentList,
-    );
+    final kind = uiFeatureFilterKind(widget.feature, widget.query);
     if (kind == null) return null;
     return FeatureFilterControls(
       kind: kind,
@@ -680,20 +658,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
       onQuery: widget.onQuery,
       onLoadAcademicTerms: widget.onLoadExamTerms,
       readCacheEpoch: () => widget.readCacheEpoch,
-      assignmentFilters: _isAssignmentList ? _assignmentFilters : null,
-      onAssignmentFiltersChanged: (value) =>
-          setState(() => _assignmentFilters = value),
-      onLoadAssignmentHistory:
-          widget.feature == FeatureId.spoc ||
-              widget.query?.includeExpired == true ||
-              widget.onQuery == null ||
-              widget.snapshot.status == FeatureLoadStatus.loading
-          ? null
-          : () => widget.onQuery!(
-              (widget.query ?? const FeatureQuery()).copyWith(
-                includeExpired: true,
-              ),
-            ),
     );
   }
 
@@ -716,24 +680,13 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
   @protected
   Widget buildDetails(BuildContext context) => FeatureDetailList(
     feature: widget.feature,
-    filesAccess: widget.filesAccess,
-    onSpocSubmitWrite: widget.onSpocSubmitWrite,
-    pickSpocSubmitFile: widget.onPickSpocSubmitFile,
-    // 后台续载下一页不影响已显示条目的操作；整页读取或刷新时才禁用。
     writesEnabled:
         (widget.snapshot.status != FeatureLoadStatus.loading ||
             widget.loadingMore) &&
         !widget.writeBusy,
-    details: _isAssignmentList
-        ? _assignmentFilters.apply(
-            widget.snapshot.details,
-            _searchController.text,
-          )
-        : widget.snapshot.details,
+    details: widget.snapshot.details,
     timeline: _scheduleTimeline,
-    filter: _isAssignmentList || _isCgyyReservation
-        ? ''
-        : _searchController.text,
+    filter: _isCgyyReservation ? '' : searchText,
     pagination: widget.snapshot.pagination,
     paginationGeneration: widget.paginationGeneration,
     loadingMore: widget.loadingMore,

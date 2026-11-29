@@ -176,15 +176,12 @@ class _HomeShellHarnessState extends State<HomeShellHarness> {
       onHomeVisibilityChanged: shell.onHomeVisibilityChanged,
       onFeatureOpened: shell.onFeatureOpened,
       onPrepareLibraryLoanRenewWrite: shell.onPrepareLibraryLoanRenewWrite,
-      onPrepareSpocSubmitWrite: shell.onPrepareSpocSubmitWrite,
-      onPickSpocSubmitFile: shell.onPickSpocSubmitFile,
-      spocFilesAccess: shell.spocFilesAccess,
+      spocFilesAccess: shell.assignmentAccess,
       courseHub: shell.courseHub,
       onNeedCourseHub: shell.onNeedCourseHub,
       onLeaveCourseHub: shell.onLeaveCourseHub,
       onRefreshCourseHub: shell.onRefreshCourseHub,
       onSetJudgeLink: shell.onSetJudgeLink,
-      spocClassroomAccess: shell.spocClassroomAccess,
       key: shell.key,
     );
   }

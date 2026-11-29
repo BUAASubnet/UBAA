@@ -1,3 +1,4 @@
+import 'package:ubaa_ui/src/features/coursework/assignment_view.dart';
 import 'package:ubaa_ui/src/features/coursework/assignment_content.dart'
     show AssignmentCard;
 import 'package:clock/clock.dart';
@@ -290,7 +291,7 @@ Future<void> showFeature(
               ),
             ],
           ),
-          body: FeatureDetailView(
+          body: AssignmentDetailView(
             key: key,
             feature: feature,
             snapshot: FeatureSnapshot(

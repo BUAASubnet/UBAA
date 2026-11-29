@@ -43,9 +43,10 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
         page.query?.term,
         feature == FeatureId.bykc
             ? _buildBykcDetail(page)
+            : feature == FeatureId.spoc || feature == FeatureId.judge
+            ? _buildAssignmentDetail(page)
             : FeatureDetailView(
                 key: page.pageKey,
-                filesAccess: widget.spocFilesAccess,
                 isLanding: page.isLanding,
                 onOpenLockDisplay: widget.onOpenLockDisplay,
                 onReadLockDisplay: widget.onReadLockDisplay,
@@ -119,12 +120,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                 onYgdkSubmitWrite: !_hasYgdkSubmissionCapabilities
                     ? null
                     : _startYgdkSubmitWrite,
-                onSpocSubmitWrite:
-                    !_hasWriteCommands ||
-                        widget.onPrepareSpocSubmitWrite == null
-                    ? null
-                    : _startSpocSubmitWrite,
-                onPickSpocSubmitFile: widget.onPickSpocSubmitFile,
                 onCaptureYgdkPhoto: _hasYgdkSubmissionCapabilities
                     ? widget.onCaptureYgdkPhoto
                     : null,
@@ -135,6 +130,20 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
       ),
     ),
   );
+
+  AssignmentDetailView _buildAssignmentDetail(FeatureReadPage page) {
+    final spoc = page.snapshot.feature == FeatureId.spoc;
+    final access = widget.assignmentAccess;
+    return AssignmentDetailView.forPage(
+      page,
+      writeBusy: _directWriteActive != null || _bykcWriteActive != null,
+      readCacheEpoch: _contentEpoch,
+      access: spoc ? access : const AssignmentDetailAccess(),
+      onSubmit: spoc && _hasWriteCommands && access.prepare != null
+          ? _startSpocSubmitWrite
+          : null,
+    );
+  }
 
   BykcDetailView _buildBykcDetail(FeatureReadPage page) =>
       BykcDetailView.forPage(

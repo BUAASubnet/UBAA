@@ -1,7 +1,8 @@
+import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_ui/src/features/coursework/assignment_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/src/ubaa_app_host.dart' show SpocFilesDelivery;
 import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/demo_backend.dart';
@@ -33,7 +34,7 @@ void main() {
     await tester.pumpAndSettle();
 
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    final access = shell.spocClassroomAccess!;
+    final access = shell.assignmentAccess.classroom!;
     expect(backend.selectedCourseId, isNull);
     expect(access.playback, same(playback));
     final courses = (await access.courses()).data;
@@ -45,6 +46,41 @@ void main() {
     await access.openExternal(external);
     expect(opened, external);
   });
+
+  for (final feature in [FeatureId.spoc, FeatureId.judge]) {
+    testWidgets('生产宿主将${feature.title}接到作业专属页', (tester) async {
+      final backend = _Backend();
+      await tester.runAsync(
+        () => backend.login(
+          const LoginInput(username: 'fixture', password: 'fixture'),
+        ),
+      );
+      await tester.pumpWidget(
+        UbaaAppHost(
+          preferenceValues: acceptedPrivacyPreferences(),
+          backend: backend,
+          credentialVault: MemoryCredentialVault(),
+          initialDestination: UiDestination.study,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await openFeature(tester, feature);
+      final page = tester.widget<AssignmentDetailView>(
+        find.byType(AssignmentDetailView),
+      );
+      expect(page.feature, feature);
+      if (feature == FeatureId.spoc) {
+        final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+        expect(page.access, same(shell.assignmentAccess));
+        expect(page.access.files, isNotNull);
+        expect(page.access.prepare, isNotNull);
+        expect(page.access.pickFile, isNotNull);
+        expect(page.onSubmit, isNotNull);
+      } else {
+        expect(page.onQuery, isNotNull);
+      }
+    });
+  }
 
   test('作业附件和课件下载清理暂存后仍向页面抛出 UiError', () async {
     final app = AppController(backend: _Backend());
