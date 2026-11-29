@@ -50,7 +50,9 @@ final class CommandRuntime {
     this.openClient = BridgeClient.open,
     this.parse = BridgeCommand.parse,
     this.uploadAppService,
-  });
+    Duration Function()? monotonicNow,
+  }) : _monotonicNow = monotonicNow;
+  final Duration Function()? _monotonicNow;
   final CommandIO io;
 
   /// 在业务输出和退出码确定后执行；默认的无宿主运行不打开应用服务。
@@ -110,7 +112,9 @@ final class CommandRuntime {
   static const _maxBudget = Duration(minutes: 2);
 
   Future<int> run(List<String> argv, {Duration budget = _maxBudget}) async {
-    final elapsed = Stopwatch()..start();
+    final stopwatch = Stopwatch()..start();
+    final now = _monotonicNow ?? () => stopwatch.elapsed;
+    final started = now();
     final effectiveBudget = budget > _maxBudget ? _maxBudget : budget;
     final command = parse(
       argv: argv,
@@ -119,8 +123,10 @@ final class CommandRuntime {
           : effectiveBudget.inMilliseconds,
     );
     _command = command;
-    final timer = Timer(effectiveBudget, expire);
-    if (effectiveBudget <= Duration.zero) expire();
+    Duration remaining() => effectiveBudget - (now() - started);
+    final remainingAfterParse = remaining();
+    final timer = Timer(remainingAfterParse, expire);
+    if (remainingAfterParse <= Duration.zero) expire();
     _CommandBackend? backend;
     SharedAccountConsumer? consumer;
     String? appServiceDirectory;
@@ -165,7 +171,7 @@ final class CommandRuntime {
         ),
         environment,
         snapshot,
-        () => effectiveBudget - elapsed.elapsed,
+        remaining,
       );
     } on RecoveryInterrupted catch (error) {
       return await _deliver(
@@ -194,13 +200,7 @@ final class CommandRuntime {
     } finally {
       _closed = true;
       timer.cancel();
-      await _finish(
-        backend,
-        consumer,
-        appServiceDirectory,
-        effectiveBudget,
-        elapsed,
-      );
+      await _finish(backend, consumer, appServiceDirectory, remaining);
     }
   }
 
@@ -227,8 +227,7 @@ final class CommandRuntime {
     _CommandBackend? backend,
     SharedAccountConsumer? consumer,
     String? appServiceDirectory,
-    Duration effectiveBudget,
-    Stopwatch elapsed,
+    Duration Function() remaining,
   ) async {
     final appServiceAccount = backend?.appServiceAccount;
     if (consumer != null) {
@@ -246,7 +245,7 @@ final class CommandRuntime {
       await _uploadAfterOutput(
         upload,
         appServiceDirectory,
-        effectiveBudget - elapsed.elapsed,
+        remaining(),
         _appServiceBudget - sinceOutput.elapsed,
         appServiceAccount,
       );
