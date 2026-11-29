@@ -91,6 +91,25 @@ class TestAssertionsTest(unittest.TestCase):
         })
         self.assertIn('新增跳过', self.check(succeeds=False))
 
+    def test_Dart字符串原因从条件跳过扩大为无条件跳过(self):
+        before = """test('解析符号链接后仍拒绝指向仓库的目录', () {
+  expect(isReady, isTrue);
+}, skip: Platform.isWindows ? 'Windows 创建符号链接需要额外系统权限' : false);
+"""
+        self.commit('登记平台条件跳过', {DART_TEST: before})
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        self.commit('保留平台条件跳过', {
+            DART_TEST: before.replace('Platform.isWindows', "'windows' == Platform.operatingSystem"),
+        })
+        self.check()
+        self.commit('扩大为字符串无条件跳过', {
+            DART_TEST: before.replace(
+                "Platform.isWindows ? 'Windows 创建符号链接需要额外系统权限' : false",
+                "'Windows 创建符号链接需要额外系统权限'",
+            ),
+        })
+        self.assertIn('新增跳过', self.check(succeeds=False))
+
     def test_Dart条件跳过保持条件通过(self):
         before = "test('连接成功', () {\n  expect(isReady, isTrue);\n}, skip: !Platform.isWindows);\n"
         self.commit('登记条件跳过', {DART_TEST: before})

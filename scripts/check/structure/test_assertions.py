@@ -31,6 +31,8 @@ SWIFT_CASE = re.compile(r'(?m)^[ \t]*func\s+(test\w+)\s*\(')
 NAMED_CASE = re.compile(r"""(?mx)^[ \t]*(testWidgets|test|it|group|describe)(\.skip)?\s*\(\s*
                            (['"\x60])((?:\\.|(?!\3)[^\n])*)\3""")
 SKIP_OPTION = re.compile(r',\s*skip:\s*([^\s,)]+)')
+# 字符串被遮蔽为 ~，参数边界用于区分整个字符串与以字符串开头的表达式。
+DART_STRING_SKIP = re.compile(r'r?~+(?:(?:\s+r?|r)~+)*\s*[,)]')
 SKIP_ORDER = {'none': 0, 'conditional': 1, 'unconditional': 2}
 COMMENTS = r'//[^\n]*|/\*[\s\S]*?\*/'
 DOUBLE_QUOTED = r'"(?:\\[\s\S]|[^"\\])*"'
@@ -88,7 +90,7 @@ def python_cases(source):
         yield node.name, body, 'unconditional' if skipped else 'none'
 
 
-def named_cases(source, code, ends):
+def named_cases(source, code, ends, *, dart):
     skipped_groups = []
     for match in NAMED_CASE.finditer(source):
         opening = code.find('(', match.start(), match.end())
@@ -101,7 +103,8 @@ def named_cases(source, code, ends):
             if code[index] == '{':
                 block = index
             index = ends.get(index, index) + 1
-        if match[2] or (index < end and option[1] == 'true'):
+        literal_skip = dart and index < end and DART_STRING_SKIP.match(code, option.start(1), end + 1)
+        if match[2] or (index < end and (option[1] == 'true' or literal_skip)):
             skip_kind = 'unconditional'
         elif index < end and option[1] not in {'false', 'null'}:
             skip_kind = 'conditional'
@@ -124,7 +127,7 @@ def cases(path, source):
     code = masked(source, suffix)
     ends = delimiters(code)
     if suffix not in {'.rs', '.swift'}:
-        yield from named_cases(source, code, ends)
+        yield from named_cases(source, code, ends, dart=suffix == '.dart')
         return
     pattern = RUST_CASE if suffix == '.rs' else SWIFT_CASE
     for match in pattern.finditer(code):
