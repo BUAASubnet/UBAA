@@ -89,12 +89,14 @@ Widget coordinatedShell({
     ),
     onPrepareCgyySubmitWrite: onPrepareCgyySubmitWrite,
     onPrepareEvaluationWrite: onPrepareEvaluationWrite,
-    onPrepareYgdkSubmitWrite: onPrepareYgdkSubmitWrite,
-    onPickYgdkPhoto: onPickYgdkPhoto,
-    onCaptureYgdkPhoto: onCaptureYgdkPhoto,
+    ygdkRecordsReadback: YgdkDetailAccess(
+      prepareSubmit: onPrepareYgdkSubmitWrite,
+      pickPhoto: onPickYgdkPhoto,
+      capturePhoto: onCaptureYgdkPhoto,
+      refreshAfterWrite: onRefreshYgdkAfterWrite,
+    ),
     onDiscardWriteIntent: onDiscardWriteIntent,
     onCommitWrite: onCommitWrite,
-    onRefreshYgdkAfterWrite: onRefreshYgdkAfterWrite,
   ),
 );
 
@@ -195,12 +197,9 @@ class _WriteHarnessState extends State<_WriteHarness> {
           onPrepareLibbookReserveWrite: shell.libbook,
           onPrepareCgyySubmitWrite: shell.onPrepareCgyySubmitWrite,
           onPrepareEvaluationWrite: shell.onPrepareEvaluationWrite,
-          onPrepareYgdkSubmitWrite: shell.onPrepareYgdkSubmitWrite,
-          onPickYgdkPhoto: shell.onPickYgdkPhoto,
-          onCaptureYgdkPhoto: shell.onCaptureYgdkPhoto,
+          ygdkRecordsReadback: shell.ygdk,
           onDiscardWriteIntent: shell.onDiscardWriteIntent,
           onCommitWrite: shell.onCommitWrite,
-          onRefreshYgdkAfterWrite: shell.onRefreshYgdkAfterWrite,
         ),
       );
     },
@@ -225,7 +224,7 @@ class _HarnessReceiptVerifier extends WriteReceiptVerifier {
 
   @override
   YgdkSubmissionRefresher? get refreshYgdkAfterWrite =>
-      harness().shell.onRefreshYgdkAfterWrite;
+      harness().shell.ygdk.refreshAfterWrite;
 
   @override
   EvaluationSubmissionRefresher? get refreshEvaluationAfterWrite =>

@@ -3,6 +3,7 @@ library;
 
 export 'src/backend.dart';
 export 'src/services/spoc_files.dart';
+export 'src/services/ygdk_reminders.dart';
 export 'src/presentation/course_hub.dart';
 export 'src/controller/course_hub.dart';
 export 'src/presentation/schedule_widget.dart';

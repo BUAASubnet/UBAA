@@ -62,6 +62,8 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                     _directWriteActive != null || _bykcWriteActive != null,
                 readCacheEpoch: _contentEpoch,
               )
+            : feature == FeatureId.ygdk
+            ? _buildYgdkDetail(page)
             : FeatureDetailView(
                 key: page.pageKey,
                 isLanding: page.isLanding,
@@ -72,12 +74,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                 onLoadAllGrades: widget.onLoadAllGrades,
                 writeBusy:
                     _directWriteActive != null || _bykcWriteActive != null,
-                ygdkRecordsReadback: widget.ygdkRecordsReadback,
-                reminderSettings: _effectiveReminder,
-                reminderError: _reminderError,
-                onReminderChanged: widget.onSaveYgdkReminder == null
-                    ? null
-                    : _setReminderEnabled,
                 feature: feature,
                 snapshot: page.snapshot,
                 paginationGeneration: page.paging.generation,
@@ -118,19 +114,26 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                         widget.onPrepareCgyySubmitWrite == null
                     ? null
                     : _startCgyySubmitWrite,
-                onYgdkSubmitWrite: !_hasYgdkSubmissionCapabilities
-                    ? null
-                    : _startYgdkSubmitWrite,
-                onCaptureYgdkPhoto: _hasYgdkSubmissionCapabilities
-                    ? widget.onCaptureYgdkPhoto
-                    : null,
-                onPickYgdkPhoto: _hasYgdkSubmissionCapabilities
-                    ? widget.onPickYgdkPhoto
-                    : null,
               ),
       ),
     ),
   );
+
+  YgdkDetailView _buildYgdkDetail(FeatureReadPage page) =>
+      YgdkDetailView.forPage(
+        page,
+        access: widget.ygdk,
+        reminder: (
+          settings: _effectiveReminder,
+          error: _reminderError,
+          onChanged: widget.ygdk.saveReminder == null
+              ? null
+              : _setReminderEnabled,
+        ),
+        writeBusy: _directWriteActive != null || _bykcWriteActive != null,
+        readCacheEpoch: _contentEpoch,
+        onSubmit: _hasYgdkSubmissionCapabilities ? _startYgdkSubmitWrite : null,
+      );
 
   AssignmentDetailView _buildAssignmentDetail(FeatureReadPage page) {
     final spoc = page.snapshot.feature == FeatureId.spoc;

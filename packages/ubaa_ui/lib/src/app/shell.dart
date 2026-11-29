@@ -45,6 +45,8 @@ import '../features/course_hub/study_root.dart';
 import '../features/home/ygdk_schedule.dart';
 import '../features/schedule/access.dart' show ScheduleDetailAccess;
 import '../features/schedule/detail_view.dart' show ScheduleDetailView;
+import '../features/ygdk/access.dart' show YgdkDetailAccess;
+import '../features/ygdk/detail_view.dart' show YgdkDetailView;
 import '../features/libbook/access.dart' show LibbookDetailAccess;
 import '../features/libbook/detail_view.dart' show LibbookDetailView;
 import '../theme.dart';
@@ -127,17 +129,14 @@ class UbaaMainShell extends StatefulWidget {
     this.gradeScoreNotice,
     this.gradeCheckRoute,
     this.onConsumeGradeNotice,
-    this.ygdkRecordsReadback,
+    YgdkDetailAccess ygdkRecordsReadback = const YgdkDetailAccess(),
     this.homeState,
     this.onRefreshHome,
     this.onRetryHomeSource,
-    this.onHomeReminderChanged,
     this.onHomeVisibilityChanged,
     this.agendaEpoch = 0,
     this.agendaSchoolRoute,
     this.agenda = const AgendaAccess(),
-    this.onLoadYgdkReminder,
-    this.onSaveYgdkReminder,
     this.onLoadBykcFilters,
     this.onSaveBykcFilters,
     this.placePreferences = const {},
@@ -165,10 +164,7 @@ class UbaaMainShell extends StatefulWidget {
     this.onPrepareLibraryLoanRenewWrite,
     this.onPrepareCgyySubmitWrite,
     this.onPrepareEvaluationWrite,
-    this.onPrepareYgdkSubmitWrite,
     AssignmentDetailAccess spocFilesAccess = const AssignmentDetailAccess(),
-    this.onPickYgdkPhoto,
-    this.onCaptureYgdkPhoto,
     this.courseHub,
     this.onNeedCourseHub,
     this.onLeaveCourseHub,
@@ -176,25 +172,22 @@ class UbaaMainShell extends StatefulWidget {
     this.onSetJudgeLink,
     this.onDiscardWriteIntent,
     this.onCommitWrite,
-    this.onRefreshYgdkAfterWrite,
     super.key,
   }) : assignmentAccess = spocFilesAccess,
        schedule = scheduleImports,
-       libbook = onPrepareLibbookReserveWrite;
+       libbook = onPrepareLibbookReserveWrite,
+       ygdk = ygdkRecordsReadback;
   final UserSummary? user;
   final Clock? homeClock;
   final Map<FeatureId, FeatureSnapshot> snapshots;
-  final FeatureSnapshot? ygdkRecordsReadback;
+  final YgdkDetailAccess ygdk;
   final HomeState? homeState;
   final ValueChanged<bool>? onHomeVisibilityChanged;
   final Future<void> Function()? onRefreshHome;
   final Future<void> Function(FeatureId)? onRetryHomeSource;
-  final ValueChanged<YgdkReminderSettings?>? onHomeReminderChanged;
   final int agendaEpoch;
   final ConnectionMode? agendaSchoolRoute;
   final AgendaAccess agenda;
-  final Future<YgdkReminderSettings> Function()? onLoadYgdkReminder;
-  final Future<void> Function(YgdkReminderSettings)? onSaveYgdkReminder;
   final Future<BykcCourseFilters?> Function()? onLoadBykcFilters;
   final Future<void> Function(BykcCourseFilters)? onSaveBykcFilters;
   final Map<String, String> placePreferences;
@@ -284,19 +277,15 @@ class UbaaMainShell extends StatefulWidget {
   final LibraryLoanRenewPreparer? onPrepareLibraryLoanRenewWrite;
   final CgyyReservationPreparer? onPrepareCgyySubmitWrite;
   final EvaluationSubmitPreparer? onPrepareEvaluationWrite;
-  final YgdkSubmitPreparer? onPrepareYgdkSubmitWrite;
   final AssignmentDetailAccess assignmentAccess;
-  final YgdkPhotoPicker? onPickYgdkPhoto;
 
   final ValueListenable<CourseHubSnapshot>? courseHub;
   final VoidCallback? onNeedCourseHub;
   final VoidCallback? onLeaveCourseHub;
   final Future<void> Function()? onRefreshCourseHub;
   final SetJudgeLink? onSetJudgeLink;
-  final YgdkPhotoPicker? onCaptureYgdkPhoto;
   final WriteIntentDiscarder? onDiscardWriteIntent;
   final Future<WriteCommitResult> Function(String intentId)? onCommitWrite;
-  final YgdkSubmissionRefresher? onRefreshYgdkAfterWrite;
 
   @override
   State<UbaaMainShell> createState() => _UbaaMainShellState();

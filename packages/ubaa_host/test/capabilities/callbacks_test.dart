@@ -229,7 +229,7 @@ void _registerCallbackTests() {
       shareToSquare: true,
       photo: writePhoto,
     );
-    final ygdkIntent = await shell.onPrepareYgdkSubmitWrite!(ygdkInput);
+    final ygdkIntent = await shell.ygdk.prepareSubmit!(ygdkInput);
     expect(ygdkIntent.operation, WriteOperation.ygdkSubmit);
     expect(ygdkIntent.intentId, 'intent-ygdk-submit');
     expect(backend.ygdkInput?.action.classifyId, 41014);
@@ -332,14 +332,14 @@ void _registerCallbackTests() {
     expect(backend.committedIntentId, 'intent-commit-41052');
     expect(commitResult, same(FixtureRecordingBackend.commitResult));
 
-    expect(await shell.onPickYgdkPhoto!(), same(photo));
+    expect(await shell.ygdk.pickPhoto!(), same(photo));
     expect(permissions.requests, <PlatformPermission>[
       PlatformPermission.foregroundLocation,
       PlatformPermission.photos,
     ]);
 
     backend.resetReadCalls();
-    await shell.onRefreshYgdkAfterWrite!(expectedRoute: ConnectionMode.webvpn);
+    await shell.ygdk.refreshAfterWrite!(expectedRoute: ConnectionMode.webvpn);
     expect(backend.loadedFeatures, isEmpty);
     expect(backend.queryCalls, isEmpty);
     expect(backend.ygdkOverviewRoutes, <ConnectionMode>[ConnectionMode.webvpn]);

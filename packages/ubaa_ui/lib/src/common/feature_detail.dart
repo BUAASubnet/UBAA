@@ -17,10 +17,8 @@ import '../features/cgyy/reservation_flow.dart' show CgyyReservationFlow;
 import '../features/coursework/coursework_overview.dart'
     show CourseworkOverview;
 import '../features/grades/flow.dart' show GradesFlow;
-import '../features/ygdk/home_flow.dart' show YgdkHomeFlow;
 import '../shared/feature_icons.dart' show uiFeatureIcon;
 import '../write/cgyy/draft.dart' show CgyyFormContext, CgyyFormDraft;
-import '../write/ygdk/draft.dart' show YgdkFormContext, YgdkFormDraft;
 import 'state_panel.dart';
 
 bool uiReadableCachedContent(FeatureSnapshot snapshot) =>
@@ -54,10 +52,6 @@ class FeatureDetailView extends StatefulWidget {
     this.visible = true,
     this.onLoadAllGrades,
     this.writeBusy = false,
-    this.ygdkRecordsReadback,
-    this.reminderSettings,
-    this.reminderError,
-    this.onReminderChanged,
     required this.snapshot,
     this.query,
     required this.onBack,
@@ -68,9 +62,6 @@ class FeatureDetailView extends StatefulWidget {
     this.onCgyyCancelWrite,
     this.onCgyySubmitWrite,
     this.onEvaluationWrite,
-    this.onYgdkSubmitWrite,
-    this.onPickYgdkPhoto,
-    this.onCaptureYgdkPhoto,
     this.onQuery,
     this.onNavigate,
     this.onSwitchView,
@@ -98,10 +89,6 @@ class FeatureDetailView extends StatefulWidget {
 
   /// 一点即完成的写入进行中，期间禁用其他写操作按钮。
   final bool writeBusy;
-  final FeatureSnapshot? ygdkRecordsReadback;
-  final YgdkReminderSettings? reminderSettings;
-  final String? reminderError;
-  final ValueChanged<bool>? onReminderChanged;
   final FeatureId feature;
   final FeatureSnapshot snapshot;
   final FeatureQuery? query;
@@ -113,9 +100,6 @@ class FeatureDetailView extends StatefulWidget {
   final CgyyCancelStarter? onCgyyCancelWrite;
   final CgyyReservationStarter? onCgyySubmitWrite;
   final EvaluationSubmitStarter? onEvaluationWrite;
-  final YgdkSubmitStarter? onYgdkSubmitWrite;
-  final YgdkPhotoPicker? onPickYgdkPhoto;
-  final YgdkPhotoPicker? onCaptureYgdkPhoto;
   final Future<void> Function(FeatureQuery query)? onQuery;
   final Future<void> Function(FeatureReadNavigation)? onNavigate;
 
@@ -138,7 +122,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
   Future<void>? refreshDetails() => null;
 
   final _cgyyDraft = CgyyFormDraft();
-  final _ygdkDraft = YgdkFormDraft();
   final _searchController = TextEditingController();
   bool _panelOpen = false;
 
@@ -182,8 +165,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
       FeatureId.classroom => view == FeatureQueryView.summary,
       FeatureId.libbook => false,
       FeatureId.cgyy => view == FeatureQueryView.cgyyOrders,
-      // 阳光首页的搜索只筛选记录，由首页放在“打卡记录”标题下。
-      FeatureId.ygdk => view == FeatureQueryView.ygdkRecords,
+      FeatureId.ygdk => false,
     };
   }
 
@@ -217,11 +199,11 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     FeatureId.evaluation => '搜索课程或教师',
     FeatureId.signin => '搜索课程',
     FeatureId.cgyy => '搜索研讨室或日期',
-    FeatureId.ygdk => '搜索打卡记录',
     FeatureId.schedule ||
     FeatureId.spoc ||
     FeatureId.judge ||
-    FeatureId.libbook => '搜索课程',
+    FeatureId.libbook ||
+    FeatureId.ygdk => '搜索课程',
   };
 
   @protected
@@ -237,7 +219,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.readCacheEpoch != widget.readCacheEpoch) {
       _cgyyDraft.clear();
-      _ygdkDraft.clear();
       FocusManager.instance.primaryFocus?.unfocus();
     }
   }
@@ -245,9 +226,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
   @override
   void dispose() {
     _cgyyDraft.clear();
-    _ygdkDraft.clear();
     _cgyyDraft.dispose();
-    _ygdkDraft.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -361,26 +340,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
             onQuery: widget.onQuery,
             onlyAvailable: widget.cgyyOnlyAvailable,
             onShowAll: widget.onCgyyShowAll,
-          )
-        : widget.feature == FeatureId.ygdk &&
-              (widget.query?.view ?? FeatureQueryView.summary) ==
-                  FeatureQueryView.summary
-        ? YgdkHomeFlow(
-            formContext: _ygdkFormContext,
-            snapshot: widget.snapshot,
-            recordsReadback: widget.ygdkRecordsReadback,
-            reminderSettings: widget.reminderSettings,
-            reminderError: widget.reminderError,
-            onReminderChanged: widget.onReminderChanged,
-            query: widget.query ?? const FeatureQuery(),
-            cacheEpoch: widget.readCacheEpoch,
-            filter: _searchController.text,
-            searchField: _searchField(context),
-            fallback: defaultContent,
-            onQuery: widget.onQuery,
-            onSubmit: widget.onYgdkSubmitWrite,
-            onPickPhoto: widget.onPickYgdkPhoto,
-            onCapturePhoto: widget.onCaptureYgdkPhoto,
           )
         : !widget.isLanding && widget.feature == FeatureId.grades
         ? GradesFlow(
@@ -533,7 +492,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
       padding: UbaaTheme.pageInsets(context, top: 12, bottom: 4),
       child: Row(
         children: [
-          Expanded(child: _searchField(context)),
+          Expanded(child: buildSearchField(context)),
           if (controls != null) ...[
             const SizedBox(width: 8),
             Badge(
@@ -567,7 +526,8 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     );
   }
 
-  Widget _searchField(BuildContext context) => UiSearchField(
+  @protected
+  Widget buildSearchField(BuildContext context) => UiSearchField(
     fieldKey: const ValueKey<String>('feature-search-field'),
     controller: _searchController,
     hintText: searchHint,
@@ -596,9 +556,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
       readCacheEpoch: () => widget.readCacheEpoch,
     );
   }
-
-  YgdkFormContext get _ygdkFormContext =>
-      YgdkFormContext(draft: _ygdkDraft, route: widget.snapshot.resolvedRoute);
 
   CgyyFormContext get _cgyyFormContext => CgyyFormContext(
     draft: _cgyyDraft,
@@ -639,11 +596,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     onCgyyCancelWrite: widget.onCgyyCancelWrite,
     onCgyySubmitWrite: widget.onCgyySubmitWrite,
     cgyyFormContext: _cgyyFormContext,
-    ygdkFormContext: _ygdkFormContext,
     onEvaluationWrite: widget.onEvaluationWrite,
-    onYgdkSubmitWrite: widget.onYgdkSubmitWrite,
-    onPickYgdkPhoto: widget.onPickYgdkPhoto,
-    onCaptureYgdkPhoto: widget.onCaptureYgdkPhoto,
   );
 
   @protected

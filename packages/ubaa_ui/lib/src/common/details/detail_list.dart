@@ -12,14 +12,10 @@ import '../../features/academic/content.dart'
 import '../../features/coursework/course_participation.dart'
     show CourseParticipationContent, uiSupportsParticipationContent;
 import '../../features/exam/timeline.dart' show uiAcademicSearchValues;
-import '../../features/ygdk/record_card.dart'
-    show YgdkRecordCard, uiYgdkRecordSearchValues;
 import '../../shared/text.dart' show uiNonBlank, uiHiddenAcademicField;
 import '../../write/cgyy/draft.dart' show CgyyFormContext;
 import '../../write/cgyy/form.dart'
     show uiCgyyActionKey, uiCollectCgyyReservation;
-import '../../write/ygdk/draft.dart' show YgdkFormContext;
-import '../../write/ygdk/form.dart' show uiCollectYgdkForm;
 import '../../shared/when.dart' show uiShortDateTime;
 import '../tag.dart';
 
@@ -27,9 +23,7 @@ part 'evaluation_row.dart';
 part 'cgyy_actions.dart';
 part 'order_row.dart';
 part 'evaluation_actions.dart';
-part 'ygdk_actions.dart';
 part 'cgyy_form.dart';
-part 'ygdk_form.dart';
 
 /// 详情列表的本地筛选只作用于 bridge 白名单字段。
 class FeatureDetailList extends StatefulWidget {
@@ -53,11 +47,7 @@ class FeatureDetailList extends StatefulWidget {
     this.onCgyyCancelWrite,
     this.onCgyySubmitWrite,
     this.cgyyFormContext,
-    this.ygdkFormContext,
     this.onEvaluationWrite,
-    this.onYgdkSubmitWrite,
-    this.onPickYgdkPhoto,
-    this.onCaptureYgdkPhoto,
   });
 
   final String filter;
@@ -79,11 +69,7 @@ class FeatureDetailList extends StatefulWidget {
   final CgyyCancelStarter? onCgyyCancelWrite;
   final CgyyReservationStarter? onCgyySubmitWrite;
   final CgyyFormContext? cgyyFormContext;
-  final YgdkFormContext? ygdkFormContext;
   final EvaluationSubmitStarter? onEvaluationWrite;
-  final YgdkSubmitStarter? onYgdkSubmitWrite;
-  final YgdkPhotoPicker? onPickYgdkPhoto;
-  final YgdkPhotoPicker? onCaptureYgdkPhoto;
 
   @override
   State<FeatureDetailList> createState() => _FeatureDetailListState();
@@ -157,8 +143,6 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
                 final values = <String>[
                   detail.title,
                   ...uiAcademicSearchValues(detail.presentation),
-                  if (detail.presentation case YgdkRecordPresentation record)
-                    ...uiYgdkRecordSearchValues(record),
                   if (detail.subtitle case final subtitle?) subtitle,
                   for (final field in detail.fields) ...<String>[
                     field.label,
@@ -208,11 +192,6 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
   }
 
   Widget _buildRow(BuildContext context, FeatureDetail detail) {
-    if (widget.feature == FeatureId.ygdk) {
-      if (detail.presentation case YgdkRecordPresentation record) {
-        return YgdkRecordCard(record);
-      }
-    }
     final cgyyCancelAction = _cgyyCancelAction(detail);
     if (widget.feature == FeatureId.cgyy &&
         detail.presentation is CgyyOrderPresentation) {
@@ -248,7 +227,6 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
   ) {
     final cgyyReservation = _cgyyReserveAction(detail);
     final evaluation = _evaluationSubmitTarget(detail);
-    final ygdkAction = _ygdkAction(detail);
     return FeatureDetailCard(
       detail: detail,
       actions: [
@@ -256,7 +234,6 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
         ..._cgyyCancelWriteFields(cgyyCancelAction),
         ..._evaluationSubmitFields(evaluation),
         ..._cgyyReserveWriteFields(context, cgyyReservation),
-        ..._ygdkWriteFields(context, ygdkAction, detail),
       ],
     );
   }

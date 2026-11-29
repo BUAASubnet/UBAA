@@ -16,6 +16,7 @@ export 'src/features/coursework/spoc_files_access.dart';
 export 'src/features/coursework/assignment_access.dart';
 export 'src/features/schedule/access.dart';
 export 'src/features/libbook/access.dart';
+export 'src/features/ygdk/access.dart';
 export 'src/features/coursework/course_files_view.dart'
     show CourseFilesView, uiCourseFileIcon, uiFileSize;
 export 'src/widgets.dart';

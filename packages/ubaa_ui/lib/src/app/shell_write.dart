@@ -60,9 +60,9 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
 
   bool get _hasYgdkSubmissionCapabilities =>
       _hasWriteCommands &&
-      widget.onPrepareYgdkSubmitWrite != null &&
-      widget.onPickYgdkPhoto != null &&
-      widget.onRefreshYgdkAfterWrite != null &&
+      widget.ygdk.prepareSubmit != null &&
+      widget.ygdk.pickPhoto != null &&
+      widget.ygdk.refreshAfterWrite != null &&
       widget.onCommitWrite != null &&
       widget.onDiscardWriteIntent != null;
 
@@ -273,7 +273,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startYgdkSubmitWrite(YgdkSubmitInput input) async {
-    final prepare = widget.onPrepareYgdkSubmitWrite;
+    final prepare = widget.ygdk.prepareSubmit;
     if (!_hasYgdkSubmissionCapabilities || prepare == null) return;
     await _runDirectWrite(
       prepare: () => prepare(input),

@@ -117,6 +117,31 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
     );
   }
 
+  YgdkDetailAccess _ygdkAccess(LocalDataOwnerScope owner) {
+    final photoPicker = _photoPicker;
+    final canSubmit =
+        _controller.hasYgdkSubmissionBackendCapabilities && photoPicker != null;
+    final preferences = owner.accountKey.isEmpty
+        ? null
+        : YgdkReminderPreferences(
+            owner,
+            _reminderStore,
+            () => _preferenceMigration,
+          );
+    return YgdkDetailAccess(
+      recordsReadback: _controller.ygdkReadbackState.records,
+      loadReminder: preferences?.read,
+      saveReminder: preferences?.save,
+      publishReminder: _controller.setHomeReminder,
+      prepareSubmit: canSubmit ? _controller.prepareYgdkWrite : null,
+      pickPhoto: canSubmit ? photoPicker.pickPhoto : null,
+      capturePhoto: canSubmit && photoPicker.canCapturePhoto
+          ? photoPicker.capturePhoto
+          : null,
+      refreshAfterWrite: canSubmit ? _controller.refreshYgdkAfterWrite : null,
+    );
+  }
+
   Widget _buildMainShell() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_disposed && _controller.phase == AppPhase.home) {
@@ -130,9 +155,6 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         _retryPendingRecovery();
       }
     });
-    final photoPicker = _photoPicker;
-    final hasYgdkSubmissionCapabilities =
-        _controller.hasYgdkSubmissionBackendCapabilities && photoPicker != null;
     final hasEvaluationSubmissionCapabilities =
         _controller.hasEvaluationSubmissionBackendCapabilities;
     final localOwner = _controller.localDataOwnerScope;
@@ -258,14 +280,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       onFeatureOpened: _controller.recordFeatureOpened,
       onRefreshHome: _controller.refreshHomePage,
       onRetryHomeSource: _controller.retryHomeSource,
-      onHomeReminderChanged: _controller.setHomeReminder,
       agendaEpoch: _controller.agendaProjectionEpoch,
-      onLoadYgdkReminder: localOwner.accountKey.isEmpty
-          ? null
-          : () => _readReminder(localOwner),
-      onSaveYgdkReminder: localOwner.accountKey.isEmpty
-          ? null
-          : (value) => _saveReminder(localOwner, value),
       onLoadBykcFilters: localOwner.accountKey.isEmpty
           ? null
           : () => _readBykcFilters(localOwner),
@@ -284,7 +299,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       onSaveRecentFeatures: localOwner.accountKey.isEmpty
           ? null
           : (value) => _saveRecentFeatures(localOwner, value),
-      ygdkRecordsReadback: _controller.ygdkReadbackState.records,
+      ygdkRecordsReadback: _ygdkAccess(localOwner),
       routePolicy: _controller.loginForm.routePolicy,
       activeRoutes: _controller.activeRoutes,
       onReadDiagnostics: _controller.exportDiagnostics,
@@ -342,24 +357,11 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
           ? _controller.prepareLibraryLoanRenew
           : null,
       onPrepareCgyySubmitWrite: _controller.prepareCgyySubmitWrite,
-      onPrepareYgdkSubmitWrite: hasYgdkSubmissionCapabilities
-          ? _controller.prepareYgdkWrite
-          : null,
-      onCaptureYgdkPhoto:
-          hasYgdkSubmissionCapabilities && photoPicker.canCapturePhoto
-          ? photoPicker.capturePhoto
-          : null,
-      onPickYgdkPhoto: hasYgdkSubmissionCapabilities
-          ? photoPicker.pickPhoto
-          : null,
       onPrepareEvaluationWrite: hasEvaluationSubmissionCapabilities
           ? _controller.prepareEvaluationWrite
           : null,
       onDiscardWriteIntent: _controller.discardWriteIntent,
       onCommitWrite: _commitWrite,
-      onRefreshYgdkAfterWrite: hasYgdkSubmissionCapabilities
-          ? _controller.refreshYgdkAfterWrite
-          : null,
       onLogout: () => _logoutLocalOwner(localOwner),
       onLogoutAndClearAccount: () => _logoutAndClearLocalData(localOwner),
       onRoutePolicyChanged: (value) {
