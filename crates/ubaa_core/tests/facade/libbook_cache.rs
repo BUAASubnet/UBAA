@@ -1,6 +1,7 @@
 use super::*;
 use ubaa_core::facade::{
-    CacheError, CacheKey, CacheLimits, CachePayload, LibBookCacheQuery, OfflineCache,
+    CacheCompleteness, CacheError, CacheKey, CacheLimits, CachePayload, CachePublication,
+    CacheScope, LibBookCacheQuery, LibBookReadData, OfflineCache,
 };
 #[derive(Clone)]
 struct CacheTransport {
@@ -287,6 +288,111 @@ fn 图书馆缓存重读保留逐日时段且旧详情不扩张序列化() {
     );
     drop(cache);
     drop(client);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 图书馆楼馆分区座位区分在线离线部分和合法空结果() {
+    let root = test_root("libbook-list-completeness");
+    let (mut client, cache, transport) = setup(&root);
+    for (query, id, expected_empty) in [
+        (
+            LibBookCacheQuery::Libraries {
+                day: "2026-09-22".into(),
+            },
+            "p1",
+            CachePayload::LibBookLibraries(vec![]),
+        ),
+        (
+            LibBookCacheQuery::Areas {
+                premises_id: "p1".into(),
+                storey_id: Some("f1".into()),
+                day: "2026-09-22".into(),
+            },
+            "a1",
+            CachePayload::LibBookAreas(vec![]),
+        ),
+        (
+            LibBookCacheQuery::Seats {
+                area_id: "a1".into(),
+                day: "2026-09-22".into(),
+                start_time: "08:00".into(),
+                end_time: "09:00".into(),
+            },
+            "s1",
+            CachePayload::LibBookSeats(vec![]),
+        ),
+    ] {
+        let route = ConnectionMode::Direct;
+        let scope = CacheScope {
+            route,
+            query: query.cache_query(),
+        };
+        let read = || cache.read_libbook(route, &query).unwrap().unwrap();
+        transport.mode.store(0, Ordering::SeqCst);
+        let online = client
+            .refresh_cached_libbook(&cache, query.clone())
+            .await
+            .unwrap();
+        let old = read();
+        assert!(online.complete);
+        assert_eq!(online.publication, Some(CachePublication::Stored));
+        assert_eq!(online.online_routes, [route]);
+        assert_eq!(online.result.scope, scope);
+        assert_eq!(old.scope, scope);
+        assert_eq!(old.fetched_at, online.result.fetched_at);
+        let online_ids: Vec<&str> = match &online.result.data {
+            LibBookReadData::Libraries(rows) => rows.iter().map(|row| row.id.as_str()).collect(),
+            LibBookReadData::Areas(rows) => rows.iter().map(|row| row.id.as_str()).collect(),
+            LibBookReadData::Seats(rows) => rows.iter().map(|row| row.id.as_str()).collect(),
+            LibBookReadData::AreaDetail(_) | LibBookReadData::Bookings(_) => {
+                panic!("应读取三个列表入口之一")
+            }
+        };
+        assert_eq!(online_ids, [id]);
+        assert_eq!(old.completeness, CacheCompleteness::Complete);
+
+        transport.mode.store(1, Ordering::SeqCst);
+        assert!(
+            client
+                .refresh_cached_libbook(&cache, query.clone())
+                .await
+                .is_err()
+        );
+        let offline = read();
+        assert_eq!(offline.scope, scope);
+        assert_eq!(offline.payload, old.payload);
+        assert_eq!(offline.fetched_at, old.fetched_at);
+        assert!(!offline.last_attempt_succeeded);
+
+        transport.mode.store(4, Ordering::SeqCst);
+        let partial = client
+            .refresh_cached_libbook(&cache, query.clone())
+            .await
+            .unwrap();
+        assert!(!partial.complete, "{query:?}");
+        assert_eq!(partial.publication, Some(CachePublication::Preserved));
+        assert_eq!(partial.online_routes, [route]);
+        assert_eq!(partial.result.scope, scope);
+        let retained = read();
+        assert_eq!(retained.payload, old.payload);
+        assert_eq!(retained.fetched_at, old.fetched_at);
+
+        transport.mode.store(7, Ordering::SeqCst);
+        let empty = client
+            .refresh_cached_libbook(&cache, query.clone())
+            .await
+            .unwrap();
+        assert!(empty.complete);
+        assert_eq!(empty.publication, Some(CachePublication::Stored));
+        assert_eq!(empty.online_routes, [route]);
+        let stored = read();
+        assert_eq!(stored.scope, scope);
+        assert!(stored.last_attempt_succeeded);
+        assert_eq!(stored.completeness, CacheCompleteness::Complete);
+        assert_eq!(stored.payload, expected_empty);
+    }
+    drop((cache, client));
     std::fs::remove_dir_all(root).unwrap();
 }
 
