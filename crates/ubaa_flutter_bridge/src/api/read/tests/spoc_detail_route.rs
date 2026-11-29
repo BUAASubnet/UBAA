@@ -2,7 +2,9 @@
 use super::{Fixture, SPOC_OLD, Transport, offline, restored};
 use std::{sync::Arc, sync::atomic::Ordering::SeqCst};
 use tokio::sync::Notify;
-use ubaa_core::facade::{CachePublication, ConnectionMode, HomeQuery, HomeReadData};
+use ubaa_core::facade::{
+    CacheCompleteness, CachePublication, ConnectionMode, HomeQuery, HomeReadData,
+};
 
 #[tokio::test]
 async fn spoc详情整次刷新采用webvpn离线列表后仍走direct并写回() {
@@ -34,16 +36,15 @@ async fn spoc_detail_reuses_competing_list(list_policy: &str, list_source: Conne
     let list_client = restored(list.1.clone(), list_policy, &Transport::default()).await;
     let cache = offline(&direct.0).await;
     let competing_cache = offline(&direct.0).await;
+    let detail_query = HomeQuery::SpocDetail {
+        assignment_id: "a1".into(),
+    };
     let read = tokio::spawn({
         let detail_client = Arc::clone(&detail_client);
+        let detail_query = detail_query.clone();
         async move {
             detail_client
-                .refresh_home_record(
-                    &cache,
-                    HomeQuery::SpocDetail {
-                        assignment_id: "a1".into(),
-                    },
-                )
+                .refresh_home_record(&cache, detail_query)
                 .await
         }
     });
@@ -82,6 +83,26 @@ async fn spoc_detail_reuses_competing_list(list_policy: &str, list_source: Conne
     assert_eq!(data.content_plain_text.as_deref(), Some("合成正文"));
     assert!(result.complete);
     assert_eq!(result.publication, Some(CachePublication::Stored));
+    let cached = competing_cache
+        .cache
+        .read_home(ConnectionMode::WebVpn, &detail_query)
+        .unwrap()
+        .expect("可复用同账号同作业的离线正文");
+    assert_eq!(cached.scope.route, ConnectionMode::Direct);
+    assert_eq!(cached.completeness, CacheCompleteness::Complete);
+    assert!(cached.last_attempt_succeeded);
+    assert!(
+        competing_cache
+            .cache
+            .read_home(
+                ConnectionMode::WebVpn,
+                &HomeQuery::SpocDetail {
+                    assignment_id: "a2".into()
+                },
+            )
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(slow.calls.spoc_pages.load(SeqCst), 0, "应复用已发布列表");
     assert_eq!(
         slow.calls.spoc_details[0].load(SeqCst),

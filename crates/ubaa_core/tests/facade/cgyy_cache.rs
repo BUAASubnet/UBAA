@@ -1,7 +1,7 @@
 use super::*;
 use ubaa_core::facade::{
-    CacheCompleteness, CacheError, CacheKey, CacheLimits, CachePayload, CachePublication,
-    CgyyCacheQuery, CgyyReadData, OfflineCache,
+    CacheCompleteness, CacheError, CacheInvalidation, CacheKey, CacheLimits, CachePayload,
+    CachePublication, CgyyCacheQuery, CgyyReadData, OfflineCache,
 };
 #[derive(Clone)]
 struct CacheTransport {
@@ -48,6 +48,16 @@ impl HttpTransport for CacheTransport {
                 r#"{"code":200,"data":[{"key":3,"name":"合成用途类"}]}"#
             }
             "/venue-zhjs-server/api/reservation/day/info" => {
+                let url = url::Url::parse(&request.url).unwrap();
+                if url
+                    .query_pairs()
+                    .any(|(name, value)| name == "venueSiteId" && value == "5")
+                {
+                    let body = include_str!("../../../../fixtures/readonly/cgyy-day.json")
+                        .replace("\"venueSiteId\":4", "\"venueSiteId\":5")
+                        .replace("示例房间", "另一场馆房间");
+                    return Ok(HttpResponse::new(200, request.url, body.into_bytes()));
+                }
                 include_str!("../../../../fixtures/readonly/cgyy-day.json")
             }
             "/venue-zhjs-server/api/orders/mine" => {
@@ -57,6 +67,8 @@ impl HttpTransport for CacheTransport {
                     r#"{"code":200,"data":{"number":0,"size":20}}"#
                 } else if mode == 3 {
                     r#"{"code":200,"data":null}"#
+                } else if mode == 8 {
+                    r#"{"code":200,"data":{"totalElements":21,"totalPages":2,"size":20,"number":1,"content":[{"id":10,"orderStatus":1}]}}"#
                 } else {
                     include_str!("../../../../fixtures/readonly/cgyy-orders.json")
                 }
@@ -67,6 +79,9 @@ impl HttpTransport for CacheTransport {
                 } else {
                     r#"{"code":200,"data":{"id":9,"theme":"合成主题","orderStatus":1}}"#
                 }
+            }
+            "/venue-zhjs-server/api/orders/10" => {
+                r#"{"code":200,"data":{"id":10,"theme":"另一场馆主题","orderStatus":1}}"#
             }
             _ => panic!("出现未授权的合成请求"),
         };
@@ -83,6 +98,64 @@ impl HttpTransport for CacheTransport {
             body.as_bytes().to_vec(),
         ))
     }
+}
+
+#[tokio::test]
+async fn 同账号研讨室场馆订单和页号独立且失效不删另一场馆和订单() {
+    let root = test_root("cgyy-cache-query-source");
+    let (mut client, cache, transport) = setup(&root);
+    let day = |site_id| CgyyCacheQuery::Day {
+        site_id,
+        date: "2026-03-29".into(),
+    };
+    let detail = |order_id| CgyyCacheQuery::Detail { order_id };
+    let orders = |page| CgyyCacheQuery::Orders { page, size: 20 };
+    for query in [day(4), day(5), detail(9), detail(10), orders(0)] {
+        let refreshed = client.refresh_cached_cgyy(&cache, query).await.unwrap();
+        assert!(refreshed.complete);
+        assert_eq!(refreshed.publication, Some(CachePublication::Stored));
+    }
+    transport.mode.store(8, Ordering::SeqCst);
+    let refreshed = client.refresh_cached_cgyy(&cache, orders(1)).await.unwrap();
+    assert!(refreshed.complete);
+    assert_eq!(refreshed.publication, Some(CachePublication::Stored));
+
+    let read = |query| cache.read_cgyy(ConnectionMode::Direct, &query).unwrap();
+    for site in [4, 5] {
+        let CachePayload::CgyyDay(saved) = read(day(site)).unwrap().payload else {
+            panic!("应读取请求场馆的日表");
+        };
+        assert_eq!(saved.venue_site_id, site);
+    }
+    for (page, order) in [(0, 9), (1, 10)] {
+        let CachePayload::CgyyOrders(saved) = read(orders(page)).unwrap().payload else {
+            panic!("应读取请求页的订单");
+        };
+        assert_eq!(saved.number, page);
+        assert_eq!(saved.content[0].id, order);
+        let CachePayload::CgyyDetail(saved) = read(detail(order)).unwrap().payload else {
+            panic!("应读取请求订单的详情");
+        };
+        assert_eq!(saved.id, order);
+    }
+    let other_day = read(day(5)).unwrap().payload;
+    let other_order = read(detail(10)).unwrap().payload;
+    cache
+        .invalidate(
+            ConnectionMode::Direct,
+            &CacheInvalidation::Cgyy {
+                site_id: Some(4),
+                date: Some("2026-03-29".into()),
+                order_id: Some(9),
+            },
+        )
+        .unwrap();
+    assert!(read(day(4)).is_none());
+    assert!(read(detail(9)).is_none());
+    assert_eq!(read(day(5)).unwrap().payload, other_day);
+    assert_eq!(read(detail(10)).unwrap().payload, other_order);
+    drop((cache, client));
+    std::fs::remove_dir_all(root).unwrap();
 }
 fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
     let store = FileSessionStore::new(root).unwrap();

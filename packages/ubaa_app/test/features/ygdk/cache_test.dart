@@ -65,6 +65,43 @@ void main() {
     expect(first.evidence!.origin, DataOrigin.online);
     expect(first.evidence!.complete, isFalse);
   });
+  test('阳光打卡记录保留分类与页的在线、离线、部分及空结果', () async {
+    final client = _Client()..recordsComplete = true;
+    final backend = await _backend(client);
+    addTearDown(backend.dispose);
+    final online = await backend.loadFeatureQuery(FeatureId.ygdk, query);
+    final disk = await backend.readCachedQuery(
+      FeatureId.ygdk,
+      query,
+      RoutePolicy.direct,
+    );
+    final offline = disk.projection!.toSnapshot();
+    client.recordsComplete = false;
+    final partial = await backend.loadFeatureQuery(FeatureId.ygdk, query);
+    client
+      ..recordsComplete = true
+      ..recordsEmpty = true;
+    final empty = await backend.loadFeatureQuery(FeatureId.ygdk, query);
+
+    for (final (evidence, pagination, origin, complete, timestamp) in [
+      (online.evidence!, online.pagination, DataOrigin.online, true, 200),
+      (offline.evidence!, offline.pagination, DataOrigin.persisted, true, 100),
+      (partial.evidence!, partial.pagination, DataOrigin.persisted, false, 100),
+      (empty.evidence!, empty.pagination, DataOrigin.online, true, 200),
+    ]) {
+      expect(evidence.origin, origin);
+      expect(evidence.complete, complete);
+      expect(evidence.fetchedAt.millisecondsSinceEpoch, timestamp * 1000);
+      expect((pagination?.page, pagination?.size), (2, 5));
+    }
+    expect(offline.readContext!.query!.hasSameParameters(query), isTrue);
+    expect(online.details.single.title, '线上分类3');
+    expect(offline.details.single.title, '已保存分类2');
+    expect(partial.details.single.title, '已保存分类3');
+    expect(empty.details, isEmpty);
+    expect(empty.pagination?.total, 0);
+    expect(local.calls, ['2/2/5', '3/2/5']);
+  });
   test('本地概览按自己的分类附带记录且时间不借用概览', () async {
     final backend = await _backend(_Client());
     final result = await backend.readCachedQuery(
@@ -299,7 +336,10 @@ class _Client implements BridgeClient {
     return ygdkRecordsCached(cache: cache, page: page, size: size);
   }
 
-  bool firstPartial = false;
+  @override
+  Future<void> dispose() async {}
+
+  bool firstPartial = false, recordsComplete = false, recordsEmpty = false;
   int cachedCalls = 0;
   final pinned = <BridgeConnectionMode>[];
   @override
@@ -312,16 +352,24 @@ class _Client implements BridgeClient {
   }) async {
     cachedCalls++;
     return BridgeYgdkRecordsRefresh(
-      data: _page('线上分类3', page, size),
+      data: recordsEmpty
+          ? BridgeYgdkRecordsPage(
+              content: const [],
+              total: 0,
+              page: page,
+              size: size,
+              hasMore: false,
+            )
+          : _page('线上分类3', page, size),
       selection: const BridgeYgdkRecordsSelection(
         classifyId: 3,
         classifyName: '分类3',
       ),
       route: decision,
       fetchedAt: 200,
-      complete: false,
-      savedForOffline: firstPartial,
-      preservedPrevious: !firstPartial,
+      complete: recordsComplete,
+      savedForOffline: recordsComplete || firstPartial,
+      preservedPrevious: !recordsComplete && !firstPartial,
     );
   }
 
