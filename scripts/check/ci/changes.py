@@ -28,6 +28,7 @@ NATIVE_SOURCE_SUFFIXES = {'.kt', '.java', '.swift', '.m', '.mm', '.c', '.cc', '.
 COMMON_BUILD_INPUTS = (
     'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', 'version.toml',
     'crates/ubaa_core/', 'crates/ubaa_command/', 'crates/ubaa_flutter_bridge/',
+    'packages/ubaa_bindings/flutter_rust_bridge.yaml',
     'justfile', 'scripts/lib/', 'scripts/tools/versions.env',
     '.github/actions/toolchain/', '.github/actions/versions/',
     '.github/workflows/flutter-platforms.yml', 'scripts/check/ci/changes.py',

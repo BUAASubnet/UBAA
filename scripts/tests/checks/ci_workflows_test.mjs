@@ -57,6 +57,21 @@ test("开发提交不会直接触发完整验收和原生工作流", () => {
   assert.equal(native.on.pull_request, undefined);
   assert.ok(Object.hasOwn(native.on, "workflow_call"));
 });
+
+test("原生工作流合并连续 dev 推送的并发组并隔离其他入口", () => {
+  const { group, "cancel-in-progress": cancelInProgress } = workflow("flutter-platforms").concurrency;
+  assert.equal(cancelInProgress, true);
+  const evaluate = (expression, github) => new Function("github", `return ${expression}`)(github);
+  const groupFor = (github) => group.replace(/\$\{\{(.+?)\}\}/g, (_, expression) => evaluate(expression, github));
+  const dev = { workflow: workflow("dev").name, event_name: "push", ref: "refs/heads/dev", run_id: "1" };
+  const main = { workflow: workflow("ci").name, event_name: "pull_request", ref: "refs/pull/8/merge", run_id: "3" };
+  const manual = { ...dev, event_name: "workflow_dispatch", run_id: "4" };
+  const release = { ...manual, workflow: workflow("release").name, ref: "refs/heads/main", run_id: "5" };
+  assert.equal(groupFor(dev), groupFor({ ...dev, run_id: "2" }));
+  assert.equal(groupFor(main), groupFor({ ...main, run_id: "6" }));
+  assert.equal(new Set([dev, main, manual, release].map(groupFor)).size, 4);
+});
+
 test("dev 的每次推送独立运行，同一个 PR 取消旧运行", () => {
   const { group, "cancel-in-progress": cancelInProgress } = workflow("dev").concurrency;
   const evaluate = (expression, github) => new Function("github", `return ${expression}`)(github);

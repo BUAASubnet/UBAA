@@ -37,6 +37,13 @@ class SelectionTest(unittest.TestCase):
                 self.assertEqual([row['platform'] for row in changes.native_matrix(targets)['include']],
                                  platforms)
 
+    def test_FRB配置同时选择生成检查与绑定消费者(self):
+        selected = changes.select(['packages/ubaa_bindings/flutter_rust_bridge.yaml'])
+        self.assertTrue(selected['codegen'])
+        self.assertCountEqual(selected['build_targets'], [
+            'android-apk', 'ios-simulator', 'linux', 'macos', 'windows', 'ohos', 'cli', 'linux-bundle',
+        ])
+
     def test_平台手写文件必须有构建目标(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
