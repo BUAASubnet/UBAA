@@ -133,44 +133,7 @@ class HomeViewState extends State<HomeView> {
     final campusNow = homeCampusTime(_now);
     final sources = widget.state.sources;
 
-    final weeks =
-        widget.state.week?.details
-            .map((d) => d.presentation)
-            .whereType<WeekPresentation>()
-            .toList() ??
-        [];
-    final week = weeks.length == 1 ? weeks.single : null;
-    final tasks = widget.state.todos;
-    final overview = sources[FeatureId.ygdk]?.overview;
-    if (widget.visible &&
-        week != null &&
-        overview is YgdkOverview &&
-        sources[FeatureId.ygdk]?.status == FeatureLoadStatus.success) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && widget.visible)
-          widget.onObserveProgress?.call(week, overview);
-      });
-    }
-    const features = [
-      FeatureId.bykc,
-      FeatureId.spoc,
-      FeatureId.judge,
-      FeatureId.cgyy,
-      FeatureId.signin,
-      FeatureId.ygdk,
-      FeatureId.exam,
-    ];
-    final loading = features
-        .where((f) => sources[f]?.status == FeatureLoadStatus.loading)
-        .toList();
-    final failed = features
-        .where(
-          (f) =>
-              sources[f]?.status == FeatureLoadStatus.failure ||
-              (sources[f]?.status == FeatureLoadStatus.stale &&
-                  sources[f]?.error != null),
-        )
-        .toList();
+    _observeProgress(sources);
     final courseSection = HomeScheduleSection(
       state: widget.state.schedule,
       weekResult: widget.state.week,
@@ -190,6 +153,109 @@ class HomeViewState extends State<HomeView> {
       features: quick,
       onTap: widget.onFeatureTap,
     );
+    final tasks = widget.state.todos;
+    final preview = _todoPreview(tasks, campusNow);
+    return PullToRefresh(
+      onRefresh: () => widget.onPullRefresh?.call(refresh) ?? refresh(),
+      child: ListView(
+        key: const ValueKey('home-scroll'),
+        padding: UbaaTheme.pageInsets(context, top: 8),
+        children: [
+          ..._buildNotices(),
+          LayoutBuilder(
+            builder: (layoutContext, constraints) =>
+                constraints.maxWidth >=
+                    MediaQuery.textScalerOf(layoutContext).scale(840)
+                // 桌面宽度下课表与待办并排，减少整页只占上半屏的空白。
+                ? Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        flex: 5,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            courseSection,
+                            const SizedBox(height: 12),
+                            quickEntries,
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 24),
+                      Expanded(
+                        flex: 6,
+                        child: _buildTodos(
+                          context,
+                          campusNow,
+                          sources,
+                          tasks,
+                          preview,
+                          6,
+                        ),
+                      ),
+                    ],
+                  )
+                : Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      courseSection,
+                      const SizedBox(height: 4),
+                      quickEntries,
+                      const SizedBox(height: 24),
+                      _buildTodos(
+                        context,
+                        campusNow,
+                        sources,
+                        tasks,
+                        preview,
+                        4,
+                      ),
+                    ],
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildNotices() => [
+    if (widget.appNotices case final notices? when !notices.isEmpty)
+      AppServiceNoticeList(notices: notices),
+    if (widget.writeReadbackNotice case final notice?) ...[
+      notice,
+      const SizedBox(height: 12),
+    ],
+    if (widget.gradeScoreNotice case final notice?) ...[
+      GradeScoreBanner(
+        notice: notice,
+        onOpen: widget.onOpenGradeNotice,
+        onDismiss: widget.onDismissGradeNotice,
+      ),
+      const SizedBox(height: 12),
+    ],
+  ];
+
+  void _observeProgress(Map<FeatureId, FeatureSnapshot> sources) {
+    final weeks =
+        widget.state.week?.details
+            .map((d) => d.presentation)
+            .whereType<WeekPresentation>()
+            .toList() ??
+        [];
+    final week = weeks.length == 1 ? weeks.single : null;
+    final overview = sources[FeatureId.ygdk]?.overview;
+    if (widget.visible &&
+        week != null &&
+        overview is YgdkOverview &&
+        sources[FeatureId.ygdk]?.status == FeatureLoadStatus.success) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && widget.visible)
+          widget.onObserveProgress?.call(week, overview);
+      });
+    }
+  }
+
+  List<(HomeTodo, int)> _todoPreview(List<HomeTodo> tasks, DateTime campusNow) {
     // 一周后才截止的同课程待办只保留最早一项，其余合并提示。
     final preview = <(HomeTodo, int)>[];
     final farGroups = <(FeatureId, String), int>{};
@@ -210,7 +276,38 @@ class HomeViewState extends State<HomeView> {
         preview.add((task, 0));
       }
     }
-    Widget todoSection(int limit) => Column(
+    return preview;
+  }
+
+  Widget _buildTodos(
+    BuildContext context,
+    DateTime campusNow,
+    Map<FeatureId, FeatureSnapshot> sources,
+    List<HomeTodo> tasks,
+    List<(HomeTodo, int)> preview,
+    int limit,
+  ) {
+    const features = [
+      FeatureId.bykc,
+      FeatureId.spoc,
+      FeatureId.judge,
+      FeatureId.cgyy,
+      FeatureId.signin,
+      FeatureId.ygdk,
+      FeatureId.exam,
+    ];
+    final loading = features
+        .where((f) => sources[f]?.status == FeatureLoadStatus.loading)
+        .toList();
+    final failed = features
+        .where(
+          (f) =>
+              sources[f]?.status == FeatureLoadStatus.failure ||
+              (sources[f]?.status == FeatureLoadStatus.stale &&
+                  sources[f]?.error != null),
+        )
+        .toList();
+    return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         // 与课表同一分节标题；刷新状态统一显示在标题栏右侧。
@@ -229,25 +326,7 @@ class HomeViewState extends State<HomeView> {
                 )
               : null,
         ),
-        HomeTodoGrid(
-          key: const ValueKey('home-todos'),
-          children: [
-            for (final (task, more) in preview.take(limit))
-              HomeTodoCard(
-                item: task,
-                moreCount: more,
-                now: campusNow,
-                onTap: () => widget.onTodoTap(task),
-                refreshingSignin: _refreshingSignin == task.id,
-                onOpenSigninQr: widget.onFetchSigninQr != null
-                    ? () => _openSigninQr(task)
-                    : null,
-                onRefreshSignin: _refreshingSignin == null
-                    ? () => _refreshSignin(task)
-                    : null,
-              ),
-          ],
-        ),
+        _buildTodoGrid(preview, limit, campusNow),
         // 首次加载才占位；刷新时保留已有结果，进度只在标题栏右侧显示。
         // 还没算出过待办（如启动时等待会话恢复）时同样占位，不先说“没有待办”。
         if (tasks.isEmpty && !widget.state.projected)
@@ -274,44 +353,7 @@ class HomeViewState extends State<HomeView> {
             padding: EdgeInsets.only(top: 8),
             child: Text('完成状态暂时无法显示，请刷新'),
           ),
-        if (failed.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 8),
-            child: Material(
-              key: const ValueKey('home-source-warning'),
-              color: Theme.of(context).colorScheme.surfaceContainerLow,
-              borderRadius: BorderRadius.circular(12),
-              child: Padding(
-                padding: const EdgeInsets.only(left: 12, right: 4),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.info_outline,
-                      size: 20,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '${failed.map(uiHomeFeatureLabel).join('、')}暂未加载',
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
-                    ),
-                    TextButton(
-                      style: TextButton.styleFrom(
-                        minimumSize: const Size(44, 44),
-                      ),
-                      onPressed: () => Future.wait([
-                        for (final feature in failed)
-                          widget.onRetryFeature(feature),
-                      ]),
-                      child: const Text('重试'),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+        if (failed.isNotEmpty) _sourceWarning(context, failed),
         for (final feature in features)
           if (sources[feature]?.evidence?.cacheFailure case final failure?
               when !failed.contains(feature) &&
@@ -331,64 +373,68 @@ class HomeViewState extends State<HomeView> {
           ),
       ],
     );
-    return PullToRefresh(
-      onRefresh: () => widget.onPullRefresh?.call(refresh) ?? refresh(),
-      child: ListView(
-        key: const ValueKey('home-scroll'),
-        padding: UbaaTheme.pageInsets(context, top: 8),
-        children: [
-          if (widget.appNotices case final notices? when !notices.isEmpty)
-            AppServiceNoticeList(notices: notices),
-          if (widget.writeReadbackNotice case final notice?) ...[
-            notice,
-            const SizedBox(height: 12),
-          ],
-          if (widget.gradeScoreNotice case final notice?) ...[
-            GradeScoreBanner(
-              notice: notice,
-              onOpen: widget.onOpenGradeNotice,
-              onDismiss: widget.onDismissGradeNotice,
-            ),
-            const SizedBox(height: 12),
-          ],
-          LayoutBuilder(
-            builder: (context, constraints) =>
-                constraints.maxWidth >=
-                    MediaQuery.textScalerOf(context).scale(840)
-                // 桌面宽度下课表与待办并排，减少整页只占上半屏的空白。
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        flex: 5,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            courseSection,
-                            const SizedBox(height: 12),
-                            quickEntries,
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 24),
-                      Expanded(flex: 6, child: todoSection(6)),
-                    ],
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      courseSection,
-                      const SizedBox(height: 4),
-                      quickEntries,
-                      const SizedBox(height: 24),
-                      todoSection(4),
-                    ],
-                  ),
-          ),
-        ],
-      ),
-    );
   }
+
+  Widget _buildTodoGrid(
+    List<(HomeTodo, int)> preview,
+    int limit,
+    DateTime campusNow,
+  ) => HomeTodoGrid(
+    key: const ValueKey('home-todos'),
+    children: [
+      for (final (task, more) in preview.take(limit))
+        HomeTodoCard(
+          item: task,
+          moreCount: more,
+          now: campusNow,
+          onTap: () => widget.onTodoTap(task),
+          refreshingSignin: _refreshingSignin == task.id,
+          onOpenSigninQr: widget.onFetchSigninQr != null
+              ? () => _openSigninQr(task)
+              : null,
+          onRefreshSignin: _refreshingSignin == null
+              ? () => _refreshSignin(task)
+              : null,
+        ),
+    ],
+  );
+
+  Widget _sourceWarning(BuildContext context, List<FeatureId> failed) =>
+      Padding(
+        padding: const EdgeInsets.only(top: 8),
+        child: Material(
+          key: const ValueKey('home-source-warning'),
+          color: Theme.of(context).colorScheme.surfaceContainerLow,
+          borderRadius: BorderRadius.circular(12),
+          child: Padding(
+            padding: const EdgeInsets.only(left: 12, right: 4),
+            child: Row(
+              children: [
+                Icon(
+                  Icons.info_outline,
+                  size: 20,
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '${failed.map(uiHomeFeatureLabel).join('、')}暂未加载',
+                    style: Theme.of(context).textTheme.bodyMedium,
+                  ),
+                ),
+                TextButton(
+                  style: TextButton.styleFrom(minimumSize: const Size(44, 44)),
+                  onPressed: () => Future.wait([
+                    for (final feature in failed)
+                      widget.onRetryFeature(feature),
+                  ]),
+                  child: const Text('重试'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
 }
 
 /// 提示存储空间不足或刷新已被替代，其他保存失败不影响已显示内容。

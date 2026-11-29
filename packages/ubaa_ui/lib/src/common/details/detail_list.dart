@@ -131,29 +131,7 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
 
   @override
   Widget build(BuildContext context) {
-    final query = widget.filter.trim().toLowerCase();
-    final details = query.isEmpty
-        ? widget.details
-        : widget.details
-              .where((detail) {
-                final values = <String>[
-                  detail.title,
-                  ...uiAssignmentSearchValues(detail.presentation),
-                  ...uiAcademicSearchValues(detail.presentation),
-                  if (detail.presentation case YgdkRecordPresentation record)
-                    ...uiYgdkRecordSearchValues(record),
-                  if (detail.subtitle case final subtitle?) subtitle,
-                  for (final field in detail.fields) ...<String>[
-                    field.label,
-                    field.value,
-                  ],
-                ];
-                return values.any(
-                  (value) => value.toLowerCase().contains(query),
-                );
-              })
-              .toList(growable: false);
-    final visible = details;
+    final details = _filteredDetails();
     final pendingEvaluationsByKey = <String, EvaluationSubmitTarget>{};
     for (final detail in widget.details) {
       if (_evaluationSubmitTarget(detail) case final target?) {
@@ -178,71 +156,7 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
             hasMore: widget.hasMore,
             child: KeyedSubtree(
               key: ValueKey((widget.paginationGeneration, _filterGeneration)),
-              child:
-                  details.isEmpty &&
-                      widget.feature == FeatureId.schedule &&
-                      widget.details.isNotEmpty &&
-                      widget.details.every(
-                        (d) => d.presentation is ScheduleCoursePresentation,
-                      )
-                  ? ScheduleContent(
-                      details: const [],
-                      timeline: widget.timeline,
-                      timeSource: widget.details,
-                      emptyMessage: '没有匹配的课程',
-                    )
-                  : details.isEmpty
-                  ? RefreshViewport(
-                      child: Center(
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              widget.feature == FeatureId.judge
-                                  ? '暂无符合条件的希冀作业'
-                                  : widget.feature == FeatureId.spoc
-                                  ? '暂无符合条件的 SPOC 作业'
-                                  : '没有匹配的详情',
-                            ),
-                          ],
-                        ),
-                      ),
-                    )
-                  : uiSupportsParticipationContent(widget.feature, visible)
-                  ? CourseParticipationContent(
-                      feature: widget.feature,
-                      details: visible,
-                      onFetchSigninQr: widget.onFetchSigninQr,
-                      onSaveSigninQr: widget.onSaveSigninQr,
-                      onCheckSigninStatus: widget.onCheckSigninStatus,
-                      evaluationRow: (detail) =>
-                          _evaluationCourseRow(detail, setState),
-                    )
-                  : uiSupportsAssignmentContent(widget.feature, visible)
-                  ? AssignmentContent(
-                      details: visible,
-                      onNavigate: widget.onNavigate,
-                      filesAccess: widget.filesAccess,
-                      onSpocSubmitWrite: widget.onSpocSubmitWrite,
-                      pickSpocSubmitFile: widget.pickSpocSubmitFile,
-                      writesEnabled: widget.writesEnabled,
-                    )
-                  : uiSupportsAcademicContent(widget.feature, visible)
-                  ? AcademicResultContent(
-                      feature: widget.feature,
-                      details: visible,
-                      timeline: widget.timeline,
-                      query: widget.query,
-                      onQuery: widget.onQuery,
-                      onNavigate: widget.onNavigate,
-                    )
-                  : ListView.separated(
-                      padding: UbaaTheme.pageInsets(context, top: 8),
-                      itemCount: visible.length,
-                      separatorBuilder: (_, __) => const SizedBox(height: 12),
-                      itemBuilder: (context, index) =>
-                          _buildRow(context, visible[index]),
-                    ),
+              child: _buildContent(context, details),
             ),
           ),
         ),
@@ -254,6 +168,96 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
         ),
       ],
     );
+  }
+
+  List<FeatureDetail> _filteredDetails() {
+    final query = widget.filter.trim().toLowerCase();
+    return query.isEmpty
+        ? widget.details
+        : widget.details
+              .where((detail) {
+                final values = <String>[
+                  detail.title,
+                  ...uiAssignmentSearchValues(detail.presentation),
+                  ...uiAcademicSearchValues(detail.presentation),
+                  if (detail.presentation case YgdkRecordPresentation record)
+                    ...uiYgdkRecordSearchValues(record),
+                  if (detail.subtitle case final subtitle?) subtitle,
+                  for (final field in detail.fields) ...<String>[
+                    field.label,
+                    field.value,
+                  ],
+                ];
+                return values.any(
+                  (value) => value.toLowerCase().contains(query),
+                );
+              })
+              .toList(growable: false);
+  }
+
+  Widget _buildContent(BuildContext context, List<FeatureDetail> details) {
+    return details.isEmpty &&
+            widget.feature == FeatureId.schedule &&
+            widget.details.isNotEmpty &&
+            widget.details.every(
+              (d) => d.presentation is ScheduleCoursePresentation,
+            )
+        ? ScheduleContent(
+            details: const [],
+            timeline: widget.timeline,
+            timeSource: widget.details,
+            emptyMessage: '没有匹配的课程',
+          )
+        : details.isEmpty
+        ? RefreshViewport(
+            child: Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    widget.feature == FeatureId.judge
+                        ? '暂无符合条件的希冀作业'
+                        : widget.feature == FeatureId.spoc
+                        ? '暂无符合条件的 SPOC 作业'
+                        : '没有匹配的详情',
+                  ),
+                ],
+              ),
+            ),
+          )
+        : uiSupportsParticipationContent(widget.feature, details)
+        ? CourseParticipationContent(
+            feature: widget.feature,
+            details: details,
+            onFetchSigninQr: widget.onFetchSigninQr,
+            onSaveSigninQr: widget.onSaveSigninQr,
+            onCheckSigninStatus: widget.onCheckSigninStatus,
+            evaluationRow: (detail) => _evaluationCourseRow(detail, setState),
+          )
+        : uiSupportsAssignmentContent(widget.feature, details)
+        ? AssignmentContent(
+            details: details,
+            onNavigate: widget.onNavigate,
+            filesAccess: widget.filesAccess,
+            onSpocSubmitWrite: widget.onSpocSubmitWrite,
+            pickSpocSubmitFile: widget.pickSpocSubmitFile,
+            writesEnabled: widget.writesEnabled,
+          )
+        : uiSupportsAcademicContent(widget.feature, details)
+        ? AcademicResultContent(
+            feature: widget.feature,
+            details: details,
+            timeline: widget.timeline,
+            query: widget.query,
+            onQuery: widget.onQuery,
+            onNavigate: widget.onNavigate,
+          )
+        : ListView.separated(
+            padding: UbaaTheme.pageInsets(context, top: 8),
+            itemCount: details.length,
+            separatorBuilder: (_, __) => const SizedBox(height: 12),
+            itemBuilder: (context, index) => _buildRow(context, details[index]),
+          );
   }
 
   Widget _buildRow(BuildContext context, FeatureDetail detail) {
