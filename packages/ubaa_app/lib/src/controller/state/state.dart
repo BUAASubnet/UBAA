@@ -643,6 +643,36 @@ abstract class ControllerState extends ControllerOperations {
   LocalDataOwnerScope get internalLocalDataOwnerScope;
 }
 
+/// 异步任务开始时的归属快照，用于发布结果或开始本机写入前复核。
+@internal
+final class AsyncOperationScope {
+  AsyncOperationScope.capture(
+    this._controller, {
+    bool Function()? contextCurrent,
+  }) : _session = _controller.internalCaptureSessionScope(),
+       _accountId = _controller.internalLocalAccount?.id,
+       _username = _controller.internalUser?.username,
+       _routePolicy = _controller.internalLoginForm.routePolicy,
+       _routeGeneration = _controller.internalRoutePolicyGeneration,
+       _contextCurrent = contextCurrent;
+
+  final ControllerState _controller;
+  final SessionScope _session;
+  final String? _accountId;
+  final String? _username;
+  final RoutePolicy _routePolicy;
+  final int _routeGeneration;
+  final bool Function()? _contextCurrent;
+
+  bool get isCurrent =>
+      _session.isCurrent &&
+      _accountId == _controller.internalLocalAccount?.id &&
+      _username == _controller.internalUser?.username &&
+      _routePolicy == _controller.internalLoginForm.routePolicy &&
+      _routeGeneration == _controller.internalRoutePolicyGeneration &&
+      (_contextCurrent?.call() ?? true);
+}
+
 /// 宿主本地偏好的拥有者及其生命期，不包含凭据或写资格。
 final class LocalDataOwnerScope {
   @internal

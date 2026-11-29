@@ -3,7 +3,7 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_app/src/contracts/backend.dart';
 import 'package:ubaa_app/src/contracts/interactive_auth.dart';
 import '../lifecycle/app_service.dart' show ControllerAppService;
-import '../state/state.dart' show ControllerState;
+import '../state/state.dart' show AsyncOperationScope, ControllerState;
 import '../state/types.dart' show AppPhase;
 
 mixin ControllerFormActions on ControllerState, ControllerAppService {
@@ -94,8 +94,13 @@ mixin ControllerFormActions on ControllerState, ControllerAppService {
           if (internalDisposed) return;
           if (internalAppServiceView.consent == AppServiceConsent.agreed &&
               internalAppServiceView.update?.gateActive == true) {
+            final revision = internalLoginFormRevision;
+            final scope = AsyncOperationScope.capture(
+              this,
+              contextCurrent: () => revision == internalLoginFormRevision,
+            );
             final view = await internalReadAppService();
-            if (internalDisposed) return;
+            if (!scope.isCurrent) return;
             if (view != null &&
                 view.consent == AppServiceConsent.agreed &&
                 view.update?.gateActive == true) {
