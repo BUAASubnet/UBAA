@@ -18,8 +18,8 @@ class ContractVersionsTest(unittest.TestCase):
                 'pub const CLI_JSON_SCHEMA_VERSION: u32 = 18;\n',
             'crates/ubaa_flutter_bridge/src/api/client.rs':
                 'pub const BRIDGE_CONTRACT_VERSION: u32 = 78;\n',
-            'packages/ubaa_app/lib/src/bridge/bridge_backend.dart':
-                'const _supportedBridgeContractVersion = 78;\n',
+            'packages/ubaa_app/lib/src/bridge/contract_version.dart':
+                'const supportedBridgeContractVersion = 78;\n',
             'crates/ubaa_core/src/app_service/mod.rs':
                 'pub const APP_SERVICE_SCHEMA_VERSION: u32 = 1;\n',
             'services/app_service/src/schema.ts':
@@ -71,8 +71,8 @@ class ContractVersionsTest(unittest.TestCase):
 
     def test_rust_schema_dart_and_service_versions_must_match(self):
         cases = {
-            'packages/ubaa_app/lib/src/bridge/bridge_backend.dart':
-                'const _supportedBridgeContractVersion = 77;\n',
+            'packages/ubaa_app/lib/src/bridge/contract_version.dart':
+                'const supportedBridgeContractVersion = 77;\n',
             'services/app_service/src/schema.ts': 'export const APP_SERVICE_SCHEMA_VERSION = 2;\n',
             'docs/contracts/cli-json.schema.json': json.dumps({'oneOf': [
                 {'properties': {'schemaVersion': {'const': 18}}},

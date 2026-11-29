@@ -9,8 +9,7 @@ import '../../contracts/lifecycle.dart';
 import '../../contracts/recovery.dart';
 import '../../contracts/session_recovery.dart';
 import '../../bridge/auth/required_session.dart';
-import '../../bridge/bridge_backend.dart'
-    show isCurrentBridgeContractVersion, disposeIncompatibleBridgeClient;
+import '../../bridge/contract_version.dart';
 import '../session_recovery.dart';
 import '../shared_consumer.dart';
 

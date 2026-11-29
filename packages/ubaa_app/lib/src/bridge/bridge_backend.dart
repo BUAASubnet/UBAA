@@ -28,6 +28,7 @@ import '../../runtime.dart'
 import 'auth/required_session.dart';
 import 'auth/network.dart';
 import 'backend_lifecycle.dart';
+import 'contract_version.dart';
 import 'auth/session.dart'
     show
         bridgeAuthStatus,
@@ -104,11 +105,7 @@ part 'bridge_backend_auth.dart';
 part 'bridge_backend_read.dart';
 part 'bridge_backend_write.dart';
 
-const _supportedBridgeContractVersion = 91;
 const _previousBridgeContractVersion = 54;
-
-bool isCurrentBridgeContractVersion(int version) =>
-    version == _supportedBridgeContractVersion;
 
 /// 基于 FRB opaque client 的生产后端。
 ///
@@ -242,14 +239,6 @@ class BridgeBackend
     agenda: () => agenda,
     appService: _appService,
   );
-}
-
-Future<void> disposeIncompatibleBridgeClient(BridgeClient client) async {
-  try {
-    await client.dispose();
-  } on Object {
-    // 合同已不兼容，释放失败也不能继续启动该 backend。
-  }
 }
 
 /// 创建生产后端；任何初始化失败都保持明确的不可用状态，不回退到 Demo。

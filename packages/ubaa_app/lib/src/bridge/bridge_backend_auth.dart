@@ -73,8 +73,7 @@ mixin BridgeBackendAuth {
     _context,
     route,
     pinRoute: pinRoute,
-    finishDiagnostics:
-        client.contractVersion() == _supportedBridgeContractVersion,
+    finishDiagnostics: isCurrentBridgeContractVersion(client.contractVersion()),
   );
   void discardInteractiveCaptcha(ConnectionMode route) =>
       bridgeDiscardInteractiveCaptcha(_context, route);

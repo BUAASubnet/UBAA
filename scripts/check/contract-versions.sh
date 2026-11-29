@@ -50,15 +50,15 @@ fi
 
 dart_bridge_version=
 if read_single_version \
-  'packages/ubaa_app/lib/src/bridge/bridge_backend.dart' \
-  's/.*const _supportedBridgeContractVersion = ([0-9]+);.*/\1/p' \
-  '_supportedBridgeContractVersion'; then
+  'packages/ubaa_app/lib/src/bridge/contract_version.dart' \
+  's/.*const supportedBridgeContractVersion = ([0-9]+);.*/\1/p' \
+  'supportedBridgeContractVersion'; then
   dart_bridge_version=$extracted_version
 fi
 
 if [[ -n $bridge_version && -n $dart_bridge_version && $bridge_version != "$dart_bridge_version" ]]; then
   report_error \
-    "packages/ubaa_app/lib/src/bridge/bridge_backend.dart 接受 v${dart_bridge_version}，但 Rust Bridge 为 v${bridge_version}"
+    "packages/ubaa_app/lib/src/bridge/contract_version.dart 接受 v${dart_bridge_version}，但 Rust Bridge 为 v${bridge_version}"
 fi
 
 schema_path='docs/contracts/cli-json.schema.json'
