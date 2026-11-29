@@ -14,7 +14,8 @@ import 'format.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/dialogs/date_range.dart';
 import '../../shared/dialogs/form_page.dart' show showUiPage;
-import 'cache_status.dart';
+import 'page/data_sheet.dart';
+import 'page/layout.dart';
 import 'calendar_values.dart';
 import 'month_calendar.dart';
 import 'calendar/month_grid.dart';
@@ -22,8 +23,6 @@ import 'week_content.dart';
 import 'list_content.dart';
 import 'sync_status.dart';
 import 'detail_content.dart';
-import '../../shared/create_button.dart';
-import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
 import '../../shared/layout/page_transition.dart' show UiPageTransition;
 import '../../shared/sync_status.dart' show UiSyncStatus;
@@ -39,7 +38,6 @@ part 'details.dart';
 part 'export.dart';
 part 'filters.dart';
 part 'toolbar.dart';
-part 'data_sheet.dart';
 part 'signin.dart';
 
 enum AgendaViewMode { list, week, month }
@@ -635,9 +633,28 @@ class AgendaViewState extends State<AgendaView> {
 
   Widget quickFilters() => _buildQuickFilters();
 
-  Future<void> dataSheet() => _showDataSheet();
+  Future<void> dataSheet() => showUiSheet<void>(
+    context,
+    builder: (_) => bound(
+      // 跟随日程页重建，刷新完成后面板内容同步更新。
+      ValueListenableBuilder<int>(
+        valueListenable: sheetTick,
+        builder: (_, _, _) => AgendaDataSheet(
+          data: result,
+          syncStatus: available && service.supportsSync
+              ? _syncStatusCard()
+              : null,
+          now: agendaTime(now),
+          available: available,
+          schoolRefreshing: schoolRefreshing,
+          onRefreshSchool: refreshSchool,
+          onImportSchedule: importSchedule,
+        ),
+      ),
+    ),
+  );
 
-  Widget statusLine() => _buildStatusLine();
+  Widget statusLine() => AgendaDataNotice(data: result, onOpen: dataSheet);
 
   List<Widget> notices() => [
     if (!available && result == null)
@@ -880,88 +897,35 @@ class AgendaViewState extends State<AgendaView> {
             ),
           ),
         );
-        return Column(
-          children: [
-            toolbar(wide: wide),
-            Expanded(
-              child: Stack(
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (wide) ...[
-                        SizedBox(
-                          width: 296 * scale,
-                          key: const ValueKey('agenda-sidebar'),
-                          child: ListView(
-                            padding: EdgeInsets.fromLTRB(
-                              UbaaTheme.pagePadding(
-                                MediaQuery.sizeOf(context).width,
-                              ),
-                              8,
-                              16,
-                              16,
-                            ),
-                            children: [
-                              AgendaMonthCalendar(
-                                date: focusDate,
-                                entries: filtered,
-                                onSelected: goDate,
-                                today: agendaDay(now),
-                                colorOf: (e) => agendaSourceColor(
-                                  e,
-                                  Theme.of(context).colorScheme,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              filters(),
-                            ],
-                          ),
-                        ),
-                        const VerticalDivider(width: 1),
-                      ],
-                      Expanded(
-                        // 日程内左右滑动切换日期范围，不交给外层分页切换底栏页面。
-                        child: GestureDetector(
-                          key: const ValueKey('agenda-swipe'),
-                          behavior: HitTestBehavior.translucent,
-                          onHorizontalDragEnd: (details) {
-                            final v = details.primaryVelocity ?? 0;
-                            if (v.abs() > 200) move(v < 0 ? 1 : -1);
-                          },
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              header,
-                              Expanded(child: content),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (detailPane) ...[
-                        const VerticalDivider(width: 1),
-                        SizedBox(
-                          width: 320 * scale,
-                          key: const ValueKey('agenda-detail-pane'),
-                          child: selected == null
-                              ? const Center(child: Text('选择事项查看详情'))
-                              : detailContent(
-                                  selected,
-                                  () => setState(() => selectedKey = null),
-                                ),
-                        ),
-                      ],
-                    ],
+        return AgendaPageLayout(
+          scale: scale,
+          toolbar: toolbar(wide: wide),
+          header: header,
+          content: content,
+          onMove: move,
+          onCreate: !available || busy ? null : () => edit(),
+          sidebar: wide
+              ? [
+                  AgendaMonthCalendar(
+                    date: focusDate,
+                    entries: filtered,
+                    onSelected: goDate,
+                    today: agendaDay(now),
+                    colorOf: (e) =>
+                        agendaSourceColor(e, Theme.of(context).colorScheme),
                   ),
-                  ubaaPositionedCreateButton(
-                    key: const ValueKey('agenda-create'),
-                    tooltip: '新建事项',
-                    onPressed: !available || busy ? null : () => edit(),
-                  ),
-                ],
-              ),
-            ),
-          ],
+                  const SizedBox(height: 16),
+                  filters(),
+                ]
+              : null,
+          detail: !detailPane
+              ? null
+              : selected == null
+              ? const Center(child: Text('选择事项查看详情'))
+              : detailContent(
+                  selected,
+                  () => setState(() => selectedKey = null),
+                ),
         );
       },
     ),
