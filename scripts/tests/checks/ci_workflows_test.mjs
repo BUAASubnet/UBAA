@@ -6,11 +6,20 @@ import { parse } from "yaml";
 
 const workflow = (name) => parse(readFileSync(`.github/workflows/${name}.yml`, "utf8"));
 const stepRunning = (steps, command) => {
-  const matches = steps.filter((step) => step.run?.includes(command));
+  const matches = steps.filter((step) => step.run?.split("\n").some((line) => line.trim() === command));
   assert.equal(matches.length, 1, command);
   const [step] = matches;
   return step;
 };
+
+test("步骤定位只匹配独立执行的命令行", () => {
+  const command = "cargo clippy --locked --workspace --all-targets -- -D warnings";
+  for (const run of [`# ${command}`, `echo '${command}'`, `printf '%s' '${command}'`]) {
+    assert.throws(() => stepRunning([{ run }], command), { code: "ERR_ASSERTION" });
+  }
+  const step = { run: `cargo fmt --all -- --check\n  ${command}\n` };
+  assert.equal(stepRunning([step], command), step);
+});
 
 test("分发允许复用验收时跳过间接 verify，但要求所有直接依赖成功", () => {
   const job = workflow("release").jobs.distribute;
@@ -296,7 +305,7 @@ test("Flutter 原生调试产物先收集到 dist 再上传", () => {
   const upload = native.steps.find((step) => step.with?.name === "ubaa-${{ matrix.artifact_id || matrix.platform }}-debug-${{ github.run_id }}");
   assert.equal(upload.with.path, "${{ steps.debug-artifact.outputs.path }}");
   const ohos = jobs["native-ohos"];
-  assert.match(stepRunning(ohos.steps, "cp apps/ubaa_ohos/build/ohos/hap/*.hap").run, /dist\/flutter_debug\/ohos/);
+  stepRunning(ohos.steps, "cp apps/ubaa_ohos/build/ohos/hap/*.hap dist/flutter_debug/ohos/");
   assert.equal(ohos.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@")).with.path, "dist/flutter_debug/ohos/*.hap");
 });
 
