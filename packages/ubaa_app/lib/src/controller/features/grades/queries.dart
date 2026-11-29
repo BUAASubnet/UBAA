@@ -78,7 +78,7 @@ mixin ControllerGrades on ControllerState {
     FeatureQuery? query, {
     bool fresh = true,
   }) {
-    final cache = internalReadCaches.grades;
+    final cache = internalReadCaches.currentGrades;
     if (cache == null || !internalGradesCurrent(cache)) return;
     cache.aggregate = null;
     if (result.error case final error?) {
@@ -129,7 +129,7 @@ mixin ControllerGrades on ControllerState {
       FeatureQueryView.gradesMissing,
     }.contains(query.view))
       return null;
-    final cache = internalReadCaches.grades;
+    final cache = internalReadCaches.currentGrades;
     if (cache == null ||
         !internalGradesCurrent(cache) ||
         cache.authenticationError != null)
@@ -171,21 +171,15 @@ mixin ControllerGrades on ControllerState {
   }
 
   @internal
-  GradesReadCache internalGradesCache() {
-    final existing = internalReadCaches.grades;
-    if (existing != null &&
-        internalGradesCurrent(existing) &&
-        existing.authenticationError == null)
-      return existing;
-    return internalReadCaches.grades = GradesReadCache(
-      internalCaptureReadScope(),
-    );
-  }
+  GradesReadCache internalGradesCache() => internalReadCaches.gradesFor(
+    internalCaptureReadScope,
+    replaceAuthenticationFailure: true,
+  );
 
   @internal
   bool internalGradesCurrent(GradesReadCache cache) =>
       internalGradesReadGuard() == null &&
-      identical(internalReadCaches.grades, cache) &&
+      identical(internalReadCaches.currentGrades, cache) &&
       cache.scope.isCurrent;
 
   @internal

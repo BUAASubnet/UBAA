@@ -159,6 +159,31 @@ void main() {
     expect(value.statistics.weightedAverage, 95);
     expect(progress.single.statistics.weightedAverage, 80);
   });
+
+  test('迟到的离线统计与并行在线刷新共享最新的完整结果', () async {
+    final disk = Completer<void>();
+    final backend = GradesBackend()
+      ..online = true
+      ..diskGate = disk;
+    final controller = AppController(
+      backend: backend,
+      localAccountStore: await support.savedAccounts(),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await controller.recoverSession(refreshHomeAfter: false);
+
+    final pending = controller.loadAllGrades();
+    await backend.diskStarted.future;
+    backend.diskGate = null;
+    final online = await controller.loadAllGrades(forceRefresh: true);
+    expect(online.isComplete, isTrue);
+    expect(online.statistics.weightedAverage, 95);
+
+    disk.complete();
+    expect(await pending, same(online));
+    expect(await controller.loadAllGrades(), same(online));
+  });
 }
 
 class GradesBackend
@@ -174,6 +199,7 @@ class GradesBackend
   String? missing, broken, mismatch;
   bool partialIndex = false;
   Completer<void>? diskGate;
+  final diskStarted = Completer<void>();
   int authCalls = 0;
   final fetched = DateTime.utc(2026, 9, 1);
   @override
@@ -208,6 +234,7 @@ class GradesBackend
     FeatureQuery query,
     RoutePolicy policy,
   ) async {
+    if (!diskStarted.isCompleted) diskStarted.complete();
     await diskGate?.future;
     if (feature == FeatureId.grades && query.term == broken)
       throw const BackendException(UbaaErrorCode.internalError);
