@@ -50,7 +50,6 @@ class FeatureDetailView extends StatefulWidget {
     this.onFetchSigninQr,
     this.onSaveSigninQr,
     this.onCheckSigninStatus,
-    this.onEvaluationWrite,
     this.onQuery,
     this.onNavigate,
     this.onSwitchView,
@@ -76,7 +75,6 @@ class FeatureDetailView extends StatefulWidget {
   final SigninCourseQrFetcher? onFetchSigninQr;
   final SigninQrImageSaver? onSaveSigninQr;
   final SigninStatusChecker? onCheckSigninStatus;
-  final EvaluationSubmitStarter? onEvaluationWrite;
   final Future<void> Function(FeatureQuery query)? onQuery;
   final Future<void> Function(FeatureReadNavigation)? onNavigate;
 
@@ -495,7 +493,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     onFetchSigninQr: widget.onFetchSigninQr,
     onSaveSigninQr: widget.onSaveSigninQr,
     onCheckSigninStatus: widget.onCheckSigninStatus,
-    onEvaluationWrite: widget.onEvaluationWrite,
   );
 
   @protected

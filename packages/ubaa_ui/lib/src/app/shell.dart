@@ -55,6 +55,8 @@ import '../features/exam/access.dart' show ExamDetailAccess;
 import '../features/exam/detail_view.dart' show ExamDetailView;
 import '../features/grades/access.dart' show GradesDetailAccess;
 import '../features/grades/detail_view.dart' show GradesDetailView;
+import '../features/evaluation/access.dart' show EvaluationDetailAccess;
+import '../features/evaluation/detail_view.dart' show EvaluationDetailView;
 import '../theme.dart';
 import 'account/me.dart' show MeView;
 import 'profile.dart' show ProfileView;
@@ -160,7 +162,7 @@ class UbaaMainShell extends StatefulWidget {
     LibbookDetailAccess onPrepareLibbookReserveWrite =
         const LibbookDetailAccess(),
     this.onPrepareLibraryLoanRenewWrite,
-    this.onPrepareEvaluationWrite,
+    this.evaluationAccess = const EvaluationDetailAccess(),
     AssignmentDetailAccess spocFilesAccess = const AssignmentDetailAccess(),
     this.courseHub,
     this.onNeedCourseHub,
@@ -265,7 +267,7 @@ class UbaaMainShell extends StatefulWidget {
   final SigninStatusChecker? onCheckSigninStatus;
   final LibbookDetailAccess libbook;
   final LibraryLoanRenewPreparer? onPrepareLibraryLoanRenewWrite;
-  final EvaluationSubmitPreparer? onPrepareEvaluationWrite;
+  final EvaluationDetailAccess evaluationAccess;
   final AssignmentDetailAccess assignmentAccess;
 
   final ValueListenable<CourseHubSnapshot>? courseHub;

@@ -95,7 +95,7 @@ void _registerCapabilityGateTests() {
       await tester.pumpAndSettle();
 
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell.onPrepareEvaluationWrite, isNull);
+      expect(shell.evaluationAccess.prepareWrite, isNull);
     }
   });
 

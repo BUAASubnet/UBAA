@@ -296,7 +296,7 @@ void _registerCallbackTests() {
         bpdm: '   ',
       ),
     ];
-    final evaluationIntent = await shell.onPrepareEvaluationWrite!(
+    final evaluationIntent = await shell.evaluationAccess.prepareWrite!(
       evaluationTargets,
     );
     expect(evaluationIntent.operation, WriteOperation.evaluationSubmitCourses);

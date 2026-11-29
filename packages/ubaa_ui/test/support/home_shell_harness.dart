@@ -152,7 +152,7 @@ class _HomeShellHarnessState extends State<HomeShellHarness> {
       onCheckSigninStatus: shell.onCheckSigninStatus,
       onOpenLockDisplay: shell.cgyy,
       onPrepareLibbookReserveWrite: shell.libbook,
-      onPrepareEvaluationWrite: shell.onPrepareEvaluationWrite,
+      evaluationAccess: shell.evaluationAccess,
       onDiscardWriteIntent: shell.onDiscardWriteIntent,
       onCommitWrite: shell.onCommitWrite,
       cloudPrintService: shell.cloudPrintService,

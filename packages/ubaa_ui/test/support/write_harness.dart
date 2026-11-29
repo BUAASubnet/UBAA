@@ -90,7 +90,9 @@ Widget coordinatedShell({
       prepareReserve: onPrepareLibbookReserveWrite,
       prepareCancel: onPrepareLibbookCancelWrite,
     ),
-    onPrepareEvaluationWrite: onPrepareEvaluationWrite,
+    evaluationAccess: EvaluationDetailAccess(
+      prepareWrite: onPrepareEvaluationWrite,
+    ),
     ygdkRecordsReadback: YgdkDetailAccess(
       prepareSubmit: onPrepareYgdkSubmitWrite,
       pickPhoto: onPickYgdkPhoto,
@@ -196,7 +198,7 @@ class _WriteHarnessState extends State<_WriteHarness> {
           onCheckSigninStatus: shell.onCheckSigninStatus,
           onOpenLockDisplay: shell.cgyy,
           onPrepareLibbookReserveWrite: shell.libbook,
-          onPrepareEvaluationWrite: shell.onPrepareEvaluationWrite,
+          evaluationAccess: shell.evaluationAccess,
           ygdkRecordsReadback: shell.ygdk,
           onDiscardWriteIntent: shell.onDiscardWriteIntent,
           onCommitWrite: shell.onCommitWrite,

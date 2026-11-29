@@ -1,4 +1,5 @@
-import 'package:ubaa_ui/src/common/details/detail_list.dart';
+import 'package:ubaa_ui/src/features/evaluation/detail_list.dart';
+import 'package:ubaa_ui/src/common/detail_paging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -665,9 +666,11 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: FeatureDetailList(
-            feature: FeatureId.evaluation,
-            onEvaluationWrite: (targets) async {
+          body: EvaluationDetailList(
+            paging: const FeatureDetailPaging(),
+            filter: '',
+            writesEnabled: true,
+            onSubmit: (targets) async {
               submitted.add(targets);
             },
             details: [

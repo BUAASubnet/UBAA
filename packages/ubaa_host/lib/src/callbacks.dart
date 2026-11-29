@@ -370,9 +370,11 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       onPrepareLibraryLoanRenewWrite: _controller.canPrepareLibraryLoanRenew
           ? _controller.prepareLibraryLoanRenew
           : null,
-      onPrepareEvaluationWrite: hasEvaluationSubmissionCapabilities
-          ? _controller.prepareEvaluationWrite
-          : null,
+      evaluationAccess: EvaluationDetailAccess(
+        prepareWrite: hasEvaluationSubmissionCapabilities
+            ? _controller.prepareEvaluationWrite
+            : null,
+      ),
       onDiscardWriteIntent: _controller.discardWriteIntent,
       onCommitWrite: _commitWrite,
       onLogout: () => _logoutLocalOwner(localOwner),

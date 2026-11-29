@@ -256,7 +256,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startEvaluation(List<EvaluationSubmitTarget> targets) async {
-    final prepare = widget.onPrepareEvaluationWrite;
+    final prepare = widget.evaluationAccess.prepareWrite;
     if (prepare == null || targets.isEmpty || _writeBusy) return;
     if (!await uiConfirmIrreversible(
       context,

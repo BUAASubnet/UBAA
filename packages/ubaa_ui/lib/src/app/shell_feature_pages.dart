@@ -80,6 +80,14 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                 visible: _openedFeature == feature && page.isCurrent,
                 readCacheEpoch: _contentEpoch,
               )
+            : feature == FeatureId.evaluation
+            ? EvaluationDetailView.forPage(
+                page,
+                access: widget.evaluationAccess,
+                visible: _openedFeature == feature && page.isCurrent,
+                readCacheEpoch: _contentEpoch,
+                onSubmit: _hasWriteCommands ? _startEvaluation : null,
+              )
             : FeatureDetailView(
                 key: page.pageKey,
                 isLanding: page.isLanding,
@@ -104,11 +112,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                 onFetchSigninQr: widget.onFetchSigninQr,
                 onSaveSigninQr: widget.onSaveSigninQr,
                 onCheckSigninStatus: widget.onCheckSigninStatus,
-                onEvaluationWrite:
-                    !_hasWriteCommands ||
-                        widget.onPrepareEvaluationWrite == null
-                    ? null
-                    : _startEvaluation,
               ),
       ),
     ),

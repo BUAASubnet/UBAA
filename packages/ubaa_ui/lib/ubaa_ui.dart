@@ -20,6 +20,7 @@ export 'src/features/ygdk/access.dart';
 export 'src/features/cgyy/access.dart';
 export 'src/features/exam/access.dart';
 export 'src/features/grades/access.dart';
+export 'src/features/evaluation/access.dart';
 export 'src/features/coursework/course_files_view.dart'
     show CourseFilesView, uiCourseFileIcon, uiFileSize;
 export 'src/widgets.dart';
