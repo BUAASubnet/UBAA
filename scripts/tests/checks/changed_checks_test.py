@@ -252,6 +252,12 @@ class ChangedChecksTest(unittest.TestCase):
         self.assertEqual([command[2] for command in plan['native']],
                          ['suite=synthetic/app/smoke_test.dart', 'suite=synthetic/cache/bridge_test.dart'])
 
+    def test_command_runtime_selects_command_input_integration_test(self):
+        plan = self.plan('packages/ubaa_app/lib/src/services/command/runtime.dart')
+        platform = {'darwin': 'macos', 'win32': 'windows'}.get(gates.sys.platform, 'linux')
+        self.assertIn(['just', 'integration-test', 'suite=synthetic/command/input_test.dart',
+                       f'platform={platform}'], gates.commands(plan))
+
     def test_generated_bindings_keep_codegen_without_high_risk_native_tests(self):
         plan = self.plan('packages/ubaa_bindings/lib/src/rust/frb_generated.dart')
         self.assertFalse(plan['risk'])

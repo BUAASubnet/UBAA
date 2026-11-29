@@ -400,6 +400,8 @@ def native_suites(path, host_platform):
         return set()
     filename = Path(path).name
     platforms = platform_scope(path) or {host_platform}
+    if path == APP_LIB + 'services/command/runtime.dart':
+        return {('synthetic/command/input_test.dart', platform) for platform in platforms}
     if path.startswith(SECURE_STORAGE):
         if filename.startswith('linux_'):
             platforms = {'linux'}
@@ -543,7 +545,7 @@ def select_checks(root, paths, mode='commit', previous=None):
 
 def commands(plan, *, compare_commits=False):
     result = [['just', 'check-sensitive'], ['git', 'diff', '--check']]
-    if compare_commits and not (plan['scripts'] or plan['full']):
+    if compare_commits and not plan['full']:
         result.append(['just', 'test-diff-check'])
     if plan['app_service_content']:
         result.append(['just', 'app-service-content-check'])
