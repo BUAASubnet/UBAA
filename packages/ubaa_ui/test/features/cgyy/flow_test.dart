@@ -455,7 +455,6 @@ Future<void> _open(
         builder: (context, value, _) => UbaaMainShell(
           readCacheEpoch: value,
           businessCacheEpoch: clearContent ? value : 0,
-          onLoadCgyyPurposes: loadPurposes,
           initialDestination: UiDestination.campus,
           user: const UserSummary(username: 'synthetic'),
           snapshots: {
@@ -482,8 +481,10 @@ Future<void> _open(
           onFeatureQuery: (_, query) async {
             queries.add(query);
           },
-          onPrepareCgyySubmitWrite:
-              prepare ?? (_) async => throw StateError('本用例禁止写准备'),
+          onOpenLockDisplay: CgyyDetailAccess(
+            loadPurposes: loadPurposes,
+            prepareSubmit: prepare ?? (_) async => throw StateError('本用例禁止写准备'),
+          ),
           onRunWritePrepare: (prepare, {required expectedOperation}) async =>
               prepare(),
           onCancelWrite: () async {},

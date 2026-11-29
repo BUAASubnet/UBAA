@@ -64,17 +64,21 @@ Widget coordinatedShell({
     initialDestination: initialDestination,
     agenda: agenda,
     activeRoutes: activeRoutes,
-    onLoadCgyyPurposes: (_) async => const FeatureResult.success(
-      details: [
-        FeatureDetail(
-          title: '合成用途',
-          presentation: CgyyPurposePresentation(
-            key: 2,
-            name: '合成用途',
-            isStaticFallback: false,
+    onOpenLockDisplay: CgyyDetailAccess(
+      loadPurposes: (_) async => const FeatureResult.success(
+        details: [
+          FeatureDetail(
+            title: '合成用途',
+            presentation: CgyyPurposePresentation(
+              key: 2,
+              name: '合成用途',
+              isStaticFallback: false,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
+      prepareCancel: onPrepareCgyyCancelWrite,
+      prepareSubmit: onPrepareCgyySubmitWrite,
     ),
     onFeatureQuery: onFeatureQuery,
     onPrepareBykcWrite: onPrepareBykcWrite,
@@ -82,12 +86,10 @@ Widget coordinatedShell({
     onFetchSigninQr: onFetchSigninQr,
     onSaveSigninQr: onSaveSigninQr,
     onCheckSigninStatus: onCheckSigninStatus,
-    onPrepareCgyyCancelWrite: onPrepareCgyyCancelWrite,
     onPrepareLibbookReserveWrite: LibbookDetailAccess(
       prepareReserve: onPrepareLibbookReserveWrite,
       prepareCancel: onPrepareLibbookCancelWrite,
     ),
-    onPrepareCgyySubmitWrite: onPrepareCgyySubmitWrite,
     onPrepareEvaluationWrite: onPrepareEvaluationWrite,
     ygdkRecordsReadback: YgdkDetailAccess(
       prepareSubmit: onPrepareYgdkSubmitWrite,
@@ -186,16 +188,14 @@ class _WriteHarnessState extends State<_WriteHarness> {
           },
           onCancelWrite: _coordinator.cancelForUi,
           onConfirmWrite: _coordinator.confirmForUi,
-          onLoadCgyyPurposes: shell.onLoadCgyyPurposes,
           onFeatureQuery: shell.onFeatureQuery,
           onPrepareBykcWrite: shell.onPrepareBykcWrite,
           onPrepareBykcSignWrite: shell.onPrepareBykcSignWrite,
           onFetchSigninQr: shell.onFetchSigninQr,
           onSaveSigninQr: shell.onSaveSigninQr,
           onCheckSigninStatus: shell.onCheckSigninStatus,
-          onPrepareCgyyCancelWrite: shell.onPrepareCgyyCancelWrite,
+          onOpenLockDisplay: shell.cgyy,
           onPrepareLibbookReserveWrite: shell.libbook,
-          onPrepareCgyySubmitWrite: shell.onPrepareCgyySubmitWrite,
           onPrepareEvaluationWrite: shell.onPrepareEvaluationWrite,
           ygdkRecordsReadback: shell.ygdk,
           onDiscardWriteIntent: shell.onDiscardWriteIntent,

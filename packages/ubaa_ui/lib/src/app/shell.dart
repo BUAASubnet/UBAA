@@ -47,6 +47,8 @@ import '../features/schedule/access.dart' show ScheduleDetailAccess;
 import '../features/schedule/detail_view.dart' show ScheduleDetailView;
 import '../features/ygdk/access.dart' show YgdkDetailAccess;
 import '../features/ygdk/detail_view.dart' show YgdkDetailView;
+import '../features/cgyy/access.dart' show CgyyDetailAccess;
+import '../features/cgyy/detail_view.dart' show CgyyDetailView;
 import '../features/libbook/access.dart' show LibbookDetailAccess;
 import '../features/libbook/detail_view.dart' show LibbookDetailView;
 import '../theme.dart';
@@ -114,9 +116,6 @@ class UbaaMainShell extends StatefulWidget {
     this.onClearBusinessCache,
     this.onLoadExamTerms,
     ScheduleDetailAccess scheduleImports = const ScheduleDetailAccess(),
-    this.onLoadCgyyPurposes,
-    this.onLoadCgyyDefaults,
-    this.onSaveCgyyDefaults,
     this.onLoadAppVersion,
     this.ihomeService,
     this.healthCloudRead,
@@ -151,18 +150,15 @@ class UbaaMainShell extends StatefulWidget {
     this.onCancelWrite,
     this.onConfirmWrite,
     this.onFeatureQuery,
-    this.onOpenLockDisplay,
-    this.onReadLockDisplay,
+    CgyyDetailAccess onOpenLockDisplay = const CgyyDetailAccess(),
     this.onPrepareBykcWrite,
     this.onPrepareBykcSignWrite,
     this.onFetchSigninQr,
     this.onSaveSigninQr,
     this.onCheckSigninStatus,
-    this.onPrepareCgyyCancelWrite,
     LibbookDetailAccess onPrepareLibbookReserveWrite =
         const LibbookDetailAccess(),
     this.onPrepareLibraryLoanRenewWrite,
-    this.onPrepareCgyySubmitWrite,
     this.onPrepareEvaluationWrite,
     AssignmentDetailAccess spocFilesAccess = const AssignmentDetailAccess(),
     this.courseHub,
@@ -176,11 +172,13 @@ class UbaaMainShell extends StatefulWidget {
   }) : assignmentAccess = spocFilesAccess,
        schedule = scheduleImports,
        libbook = onPrepareLibbookReserveWrite,
-       ygdk = ygdkRecordsReadback;
+       ygdk = ygdkRecordsReadback,
+       cgyy = onOpenLockDisplay;
   final UserSummary? user;
   final Clock? homeClock;
   final Map<FeatureId, FeatureSnapshot> snapshots;
   final YgdkDetailAccess ygdk;
+  final CgyyDetailAccess cgyy;
   final HomeState? homeState;
   final ValueChanged<bool>? onHomeVisibilityChanged;
   final Future<void> Function()? onRefreshHome;
@@ -238,9 +236,6 @@ class UbaaMainShell extends StatefulWidget {
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
   final Future<FeatureResult> Function(bool forceRefresh)? onLoadExamTerms;
   final ScheduleDetailAccess schedule;
-  final Future<FeatureResult> Function(bool forceRefresh)? onLoadCgyyPurposes;
-  final Future<CgyyReservationDefaults?> Function()? onLoadCgyyDefaults;
-  final Future<void> Function(CgyyReservationDefaults)? onSaveCgyyDefaults;
   final Future<String?> Function()? onLoadAppVersion;
   final IhomeService? ihomeService;
   final ReadHealthCloud? healthCloudRead;
@@ -258,8 +253,6 @@ class UbaaMainShell extends StatefulWidget {
   final List<ConnectionMode> activeRoutes;
 
   final String Function()? onReadDiagnostics;
-  final CgyyLockDisplayOpen? onOpenLockDisplay;
-  final CgyyLockDisplayRead? onReadLockDisplay;
   final WriteState writeState;
   final WritePreparationRunner? onRunWritePrepare;
   final WriteCancellationRunner? onCancelWrite;
@@ -272,10 +265,8 @@ class UbaaMainShell extends StatefulWidget {
   final SigninCourseQrFetcher? onFetchSigninQr;
   final SigninQrImageSaver? onSaveSigninQr;
   final SigninStatusChecker? onCheckSigninStatus;
-  final CgyyCancelPreparer? onPrepareCgyyCancelWrite;
   final LibbookDetailAccess libbook;
   final LibraryLoanRenewPreparer? onPrepareLibraryLoanRenewWrite;
-  final CgyyReservationPreparer? onPrepareCgyySubmitWrite;
   final EvaluationSubmitPreparer? onPrepareEvaluationWrite;
   final AssignmentDetailAccess assignmentAccess;
 

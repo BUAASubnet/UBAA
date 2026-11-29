@@ -180,7 +180,7 @@ void _registerCallbackTests() {
     expect(backend.libbookCancellationPage, 2);
     expect(backend.libbookCancellationLimit, 10);
 
-    final cgyyCancelIntent = await shell.onPrepareCgyyCancelWrite!(
+    final cgyyCancelIntent = await shell.cgyy.prepareCancel!(
       const CgyyCancelAction(
         orderId: 41006,
         orderStatus: 1,
@@ -263,7 +263,7 @@ void _registerCallbackTests() {
       isPhilosophySocialSciences: true,
       isOffSchoolJoiner: false,
     );
-    final cgyyIntent = await shell.onPrepareCgyySubmitWrite!(cgyyInput);
+    final cgyyIntent = await shell.cgyy.prepareSubmit!(cgyyInput);
     expect(cgyyIntent.operation, WriteOperation.cgyySubmitReservation);
     expect(cgyyIntent.intentId, 'intent-cgyy-submit');
     expect(backend.cgyyInput?.actions.single.venueSiteId, 41020);

@@ -142,6 +142,26 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
     );
   }
 
+  CgyyDetailAccess _cgyyAccess(LocalDataOwnerScope owner) {
+    final preferences = owner.accountKey.isEmpty
+        ? null
+        : CgyyDefaultPreferences(
+            owner,
+            _cgyyDefaultsStore,
+            () => _preferenceMigration,
+          );
+    return CgyyDetailAccess(
+      openLockDisplay: _controller.openLockDisplay,
+      readLockDisplay: _controller.readLockDisplay,
+      loadPurposes: (force) =>
+          _controller.loadCgyyPurposes(forceRefresh: force),
+      loadDefaults: preferences?.read,
+      saveDefaults: preferences?.save,
+      prepareCancel: _controller.prepareCgyyCancelWrite,
+      prepareSubmit: _controller.prepareCgyySubmitWrite,
+    );
+  }
+
   Widget _buildMainShell() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_disposed && _controller.phase == AppPhase.home) {
@@ -258,8 +278,6 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
             : null,
         onCancelImport: _controller.cancelScheduleImport,
       ),
-      onLoadCgyyPurposes: (force) =>
-          _controller.loadCgyyPurposes(forceRefresh: force),
       onLoadAllGrades: (forceRefresh, onProgress) => _controller.loadAllGrades(
         forceRefresh: forceRefresh,
         onProgress: onProgress,
@@ -287,12 +305,6 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       onSaveBykcFilters: localOwner.accountKey.isEmpty
           ? null
           : (value) => _saveBykcFilters(localOwner, value),
-      onLoadCgyyDefaults: localOwner.accountKey.isEmpty
-          ? null
-          : () => _readCgyyDefaults(localOwner),
-      onSaveCgyyDefaults: localOwner.accountKey.isEmpty
-          ? null
-          : (value) => _saveCgyyDefaults(localOwner, value),
       onLoadRecentFeatures: localOwner.accountKey.isEmpty
           ? null
           : () => _readRecentFeatures(localOwner),
@@ -312,8 +324,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       appNotices: _appServiceNotices,
       onRefresh: _controller.refreshSchoolAgenda,
       onRetryFeature: _controller.retryFeature,
-      onOpenLockDisplay: _controller.openLockDisplay,
-      onReadLockDisplay: _controller.readLockDisplay,
+      onOpenLockDisplay: _cgyyAccess(localOwner),
       onFeatureQuery: (feature, query) {
         return _controller.refreshFeatureQuery(feature, query);
       },
@@ -348,7 +359,6 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
               return result == GalleryImageSaveResult.saved;
             }
           : null,
-      onPrepareCgyyCancelWrite: _controller.prepareCgyyCancelWrite,
       onPrepareLibbookReserveWrite: LibbookDetailAccess(
         prepareReserve: _controller.prepareLibbookReserveWrite,
         prepareCancel: _controller.prepareLibbookCancelWrite,
@@ -356,7 +366,6 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       onPrepareLibraryLoanRenewWrite: _controller.canPrepareLibraryLoanRenew
           ? _controller.prepareLibraryLoanRenew
           : null,
-      onPrepareCgyySubmitWrite: _controller.prepareCgyySubmitWrite,
       onPrepareEvaluationWrite: hasEvaluationSubmissionCapabilities
           ? _controller.prepareEvaluationWrite
           : null,

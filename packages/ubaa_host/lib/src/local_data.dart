@@ -95,25 +95,6 @@ extension _UbaaAppHostLocalData on _UbaaAppHostState {
     }
   }
 
-  Future<CgyyReservationDefaults?> _readCgyyDefaults(
-    LocalDataOwnerScope owner,
-  ) async {
-    await _preferenceMigration;
-    owner.checkCurrent();
-    final value = await _cgyyDefaultsStore.read(owner.accountKey);
-    owner.checkCurrent();
-    return value;
-  }
-
-  Future<void> _saveCgyyDefaults(
-    LocalDataOwnerScope owner,
-    CgyyReservationDefaults value,
-  ) async {
-    await _preferenceMigration;
-    owner.checkCurrent();
-    await _cgyyDefaultsStore.write(owner.accountKey, value);
-  }
-
   Future<void> _logoutAndClearLocalData(LocalDataOwnerScope owner) async {
     owner.checkCurrent();
     await Future.wait([

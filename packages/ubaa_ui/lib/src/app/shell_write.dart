@@ -196,7 +196,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startCgyyCancelWrite(CgyyCancelAction action) async {
-    final prepare = widget.onPrepareCgyyCancelWrite;
+    final prepare = widget.cgyy.prepareCancel;
     if (prepare == null || _writeBusy) return;
     if (!await uiConfirmCancelReservation(
       context,
@@ -293,7 +293,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startCgyySubmitWrite(CgyySubmitInput input) async {
-    final prepare = widget.onPrepareCgyySubmitWrite;
+    final prepare = widget.cgyy.prepareSubmit;
     if (prepare == null) return;
     await _runDirectWrite(
       prepare: () => prepare(input),

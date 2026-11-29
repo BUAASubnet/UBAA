@@ -1,6 +1,6 @@
 part of 'detail_list.dart';
 
-extension CgyyOrderRows on _FeatureDetailListState {
+extension CgyyDetailOrderRows on _CgyyDetailListState {
   Widget _cgyyOrderRow(
     BuildContext context,
     FeatureDetail detail,
@@ -12,7 +12,7 @@ extension CgyyOrderRows on _FeatureDetailListState {
       order.venueName,
       order.venueSpaceName ?? order.siteName,
     ].whereType<String>().where((s) => s.trim().isNotEmpty).join(' / ');
-    final isDetail = widget.query?.view == FeatureQueryView.cgyyOrderDetail;
+    final isDetail = widget.query.view == FeatureQueryView.cgyyOrderDetail;
     final navigation = detail.readNavigation;
     final title = Text(
       place.isEmpty ? '研讨室预约' : place,
@@ -32,36 +32,14 @@ extension CgyyOrderRows on _FeatureDetailListState {
         ),
       ),
     );
-    final information = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 8),
-        Text(_cgyyOrderWhen(order), style: theme.textTheme.bodyMedium),
-        if (order.theme?.isNotEmpty == true)
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text('主题：${order.theme}'),
-          ),
-        if (order.purposeTypeName?.isNotEmpty == true)
-          Padding(
-            padding: const EdgeInsets.only(top: 4),
-            child: Text(
-              '活动类型：${order.purposeTypeName}',
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-      ],
-    );
+    final information = _orderInformation(theme, order);
     final buttons = [
       if (!isDetail && navigation != null && widget.onNavigate != null)
         TextButton(
           onPressed: () => widget.onNavigate!(navigation),
           child: const Text('查看详情'),
         ),
-      if (action != null && widget.onCgyyCancelWrite != null)
-        _cgyyCancelButton(action),
+      if (action != null && widget.onCancel != null) _cgyyCancelButton(action),
     ];
     final actions = Wrap(
       alignment: WrapAlignment.end,
@@ -81,30 +59,12 @@ extension CgyyOrderRows on _FeatureDetailListState {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 if (horizontal)
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [title, information],
-                        ),
-                      ),
-                      const SizedBox(width: 24),
-                      Column(
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 240),
-                            child: status,
-                          ),
-                          if (buttons.isNotEmpty) ...[
-                            const SizedBox(height: 12),
-                            actions,
-                          ],
-                        ],
-                      ),
-                    ],
+                  _horizontalOrder(
+                    title,
+                    information,
+                    status,
+                    actions,
+                    buttons.isNotEmpty,
                   )
                 else ...[
                   title,
@@ -134,6 +94,59 @@ extension CgyyOrderRows on _FeatureDetailListState {
       ),
     );
   }
+
+  Widget _orderInformation(ThemeData theme, CgyyOrderPresentation order) =>
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const SizedBox(height: 8),
+          Text(_cgyyOrderWhen(order), style: theme.textTheme.bodyMedium),
+          if (order.theme?.isNotEmpty == true)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text('主题：${order.theme}'),
+            ),
+          if (order.purposeTypeName?.isNotEmpty == true)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Text(
+                '活动类型：${order.purposeTypeName}',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ),
+        ],
+      );
+
+  Widget _horizontalOrder(
+    Widget title,
+    Widget information,
+    Widget status,
+    Widget actions,
+    bool hasActions,
+  ) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [title, information],
+        ),
+      ),
+      const SizedBox(width: 24),
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 240),
+            child: status,
+          ),
+          if (hasActions) ...[const SizedBox(height: 12), actions],
+        ],
+      ),
+    ],
+  );
 }
 
 /// 订单时间：「11月9日 · 20:40-22:15」。上游时段字段带房间名前缀（标题已显示），

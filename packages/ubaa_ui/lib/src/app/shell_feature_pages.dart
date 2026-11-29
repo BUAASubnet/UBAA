@@ -64,12 +64,11 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
               )
             : feature == FeatureId.ygdk
             ? _buildYgdkDetail(page)
+            : feature == FeatureId.cgyy
+            ? _buildCgyyDetail(page)
             : FeatureDetailView(
                 key: page.pageKey,
                 isLanding: page.isLanding,
-                onOpenLockDisplay: widget.onOpenLockDisplay,
-                onReadLockDisplay: widget.onReadLockDisplay,
-                lockRefreshRevision: _lockRefreshRevision,
                 visible: _openedFeature == feature && page.isCurrent,
                 onLoadAllGrades: widget.onLoadAllGrades,
                 writeBusy:
@@ -89,31 +88,15 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                 onNavigate: page.onNavigate,
                 onSwitchView: page.onSwitchView,
                 onLoadExamTerms: widget.onLoadExamTerms,
-                onLoadCgyyPurposes: widget.onLoadCgyyPurposes,
-                onLoadCgyyDefaults: widget.onLoadCgyyDefaults,
-                cgyyOnlyAvailable: _cgyyOnlyAvailable,
-                onCgyyShowAll: () =>
-                    _updateShell(() => _cgyyOnlyAvailable = false),
-                onSaveCgyyDefaults: widget.onSaveCgyyDefaults,
                 readCacheEpoch: _contentEpoch,
                 onFetchSigninQr: widget.onFetchSigninQr,
                 onSaveSigninQr: widget.onSaveSigninQr,
                 onCheckSigninStatus: widget.onCheckSigninStatus,
-                onCgyyCancelWrite:
-                    !_hasWriteCommands ||
-                        widget.onPrepareCgyyCancelWrite == null
-                    ? null
-                    : _startCgyyCancelWrite,
                 onEvaluationWrite:
                     !_hasWriteCommands ||
                         widget.onPrepareEvaluationWrite == null
                     ? null
                     : _startEvaluation,
-                onCgyySubmitWrite:
-                    !_hasWriteCommands ||
-                        widget.onPrepareCgyySubmitWrite == null
-                    ? null
-                    : _startCgyySubmitWrite,
               ),
       ),
     ),
@@ -133,6 +116,22 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
         writeBusy: _directWriteActive != null || _bykcWriteActive != null,
         readCacheEpoch: _contentEpoch,
         onSubmit: _hasYgdkSubmissionCapabilities ? _startYgdkSubmitWrite : null,
+      );
+
+  CgyyDetailView _buildCgyyDetail(FeatureReadPage page) =>
+      CgyyDetailView.forPage(
+        page,
+        visible: _openedFeature == FeatureId.cgyy && page.isCurrent,
+        access: widget.cgyy,
+        presentation: (
+          lockRefreshRevision: _lockRefreshRevision,
+          onlyAvailable: _cgyyOnlyAvailable,
+          onShowAll: () => _updateShell(() => _cgyyOnlyAvailable = false),
+        ),
+        writeBusy: _directWriteActive != null || _bykcWriteActive != null,
+        readCacheEpoch: _contentEpoch,
+        onCancel: _hasWriteCommands ? _startCgyyCancelWrite : null,
+        onSubmit: _hasWriteCommands ? _startCgyySubmitWrite : null,
       );
 
   AssignmentDetailView _buildAssignmentDetail(FeatureReadPage page) {

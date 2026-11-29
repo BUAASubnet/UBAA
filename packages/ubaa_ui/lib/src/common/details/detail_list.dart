@@ -4,26 +4,20 @@ import '../../shared/infinite_scroll.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/write_callbacks.dart';
-import '../detail_fields.dart' show DetailField, FeatureDetailCard;
-import '../../shared/dialogs/sheet.dart'
-    show showUiSheet, UiSheetBody, UiInfoRow;
+import '../detail_fields.dart' show FeatureDetailCard;
 import '../../features/academic/content.dart'
     show AcademicResultContent, uiSupportsAcademicContent;
 import '../../features/coursework/course_participation.dart'
     show CourseParticipationContent, uiSupportsParticipationContent;
 import '../../features/exam/timeline.dart' show uiAcademicSearchValues;
 import '../../shared/text.dart' show uiNonBlank, uiHiddenAcademicField;
-import '../../write/cgyy/draft.dart' show CgyyFormContext;
-import '../../write/cgyy/form.dart'
-    show uiCgyyActionKey, uiCollectCgyyReservation;
-import '../../shared/when.dart' show uiShortDateTime;
 import '../tag.dart';
 
+import '../../shared/dialogs/sheet.dart'
+    show showUiSheet, UiSheetBody, UiInfoRow;
+
 part 'evaluation_row.dart';
-part 'cgyy_actions.dart';
-part 'order_row.dart';
 part 'evaluation_actions.dart';
-part 'cgyy_form.dart';
 
 /// 详情列表的本地筛选只作用于 bridge 白名单字段。
 class FeatureDetailList extends StatefulWidget {
@@ -44,9 +38,6 @@ class FeatureDetailList extends StatefulWidget {
     this.onFetchSigninQr,
     this.onSaveSigninQr,
     this.onCheckSigninStatus,
-    this.onCgyyCancelWrite,
-    this.onCgyySubmitWrite,
-    this.cgyyFormContext,
     this.onEvaluationWrite,
   });
 
@@ -66,9 +57,6 @@ class FeatureDetailList extends StatefulWidget {
   final SigninCourseQrFetcher? onFetchSigninQr;
   final SigninQrImageSaver? onSaveSigninQr;
   final SigninStatusChecker? onCheckSigninStatus;
-  final CgyyCancelStarter? onCgyyCancelWrite;
-  final CgyyReservationStarter? onCgyySubmitWrite;
-  final CgyyFormContext? cgyyFormContext;
   final EvaluationSubmitStarter? onEvaluationWrite;
 
   @override
@@ -187,53 +175,17 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
             padding: UbaaTheme.pageInsets(context, top: 8),
             itemCount: details.length,
             separatorBuilder: (_, __) => const SizedBox(height: 12),
-            itemBuilder: (context, index) => _buildRow(context, details[index]),
+            itemBuilder: (context, index) => _buildRow(details[index]),
           );
   }
 
-  Widget _buildRow(BuildContext context, FeatureDetail detail) {
-    final cgyyCancelAction = _cgyyCancelAction(detail);
-    if (widget.feature == FeatureId.cgyy &&
-        detail.presentation is CgyyOrderPresentation) {
-      return _cgyyOrderRow(
-        context,
-        detail,
-        detail.presentation! as CgyyOrderPresentation,
-        cgyyCancelAction,
-      );
-    }
-    if (detail.presentation case CgyyLockPresentation lock
-        when widget.feature == FeatureId.cgyy) {
-      return Card(
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              const Icon(Icons.lock_outline),
-              const SizedBox(width: 12),
-              Expanded(child: Text(lock.available ? '当前有可用门锁信息' : '当前无可用门锁信息')),
-            ],
-          ),
-        ),
-      );
-    }
-    return _buildFallbackCard(context, detail, cgyyCancelAction);
-  }
-
-  Widget _buildFallbackCard(
-    BuildContext context,
-    FeatureDetail detail,
-    CgyyCancelAction? cgyyCancelAction,
-  ) {
-    final cgyyReservation = _cgyyReserveAction(detail);
+  Widget _buildRow(FeatureDetail detail) {
     final evaluation = _evaluationSubmitTarget(detail);
     return FeatureDetailCard(
       detail: detail,
       actions: [
         ..._evaluationSelectionFields(setState, evaluation),
-        ..._cgyyCancelWriteFields(cgyyCancelAction),
         ..._evaluationSubmitFields(evaluation),
-        ..._cgyyReserveWriteFields(context, cgyyReservation),
       ],
     );
   }

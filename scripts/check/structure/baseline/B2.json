@@ -11,8 +11,8 @@
   "ubaa_ui:packages/ubaa_ui/lib/src/app/home.dart:HomeView.<new>": 22,
   "ubaa_ui:packages/ubaa_ui/lib/src/app/login.dart:UbaaLoginView.<new>": 22,
   "ubaa_ui:packages/ubaa_ui/lib/src/app/profile.dart:ProfileView.<new>": 16,
-  "ubaa_ui:packages/ubaa_ui/lib/src/app/shell.dart:UbaaMainShell.<new>": 95,
-  "ubaa_ui:packages/ubaa_ui/lib/src/common/details/detail_list.dart:FeatureDetailList.<new>": 20,
-  "ubaa_ui:packages/ubaa_ui/lib/src/common/feature_detail.dart:FeatureDetailView.<new>": 35,
+  "ubaa_ui:packages/ubaa_ui/lib/src/app/shell.dart:UbaaMainShell.<new>": 89,
+  "ubaa_ui:packages/ubaa_ui/lib/src/common/details/detail_list.dart:FeatureDetailList.<new>": 17,
+  "ubaa_ui:packages/ubaa_ui/lib/src/common/feature_detail.dart:FeatureDetailView.<new>": 25,
   "ubaa_ui:packages/ubaa_ui/lib/src/features/agenda/view.dart:AgendaView.<new>": 27
 }

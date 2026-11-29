@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'search_field.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -12,13 +11,10 @@ import 'landing_menu.dart' show FeatureTabsBar;
 import 'filters/feature_filters.dart'
     show FeatureFilterControls, uiFeatureFilterKind;
 import '../theme.dart' show UbaaTheme;
-import '../features/cgyy/lock_display.dart' show UbaaCgyyLockDisplayView;
-import '../features/cgyy/reservation_flow.dart' show CgyyReservationFlow;
 import '../features/coursework/coursework_overview.dart'
     show CourseworkOverview;
 import '../features/grades/flow.dart' show GradesFlow;
 import '../shared/feature_icons.dart' show uiFeatureIcon;
-import '../write/cgyy/draft.dart' show CgyyFormContext, CgyyFormDraft;
 import 'state_panel.dart';
 
 bool uiReadableCachedContent(FeatureSnapshot snapshot) =>
@@ -46,9 +42,6 @@ class FeatureDetailView extends StatefulWidget {
     this.moreError,
     this.hasMore = false,
     this.onLoadMore,
-    this.onOpenLockDisplay,
-    this.onReadLockDisplay,
-    this.lockRefreshRevision = 0,
     this.visible = true,
     this.onLoadAllGrades,
     this.writeBusy = false,
@@ -59,19 +52,12 @@ class FeatureDetailView extends StatefulWidget {
     this.onFetchSigninQr,
     this.onSaveSigninQr,
     this.onCheckSigninStatus,
-    this.onCgyyCancelWrite,
-    this.onCgyySubmitWrite,
     this.onEvaluationWrite,
     this.onQuery,
     this.onNavigate,
     this.onSwitchView,
     this.backLabel = '返回功能列表',
     this.onLoadExamTerms,
-    this.onLoadCgyyPurposes,
-    this.onLoadCgyyDefaults,
-    this.cgyyOnlyAvailable = true,
-    this.onCgyyShowAll,
-    this.onSaveCgyyDefaults,
     this.readCacheEpoch = 0,
     super.key,
   });
@@ -82,9 +68,6 @@ class FeatureDetailView extends StatefulWidget {
   final Future<void> Function()? onLoadMore;
   final bool isLanding;
   final bool visible;
-  final CgyyLockDisplayOpen? onOpenLockDisplay;
-  final CgyyLockDisplayRead? onReadLockDisplay;
-  final int lockRefreshRevision;
   final GradesAggregateLoader? onLoadAllGrades;
 
   /// 一点即完成的写入进行中，期间禁用其他写操作按钮。
@@ -97,8 +80,6 @@ class FeatureDetailView extends StatefulWidget {
   final SigninCourseQrFetcher? onFetchSigninQr;
   final SigninQrImageSaver? onSaveSigninQr;
   final SigninStatusChecker? onCheckSigninStatus;
-  final CgyyCancelStarter? onCgyyCancelWrite;
-  final CgyyReservationStarter? onCgyySubmitWrite;
   final EvaluationSubmitStarter? onEvaluationWrite;
   final Future<void> Function(FeatureQuery query)? onQuery;
   final Future<void> Function(FeatureReadNavigation)? onNavigate;
@@ -107,11 +88,6 @@ class FeatureDetailView extends StatefulWidget {
   final ValueChanged<FeatureQueryView>? onSwitchView;
   final String backLabel;
   final Future<FeatureResult> Function(bool forceRefresh)? onLoadExamTerms;
-  final Future<FeatureResult> Function(bool forceRefresh)? onLoadCgyyPurposes;
-  final Future<CgyyReservationDefaults?> Function()? onLoadCgyyDefaults;
-  final bool cgyyOnlyAvailable;
-  final VoidCallback? onCgyyShowAll;
-  final Future<void> Function(CgyyReservationDefaults)? onSaveCgyyDefaults;
   final int readCacheEpoch;
 
   @override
@@ -121,7 +97,6 @@ class FeatureDetailView extends StatefulWidget {
 class FeatureDetailViewState extends State<FeatureDetailView> {
   Future<void>? refreshDetails() => null;
 
-  final _cgyyDraft = CgyyFormDraft();
   final _searchController = TextEditingController();
   bool _panelOpen = false;
 
@@ -150,7 +125,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
   /// 只有可浏览的结果列表提供搜索；菜单、详情、预约流程和课表沿各自入口操作。
   @protected
   bool get showsToolbar {
-    if (widget.isLanding || _isCgyyReservation) {
+    if (widget.isLanding) {
       return false;
     }
     final view = widget.query?.view ?? FeatureQueryView.summary;
@@ -164,7 +139,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
       FeatureId.spoc || FeatureId.judge => false,
       FeatureId.classroom => view == FeatureQueryView.summary,
       FeatureId.libbook => false,
-      FeatureId.cgyy => view == FeatureQueryView.cgyyOrders,
+      FeatureId.cgyy => false,
       FeatureId.ygdk => false,
     };
   }
@@ -198,12 +173,12 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     FeatureId.bykc => '搜索课程',
     FeatureId.evaluation => '搜索课程或教师',
     FeatureId.signin => '搜索课程',
-    FeatureId.cgyy => '搜索研讨室或日期',
     FeatureId.schedule ||
     FeatureId.spoc ||
     FeatureId.judge ||
     FeatureId.libbook ||
-    FeatureId.ygdk => '搜索课程',
+    FeatureId.ygdk ||
+    FeatureId.cgyy => '搜索课程',
   };
 
   @protected
@@ -218,31 +193,18 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
   void didUpdateWidget(covariant FeatureDetailView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.readCacheEpoch != widget.readCacheEpoch) {
-      _cgyyDraft.clear();
       FocusManager.instance.primaryFocus?.unfocus();
     }
   }
 
   @override
   void dispose() {
-    _cgyyDraft.clear();
-    _cgyyDraft.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.isLanding &&
-        widget.feature == FeatureId.cgyy &&
-        widget.query?.view == FeatureQueryView.cgyyLockCode) {
-      return UbaaCgyyLockDisplayView(
-        open: widget.onOpenLockDisplay,
-        read: widget.onReadLockDisplay,
-        visible: widget.visible,
-        refreshRevision: widget.lockRefreshRevision,
-      );
-    }
     final showDetails =
         (widget.snapshot.status == FeatureLoadStatus.success ||
                 widget.snapshot.status == FeatureLoadStatus.stale ||
@@ -322,26 +284,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
         ),
       ],
     );
-    final content =
-        !widget.isLanding &&
-            widget.feature == FeatureId.cgyy &&
-            {
-              FeatureQueryView.summary,
-              FeatureQueryView.cgyyDayInfo,
-            }.contains(widget.query?.view ?? FeatureQueryView.summary)
-        ? CgyyReservationFlow(
-            snapshot: widget.snapshot,
-            query: widget.query ?? const FeatureQuery(),
-            cacheEpoch: widget.readCacheEpoch,
-            fallback: defaultContent,
-            onRetry: widget.onRetry,
-            onSubmit: widget.onCgyySubmitWrite,
-            formContext: _cgyyFormContext,
-            onQuery: widget.onQuery,
-            onlyAvailable: widget.cgyyOnlyAvailable,
-            onShowAll: widget.onCgyyShowAll,
-          )
-        : !widget.isLanding && widget.feature == FeatureId.grades
+    final content = !widget.isLanding && widget.feature == FeatureId.grades
         ? GradesFlow(
             snapshot: widget.snapshot,
             visible: widget.visible,
@@ -361,21 +304,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
                 FeatureTabsBar(
                   feature: widget.feature,
                   query: widget.query,
-                  // 门锁密码叠在当前页之上打开，返回时回到原分段。
-                  onSelect: (view) =>
-                      view == FeatureQueryView.cgyyLockCode &&
-                          widget.onNavigate != null
-                      ? unawaited(
-                          widget.onNavigate!(
-                            FeatureReadNavigation(
-                              feature: widget.feature,
-                              query: const FeatureQuery(
-                                view: FeatureQueryView.cgyyLockCode,
-                              ),
-                            ),
-                          ),
-                        )
-                      : switchView(view),
+                  onSelect: selectView,
                 ),
               if (showToolbar) _toolbar(context, controls),
               Expanded(child: content),
@@ -535,13 +464,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     onClear: _clearSearch,
   );
 
-  bool get _isCgyyReservation =>
-      widget.feature == FeatureId.cgyy &&
-      {
-        FeatureQueryView.summary,
-        FeatureQueryView.cgyyDayInfo,
-      }.contains(widget.query?.view ?? FeatureQueryView.summary);
-
   @protected
   FeatureFilterControls? get filterControls {
     final kind = uiFeatureFilterKind(widget.feature, widget.query);
@@ -557,13 +479,8 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     );
   }
 
-  CgyyFormContext get _cgyyFormContext => CgyyFormContext(
-    draft: _cgyyDraft,
-    loadPurposes: widget.onLoadCgyyPurposes,
-    loadDefaults: widget.onLoadCgyyDefaults,
-    saveDefaults: widget.onSaveCgyyDefaults,
-    route: widget.snapshot.resolvedRoute,
-  );
+  @protected
+  void selectView(FeatureQueryView view) => widget.onSwitchView?.call(view);
 
   @protected
   Widget wrapDetails(Widget child) => child;
@@ -576,7 +493,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
             widget.loadingMore) &&
         !widget.writeBusy,
     details: widget.snapshot.details,
-    filter: _isCgyyReservation ? '' : searchText,
+    filter: searchText,
     pagination: widget.snapshot.pagination,
     paginationGeneration: widget.paginationGeneration,
     loadingMore: widget.loadingMore,
@@ -593,9 +510,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     onFetchSigninQr: widget.onFetchSigninQr,
     onSaveSigninQr: widget.onSaveSigninQr,
     onCheckSigninStatus: widget.onCheckSigninStatus,
-    onCgyyCancelWrite: widget.onCgyyCancelWrite,
-    onCgyySubmitWrite: widget.onCgyySubmitWrite,
-    cgyyFormContext: _cgyyFormContext,
     onEvaluationWrite: widget.onEvaluationWrite,
   );
 
