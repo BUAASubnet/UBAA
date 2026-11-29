@@ -107,6 +107,47 @@ int read(Stage left, Stage right) {{
                 with self.assertRaisesRegex(ValueError, r'C1-Dart.*read.*1 > 0'):
                     self.check()
 
+    def test_局部变量重命名不改变分派归属(self):
+        contents = """
+enum Stage { first, second, third }
+String read(Stage stage) {
+  final label = switch (stage) {
+    Stage.first => '第一项',
+    Stage.second => '第二项',
+    _ => '其他项',
+  };
+  return label;
+}
+"""
+        self.write(self.source, contents)
+        self.commit('packages/sample/pubspec.yaml', self.source)
+        self.write(self.source, contents.replace('final label', 'final examLabel')
+                   .replace('return label', 'return examLabel'))
+        self.check()
+
+    def test_重复分派新增显式分支保留原有兜底额度(self):
+        contents = """
+enum Stage { first, second, third }
+int read(Stage stage) {
+  return (switch (stage) {
+    Stage.first => 1,
+    _ => 2,
+  }) + (switch (stage) {
+    Stage.first => 3,
+    Stage.second => 4,
+    Stage.third => 5,
+  });
+}
+"""
+        self.write(self.source, contents)
+        self.commit('packages/sample/pubspec.yaml', self.source)
+        updated = contents.replace('    _ => 2,', '    Stage.second => 2,\n    _ => 2,')
+        self.write(self.source, updated)
+        self.check()
+        self.write(self.source, updated.replace('Stage.third => 5', '_ => 5'))
+        with self.assertRaisesRegex(ValueError, r'C1-Dart.*read.*1 > 0'):
+            self.check()
+
     def test_可空枚举显式处理空值后的兜底仍阻断(self):
         for pattern in ('_?', 'Stage _'):
             with self.subTest(pattern=pattern):

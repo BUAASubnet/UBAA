@@ -111,7 +111,12 @@ class UnitCheck {
         .hasMatch(before.trimRight());
   }
 
-  void dispatch(Expression subject, Iterable<AstNode> arms, String owner) {
+  void dispatch(
+    Expression subject,
+    Iterable<AstNode> arms,
+    String owner,
+    String feature,
+  ) {
     final type = subject.staticType;
     if (type is! InterfaceType) return;
     final element = type.element;
@@ -138,15 +143,17 @@ class UnitCheck {
       if (fallback && !openSet(arm)) fallbackCount++;
     }
 
-    // 同一表达式可能在同一声明中分派多次，用显式分支区分各处。
+    // 同一表达式可能在同一声明中分派多次，记录显式分支和节点位置。
     final identity = '$label:$owner:${element.name}:${subject.toSource()}';
     dispatches.putIfAbsent(identity, () => []).add([
       jsonEncode(branches..sort()),
       fallbackCount,
+      feature,
     ]);
   }
 
-  void visit(AstNode node, String owner) {
+  void visit(AstNode node, String owner, String dispatchOwner, List<int> path) {
+    final enclosingOwner = owner;
     switch (node) {
       case FunctionDeclaration():
         owner = qualified(owner, node.name.lexeme + (node.isSetter ? '=' : ''));
@@ -178,14 +185,38 @@ class UnitCheck {
         owner = qualified(owner, '<closure>');
         callable(node, owner, node.parameters);
       case SwitchExpression():
-        dispatch(node.expression, node.cases, owner);
+        dispatch(
+          node.expression,
+          node.cases,
+          dispatchOwner,
+          'expression:${path.join('.')}',
+        );
       case SwitchStatement():
-        dispatch(node.expression, node.members, owner);
+        dispatch(
+          node.expression,
+          node.members,
+          dispatchOwner,
+          'statement:${path.join('.')}',
+        );
       default:
         if (ownerName(node) case final name?) owner = scoped(owner, name);
     }
-    for (final child in node.childEntities.whereType<AstNode>()) {
-      visit(child, owner);
+    if (owner != enclosingOwner) {
+      final declaration = node.parent?.parent;
+      final local =
+          node is VariableDeclaration &&
+          declaration is! TopLevelVariableDeclaration &&
+          declaration is! FieldDeclaration;
+      if (!local) {
+        final start = enclosingOwner.isEmpty ? 0 : enclosingOwner.length + 1;
+        dispatchOwner = scoped(dispatchOwner, owner.substring(start));
+      }
+    }
+    for (final (index, child)
+        in node.childEntities.whereType<AstNode>().indexed) {
+      path.add(index);
+      visit(child, owner, dispatchOwner, path);
+      path.removeLast();
     }
   }
 }
@@ -221,7 +252,7 @@ Future<void> main(List<String> arguments) async {
         owned,
         metrics,
         dispatches,
-      ).visit(result.unit, '');
+      ).visit(result.unit, '', '', []);
     }
     print(jsonEncode({...metrics, 'C1-Dart-dispatch': dispatches}));
   } finally {

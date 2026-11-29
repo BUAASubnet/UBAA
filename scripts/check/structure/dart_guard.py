@@ -1,5 +1,5 @@
 """用根 Pub 工作区解析 Dart AST，并按 Git 快照比较结构额度。"""
-from collections import defaultdict
+from collections import defaultdict, deque
 import json
 import os
 from pathlib import Path
@@ -88,20 +88,34 @@ def added_fallbacks(previous, current, snapshot):
             # 表达式在声明中只分派一次时，修改显式分支仍保留原分派。
             pairs = [(old[0][1], dispatches[0][1])]
         else:
-            # 重复分派先按分支节点配对，避免一处删除抵销另一处新增。
-            counts = defaultdict(list)
-            for branches, count in old:
-                counts[branches].append(count)
-            pairs = []
-            for branches, count in sorted(dispatches, key=lambda item: item[1], reverse=True):
-                available = counts[branches]
-                allowed = max(available, default=0)
-                if available:
-                    available.remove(allowed)
-                pairs.append((allowed, count))
+            pairs = pair_repeated_dispatches(old, dispatches)
         for allowed, count in pairs:
             if count > allowed:
                 yield f'{DISPATCH} {snapshot} {identity}：{count} > {allowed}'
+
+
+def pair_repeated_dispatches(old, current):
+    remaining = {feature: (branches, count) for branches, count, feature in old}
+    moved_or_changed = []
+    for branches, count, feature in current:
+        before = remaining.get(feature)
+        if before is not None and before[0] == branches:
+            yield remaining.pop(feature)[1], count
+        else:
+            moved_or_changed.append((branches, count, feature))
+
+    # 分支集合可识别换序的节点，节点位置可识别修改了显式分支的节点。
+    by_branches = defaultdict(deque)
+    for feature, (branches, _) in remaining.items():
+        by_branches[branches].append(feature)
+    changed = []
+    for branches, count, feature in moved_or_changed:
+        if by_branches[branches]:
+            yield remaining.pop(by_branches[branches].popleft())[1], count
+        else:
+            changed.append((count, feature))
+    for count, feature in changed:
+        yield remaining.pop(feature, (None, 0))[1], count
 
 
 def main(reference=None):
