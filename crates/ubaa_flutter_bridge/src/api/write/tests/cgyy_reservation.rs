@@ -10,11 +10,61 @@ use crate::api::write::{
     BridgeCgyyReservationSelection, BridgeCgyySubmitReservationRequest, BridgeWriteOperation,
 };
 
+// 按场馆挑战合同构造的合成轮廓和滑块。
+const CAPTCHA_CHALLENGE: &str = r#"{"code":200,"data":{"success":true,"repData":{"secretKey":"0123456789abcdef","token":"captcha-challenge-fixture","originalImageBase64":"iVBORw0KGgoAAAANSUhEUgAAAEAAAAAgCAYAAACinX6EAAAAd0lEQVR4nO2WsQkAMQzEbv+l/0cwLg4FLEG6YCuqku84oQVoDEAL0BiAFqAxAC1AYwBagAYLkGR1ah61ydPixaMMYAAD9Dxqk6fFBjBA5e7aozZ5WmwAA1Turj1qk6fF17/Cr2AAWoDGALQAjQFoARoD0AI05wP8pK9eVom4ofMAAAAASUVORK5CYII=","jigsawImageBase64":"iVBORw0KGgoAAAANSUhEUgAAAAwAAAAMCAYAAABWdVznAAAAHElEQVR4nGNgYGD4TyJm+A8EDMTgUQ1DXQMpGADx71a4T2DzcgAAAABJRU5ErkJggg=="}}}"#;
+
 const SITE_ID: i32 = 4;
 const RESERVATION_DATE: &str = "2026-09-05";
 const SPACE_ID: i32 = 6;
 const GROUP_ID: i32 = 9;
 const TIME_ID: i32 = 101;
+
+#[tokio::test]
+async fn 场馆预约提交只失效目标场馆日表及订单数据() {
+    let root = test_root("commit-cgyy-reservation-cache");
+    let store = seed_sessions(&root, true, false);
+    let direct = CgyyTransport::new([day_body(1), day_body(1)]);
+    let client = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
+    install_core(
+        &client,
+        store,
+        "[route]\ndefault = \"direct\"\n",
+        direct.clone(),
+        MockTransport::new([]),
+    )
+    .await;
+    let (cache, mut repo, scopes) =
+        super::cached_commit::cgyy_cache(&root, SITE_ID, RESERVATION_DATE, 42).await;
+    let intent = client
+        .prepare_cgyy_submit_reservation(request())
+        .await
+        .unwrap();
+    let commit = client
+        .commit_write_cached(&cache, intent.intent_id)
+        .await
+        .unwrap();
+    assert!(commit.error.is_none(), "{:?}", commit.error);
+    assert!(commit.cache_error.is_none());
+    assert!(commit.result.unwrap().success);
+    assert_eq!(
+        direct.path_count("/venue-zhjs-server/api/reservation/order/submit"),
+        1
+    );
+    super::cached_commit::assert_cgyy_cache_scope(
+        &mut repo,
+        &scopes,
+        &[
+            ubaa_core::facade::CacheQuery::CgyyDay {
+                site_id: SITE_ID + 1,
+                date: RESERVATION_DATE.into(),
+            },
+            ubaa_core::facade::CacheQuery::CgyySites,
+        ],
+    );
+    client.dispose().await.unwrap();
+    drop((cache, repo));
+    std::fs::remove_dir_all(root).unwrap();
+}
 
 #[tokio::test]
 async fn 场馆预约准备通过_core_fresh_target_签发安全意图() {
@@ -388,6 +438,26 @@ impl HttpTransport for CgyyTransport {
                 })?;
                 Ok(HttpResponse::new(200, request.url, body.into_bytes()))
             }
+            "/venue-zhjs-server/api/reservation/order/info" => Ok(HttpResponse::new(
+                200,
+                request.url,
+                br#"{"code":200,"data":{}}"#.to_vec(),
+            )),
+            "/venue-zhjs-server/api/captcha/get" => Ok(HttpResponse::new(
+                200,
+                request.url,
+                CAPTCHA_CHALLENGE.as_bytes().to_vec(),
+            )),
+            "/venue-zhjs-server/api/captcha/check" => Ok(HttpResponse::new(
+                200,
+                request.url,
+                br#"{"code":200,"data":{"success":true}}"#.to_vec(),
+            )),
+            "/venue-zhjs-server/api/reservation/order/submit" => Ok(HttpResponse::new(
+                200,
+                request.url,
+                br#"{"code":200,"data":{"orderId":42,"tradeNo":"fixture-trade"}}"#.to_vec(),
+            )),
             _ => Err(UbaaError::new(
                 ErrorCode::InternalError,
                 ErrorKind::Internal,

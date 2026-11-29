@@ -15,7 +15,8 @@ impl HttpTransport for CacheTransport {
             return Ok(response);
         }
         self.calls.fetch_add(1, Ordering::SeqCst);
-        let path = url::Url::parse(&request.url).unwrap().path().to_owned();
+        let url = url::Url::parse(&request.url).unwrap();
+        let path = url.path();
         if path == "/serviceValidate" {
             return Ok(ubaa_core::facade::testing::sso_fixture_response(
                 200,
@@ -40,15 +41,14 @@ impl HttpTransport for CacheTransport {
             ));
         }
         let mode = self.mode.load(Ordering::SeqCst);
-        let body = match path.as_str() {
+        let body = match path {
             "/venue-zhjs-server/api/front/website/venues" => {
-                include_str!("../../../../fixtures/readonly/cgyy-sites.json")
+                r#"{"code":200,"data":[{"id":4,"siteName":"二层","venueName":"示例研讨室","campusName":"沙河校区","seatCount":20},{"id":5,"siteName":"三层","venueName":"另一研讨室","campusName":"学院路校区","seatCount":12}]}"#
             }
             "/venue-zhjs-server/api/codes" => {
                 r#"{"code":200,"data":[{"key":3,"name":"合成用途类"}]}"#
             }
             "/venue-zhjs-server/api/reservation/day/info" => {
-                let url = url::Url::parse(&request.url).unwrap();
                 if url
                     .query_pairs()
                     .any(|(name, value)| name == "venueSiteId" && value == "5")
@@ -67,10 +67,19 @@ impl HttpTransport for CacheTransport {
                     r#"{"code":200,"data":{"number":0,"size":20}}"#
                 } else if mode == 3 {
                     r#"{"code":200,"data":null}"#
-                } else if mode == 8 {
-                    r#"{"code":200,"data":{"totalElements":21,"totalPages":2,"size":20,"number":1,"content":[{"id":10,"orderStatus":1}]}}"#
                 } else {
-                    include_str!("../../../../fixtures/readonly/cgyy-orders.json")
+                    let page = url
+                        .query_pairs()
+                        .find(|(name, _)| name == "page")
+                        .unwrap()
+                        .1;
+                    match page.as_ref() {
+                        "0" => include_str!("../../../../fixtures/readonly/cgyy-orders.json"),
+                        "1" => {
+                            r#"{"code":200,"data":{"totalElements":21,"totalPages":2,"size":20,"number":1,"content":[{"id":10,"orderStatus":1}]}}"#
+                        }
+                        _ => panic!("夹具仅提供首屏和次页"),
+                    }
                 }
             }
             "/venue-zhjs-server/api/orders/9" => {
@@ -103,24 +112,38 @@ impl HttpTransport for CacheTransport {
 #[tokio::test]
 async fn 同账号研讨室场馆订单和页号独立且失效不删另一场馆和订单() {
     let root = test_root("cgyy-cache-query-source");
-    let (mut client, cache, transport) = setup(&root);
+    let (mut client, cache, _) = setup(&root);
     let day = |site_id| CgyyCacheQuery::Day {
         site_id,
         date: "2026-03-29".into(),
     };
     let detail = |order_id| CgyyCacheQuery::Detail { order_id };
     let orders = |page| CgyyCacheQuery::Orders { page, size: 20 };
-    for query in [day(4), day(5), detail(9), detail(10), orders(0)] {
+    for query in [
+        CgyyCacheQuery::Sites,
+        day(4),
+        day(5),
+        detail(9),
+        detail(10),
+        orders(0),
+        orders(1),
+    ] {
         let refreshed = client.refresh_cached_cgyy(&cache, query).await.unwrap();
         assert!(refreshed.complete);
         assert_eq!(refreshed.publication, Some(CachePublication::Stored));
     }
-    transport.mode.store(8, Ordering::SeqCst);
-    let refreshed = client.refresh_cached_cgyy(&cache, orders(1)).await.unwrap();
-    assert!(refreshed.complete);
-    assert_eq!(refreshed.publication, Some(CachePublication::Stored));
 
     let read = |query| cache.read_cgyy(ConnectionMode::Direct, &query).unwrap();
+    let CachePayload::CgyySites(sites) = read(CgyyCacheQuery::Sites).unwrap().payload else {
+        panic!("应读取场馆目录");
+    };
+    assert_eq!(
+        sites
+            .iter()
+            .map(|site| (site.id, site.campus_name.as_str()))
+            .collect::<Vec<_>>(),
+        [(4, "沙河校区"), (5, "学院路校区")],
+    );
     for site in [4, 5] {
         let CachePayload::CgyyDay(saved) = read(day(site)).unwrap().payload else {
             panic!("应读取请求场馆的日表");

@@ -263,10 +263,25 @@ async fn 场馆取消commit重新fresh复核后恰好发送一次且意图只消
         .await
         .expect("准备取消意图");
 
-    let result = client
-        .commit_write(intent.intent_id.clone())
+    let (cache, mut repo, scopes) =
+        super::cached_commit::cgyy_cache(&root, 4, "2026-09-05", ORDER_ID).await;
+    let commit = client
+        .commit_write_cached(&cache, intent.intent_id.clone())
         .await
         .expect("明确成功应返回安全结果");
+    assert!(commit.error.is_none());
+    assert!(commit.cache_error.is_none());
+    super::cached_commit::assert_cgyy_cache_scope(
+        &mut repo,
+        &scopes,
+        &[
+            ubaa_core::facade::CacheQuery::CgyyDetail {
+                order_id: ORDER_ID + 1,
+            },
+            ubaa_core::facade::CacheQuery::CgyySites,
+        ],
+    );
+    let result = commit.result.unwrap();
 
     assert!(result.success);
     assert_eq!(result.message, "已取消预约");
@@ -282,6 +297,7 @@ async fn 场馆取消commit重新fresh复核后恰好发送一次且意图只消
     assert_eq!(reused.code, BridgeErrorCode::IntentExpired);
     assert_eq!(direct.cancel_count(), 1);
     client.dispose().await.expect("销毁 bridge");
+    drop((cache, repo));
     let _ = std::fs::remove_dir_all(root);
 }
 
