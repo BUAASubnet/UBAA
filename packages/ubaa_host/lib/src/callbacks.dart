@@ -334,8 +334,10 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
             }
           : null,
       onPrepareCgyyCancelWrite: _controller.prepareCgyyCancelWrite,
-      onPrepareLibbookReserveWrite: _controller.prepareLibbookReserveWrite,
-      onPrepareLibbookCancelWrite: _controller.prepareLibbookCancelWrite,
+      onPrepareLibbookReserveWrite: LibbookDetailAccess(
+        prepareReserve: _controller.prepareLibbookReserveWrite,
+        prepareCancel: _controller.prepareLibbookCancelWrite,
+      ),
       onPrepareLibraryLoanRenewWrite: _controller.canPrepareLibraryLoanRenew
           ? _controller.prepareLibraryLoanRenew
           : null,

@@ -453,8 +453,8 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
 
   Future<void> refreshCurrent() {
     if (_bykcWriteFrame != null) return Future.value();
-    final library = _current.pageKey.currentState?.refreshLibrary();
-    if (library != null) return library;
+    final detailsRefresh = _current.pageKey.currentState?.refreshDetails();
+    if (detailsRefresh != null) return detailsRefresh;
     if (!_current.isLanding &&
         widget.onQuery != null &&
         PagedResults.supports(widget.snapshot.feature, _current.query)) {

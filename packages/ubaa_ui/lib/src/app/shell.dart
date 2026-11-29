@@ -45,6 +45,8 @@ import '../features/course_hub/study_root.dart';
 import '../features/home/ygdk_schedule.dart';
 import '../features/schedule/access.dart' show ScheduleDetailAccess;
 import '../features/schedule/detail_view.dart' show ScheduleDetailView;
+import '../features/libbook/access.dart' show LibbookDetailAccess;
+import '../features/libbook/detail_view.dart' show LibbookDetailView;
 import '../theme.dart';
 import 'account/me.dart' show MeView;
 import 'profile.dart' show ProfileView;
@@ -158,8 +160,8 @@ class UbaaMainShell extends StatefulWidget {
     this.onSaveSigninQr,
     this.onCheckSigninStatus,
     this.onPrepareCgyyCancelWrite,
-    this.onPrepareLibbookReserveWrite,
-    this.onPrepareLibbookCancelWrite,
+    LibbookDetailAccess onPrepareLibbookReserveWrite =
+        const LibbookDetailAccess(),
     this.onPrepareLibraryLoanRenewWrite,
     this.onPrepareCgyySubmitWrite,
     this.onPrepareEvaluationWrite,
@@ -177,7 +179,8 @@ class UbaaMainShell extends StatefulWidget {
     this.onRefreshYgdkAfterWrite,
     super.key,
   }) : assignmentAccess = spocFilesAccess,
-       schedule = scheduleImports;
+       schedule = scheduleImports,
+       libbook = onPrepareLibbookReserveWrite;
   final UserSummary? user;
   final Clock? homeClock;
   final Map<FeatureId, FeatureSnapshot> snapshots;
@@ -277,8 +280,7 @@ class UbaaMainShell extends StatefulWidget {
   final SigninQrImageSaver? onSaveSigninQr;
   final SigninStatusChecker? onCheckSigninStatus;
   final CgyyCancelPreparer? onPrepareCgyyCancelWrite;
-  final LibbookReservePreparer? onPrepareLibbookReserveWrite;
-  final LibbookCancelPreparer? onPrepareLibbookCancelWrite;
+  final LibbookDetailAccess libbook;
   final LibraryLoanRenewPreparer? onPrepareLibraryLoanRenewWrite;
   final CgyyReservationPreparer? onPrepareCgyySubmitWrite;
   final EvaluationSubmitPreparer? onPrepareEvaluationWrite;

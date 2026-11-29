@@ -17,8 +17,6 @@ import '../features/cgyy/reservation_flow.dart' show CgyyReservationFlow;
 import '../features/coursework/coursework_overview.dart'
     show CourseworkOverview;
 import '../features/grades/flow.dart' show GradesFlow;
-import '../features/libbook/reservation_flow.dart'
-    show LibbookReservationFlow, LibbookReservationFlowState;
 import '../features/ygdk/home_flow.dart' show YgdkHomeFlow;
 import '../shared/feature_icons.dart' show uiFeatureIcon;
 import '../write/cgyy/draft.dart' show CgyyFormContext, CgyyFormDraft;
@@ -68,8 +66,6 @@ class FeatureDetailView extends StatefulWidget {
     this.onSaveSigninQr,
     this.onCheckSigninStatus,
     this.onCgyyCancelWrite,
-    this.onLibbookReserveWrite,
-    this.onLibbookCancelWrite,
     this.onCgyySubmitWrite,
     this.onEvaluationWrite,
     this.onYgdkSubmitWrite,
@@ -115,8 +111,6 @@ class FeatureDetailView extends StatefulWidget {
   final SigninQrImageSaver? onSaveSigninQr;
   final SigninStatusChecker? onCheckSigninStatus;
   final CgyyCancelStarter? onCgyyCancelWrite;
-  final LibbookReserveStarter? onLibbookReserveWrite;
-  final LibbookCancelStarter? onLibbookCancelWrite;
   final CgyyReservationStarter? onCgyySubmitWrite;
   final EvaluationSubmitStarter? onEvaluationWrite;
   final YgdkSubmitStarter? onYgdkSubmitWrite;
@@ -141,9 +135,7 @@ class FeatureDetailView extends StatefulWidget {
 }
 
 class FeatureDetailViewState extends State<FeatureDetailView> {
-  final _libraryKey = GlobalKey<LibbookReservationFlowState>();
-  Future<void>? refreshLibrary() =>
-      widget.onQuery == null ? null : _libraryKey.currentState?.refresh();
+  Future<void>? refreshDetails() => null;
 
   final _cgyyDraft = CgyyFormDraft();
   final _ygdkDraft = YgdkFormDraft();
@@ -175,7 +167,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
   /// 只有可浏览的结果列表提供搜索；菜单、详情、预约流程和课表沿各自入口操作。
   @protected
   bool get showsToolbar {
-    if (widget.isLanding || _isLibraryReservation || _isCgyyReservation) {
+    if (widget.isLanding || _isCgyyReservation) {
       return false;
     }
     final view = widget.query?.view ?? FeatureQueryView.summary;
@@ -188,7 +180,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
       FeatureId.bykc => false,
       FeatureId.spoc || FeatureId.judge => false,
       FeatureId.classroom => view == FeatureQueryView.summary,
-      FeatureId.libbook => view == FeatureQueryView.libbookBookings,
+      FeatureId.libbook => false,
       FeatureId.cgyy => view == FeatureQueryView.cgyyOrders,
       // 阳光首页的搜索只筛选记录，由首页放在“打卡记录”标题下。
       FeatureId.ygdk => view == FeatureQueryView.ygdkRecords,
@@ -224,10 +216,12 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     FeatureId.bykc => '搜索课程',
     FeatureId.evaluation => '搜索课程或教师',
     FeatureId.signin => '搜索课程',
-    FeatureId.libbook => '搜索场馆或座位',
     FeatureId.cgyy => '搜索研讨室或日期',
     FeatureId.ygdk => '搜索打卡记录',
-    FeatureId.schedule || FeatureId.spoc || FeatureId.judge => '搜索课程',
+    FeatureId.schedule ||
+    FeatureId.spoc ||
+    FeatureId.judge ||
+    FeatureId.libbook => '搜索课程',
   };
 
   @protected
@@ -351,24 +345,11 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     );
     final content =
         !widget.isLanding &&
-            widget.feature == FeatureId.libbook &&
-            (widget.query?.view ?? FeatureQueryView.summary) !=
-                FeatureQueryView.libbookBookings
-        ? LibbookReservationFlow(
-            key: _libraryKey,
-            snapshot: widget.snapshot,
-            query: widget.query ?? const FeatureQuery(),
-            cacheEpoch: widget.readCacheEpoch,
-            fallback: defaultContent,
-            onReserve: widget.onLibbookReserveWrite,
-            onQuery: widget.onQuery,
-          )
-        : !widget.isLanding &&
-              widget.feature == FeatureId.cgyy &&
-              {
-                FeatureQueryView.summary,
-                FeatureQueryView.cgyyDayInfo,
-              }.contains(widget.query?.view ?? FeatureQueryView.summary)
+            widget.feature == FeatureId.cgyy &&
+            {
+              FeatureQueryView.summary,
+              FeatureQueryView.cgyyDayInfo,
+            }.contains(widget.query?.view ?? FeatureQueryView.summary)
         ? CgyyReservationFlow(
             snapshot: widget.snapshot,
             query: widget.query ?? const FeatureQuery(),
@@ -594,12 +575,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     onClear: _clearSearch,
   );
 
-  bool get _isLibraryReservation =>
-      !widget.isLanding &&
-      widget.feature == FeatureId.libbook &&
-      (widget.query?.view ?? FeatureQueryView.summary) !=
-          FeatureQueryView.libbookBookings;
-
   bool get _isCgyyReservation =>
       widget.feature == FeatureId.cgyy &&
       {
@@ -662,8 +637,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     onSaveSigninQr: widget.onSaveSigninQr,
     onCheckSigninStatus: widget.onCheckSigninStatus,
     onCgyyCancelWrite: widget.onCgyyCancelWrite,
-    onLibbookReserveWrite: widget.onLibbookReserveWrite,
-    onLibbookCancelWrite: widget.onLibbookCancelWrite,
     onCgyySubmitWrite: widget.onCgyySubmitWrite,
     cgyyFormContext: _cgyyFormContext,
     ygdkFormContext: _ygdkFormContext,

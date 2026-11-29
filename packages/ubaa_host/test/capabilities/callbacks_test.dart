@@ -166,7 +166,7 @@ void _registerCallbackTests() {
     expect(backend.signinQrRead, ('signin-course-41004', Duration.zero));
     expect(backend.signinCourseId, isNull);
 
-    final libbookCancelIntent = await shell.onPrepareLibbookCancelWrite!(
+    final libbookCancelIntent = await shell.libbook.prepareCancel!(
       const LibbookCancelAction(
         bookingId: ' booking-41005 ',
         page: 2,
@@ -202,9 +202,7 @@ void _registerCallbackTests() {
       endTime: ' 09:12 ',
       eligibility: ActionEligibility.allowed,
     );
-    final reserveIntent = await shell.onPrepareLibbookReserveWrite!(
-      libbookAction,
-    );
+    final reserveIntent = await shell.libbook.prepareReserve!(libbookAction);
     expect(reserveIntent.operation, WriteOperation.libbookReserve);
     expect(reserveIntent.intentId, 'intent-libbook-reserve');
     expect(backend.libbookReservation?.areaId, 'area-41007');

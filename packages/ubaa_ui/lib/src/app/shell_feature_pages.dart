@@ -52,6 +52,16 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                 visible: _openedFeature == feature && page.isCurrent,
                 readCacheEpoch: _contentEpoch,
               )
+            : feature == FeatureId.libbook
+            ? LibbookDetailView.forPage(
+                page,
+                access: widget.libbook,
+                onReserve: _hasWriteCommands ? _startLibbookReserveWrite : null,
+                onCancel: _hasWriteCommands ? _startLibbookCancelWrite : null,
+                writeBusy:
+                    _directWriteActive != null || _bykcWriteActive != null,
+                readCacheEpoch: _contentEpoch,
+              )
             : FeatureDetailView(
                 key: page.pageKey,
                 isLanding: page.isLanding,
@@ -98,16 +108,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                         widget.onPrepareCgyyCancelWrite == null
                     ? null
                     : _startCgyyCancelWrite,
-                onLibbookReserveWrite:
-                    !_hasWriteCommands ||
-                        widget.onPrepareLibbookReserveWrite == null
-                    ? null
-                    : _startLibbookReserveWrite,
-                onLibbookCancelWrite:
-                    !_hasWriteCommands ||
-                        widget.onPrepareLibbookCancelWrite == null
-                    ? null
-                    : _startLibbookCancelWrite,
                 onEvaluationWrite:
                     !_hasWriteCommands ||
                         widget.onPrepareEvaluationWrite == null

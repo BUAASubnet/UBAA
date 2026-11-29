@@ -212,7 +212,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startLibbookReserveWrite(LibbookReserveAction action) async {
-    final prepare = widget.onPrepareLibbookReserveWrite;
+    final prepare = widget.libbook.prepareReserve;
     if (prepare == null) return;
     await _runDirectWrite(
       prepare: () => prepare(action),
@@ -222,7 +222,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startLibbookCancelWrite(LibbookCancelAction action) async {
-    final prepare = widget.onPrepareLibbookCancelWrite;
+    final prepare = widget.libbook.prepareCancel;
     if (prepare == null || _writeBusy) return;
     if (!await uiConfirmCancelReservation(
       context,

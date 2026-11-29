@@ -20,15 +20,13 @@ import '../../write/cgyy/form.dart'
     show uiCgyyActionKey, uiCollectCgyyReservation;
 import '../../write/ygdk/draft.dart' show YgdkFormContext;
 import '../../write/ygdk/form.dart' show uiCollectYgdkForm;
-import '../../shared/when.dart' show uiShortDateTime, uiShortRange;
+import '../../shared/when.dart' show uiShortDateTime;
 import '../tag.dart';
 
 part 'evaluation_row.dart';
 part 'cgyy_actions.dart';
 part 'order_row.dart';
 part 'evaluation_actions.dart';
-part 'libbook_actions.dart';
-part 'booking_row.dart';
 part 'ygdk_actions.dart';
 part 'cgyy_form.dart';
 part 'ygdk_form.dart';
@@ -53,8 +51,6 @@ class FeatureDetailList extends StatefulWidget {
     this.onSaveSigninQr,
     this.onCheckSigninStatus,
     this.onCgyyCancelWrite,
-    this.onLibbookReserveWrite,
-    this.onLibbookCancelWrite,
     this.onCgyySubmitWrite,
     this.cgyyFormContext,
     this.ygdkFormContext,
@@ -81,8 +77,6 @@ class FeatureDetailList extends StatefulWidget {
   final SigninQrImageSaver? onSaveSigninQr;
   final SigninStatusChecker? onCheckSigninStatus;
   final CgyyCancelStarter? onCgyyCancelWrite;
-  final LibbookReserveStarter? onLibbookReserveWrite;
-  final LibbookCancelStarter? onLibbookCancelWrite;
   final CgyyReservationStarter? onCgyySubmitWrite;
   final CgyyFormContext? cgyyFormContext;
   final YgdkFormContext? ygdkFormContext;
@@ -220,22 +214,6 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
       }
     }
     final cgyyCancelAction = _cgyyCancelAction(detail);
-    final libbookCancelAction = detail.action<LibbookCancelAction>();
-    final canLibbookCancel =
-        libbookCancelAction?.eligibility == ActionEligibility.allowed &&
-        libbookCancelAction!.bookingId.trim().isNotEmpty &&
-        libbookCancelAction.page > 0 &&
-        libbookCancelAction.limit > 0;
-    if (widget.feature == FeatureId.libbook &&
-        detail.presentation is LibbookBookingPresentation) {
-      return _libbookBookingRow(
-        context,
-        detail,
-        detail.presentation! as LibbookBookingPresentation,
-        libbookCancelAction,
-        canLibbookCancel,
-      );
-    }
     if (widget.feature == FeatureId.cgyy &&
         detail.presentation is CgyyOrderPresentation) {
       return _cgyyOrderRow(
@@ -260,51 +238,22 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
         ),
       );
     }
-    return _buildFallbackCard(
-      context,
-      detail,
-      cgyyCancelAction,
-      libbookCancelAction,
-      canLibbookCancel,
-    );
+    return _buildFallbackCard(context, detail, cgyyCancelAction);
   }
 
   Widget _buildFallbackCard(
     BuildContext context,
     FeatureDetail detail,
     CgyyCancelAction? cgyyCancelAction,
-    LibbookCancelAction? libbookCancelAction,
-    bool canLibbookCancel,
   ) {
-    final libbookReserveAction = detail.action<LibbookReserveAction>();
     final cgyyReservation = _cgyyReserveAction(detail);
     final evaluation = _evaluationSubmitTarget(detail);
     final ygdkAction = _ygdkAction(detail);
-    final canLibbookReserve =
-        libbookReserveAction?.eligibility == ActionEligibility.allowed &&
-        <String>[
-          libbookReserveAction!.areaId,
-          libbookReserveAction.seatId,
-          libbookReserveAction.day,
-          libbookReserveAction.segment,
-          libbookReserveAction.startTime,
-          libbookReserveAction.endTime,
-        ].every((value) => value.trim().isNotEmpty);
     return FeatureDetailCard(
       detail: detail,
       actions: [
         ..._evaluationSelectionFields(setState, evaluation),
-        ..._libbookCancelWriteFields(
-          context,
-          libbookCancelAction,
-          canLibbookCancel,
-        ),
         ..._cgyyCancelWriteFields(cgyyCancelAction),
-        ..._libbookReserveWriteFields(
-          context,
-          libbookReserveAction,
-          canLibbookReserve,
-        ),
         ..._evaluationSubmitFields(evaluation),
         ..._cgyyReserveWriteFields(context, cgyyReservation),
         ..._ygdkWriteFields(context, ygdkAction, detail),
