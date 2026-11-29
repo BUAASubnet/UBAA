@@ -31,6 +31,7 @@ SWIFT_CASE = re.compile(r'(?m)^[ \t]*func\s+(test\w+)\s*\(')
 NAMED_CASE = re.compile(r"""(?mx)^[ \t]*(testWidgets|test|it|group|describe)(\.skip)?\s*\(\s*
                            (['"\x60])((?:\\.|(?!\3)[^\n])*)\3""")
 SKIP_OPTION = re.compile(r',\s*skip:\s*([^\s,)]+)')
+SKIP_ORDER = {'none': 0, 'conditional': 1, 'unconditional': 2}
 COMMENTS = r'//[^\n]*|/\*[\s\S]*?\*/'
 DOUBLE_QUOTED = r'"(?:\\[\s\S]|[^"\\])*"'
 TEXT = re.compile(COMMENTS + r"""|'''[\s\S]*?'''|""" + '"""[\\s\\S]*?"""'
@@ -108,11 +109,11 @@ def named_cases(source, code, ends):
             skip_kind = 'none'
         if match[1] in {'group', 'describe'}:
             if skip_kind != 'none':
-                skipped_groups.append(end)
+                skipped_groups.append((end, skip_kind))
             continue
         body = source[block + 1:ends[block]] if block is not None else source[match.end():index]
-        group_skip = any(opening < group_end for group_end in skipped_groups)
-        yield match[4], body, 'unconditional' if group_skip else skip_kind
+        inherited = (kind for group_end, kind in skipped_groups if opening < group_end)
+        yield match[4], body, max((skip_kind, *inherited), key=SKIP_ORDER.__getitem__)
 
 
 def cases(path, source):
@@ -238,7 +239,7 @@ def findings(root, before, after):
                 continue
             target = candidates.popleft()
         current = new.pop(target)
-        if current.skip_kind == 'unconditional' and previous.skip_kind != 'unconditional':
+        if SKIP_ORDER[current.skip_kind] > SKIP_ORDER[previous.skip_kind]:
             yield identity, '新增跳过', None
         if previous.body != current.body:
             for slot in reversals(identity[0], previous.body, current.body):

@@ -92,10 +92,40 @@ class TestAssertionsTest(unittest.TestCase):
         self.assertIn('新增跳过', self.check(succeeds=False))
 
     def test_Dart条件跳过保持条件通过(self):
-        self.commit('保留条件跳过', {
+        before = "test('连接成功', () {\n  expect(isReady, isTrue);\n}, skip: !Platform.isWindows);\n"
+        self.commit('登记条件跳过', {DART_TEST: before})
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        self.commit('保留条件跳过', {DART_TEST: before.replace('isReady', 'ready')})
+        self.check()
+
+    def test_Dart无条件跳过保持无条件通过(self):
+        before = "test('连接成功', () {\n  expect(isReady, isTrue);\n}, skip: true);\n"
+        self.commit('登记无条件跳过', {DART_TEST: before})
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        self.commit('保留无条件跳过', {DART_TEST: before.replace('isReady', 'ready')})
+        self.check()
+
+    def test_Dart启用用例新增条件跳过仍阻断(self):
+        self.commit('新增条件跳过', {
             DART_TEST: "test('连接成功', () {\n  expect(isReady, isTrue);\n}, skip: !Platform.isWindows);\n",
         })
+        self.assertIn('新增跳过', self.check(succeeds=False))
+
+    def test_Dart条件跳过组扩大为无条件跳过仍阻断(self):
+        before = """group('网络', () {
+  test('连接成功', () {
+    expect(isReady, isTrue);
+  });
+}, skip: !Platform.isWindows);
+"""
+        self.commit('登记条件跳过组', {DART_TEST: before})
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        self.commit('保留条件跳过组', {DART_TEST: before.replace('isReady', 'ready')})
         self.check()
+        self.commit('无条件跳过组', {
+            DART_TEST: before.replace('isReady', 'ready').replace('!Platform.isWindows', 'true'),
+        })
+        self.assertIn('新增跳过', self.check(succeeds=False))
 
     def test_只在合并提交反转的断言也需要说明(self):
         branch = self.git('branch', '--show-current').strip()
