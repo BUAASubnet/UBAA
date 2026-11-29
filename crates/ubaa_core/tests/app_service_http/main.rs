@@ -10,9 +10,9 @@ use std::{
 use ubaa_core::facade::{
     ErrorKind, SharedAccountGuard, UbaaClient,
     app_service::{
-        AppServiceConfig, BatchDisposition, ConfirmedAccount, Consent, CounterDimensions,
-        CounterEvent, CounterResult, EraseAttempt, ErrorDimensions, ErrorEvent, Feature, Platform,
-        Route, Surface, TelemetryEvent, TimingBucket, TimingDimensions, TimingMetric,
+        AppServiceConfig, ConfirmedAccount, Consent, CounterDimensions, CounterEvent,
+        CounterResult, EraseAttempt, ErrorDimensions, ErrorEvent, Feature, Platform, Route,
+        Surface, TelemetryEvent, TimingBucket, TimingDimensions, TimingMetric,
     },
 };
 
@@ -167,16 +167,16 @@ async fn upload_retry_and_erase_over_http() {
     }
 
     let lost = gui.upload_once().await.unwrap();
-    assert_eq!(lost.last_batch, Some(BatchDisposition::Retry));
+    assert_eq!(format!("{:?}", lost.last_batch), "Some(Retry)");
     let retried = gui.upload_once().await.unwrap();
-    assert_eq!(retried.last_batch, Some(BatchDisposition::Accepted));
+    assert_eq!(format!("{:?}", retried.last_batch), "Some(Accepted)");
     assert!(gui.freeze_next().unwrap().is_none());
 
     assert!(gui.enqueue(&counter, Some(&account)).unwrap());
     let (late, ()) = tokio::join!(gui.upload_once(), erase_in_another_process(&url));
     assert_eq!(
-        late.unwrap().last_batch,
-        Some(BatchDisposition::InstallErased)
+        format!("{:?}", late.unwrap().last_batch),
+        "Some(InstallErased)"
     );
     assert_eq!(gui.snapshot().unwrap().erasing_install_id, old_install);
     gui.enter_basic().unwrap();
@@ -264,6 +264,6 @@ async fn reject_untrusted_certificate(root: &Path) {
     assert!(app.enqueue(&counter, None).unwrap());
     let batch = app.freeze_next().unwrap().unwrap();
     let upload = app.upload_once().await.unwrap();
-    assert_eq!(upload.last_batch, Some(BatchDisposition::Retry));
+    assert_eq!(format!("{:?}", upload.last_batch), "Some(Retry)");
     assert!(app.freeze_next().unwrap().unwrap().id() == batch.id());
 }

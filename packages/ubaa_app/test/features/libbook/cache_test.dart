@@ -7,7 +7,11 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 
 void main() {
   setUpAll(() => RustLib.initMock(api: _Api()));
-  setUp(() => _Cache.hasBookings = true);
+  setUp(() {
+    _Cache.hasBookings = true;
+    _Cache.parameters = null;
+    _Cache.areaParameters = null;
+  });
   test('同一预约页区分本次读取、离线、部分刷新沿用旧值和合法空页', () async {
     final client = _Client()..empty = false;
     final backend = BridgeBackend(client, configDirectory: '/synthetic');

@@ -69,7 +69,6 @@ impl std::fmt::Debug for YgdkCredential {
 }
 
 /// iClass 业务凭据，只在当前路线的内存状态中保存。
-#[allow(dead_code)]
 #[derive(Clone)]
 pub(crate) struct SigninCredential {
     pub(crate) user_id: String,

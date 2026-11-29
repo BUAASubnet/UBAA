@@ -25,6 +25,7 @@ void main() {
   setUp(() {
     api.calls = 0;
     api.values = null;
+    api.context = null;
     api.handle = _Handle();
   });
   test('在线投影不等待未完成的日程打开或缓存密钥，打开后才使用覆盖', () async {
