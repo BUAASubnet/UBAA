@@ -3,11 +3,15 @@ import importlib.util
 import os
 import unittest
 import subprocess
+import sys
 import tempfile
 import zipfile
 from unittest.mock import patch
 from pathlib import Path
 ROOT = Path(__file__).resolve().parents[3]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 spec = importlib.util.spec_from_file_location('ci_plan', ROOT / 'scripts/check/ci/plan.py')
 plan = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(plan)
@@ -16,6 +20,46 @@ changes = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(changes)
 
 class SelectionTest(unittest.TestCase):
+    def test_dev按构建输入选择目标和矩阵(self):
+        cases = {
+            'apps/ubaa_flutter/ios/Runner/AppDelegate.swift': ({'ios-simulator'}, ['ios-simulator']),
+            'packages/ubaa_bindings/android/build.gradle': ({'android-apk'}, ['android-apk'] * 3),
+            'packages/ubaa_platform/native/linux/command_materials.cc': ({'cli', 'linux-bundle'}, ['linux']),
+            'apps/ubaa_flutter/linux/CMakeLists.txt': ({'linux', 'linux-bundle'}, ['linux']),
+            'apps/ubaa_flutter/bin/ubaa.dart': ({'cli', 'linux-bundle'}, ['linux']),
+            'packages/connectivity_plus_ohos/ohos/src/main/ets/Plugin.ets': ({'ohos'}, []),
+            'docs/project/status.md': (set(), []),
+        }
+        for source, (expected, platforms) in cases.items():
+            with self.subTest(source=source):
+                targets = changes.select([source])['build_targets']
+                self.assertEqual(set(targets), expected)
+                self.assertEqual([row['platform'] for row in changes.native_matrix(targets)['include']],
+                                 platforms)
+
+    def test_平台手写文件必须有构建目标(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            init_git_fixture(root)
+            owned = root / 'apps/ubaa_flutter/linux/runner/runner.cc'
+            owned.parent.mkdir(parents=True)
+            owned.write_text('// 合成夹具\n', encoding='utf-8')
+            self.assertEqual(changes.unowned_platform_sources(root), [])
+
+            relative = 'packages/ubaa_app/windows/unowned.cc'
+            unowned = root / relative
+            unowned.parent.mkdir(parents=True)
+            unowned.write_text('// 合成夹具\n', encoding='utf-8')
+            self.assertEqual(changes.unowned_platform_sources(root), [relative])
+
+    def test_dev复用合并验收的生成选择(self):
+        for source, expected in (('crates/ubaa_flutter_bridge/src/api/simple.rs', True),
+                                 ('crates/ubaa_core/src/features/finance/parser.rs', False)):
+            with self.subTest(source=source):
+                self.assertEqual(changes.select([source])['codegen'], expected)
+                self.assertEqual(changes.select([source])['codegen'],
+                                 plan.codegen_required([source]))
+
     def test_夜间只跳过同一dev提交实际通过的运行(self):
         spec = importlib.util.spec_from_file_location('ci_nightly', ROOT / 'scripts/check/ci/nightly.py')
         nightly = importlib.util.module_from_spec(spec)

@@ -95,6 +95,7 @@ script-check scope="all":
 _script-contracts:
     just script-test
     just integration-check
+    python3 scripts/check/ci/changes.py check-build-inputs
     just structure-source-check
     just contract-version-check
     python3 scripts/tests/structure/contract_shape_fixtures.py ContractShapeTest.test_CLI字段类型变化必须升版并更新快照
