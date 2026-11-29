@@ -27,7 +27,7 @@ import '../../runtime.dart'
         RequiredRecoveryOperation;
 import 'auth/required_session.dart';
 import 'auth/network.dart';
-import 'auth/shared_logout.dart';
+import 'backend_lifecycle.dart';
 import 'auth/session.dart'
     show
         bridgeAuthStatus,
@@ -35,7 +35,6 @@ import 'auth/session.dart'
         bridgeCancelInteractiveLogin,
         bridgeContinueInteractiveLogin,
         bridgeDiscardInteractiveCaptcha,
-        bridgeDispose,
         bridgeLogin,
         bridgeLoginRequiredRoute,
         bridgeLogout,
@@ -52,7 +51,6 @@ import 'cache/lifecycle.dart'
         bridgeCacheUsage,
         bridgeClearBusinessCache,
         bridgeClearOrRebuildBusinessCache,
-        bridgeOfflineSerial,
         bridgeOpenOfflineAccount,
         bridgeWithOfflineRead;
 import 'features/bykc/reader.dart' show bridgeLoadBykcFeature;
@@ -238,8 +236,36 @@ class BridgeBackend
   BridgeClient get client => _context.client;
   String? get configDirectory => _context.configDirectory;
 
+  late final _lifecycle = BridgeBackendLifecycle(
+    _context,
+    agenda: () => agenda,
+    appService: _appService,
+  );
+
   @override
-  Future<void>? _closing;
+  Future<void> bindSharedAccount(SharedAccountBinding binding) =>
+      _lifecycle.bindSharedAccount(binding, () => client);
+  @override
+  Future<void> logoutSharedAccount(
+    SharedAccountBinding revoked, {
+    required bool clearCache,
+  }) => _lifecycle.logoutSharedAccount(
+    revoked,
+    clearCache: clearCache,
+    clearAppServiceAccount: clearAppServiceAccount,
+  );
+  @override
+  String exportRawDiagnostics() => _lifecycle.exportRawDiagnostics();
+  @override
+  void endLocalSession() => _lifecycle.endLocalSession();
+  @override
+  Future<void> deactivateOfflineAccount() =>
+      _lifecycle.deactivateOfflineAccount();
+  @override
+  Future<void> clearOfflineAccount({required String accountId}) =>
+      _lifecycle.clearOfflineAccount(accountId: accountId);
+  @override
+  Future<void> dispose() => _lifecycle.dispose();
 }
 
 Future<void> disposeIncompatibleBridgeClient(BridgeClient client) async {
