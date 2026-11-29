@@ -1,11 +1,14 @@
-"""识别测试差异中的断言反转、跳过和整例删除。"""
+"""识别提交后仍保留的断言反转、跳过和整例删除。"""
 import argparse
-from collections import Counter
-from difflib import unified_diff
+import ast
+from collections import Counter, defaultdict, deque
+from dataclasses import dataclass
+from difflib import SequenceMatcher
 import os
 from pathlib import Path
 import re
 import sys
+from textwrap import dedent
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lib'))
@@ -20,22 +23,26 @@ POLARITY = {name: (positive, side) for positive, negative in MIRRORS
             for side, name in enumerate((positive, negative))}
 ASSERTION = re.compile(r'(?m)^\s*(assert(?:_eq|_ne)?!|expect)\s*\(([^;]*?)\)\s*;')
 MATCHER = re.compile(r'(?s)(.+),\s*(' + '|'.join(POLARITY) + r')\s*(?:,\s*(?:reason:.*)?)?')
-SKIP_OPTION = r'(?:^|[,(])[ \t]*skip:\s*(?!(?:false|null)\b)[^\s,)]'
-SKIP_PATTERNS = {
-    '.rs': r'^#\s*\[\s*ignore\b',
-    '.dart': SKIP_OPTION,
-    '.py': r'^(?:@(?:unittest\.|pytest\.mark\.)skip\b|self\.skipTest\s*\()',
-}
-JS_SKIP = r'^(?:test|it|describe)\.skip\s*\(|' + SKIP_OPTION
 COVERAGE = re.compile(r'^覆盖由哪里保留[：:][ \t]*\S.*$', re.M)
-TEST_CASES = {
-    '.rs': re.compile(r'(?m)^\s*#\[(?:\w+::)*test\b[^\n]*\]\s*'
-                      r'(?:#\[[^\n]*\]\s*)*(?:async\s+)?fn\s+(\w+)'),
-    '.py': re.compile(r'(?m)^\s*(?:async\s+)?def\s+(test_\w+)\s*\('),
-    '.swift': re.compile(r'(?m)^\s*func\s+(test\w+)\s*\('),
-}
-NAMED_CASE = re.compile(r"""(?mx)^\s*(?:testWidgets|test|it)(?:\.skip)?\s*\(\s*
-                           (['"`])((?:\\.|(?!\1)[^\n])*)\1""")
+RUST_CASE = re.compile(r'(?m)^[ \t]*((?:#\[[^\n]*\]\s*)+)(?:async\s+)?fn\s+(\w+)')
+RUST_TEST = re.compile(r'#\[\s*(?:\w+::)*test\b')
+RUST_SKIP = re.compile(r'#\[\s*(?:ignore\b|cfg_attr\(\s*test\s*,\s*ignore\b)')
+SWIFT_CASE = re.compile(r'(?m)^[ \t]*func\s+(test\w+)\s*\(')
+NAMED_CASE = re.compile(r"""(?mx)^[ \t]*(testWidgets|test|it|group|describe)(\.skip)?\s*\(\s*
+                           (['"\x60])((?:\\.|(?!\3)[^\n])*)\3""")
+SKIP_OPTION = re.compile(r',\s*skip:\s*([^\s,)]+)')
+COMMENTS = r'//[^\n]*|/\*[\s\S]*?\*/'
+DOUBLE_QUOTED = r'"(?:\\[\s\S]|[^"\\])*"'
+TEXT = re.compile(COMMENTS + r"""|'''[\s\S]*?'''|""" + '"""[\\s\\S]*?"""'
+                  + r"""|'(?:\\[\s\S]|[^'\\])*'|\x60(?:\\[\s\S]|[^\x60\\])*\x60|""" + DOUBLE_QUOTED)
+RUST_TEXT = re.compile(COMMENTS + r'''|(?:br|cr|r)(\#*)"[\s\S]*?"\1|'''
+                       + DOUBLE_QUOTED + r"""|'(?:\\[^\n]|[^'\\\n])'""")
+
+
+@dataclass(frozen=True)
+class Case:
+    body: str
+    skipped: bool
 
 
 def test_path(path):
@@ -47,97 +54,220 @@ def test_path(path):
     )
 
 
-def test_cases(path, source):
-    pattern = TEST_CASES.get(Path(path).suffix)
-    return Counter(pattern.findall(source) if pattern else
-                   (match[2] for match in NAMED_CASE.finditer(source)))
+def masked(source, suffix):
+    pattern = RUST_TEXT if suffix == '.rs' else TEXT
+    return pattern.sub(lambda match: re.sub(r'[^\n]', ' ' if match[0].startswith('/') else '~',
+                                            match[0]), source)
 
 
-def assertions(source):
-    found = Counter()
-    for match in ASSERTION.finditer(source):
-        method, args = match.groups()
-        args = args.strip()
-        if method == 'expect':
-            matcher = MATCHER.fullmatch(args)
-            if matcher:
-                body, name = matcher.groups()
-                key, side = POLARITY[name]
-            else:
-                key = 'expect'
-                wrapped = re.fullmatch(r'(?s)(.+),\s*isNot\(\s*(.+?)\s*\)\s*,?', args)
-                side = int(wrapped is not None)
-                body = f'{wrapped[1]}, {wrapped[2]}' if wrapped else args.removesuffix(',')
-        elif method == 'assert!':
-            side = int(args.startswith('!'))
-            body = args.removeprefix('!') if side else args
-            key = method
-        else:
-            key = 'assert_eq!'
-            body = args
-            side = int(method == 'assert_ne!')
-            matcher = MATCHER.fullmatch(args)
-            if matcher and matcher[2] in {'true', 'false'}:
-                body, name = matcher.groups()
-                key, negated = POLARITY[name]
-                side ^= negated
-        found[(key, ' '.join(body.split()), side)] += 1
-    return found
+def delimiters(code):
+    stack, ends = [], {}
+    for match in re.finditer(r'[][{}()]', code):
+        if match[0] in ('[', '{', '('):
+            stack.append(match.start())
+        elif stack:
+            ends[stack.pop()] = match.start()
+    return ends
 
 
-def findings(path, before, after):
-    old_assertions, new_assertions = assertions(before), assertions(after)
-    removed = old_assertions - new_assertions
-    added = new_assertions - old_assertions
-    for kind, expression, side in removed:
-        if (kind, expression, 1 - side) in added:
-            yield '断言反转', (kind, expression, side)
-    additions = (line[1:].strip() for line in unified_diff(
-        before.splitlines(), after.splitlines(), n=0, lineterm='',
-    ) if line.startswith('+') and not line.startswith('+++'))
-    skip = SKIP_PATTERNS.get(Path(path).suffix, JS_SKIP)
-    added_code = '\n'.join(line for line in additions if not line.startswith(('//', '# ', '*')))
-    for match in re.finditer(skip, added_code, re.M):
-        line_end = added_code.find('\n', match.end())
-        yield '新增跳过', added_code[match.start():None if line_end == -1 else line_end]
-    for name in test_cases(path, before) - test_cases(path, after):
-        yield '整例删除', name
-
-
-def changed_tests(root, parent, commit):
-    changes = git(root, 'diff', '--name-status', '-z', '--find-renames', parent, commit, '--')
-    fields = iter(changes.decode().split('\0')[:-1])
-    for status, old in zip(fields, fields):
-        new = next(fields) if status.startswith(('R', 'C')) else old
-        old_test, new_test = test_path(old), test_path(new)
-        if not (old_test or new_test):
+def python_cases(source):
+    lines = source.splitlines(keepends=True)
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) or not node.name.startswith('test_'):
             continue
-        before = git(root, 'show', f'{parent}:{old}').decode() if old_test and status != 'A' else ''
-        after = git(root, 'show', f'{commit}:{new}').decode() if new_test and status != 'D' else ''
-        yield new if new_test else old, before, after
+        body = ''.join(lines[node.body[0].lineno - 1:node.end_lineno])
+        skipped = (any(ast.unparse(decorator).split('(')[0] in {'unittest.skip', 'pytest.mark.skip'}
+                       for decorator in node.decorator_list) or
+                   any(isinstance(call, ast.Call) and ast.unparse(call.func) == 'self.skipTest'
+                       for call in ast.walk(node)))
+        yield node.name, body, skipped
+
+
+def named_cases(source, code, ends):
+    skipped_groups = []
+    for match in NAMED_CASE.finditer(source):
+        opening = code.find('(', match.start(), match.end())
+        if opening not in ends:
+            continue
+        end = ends[opening]
+        # 只在调用层查找 skip，跳过回调体与其他嵌套表达式。
+        index, block = match.end(), None
+        while index < end and not (option := SKIP_OPTION.match(code, index)):
+            if code[index] == '{':
+                block = index
+            index = ends.get(index, index) + 1
+        skipped = bool(match[2]) or (index < end and option[1] not in {'false', 'null'})
+        if match[1] in {'group', 'describe'}:
+            if skipped:
+                skipped_groups.append(end)
+            continue
+        body = source[block + 1:ends[block]] if block is not None else source[match.end():index]
+        yield match[4], body, skipped or any(opening < group_end for group_end in skipped_groups)
+
+
+def cases(path, source):
+    suffix = Path(path).suffix
+    if suffix == '.py':
+        yield from python_cases(source)
+        return
+    code = masked(source, suffix)
+    ends = delimiters(code)
+    if suffix not in {'.rs', '.swift'}:
+        yield from named_cases(source, code, ends)
+        return
+    pattern = RUST_CASE if suffix == '.rs' else SWIFT_CASE
+    for match in pattern.finditer(code):
+        if suffix == '.rs':
+            attrs, name = match.groups()
+            if not RUST_TEST.search(attrs):
+                continue
+            skipped = bool(RUST_SKIP.search(attrs))
+        else:
+            name, skipped = match[1], False
+        opening = code.find('{', match.end())
+        if opening in ends:
+            yield name, source[opening + 1:ends[opening]], skipped
+
+
+def assertion(method, args):
+    args = args.strip()
+    if method == 'expect':
+        matcher = MATCHER.fullmatch(args)
+        if matcher:
+            body, name = matcher.groups()
+            key, side = POLARITY[name]
+        else:
+            key = 'expect'
+            wrapped = re.fullmatch(r'(?s)(.+),\s*isNot\(\s*(.+?)\s*\)\s*,?', args)
+            side = int(wrapped is not None)
+            body = f'{wrapped[1]}, {wrapped[2]}' if wrapped else args.removesuffix(',')
+    elif method == 'assert!':
+        side = int(args.startswith('!'))
+        body = args.removeprefix('!') if side else args
+        key = method
+    else:
+        key = 'assert_eq!'
+        body = args
+        side = int(method == 'assert_ne!')
+        matcher = MATCHER.fullmatch(args)
+        if matcher and matcher[2] in {'true', 'false'}:
+            body, name = matcher.groups()
+            key, negated = POLARITY[name]
+            side ^= negated
+    return key, ' '.join(body.split()), side
+
+
+def assertion_parts(body, suffix):
+    code = masked(body, suffix)
+    parts, cursor, slot = [], 0, 0
+    for match in ASSERTION.finditer(body):
+        if code[match.start(1)] != match[1][0]:
+            continue
+        parts.extend(line.strip() for line in body[cursor:match.start()].splitlines() if line.strip())
+        if not parts or isinstance(parts[-1], str):
+            parts.append([])
+        parts[-1].append((slot, assertion(*match.groups())))
+        slot += 1
+        cursor = match.end()
+    parts.extend(line.strip() for line in body[cursor:].splitlines() if line.strip())
+    return parts
+
+
+def aligned(before, after, key):
+    matcher = SequenceMatcher(None, list(map(key, before)), list(map(key, after)), autojunk=False)
+    for _, old_start, old_end, new_start, new_end in matcher.get_opcodes():
+        if old_end - old_start == new_end - new_start:
+            yield from zip(before[old_start:old_end], after[new_start:new_end])
+
+
+def reversals(path, before, after):
+    suffix = Path(path).suffix
+    old_parts, new_parts = assertion_parts(before, suffix), assertion_parts(after, suffix)
+    for old, new in aligned(old_parts, new_parts, lambda part: part if isinstance(part, str) else None):
+        if isinstance(old, str) or isinstance(new, str):
+            continue
+        # 相邻断言按原有顺序配对。数量变化时先定位原样保留的断言。
+        pairs = zip(old, new) if len(old) == len(new) else aligned(old, new, lambda item: item[1])
+        for (slot, (kind, expression, side)), (_, updated) in pairs:
+            if updated == (kind, expression, 1 - side):
+                yield slot
+
+
+def case_map(path, source):
+    counts = Counter()
+    for name, body, skipped in cases(path, source):
+        counts[name] += 1
+        yield (path, name, counts[name]), Case(dedent(body).strip('\n'), skipped)
+
+
+def findings(root, before, after):
+    old, new = {}, {}
+    changes = git(root, 'diff', '--name-status', '-z', '--no-renames', before, after, '--')
+    fields = iter(changes.decode().split('\0')[:-1])
+    for status, path in zip(fields, fields):
+        if not test_path(path):
+            continue
+        if status != 'A':
+            old.update(case_map(path, git(root, 'show', f'{before}:{path}').decode()))
+        if status != 'D':
+            new.update(case_map(path, git(root, 'show', f'{after}:{path}').decode()))
+
+    def body_key(identity, case):
+        return Path(identity[0]).suffix, case.body
+
+    # 同名同文件先配对，再用原样保留的测试体配对改名和跨文件移动。
+    unmatched = defaultdict(deque)
+    for identity in sorted(new.keys() - old.keys()):
+        unmatched[body_key(identity, new[identity])].append(identity)
+    for identity, previous in old.items():
+        target = identity
+        if identity not in new:
+            candidates = unmatched[body_key(identity, previous)]
+            if not candidates:
+                yield identity, '整例删除', None
+                continue
+            target = candidates.popleft()
+        current = new.pop(target)
+        if current.skipped and not previous.skipped:
+            yield identity, '新增跳过', None
+        if previous.body != current.body:
+            for slot in reversals(identity[0], previous.body, current.body):
+                yield identity, '断言反转', slot
+    for identity, current in new.items():
+        if current.skipped:
+            yield identity, '新增跳过', None
 
 
 def check(root, base):
     if not base or set(base) == {'0'}:
         print('T4 未指定提交比较基线')
         return
-    errors = []
     revision = git(root, 'rev-parse', '--verify', '--end-of-options', f'{base}^{{commit}}').decode().strip()
-    history = git(root, 'rev-list', '--parents', f'{revision}..HEAD').decode().splitlines()
+    head = git(root, 'rev-parse', 'HEAD').decode().strip()
+    pending = {head: set(findings(root, revision, head))}
+    if pending[head]:
+        history = git(root, 'rev-list', '--topo-order', '--parents', f'{revision}..{head}').decode().splitlines()
+    else:
+        history = []
+    errors, measured = set(), {revision: set()}
     for entry in history:
         commit, *parents = entry.split()
-        message = git(root, 'show', '-s', '--format=%b', commit).decode()
-        if not parents or COVERAGE.search(message):
+        remaining = pending.pop(commit, set())
+        if not remaining:
             continue
-        by_parent = [{(path, reason, symbol)
-                      for path, before, after in changed_tests(root, parent, commit)
-                      for reason, symbol in findings(path, before, after)}
-                     for parent in parents]
-        # 合并时继承任一父提交的改动，已由该提交自己的说明承担。
-        for path, reason in sorted({(path, reason) for path, reason, _ in set.intersection(*by_parent)}):
-            errors.append(f'{commit[:10]} {path}（{reason}）')
+        introduced = remaining.copy()
+        for parent in parents:
+            if parent not in measured:
+                measured[parent] = set(findings(root, revision, parent))
+            inherited = remaining & measured[parent]
+            introduced -= inherited
+            if inherited:
+                pending.setdefault(parent, set()).update(inherited)
+        if introduced and not COVERAGE.search(git(root, 'show', '-s', '--format=%b', commit).decode()):
+            errors.update((commit[:10], path, reason) for (path, _, _), reason, _ in introduced)
     if errors:
-        raise ValueError('T4 请在对应提交正文中补充「覆盖由哪里保留」一行\n' + '\n'.join(errors))
+        raise ValueError('T4 请在对应提交正文中补充「覆盖由哪里保留」一行\n' +
+                         '\n'.join(f'{commit} {path}（{reason}）' for commit, path, reason in sorted(errors)))
     print('T4 测试差异检查通过')
 
 

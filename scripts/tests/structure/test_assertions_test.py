@@ -91,6 +91,80 @@ class TestAssertionsTest(unittest.TestCase):
         })
         self.assertIn('断言反转', self.check(succeeds=False))
 
+    def test_同一用例的两处反转不会抵销(self):
+        before = """test('换日期', () {
+  expect(next, findsOneWidget);
+  changeDate();
+  expect(next, findsNothing);
+});
+"""
+        self.commit('登记换日前后断言', {DART_TEST: before})
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        after = before.replace('findsOneWidget', '待替换').replace(
+            'findsNothing', 'findsOneWidget').replace('待替换', 'findsNothing')
+        self.commit('互换前后断言', {DART_TEST: after})
+        self.assertIn('断言反转', self.check(succeeds=False))
+
+    def test_等价断言和另一个用例新增空结果不会配成反转(self):
+        before = """test('换日期之后', () {
+  expect(next, findsOneWidget);
+});
+test('初始状态', () {
+  openForm();
+});
+"""
+        self.commit('登记两个用例', {DART_TEST: before})
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        self.commit('等价改写并补充空结果验证', {DART_TEST: before.replace(
+            'next, findsOneWidget', 'next.evaluate().length, 1').replace(
+            '  openForm();', '  openForm();\n  expect(next, findsNothing);')})
+        self.check()
+
+    def test_测试体改名和跨文件移动保留覆盖但真正删除仍阻断(self):
+        body = """test('连接成功', () {
+  expect(isReady, isTrue);
+});
+"""
+        other = 'packages/sample/test/other_test.dart'
+        existing = "test('另一项检查', () { expect(items, isEmpty); });\n"
+        self.commit('登记目标文件', {other: existing})
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        self.commit('只改测试名', {DART_TEST: body.replace('连接成功', '连接已就绪')})
+        self.check()
+        self.commit('移到现有测试文件', {
+            DART_TEST: None, other: existing + body.replace('连接成功', '连接已就绪'),
+        })
+        self.check()
+        self.commit('删掉移入的测试', {other: existing})
+        self.assertIn(f'{DART_TEST}（整例删除）', self.check(succeeds=False))
+
+    def test_修改跳过理由不阻断(self):
+        before = '#[test]\n#[ignore = "旧理由"]\nfn available() { assert!(is_ready); }\n'
+        self.commit('登记已跳过的测试', {RUST_TEST: before})
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        self.commit('解释跳过原因', {RUST_TEST: before.replace('旧理由', '新理由')})
+        self.check()
+
+    def test_Rust新增条件跳过仍阻断(self):
+        self.commit('测试编译时跳过', {
+            RUST_TEST: '#[test]\n#[cfg_attr(test, ignore)]\nfn available() {\n    assert!(is_ready);\n}\n',
+        })
+        self.assertIn(f'{RUST_TEST}（新增跳过）', self.check(succeeds=False))
+
+    def test_已恢复的反转不报只追溯最后保留的反转(self):
+        before = "test('连接成功', () {\n  expect(isReady, isTrue);\n});\n"
+        after = before.replace('isTrue', 'isFalse')
+        self.commit('暂时反转断言', {DART_TEST: after})
+        temporary = self.git('rev-parse', '--short=10', 'HEAD').strip()
+        self.commit('恢复断言', {DART_TEST: before})
+        self.check()
+        self.commit('推送保留的反转', {DART_TEST: after})
+        retained = self.git('rev-parse', '--short=10', 'HEAD').strip()
+        self.commit('继续修改说明', {'notes.md': '补充'})
+        error = self.check(succeeds=False)
+        self.assertIn(retained, error)
+        self.assertNotIn(temporary, error)
+
 
 if __name__ == '__main__':
     unittest.main()
