@@ -140,6 +140,8 @@ structure-source-check: layout-check module-check
 
 structure-dart-check:
     python3 scripts/check/structure/dart_guard.py
+    python3 scripts/tests/structure/cli_guard_fixtures.py
+    python3 scripts/check/structure/cli_guard.py
     python3 scripts/tests/structure/contract_shape_fixtures.py ContractShapeTest.test_Bridge字段类型变化必须升版并更新快照
     python3 scripts/check/structure/contract_shape.py bridge
 
