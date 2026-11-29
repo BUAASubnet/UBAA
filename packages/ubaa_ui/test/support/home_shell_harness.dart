@@ -166,10 +166,6 @@ class _HomeShellHarnessState extends State<HomeShellHarness> {
       onCaptureYgdkPhoto: shell.onCaptureYgdkPhoto,
       onDiscardWriteIntent: shell.onDiscardWriteIntent,
       onCommitWrite: shell.onCommitWrite,
-      onWriteSuccess: shell.onWriteSuccess,
-      onVerifyCgyyReceipt: shell.onVerifyCgyyReceipt,
-      onVerifyCgyyCancellation: shell.onVerifyCgyyCancellation,
-      onRefreshEvaluationAfterWrite: shell.onRefreshEvaluationAfterWrite,
       onRefreshYgdkAfterWrite: shell.onRefreshYgdkAfterWrite,
     );
   }

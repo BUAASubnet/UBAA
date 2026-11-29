@@ -369,13 +369,6 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
           : null,
       onDiscardWriteIntent: _controller.discardWriteIntent,
       onCommitWrite: _commitWrite,
-      onWriteSuccess: (operation, readbackQuery) =>
-          _controller.refreshAfterWrite(operation, readbackQuery),
-      onVerifyCgyyReceipt: _controller.matchesCgyyReceipt,
-      onVerifyCgyyCancellation: _controller.verifyCgyyCancellation,
-      onRefreshEvaluationAfterWrite: hasEvaluationSubmissionCapabilities
-          ? _controller.refreshEvaluationAfterWrite
-          : null,
       onRefreshYgdkAfterWrite: hasYgdkSubmissionCapabilities
           ? _controller.refreshYgdkAfterWrite
           : null,

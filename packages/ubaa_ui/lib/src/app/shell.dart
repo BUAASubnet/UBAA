@@ -180,10 +180,6 @@ class UbaaMainShell extends StatefulWidget {
     this.spocClassroomAccess,
     this.onDiscardWriteIntent,
     this.onCommitWrite,
-    this.onWriteSuccess,
-    this.onVerifyCgyyReceipt,
-    this.onVerifyCgyyCancellation,
-    this.onRefreshEvaluationAfterWrite,
     this.onRefreshYgdkAfterWrite,
     super.key,
   });
@@ -317,11 +313,6 @@ class UbaaMainShell extends StatefulWidget {
   final YgdkPhotoPicker? onCaptureYgdkPhoto;
   final WriteIntentDiscarder? onDiscardWriteIntent;
   final Future<WriteCommitResult> Function(String intentId)? onCommitWrite;
-  final WriteSuccessHandler? onWriteSuccess;
-
-  final CgyyReceiptVerifier? onVerifyCgyyReceipt;
-  final CgyyCancellationVerifier? onVerifyCgyyCancellation;
-  final EvaluationSubmissionRefresher? onRefreshEvaluationAfterWrite;
   final YgdkSubmissionRefresher? onRefreshYgdkAfterWrite;
 
   @override

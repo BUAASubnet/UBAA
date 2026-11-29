@@ -48,6 +48,10 @@ Widget coordinatedShell({
   key: key,
   loadSupplement: onLoadHomeSupplement,
   onWritePrepareAttempt: onWritePrepareAttempt,
+  onWriteSuccess: onWriteSuccess,
+  onVerifyCgyyReceipt: onVerifyCgyyReceipt,
+  onVerifyCgyyCancellation: onVerifyCgyyCancellation,
+  onRefreshEvaluationAfterWrite: onRefreshEvaluationAfterWrite,
   shell: UbaaMainShell(
     user: user,
     snapshots: snapshots,
@@ -88,10 +92,6 @@ Widget coordinatedShell({
     onCaptureYgdkPhoto: onCaptureYgdkPhoto,
     onDiscardWriteIntent: onDiscardWriteIntent,
     onCommitWrite: onCommitWrite,
-    onWriteSuccess: onWriteSuccess,
-    onVerifyCgyyReceipt: onVerifyCgyyReceipt,
-    onVerifyCgyyCancellation: onVerifyCgyyCancellation,
-    onRefreshEvaluationAfterWrite: onRefreshEvaluationAfterWrite,
     onRefreshYgdkAfterWrite: onRefreshYgdkAfterWrite,
   ),
 );
@@ -99,6 +99,10 @@ Widget coordinatedShell({
 class _WriteHarness extends StatefulWidget {
   const _WriteHarness({
     required this.shell,
+    this.onWriteSuccess,
+    this.onVerifyCgyyReceipt,
+    this.onVerifyCgyyCancellation,
+    this.onRefreshEvaluationAfterWrite,
     this.loadSupplement,
     this.onWritePrepareAttempt,
     super.key,
@@ -106,6 +110,10 @@ class _WriteHarness extends StatefulWidget {
   final Future<FeatureResult> Function(HomeSupplement, bool)? loadSupplement;
   final ValueChanged<WriteOperation>? onWritePrepareAttempt;
 
+  final WriteSuccessHandler? onWriteSuccess;
+  final CgyyReceiptVerifier? onVerifyCgyyReceipt;
+  final CgyyCancellationVerifier? onVerifyCgyyCancellation;
+  final EvaluationSubmissionRefresher? onRefreshEvaluationAfterWrite;
   final UbaaMainShell shell;
 
   @override
@@ -133,7 +141,7 @@ class _WriteHarnessState extends State<_WriteHarness> {
         }
         await discard(intentId);
       },
-      receiptVerifier: _HarnessReceiptVerifier(() => widget.shell),
+      receiptVerifier: _HarnessReceiptVerifier(() => widget),
     );
   }
 
@@ -191,10 +199,6 @@ class _WriteHarnessState extends State<_WriteHarness> {
           onCaptureYgdkPhoto: shell.onCaptureYgdkPhoto,
           onDiscardWriteIntent: shell.onDiscardWriteIntent,
           onCommitWrite: shell.onCommitWrite,
-          onWriteSuccess: shell.onWriteSuccess,
-          onVerifyCgyyReceipt: shell.onVerifyCgyyReceipt,
-          onVerifyCgyyCancellation: shell.onVerifyCgyyCancellation,
-          onRefreshEvaluationAfterWrite: shell.onRefreshEvaluationAfterWrite,
           onRefreshYgdkAfterWrite: shell.onRefreshYgdkAfterWrite,
         ),
       );
@@ -204,25 +208,25 @@ class _WriteHarnessState extends State<_WriteHarness> {
 
 /// 回调能力可以随父 widget 更新；保留 null，避免虚报已经尝试回读。
 class _HarnessReceiptVerifier extends WriteReceiptVerifier {
-  const _HarnessReceiptVerifier(this.shell);
+  const _HarnessReceiptVerifier(this.harness);
 
-  final UbaaMainShell Function() shell;
-
-  @override
-  WriteSuccessHandler? get refreshAfterWrite => shell().onWriteSuccess;
+  final _WriteHarness Function() harness;
 
   @override
-  CgyyReceiptVerifier? get verifyCgyyReceipt => shell().onVerifyCgyyReceipt;
+  WriteSuccessHandler? get refreshAfterWrite => harness().onWriteSuccess;
+
+  @override
+  CgyyReceiptVerifier? get verifyCgyyReceipt => harness().onVerifyCgyyReceipt;
 
   @override
   CgyyCancellationVerifier? get verifyCgyyCancellation =>
-      shell().onVerifyCgyyCancellation;
+      harness().onVerifyCgyyCancellation;
 
   @override
   YgdkSubmissionRefresher? get refreshYgdkAfterWrite =>
-      shell().onRefreshYgdkAfterWrite;
+      harness().shell.onRefreshYgdkAfterWrite;
 
   @override
   EvaluationSubmissionRefresher? get refreshEvaluationAfterWrite =>
-      shell().onRefreshEvaluationAfterWrite;
+      harness().onRefreshEvaluationAfterWrite;
 }
