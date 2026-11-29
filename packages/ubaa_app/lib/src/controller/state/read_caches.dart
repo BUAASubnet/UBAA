@@ -55,8 +55,40 @@ final class ControllerReadCaches {
     GradesAggregate saved,
   ) {
     final cache = gradesFor(captureScope);
-    // 磁盘读取期间，强制刷新可能已经交付完整的在线统计。
-    return cache.aggregate ??= saved;
+    final existing = cache.aggregate;
+    if (existing == null || _shouldReplaceGrades(existing, saved)) {
+      cache.aggregate = saved;
+    }
+    return cache.aggregate!;
+  }
+
+  bool _shouldReplaceGrades(GradesAggregate existing, GradesAggregate saved) {
+    if (existing.isComplete &&
+        _gradesEvidence(
+          existing,
+        ).every((value) => value.origin == DataOrigin.online)) {
+      return false;
+    }
+    final currentAt = _gradesFetchedAt(existing);
+    final savedAt = _gradesFetchedAt(saved);
+    return savedAt != null && (currentAt == null || savedAt.isAfter(currentAt));
+  }
+
+  Iterable<DataEvidence> _gradesEvidence(GradesAggregate value) sync* {
+    if (value.termsEvidence case final evidence?) yield evidence;
+    for (final term in value.terms) {
+      if (term.result.evidence case final evidence?) yield evidence;
+    }
+  }
+
+  DateTime? _gradesFetchedAt(GradesAggregate value) {
+    DateTime? latest;
+    for (final evidence in _gradesEvidence(value)) {
+      if (latest == null || evidence.fetchedAt.isAfter(latest)) {
+        latest = evidence.fetchedAt;
+      }
+    }
+    return latest;
   }
 
   void invalidate() {
