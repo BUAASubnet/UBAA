@@ -23,7 +23,14 @@ class PagedResults {
         FeatureId.cgyy => query?.view == FeatureQueryView.cgyyOrders,
         FeatureId.libbook => query?.view == FeatureQueryView.libbookBookings,
         FeatureId.ygdk => query?.view == FeatureQueryView.ygdkRecords,
-        _ => false,
+        FeatureId.schedule ||
+        FeatureId.exam ||
+        FeatureId.grades ||
+        FeatureId.classroom ||
+        FeatureId.spoc ||
+        FeatureId.judge ||
+        FeatureId.signin ||
+        FeatureId.evaluation => false,
       };
 
   static int firstPage(FeatureId feature) => feature == FeatureId.cgyy ? 0 : 1;

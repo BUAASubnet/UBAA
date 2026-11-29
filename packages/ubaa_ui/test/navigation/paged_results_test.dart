@@ -21,6 +21,26 @@ FeatureSnapshot page(
 );
 
 void main() {
+  test('当前分页功能只对各自的列表查询开放续页', () {
+    const pagedViews = {
+      FeatureId.bykc: FeatureQueryView.summary,
+      FeatureId.cgyy: FeatureQueryView.cgyyOrders,
+      FeatureId.libbook: FeatureQueryView.libbookBookings,
+      FeatureId.ygdk: FeatureQueryView.ygdkRecords,
+    };
+    for (final feature in FeatureId.values) {
+      final supported = FeatureQueryView.values.where(
+        (view) => PagedResults.supports(feature, FeatureQuery(view: view)),
+      );
+      expect(
+        supported,
+        pagedViews.containsKey(feature) ? [pagedViews[feature]] : isEmpty,
+        reason: feature.name,
+      );
+      expect(PagedResults.supports(feature, null), feature == FeatureId.bykc);
+    }
+  });
+
   for (final ids in [
     <int>[],
     [1, 2],

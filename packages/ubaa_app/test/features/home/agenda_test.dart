@@ -219,6 +219,35 @@ void main() {
     );
     expect(values.exam.single.term, 'resolved-term');
   });
+
+  test('首页待办仅接受各来源已登记的查询', () {
+    const sourceViews = {
+      FeatureId.bykc: {FeatureQueryView.bykcChosenCourses},
+      FeatureId.spoc: {FeatureQueryView.summary},
+      FeatureId.judge: {FeatureQueryView.summary},
+      FeatureId.cgyy: {FeatureQueryView.cgyyOrders},
+      FeatureId.signin: {FeatureQueryView.summary},
+      FeatureId.exam: {FeatureQueryView.summary, FeatureQueryView.examArranged},
+      FeatureId.ygdk: {FeatureQueryView.summary},
+    };
+    for (final feature in FeatureId.values) {
+      for (final view in FeatureQueryView.values) {
+        final snapshot = FeatureSnapshot(
+          feature: feature,
+          status: FeatureLoadStatus.success,
+          readContext: FeatureReadContext(
+            query: FeatureQuery(view: view),
+            requestRevision: 0,
+          ),
+        );
+        expect(
+          homeAgendaSource(snapshot),
+          sourceViews[feature]?.contains(view) ?? false,
+          reason: '${feature.name}/${view.name}',
+        );
+      }
+    }
+  });
   test('首页仅在二维码窗口内投影有在线目标的签到课程', () {
     const start = BridgeAgendaTime(
       rfc3339: '2026-03-24T12:00:00+08:00',
