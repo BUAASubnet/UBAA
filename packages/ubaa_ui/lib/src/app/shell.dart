@@ -53,6 +53,8 @@ import '../features/libbook/access.dart' show LibbookDetailAccess;
 import '../features/libbook/detail_view.dart' show LibbookDetailView;
 import '../features/exam/access.dart' show ExamDetailAccess;
 import '../features/exam/detail_view.dart' show ExamDetailView;
+import '../features/grades/access.dart' show GradesDetailAccess;
+import '../features/grades/detail_view.dart' show GradesDetailView;
 import '../theme.dart';
 import 'account/me.dart' show MeView;
 import 'profile.dart' show ProfileView;
@@ -126,10 +128,7 @@ class UbaaMainShell extends StatefulWidget {
     this.readLibraryLoans,
     this.pendingLibraryLoans = const {},
     this.onRecheckLibraryLoan,
-    this.onLoadAllGrades,
-    this.gradeScoreNotice,
-    this.gradeCheckRoute,
-    this.onConsumeGradeNotice,
+    this.gradesAccess = const GradesDetailAccess(),
     YgdkDetailAccess ygdkRecordsReadback = const YgdkDetailAccess(),
     this.homeState,
     this.onRefreshHome,
@@ -248,10 +247,7 @@ class UbaaMainShell extends StatefulWidget {
   final LibraryLoansReader? readLibraryLoans;
   final Set<String> pendingLibraryLoans;
   final LibraryLoanRenewStarter? onRecheckLibraryLoan;
-  final GradesAggregateLoader? onLoadAllGrades;
-  final GradeScoreNotice? gradeScoreNotice;
-  final ConnectionMode? gradeCheckRoute;
-  final VoidCallback? onConsumeGradeNotice;
+  final GradesDetailAccess gradesAccess;
   final List<ConnectionMode> activeRoutes;
 
   final String Function()? onReadDiagnostics;
@@ -537,9 +533,9 @@ class _UbaaMainShellState extends WidgetNavigationState {
   }
 
   void _openGradeNotice() {
-    final notice = widget.gradeScoreNotice;
+    final notice = widget.gradesAccess.scoreNotice;
     if (notice == null) return;
-    widget.onConsumeGradeNotice?.call();
+    widget.gradesAccess.consumeNotice?.call();
     _openHomeNavigation(gradeNoticeTarget(notice));
   }
 

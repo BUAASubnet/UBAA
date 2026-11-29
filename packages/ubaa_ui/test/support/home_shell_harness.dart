@@ -115,10 +115,7 @@ class _HomeShellHarnessState extends State<HomeShellHarness> {
       financeService: shell.financeService,
       onOpenAppLink: shell.onOpenAppLink,
       readLibraryLoans: shell.readLibraryLoans,
-      onLoadAllGrades: shell.onLoadAllGrades,
-      gradeScoreNotice: shell.gradeScoreNotice,
-      gradeCheckRoute: shell.gradeCheckRoute,
-      onConsumeGradeNotice: shell.onConsumeGradeNotice,
+      gradesAccess: shell.gradesAccess,
       ygdkRecordsReadback: YgdkDetailAccess(
         recordsReadback: shell.ygdk.recordsReadback,
         loadReminder: shell.ygdk.loadReminder,

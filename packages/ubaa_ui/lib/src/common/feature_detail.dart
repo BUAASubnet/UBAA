@@ -13,7 +13,6 @@ import 'filters/feature_filters.dart'
 import '../theme.dart' show UbaaTheme;
 import '../features/coursework/coursework_overview.dart'
     show CourseworkOverview;
-import '../features/grades/flow.dart' show GradesFlow;
 import '../shared/feature_icons.dart' show uiFeatureIcon;
 import 'state_panel.dart';
 
@@ -43,7 +42,6 @@ class FeatureDetailView extends StatefulWidget {
     this.hasMore = false,
     this.onLoadMore,
     this.visible = true,
-    this.onLoadAllGrades,
     this.writeBusy = false,
     required this.snapshot,
     this.query,
@@ -67,7 +65,6 @@ class FeatureDetailView extends StatefulWidget {
   final Future<void> Function()? onLoadMore;
   final bool isLanding;
   final bool visible;
-  final GradesAggregateLoader? onLoadAllGrades;
 
   /// 一点即完成的写入进行中，期间禁用其他写操作按钮。
   final bool writeBusy;
@@ -282,16 +279,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
         ),
       ],
     );
-    final content = !widget.isLanding && widget.feature == FeatureId.grades
-        ? GradesFlow(
-            snapshot: widget.snapshot,
-            visible: widget.visible,
-            cacheEpoch: widget.readCacheEpoch,
-            filter: _searchController.text,
-            fallback: defaultContent,
-            loader: widget.onLoadAllGrades,
-          )
-        : wrapDetails(defaultContent);
+    final content = wrapDetails(defaultContent);
     final controls = _activeFilterControls;
     final switchView = widget.onSwitchView;
     final showToolbar = showsToolbar && !_hasNothingToFilter;

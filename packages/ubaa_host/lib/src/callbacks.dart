@@ -280,13 +280,15 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
             : null,
         onCancelImport: _controller.cancelScheduleImport,
       ),
-      onLoadAllGrades: (forceRefresh, onProgress) => _controller.loadAllGrades(
-        forceRefresh: forceRefresh,
-        onProgress: onProgress,
+      gradesAccess: GradesDetailAccess(
+        loadAllGrades: (forceRefresh, onProgress) => _controller.loadAllGrades(
+          forceRefresh: forceRefresh,
+          onProgress: onProgress,
+        ),
+        scoreNotice: _gradeWatch.notice,
+        checkRoute: _gradeWatch.checkedRoute,
+        consumeNotice: _gradeWatch.consumeNotice,
       ),
-      gradeScoreNotice: _gradeWatch.notice,
-      gradeCheckRoute: _gradeWatch.checkedRoute,
-      onConsumeGradeNotice: _gradeWatch.consumeNotice,
       appearance: UiAppearanceSettings(
         themeMode: _themeMode,
         onThemeModeChanged: _setThemeMode,

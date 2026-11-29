@@ -73,11 +73,17 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                 visible: _openedFeature == feature && page.isCurrent,
                 readCacheEpoch: _contentEpoch,
               )
+            : feature == FeatureId.grades
+            ? GradesDetailView.forPage(
+                page,
+                access: widget.gradesAccess,
+                visible: _openedFeature == feature && page.isCurrent,
+                readCacheEpoch: _contentEpoch,
+              )
             : FeatureDetailView(
                 key: page.pageKey,
                 isLanding: page.isLanding,
                 visible: _openedFeature == feature && page.isCurrent,
-                onLoadAllGrades: widget.onLoadAllGrades,
                 writeBusy:
                     _directWriteActive != null || _bykcWriteActive != null,
                 feature: feature,

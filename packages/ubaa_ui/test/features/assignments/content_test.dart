@@ -346,7 +346,7 @@ Future<void> showFeature(
         },
         routePolicy: RoutePolicy.auto,
         onRefresh: () async {},
-        onLoadAllGrades: onLoadAllGrades,
+        gradesAccess: GradesDetailAccess(loadAllGrades: onLoadAllGrades),
         onRetryFeature: (_) async {},
         onFeatureQuery: (_, query) async {
           queries.add(query);
