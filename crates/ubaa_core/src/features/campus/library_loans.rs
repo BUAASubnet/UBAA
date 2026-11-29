@@ -114,14 +114,20 @@ async fn activate(runtime: &mut ClientRuntime) -> Result<()> {
             current = target(next.as_str(), runtime.mode())?;
             continue;
         }
+        let reached_sso_login = current_target.host_str() == Some("sso.buaa.edu.cn");
         if matches!(response.status, 401 | 403) {
-            return Err(needs_session());
+            let error = needs_session();
+            return Err(if reached_sso_login {
+                error.with_main_session_invalidated()
+            } else {
+                error
+            });
         }
         if response.status == 200 {
             if is_entry(&current_target) {
                 return Ok(());
             }
-            if current_target.host_str() == Some("sso.buaa.edu.cn") {
+            if reached_sso_login {
                 return Err(needs_session().with_main_session_invalidated());
             }
             return Err(invalid());

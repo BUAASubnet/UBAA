@@ -144,10 +144,10 @@ Core 对 `code=0` 的响应只读取目标
 
 | 操作 | CAS/引导与 service | 重定向与最终 URL | Cookie、Session、Token 作用域 | HTTP 方法与精确参数 | 请求头与正文编码 | 加密与签名 | DTO 与解析 | 缓存、并发与重试 | 错误、退出与产品语义 |
 |---|---|---|---|---|---|---|---|---|---|
-| Direct 借阅列表与续借条件 | 沿基线 `/meta-local/opac/cas/rosetta` 与 SSO service | 沿基线四类 CAS 落点及精确列表和条件响应地址 | 只淘汰已记录的借阅业务域 Cookie，保留 SSO Cookie | 沿基线 GET 和 `page/pageSize`，由已有借阅记录决定是否请求续借条件 | 沿基线 `X-Hw-Lang`、`X-Hw-explorer`、空 `X-CSRF-TOKEN`，无正文 | 无 | 沿基线 `code/data`、分页与条码关联。HTTP 401/403 为认证拒绝 | 保留一次业务激活及一次重读。终止时淘汰失败请求的业务材料 | 二次业务拒绝维持 `authentication_required`，保留 Direct 主会话。激活落到 SSO 登录页仍按原规则清理 |
+| Direct 借阅列表与续借条件 | 沿基线 `/meta-local/opac/cas/rosetta` 与 SSO service | 沿基线四类 CAS 落点及精确列表和条件响应地址 | 二次业务拒绝只淘汰已记录的借阅业务域 Cookie，保留 SSO Cookie | 沿基线 GET 和 `page/pageSize`，由已有借阅记录决定是否请求续借条件 | 沿基线 `X-Hw-Lang`、`X-Hw-explorer`、空 `X-CSRF-TOKEN`，无正文 | 无 | 沿基线 `code/data`、分页与条码关联。HTTP 401/403 为认证拒绝 | 保留一次业务激活及一次重读。二次业务拒绝时淘汰失败请求的业务材料 | 激活成功后的二次业务拒绝维持 `authentication_required`，保留 Direct 主会话。激活到达已校验的 SSO 登录端点后收到 HTTP 200、401 或 403，沿用 `7cf03fe25` 清理 Direct 主会话的行为 |
 | 财务令牌交换与收入分页 | 沿基线 SSO 入口、门户跳板与查询登录 | 沿基线主机和落点校验，单独识别 WebVPN 网关 `/login` | 财务 Bearer 只留在当前路线内存。按仍匹配的凭据淘汰 | 保持查询登录表单字段与收入 POST 的 `userId/currentPage/limit` | 沿基线登录表单 UTF-8 和收入 JSON、`Authorization` | 沿基线传递门户下发票据 | 沿原业务信封 `code=401`、HTTP 401 及收入分页解析 | 保留一次财务重登及一次重读，第二次拒绝停止 | 收入二次认证失败仍为 `authentication_required`，保留主会话。已识别的 SSO 和网关登录仍沿原恢复语义 |
 
-待真实验证（Direct、WebVPN）。`library_loans` 的 Direct 账号需有在借记录才能覆盖续借条件，观察激活后自然出现的 401/403。WebVPN 只验证请求前拒绝，待确认网关代理原站并开放入口后重跑业务读取。`finance` 需有学生财务查询权限，观察门户、交换令牌及收入分页。出现连续收入 401 时检查原槽并在同客户端独立验票，网关登录跳转单独记录。
+待真实验证（Direct、WebVPN）。`library_loans` 在 Direct 上分别观察激活阶段的 SSO 登录端点和激活成功后的业务 API 自然出现的 HTTP 401/403，并检查 Direct 主会话状态。账号需有在借记录才能覆盖续借条件。WebVPN 只验证请求前拒绝，待确认网关代理原站并开放入口后重跑业务读取。`finance` 需有学生财务查询权限，观察门户、交换令牌及收入分页。出现连续收入 401 时检查原槽并在同客户端独立验票，网关登录跳转单独记录。
 
 
 ### 财务错误诊断（2026-11-17）

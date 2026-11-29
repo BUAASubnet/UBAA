@@ -247,6 +247,139 @@ async fn 主会话失效撤销对应路线的主会话() {
     }
 }
 
+fn redirect_request(url: &str, location: &str) -> ExpectedRequest {
+    let mut response = HttpResponse::new(302, url, Vec::new());
+    response
+        .headers
+        .insert("Location".into(), vec![location.into()]);
+    ExpectedRequest::new(HttpMethod::Get, url, response)
+}
+
+fn ihome_unauthorized_requests(mode: ConnectionMode) -> MockTransport {
+    let routed = |url: &str| match mode {
+        ConnectionMode::Direct => url.to_owned(),
+        ConnectionMode::WebVpn => to_webvpn_url(url).unwrap(),
+    };
+    let sso = routed(
+        "https://sso.buaa.edu.cn/login?service=http%3A%2F%2Fi.buaa.edu.cn%2Fapi%2FauthLogin",
+    );
+    let callback = "https://i.buaa.edu.cn/api/authLogin?ticket=fixture-ticket";
+    let detail = routed("https://i.buaa.edu.cn/api/appeal/42");
+    let steps = [
+        redirect_request(&sso, callback),
+        redirect_request(
+            &routed(callback),
+            "https://i.buaa.edu.cn/web/#/login?type=0&token=fixture-token",
+        ),
+        ExpectedRequest::new(
+            HttpMethod::Get,
+            &detail,
+            HttpResponse::new(401, &detail, Vec::new()),
+        ),
+    ];
+    MockTransport::new([steps.clone(), steps].into_iter().flatten())
+}
+
+#[tokio::test]
+async fn ihome_业务读取二次401撤销所选路线主会话() {
+    for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        for derived in [false, true] {
+            let transport = ihome_unauthorized_requests(mode);
+            let empty = MockTransport::new([]);
+            let (direct, webvpn, policy, other) = match mode {
+                ConnectionMode::Direct => (
+                    transport,
+                    empty,
+                    RoutePolicy::Direct,
+                    ConnectionMode::WebVpn,
+                ),
+                ConnectionMode::WebVpn => (
+                    empty,
+                    transport,
+                    RoutePolicy::WebVpn,
+                    ConnectionMode::Direct,
+                ),
+            };
+            let (_root, store, mut parent) = dual_client(direct.clone(), webvpn.clone());
+            parent.config.replace_default_policy(policy);
+            let before = store.load_dual().unwrap().unwrap();
+            let mut child = parent.fork_parallel_readonly().unwrap();
+            let mut sibling = parent.fork_parallel_readonly().unwrap();
+            let client = if derived { &mut child } else { &mut parent };
+
+            let error = client.ihome_detail(42, false).await.unwrap_err();
+            assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
+            assert_eq!(error.resolution().unwrap().mode, mode);
+            direct.assert_exhausted().unwrap();
+            webvpn.assert_exhausted().unwrap();
+
+            let after = store.load_dual().unwrap().unwrap();
+            if derived {
+                assert_eq!(after, before);
+                assert!(parent.runtime_for(mode).authentication_revoked());
+            } else {
+                let expected = match mode {
+                    ConnectionMode::Direct => DualSessionSnapshot::new(None, before.webvpn.clone()),
+                    ConnectionMode::WebVpn => DualSessionSnapshot::new(before.direct.clone(), None),
+                };
+                assert_eq!(after, expected);
+                assert!(!parent.runtime_for(mode).has_local_session());
+            }
+            assert!(sibling.runtime_for(mode).authentication_revoked());
+            assert!(!sibling.runtime_for(other).authentication_revoked());
+        }
+    }
+}
+
+#[tokio::test]
+async fn 借阅激活的sso拒绝清主会话而二次业务拒绝保留() {
+    const ENTRY: &str = "https://space.lib.buaa.edu.cn/meta-local/opac/cas/rosetta";
+    const SSO: &str = "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fspace.lib.buaa.edu.cn%3A443%2Fmeta-local%2Fopac%2Fcas%2Frosetta";
+    const LIST: &str =
+        "https://space.lib.buaa.edu.cn/meta-local/opac/users/loans?page=1&pageSize=20";
+    let get = |url, status| {
+        ExpectedRequest::new(
+            HttpMethod::Get,
+            url,
+            HttpResponse::new(status, url, Vec::new()),
+        )
+    };
+    for status in [401, 403] {
+        for sso_rejected in [false, true] {
+            let mut steps = vec![get(LIST, 401)];
+            if sso_rejected {
+                steps.extend([redirect_request(ENTRY, SSO), get(SSO, status)]);
+            } else {
+                steps.extend([get(ENTRY, 200), get(LIST, status)]);
+            }
+            let direct = MockTransport::new(steps);
+            let (_root, store, mut client) = dual_client(direct.clone(), MockTransport::new([]));
+            let before = store.load_dual_versioned().unwrap();
+            let sibling = client.fork_parallel_readonly().unwrap();
+
+            let error = client.current_library_loans().await.unwrap_err();
+            assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
+            assert_eq!(error.resolution().unwrap().mode, ConnectionMode::Direct);
+            direct.assert_exhausted().unwrap();
+            assert_eq!(direct.requests().unwrap().len(), 3);
+
+            let after = store.load_dual_versioned().unwrap();
+            if sso_rejected {
+                let webvpn = before.snapshot.unwrap().webvpn.clone();
+                assert_eq!(after.snapshot, Some(DualSessionSnapshot::new(None, webvpn)));
+            } else {
+                assert_eq!(after, before);
+            }
+            assert_eq!(client.direct_runtime.has_local_session(), !sso_rejected);
+            assert_eq!(
+                sibling.direct_runtime.authentication_revoked(),
+                sso_rejected
+            );
+            assert!(!sibling.webvpn_runtime.authentication_revoked());
+        }
+    }
+}
+
 #[tokio::test]
 async fn 业务子系统认证失效保留主会话() {
     let cas = "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fbooking.lib.buaa.edu.cn%2Fv4%2Flogin%2Fcas";
