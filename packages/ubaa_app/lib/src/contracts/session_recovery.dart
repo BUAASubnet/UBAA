@@ -4,6 +4,9 @@ import 'backend.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 import 'recovery.dart';
 
+/// 一次受控会话恢复可申请的最大期限。
+const maxRequiredRecoveryDuration = Duration(minutes: 2);
+
 /// 当前消费者已核实的本机身份与许可。代次由组合根维护。
 final class RecoveryScope {
   const RecoveryScope({

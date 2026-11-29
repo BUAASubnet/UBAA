@@ -91,9 +91,7 @@ class PagedResults {
     if (!hasMore || _base?.pagination == null) return null;
     error = null;
     _expected = _base!.pagination!.page + 1;
-    return query.copyWith(
-      page: _expected! - (current.feature == FeatureId.cgyy ? 1 : 0),
-    );
+    return query.copyWith(page: _expected! - 1 + firstPage(current.feature));
   }
 
   void fail([String message = '加载更多失败，请重试']) {
@@ -126,8 +124,7 @@ class PagedResults {
     error = null;
     final requested = _recoveryQuery != null;
     _recoveryQuery ??= scope.copyWith(page: firstPage(incoming.feature));
-    final expectedPage =
-        _recoveryQuery!.page + (incoming.feature == FeatureId.cgyy ? 1 : 0);
+    final expectedPage = _recoveryQuery!.page + 1 - firstPage(incoming.feature);
     if (incoming.pagination?.page != expectedPage &&
         incoming.status != FeatureLoadStatus.empty) {
       if (requested) fail('列表已变化，请刷新');

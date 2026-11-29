@@ -101,18 +101,20 @@ final class CommandRuntime {
         RecoveryStopReason.superseded => BridgeCommandFailure.authentication,
       };
 
-  Future<int> run(
-    List<String> argv, {
-    Duration budget = const Duration(minutes: 2),
-  }) async {
+  static const _maxBudget = Duration(minutes: 2);
+
+  Future<int> run(List<String> argv, {Duration budget = _maxBudget}) async {
     final elapsed = Stopwatch()..start();
+    final effectiveBudget = budget > _maxBudget ? _maxBudget : budget;
     final command = parse(
       argv: argv,
-      remainingMillis: budget.inMilliseconds.clamp(0, 120000),
+      remainingMillis: effectiveBudget.isNegative
+          ? 0
+          : effectiveBudget.inMilliseconds,
     );
     _command = command;
-    final timer = Timer(budget, expire);
-    if (budget <= Duration.zero) expire();
+    final timer = Timer(effectiveBudget, expire);
+    if (effectiveBudget <= Duration.zero) expire();
     _CommandBackend? backend;
     SharedAccountConsumer? consumer;
     String? appServiceDirectory;
@@ -312,7 +314,7 @@ final class CommandRuntime {
           recovery.ensureTargetSession(
             target: _target(target),
             scope: scope,
-            deadline: DateTime.now().add(budget - elapsed.elapsed),
+            deadline: DateTime.now().add(effectiveBudget - elapsed.elapsed),
             cancellation: _cancellation,
           ),
         );
@@ -454,7 +456,7 @@ final class CommandRuntime {
         await _uploadAfterOutput(
           upload,
           appServiceDirectory,
-          budget - elapsed.elapsed,
+          effectiveBudget - elapsed.elapsed,
           _appServiceBudget - sinceOutput.elapsed,
           appServiceAccount,
         );

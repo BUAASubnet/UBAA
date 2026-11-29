@@ -42,15 +42,15 @@ final class BridgeRequiredSessionBackend
   );
   @override
   Future<RecoveredRouteSession> recoverRequiredSession(FeatureId feature) =>
-      _finish(startRequiredRecovery(feature, const Duration(minutes: 2)));
+      _finish(startRequiredRecovery(feature, maxRequiredRecoveryDuration));
   @override
   Future<RecoveredRouteSession> recoverTargetSession(RecoveryTarget target) =>
-      _finish(startTargetRecovery(target, const Duration(minutes: 2)));
+      _finish(startTargetRecovery(target, maxRequiredRecoveryDuration));
   @override
   Future<RecoveredRouteSession> loginRequiredRoute(
     ConnectionMode route,
     LoginInput input,
-  ) => _finish(startRequiredLogin(route, input, const Duration(minutes: 2)));
+  ) => _finish(startRequiredLogin(route, input, maxRequiredRecoveryDuration));
 }
 
 Future<RecoveredRouteSession> _finish(
@@ -68,7 +68,10 @@ RequiredRecoveryOperation _start(
   Future<BridgeRequiredSession> Function(BridgeRequiredRecoveryControl) invoke,
 ) {
   final control = BridgeRequiredRecoveryControl(
-    timeoutMillis: limit.inMilliseconds.clamp(0, 120000),
+    timeoutMillis: limit.inMilliseconds.clamp(
+      0,
+      maxRequiredRecoveryDuration.inMilliseconds,
+    ),
   );
   final result = () async {
     try {

@@ -42,12 +42,14 @@ impl std::fmt::Debug for RequiredRecoveryOperation {
 }
 
 impl RequiredRecoveryControl {
+    const MAX_TIMEOUT: Duration = Duration::from_mins(2);
+
     /// 从当前单调时钟计算期限。零时长立即到期。
     ///
     /// # Errors
     /// 超过两分钟时拒绝，调用方需要为下一次独立操作新建控制柄。
     pub fn new(timeout: Duration) -> Result<Self> {
-        if timeout > Duration::from_mins(2) {
+        if timeout > Self::MAX_TIMEOUT {
             return Err(UbaaError::new(
                 ErrorCode::InvalidInput,
                 ErrorKind::Input,
@@ -135,4 +137,19 @@ fn expired() -> UbaaError {
         false,
         "恢复期限已到",
     )
+}
+
+#[cfg(test)]
+mod timeout_boundaries {
+    use super::*;
+
+    #[test]
+    fn 恢复控制柄接受120秒且拒绝超出的期限() {
+        for (timeout, accepted) in [(119_999, true), (120_000, true), (120_001, false)] {
+            assert_eq!(
+                RequiredRecoveryControl::new(Duration::from_millis(timeout)).is_ok(),
+                accepted
+            );
+        }
+    }
 }

@@ -18,7 +18,7 @@ const MAX_RENEW: &str = "https://space.lib.buaa.edu.cn/meta-local/opac/users/loa
 const RENEW: &str = "https://space.lib.buaa.edu.cn/meta-local/opac/users/batch_renew";
 const PAGE_SIZE: u32 = 20;
 const MAX_TOTAL: u32 = 10_000;
-const MAX_ID: usize = 256;
+const MAX_ID: usize = LibraryLoanRenewRequest::MAX_ID_BYTES;
 
 fn invalid() -> UbaaError {
     UbaaError::upstream_changed("图书馆借阅响应与已验证版本不一致")
@@ -407,17 +407,9 @@ async fn read_loans(runtime: &mut ClientRuntime, require_conditions: bool) -> Re
 }
 
 fn normalize_id(raw: &str) -> Result<String> {
-    let value = raw.trim();
-    if value.is_empty()
-        || value.len() > MAX_ID
-        || value.chars().any(char::is_control)
-        || value.chars().any(char::is_whitespace)
-    {
-        return Err(UbaaError::invalid_input(
-            "续借目标无效，请刷新借阅记录后重试",
-        ));
-    }
-    Ok(value.into())
+    LibraryLoanRenewRequest::normalized_id(raw)
+        .map(str::to_owned)
+        .ok_or_else(|| UbaaError::invalid_input("续借目标无效，请刷新借阅记录后重试"))
 }
 
 pub(crate) async fn renew_preflight(
@@ -528,5 +520,24 @@ fn renew_rejection(reason: Option<&Value>) -> UbaaError {
             .with_diagnostic("response", "library_renew_rejected_with_message")
             .with_private_display_message("尚未进入续借窗口，请稍后再试".to_owned()),
         _ => error.with_diagnostic("response", "library_renew_rejected"),
+    }
+}
+
+#[cfg(test)]
+mod id_contract {
+    use super::normalize_id;
+
+    #[test]
+    fn 借阅标识按去除两端空白后的utf8字节数校验() {
+        let max = "图".repeat(85) + "a";
+        for (value, expected) in [
+            (format!(" {max} "), Some(max.as_str())),
+            (max.clone() + "a", None),
+            (String::new(), None),
+            ("图 书".into(), None),
+            ("a\nb".into(), None),
+        ] {
+            assert_eq!(normalize_id(&value).as_deref().ok(), expected);
+        }
     }
 }

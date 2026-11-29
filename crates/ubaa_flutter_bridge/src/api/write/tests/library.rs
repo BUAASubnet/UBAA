@@ -284,6 +284,20 @@ async fn 显式或固定_webvpn_借阅与续借均拒绝且不请求学校() {
                 .contains("library_webvpn_unsupported")
         );
     }
+    let max = "图".repeat(85) + "a";
+    for (loan_id, code) in [
+        (format!(" {max} "), BridgeErrorCode::PermissionDenied),
+        (max + "a", BridgeErrorCode::InvalidInput),
+        (String::new(), BridgeErrorCode::InvalidInput),
+        ("图 书".into(), BridgeErrorCode::InvalidInput),
+        ("a\nb".into(), BridgeErrorCode::InvalidInput),
+    ] {
+        let error = client
+            .prepare_library_loan_renew(BridgeLibraryLoanRenewRequest { loan_id })
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, code);
+    }
     assert_eq!(direct.requests().unwrap().len(), 0);
     assert_eq!(webvpn.requests().unwrap().len(), 0);
     client.dispose().await.unwrap();

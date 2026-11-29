@@ -83,13 +83,17 @@ final class BhpanShare {
   final List<BhpanPermission> permissions;
 }
 
+/// 来源 wire 值，用于分享表单和默认设置。
+const bhpanNeverExpires = '1970-01-01T08:00:00+08:00';
+const bhpanUnlimitedShareTimes = -1;
+
 final class BhpanShareSettings {
   const BhpanShareSettings({
     required this.title,
-    this.expiresAt = '1970-01-01T08:00:00+08:00',
+    this.expiresAt = bhpanNeverExpires,
     this.password = '',
     this.keepPassword = false,
-    this.limitedTimes = -1,
+    this.limitedTimes = bhpanUnlimitedShareTimes,
     this.permissions = const [
       BhpanPermission.display,
       BhpanPermission.download,

@@ -27,15 +27,17 @@ pub struct CommandControl {
 }
 impl Default for CommandControl {
     fn default() -> Self {
-        Self::new(Instant::now(), Duration::from_mins(2))
+        Self::new(Instant::now(), Self::MAX_BUDGET)
     }
 }
 impl CommandControl {
+    const MAX_BUDGET: Duration = Duration::from_mins(2);
+
     /// 起点由宿主尽早捕获，所有阶段共用同一个单调期限。
     #[must_use]
     pub fn new(start: Instant, budget: Duration) -> Self {
         Self {
-            deadline: start + budget.min(Duration::from_mins(2)),
+            deadline: start + budget.min(Self::MAX_BUDGET),
             cancelled: Arc::default(),
             notify: Arc::default(),
         }
@@ -114,6 +116,18 @@ impl CommandControl {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn 命令期限在120秒封顶() {
+        let start = Instant::now();
+        for (requested, effective) in [(119_999, 119_999), (120_000, 120_000), (120_001, 120_000)] {
+            let control = CommandControl::new(start, Duration::from_millis(requested));
+            assert_eq!(
+                control.deadline.duration_since(start),
+                Duration::from_millis(effective)
+            );
+        }
+    }
     #[tokio::test]
     async fn 取消会丢弃在途等待且拒绝迟到结果() {
         let control = CommandControl::default();

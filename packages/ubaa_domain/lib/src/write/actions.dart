@@ -201,6 +201,13 @@ class CgyyReserveAction extends FeatureAction {
   final int? venueSpaceGroupId;
   final int timeOrdinal;
 
+  /// 两个时段必须属于同一站点、日期、空间及空间组。
+  bool sameReservationTarget(CgyyReserveAction other) =>
+      venueSiteId == other.venueSiteId &&
+      reservationDate.trim() == other.reservationDate.trim() &&
+      spaceId == other.spaceId &&
+      venueSpaceGroupId == other.venueSpaceGroupId;
+
   @override
   final ActionEligibility eligibility;
 

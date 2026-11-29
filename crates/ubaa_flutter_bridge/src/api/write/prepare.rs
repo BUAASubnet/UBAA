@@ -259,16 +259,9 @@ impl BridgeClient {
         &self,
         mut request: BridgeLibraryLoanRenewRequest,
     ) -> Result<BridgeWriteIntent, PreparationError> {
-        request.loan_id = request.loan_id.trim().to_owned();
-        if request.loan_id.is_empty()
-            || request.loan_id.len() > 256
-            || request
-                .loan_id
-                .chars()
-                .any(|value| value.is_control() || value.is_whitespace())
-        {
-            return Err(invalid_input("loan id is invalid").into());
-        }
+        request.loan_id = domain::LibraryLoanRenewRequest::normalized_id(&request.loan_id)
+            .ok_or_else(|| invalid_input("loan id is invalid"))?
+            .to_owned();
         let canonical = format!("loan_id={}", request.loan_id);
         catch_preparation_panic(async {
             let mut guard = self.inner.lock().await;

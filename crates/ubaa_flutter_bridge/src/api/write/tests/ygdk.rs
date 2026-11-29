@@ -84,6 +84,38 @@ fn request() -> BridgeYgdkSubmitRequest {
     }
 }
 
+#[test]
+fn bridge打卡照片读取各层共用的边界样本() {
+    use crate::api::write::support::validate_ygdk_request;
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fixtures/business_contracts/boundaries.json"
+    )))
+    .unwrap();
+    for key in ["photoBytes", "photoNameScalars", "photoMime"] {
+        for row in fixture[key].as_array().unwrap() {
+            let mut input = request();
+            match key {
+                "photoBytes" => input
+                    .photo
+                    .bytes
+                    .resize(row[0].as_u64().unwrap().try_into().unwrap(), 1),
+                "photoNameScalars" => {
+                    input.photo.file_name =
+                        "图".repeat(row[0].as_u64().unwrap().try_into().unwrap());
+                }
+                "photoMime" => input.photo.mime_type = row[0].as_str().unwrap().into(),
+                _ => unreachable!("夹具键必须是已登记的照片边界"),
+            }
+            assert_eq!(
+                validate_ygdk_request(&input).is_ok(),
+                row[1].as_bool().unwrap(),
+                "{key}: {row}"
+            );
+        }
+    }
+}
+
 #[tokio::test]
 async fn 阳光打卡prepare读取fresh唯一目标并只保存core规范化请求() {
     let root = test_root("prepare-ygdk");

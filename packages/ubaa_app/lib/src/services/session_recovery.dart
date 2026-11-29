@@ -336,8 +336,8 @@ final class _RecoveryJob {
     final value = latest.difference(DateTime.now());
     return value.isNegative
         ? Duration.zero
-        : value > const Duration(minutes: 2)
-        ? const Duration(minutes: 2)
+        : value > maxRequiredRecoveryDuration
+        ? maxRequiredRecoveryDuration
         : value;
   }
 

@@ -260,6 +260,9 @@ pub struct CgyyReservationSubmitRequest {
 }
 
 impl CgyyReservationSubmitRequest {
+    /// 一次北京研讨室预约允许选择的最大时段数。
+    pub const MAX_SELECTIONS: usize = 2;
+
     /// 注入调用方已经完成的验证码三元组；具体字段不会暴露给宿主读取。
     #[must_use]
     pub fn with_captcha_material(

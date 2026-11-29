@@ -264,6 +264,40 @@ fn request() -> BridgeCgyySubmitReservationRequest {
     }
 }
 
+#[test]
+fn bridge北京场馆预约约束时段数量和目标唯一性() {
+    use crate::api::write::support::validate_cgyy_request;
+    let selection = |space_id, time_id| BridgeCgyyReservationSelection {
+        space_id,
+        time_id,
+        venue_space_group_id: Some(GROUP_ID),
+    };
+    for (count, allowed) in [
+        (0, false),
+        (1, true),
+        (2, true),
+        (3, false),
+        (48, false),
+        (49, false),
+    ] {
+        let mut input = request();
+        input.selections = (1..=count).map(|time| selection(SPACE_ID, time)).collect();
+        assert_eq!(
+            validate_cgyy_request(&input).is_ok(),
+            allowed,
+            "段数 {count}"
+        );
+    }
+    for second in [selection(SPACE_ID, 1), selection(SPACE_ID + 1, 2)] {
+        let mut input = request();
+        input.selections = vec![selection(SPACE_ID, 1), second];
+        assert_eq!(
+            validate_cgyy_request(&input).unwrap_err().code,
+            BridgeErrorCode::InvalidInput
+        );
+    }
+}
+
 fn day_body(status: i32) -> String {
     day_body_for_date(RESERVATION_DATE, status)
 }

@@ -90,14 +90,30 @@ pub struct YgdkPhotoUpload {
     pub mime_type: String,
 }
 impl YgdkPhotoUpload {
+    /// 单张打卡照片的最大字节数。
+    pub const MAX_BYTES: usize = 10 * 1024 * 1024;
+
+    /// 判断原始文件名是否符合打卡照片输入合同。
+    #[must_use]
+    pub fn is_valid_file_name(value: &str) -> bool {
+        value == value.trim()
+            && (1..=128).contains(&value.chars().count())
+            && !matches!(value, "." | "..")
+            && !value
+                .chars()
+                .any(|ch| ch.is_control() || matches!(ch, '/' | '\\' | '"'))
+    }
+
+    /// 判断原始 MIME 值是否为打卡照片可用的 image 类型。
+    #[must_use]
+    pub fn is_valid_mime_type(value: &str) -> bool {
+        value.strip_prefix("image/").is_some_and(|subtype| {
+            !subtype.is_empty() && subtype.bytes().all(is_http_token_character)
+        })
+    }
+
     pub(crate) fn normalized_mime_type(&self) -> Option<&str> {
-        let mime_type = self.mime_type.as_str();
-        let subtype = mime_type.strip_prefix("image/")?;
-        (mime_type == mime_type.trim()
-            && !subtype.is_empty()
-            && subtype.is_ascii()
-            && subtype.bytes().all(is_http_token_character))
-        .then_some(mime_type)
+        Self::is_valid_mime_type(&self.mime_type).then_some(self.mime_type.as_str())
     }
 }
 

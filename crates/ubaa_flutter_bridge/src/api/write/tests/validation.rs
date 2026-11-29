@@ -1,5 +1,27 @@
 use super::*;
 
+#[test]
+fn bridge签到坐标成对且两端包含在允许范围() {
+    use crate::api::write::support::validate_bykc_sign_request;
+    for (lat, lng, kind, allowed) in [
+        (None, None, 1, true),
+        (Some(-90.0), Some(-180.0), 1, true),
+        (Some(90.0), Some(180.0), 2, true),
+        (Some(90.001), Some(180.0), 2, false),
+        (Some(-90.0), Some(-180.001), 1, false),
+        (Some(0.0), None, 1, false),
+        (None, None, 3, false),
+    ] {
+        let request = BridgeBykcSignCourseRequest {
+            course_id: 1,
+            lat,
+            lng,
+            sign_type: kind,
+        };
+        assert_eq!(validate_bykc_sign_request(&request).is_ok(), allowed);
+    }
+}
+
 #[tokio::test]
 async fn ygdk_prepare_rejects_invalid_local_input_before_storing_intent() {
     let path = std::env::temp_dir().join(format!(

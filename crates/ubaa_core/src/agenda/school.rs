@@ -311,3 +311,34 @@ pub(super) fn ygdk(
     item.home_todo = true;
     Some(item)
 }
+
+#[cfg(test)]
+mod signin_window_contract {
+    use super::*;
+
+    #[test]
+    fn 签到待办使用与二维码相同的十分钟闭区间() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/business_contracts/boundaries.json"
+        )))
+        .unwrap();
+        let campus_time = |time| {
+            AgendaTime::new(
+                chrono::DateTime::parse_from_rfc3339(&format!("2026-11-29T{time}+08:00")).unwrap(),
+            )
+        };
+        let timing = AgendaTiming::Period {
+            start: Some(campus_time("12:00:00")),
+            end: Some(campus_time("13:00:00")),
+        };
+        for row in fixture["signinWindow"].as_array().unwrap() {
+            let time = row[0].as_str().unwrap();
+            assert_eq!(
+                signin_in_window(&timing, campus_time(time)),
+                row[1].as_bool().unwrap(),
+                "{time}"
+            );
+        }
+    }
+}

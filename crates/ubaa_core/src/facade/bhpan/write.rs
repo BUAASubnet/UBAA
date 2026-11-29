@@ -90,7 +90,7 @@ pub(super) fn name(name: &str) -> Result<()> {
 }
 pub(super) fn settings(s: &BhpanShareSettings) -> Result<()> {
     if s.title.trim().is_empty()
-        || s.limited_times < -1
+        || s.limited_times < BhpanShareSettings::UNLIMITED_TIMES
         || s.limited_times == 0
         || s.permissions.is_empty()
     {
@@ -100,6 +100,7 @@ pub(super) fn settings(s: &BhpanShareSettings) -> Result<()> {
         .map_err(|_| UbaaError::invalid_input("分享有效期格式无效"))?;
     Ok(())
 }
+
 fn share_body(item: &parse::ShareItem, settings: &BhpanShareSettings, password: &str) -> Value {
     json!({"item":{"id":item.id,"type":item.kind,"allow":settings.permissions},"title":settings.title,
         "expires_at":settings.expires_at,"password":password,"limited_times":settings.limited_times})
@@ -513,5 +514,25 @@ impl UbaaClient {
             );
         }
         result
+    }
+}
+
+#[cfg(test)]
+mod share_boundaries {
+    use super::*;
+
+    #[test]
+    fn 分享次数接受不限或正值且保留不过期时间() {
+        for (times, ok) in [(-2, false), (-1, true), (0, false), (1, true)] {
+            let settings = BhpanShareSettings {
+                title: "合成分享".into(),
+                expires_at: "1970-01-01T08:00:00+08:00".into(),
+                password: crate::domain::SecretValue::new(""),
+                keep_password: false,
+                limited_times: times,
+                permissions: vec![crate::domain::bhpan::BhpanPermission::Display],
+            };
+            assert_eq!(super::settings(&settings).is_ok(), ok);
+        }
     }
 }

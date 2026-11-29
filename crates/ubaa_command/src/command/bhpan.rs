@@ -200,7 +200,7 @@ pub struct BhpanShareOptions {
     pub title: String,
     #[arg(long)]
     pub expires_at: String,
-    #[arg(long, default_value_t=-1, allow_hyphen_values=true)]
+    #[arg(long, default_value_t=BhpanShareSettings::UNLIMITED_TIMES, allow_hyphen_values=true)]
     pub limited_times: i64,
     #[arg(long, value_enum, value_delimiter = ',', required = true)]
     pub allow: Vec<BhpanAllow>,

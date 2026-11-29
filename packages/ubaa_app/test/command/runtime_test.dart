@@ -210,6 +210,18 @@ class _LocalCommand extends _Command {
   }) async => _Result('local');
 }
 
+class _WaitingInputCommand extends _Command {
+  _WaitingInputCommand() : super(BridgeCommandClass.early);
+
+  final waiting = Completer<BridgeCommandInput>();
+
+  @override
+  Future<BridgeCommandInput> inputRequest({
+    required List<int> input,
+    required bool eof,
+  }) => waiting.future;
+}
+
 class _SyncCommand extends _Command {
   _SyncCommand() : super(BridgeCommandClass.schoolWrite);
   int calls = 0;
@@ -569,6 +581,33 @@ void main() {
     expect(await runtime.run(['ubaa-cli', '--help']), 0);
     expect(utf8.decode(io.out), contains('help'));
   });
+  for (final millis in [119999, 120000, 120001]) {
+    testWidgets('命令等待输入使用同一个总期限，预算为 $millis 毫秒', (tester) async {
+      final command = _WaitingInputCommand();
+      final expected = millis > 120000 ? 120000 : millis;
+      final runtime = CommandRuntime(
+        io: _IO(),
+        parse: ({required argv, required remainingMillis}) {
+          expect(remainingMillis, expected);
+          return command;
+        },
+        openMaterials: (_) => throw StateError('不得初始化材料'),
+      );
+      final done = runtime.run([
+        'ubaa-cli',
+        '--help',
+      ], budget: Duration(milliseconds: millis));
+      try {
+        await tester.pump(Duration(milliseconds: expected - 1));
+        expect(command.cancellations, 0);
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(command.cancellations, 1);
+      } finally {
+        runtime.expire();
+        expect(await done, 5);
+      }
+    });
+  }
   test('语义无效命令的早期结果不会访问注入的材料 factory', () async {
     final command = _Command(
       BridgeCommandClass.local,

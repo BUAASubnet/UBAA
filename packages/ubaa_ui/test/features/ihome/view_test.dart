@@ -397,7 +397,10 @@ void main() {
     await tester.ensureVisible(find.text('加载更多'));
     await tester.tap(find.text('加载更多'));
     await tester.pumpAndSettle();
-    expect(service.queries.last.page, 2);
+    expect(service.queries.map((query) => (query.page, query.limit)), [
+      (1, 15),
+      (2, 15),
+    ]);
     expect(find.text('测试诉求'), findsOneWidget);
     expect(find.text('加载更多'), findsNothing);
   });

@@ -128,3 +128,33 @@ pub(super) fn check_booking_window(day: &LibBookDaySchedule, now: chrono::NaiveT
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod booking_window_contract {
+    use super::*;
+
+    #[test]
+    fn 图书馆读写共用预约窗口闭区间边界() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/business_contracts/boundaries.json"
+        )))
+        .unwrap();
+        let day = LibBookDaySchedule {
+            day: "2026-11-17".into(),
+            time_slots: vec![],
+            book_start: Some("08:30".into()),
+            book_end: Some("23:00".into()),
+            book_close: Some("23:59".into()),
+        };
+        for row in fixture["libbookWindow"].as_array().unwrap() {
+            let time =
+                chrono::NaiveTime::parse_from_str(row[0].as_str().unwrap(), "%H:%M").unwrap();
+            assert_eq!(
+                check_booking_window(&day, time).is_ok(),
+                row[1].as_bool().unwrap(),
+                "{time}"
+            );
+        }
+    }
+}

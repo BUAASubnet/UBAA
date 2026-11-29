@@ -40,6 +40,7 @@ pub use auth::{AuthArgs, AuthCommand, CliConnectionMode, LoginArgs, UserArgs, Us
 pub use bykc::{BykcArgs, BykcCommand};
 pub use cgyy::{CgyyArgs, CgyyCommand};
 pub use evaluation::{EvaluationArgs, EvaluationCommand};
+
 pub use libbook::{LibBookArgs, LibBookCommand};
 pub use ygdk::{YgdkArgs, YgdkCommand};
 
@@ -212,5 +213,121 @@ pub(crate) const fn command_feature(command: &Command) -> CliFeature {
         Command::Ihome(_) => CliFeature::Ihome,
         Command::Ygdk(_) => CliFeature::Ygdk,
         Command::Evaluation(_) => CliFeature::Evaluation,
+    }
+}
+
+#[cfg(test)]
+mod business_pagination_contract {
+    use super::*;
+
+    #[test]
+    fn 只读列表首号页宽及次页遵守各自合同() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/business_contracts/boundaries.json"
+        )))
+        .unwrap();
+        for row in fixture["paging"].as_array().unwrap() {
+            let name = row[0].as_str().unwrap();
+            let first = i32::try_from(row[1].as_i64().unwrap()).unwrap();
+            let width = i32::try_from(row[2].as_i64().unwrap()).unwrap();
+            let op = match name {
+                "cgyy" => "orders",
+                "libbook" => "bookings",
+                "ygdk" => "records",
+                "bykc" => "courses",
+                "ihome" => "list",
+                _ => panic!("夹具缺少对应的分页命令"),
+            };
+            let next = (first + 1).to_string();
+            let base = ["ubaa-cli", name, op];
+            for (argv, page) in [
+                (base.to_vec(), first),
+                ([base.as_slice(), &["--page", &next]].concat(), first + 1),
+            ] {
+                let parsed = Cli::try_parse_from(argv).unwrap();
+                let actual = match name {
+                    "cgyy" => {
+                        let Command::Cgyy(CgyyArgs {
+                            command: CgyyCommand::Orders { page, size },
+                        }) = parsed.command
+                        else {
+                            panic!("应解析为研讨室订单");
+                        };
+                        (page, size)
+                    }
+                    "libbook" => {
+                        let Command::Libbook(LibBookArgs {
+                            command: LibBookCommand::Bookings { page, limit },
+                        }) = parsed.command
+                        else {
+                            panic!("应解析为图书馆预约记录");
+                        };
+                        (page, limit)
+                    }
+                    "ygdk" => {
+                        let Command::Ygdk(YgdkArgs {
+                            command: YgdkCommand::Records { page, size },
+                        }) = parsed.command
+                        else {
+                            panic!("应解析为阳光打卡记录");
+                        };
+                        (page, size)
+                    }
+                    "bykc" => {
+                        let Command::Bykc(BykcArgs {
+                            command: BykcCommand::Courses { page, size, .. },
+                        }) = parsed.command
+                        else {
+                            panic!("应解析为博雅课程列表");
+                        };
+                        (page, size)
+                    }
+                    "ihome" => {
+                        let Command::Ihome(IhomeArgs {
+                            command: IhomeCommand::List { page, limit, .. },
+                        }) = parsed.command
+                        else {
+                            panic!("应解析为 iHome 诉求列表");
+                        };
+                        (page, limit)
+                    }
+                    _ => unreachable!("夹具中的列表命令已核对"),
+                };
+                assert_eq!(actual, (page, width), "{name}");
+            }
+        }
+        let default = ubaa_core::facade::IhomeQuery::default();
+        assert_eq!((default.page, default.limit), (1, 15));
+    }
+
+    #[test]
+    fn 云盘分享默认次数和到期参数沿用wire哨兵() {
+        let parsed = Cli::try_parse_from([
+            "ubaa-cli",
+            "bhpan",
+            "share",
+            "create",
+            "/合成路径",
+            "--title",
+            "合成分享",
+            "--expires-at",
+            "1970-01-01T08:00:00+08:00",
+            "--allow",
+            "display",
+        ])
+        .unwrap();
+        let Command::Bhpan(BhpanArgs {
+            command:
+                BhpanCommand::Share {
+                    command: BhpanShareCommand::Create { settings, .. },
+                },
+            ..
+        }) = parsed.command
+        else {
+            panic!("必须是云盘分享命令");
+        };
+        assert_eq!(settings.limited_times, -1);
+        assert_eq!(settings.expires_at, "1970-01-01T08:00:00+08:00");
     }
 }
