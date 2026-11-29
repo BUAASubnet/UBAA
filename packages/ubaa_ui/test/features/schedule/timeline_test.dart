@@ -24,8 +24,6 @@ void main() {
           home: Scaffold(
             body: FeatureDetailView(
               feature: FeatureId.schedule,
-              bykcFilters: const BykcCourseFilters.defaults(),
-              onBykcFiltersChanged: (_) async {},
               query: query,
               snapshot: FeatureSnapshot(
                 feature: FeatureId.schedule,

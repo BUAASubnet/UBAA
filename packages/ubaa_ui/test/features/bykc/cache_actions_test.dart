@@ -1,7 +1,8 @@
+import 'package:ubaa_ui/src/features/bykc/detail_access.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/src/common/details/detail_list.dart';
+import 'package:ubaa_ui/src/features/bykc/detail_list.dart';
 
 void main() {
   for (final (selected, full, allowed) in [
@@ -53,11 +54,10 @@ void main() {
       Future<void> mount(bool online) => tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: FeatureDetailList(
-              feature: FeatureId.bykc,
+            body: BykcDetailList(
               details: online ? [detail] : cached,
-              bykcStatuses: const {},
-              onBykcWrite: (op, id) async => calls.add((op, id)),
+              access: BykcDetailAccess(filters: BykcCourseFilters()),
+              onWrite: (op, id) async => calls.add((op, id)),
             ),
           ),
         ),

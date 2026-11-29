@@ -168,8 +168,8 @@ Future<Harness> mount(WidgetTester tester) async {
               onQuery: h.read,
               pageBuilder: (page) {
                 h.shown = page.snapshot;
-                h.error = page.moreError;
-                h.more = page.onLoadMore;
+                h.error = page.paging.error;
+                h.more = page.paging.onLoadMore;
                 return const SizedBox();
               },
             ),

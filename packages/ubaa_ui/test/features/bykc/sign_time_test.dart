@@ -1,8 +1,9 @@
+import 'package:ubaa_ui/src/features/bykc/detail_access.dart';
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/src/common/details/detail_list.dart';
+import 'package:ubaa_ui/src/features/bykc/detail_list.dart';
 
 void main() {
   testWidgets('跨过上课时间边界重新读取资格，缓存不自动取得写资格', (tester) async {
@@ -22,9 +23,8 @@ void main() {
       Future<void> mount(bool online) => tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: FeatureDetailList(
-              feature: FeatureId.bykc,
-              isBykcChosenDetail: true,
+            body: BykcDetailList(
+              access: const BykcDetailAccess(chosenDetail: true),
               details: [
                 FeatureDetail(
                   title: '合成上课课程',
@@ -77,9 +77,8 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: FeatureDetailList(
-              feature: FeatureId.bykc,
-              isBykcChosenDetail: true,
+            body: BykcDetailList(
+              access: const BykcDetailAccess(chosenDetail: true),
               details: [_chosen(signOut: ActionEligibility.denied)],
               onQuery: (query) async => queries.add(query),
             ),
@@ -101,8 +100,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: FeatureDetailList(
-              feature: FeatureId.bykc,
+            body: BykcDetailList(
               query: listQuery,
               details: [_chosen(signOut: ActionEligibility.denied)],
               onQuery: (query) async => queries.add(query),
@@ -123,12 +121,13 @@ void main() {
     Future<void> mount(FeatureDetail detail) => tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: FeatureDetailList(
-            feature: FeatureId.bykc,
+          body: BykcDetailList(
             query: const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
             details: [detail],
-            onBykcWrite: (_, __) async {},
-            onBykcSignWrite: (action) async => signed.add(action),
+            onWrite: (_, __) async {},
+            access: BykcDetailAccess(
+              sign: (action) async => signed.add(action),
+            ),
           ),
         ),
       ),

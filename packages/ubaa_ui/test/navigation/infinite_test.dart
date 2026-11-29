@@ -1,10 +1,11 @@
+import 'package:ubaa_ui/src/features/bykc/detail_access.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/common/read_navigator.dart';
-import 'package:ubaa_ui/src/common/feature_detail.dart';
+import 'package:ubaa_ui/src/features/bykc/detail_view.dart';
 import '../support/navigation.dart';
 
 void main() {
@@ -117,11 +118,9 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: FeatureDetailView(
-              feature: FeatureId.bykc,
+            body: BykcDetailView(
               snapshot: snapshot,
-              bykcFilters: BykcCourseFilters(),
-              onBykcFiltersChanged: (_) {},
+              access: BykcDetailAccess(filters: BykcCourseFilters()),
               onBack: () {},
               onRetry: () async {},
             ),

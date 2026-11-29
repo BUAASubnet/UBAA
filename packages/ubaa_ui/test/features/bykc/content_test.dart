@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart' show mapCoreErrorJson;
-import 'package:ubaa_ui/src/common/details/detail_list.dart';
+import 'package:ubaa_ui/src/features/bykc/detail_list.dart';
 import 'package:ubaa_ui/src/common/paged_results.dart';
 import '../../support/navigation.dart';
 import '../../support/write_harness.dart';
@@ -191,11 +191,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: FeatureDetailList(
-              feature: FeatureId.bykc,
-              details: snapshot.details,
-              filter: filter,
-            ),
+            body: BykcDetailList(details: snapshot.details, filter: filter),
           ),
         ),
       );

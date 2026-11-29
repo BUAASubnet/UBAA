@@ -4,6 +4,8 @@ import '../features/course_hub/pages.dart';
 import '../features/course_hub/navigation.dart';
 import '../features/course_hub/entries.dart';
 import '../features/bykc/agenda_conflicts.dart';
+import '../features/bykc/detail_access.dart';
+import '../features/bykc/detail_view.dart';
 import '../shared/layout/rail_identity.dart';
 import '../shared/dialogs/confirmation.dart';
 import 'navigation/content.dart' show uiShellContent;
@@ -52,7 +54,7 @@ import '../features/coursework/spoc_classroom_access.dart'
     show SpocClassroomAccess;
 import '../features/coursework/spoc_files_access.dart' show SpocFilesAccess;
 import '../common/read_navigator.dart'
-    show FeatureReadNavigator, FeatureReadNavigatorState;
+    show FeatureReadNavigator, FeatureReadNavigatorState, FeatureReadPage;
 import 'account/campus_account_loader.dart';
 
 part 'shell_write.dart';

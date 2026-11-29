@@ -293,8 +293,6 @@ Future<void> showFeature(
           body: FeatureDetailView(
             key: key,
             feature: feature,
-            bykcFilters: const BykcCourseFilters.defaults(),
-            onBykcFiltersChanged: (_) async {},
             snapshot: FeatureSnapshot(
               feature: feature,
               status: FeatureLoadStatus.success,

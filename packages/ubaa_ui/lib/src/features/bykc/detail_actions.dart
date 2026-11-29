@@ -1,13 +1,13 @@
 part of 'detail_list.dart';
 
-extension BykcDetailActions on _FeatureDetailListState {
+extension BykcDetailActions on _BykcDetailListState {
   String _bykcWriteLabel(WriteOperation operation, int courseId) {
     final label = operation == WriteOperation.bykcSelectCourse ? '选课' : '退选';
-    return widget.bykcPendingCourseId == courseId ? '$label中…' : label;
+    return widget.access.pendingCourseId == courseId ? '$label中…' : label;
   }
 
   Widget _bykcWriteIcon(WriteOperation operation, int courseId) =>
-      widget.bykcPendingCourseId == courseId
+      widget.access.pendingCourseId == courseId
       ? const LoadingGlyph(dimension: 18)
       : Icon(
           operation == WriteOperation.bykcSelectCourse
@@ -21,7 +21,7 @@ extension BykcDetailActions on _FeatureDetailListState {
     required bool selected,
     bool full = false,
   }) {
-    if (widget.onBykcWrite == null) return null;
+    if (widget.onWrite == null) return null;
     final select = detail.action<BykcSelectAction>();
     final deselect = detail.action<BykcDeselectAction>();
     final operation = selected
@@ -37,7 +37,7 @@ extension BykcDetailActions on _FeatureDetailListState {
         eligibility == ActionEligibility.allowed &&
         (selected || !full);
     // 已满时直接说明原因，不只留一个灰掉的“选课”。
-    if (!selected && full && widget.bykcPendingCourseId != courseId) {
+    if (!selected && full && widget.access.pendingCourseId != courseId) {
       return OutlinedButton.icon(
         onPressed: null,
         icon: const Icon(Icons.block),
@@ -45,7 +45,7 @@ extension BykcDetailActions on _FeatureDetailListState {
       );
     }
     final onPressed = allowed
-        ? () => widget.onBykcWrite!(operation, target!)
+        ? () => widget.onWrite!(operation, target!)
         : null;
     // 可选的课用浅色实底按钮，与“已满”、不可选的灰色描边按钮一眼可分；退选保持描边。
     return selected
@@ -63,7 +63,7 @@ extension BykcDetailActions on _FeatureDetailListState {
 
   /// 已选卡片：处在签到或签退时间内时直接给出对应按钮，否则保留退选。
   Widget? _bykcChosenCardAction(FeatureDetail detail, int courseId) {
-    final start = widget.onBykcSignWrite;
+    final start = widget.access.sign;
     final signs = <BykcSignAction>[
       if (start != null && courseId > 0)
         for (final kind in BykcSignKind.values)
@@ -97,8 +97,7 @@ extension BykcDetailActions on _FeatureDetailListState {
     bool canBykcSelect,
     bool canBykcDeselect,
   ) => <Widget>[
-    if (widget.feature == FeatureId.bykc &&
-        widget.onBykcWrite != null &&
+    if (widget.onWrite != null &&
         (bykcSelectAction != null ||
             bykcDeselectAction != null ||
             courseId != null)) ...<Widget>[
@@ -111,7 +110,7 @@ extension BykcDetailActions on _FeatureDetailListState {
             onPressed: !widget.writesEnabled
                 ? null
                 : canBykcSelect
-                ? () => widget.onBykcWrite!(
+                ? () => widget.onWrite!(
                     WriteOperation.bykcSelectCourse,
                     bykcSelectAction!.courseId,
                   )
@@ -132,7 +131,7 @@ extension BykcDetailActions on _FeatureDetailListState {
               onPressed: !widget.writesEnabled
                   ? null
                   : canBykcDeselect
-                  ? () => widget.onBykcWrite!(
+                  ? () => widget.onWrite!(
                       bykcDeselectAction!.operation,
                       bykcDeselectAction.courseId,
                     )
@@ -168,8 +167,7 @@ extension BykcDetailActions on _FeatureDetailListState {
     bool canBykcSign,
     bool canBykcSignOut,
   ) => <Widget>[
-    if (widget.feature == FeatureId.bykc &&
-        widget.onBykcSignWrite != null &&
+    if (widget.access.sign != null &&
         (bykcSignInAction != null || bykcSignOutAction != null)) ...<Widget>[
       const SizedBox(height: 8),
       Wrap(
@@ -181,7 +179,7 @@ extension BykcDetailActions on _FeatureDetailListState {
               onPressed: !widget.writesEnabled
                   ? null
                   : canBykcSign
-                  ? () => widget.onBykcSignWrite!(bykcSignInAction)
+                  ? () => widget.access.sign!(bykcSignInAction)
                   : null,
               icon: const Icon(Icons.login),
               label: const Text('博雅上课'),
@@ -191,7 +189,7 @@ extension BykcDetailActions on _FeatureDetailListState {
               onPressed: !widget.writesEnabled
                   ? null
                   : canBykcSignOut
-                  ? () => widget.onBykcSignWrite!(bykcSignOutAction)
+                  ? () => widget.access.sign!(bykcSignOutAction)
                   : null,
               icon: const Icon(Icons.logout),
               label: const Text('博雅下课'),

@@ -206,8 +206,6 @@ void main() {
           body: FeatureDetailView(
             feature: FeatureId.libbook,
             snapshot: snapshot,
-            bykcFilters: const BykcCourseFilters.defaults(),
-            onBykcFiltersChanged: (_) {},
             onBack: () {},
             onRetry: () async {},
             onLibbookCancelWrite: (_) async {
@@ -283,8 +281,6 @@ void main() {
           body: FeatureDetailView(
             feature: FeatureId.signin,
             snapshot: snapshot,
-            bykcFilters: const BykcCourseFilters.defaults(),
-            onBykcFiltersChanged: (_) {},
             onBack: () {},
             onRetry: () async {},
           ),

@@ -1,5 +1,4 @@
 import 'dart:async';
-import '../features/bykc/agenda_conflicts.dart';
 import 'package:flutter/material.dart';
 import 'search_field.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -11,7 +10,7 @@ import 'details/detail_list.dart' show FeatureDetailList;
 import 'error_card.dart' show FriendlyErrorCard;
 import 'landing_menu.dart' show FeatureTabsBar;
 import 'filters/feature_filters.dart'
-    show FeatureFilterControls, FeatureFilterKind, uiFeatureFilterKind;
+    show FeatureFilterControls, uiFeatureFilterKind;
 import '../theme.dart' show UbaaTheme;
 import '../features/cgyy/lock_display.dart' show UbaaCgyyLockDisplayView;
 import '../features/cgyy/reservation_flow.dart' show CgyyReservationFlow;
@@ -63,15 +62,7 @@ class FeatureDetailView extends StatefulWidget {
     this.lockRefreshRevision = 0,
     this.visible = true,
     this.onLoadAllGrades,
-    this.isBykcChosenDetail = false,
-    this.bykcListCourse,
-    this.bykcPendingCourseId,
     this.writeBusy = false,
-    this.onOpenBykcChosen,
-    required this.bykcFilters,
-    required this.onBykcFiltersChanged,
-    this.bykcFilterError,
-    this.bykcAgenda,
     this.ygdkRecordsReadback,
     this.reminderSettings,
     this.reminderError,
@@ -80,8 +71,6 @@ class FeatureDetailView extends StatefulWidget {
     this.query,
     required this.onBack,
     required this.onRetry,
-    this.onBykcWrite,
-    this.onBykcSignWrite,
     this.onFetchSigninQr,
     this.onSaveSigninQr,
     this.onCheckSigninStatus,
@@ -115,27 +104,20 @@ class FeatureDetailView extends StatefulWidget {
     super.key,
   });
 
-  final BykcAgendaContext? bykcAgenda;
   final int paginationGeneration;
   final bool loadingMore, hasMore;
   final String? moreError;
   final Future<void> Function()? onLoadMore;
   final ValueChanged<String?>? onScheduleTitle;
-  final bool isLanding, isBykcChosenDetail;
+  final bool isLanding;
   final bool visible;
   final CgyyLockDisplayOpen? onOpenLockDisplay;
   final CgyyLockDisplayRead? onReadLockDisplay;
   final int lockRefreshRevision;
   final GradesAggregateLoader? onLoadAllGrades;
-  final BykcCoursePresentation? bykcListCourse;
-  final int? bykcPendingCourseId;
 
   /// 一点即完成的写入进行中，期间禁用其他写操作按钮。
   final bool writeBusy;
-  final ValueChanged<FeatureDetail>? onOpenBykcChosen;
-  final BykcCourseFilters bykcFilters;
-  final ValueChanged<BykcCourseFilters> onBykcFiltersChanged;
-  final String? bykcFilterError;
   final FeatureSnapshot? ygdkRecordsReadback;
   final YgdkReminderSettings? reminderSettings;
   final String? reminderError;
@@ -146,9 +128,6 @@ class FeatureDetailView extends StatefulWidget {
   final FeatureQuery? query;
   final VoidCallback onBack;
   final Future<void> Function() onRetry;
-  final Future<void> Function(WriteOperation operation, int courseId)?
-  onBykcWrite;
-  final BykcSignStarter? onBykcSignWrite;
   final SigninCourseQrFetcher? onFetchSigninQr;
   final SigninQrImageSaver? onSaveSigninQr;
   final SigninStatusChecker? onCheckSigninStatus;
@@ -203,30 +182,33 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
       (widget.feature == FeatureId.judge || widget.feature == FeatureId.spoc) &&
       (widget.query?.view ?? FeatureQueryView.summary) ==
           FeatureQueryView.summary;
-  Set<BykcCourseStatus> get _bykcStatuses => widget.bykcFilters.statuses;
-  Set<String> get _bykcCategories => widget.bykcFilters.categories;
-  Set<String> get _bykcCampuses => widget.bykcFilters.campuses;
-
   void selectScheduleTerm() => _scheduleKey.currentState?.selectTerm();
 
   /// 筛选只调整当前列表；没有可调条件的页面不提供入口。
   void togglePanel() {
-    if (_filterKind == null && !_panelOpen) return;
+    if (_activeFilterControls == null && !_panelOpen) return;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() => _panelOpen = !_panelOpen);
   }
 
-  FeatureFilterKind? get _filterKind => widget.isLanding
-      ? null
-      : uiFeatureFilterKind(
-          widget.feature,
-          widget.query,
-          assignmentList: _isAssignmentList,
-          bykcChosenDetail: widget.isBykcChosenDetail,
-        );
+  FeatureFilterControls? get _activeFilterControls =>
+      widget.isLanding ? null : filterControls;
+
+  @protected
+  bool get showEmptyDetails => false;
+
+  @protected
+  Widget? get detailsNotice => null;
+
+  @protected
+  String? get emptyTitle => null;
+
+  @protected
+  bool get allowManualRetry => false;
 
   /// 只有可浏览的结果列表提供搜索；菜单、详情、预约流程和课表沿各自入口操作。
-  bool get _showsToolbar {
+  @protected
+  bool get showsToolbar {
     if (widget.isLanding || _isLibraryReservation || _isCgyyReservation) {
       return false;
     }
@@ -236,10 +218,8 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
       FeatureId.exam ||
       FeatureId.grades ||
       FeatureId.evaluation ||
-      FeatureId.signin => _filterKind != null,
-      FeatureId.bykc =>
-        (view == FeatureQueryView.summary && !widget.isBykcChosenDetail) ||
-            view == FeatureQueryView.bykcChosenCourses,
+      FeatureId.signin => _activeFilterControls != null,
+      FeatureId.bykc => false,
       FeatureId.spoc || FeatureId.judge =>
         _isAssignmentList || view == FeatureQueryView.judgeBatchDetails,
       FeatureId.classroom => view == FeatureQueryView.summary,
@@ -265,18 +245,18 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
         (snapshot.status == FeatureLoadStatus.loading &&
             snapshot.updatedAt != null);
     if (!empty) return false;
-    final kind = _filterKind;
     final query = widget.query;
-    return (kind == null || _filterControls(kind).activeCount == 0) &&
+    return (_activeFilterControls?.activeCount ?? 0) == 0 &&
         query?.term == null &&
         _searchController.text.isEmpty;
   }
 
-  String get _searchHint => switch (widget.feature) {
+  @protected
+  String get searchHint => switch (widget.feature) {
     FeatureId.exam => '搜索课程或考场',
     FeatureId.grades => '搜索课程名称',
     FeatureId.classroom => '搜索教学楼或教室',
-    FeatureId.bykc => '搜索课程、教师或地点',
+    FeatureId.bykc => '搜索课程',
     FeatureId.spoc || FeatureId.judge => '搜索课程名称或作业标题',
     FeatureId.evaluation => '搜索课程或教师',
     FeatureId.signin => '搜索课程',
@@ -285,6 +265,9 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     FeatureId.ygdk => '搜索打卡记录',
     FeatureId.schedule => '搜索课程',
   };
+
+  @protected
+  String get searchText => _searchController.text;
 
   void _clearSearch() {
     _searchController.clear();
@@ -328,18 +311,10 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
                 widget.snapshot.status == FeatureLoadStatus.stale ||
                 widget.snapshot.status == FeatureLoadStatus.loading) &&
             widget.snapshot.details.isNotEmpty ||
-        (_bykcEndReached && widget.snapshot.status == FeatureLoadStatus.empty);
+        (showEmptyDetails && widget.snapshot.status == FeatureLoadStatus.empty);
     final defaultContent = Column(
       children: [
-        if (widget.bykcFilterError case final message?
-            when widget.feature == FeatureId.bykc)
-          Semantics(
-            liveRegion: true,
-            child: Padding(
-              padding: const EdgeInsets.all(12),
-              child: Text(message),
-            ),
-          ),
+        ?detailsNotice,
         if (widget.snapshot.evidence?.cacheFailure case final failure?
             when widget.snapshot.status != FeatureLoadStatus.loading)
           if (uiCacheReadFailureText(failure) case final message?)
@@ -389,7 +364,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
                   enabled: showDetails,
                   child: Offstage(
                     offstage: !showDetails,
-                    child: _details(context),
+                    child: buildDetails(context),
                   ),
                 ),
               ),
@@ -493,10 +468,10 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
             child: defaultContent,
           )
         : defaultContent;
-    final kind = _filterKind;
+    final controls = _activeFilterControls;
     final switchView = widget.onSwitchView;
-    final showsToolbar = _showsToolbar && !_hasNothingToFilter;
-    final body = showsToolbar || switchView != null
+    final showToolbar = showsToolbar && !_hasNothingToFilter;
+    final body = showToolbar || switchView != null
         ? Column(
             children: [
               if (switchView != null)
@@ -519,13 +494,13 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
                         )
                       : switchView(view),
                 ),
-              if (showsToolbar) _toolbar(context, kind),
+              if (showToolbar) _toolbar(context, controls),
               Expanded(child: content),
             ],
           )
         : content;
     // 筛选入口在工具栏里；工具栏隐藏时弹层也不再显示，已打开的弹层保留到用户关闭。
-    if (kind == null || (!showsToolbar && !_panelOpen)) return body;
+    if (controls == null || (!showToolbar && !_panelOpen)) return body;
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = MediaQuery.sizeOf(context).width >= 600;
@@ -611,7 +586,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
                                   24,
                                   16,
                                 ),
-                                child: _filterControls(kind),
+                                child: controls,
                               ),
                             ),
                           ],
@@ -628,14 +603,14 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     );
   }
 
-  Widget _toolbar(BuildContext context, FeatureFilterKind? kind) {
-    final count = kind == null ? 0 : _filterControls(kind).activeCount;
+  Widget _toolbar(BuildContext context, FeatureFilterControls? controls) {
+    final count = controls?.activeCount ?? 0;
     return Padding(
       padding: UbaaTheme.pageInsets(context, top: 12, bottom: 4),
       child: Row(
         children: [
           Expanded(child: _searchField(context)),
-          if (kind != null) ...[
+          if (controls != null) ...[
             const SizedBox(width: 8),
             Badge(
               key: const ValueKey<String>('feature-filter-button'),
@@ -671,7 +646,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
   Widget _searchField(BuildContext context) => UiSearchField(
     fieldKey: const ValueKey<String>('feature-search-field'),
     controller: _searchController,
-    hintText: _searchHint,
+    hintText: searchHint,
     onChanged: (_) => setState(() {}),
     onClear: _clearSearch,
   );
@@ -689,32 +664,38 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
         FeatureQueryView.cgyyDayInfo,
       }.contains(widget.query?.view ?? FeatureQueryView.summary);
 
-  FeatureFilterControls _filterControls(FeatureFilterKind kind) =>
-      FeatureFilterControls(
-        kind: kind,
-        feature: widget.feature,
-        query: widget.query ?? const FeatureQuery(),
-        details: widget.snapshot.details,
-        onQuery: widget.onQuery,
-        onLoadAcademicTerms: widget.onLoadExamTerms,
-        readCacheEpoch: () => widget.readCacheEpoch,
-        bykcFilters: widget.bykcFilters,
-        onBykcFiltersChanged: widget.onBykcFiltersChanged,
-        assignmentFilters: _isAssignmentList ? _assignmentFilters : null,
-        onAssignmentFiltersChanged: (value) =>
-            setState(() => _assignmentFilters = value),
-        onLoadAssignmentHistory:
-            widget.feature == FeatureId.spoc ||
-                widget.query?.includeExpired == true ||
-                widget.onQuery == null ||
-                widget.snapshot.status == FeatureLoadStatus.loading
-            ? null
-            : () => widget.onQuery!(
-                (widget.query ?? const FeatureQuery()).copyWith(
-                  includeExpired: true,
-                ),
+  @protected
+  FeatureFilterControls? get filterControls {
+    final kind = uiFeatureFilterKind(
+      widget.feature,
+      widget.query,
+      assignmentList: _isAssignmentList,
+    );
+    if (kind == null) return null;
+    return FeatureFilterControls(
+      kind: kind,
+      feature: widget.feature,
+      query: widget.query ?? const FeatureQuery(),
+      details: widget.snapshot.details,
+      onQuery: widget.onQuery,
+      onLoadAcademicTerms: widget.onLoadExamTerms,
+      readCacheEpoch: () => widget.readCacheEpoch,
+      assignmentFilters: _isAssignmentList ? _assignmentFilters : null,
+      onAssignmentFiltersChanged: (value) =>
+          setState(() => _assignmentFilters = value),
+      onLoadAssignmentHistory:
+          widget.feature == FeatureId.spoc ||
+              widget.query?.includeExpired == true ||
+              widget.onQuery == null ||
+              widget.snapshot.status == FeatureLoadStatus.loading
+          ? null
+          : () => widget.onQuery!(
+              (widget.query ?? const FeatureQuery()).copyWith(
+                includeExpired: true,
               ),
-      );
+            ),
+    );
+  }
 
   YgdkFormContext get _ygdkFormContext =>
       YgdkFormContext(draft: _ygdkDraft, route: widget.snapshot.resolvedRoute);
@@ -732,99 +713,54 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
       ? widget.snapshot.overview as ScheduleWeekOverview
       : null;
 
-  bool get _bykcCatalog =>
-      widget.feature == FeatureId.bykc &&
-      (widget.query?.view ?? FeatureQueryView.summary) ==
-          FeatureQueryView.summary;
-
-  bool get _bykcEndReached {
-    final snapshot = widget.snapshot;
-    final page = snapshot.pagination;
-    return _bykcCatalog &&
-        !widget.loadingMore &&
-        widget.moreError == null &&
-        snapshot.error == null &&
-        (snapshot.status == FeatureLoadStatus.success ||
-            snapshot.status == FeatureLoadStatus.empty) &&
-        snapshot.evidence?.origin != DataOrigin.persisted &&
-        snapshot.evidence?.complete != false &&
-        page != null &&
-        (snapshot.status == FeatureLoadStatus.empty ||
-            !(page.hasMore ?? (page.page < page.effectiveTotalPages)));
-  }
-
-  Widget _details(BuildContext context) {
-    return BykcAgendaGuard(
-      agenda: widget.feature == FeatureId.bykc ? widget.bykcAgenda : null,
-      details: widget.snapshot.details,
-      hideConflicts: _bykcCatalog && widget.bykcFilters.hideAgendaConflicts,
-      visible: widget.visible,
-      onWrite: widget.onBykcWrite,
-      builder: (hidden, checkingSelection, onWrite) => FeatureDetailList(
-        bykcConflictIds: hidden,
-        feature: widget.feature,
-        filesAccess: widget.filesAccess,
-        onSpocSubmitWrite: widget.onSpocSubmitWrite,
-        pickSpocSubmitFile: widget.onPickSpocSubmitFile,
-        // 后台续载下一页不影响已显示条目的操作；整页读取或刷新时才禁用。
-        writesEnabled:
-            (widget.snapshot.status != FeatureLoadStatus.loading ||
-                widget.loadingMore) &&
-            widget.bykcPendingCourseId == null &&
-            !widget.writeBusy &&
-            !checkingSelection,
-        details: _isAssignmentList
-            ? _assignmentFilters.apply(
-                widget.snapshot.details,
-                _searchController.text,
-              )
-            : widget.snapshot.details,
-        timeline: _scheduleTimeline,
-        filter: _isAssignmentList || _isCgyyReservation
-            ? ''
-            : _searchController.text,
-        bykcStatuses: _bykcStatuses,
-        onBykcStatusesChanged: (statuses) => widget.onBykcFiltersChanged(
-          widget.bykcFilters.copyWith(statuses: statuses),
-        ),
-        bykcCategories: _bykcCategories,
-        bykcCampuses: _bykcCampuses,
-        isBykcChosenDetail: widget.isBykcChosenDetail,
-        bykcListCourse: widget.bykcListCourse,
-        bykcPendingCourseId: widget.bykcPendingCourseId,
-        onOpenBykcChosen: widget.onOpenBykcChosen,
-        pagination: widget.snapshot.pagination,
-        bykcEndReached: _bykcEndReached,
-        paginationGeneration: widget.paginationGeneration,
-        loadingMore: widget.loadingMore,
-        moreError: widget.moreError,
-        hasMore: widget.hasMore,
-        onLoadMore: widget.onLoadMore,
-        query: widget.query ?? const FeatureQuery(),
-        onQuery: widget.onQuery == null
-            ? null
-            : (query) {
-                return widget.onQuery!(query);
-              },
-        onNavigate: widget.onNavigate,
-        onBykcWrite: onWrite,
-        onBykcSignWrite: widget.onBykcSignWrite,
-        onFetchSigninQr: widget.onFetchSigninQr,
-        onSaveSigninQr: widget.onSaveSigninQr,
-        onCheckSigninStatus: widget.onCheckSigninStatus,
-        onCgyyCancelWrite: widget.onCgyyCancelWrite,
-        onLibbookReserveWrite: widget.onLibbookReserveWrite,
-        onLibbookCancelWrite: widget.onLibbookCancelWrite,
-        onCgyySubmitWrite: widget.onCgyySubmitWrite,
-        cgyyFormContext: _cgyyFormContext,
-        ygdkFormContext: _ygdkFormContext,
-        onEvaluationWrite: widget.onEvaluationWrite,
-        onYgdkSubmitWrite: widget.onYgdkSubmitWrite,
-        onPickYgdkPhoto: widget.onPickYgdkPhoto,
-        onCaptureYgdkPhoto: widget.onCaptureYgdkPhoto,
-      ),
-    );
-  }
+  @protected
+  Widget buildDetails(BuildContext context) => FeatureDetailList(
+    feature: widget.feature,
+    filesAccess: widget.filesAccess,
+    onSpocSubmitWrite: widget.onSpocSubmitWrite,
+    pickSpocSubmitFile: widget.onPickSpocSubmitFile,
+    // 后台续载下一页不影响已显示条目的操作；整页读取或刷新时才禁用。
+    writesEnabled:
+        (widget.snapshot.status != FeatureLoadStatus.loading ||
+            widget.loadingMore) &&
+        !widget.writeBusy,
+    details: _isAssignmentList
+        ? _assignmentFilters.apply(
+            widget.snapshot.details,
+            _searchController.text,
+          )
+        : widget.snapshot.details,
+    timeline: _scheduleTimeline,
+    filter: _isAssignmentList || _isCgyyReservation
+        ? ''
+        : _searchController.text,
+    pagination: widget.snapshot.pagination,
+    paginationGeneration: widget.paginationGeneration,
+    loadingMore: widget.loadingMore,
+    moreError: widget.moreError,
+    hasMore: widget.hasMore,
+    onLoadMore: widget.onLoadMore,
+    query: widget.query ?? const FeatureQuery(),
+    onQuery: widget.onQuery == null
+        ? null
+        : (query) {
+            return widget.onQuery!(query);
+          },
+    onNavigate: widget.onNavigate,
+    onFetchSigninQr: widget.onFetchSigninQr,
+    onSaveSigninQr: widget.onSaveSigninQr,
+    onCheckSigninStatus: widget.onCheckSigninStatus,
+    onCgyyCancelWrite: widget.onCgyyCancelWrite,
+    onLibbookReserveWrite: widget.onLibbookReserveWrite,
+    onLibbookCancelWrite: widget.onLibbookCancelWrite,
+    onCgyySubmitWrite: widget.onCgyySubmitWrite,
+    cgyyFormContext: _cgyyFormContext,
+    ygdkFormContext: _ygdkFormContext,
+    onEvaluationWrite: widget.onEvaluationWrite,
+    onYgdkSubmitWrite: widget.onYgdkSubmitWrite,
+    onPickYgdkPhoto: widget.onPickYgdkPhoto,
+    onCaptureYgdkPhoto: widget.onCaptureYgdkPhoto,
+  );
 
   Widget _empty(BuildContext context) =>
       widget.feature == FeatureId.schedule &&
@@ -839,16 +775,16 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
       : RefreshViewport(
           child: UiStatePanel(
             icon: uiFeatureIcon(widget.feature),
-            title: widget.isBykcChosenDetail
-                ? '暂时无法显示这条选课记录'
-                : widget.snapshot.evidence?.complete == false
-                ? '暂时没有可显示的内容'
-                : switch (widget.feature) {
-                    FeatureId.signin => '今天没有课程',
-                    FeatureId.evaluation when _noEvaluationCourses =>
-                      '当前没有评教任务',
-                    _ => '暂无${widget.feature.title}数据',
-                  },
+            title:
+                emptyTitle ??
+                (widget.snapshot.evidence?.complete == false
+                    ? '暂时没有可显示的内容'
+                    : switch (widget.feature) {
+                        FeatureId.signin => '今天没有课程',
+                        FeatureId.evaluation when _noEvaluationCourses =>
+                          '当前没有评教任务',
+                        _ => '暂无${widget.feature.title}数据',
+                      }),
             detail: switch (widget.snapshot.summary) {
               _ when _noEvaluationCourses => null,
               final summary? when summary.trim().isNotEmpty => summary,
@@ -880,13 +816,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
                   message: '暂时无法加载该功能，请稍后重试。',
                   retryable: true,
                 ),
-            allowManualRetry:
-                widget.feature == FeatureId.bykc &&
-                widget.query?.view == FeatureQueryView.bykcStatistics &&
-                widget.snapshot.error?.code == UbaaErrorCode.networkError &&
-                widget.snapshot.error?.resolvedRoute == ConnectionMode.direct &&
-                widget.snapshot.error?.diagnostic?.reason ==
-                    'campus_network_required',
+            allowManualRetry: allowManualRetry,
             onRetry: () => widget.onRetry(),
           ),
         ),

@@ -18,25 +18,6 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
             widget.locationProvider ?? const UnavailableLocationProvider(),
       );
 
-  Future<WriteIntent> _prepareBykcSignWrite(BykcSignAction action) async {
-    final coordinator = _controller.writeCoordinator;
-    final coordinated = coordinator.state.phase == WritePhase.preparing;
-    PlatformLocation? location;
-    if (action.requiresCoordinates) {
-      location = await _locationProvider.currentLocation();
-    }
-    if (!identical(_controller.writeCoordinator, coordinator) ||
-        (coordinated && coordinator.state.phase != WritePhase.preparing)) {
-      throw UbaaErrorMapper.fromCode(UbaaErrorCode.operationConflict);
-    }
-    return _controller.prepareBykcSignWrite(
-      action.courseId,
-      action.signType,
-      lat: location?.lat,
-      lng: location?.lng,
-    );
-  }
-
   Future<WriteCommitResult> _commitWrite(String intentId) async {
     try {
       return await _controller.commitWrite(intentId);
@@ -326,7 +307,10 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       },
       onPrepareBykcWrite: (operation, courseId) =>
           _controller.prepareBykcWrite(operation, courseId),
-      onPrepareBykcSignWrite: _prepareBykcSignWrite,
+      onPrepareBykcSignWrite: (action) => _controller.prepareBykcSignAction(
+        action,
+        locate: () => _locationProvider.currentLocation(),
+      ),
       onFetchSigninQr: _controller.canFetchSigninQr
           ? (courseId, offset) async {
               localOwner.checkCurrent();
