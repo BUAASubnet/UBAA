@@ -5,20 +5,20 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../agenda/support.dart';
+import '../support/home_shell_harness.dart';
 
 Widget app({
   required UiDestination destination,
   AgendaService? agenda,
-  CloudPrintService? print,
-  Future<List<PrintSource>> Function()? pick,
+  CloudPrintAccess? print,
+  ValueChanged<String>? onFeatureOpened,
   bool connecting = false,
   ConnectionMode route = ConnectionMode.direct,
   String term = '2026-1',
   RoutePolicy policy = RoutePolicy.auto,
   String account = 'fixture',
-}) => MaterialApp(
-  theme: UbaaTheme.light(),
-  home: UbaaMainShell(
+}) {
+  final shell = UbaaMainShell(
     user: null,
     cacheAccountId: account,
     snapshots: const {},
@@ -27,7 +27,7 @@ Widget app({
     agendaSchoolRoute: route,
     agenda: AgendaAccess(service: agenda, term: term),
     cloudPrintService: print,
-    onPickPrintFiles: pick,
+    onFeatureOpened: onFeatureOpened,
     connecting: connecting,
     initialDestination: destination,
     onRefresh: () async {},
@@ -35,8 +35,12 @@ Widget app({
     onLogout: () async {},
     onLogoutAndClearAccount: () async {},
     onRoutePolicyChanged: (_) async {},
-  ),
-);
+  );
+  return MaterialApp(
+    theme: UbaaTheme.light(),
+    home: print == null ? shell : HomeShellHarness(child: shell),
+  );
+}
 
 void main() {
   testWidgets('自动恢复路线和学期后保留新建日程草稿并可保存', (tester) async {
@@ -148,20 +152,25 @@ void main() {
       final restored = replaceService ? PrintService() : service;
       final selected = Completer<List<PrintSource>>();
       var released = 0;
+      final opened = <String>[];
       Future<List<PrintSource>> pick() => selected.future;
       await tester.pumpWidget(
-        app(destination: UiDestination.campus, print: service, pick: pick),
+        app(
+          destination: UiDestination.campus,
+          print: CloudPrintAccess(service: service, pickFiles: pick),
+          onFeatureOpened: opened.add,
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('图书馆云打印'));
       await tester.pumpAndSettle();
+      expect(opened, ['cloud_print']);
       await tester.tap(find.byTooltip('上传文件'));
       await tester.pump();
       await tester.pumpWidget(
         app(
           destination: UiDestination.campus,
-          print: restored,
-          pick: pick,
+          print: CloudPrintAccess(service: restored, pickFiles: pick),
           connecting: true,
           account: changeAccount ? 'other' : 'fixture',
         ),
@@ -170,8 +179,7 @@ void main() {
       await tester.pumpWidget(
         app(
           destination: UiDestination.campus,
-          print: restored,
-          pick: pick,
+          print: CloudPrintAccess(service: restored, pickFiles: pick),
           account: changeAccount ? 'other' : 'fixture',
         ),
       );

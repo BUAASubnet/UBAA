@@ -111,12 +111,8 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       ? _utilityPage == '图书馆云打印'
             ? CloudPrintView(
                 key: ValueKey(_pageContentScope),
-                service: widget.cloudPrintService,
+                access: widget.cloudPrintService,
                 connecting: widget.connecting,
-                pickFiles: widget.onPickPrintFiles,
-                pickFolder: widget.onPickPrintFolder,
-                previewPdf: widget.onPreviewScanPdf,
-                renderPdf: widget.onRenderScanPdf,
               )
             : _utilityPage == '云盘'
             ? BhpanView(

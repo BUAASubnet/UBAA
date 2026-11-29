@@ -126,6 +126,19 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
   Future<WriteIntent> _prepareSpocSubmitWrite(SpocSubmitInput input) =>
       _controller.prepareSpocSubmitAssignment(input.action, input.file.path);
 
+  CloudPrintAccess? get _cloudPrintAccess {
+    final service = _controller.cloudPrintService;
+    if (service == null) return null;
+    const files = SystemCloudPrintFiles();
+    return CloudPrintAccess(
+      service: service,
+      pickFiles: files.pick,
+      pickFolder: files.pickFolder,
+      renderPdf: files.canRenderPdf ? files.renderPdf : null,
+      previewPdf: files.canPreviewPdf ? files.previewPdf : null,
+    );
+  }
+
   Widget _buildMainShell() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_disposed && _controller.phase == AppPhase.home) {
@@ -194,15 +207,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       spocClassroomAccess: _spocClassroomAccess,
       onPrepareSpocSubmitWrite: _prepareSpocSubmitWrite,
       onPickSpocSubmitFile: _pickSpocSubmitFile,
-      cloudPrintService: _controller.cloudPrintService,
-      onPickPrintFiles: const SystemCloudPrintFiles().pick,
-      onPickPrintFolder: const SystemCloudPrintFiles().pickFolder,
-      onRenderScanPdf: const SystemCloudPrintFiles().canRenderPdf
-          ? const SystemCloudPrintFiles().renderPdf
-          : null,
-      onPreviewScanPdf: const SystemCloudPrintFiles().canPreviewPdf
-          ? const SystemCloudPrintFiles().previewPdf
-          : null,
+      cloudPrintService: _cloudPrintAccess,
       onPickBhpanFile: widget.bhpanFilePicker.pick,
       onPickBhpanDownload: widget.bhpanFileSaver.select,
       onBhpanDeliveryFailure: _controller.recordBhpanDeliveryFailure,

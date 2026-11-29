@@ -6,6 +6,7 @@ export 'src/features/bhpan/view.dart'
 export 'src/features/bhpan/write_flow.dart'
     show BhpanWriteStyle, BhpanWriteRunner;
 
+export 'src/features/cloud_print/access.dart';
 export 'src/theme.dart';
 export 'src/shared/feedback.dart';
 export 'src/write_callbacks.dart';

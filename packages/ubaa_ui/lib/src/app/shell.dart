@@ -10,6 +10,7 @@ import 'navigation/content.dart' show uiShellContent;
 import 'navigation/header.dart' show uiShellHeader;
 import '../features/bhpan/write_flow.dart';
 import '../features/bhpan/view.dart';
+import '../features/cloud_print/access.dart';
 import '../features/cloud_print/view.dart';
 import '../features/agenda/view.dart';
 import '../features/agenda/format.dart' show AgendaAccess;
@@ -82,10 +83,6 @@ class UbaaMainShell extends StatefulWidget {
     this.campusAccountService,
     this.bhpanService,
     this.cloudPrintService,
-    this.onPickPrintFiles,
-    this.onPickPrintFolder,
-    this.onPreviewScanPdf,
-    this.onRenderScanPdf,
     this.onPickBhpanFile,
     this.onPickBhpanDownload,
     this.onPreviewBhpanFile,
@@ -218,12 +215,7 @@ class UbaaMainShell extends StatefulWidget {
 
   final CampusAccountService? campusAccountService;
   final BhpanService? bhpanService;
-  final CloudPrintService? cloudPrintService;
-  final Future<List<PrintSource>> Function()? onPickPrintFiles;
-  final Future<PrintDownloadFolder?> Function(bool Function())?
-  onPickPrintFolder;
-  final PrintPdfPreview? onPreviewScanPdf;
-  final PrintPdfRenderer? onRenderScanPdf;
+  final CloudPrintAccess? cloudPrintService;
   final Future<BhpanLocalFile?> Function()? onPickBhpanFile;
   final Future<BhpanDownloadDestination?> Function(String, bool Function())?
   onPickBhpanDownload;
