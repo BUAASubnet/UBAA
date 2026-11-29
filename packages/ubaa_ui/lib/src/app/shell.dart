@@ -57,6 +57,8 @@ import '../features/grades/access.dart' show GradesDetailAccess;
 import '../features/grades/detail_view.dart' show GradesDetailView;
 import '../features/evaluation/access.dart' show EvaluationDetailAccess;
 import '../features/evaluation/detail_view.dart' show EvaluationDetailView;
+import '../features/signin/access.dart' show SigninDetailAccess;
+import '../features/signin/detail_view.dart' show SigninDetailView;
 import '../theme.dart';
 import 'account/me.dart' show MeView;
 import 'profile.dart' show ProfileView;
@@ -156,9 +158,7 @@ class UbaaMainShell extends StatefulWidget {
     CgyyDetailAccess onOpenLockDisplay = const CgyyDetailAccess(),
     this.onPrepareBykcWrite,
     this.onPrepareBykcSignWrite,
-    this.onFetchSigninQr,
-    this.onSaveSigninQr,
-    this.onCheckSigninStatus,
+    this.signinAccess = const SigninDetailAccess(),
     LibbookDetailAccess onPrepareLibbookReserveWrite =
         const LibbookDetailAccess(),
     this.onPrepareLibraryLoanRenewWrite,
@@ -262,9 +262,7 @@ class UbaaMainShell extends StatefulWidget {
   final Future<WriteIntent> Function(WriteOperation operation, int courseId)?
   onPrepareBykcWrite;
   final BykcSignPreparer? onPrepareBykcSignWrite;
-  final SigninCourseQrFetcher? onFetchSigninQr;
-  final SigninQrImageSaver? onSaveSigninQr;
-  final SigninStatusChecker? onCheckSigninStatus;
+  final SigninDetailAccess signinAccess;
   final LibbookDetailAccess libbook;
   final LibraryLoanRenewPreparer? onPrepareLibraryLoanRenewWrite;
   final EvaluationDetailAccess evaluationAccess;

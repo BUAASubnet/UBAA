@@ -1,11 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import '../../write_callbacks.dart'
-    show SigninCourseQrFetcher, SigninQrImageSaver, SigninStatusChecker;
 import '../../features/academic/content.dart'
     show AcademicResultContent, uiSupportsAcademicContent;
-import '../../features/coursework/course_participation.dart'
-    show CourseParticipationContent, uiSupportsParticipationContent;
 import '../../features/exam/timeline.dart' show uiAcademicSearchValues;
 import '../../shared/infinite_scroll.dart';
 import '../../shared/refresh.dart' show RefreshViewport;
@@ -28,9 +24,6 @@ class FeatureDetailList extends StatefulWidget {
     this.query,
     this.onQuery,
     this.onNavigate,
-    this.onFetchSigninQr,
-    this.onSaveSigninQr,
-    this.onCheckSigninStatus,
   });
 
   final FeatureId feature;
@@ -45,9 +38,6 @@ class FeatureDetailList extends StatefulWidget {
   final FeatureQuery? query;
   final Future<void> Function(FeatureQuery query)? onQuery;
   final Future<void> Function(FeatureReadNavigation)? onNavigate;
-  final SigninCourseQrFetcher? onFetchSigninQr;
-  final SigninQrImageSaver? onSaveSigninQr;
-  final SigninStatusChecker? onCheckSigninStatus;
 
   @override
   State<FeatureDetailList> createState() => _FeatureDetailListState();
@@ -96,16 +86,6 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
         key: ValueKey((widget.paginationGeneration, _filterGeneration)),
         child: details.isEmpty
             ? const RefreshViewport(child: Center(child: Text('没有匹配的详情')))
-            : widget.feature == FeatureId.signin &&
-                  uiSupportsParticipationContent(widget.feature, details)
-            ? CourseParticipationContent(
-                feature: widget.feature,
-                details: details,
-                onFetchSigninQr: widget.onFetchSigninQr,
-                onSaveSigninQr: widget.onSaveSigninQr,
-                onCheckSigninStatus: widget.onCheckSigninStatus,
-                evaluationRow: (_) => const SizedBox.shrink(),
-              )
             : uiSupportsAcademicContent(widget.feature, details)
             ? AcademicResultContent(
                 feature: widget.feature,

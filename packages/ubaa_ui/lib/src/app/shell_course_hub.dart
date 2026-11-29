@@ -48,9 +48,9 @@ extension _ShellCourseHub on _UbaaMainShellState {
       onSetJudgeLink: widget.onSetJudgeLink,
       classroomAccess: widget.assignmentAccess.classroom,
       filesAccess: widget.assignmentAccess.files,
-      onFetchSigninQr: widget.onFetchSigninQr,
-      onSaveSigninQr: widget.onSaveSigninQr,
-      onCheckSigninStatus: widget.onCheckSigninStatus,
+      onFetchSigninQr: widget.signinAccess.fetchQr,
+      onSaveSigninQr: widget.signinAccess.saveQr,
+      onCheckSigninStatus: widget.signinAccess.checkStatus,
     ),
   );
 

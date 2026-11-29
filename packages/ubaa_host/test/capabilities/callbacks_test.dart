@@ -158,7 +158,7 @@ void _registerCallbackTests() {
     await shell.onDiscardWriteIntent!(' intent-bykc-sign ');
     expect(backend.discardedIntentId, 'intent-bykc-sign');
 
-    final qr = await shell.onFetchSigninQr!(
+    final qr = await shell.signinAccess.fetchQr!(
       'signin-course-41004',
       Duration.zero,
     );

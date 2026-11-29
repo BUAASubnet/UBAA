@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'search_field.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/src/write_callbacks.dart';
 import '../shared/loading.dart' show LoadingPlaceholder;
 import '../shared/refresh.dart' show RefreshViewport;
 import '../app/home.dart' show uiCacheReadFailureText;
@@ -47,9 +46,6 @@ class FeatureDetailView extends StatefulWidget {
     this.query,
     required this.onBack,
     required this.onRetry,
-    this.onFetchSigninQr,
-    this.onSaveSigninQr,
-    this.onCheckSigninStatus,
     this.onQuery,
     this.onNavigate,
     this.onSwitchView,
@@ -72,9 +68,6 @@ class FeatureDetailView extends StatefulWidget {
   final FeatureQuery? query;
   final VoidCallback onBack;
   final Future<void> Function() onRetry;
-  final SigninCourseQrFetcher? onFetchSigninQr;
-  final SigninQrImageSaver? onSaveSigninQr;
-  final SigninStatusChecker? onCheckSigninStatus;
   final Future<void> Function(FeatureQuery query)? onQuery;
   final Future<void> Function(FeatureReadNavigation)? onNavigate;
 
@@ -490,9 +483,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
             return widget.onQuery!(query);
           },
     onNavigate: widget.onNavigate,
-    onFetchSigninQr: widget.onFetchSigninQr,
-    onSaveSigninQr: widget.onSaveSigninQr,
-    onCheckSigninStatus: widget.onCheckSigninStatus,
   );
 
   @protected
