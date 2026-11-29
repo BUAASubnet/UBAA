@@ -126,7 +126,7 @@ UI 只负责表单、确认展示和安全提示，不保存另一份待确认�
 | SPOC 课堂选择、节次列表与播放页 | [features/spoc_classroom/](../../packages/ubaa_ui/lib/src/features/spoc_classroom/) |
 | 博雅、图书馆的领域查询与 typed 写按钮 | [features/bykc/](../../packages/ubaa_ui/lib/src/features/bykc/)、[libbook/](../../packages/ubaa_ui/lib/src/features/libbook/) |
 | 研讨室、阳光打卡、评教的领域查询、typed action 与选择控件 | [features/cgyy/](../../packages/ubaa_ui/lib/src/features/cgyy/)、[ygdk/](../../packages/ubaa_ui/lib/src/features/ygdk/)、[evaluation_actions.dart](../../packages/ubaa_ui/lib/src/common/details/evaluation_actions.dart) |
-| 研讨室预约与阳光打卡输入表单 | [common/details/cgyy_form.dart](../../packages/ubaa_ui/lib/src/common/details/cgyy_form.dart)、[ygdk_form.dart](../../packages/ubaa_ui/lib/src/common/details/ygdk_form.dart) |
+| 研讨室预约与阳光打卡输入表单 | [features/cgyy/detail_list.dart](../../packages/ubaa_ui/lib/src/features/cgyy/detail_list.dart)、[features/ygdk/detail_list.dart](../../packages/ubaa_ui/lib/src/features/ygdk/detail_list.dart) |
 | 意图摘要、错误、取消与提交按钮 | [write/confirmation.dart](../../packages/ubaa_ui/lib/src/write/confirmation.dart)；回调类型在 [write_callbacks.dart](../../packages/ubaa_ui/lib/src/write_callbacks.dart) |
 
 普通回归按领域位于 [UI tests](../../packages/ubaa_ui/test/)、[App write](../../packages/ubaa_app/test/write/) 和[宿主 tests](../../apps/ubaa_flutter/test/)；导航、查询、焦点、状态连续性与写入协调由这些测试分层保护。原生只保留 `platform/*` 和 `synthetic/cache/*`，覆盖范围见[测试策略](../development/testing.md)。
