@@ -450,9 +450,7 @@
               "meta": {
                 "properties": {
                   "operation": {
-                    "enum": [
-                      "clear"
-                    ]
+                    "const": "clear"
                   }
                 }
               }
@@ -478,9 +476,7 @@
               "meta": {
                 "properties": {
                   "operation": {
-                    "enum": [
-                      "delete"
-                    ]
+                    "const": "delete"
                   }
                 }
               }
@@ -534,9 +530,7 @@
               "meta": {
                 "properties": {
                   "operation": {
-                    "enum": [
-                      "export"
-                    ]
+                    "const": "export"
                   }
                 }
               }
@@ -562,9 +556,7 @@
               "meta": {
                 "properties": {
                   "operation": {
-                    "enum": [
-                      "edit"
-                    ]
+                    "const": "edit"
                   }
                 }
               }

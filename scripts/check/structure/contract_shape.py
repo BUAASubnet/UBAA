@@ -35,6 +35,9 @@ def schema_shape(schema):
     for key, value in schema.items():
         if key in ANNOTATIONS:
             continue
+        if key == 'enum' and 'const' not in schema and isinstance(value, list) and len(value) == 1:
+            result['const'] = value[0]
+            continue
         if key in SCHEMA_MAPS:
             value = {name: schema_shape(child) for name, child in value.items()}
         elif key in SCHEMA_LISTS:
@@ -47,6 +50,17 @@ def schema_shape(schema):
             value = sorted(value, key=lambda item: json.dumps(item, sort_keys=True))
         result[key] = value
     return result
+
+
+def json_equal(left, right):
+    # Python 将 bool 视为 int 的子类，JSON Schema 将两种标量分开比较。
+    if isinstance(left, bool) or isinstance(right, bool):
+        return left is right
+    if isinstance(left, dict) and isinstance(right, dict):
+        return left.keys() == right.keys() and all(json_equal(left[key], right[key]) for key in left)
+    if isinstance(left, list) and isinstance(right, list):
+        return len(left) == len(right) and all(json_equal(a, b) for a, b in zip(left, right))
+    return left == right
 
 
 def bridge_shape(files):
@@ -90,10 +104,17 @@ def snapshot(root, paths, reference=None, *, index=False):
 
 
 def verify(contract, label, actual, recorded, prior):
+    if contract == 'cli':
+        # 比较旧提交的快照时，也按当前方式表示单成员枚举。
+        if recorded and 'shape' in recorded:
+            recorded = {**recorded, 'shape': schema_shape(recorded['shape'])}
+        if prior:
+            prior = {**prior, 'shape': schema_shape(prior['shape'])}
     if prior and (actual['version'] < prior['version'] or
-                  (actual['version'] == prior['version'] and actual['shape'] != prior['shape'])):
+                  (actual['version'] == prior['version']
+                   and not json_equal(actual['shape'], prior['shape']))):
         raise ValueError(f'P3 {contract} {label}：合同版本必须提升（基线 v{prior["version"]}）')
-    if actual != recorded:
+    if not json_equal(actual, recorded):
         raise ValueError(f'P3 {contract} {label}：快照与当前合同不一致，请运行 '
                          f'python3 scripts/check/structure/contract_shape.py {contract} --write')
 

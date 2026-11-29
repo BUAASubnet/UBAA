@@ -68,6 +68,19 @@ class ContractShapeTest(unittest.TestCase):
             'crates/ubaa_command/src/io/schema.rs', 'docs/contracts/cli-json.schema.json',
         ))
 
+        schema = 'docs/contracts/cli-json.schema.json'
+        self.write_cli(2, 'boolean')
+        self.write(schema, json.dumps({'properties': {'value': {'const': True}}}))
+        self.check('cli', '--write')
+        self.commit('crates/ubaa_command/src/io/schema.rs', schema,
+                    'scripts/check/structure/baseline/P3-cli.json')
+        with self.subTest('同版本改写为单成员枚举'):
+            self.write(schema, json.dumps({'properties': {'value': {'enum': [True]}}}))
+            self.check('cli')
+        with self.subTest('同版本替换布尔值为数字'):
+            self.write(schema, json.dumps({'properties': {'value': {'const': 1}}}))
+            self.assertIn('合同版本必须提升', self.check('cli', succeeds=False))
+
     def write_bridge(self, version, field, description='样例'):
         self.write('crates/ubaa_flutter_bridge/src/api/client.rs',
                    f'pub const BRIDGE_CONTRACT_VERSION: u32 = {version};\n')
