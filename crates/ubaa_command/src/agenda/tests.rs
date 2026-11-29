@@ -582,13 +582,28 @@ fn 全部日程命令的成功输出符合公开合同() {
             "Schema 拒绝日程成功样例：{value}"
         );
     }
+    assert_eq!(commands, agenda_schema_operations(&schema));
+    fixture.finish();
+}
+
+fn agenda_schema_operations(schema: &serde_json::Value) -> std::collections::BTreeSet<String> {
     let defs = &schema["$defs"];
     let local_operation_groups = defs["agendaLocalCommandSuccess"]["oneOf"]
         .as_array()
         .unwrap()
         .iter();
-    let read_group = &defs["agendaEnvelope"]["oneOf"][1];
-    let schema_operations = std::iter::once(read_group)
+    let read_group = defs["agendaEnvelope"]["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|branch| {
+            branch["properties"]["ok"]["const"] == true
+                && branch
+                    .pointer("/properties/meta/properties/operation/enum")
+                    .is_some_and(serde_json::Value::is_array)
+        })
+        .expect("缺少日程查询成功分支");
+    std::iter::once(read_group)
         .chain(local_operation_groups)
         .flat_map(|group| {
             group["properties"]["meta"]["properties"]["operation"]["enum"]
@@ -599,7 +614,19 @@ fn 全部日程命令的成功输出符合公开合同() {
             &defs["agendaSyncEnvelope"]["properties"]["meta"]["properties"]["operation"]["const"],
         ))
         .map(|operation| operation.as_str().unwrap().to_owned())
-        .collect::<BTreeSet<_>>();
-    assert_eq!(commands, schema_operations);
-    fixture.finish();
+        .collect()
+}
+
+#[test]
+fn 日程信封交换成功分支顺序仍登记相同操作() {
+    let mut schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../docs/contracts/cli-json.schema.json"
+    ))
+    .unwrap();
+    let original = agenda_schema_operations(&schema);
+    schema["$defs"]["agendaEnvelope"]["oneOf"]
+        .as_array_mut()
+        .unwrap()
+        .swap(0, 1);
+    assert_eq!(agenda_schema_operations(&schema), original);
 }

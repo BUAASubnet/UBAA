@@ -190,6 +190,27 @@ String _before(String source, String marker) {
   return source.substring(0, index);
 }
 
+String _handlerBody(String source, String registration, [String? handler]) {
+  final registered = RegExp(registration).firstMatch(source);
+  if (registered == null) fail('缺少通道注册入口 $registration');
+  final bodySource = source.substring(registered.end);
+  final bodyStart = handler == null
+      ? 0
+      : RegExp(handler).firstMatch(bodySource)?.end;
+  if (bodyStart == null) fail('缺少已注册的处理器 $handler');
+  final braces = RegExp(
+    r'''(?:"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|//[^\n]*|/\*[\s\S]*?\*/)|[{}]''',
+  );
+  var depth = 1;
+  for (final token in braces.allMatches(bodySource, bodyStart)) {
+    if (token[0] == '{') depth++;
+    if (token[0] == '}' && --depth == 0) {
+      return bodySource.substring(bodyStart, token.start);
+    }
+  }
+  fail('已注册的处理器缺少结束花括号');
+}
+
 Set<String> _nativeMethods(String id, String platform, String source) {
   if (id.endsWith('/events')) {
     expect(source, contains('events.setStreamHandler(this)'));
@@ -201,29 +222,35 @@ Set<String> _nativeMethods(String id, String platform, String source) {
           name,
     };
   }
-  if (id.endsWith('/default_network')) {
-    source = _before(
-      _after(source, 'methods.setMethodCallHandler'),
-      'events.setStreamHandler',
-    );
-  }
-  if (id.endsWith('/widget-launch')) {
-    const start = 'launchChannel.setMethodCallHandler';
-    source = _before(
-      _after(source, start),
-      platform == 'Android'
-          ? 'channel.setMethodCallHandler'
-          : 'registrar.addMethodCallDelegate',
-    );
-  }
-  if (id.endsWith('/schedule-widgets')) {
-    source = _after(
-      source,
-      platform == 'Android'
-          ? 'channel.setMethodCallHandler'
-          : 'switch call.method',
-    );
-  }
+  final name = id.split('/').last;
+  final (registration, handler) = switch ((platform, name)) {
+    ('OHOS', _) => (
+      r'\bthis\.channel\.setMethodCallHandler\(\s*this\s*\)',
+      r'\bonMethodCall\([^{]+\{',
+    ),
+    ('iOS' || 'Android', 'widget-launch') => (
+      r'\blaunchChannel\.setMethodCallHandler\s*\{',
+      null,
+    ),
+    ('iOS', _) => (
+      r'\bregistrar\.addMethodCallDelegate\s*\(',
+      r'\bfunc\s+handle\([^{]+\{',
+    ),
+    ('Android', 'default_network') => (
+      r'\bmethods\.setMethodCallHandler\s*\{',
+      null,
+    ),
+    ('macOS', 'agenda-file') => (
+      r'\breportChannel\?\.setMethodCallHandler\s*\{',
+      null,
+    ),
+    ('Windows', _) => (
+      r'\bchannel_?\.SetMethodCallHandler\(\s*\[[^\]]*\][^{]*\{',
+      null,
+    ),
+    _ => (r'\bchannel\.setMethodCallHandler\s*\{', null),
+  };
+  source = _handlerBody(source, registration, handler);
   return _names([
     ..._captures(_methodComparison, source),
     if (platform == 'Android')
@@ -293,6 +320,42 @@ String _dartSource(String id, String path, String source) {
   return source;
 }
 
+Set<String> _dartMethods(String id, String source) {
+  final receivers = _captures(
+    RegExp(
+      r'''\b(\w+)\s*=\s*(?:\w+\s*\?\?\s*)?(?:const\s+)?MethodChannel\(\s*['"]''' +
+          RegExp.escape(id) +
+          r'''['"]''',
+    ),
+    source,
+  ).toSet();
+  if (receivers.isEmpty) fail('缺少 Dart 通道声明 $id');
+  final calls = RegExp(
+    '\\b(?:${receivers.join('|')})\\s*\\.\\s*'
+    r'''invoke(?:List|Map)?Method(?:<[^\n(]+>)?\(\s*(['"][A-Za-z][A-Za-z0-9]*['"]|\w+)''',
+  );
+  return {
+    for (final argument in _captures(calls, source))
+      _dartMethodName(source, argument),
+  };
+}
+
+String _dartMethodName(String source, String argument) {
+  final literal = _quoted.firstMatch(argument);
+  if (literal != null) return literal[1]!;
+  final names = _names(
+    _captures(
+      RegExp(
+        '\\bconst\\s+(?:String\\s+)?$argument\\s*=\\s*'
+        r'''(['"][A-Za-z][A-Za-z0-9]*['"])\s*;''',
+      ),
+      source,
+    ),
+  );
+  if (names.length != 1) fail('无法确定 Dart 通道方法 $argument');
+  return names.single;
+}
+
 void _expectMethods(Set<String> actual, Set<String> declared) {
   expect(
     actual,
@@ -310,20 +373,13 @@ void main() {
       final source = dartSources.entries
           .where((entry) => entry.value.contains("'$id'"))
           .map((entry) => _dartSource(id, entry.key, entry.value))
-          .join('\n');
-      expect(source, contains("'$id'"));
+          .toList();
+      expect(source, isNotEmpty);
       final methods = id.endsWith('/events')
           ? {'listen', 'cancel'}
-          : _names(
-              _captures(
-                RegExp(
-                  r'''\binvoke(?:List|Map)?Method(?:<[^\n(]+>)?\(\s*('[A-Za-z][A-Za-z0-9]*')''',
-                ),
-                source,
-              ),
-            );
+          : {for (final file in source) ..._dartMethods(id, file)};
       expect(methods, {for (final host in hosts.values) ...host.methods});
-      expect(_names(_captures(_methodComparison, source)), {
+      expect(_names(_captures(_methodComparison, source.join('\n'))), {
         for (final host in hosts.values) ...host.callbacks,
       });
     });
@@ -336,6 +392,33 @@ void main() {
       });
     }
   }
+
+  test('常量传入的新通道方法仍需登记', () {
+    const id = 'cn.edu.buaa.ubaa/bhpan-preview';
+    final entry = dartSources.entries.singleWhere(
+      (entry) => entry.value.contains("'$id'"),
+    );
+    final source = _dartSource(id, entry.key, entry.value).replaceFirst(
+      'await SystemBhpanFilePreviewer.channel.invokeMethod<void>',
+      "const method = 'preparePreview';\n"
+          '      await SystemBhpanFilePreviewer.channel.invokeMethod<void>(method);\n'
+          '      await SystemBhpanFilePreviewer.channel.invokeMethod<void>',
+    );
+    expect(_dartMethods(id, source), {'preview', 'preparePreview'});
+  });
+
+  test('OHOS 留有方法分支但移除注册时通道检查失败', () {
+    const id = 'cn.edu.buaa.ubaa/gallery-image';
+    final host = _channels[id]!['OHOS']!;
+    final source = _read(
+      root,
+      host.path,
+    ).replaceFirst('this.channel.setMethodCallHandler(this);', '');
+    expect(
+      () => _expectMethods(_nativeMethods(id, 'OHOS', source), host.methods),
+      throwsA(isA<TestFailure>()),
+    );
+  });
 
   test('新登记的方法缺少平台处理分支时集合有差异', () {
     const id = 'cn.edu.buaa.ubaa/bhpan-preview';

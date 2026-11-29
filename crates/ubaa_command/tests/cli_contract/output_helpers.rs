@@ -17,7 +17,8 @@ use super::masked_profile;
 mod output_service_samples;
 use output_service_samples::routed_service_success_representatives;
 
-type RoutedSample = (CliFeature, &'static str, Value);
+// 每个样例声明成功信封中要验证元素形状的列表路径（JSON Pointer）。
+type RoutedSample = (CliFeature, &'static str, &'static [&'static str], Value);
 
 fn leaf_commands(command: &clap::Command, path: &str) -> BTreeSet<String> {
     if !command.has_subcommands() {
@@ -54,7 +55,7 @@ pub(super) async fn assert_all_routed_commands_validate(
         .collect::<BTreeSet<_>>();
     let covered = samples
         .iter()
-        .flat_map(|(feature, paths, _)| {
+        .flat_map(|(feature, paths, _, _)| {
             paths
                 .split('|')
                 .map(move |path| format!("{} {path}", feature.as_str()))
@@ -91,22 +92,31 @@ pub(super) async fn assert_all_routed_commands_validate(
         routed_features, schema_features,
         "路由命令与 Schema 成功分支不同"
     );
-    for (feature, paths, data) in samples {
+    for (feature, paths, lists, data) in samples {
         assert_success_sample(
             validator,
             &routed_envelope(feature, data, resolution),
             paths,
+            lists,
         );
     }
 }
 
-fn assert_success_sample(validator: &jsonschema::Validator, value: &Value, paths: &str) {
-    assert!(
-        value["data"]
-            .as_array()
-            .is_none_or(|items| !items.is_empty()),
-        "{paths} 的列表样例不能为空"
-    );
+fn assert_success_sample(
+    validator: &jsonschema::Validator,
+    value: &Value,
+    paths: &str,
+    lists: &[&str],
+) {
+    for pointer in lists {
+        assert!(
+            value
+                .pointer(pointer)
+                .and_then(Value::as_array)
+                .is_some_and(|items| !items.is_empty()),
+            "{paths} 的列表样例不能为空：{pointer}"
+        );
+    }
     assert!(
         validator.is_valid(value),
         "Schema 拒绝 {paths} 的成功样例：{value}"
@@ -117,7 +127,24 @@ fn assert_success_sample(validator: &jsonschema::Validator, value: &Value, paths
 #[should_panic(expected = "列表样例不能为空")]
 fn 空数组不能冒充列表元素的成功合同样例() {
     let validator = jsonschema::validator_for(&serde_json::json!(true)).unwrap();
-    assert_success_sample(&validator, &serde_json::json!({"data":[]}), "synthetic");
+    assert_success_sample(
+        &validator,
+        &serde_json::json!({"data":[]}),
+        "synthetic",
+        &["/data"],
+    );
+}
+
+#[test]
+#[should_panic(expected = "/data/courses")]
+fn 对象内的空列表不能冒充元素样例() {
+    let validator = jsonschema::validator_for(&serde_json::json!(true)).unwrap();
+    assert_success_sample(
+        &validator,
+        &serde_json::json!({"data":{"courses":[]}}),
+        "evaluation all",
+        &["/data/courses"],
+    );
 }
 
 #[allow(clippy::too_many_lines)]
@@ -128,11 +155,13 @@ fn routed_primary_success_representatives() -> Vec<RoutedSample> {
         (
             CliFeature::Auth,
             "login",
+            &[],
             serde_json::to_value(&profile).unwrap(),
         ),
         (
             CliFeature::Auth,
             "status",
+            &[],
             serde_json::to_value(AuthStatus {
                 user: profile.clone(),
                 authenticated_at: 1,
@@ -143,16 +172,19 @@ fn routed_primary_success_representatives() -> Vec<RoutedSample> {
         (
             CliFeature::Auth,
             "logout",
+            &[],
             serde_json::json!({"loggedOut": true}),
         ),
         (
             CliFeature::User,
             "show",
+            &[],
             serde_json::to_value(profile).unwrap(),
         ),
         (
             CliFeature::Schedule,
             "terms",
+            &["/data"],
             serde_json::to_value(vec![Term {
                 item_code: "2025-2026-1".into(),
                 item_name: "Term".into(),
@@ -164,6 +196,7 @@ fn routed_primary_success_representatives() -> Vec<RoutedSample> {
         (
             CliFeature::Schedule,
             "weeks",
+            &["/data"],
             serde_json::to_value(vec![Week {
                 start_date: "2025-09-01".into(),
                 end_date: "2025-09-07".into(),
@@ -177,6 +210,7 @@ fn routed_primary_success_representatives() -> Vec<RoutedSample> {
         (
             CliFeature::Schedule,
             "current",
+            &["/data/arrangedList", "/data/sectionTimes"],
             serde_json::to_value(WeeklySchedule {
                 section_times: vec![ubaa_core::facade::SectionTime {
                     section: 1,
@@ -192,20 +226,23 @@ fn routed_primary_success_representatives() -> Vec<RoutedSample> {
         (
             CliFeature::Schedule,
             "today",
+            &["/data"],
             serde_json::to_value(vec![TodayClass::default()]).unwrap(),
         ),
         (
             CliFeature::Exam,
             "list",
+            &["/data/arranged", "/data/notArranged"],
             serde_json::to_value(ExamArrangement {
                 arranged: vec![Exam::default()],
-                not_arranged: Vec::new(),
+                not_arranged: vec![Exam::default()],
             })
             .unwrap(),
         ),
         (
             CliFeature::Grades,
             "list",
+            &["/data/grades"],
             serde_json::to_value(GradeData {
                 statistics: None,
                 term_code: "2025-2026-1".into(),
@@ -219,6 +256,7 @@ fn routed_primary_success_representatives() -> Vec<RoutedSample> {
         (
             CliFeature::Grades,
             "list",
+            &["/data/grades"],
             serde_json::to_value(GradeData {
                 statistics: None,
                 term_code: "2025-2026-1".into(),
@@ -229,6 +267,7 @@ fn routed_primary_success_representatives() -> Vec<RoutedSample> {
         (
             CliFeature::Classroom,
             "search",
+            &["/data/floors/1"],
             serde_json::to_value(ClassroomQuery {
                 code: 0,
                 message: "ok".into(),
@@ -241,16 +280,19 @@ fn routed_primary_success_representatives() -> Vec<RoutedSample> {
         (
             CliFeature::Bykc,
             "profile",
+            &[],
             serde_json::to_value(BykcUserProfile::default()).unwrap(),
         ),
         (
             CliFeature::Bykc,
             "course",
+            &[],
             serde_json::to_value(BykcCourse::default()).unwrap(),
         ),
         (
             CliFeature::Bykc,
             "chosen",
+            &["/data", "/data/0/signConfig/signPoints"],
             serde_json::to_value(vec![BykcChosenCourse {
                 sign_config: Some(BykcSignConfig {
                     sign_points: vec![BykcSignPoint {
@@ -267,21 +309,25 @@ fn routed_primary_success_representatives() -> Vec<RoutedSample> {
         (
             CliFeature::Cgyy,
             "lock-code",
+            &[],
             serde_json::to_value(ubaa_core::facade::CgyyLockCode { available: true }).unwrap(),
         ),
         (
             CliFeature::Exam,
             "terms",
+            &["/data"],
             serde_json::to_value(vec![Term::default()]).unwrap(),
         ),
         (
             CliFeature::Grades,
             "overview",
-            serde_json::to_value(ubaa_core::facade::GradeOverview::default()).unwrap(),
+            &["/data/grades", "/data/terms"],
+            serde_json::to_value(crate::common::grade_overview()).unwrap(),
         ),
         (
             CliFeature::Cgyy,
             "cancel",
+            &[],
             serde_json::to_value(CgyyCancelOrderResult {
                 success: true,
                 message: "研讨室订单已取消".into(),
@@ -316,11 +362,13 @@ fn routed_assignment_success_representatives() -> Vec<RoutedSample> {
         (
             CliFeature::Spoc,
             "assignments",
+            &["/data/assignments"],
             serde_json::to_value(&spoc_assignments).unwrap(),
         ),
         (
             CliFeature::Spoc,
             "diagnostics",
+            &["/data/result/assignments"],
             serde_json::to_value(SpocAssignmentsDiagnostics {
                 global_page_count: 1,
                 result: spoc_assignments,
@@ -330,6 +378,7 @@ fn routed_assignment_success_representatives() -> Vec<RoutedSample> {
         (
             CliFeature::Spoc,
             "assignment show",
+            &[],
             serde_json::to_value(SpocAssignmentDetail {
                 assignment_id: "spoc-assignment".into(),
                 course_id: String::new(),
@@ -350,11 +399,13 @@ fn routed_assignment_success_representatives() -> Vec<RoutedSample> {
         (
             CliFeature::Judge,
             "assignments",
+            &["/data"],
             serde_json::to_value(vec![summary.clone()]).unwrap(),
         ),
         (
             CliFeature::Judge,
             "diagnostics",
+            &["/data/summaries"],
             serde_json::to_value(JudgeAssignmentsDiagnostics {
                 course_count: 1,
                 raw_anchor_count: 1,
@@ -366,11 +417,13 @@ fn routed_assignment_success_representatives() -> Vec<RoutedSample> {
         (
             CliFeature::Judge,
             "assignment show",
+            &["/data/problems"],
             serde_json::to_value(&detail).unwrap(),
         ),
         (
             CliFeature::Judge,
             "assignment details",
+            &["/data", "/data/0/problems"],
             serde_json::to_value(vec![detail]).unwrap(),
         ),
     ]

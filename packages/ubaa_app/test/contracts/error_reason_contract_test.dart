@@ -23,7 +23,7 @@ String _section(String source, String from, String to) {
 }
 
 // 只读调用实参，忽略字符串中的括号以及嵌套调用里的逗号。
-Iterable<List<String>> _calls(String source, String names) sync* {
+Iterable<(List<String>, int)> _calls(String source, String names) sync* {
   final entry = RegExp('(?:$names)\\s*\\(');
   for (final candidate in entry.allMatches(source)) {
     final before = source.substring(0, candidate.start);
@@ -47,7 +47,7 @@ Iterable<List<String>> _calls(String source, String names) sync* {
         if (part.isNotEmpty) args.add(part);
         start = offset + 1;
         if (char == ')') {
-          yield args;
+          yield (args, candidate.start);
           break;
         }
       } else if ('([{'.contains(char)) {
@@ -59,17 +59,35 @@ Iterable<List<String>> _calls(String source, String names) sync* {
   }
 }
 
+// 识别同一文件内的字符串常量和当前函数中的直接 let 绑定。
+String? _reasonBinding(String source, String name, int offset) {
+  if (!RegExp(r'^[A-Za-z_]\w*$').hasMatch(name)) return null;
+  final before = source.substring(0, offset);
+  final function = before.lastIndexOf(RegExp(r'\bfn\s+\w+\s*\('));
+  if (function >= 0) {
+    final local = RegExp(
+      '\\blet\\s+$name(?:\\s*:[^;=]+)?\\s*=\\s*(${_rustString.pattern})\\s*;',
+    ).allMatches(before.substring(function)).lastOrNull;
+    if (local != null) return local[1];
+  }
+  final constant = RegExp(
+    '\\bconst\\s+$name\\s*:[^;=]+?=\\s*(${_rustString.pattern})\\s*;',
+  ).firstMatch(source);
+  return constant?[1];
+}
+
 Iterable<String> _fixedArguments(
   String source,
   String calls,
   int index, {
   Set<String> forwarded = const {},
 }) sync* {
-  for (final args in _calls(source, calls)) {
+  for (final (args, offset) in _calls(source, calls)) {
     if (args.length <= index) fail('无法读取诊断原因：$calls $args');
     final reason = args[index];
-    if (forwarded.contains(reason)) continue;
-    final values = _names(reason).toList();
+    final binding = _reasonBinding(source, reason, offset);
+    if (binding == null && forwarded.contains(reason)) continue;
+    final values = _names(binding ?? reason).toList();
     if (values.isEmpty) fail('请从 Rust 定义提取诊断原因：$calls $reason');
     yield* values;
   }
@@ -271,6 +289,39 @@ void main() {
       AuthFailureReason.values.map((value) => value.wireName).toSet(),
     );
   });
+  test('把财务原因提为常量后登记集合不变', () {
+    const path = '${_core}features/finance/parser.rs';
+    final original = sources[path]!;
+    final fixture = {
+      ...sources,
+      path:
+          'const JSON_INVALID: &str = "json_invalid";\n'
+          '${original.replaceFirst('failure(stage, "json_invalid")', 'failure(stage, JSON_INVALID)')}',
+    };
+    expect(_producedReasons(fixture), _producedReasons(sources));
+  });
+
+  test('局部变量转发的新原因仍需要登记', () {
+    const path = '${_core}features/spoc/classroom.rs';
+    final original = sources[path]!;
+    const branch = """
+    if sign.is_null() {
+        let reason = "synthetic_signature_null";
+        return Err(msa::changed(STAGE, reason));
+    }
+""";
+    final fixture = {
+      ...sources,
+      path: original.replaceFirst(
+        '    if !sign.is_object()',
+        '$branch    if !sign.is_object()',
+      ),
+    };
+    expect(_producedReasons(fixture).difference(_producedReasons(sources)), {
+      'synthetic_signature_null',
+    });
+  });
+
   test('新增 Rust 原因而 Dart 未登记时集合检查报告缺项', () {
     final fixture = {...sources};
     fixture['${_core}error/fixture.rs'] =

@@ -1,5 +1,5 @@
 use serde::Serialize;
-use serde_json::{Value, to_value};
+use serde_json::to_value;
 use ubaa_command::{
     CliFeature,
     bhpan::{BhpanEntry, BhpanOutput, BhpanShareEntry},
@@ -7,36 +7,42 @@ use ubaa_command::{
 use ubaa_core::facade::{
     BhpanDownloadPreparation, BhpanItemKind, BhpanListRange, BhpanPermission, BhpanScope,
     BhpanSize, BykcActionResult, BykcCourse, BykcCoursePage, BykcStatistic, BykcStatistics,
-    CgyyDayInfo, CgyyOrder, CgyyOrdersPage, CgyyPurposeType, CgyyReservationResult, CgyyTimeSlot,
-    CgyyVenueSite, EvaluationBatchResult, EvaluationCourse, EvaluationCourseOutcome,
-    EvaluationCourseResult, EvaluationCoursesResponse, EvaluationProgress, EvaluationSubmitTarget,
-    IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation, IhomeHistory,
-    IhomeNotice, IhomePage, IhomeReply, LibBookArea, LibBookAreaDetail, LibBookBooking,
-    LibBookBookingsPage, LibBookCancelResult, LibBookLibrary, LibBookReserveResult, LibBookSeat,
-    LibBookStorey, LibBookTimeSlot, SigninActionResult, SigninClass, YgdkClockinSubmitResult,
-    YgdkOverview,
+    CgyyDayInfo, CgyyOrder, CgyyOrdersPage, CgyyPurposeType, CgyyReservationResult, CgyySlotStatus,
+    CgyySpaceAvailability, CgyyTimeSlot, CgyyVenueSite, EvaluationBatchResult, EvaluationCourse,
+    EvaluationCourseOutcome, EvaluationCourseResult, EvaluationCoursesResponse, EvaluationProgress,
+    EvaluationSubmitTarget, IhomeAppeal, IhomeCategory, IhomeConfig, IhomeEntry, IhomeEvaluation,
+    IhomeHistory, IhomeNotice, IhomePage, IhomeReply, LibBookArea, LibBookAreaDetail,
+    LibBookBooking, LibBookBookingsPage, LibBookCancelResult, LibBookLibrary, LibBookReserveResult,
+    LibBookSeat, LibBookStorey, LibBookTimeSlot, SigninActionResult, SigninClass,
+    YgdkClockinSubmitResult, YgdkItem, YgdkOverview,
 };
 
 use super::RoutedSample;
 use crate::common::{campus_metrics, campus_network, campus_profile, finance_incomes};
 
-fn example(feature: CliFeature, paths: &'static str, data: impl Serialize) -> RoutedSample {
-    (feature, paths, to_value(data).unwrap())
+fn example(
+    feature: CliFeature,
+    paths: &'static str,
+    lists: &'static [&'static str],
+    data: impl Serialize,
+) -> RoutedSample {
+    (feature, paths, lists, to_value(data).unwrap())
 }
 
 pub(super) async fn routed_service_success_representatives() -> Vec<RoutedSample> {
-    use CliFeature::{Finance, Ihome, Network, Portal, Signin, Ygdk};
+    use CliFeature::{Finance, Network, Portal, Signin, Ygdk};
 
     let (records, _) = crate::ygdk::records_success().await;
 
     let mut samples = vec![
-        example(Portal, "profile", campus_profile()),
-        example(Portal, "metrics", campus_metrics()),
-        example(Network, "usage", campus_network()),
-        example(Finance, "incomes", finance_incomes()),
+        example(Portal, "profile", &[], campus_profile()),
+        example(Portal, "metrics", &[], campus_metrics()),
+        example(Network, "usage", &["/data/products"], campus_network()),
+        example(Finance, "incomes", &["/data/entries"], finance_incomes()),
         example(
             Signin,
             "today",
+            &["/data"],
             vec![SigninClass {
                 course_id: "synthetic-course".into(),
                 course_name: "合成课程".into(),
@@ -49,17 +55,30 @@ pub(super) async fn routed_service_success_representatives() -> Vec<RoutedSample
         example(
             Signin,
             "perform",
+            &[],
             SigninActionResult {
                 code: 0,
                 success: true,
                 message: "已签到".into(),
             },
         ),
-        example(Ygdk, "overview", YgdkOverview::default()),
-        (Ygdk, "records", records["data"].clone()),
+        example(
+            Ygdk,
+            "overview",
+            &["/data/items"],
+            YgdkOverview {
+                items: vec![YgdkItem {
+                    item_id: 1,
+                    ..Default::default()
+                }],
+                ..Default::default()
+            },
+        ),
+        (Ygdk, "records", &["/data/content"], records["data"].clone()),
         example(
             Ygdk,
             "submit",
+            &[],
             YgdkClockinSubmitResult {
                 success: true,
                 message: "阳光打卡已提交".into(),
@@ -67,25 +86,22 @@ pub(super) async fn routed_service_success_representatives() -> Vec<RoutedSample
             },
         ),
     ];
-    samples.extend(reservation_samples());
+    samples.extend(bykc_samples());
+    samples.extend(cgyy_samples());
     samples.extend(libbook_samples());
     samples.extend(evaluation_samples());
     samples.extend(bhpan_samples());
-    samples.extend(
-        ["list", "detail", "config", "notices", "notice"]
-            .into_iter()
-            .zip(ihome_samples())
-            .map(|(command, data)| (Ihome, command, data)),
-    );
+    samples.extend(ihome_samples());
     samples
 }
 
-fn reservation_samples() -> [RoutedSample; 9] {
-    use CliFeature::{Bykc, Cgyy};
+fn bykc_samples() -> [RoutedSample; 3] {
+    use CliFeature::Bykc;
     [
         example(
             Bykc,
             "courses",
+            &["/data/content"],
             BykcCoursePage {
                 content: vec![BykcCourse::default()],
                 total_elements: 1,
@@ -97,6 +113,7 @@ fn reservation_samples() -> [RoutedSample; 9] {
         example(
             Bykc,
             "statistics",
+            &["/data/categories"],
             BykcStatistics {
                 total_valid_count: Some(0),
                 categories: vec![BykcStatistic::default()],
@@ -105,13 +122,21 @@ fn reservation_samples() -> [RoutedSample; 9] {
         example(
             Bykc,
             "select|deselect|sign",
+            &[],
             BykcActionResult {
                 message: "操作完成".into(),
             },
         ),
+    ]
+}
+
+fn cgyy_samples() -> [RoutedSample; 6] {
+    use CliFeature::Cgyy;
+    [
         example(
             Cgyy,
             "sites",
+            &["/data"],
             vec![CgyyVenueSite {
                 id: 1,
                 ..Default::default()
@@ -120,6 +145,7 @@ fn reservation_samples() -> [RoutedSample; 9] {
         example(
             Cgyy,
             "purposes",
+            &["/data"],
             vec![CgyyPurposeType {
                 key: 1,
                 name: "讨论".into(),
@@ -128,6 +154,12 @@ fn reservation_samples() -> [RoutedSample; 9] {
         example(
             Cgyy,
             "day",
+            &[
+                "/data/availableDates",
+                "/data/timeSlots",
+                "/data/spaces",
+                "/data/spaces/0/slots",
+            ],
             CgyyDayInfo {
                 venue_site_id: 1,
                 reservation_date: "2026-11-29".into(),
@@ -136,12 +168,22 @@ fn reservation_samples() -> [RoutedSample; 9] {
                     id: 1,
                     ..Default::default()
                 }],
+                spaces: vec![CgyySpaceAvailability {
+                    space_id: 1,
+                    venue_site_id: 1,
+                    slots: vec![CgyySlotStatus {
+                        time_id: 1,
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }],
                 ..Default::default()
             },
         ),
         example(
             Cgyy,
             "orders",
+            &["/data/content"],
             CgyyOrdersPage {
                 content: vec![CgyyOrder {
                     id: 1,
@@ -156,6 +198,7 @@ fn reservation_samples() -> [RoutedSample; 9] {
         example(
             Cgyy,
             "detail",
+            &[],
             CgyyOrder {
                 id: 1,
                 ..Default::default()
@@ -164,6 +207,7 @@ fn reservation_samples() -> [RoutedSample; 9] {
         example(
             Cgyy,
             "submit",
+            &[],
             CgyyReservationResult {
                 success: true,
                 message: "预约完成".into(),
@@ -185,6 +229,7 @@ fn libbook_samples() -> [RoutedSample; 7] {
         example(
             LibBook,
             "libraries",
+            &["/data", "/data/0/storeys"],
             vec![LibBookLibrary {
                 id: "synthetic-library".into(),
                 storeys: vec![LibBookStorey {
@@ -197,6 +242,7 @@ fn libbook_samples() -> [RoutedSample; 7] {
         example(
             LibBook,
             "areas",
+            &["/data"],
             vec![LibBookArea {
                 id: "synthetic-area".into(),
                 ..Default::default()
@@ -205,6 +251,7 @@ fn libbook_samples() -> [RoutedSample; 7] {
         example(
             LibBook,
             "area-detail",
+            &["/data/availableDates", "/data/timeSlots"],
             LibBookAreaDetail {
                 id: "synthetic-area".into(),
                 available_dates: vec!["2026-11-29".into()],
@@ -218,6 +265,7 @@ fn libbook_samples() -> [RoutedSample; 7] {
         example(
             LibBook,
             "seats",
+            &["/data"],
             vec![LibBookSeat {
                 id: "synthetic-seat".into(),
                 ..Default::default()
@@ -226,6 +274,7 @@ fn libbook_samples() -> [RoutedSample; 7] {
         example(
             LibBook,
             "bookings",
+            &["/data/bookings"],
             LibBookBookingsPage {
                 bookings: vec![booking.clone()],
                 page: 1,
@@ -236,6 +285,7 @@ fn libbook_samples() -> [RoutedSample; 7] {
         example(
             LibBook,
             "reserve",
+            &[],
             LibBookReserveResult {
                 booking: Some(booking),
                 success: true,
@@ -245,6 +295,7 @@ fn libbook_samples() -> [RoutedSample; 7] {
         example(
             LibBook,
             "cancel",
+            &[],
             LibBookCancelResult {
                 success: true,
                 message: "取消完成".into(),
@@ -266,6 +317,7 @@ fn evaluation_samples() -> [RoutedSample; 3] {
         example(
             Evaluation,
             "all",
+            &["/data/courses"],
             EvaluationCoursesResponse {
                 courses: vec![course.clone()],
                 progress: EvaluationProgress {
@@ -275,10 +327,11 @@ fn evaluation_samples() -> [RoutedSample; 3] {
                 },
             },
         ),
-        example(Evaluation, "pending", vec![course]),
+        example(Evaluation, "pending", &["/data"], vec![course]),
         example(
             Evaluation,
             "submit-pending",
+            &["/data/items"],
             EvaluationBatchResult {
                 success: true,
                 outcome_unknown: false,
@@ -313,20 +366,13 @@ fn bhpan_samples() -> [RoutedSample; 9] {
         created_at: None,
         modified_at: None,
     };
-    let share = BhpanShareEntry {
-        link: "https://fixture.invalid/share/example".into(),
-        title: "示例分享".into(),
-        expires_at: "2027-01-01".into(),
-        password_required: false,
-        limited_times: 1,
-        permissions: vec![BhpanPermission::Display],
-        can_update: true,
-    };
+    let share = bhpan_share();
     [
-        example(Bhpan, "login", Login),
+        example(Bhpan, "login", &[], Login),
         example(
             Bhpan,
             "roots|list|recycle list|share open",
+            &["/data/items"],
             Entries {
                 items: vec![entry.clone()],
                 range: BhpanListRange::Unknown,
@@ -335,6 +381,7 @@ fn bhpan_samples() -> [RoutedSample; 9] {
         example(
             Bhpan,
             "stat",
+            &[],
             Stat {
                 item: entry.clone(),
                 size: BhpanSize {
@@ -347,6 +394,7 @@ fn bhpan_samples() -> [RoutedSample; 9] {
         example(
             Bhpan,
             "suggest-name",
+            &[],
             SuggestedName {
                 name: "示例文件".into(),
             },
@@ -354,6 +402,7 @@ fn bhpan_samples() -> [RoutedSample; 9] {
         example(
             Bhpan,
             "share history|share records",
+            &["/data/shares", "/data/shares/0/permissions"],
             Shares {
                 shares: vec![share.clone()],
             },
@@ -361,6 +410,7 @@ fn bhpan_samples() -> [RoutedSample; 9] {
         example(
             Bhpan,
             "mkdir|rename|move|copy|delete|recycle restore|recycle delete-forever|share save|upload|upload-fast",
+            &[],
             Write {
                 item: Some(entry),
                 share: None,
@@ -369,6 +419,7 @@ fn bhpan_samples() -> [RoutedSample; 9] {
         example(
             Bhpan,
             "share create|share update|share cancel",
+            &["/data/share/permissions"],
             Write {
                 item: None,
                 share: Some(share),
@@ -377,6 +428,7 @@ fn bhpan_samples() -> [RoutedSample; 9] {
         example(
             Bhpan,
             "download",
+            &[],
             Downloaded {
                 bytes: 10,
                 batch: false,
@@ -386,6 +438,7 @@ fn bhpan_samples() -> [RoutedSample; 9] {
         example(
             Bhpan,
             "download-prepare",
+            &["/data/preparation/header_names"],
             DownloadPreparation {
                 preparation: BhpanDownloadPreparation {
                     host: "fixture.invalid".into(),
@@ -400,7 +453,21 @@ fn bhpan_samples() -> [RoutedSample; 9] {
     ]
 }
 
-fn ihome_samples() -> [Value; 5] {
+fn bhpan_share() -> BhpanShareEntry {
+    BhpanShareEntry {
+        link: "https://fixture.invalid/share/example".into(),
+        title: "示例分享".into(),
+        expires_at: "2027-01-01".into(),
+        password_required: false,
+        limited_times: 1,
+        permissions: vec![BhpanPermission::Display],
+        can_update: true,
+    }
+}
+
+fn ihome_samples() -> [RoutedSample; 5] {
+    use CliFeature::Ihome;
+
     let evaluation = IhomeEvaluation {
         id: 1,
         department: "示例部门".into(),
@@ -440,27 +507,51 @@ fn ihome_samples() -> [Value; 5] {
         date: "2025-09-01".into(),
     };
     [
-        to_value(IhomePage {
-            entries: vec![IhomeEntry {
-                appeal: appeal.clone(),
-                evaluation: Some(evaluation),
-            }],
-            page: 1,
-            last_page: 1,
-            total: 1,
-        })
-        .unwrap(),
-        to_value(appeal).unwrap(),
-        to_value(IhomeConfig {
-            support_enabled: true,
-            support_label: "支持".into(),
-            categories: vec![IhomeCategory {
-                id: 1,
-                name: "示例类别".into(),
-            }],
-        })
-        .unwrap(),
-        to_value(vec![notice.clone()]).unwrap(),
-        to_value(notice).unwrap(),
+        example(
+            Ihome,
+            "list",
+            &[
+                "/data/entries",
+                "/data/entries/0/appeal/departments",
+                "/data/entries/0/appeal/replies",
+                "/data/entries/0/appeal/evaluations",
+                "/data/entries/0/appeal/history",
+            ],
+            IhomePage {
+                entries: vec![IhomeEntry {
+                    appeal: appeal.clone(),
+                    evaluation: Some(evaluation),
+                }],
+                page: 1,
+                last_page: 1,
+                total: 1,
+            },
+        ),
+        example(
+            Ihome,
+            "detail",
+            &[
+                "/data/departments",
+                "/data/replies",
+                "/data/evaluations",
+                "/data/history",
+            ],
+            appeal,
+        ),
+        example(
+            Ihome,
+            "config",
+            &["/data/categories"],
+            IhomeConfig {
+                support_enabled: true,
+                support_label: "支持".into(),
+                categories: vec![IhomeCategory {
+                    id: 1,
+                    name: "示例类别".into(),
+                }],
+            },
+        ),
+        example(Ihome, "notices", &["/data"], vec![notice.clone()]),
+        example(Ihome, "notice", &[], notice),
     ]
 }

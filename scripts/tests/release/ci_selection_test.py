@@ -52,10 +52,29 @@ class SelectionTest(unittest.TestCase):
                 self.assertEqual(changes.select([path])['flutter_packages'], list(plan.PACKAGES))
         self.assertEqual(changes.select(None)['flutter_packages'], list(plan.PACKAGES))
 
-    def test_devBridge版本变化进入Flutter合同检查(self):
-        selected = changes.select(['crates/ubaa_flutter_bridge/src/api/client.rs'])
-        self.assertTrue(selected['flutter'])
-        self.assertEqual(selected['flutter_packages'], [])
+    def test_dev单独修改Rust原因定义会运行Dart原因守卫(self):
+        for path in ('crates/ubaa_core/src/features/finance/parser.rs',
+                     'crates/ubaa_flutter_bridge/src/api/client.rs',
+                     'crates/ubaa_flutter_bridge/src/api/offline.rs'):
+            with self.subTest(path=path):
+                selected = changes.select([path])
+                self.assertTrue(selected['flutter'])
+                self.assertIn('ubaa_app', selected['flutter_packages'])
+
+    def test_dev单独修改原生通道会运行Flutter通道守卫(self):
+        for path in ('apps/ubaa_flutter/android/app/src/main/kotlin/WidgetChannel.kt',
+                     'apps/ubaa_flutter/ios/Runner/BhpanPreviewPlugin.swift',
+                     'apps/ubaa_flutter/macos/Runner/CommandRunner.swift',
+                     'apps/ubaa_flutter/windows/runner/command_main.cpp',
+                     'apps/ubaa_ohos/ohos/entry/src/main/ets/platform/GalleryImagePlugin.ets'):
+            with self.subTest(path=path):
+                selected = changes.select([path])
+                self.assertTrue(selected['flutter'])
+                self.assertIn('ubaa_platform', selected['flutter_packages'])
+
+    def test_dev单独修改CLI_Schema会运行Rust合同守卫(self):
+        selected = changes.select(['docs/contracts/cli-json.schema.json'])
+        self.assertTrue(selected['rust'])
 
     def test_devFlutter入口不重复准备且只运行所选非golden测试(self):
         private = Path(os.environ.get('UBAA_TEST_TMP') or ROOT / 'target/test_tmp') / 'ci_selection'

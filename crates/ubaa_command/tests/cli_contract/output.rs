@@ -675,6 +675,9 @@ async fn 研究生概览和独立考试学期命令保留路线并满足schema()
         let value: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
         assert_cli_schema(&value);
         assert_eq!(value["meta"]["resolvedRoute"], "direct");
+        if args[2] == "grades" {
+            assert_eq!(value["data"]["terms"][0]["termCode"], "2025-2026-1");
+        }
         assert_eq!(stderr.len(), 0);
     }
 }
