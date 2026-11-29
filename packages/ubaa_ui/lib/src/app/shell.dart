@@ -43,6 +43,8 @@ import 'navigation/sync.dart';
 import '../features/home/shell_helpers.dart';
 import '../features/course_hub/study_root.dart';
 import '../features/home/ygdk_schedule.dart';
+import '../features/schedule/access.dart' show ScheduleDetailAccess;
+import '../features/schedule/detail_view.dart' show ScheduleDetailView;
 import '../theme.dart';
 import 'account/me.dart' show MeView;
 import 'profile.dart' show ProfileView;
@@ -106,12 +108,8 @@ class UbaaMainShell extends StatefulWidget {
     this.canClearBusinessCache = true,
     this.onReadCacheUsage,
     this.onClearBusinessCache,
-    this.onLoadAcademicTerms,
     this.onLoadExamTerms,
-    this.onLoadAcademicWeeks,
-    this.scheduleImports = const {},
-    this.onSaveScheduleSemester,
-    this.onCancelScheduleImport,
+    ScheduleDetailAccess scheduleImports = const ScheduleDetailAccess(),
     this.onLoadCgyyPurposes,
     this.onLoadCgyyDefaults,
     this.onSaveCgyyDefaults,
@@ -178,7 +176,8 @@ class UbaaMainShell extends StatefulWidget {
     this.onCommitWrite,
     this.onRefreshYgdkAfterWrite,
     super.key,
-  }) : assignmentAccess = spocFilesAccess;
+  }) : assignmentAccess = spocFilesAccess,
+       schedule = scheduleImports;
   final UserSummary? user;
   final Clock? homeClock;
   final Map<FeatureId, FeatureSnapshot> snapshots;
@@ -241,13 +240,8 @@ class UbaaMainShell extends StatefulWidget {
   final bool canClearBusinessCache;
   final Future<CacheUsageSummary> Function(String)? onReadCacheUsage;
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
-  final Future<FeatureResult> Function(bool forceRefresh)? onLoadAcademicTerms;
   final Future<FeatureResult> Function(bool forceRefresh)? onLoadExamTerms;
-  final Future<FeatureResult> Function(String term, bool forceRefresh)?
-  onLoadAcademicWeeks;
-  final Map<String, ScheduleImportState> scheduleImports;
-  final Future<void> Function(String)? onSaveScheduleSemester;
-  final ValueChanged<String>? onCancelScheduleImport;
+  final ScheduleDetailAccess schedule;
   final Future<FeatureResult> Function(bool forceRefresh)? onLoadCgyyPurposes;
   final Future<CgyyReservationDefaults?> Function()? onLoadCgyyDefaults;
   final Future<void> Function(CgyyReservationDefaults)? onSaveCgyyDefaults;

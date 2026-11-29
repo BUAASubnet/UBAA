@@ -12,7 +12,6 @@ import '../../features/academic/content.dart'
 import '../../features/coursework/course_participation.dart'
     show CourseParticipationContent, uiSupportsParticipationContent;
 import '../../features/exam/timeline.dart' show uiAcademicSearchValues;
-import '../../features/schedule/content.dart' show ScheduleContent;
 import '../../features/ygdk/record_card.dart'
     show YgdkRecordCard, uiYgdkRecordSearchValues;
 import '../../shared/text.dart' show uiNonBlank, uiHiddenAcademicField;
@@ -40,7 +39,6 @@ class FeatureDetailList extends StatefulWidget {
     required this.feature,
     required this.details,
     this.writesEnabled = true,
-    this.timeline,
     this.filter = '',
     this.pagination,
     this.paginationGeneration = 0,
@@ -71,7 +69,6 @@ class FeatureDetailList extends StatefulWidget {
   // 刷新中保留按钮及列表布局，只暂停旧结果携带的写入动作。
   final bool writesEnabled;
   final List<FeatureDetail> details;
-  final ScheduleWeekOverview? timeline;
   final FeaturePagination? pagination;
   final int paginationGeneration;
   final bool loadingMore, hasMore;
@@ -182,19 +179,7 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
   }
 
   Widget _buildContent(BuildContext context, List<FeatureDetail> details) {
-    return details.isEmpty &&
-            widget.feature == FeatureId.schedule &&
-            widget.details.isNotEmpty &&
-            widget.details.every(
-              (d) => d.presentation is ScheduleCoursePresentation,
-            )
-        ? ScheduleContent(
-            details: const [],
-            timeline: widget.timeline,
-            timeSource: widget.details,
-            emptyMessage: '没有匹配的课程',
-          )
-        : details.isEmpty
+    return details.isEmpty
         ? RefreshViewport(
             child: Center(
               child: Column(
@@ -216,7 +201,6 @@ class _FeatureDetailListState extends State<FeatureDetailList> {
         ? AcademicResultContent(
             feature: widget.feature,
             details: details,
-            timeline: widget.timeline,
             query: widget.query,
             onQuery: widget.onQuery,
             onNavigate: widget.onNavigate,

@@ -53,12 +53,13 @@ void main() {
                 onFeatureQuery: (feature, query) async {
                   queries.add(query);
                 },
-                onLoadAcademicWeeks: (_, _) async =>
-                    const FeatureResult.empty(),
-                scheduleImports: {if (state != null) 'selected': state!},
-                onSaveScheduleSemester: (term) async {
-                  starts.add(term);
-                },
+                scheduleImports: ScheduleDetailAccess(
+                  loadWeeks: (_, _) async => const FeatureResult.empty(),
+                  imports: {if (state != null) 'selected': state!},
+                  onSave: (term) async {
+                    starts.add(term);
+                  },
+                ),
               ),
             );
           },

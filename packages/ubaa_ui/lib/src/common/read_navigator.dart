@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import '../features/schedule/flow.dart' show ScheduleFlowState;
 import 'detail_paging.dart';
 import 'feature_detail.dart'
     show FeatureDetailViewState, uiReadableCachedContent;
@@ -421,7 +422,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
   );
 
   void selectScheduleTerm() =>
-      _current.pageKey.currentState?.selectScheduleTerm();
+      _current.scheduleFlowKey.currentState?.selectTerm();
 
   void goBack() {
     if (_frames.length == 1) {
@@ -787,6 +788,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
                         ? null
                         : () => _loadMore(frame),
                   ),
+                  scheduleFlowKey: frame.scheduleFlowKey,
                   onScheduleTitle: (title) {
                     if (!mounted ||
                         !identical(frame, _current) ||
@@ -939,6 +941,7 @@ class _ReadFrame {
   bool requestingMore = false;
   bool needsReload = false;
   final pageKey = GlobalKey<FeatureDetailViewState>();
+  final scheduleFlowKey = GlobalKey<ScheduleFlowState>();
   final int id;
   FeatureSnapshot snapshot;
   FeatureQuery? query;
@@ -959,9 +962,11 @@ class FeatureReadPage {
     this.onNavigate,
     required this.bykc,
     this.onScheduleTitle,
+    this.scheduleFlowKey,
     this.onSwitchView,
   });
   final ValueChanged<String?>? onScheduleTitle;
+  final GlobalKey<ScheduleFlowState>? scheduleFlowKey;
   final ValueChanged<FeatureQueryView>? onSwitchView;
   final FeatureDetailPaging paging;
   final ({

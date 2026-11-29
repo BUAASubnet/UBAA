@@ -45,6 +45,13 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
             ? _buildBykcDetail(page)
             : feature == FeatureId.spoc || feature == FeatureId.judge
             ? _buildAssignmentDetail(page)
+            : feature == FeatureId.schedule
+            ? ScheduleDetailView.forPage(
+                page,
+                access: widget.schedule,
+                visible: _openedFeature == feature && page.isCurrent,
+                readCacheEpoch: _contentEpoch,
+              )
             : FeatureDetailView(
                 key: page.pageKey,
                 isLanding: page.isLanding,
@@ -75,19 +82,13 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                 onQuery: page.onQuery,
                 onNavigate: page.onNavigate,
                 onSwitchView: page.onSwitchView,
-                onLoadAcademicTerms: widget.onLoadAcademicTerms,
                 onLoadExamTerms: widget.onLoadExamTerms,
-                onLoadAcademicWeeks: widget.onLoadAcademicWeeks,
-                scheduleImports: widget.scheduleImports,
-                onSaveScheduleSemester: widget.onSaveScheduleSemester,
-                onCancelScheduleImport: widget.onCancelScheduleImport,
                 onLoadCgyyPurposes: widget.onLoadCgyyPurposes,
                 onLoadCgyyDefaults: widget.onLoadCgyyDefaults,
                 cgyyOnlyAvailable: _cgyyOnlyAvailable,
                 onCgyyShowAll: () =>
                     _updateShell(() => _cgyyOnlyAvailable = false),
                 onSaveCgyyDefaults: widget.onSaveCgyyDefaults,
-                onScheduleTitle: page.onScheduleTitle,
                 readCacheEpoch: _contentEpoch,
                 onFetchSigninQr: widget.onFetchSigninQr,
                 onSaveSigninQr: widget.onSaveSigninQr,

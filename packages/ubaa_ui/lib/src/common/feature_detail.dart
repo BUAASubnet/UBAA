@@ -19,10 +19,7 @@ import '../features/coursework/coursework_overview.dart'
 import '../features/grades/flow.dart' show GradesFlow;
 import '../features/libbook/reservation_flow.dart'
     show LibbookReservationFlow, LibbookReservationFlowState;
-import '../features/schedule/content.dart' show ScheduleContent;
-import '../features/schedule/flow.dart' show ScheduleFlow, ScheduleFlowState;
 import '../features/ygdk/home_flow.dart' show YgdkHomeFlow;
-import '../shared/schedule_values.dart' show uiIsWeeklyScheduleQuery;
 import '../shared/feature_icons.dart' show uiFeatureIcon;
 import '../write/cgyy/draft.dart' show CgyyFormContext, CgyyFormDraft;
 import '../write/ygdk/draft.dart' show YgdkFormContext, YgdkFormDraft;
@@ -82,18 +79,12 @@ class FeatureDetailView extends StatefulWidget {
     this.onNavigate,
     this.onSwitchView,
     this.backLabel = '返回功能列表',
-    this.onLoadAcademicTerms,
     this.onLoadExamTerms,
-    this.onLoadAcademicWeeks,
-    this.scheduleImports = const {},
-    this.onSaveScheduleSemester,
-    this.onCancelScheduleImport,
     this.onLoadCgyyPurposes,
     this.onLoadCgyyDefaults,
     this.cgyyOnlyAvailable = true,
     this.onCgyyShowAll,
     this.onSaveCgyyDefaults,
-    this.onScheduleTitle,
     this.readCacheEpoch = 0,
     super.key,
   });
@@ -102,7 +93,6 @@ class FeatureDetailView extends StatefulWidget {
   final bool loadingMore, hasMore;
   final String? moreError;
   final Future<void> Function()? onLoadMore;
-  final ValueChanged<String?>? onScheduleTitle;
   final bool isLanding;
   final bool visible;
   final CgyyLockDisplayOpen? onOpenLockDisplay;
@@ -138,13 +128,7 @@ class FeatureDetailView extends StatefulWidget {
   /// 同级页面分段切换；只有根层页面提供。
   final ValueChanged<FeatureQueryView>? onSwitchView;
   final String backLabel;
-  final Future<FeatureResult> Function(bool forceRefresh)? onLoadAcademicTerms;
   final Future<FeatureResult> Function(bool forceRefresh)? onLoadExamTerms;
-  final Future<FeatureResult> Function(String term, bool forceRefresh)?
-  onLoadAcademicWeeks;
-  final Map<String, ScheduleImportState> scheduleImports;
-  final Future<void> Function(String)? onSaveScheduleSemester;
-  final ValueChanged<String>? onCancelScheduleImport;
   final Future<FeatureResult> Function(bool forceRefresh)? onLoadCgyyPurposes;
   final Future<CgyyReservationDefaults?> Function()? onLoadCgyyDefaults;
   final bool cgyyOnlyAvailable;
@@ -163,10 +147,8 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
 
   final _cgyyDraft = CgyyFormDraft();
   final _ygdkDraft = YgdkFormDraft();
-  final _scheduleKey = GlobalKey<ScheduleFlowState>();
   final _searchController = TextEditingController();
   bool _panelOpen = false;
-  void selectScheduleTerm() => _scheduleKey.currentState?.selectTerm();
 
   /// 筛选只调整当前列表；没有可调条件的页面不提供入口。
   void togglePanel() {
@@ -428,28 +410,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
             fallback: defaultContent,
             loader: widget.onLoadAllGrades,
           )
-        : widget.feature == FeatureId.schedule &&
-              widget.onLoadAcademicWeeks != null
-        ? ScheduleFlow(
-            key: _scheduleKey,
-            snapshot: widget.snapshot,
-            query: widget.query,
-            visible: widget.visible,
-            epoch: widget.readCacheEpoch,
-            loadWeeks: widget.onLoadAcademicWeeks!,
-            loadTerms: widget.onLoadAcademicTerms,
-            imports: widget.scheduleImports,
-            onSave: widget.onSaveScheduleSemester,
-            onCancelImport: widget.onCancelScheduleImport,
-            onTitle: widget.onScheduleTitle,
-            onQuery: widget.onQuery == null
-                ? null
-                : (query) {
-                    return widget.onQuery!(query);
-                  },
-            child: defaultContent,
-          )
-        : defaultContent;
+        : wrapDetails(defaultContent);
     final controls = _activeFilterControls;
     final switchView = widget.onSwitchView;
     final showToolbar = showsToolbar && !_hasNothingToFilter;
@@ -672,10 +633,8 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     route: widget.snapshot.resolvedRoute,
   );
 
-  ScheduleWeekOverview? get _scheduleTimeline =>
-      widget.snapshot.overview is ScheduleWeekOverview
-      ? widget.snapshot.overview as ScheduleWeekOverview
-      : null;
+  @protected
+  Widget wrapDetails(Widget child) => child;
 
   @protected
   Widget buildDetails(BuildContext context) => FeatureDetailList(
@@ -685,7 +644,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
             widget.loadingMore) &&
         !widget.writeBusy,
     details: widget.snapshot.details,
-    timeline: _scheduleTimeline,
     filter: _isCgyyReservation ? '' : searchText,
     pagination: widget.snapshot.pagination,
     paginationGeneration: widget.paginationGeneration,
@@ -715,36 +673,31 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     onCaptureYgdkPhoto: widget.onCaptureYgdkPhoto,
   );
 
+  @protected
+  Widget? buildEmptyDetails() => null;
+
   Widget _empty(BuildContext context) =>
-      widget.feature == FeatureId.schedule &&
-          uiIsWeeklyScheduleQuery(widget.query) &&
-          (widget.snapshot.status == FeatureLoadStatus.empty ||
-              widget.snapshot.status == FeatureLoadStatus.success ||
-              widget.snapshot.status == FeatureLoadStatus.stale ||
-              (widget.snapshot.status == FeatureLoadStatus.loading &&
-                  (widget.snapshot.updatedAt != null ||
-                      uiReadableCachedContent(widget.snapshot))))
-      ? ScheduleContent(details: const [], timeline: _scheduleTimeline)
-      : RefreshViewport(
-          child: UiStatePanel(
-            icon: uiFeatureIcon(widget.feature),
-            title:
-                emptyTitle ??
-                (widget.snapshot.evidence?.complete == false
-                    ? '暂时没有可显示的内容'
-                    : switch (widget.feature) {
-                        FeatureId.signin => '今天没有课程',
-                        FeatureId.evaluation when _noEvaluationCourses =>
-                          '当前没有评教任务',
-                        _ => '暂无${widget.feature.title}数据',
-                      }),
-            detail: switch (widget.snapshot.summary) {
-              _ when _noEvaluationCourses => null,
-              final summary? when summary.trim().isNotEmpty => summary,
-              _ => null,
-            },
-          ),
-        );
+      buildEmptyDetails() ??
+      RefreshViewport(
+        child: UiStatePanel(
+          icon: uiFeatureIcon(widget.feature),
+          title:
+              emptyTitle ??
+              (widget.snapshot.evidence?.complete == false
+                  ? '暂时没有可显示的内容'
+                  : switch (widget.feature) {
+                      FeatureId.signin => '今天没有课程',
+                      FeatureId.evaluation when _noEvaluationCourses =>
+                        '当前没有评教任务',
+                      _ => '暂无${widget.feature.title}数据',
+                    }),
+          detail: switch (widget.snapshot.summary) {
+            _ when _noEvaluationCourses => null,
+            final summary? when summary.trim().isNotEmpty => summary,
+            _ => null,
+          },
+        ),
+      );
 
   /// 评教总数为 0（或未提供进度）时，空状态不再重复“已评 0/0 门”。
   bool get _noEvaluationCourses =>

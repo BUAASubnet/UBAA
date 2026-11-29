@@ -5,6 +5,8 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_ui/src/features/schedule/detail_view.dart';
+import 'package:ubaa_ui/src/features/schedule/flow.dart';
 import 'package:ubaa_ui/src/features/agenda/view.dart';
 import 'package:ubaa_test_support/recovery.dart' as startup;
 import 'package:ubaa_test_support/navigation.dart';
@@ -55,7 +57,7 @@ void main() {
       expect(backend.importTerms, ['selected']);
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
       expect(
-        shell.scheduleImports['selected']!.status,
+        shell.schedule.imports['selected']!.status,
         ScheduleImportStatus.saved,
       );
       var refreshed = false;
@@ -99,6 +101,46 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('生产宿主将课表读取和导入能力接到课表页', (tester) async {
+    final accounts = await startup.widgetAccounts(tester);
+    final backend = _Backend();
+    await tester.pumpWidget(
+      UbaaAppHost(
+        preferenceValues: acceptedPrivacyPreferences(),
+        backend: backend,
+        localAccountStore: accounts,
+        initialDestination: UiDestination.study,
+      ),
+    );
+    await accounts.settle(tester);
+    await tester.pumpAndSettle();
+    await openFeature(tester, FeatureId.schedule);
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    final page = tester.widget<ScheduleDetailView>(
+      find.byType(ScheduleDetailView),
+    );
+    final flow = tester.widget<ScheduleFlow>(find.byType(ScheduleFlow));
+    expect(page.access, same(shell.schedule));
+    expect(flow.loadTerms, same(page.access.loadTerms));
+    expect(flow.loadWeeks, same(page.access.loadWeeks));
+    expect(flow.imports, same(page.access.imports));
+    expect(flow.onSave, isNotNull);
+    expect(flow.onSave, same(page.access.onSave));
+    expect(flow.onCancelImport, isNotNull);
+    expect(flow.onCancelImport, same(page.access.onCancelImport));
+    backend.task.pending.complete(
+      const ScheduleImportProgress(
+        term: 'selected',
+        completedWeeks: 1,
+        totalWeeks: 1,
+        finished: true,
+        route: ConnectionMode.direct,
+      ),
+    );
+    await accounts.settle(tester);
+    await tester.pumpWidget(const SizedBox());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
+
   testWidgets('生产宿主静默同步课表，失败后右上角重新刷新整学期', (tester) async {
     final accounts = await startup.widgetAccounts(tester);
     final backend = _Backend();
@@ -112,11 +154,11 @@ void main() {
     await accounts.settle(tester);
     await tester.pumpAndSettle();
     UbaaMainShell shell() => tester.widget(find.byType(UbaaMainShell));
-    expect(shell().onSaveScheduleSemester, isNotNull);
+    expect(shell().schedule.onSave, isNotNull);
     await backend.task.started.future;
     expect(backend.term, 'selected');
     expect(
-      shell().scheduleImports['selected']!.status,
+      shell().schedule.imports['selected']!.status,
       ScheduleImportStatus.running,
     );
     backend.task.pending.completeError(
@@ -125,7 +167,7 @@ void main() {
     await accounts.settle(tester);
     await tester.pumpAndSettle();
     expect(
-      shell().scheduleImports['selected']!.status,
+      shell().schedule.imports['selected']!.status,
       ScheduleImportStatus.failed,
     );
     await openFeature(tester, FeatureId.schedule);
@@ -148,7 +190,7 @@ void main() {
     expect(backend.importTerms, ['selected', 'selected']);
     expect(backend.weekReads, reads);
     expect(
-      shell().scheduleImports['selected']!.status,
+      shell().schedule.imports['selected']!.status,
       ScheduleImportStatus.saved,
     );
     expect(find.text('合成第3周'), findsOneWidget);

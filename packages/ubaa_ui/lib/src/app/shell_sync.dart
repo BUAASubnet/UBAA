@@ -22,7 +22,7 @@ extension UbaaShellSync on _UbaaMainShellState {
     pulling: _pulling != 0,
     home: widget.homeState,
     featureId: _openedFeature,
-    canSaveSemester: widget.onSaveScheduleSemester != null,
+    canSaveSemester: widget.schedule.onSave != null,
     visiblePage: _visiblePage,
     snapshots: widget.snapshots,
     showHome: _utilityPage == null && _selectedIndex == 0,

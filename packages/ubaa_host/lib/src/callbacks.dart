@@ -152,11 +152,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         onChanged: _controller.notifyAgendaChanged,
         prepareSync: _controller.prepareAgendaSync,
         ensureSchedule: _controller.canSaveScheduleSemester
-            ? () async {
-                await _controller.loadHomeSupplement(
-                  HomeSupplement.currentWeek,
-                );
-              }
+            ? _controller.ensureAgendaSchedule
             : null,
         saveFile: (result, name, current) async {
           final saved = await widget.agendaFileSaver.save(
@@ -229,15 +225,17 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         feature: FeatureId.exam,
         forceRefresh: forceRefresh,
       ),
-      onLoadAcademicTerms: (forceRefresh) =>
-          _controller.loadAcademicTerms(forceRefresh: forceRefresh),
-      scheduleImports: _controller.scheduleImports,
-      onSaveScheduleSemester: _controller.canSaveScheduleSemester
-          ? _controller.saveScheduleSemester
-          : null,
-      onCancelScheduleImport: _controller.cancelScheduleImport,
-      onLoadAcademicWeeks: (term, forceRefresh) =>
-          _controller.loadAcademicWeeks(term, forceRefresh: forceRefresh),
+      scheduleImports: ScheduleDetailAccess(
+        loadTerms: (forceRefresh) =>
+            _controller.loadAcademicTerms(forceRefresh: forceRefresh),
+        loadWeeks: (term, forceRefresh) =>
+            _controller.loadAcademicWeeks(term, forceRefresh: forceRefresh),
+        imports: _controller.scheduleImports,
+        onSave: _controller.canSaveScheduleSemester
+            ? _controller.saveScheduleSemester
+            : null,
+        onCancelImport: _controller.cancelScheduleImport,
+      ),
       onLoadCgyyPurposes: (force) =>
           _controller.loadCgyyPurposes(forceRefresh: force),
       onLoadAllGrades: (forceRefresh, onProgress) => _controller.loadAllGrades(
