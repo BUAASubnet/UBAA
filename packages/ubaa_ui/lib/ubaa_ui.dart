@@ -18,6 +18,7 @@ export 'src/features/schedule/access.dart';
 export 'src/features/libbook/access.dart';
 export 'src/features/ygdk/access.dart';
 export 'src/features/cgyy/access.dart';
+export 'src/features/exam/access.dart';
 export 'src/features/coursework/course_files_view.dart'
     show CourseFilesView, uiCourseFileIcon, uiFileSize;
 export 'src/widgets.dart';

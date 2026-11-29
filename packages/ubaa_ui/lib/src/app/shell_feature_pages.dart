@@ -66,6 +66,13 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
             ? _buildYgdkDetail(page)
             : feature == FeatureId.cgyy
             ? _buildCgyyDetail(page)
+            : feature == FeatureId.exam
+            ? ExamDetailView.forPage(
+                page,
+                access: widget.examAccess,
+                visible: _openedFeature == feature && page.isCurrent,
+                readCacheEpoch: _contentEpoch,
+              )
             : FeatureDetailView(
                 key: page.pageKey,
                 isLanding: page.isLanding,
@@ -87,7 +94,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                 onQuery: page.onQuery,
                 onNavigate: page.onNavigate,
                 onSwitchView: page.onSwitchView,
-                onLoadExamTerms: widget.onLoadExamTerms,
                 readCacheEpoch: _contentEpoch,
                 onFetchSigninQr: widget.onFetchSigninQr,
                 onSaveSigninQr: widget.onSaveSigninQr,

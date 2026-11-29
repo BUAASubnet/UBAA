@@ -57,7 +57,6 @@ class FeatureDetailView extends StatefulWidget {
     this.onNavigate,
     this.onSwitchView,
     this.backLabel = '返回功能列表',
-    this.onLoadExamTerms,
     this.readCacheEpoch = 0,
     super.key,
   });
@@ -87,7 +86,6 @@ class FeatureDetailView extends StatefulWidget {
   /// 同级页面分段切换；只有根层页面提供。
   final ValueChanged<FeatureQueryView>? onSwitchView;
   final String backLabel;
-  final Future<FeatureResult> Function(bool forceRefresh)? onLoadExamTerms;
   final int readCacheEpoch;
 
   @override
@@ -474,7 +472,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
       query: widget.query ?? const FeatureQuery(),
       details: widget.snapshot.details,
       onQuery: widget.onQuery,
-      onLoadAcademicTerms: widget.onLoadExamTerms,
       readCacheEpoch: () => widget.readCacheEpoch,
     );
   }

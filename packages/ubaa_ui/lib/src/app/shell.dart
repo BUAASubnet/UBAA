@@ -51,6 +51,8 @@ import '../features/cgyy/access.dart' show CgyyDetailAccess;
 import '../features/cgyy/detail_view.dart' show CgyyDetailView;
 import '../features/libbook/access.dart' show LibbookDetailAccess;
 import '../features/libbook/detail_view.dart' show LibbookDetailView;
+import '../features/exam/access.dart' show ExamDetailAccess;
+import '../features/exam/detail_view.dart' show ExamDetailView;
 import '../theme.dart';
 import 'account/me.dart' show MeView;
 import 'profile.dart' show ProfileView;
@@ -114,7 +116,7 @@ class UbaaMainShell extends StatefulWidget {
     this.canClearBusinessCache = true,
     this.onReadCacheUsage,
     this.onClearBusinessCache,
-    this.onLoadExamTerms,
+    this.examAccess = const ExamDetailAccess(),
     ScheduleDetailAccess scheduleImports = const ScheduleDetailAccess(),
     this.onLoadAppVersion,
     this.ihomeService,
@@ -234,7 +236,7 @@ class UbaaMainShell extends StatefulWidget {
   final bool canClearBusinessCache;
   final Future<CacheUsageSummary> Function(String)? onReadCacheUsage;
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
-  final Future<FeatureResult> Function(bool forceRefresh)? onLoadExamTerms;
+  final ExamDetailAccess examAccess;
   final ScheduleDetailAccess schedule;
   final Future<String?> Function()? onLoadAppVersion;
   final IhomeService? ihomeService;

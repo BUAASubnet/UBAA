@@ -108,7 +108,7 @@ class _HomeShellHarnessState extends State<HomeShellHarness> {
       canClearBusinessCache: shell.canClearBusinessCache,
       onReadCacheUsage: shell.onReadCacheUsage,
       onClearBusinessCache: shell.onClearBusinessCache,
-      onLoadExamTerms: shell.onLoadExamTerms,
+      examAccess: shell.examAccess,
       scheduleImports: shell.schedule,
       onLoadAppVersion: shell.onLoadAppVersion,
       ihomeService: shell.ihomeService,

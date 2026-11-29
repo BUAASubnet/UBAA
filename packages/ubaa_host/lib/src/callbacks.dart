@@ -263,9 +263,11 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       canClearBusinessCache: _controller.canClearBusinessCache,
       onReadCacheUsage: (id) => _controller.cacheUsage(accountId: id),
       onClearBusinessCache: _clearCacheAndWidgets,
-      onLoadExamTerms: (forceRefresh) => _controller.loadAcademicTerms(
-        feature: FeatureId.exam,
-        forceRefresh: forceRefresh,
+      examAccess: ExamDetailAccess(
+        loadTerms: (forceRefresh) => _controller.loadAcademicTerms(
+          feature: FeatureId.exam,
+          forceRefresh: forceRefresh,
+        ),
       ),
       scheduleImports: ScheduleDetailAccess(
         loadTerms: (forceRefresh) =>

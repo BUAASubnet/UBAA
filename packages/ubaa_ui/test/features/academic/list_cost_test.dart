@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/src/features/academic/content.dart';
+import 'package:ubaa_ui/src/features/exam/detail_list.dart';
 
 void main() {
   testWidgets('考试长列表按视口读取展示标题，末项仍能滚动打开', (tester) async {
@@ -9,12 +9,7 @@ void main() {
     final details = List.generate(200, (i) => _Exam(i, () => titles++));
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(
-          body: AcademicResultContent(
-            feature: FeatureId.exam,
-            details: details,
-          ),
-        ),
+        home: Scaffold(body: ExamDetailList(details: details)),
       ),
     );
     expect(titles, lessThan(30), reason: '首屏不布局和读取全部离屏考试的标题');
