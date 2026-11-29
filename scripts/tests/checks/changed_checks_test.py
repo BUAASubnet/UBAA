@@ -13,6 +13,9 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 spec = importlib.util.spec_from_file_location('changed_checks', ROOT / 'scripts/check/changed_checks.py')
 gates = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gates)
@@ -387,9 +390,8 @@ class ChangedChecksTest(unittest.TestCase):
         for path in ['services/app_service/src/index.ts', 'fixtures/app_service/bootstrap.json']:
             with self.subTest(path=path), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
-                subprocess.run(['git', 'init', '-q', str(root)], check=True)
-                subprocess.run(['git', '-C', str(root), '-c', 'user.name=测试',
-                                '-c', 'user.email=test@example.invalid', 'commit', '-qm', '基线',
+                init_git_fixture(root)
+                subprocess.run(['git', '-C', str(root), 'commit', '-qm', '基线',
                                 '--allow-empty'], check=True)
                 target = root / path
                 target.parent.mkdir(parents=True)
@@ -439,9 +441,7 @@ class ChangedChecksTest(unittest.TestCase):
             repo = Path(folder)
             def git(*args):
                 return subprocess.check_output(['git', '-C', str(repo), *args], text=True).strip()
-            git('init', '-q')
-            git('config', 'user.email', 'test@example.invalid')
-            git('config', 'user.name', '测试')
+            init_git_fixture(repo)
             (repo / 'old.dart').write_text('old')
             git('add', '.')
             git('commit', '-qm', '初始')

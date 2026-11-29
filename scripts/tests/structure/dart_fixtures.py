@@ -10,6 +10,8 @@ import unittest
 from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO))
+from scripts.tests.git_fixture import init_git_fixture
 sys.path[:0] = [str(REPO / 'scripts/check/structure'), str(REPO / 'scripts/check')]
 
 import dart_guard as gate
@@ -20,7 +22,7 @@ class DartFixtureTest(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.git('init', '-q')
+        init_git_fixture(self.root)
         self.write('packages/sample/pubspec.yaml', 'name: sample\nenvironment: {sdk: ^3.14.0}\n')
 
     def git(self, *args):
@@ -33,8 +35,7 @@ class DartFixtureTest(unittest.TestCase):
 
     def commit(self, *paths):
         self.git('add', '--', *paths)
-        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-                 '-c', 'commit.gpgSign=false', 'commit', '-qm', '比较提交')
+        self.git('commit', '-qm', '比较提交')
 
     def check(self):
         with patch.object(gate, 'ROOT', self.root):

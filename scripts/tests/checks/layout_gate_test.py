@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from scripts.tests.git_fixture import init_git_fixture
+
 from scripts.lib import layout, source_files
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -17,7 +19,7 @@ CHECKER = ROOT / 'scripts/check/layout.sh'
 class LayoutGateTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.git('init', '-q')
+        init_git_fixture(self.root)
         for path in (CHECKER, Path(layout.__file__).resolve(), Path(source_files.__file__).resolve(),
                      ROOT / 'scripts/check/structure/ratchet.py'):
             target = self.root / path.relative_to(ROOT)
@@ -28,8 +30,7 @@ class LayoutGateTest(unittest.TestCase):
         subprocess.run(['git', '-C', str(self.root), *args], check=True)
 
     def commit_fixture(self):
-        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-                 '-c', 'commit.gpgSign=false', 'commit', '-qm', '比较提交')
+        self.git('commit', '-qm', '比较提交')
 
     def write_source(self, relative, contents):
         path = self.root / relative
@@ -99,8 +100,7 @@ class LayoutGateTest(unittest.TestCase):
     def test_candidate_cannot_raise_committed_allowance(self):
         self.write_baseline({'file:src/source.rs': 1001})
         self.git('add', '--', 'scripts/check/structure/baseline/A1.json')
-        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-                 '-c', 'commit.gpgSign=false', 'commit', '-qm', '已有额度')
+        self.git('commit', '-qm', '已有额度')
         self.write_baseline({'file:src/source.rs': 1002})
         self.write_source('src/source.rs', '// 行\n' * 1002)
         result = self.run_checker()
@@ -111,8 +111,7 @@ class LayoutGateTest(unittest.TestCase):
         path = 'scripts/check/structure/baseline/A1.json'
         self.write_baseline({'file:src/source.rs': 1001})
         self.git('add', '--', path)
-        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-                 '-c', 'commit.gpgSign=false', 'commit', '-qm', '已有额度')
+        self.git('commit', '-qm', '已有额度')
         (self.root / path).unlink()
         result = self.run_checker()
         self.assertNotEqual(result.returncode, 0)

@@ -4,6 +4,8 @@ import subprocess
 import tempfile
 import unittest
 
+from scripts.tests.git_fixture import init_git_fixture
+
 from scripts.lib.source_files import GENERATED_HEADERS, classify, handwritten_paths
 
 
@@ -34,7 +36,7 @@ class SourceFilesTest(unittest.TestCase):
     def test_list_contains_tracked_and_new_tools_but_omits_ignored_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            subprocess.run(['git', 'init', '-q', directory], check=True)
+            init_git_fixture(root)
             (root / '.gitignore').write_text('scratch/\n')
             paths = ['scripts/check.mjs', 'tools/main.rs', 'scratch/manual.rs']
             for path in paths:

@@ -308,6 +308,111 @@ APP_SERVICE_CONTENT_PATHS = (
 )
 
 
+# 各专项目标拥有自己的路径规则。工作区消费者和未知范围由下方单独处理。
+PATH_CHECKS = {
+    'app_service': lambda path: path in APP_SERVICE_INPUTS or path.startswith((
+        'services/app_service/', 'fixtures/app_service/', CORE + 'app_service/',
+        'scripts/check/app_service/', 'scripts/tests/app_service/',
+    )),
+    'app_service_content': lambda path: path in APP_SERVICE_CONTENT_INPUTS
+        or path.startswith(APP_SERVICE_CONTENT_PATHS),
+    'privacy_policy': lambda path: path in PRIVACY_POLICY_INPUTS,
+    'live_launchers': lambda path: path in LIVE_LAUNCHER_INPUTS or path.startswith('scripts/live/'),
+    'tool_versions': lambda path: path in TOOL_VERSION_INPUTS
+        or (path.startswith('.github/') and path.endswith('.yml')),
+    'versions': lambda path: path in VERSION_INPUTS,
+    'docs': lambda path: path.endswith('.md'),
+    'site': lambda path: path in SITE_INPUTS or path.startswith('docs/site/'),
+}
+
+
+def workspace_input(path):
+    # Markdown 与已知文档资源无需编译。合同 schema、未知扩展仍保守处理。
+    markdown = path.endswith('.md') and ('/' not in path or path.startswith(DOCUMENT_ROOTS))
+    return not (
+        markdown
+        or path.startswith(('services/app_service/', 'docs/site/'))
+        or (path.startswith('docs/') and Path(path).suffix in {'.svg', '.png', '.jpg', '.jpeg'})
+        or path in {'package.json', 'package-lock.json', 'version.toml'}
+    )
+
+
+def script_input(path):
+    return ((path.startswith(('scripts/', '.github/')) and Path(path).suffix in SCRIPT_EXTENSIONS)
+            or path == 'justfile')
+
+
+def rust_test_input(path):
+    filename = Path(path).name
+    return 'tests' in Path(path).parts or filename == 'tests.rs' or filename.endswith('_tests.rs')
+
+
+def generated_binding_input(path):
+    return path.startswith('packages/ubaa_bindings/lib/src/rust/')
+
+
+def codegen_input(root, path, previous, full):
+    filename = Path(path).name
+    if path.startswith(BRIDGE_SRC + 'api/') and not rust_test_input(path):
+        return True
+    if path in {BRIDGE_SRC + name for name in ('api.rs', 'lib.rs', 'frb_generated.rs')}:
+        return True
+    if generated_binding_input(path):
+        return True
+    if filename not in MANIFESTS:
+        return False
+    return (full or filename not in {'Cargo.lock', 'Cargo.toml'}
+            or not rust_only_manifest(root, path, previous))
+
+
+def feature_protocol_input(path):
+    return (path.startswith(CORE + 'features/') and not rust_test_input(path)
+            and Path(path).name in {'auth.rs', 'write.rs', 'upload.rs'})
+
+
+def platform_security_input(path):
+    file = Path(path)
+    return file.suffix == '.entitlements' or file.name in {'AndroidManifest.xml', 'Info.plist'}
+
+
+def maintenance_input(path):
+    return (platform_security_input(path) or path in MAINTENANCE_INPUTS
+            or path.startswith(('scripts/release/platforms/', '.github/actions/shellcheck/')))
+
+
+def risk_input(path):
+    return ((path.startswith(HIGH_RISK) and not generated_binding_input(path))
+            or feature_protocol_input(path) or platform_security_input(path))
+
+
+def platform_scope(path):
+    parts = set(Path(path).parts)
+    return parts & (NATIVE_PARTS - {'ohos', 'native', 'cargokit'})
+
+
+def ffi_input(path):
+    return path.startswith(FFI) and not rust_test_input(path) and not generated_binding_input(path)
+
+
+def native_suites(path, host_platform):
+    if path.startswith(OHOS):
+        return set()
+    filename = Path(path).name
+    platforms = platform_scope(path) or {host_platform}
+    if path.startswith(SECURE_STORAGE):
+        if filename.startswith('linux_'):
+            platforms = {'linux'}
+        elif filename.startswith('windows_'):
+            platforms = {'windows'}
+        return {('platform/credentials/material_test.dart', platform) for platform in platforms}
+    if ffi_input(path):
+        if filename == 'android_tls.rs':
+            platforms = {'android'}
+        return {(suite, platform) for platform in platforms
+                for suite in ('synthetic/cache/bridge_test.dart', 'synthetic/app/smoke_test.dart')}
+    return set()
+
+
 def select_checks(root, paths, mode='commit', previous=None):
     if mode not in {'commit', 'full'}:
         raise ValueError('检查模式只接受 commit 或 full')
@@ -326,78 +431,34 @@ def select_checks(root, paths, mode='commit', previous=None):
     selected, production = set(), set()
     rust_paths, risk_paths, native_checks = set(), set(), set()
     rust_crates = set()
-    scripts = 'crates/ubaa_command/src/io/schema.rs' in paths
-    site = app_service = privacy_policy = maintenance = False
-    app_service_content = False
+    active_paths = [path for path in paths if workspace_input(path)]
+    checks = {
+        name: any(matches(path) for path in paths)
+        for name, matches in PATH_CHECKS.items()
+    }
+    scripts = ('crates/ubaa_command/src/io/schema.rs' in paths
+               or any(script_input(path) for path in active_paths if not path.startswith(OHOS)))
+    maintenance = any(maintenance_input(path) for path in active_paths)
     full = mode == 'full'
-    codegen = protocol = False
+    codegen = False
+    protocol = any(feature_protocol_input(path) or path.startswith(PROTOCOL) for path in active_paths)
     host_platform = {'darwin': 'macos', 'win32': 'windows'}.get(sys.platform, 'linux')
     notes = set()
-    for path in paths:
+    for path in active_paths:
         filename = Path(path).name
-        site |= path.startswith('docs/site/') or path in SITE_INPUTS
-        app_service_content |= (path in APP_SERVICE_CONTENT_INPUTS
-                                or path.startswith(APP_SERVICE_CONTENT_PATHS))
-        privacy_policy |= path in PRIVACY_POLICY_INPUTS
-        app_service |= path in APP_SERVICE_INPUTS or path.startswith((
-            'services/app_service/', 'fixtures/app_service/', 'crates/ubaa_core/src/app_service/',
-            'scripts/check/app_service/', 'scripts/tests/app_service/',
-        ))
-        if path.startswith('services/app_service/'):
-            continue
-        # Markdown 与已知文档资源无需编译。合同 schema、未知扩展仍保守处理。
-        markdown = path.endswith('.md') and ('/' not in path or path.startswith(DOCUMENT_ROOTS))
-        if (markdown
-                or path.startswith('docs/site/')
-                or (path.startswith('docs/') and Path(path).suffix in {'.svg', '.png', '.jpg', '.jpeg'})
-                or path in {'package.json', 'package-lock.json', 'version.toml'}):
-            continue
         if path == 'scripts/release/dependency-audit.sh':
             notes.add('发布依赖审计入口改动：just dependency-audit 仍需显式联网运行。')
-        ohos = path.startswith(OHOS)
-        if ohos:
+        if path.startswith(OHOS):
             notes.add('OHOS 专属改动：另需 just ohos-check 及相应设备验证，官方 Flutter 检查不能替代。')
         try:
-            skip_codegen = (not full and filename in {'Cargo.lock', 'Cargo.toml'}
-                            and rust_only_manifest(root, path, previous))
+            codegen |= codegen_input(root, path, previous, full)
         except ValueError:
             full = True
-            skip_codegen = False
             notes.add('无法可靠解析 Rust 依赖：执行完整验收。')
-        rust_test = ('tests' in Path(path).parts or filename == 'tests.rs' or filename.endswith('_tests.rs'))
-        generated_binding = path.startswith('packages/ubaa_bindings/lib/src/rust/')
-        codegen |= ((path.startswith('crates/ubaa_flutter_bridge/src/api/') and not rust_test)
-                    or path in {'crates/ubaa_flutter_bridge/src/api.rs', 'crates/ubaa_flutter_bridge/src/lib.rs',
-                                'crates/ubaa_flutter_bridge/src/frb_generated.rs'}
-                    or generated_binding
-                    or (filename in MANIFESTS and not skip_codegen))
-        feature_protocol = (path.startswith(CORE + 'features/') and not rust_test
-                            and filename in {'auth.rs', 'write.rs', 'upload.rs'})
-        protocol |= feature_protocol or path.startswith(PROTOCOL)
-        ffi = path.startswith(FFI) and not rust_test and not generated_binding
-        platform_parts = set(Path(path).parts) & (NATIVE_PARTS - {'ohos', 'native', 'cargokit'})
-        if path.startswith(SECURE_STORAGE) and not ohos:
-            if filename.startswith('linux_'):
-                platform_parts = {'linux'}
-            elif filename.startswith('windows_'):
-                platform_parts = {'windows'}
-            native_checks.update(('platform/credentials/material_test.dart', platform)
-                                 for platform in platform_parts or {host_platform})
-        elif ffi and not ohos:
-            if filename == 'android_tls.rs':
-                platform_parts = {'android'}
-            native_checks.update((suite, platform) for platform in platform_parts or {host_platform}
-                                 for suite in ('synthetic/cache/bridge_test.dart', 'synthetic/app/smoke_test.dart'))
-        platform_security = Path(path).suffix == '.entitlements' or filename in {'AndroidManifest.xml', 'Info.plist'}
-        maintenance |= (platform_security or path in MAINTENANCE_INPUTS
-                        or path.startswith(('scripts/release/platforms/', '.github/actions/shellcheck/')))
-        if (path.startswith(HIGH_RISK) and not generated_binding) or feature_protocol or platform_security:
+        native_checks.update(native_suites(path, host_platform))
+        if risk_input(path):
             risk_paths.add(path)
-        if ohos:
-            continue
-        if ((path.startswith(('scripts/', '.github/')) and Path(path).suffix in SCRIPT_EXTENSIONS)
-                or path == 'justfile'):
-            scripts = True
+        if path.startswith(OHOS) or script_input(path):
             continue
         owner = next((name for name, folder in PACKAGES.items() if path.startswith(folder + '/')), None)
         if path == 'packages/ubaa_bindings/flutter_rust_bridge.yaml':
@@ -414,8 +475,8 @@ def select_checks(root, paths, mode='commit', previous=None):
             elif set(Path(relative).parts) & NATIVE_PARTS:
                 selected.add(owner)
                 risk_paths.add(path)
-                if not ffi:
-                    native_checks.update(('ci', platform) for platform in platform_parts or {host_platform})
+                if not ffi_input(path):
+                    native_checks.update(('ci', platform) for platform in platform_scope(path) or {host_platform})
             elif relative == 'analysis_options.yaml':
                 production.add(owner)
             else:
@@ -462,25 +523,18 @@ def select_checks(root, paths, mode='commit', previous=None):
         notes.add('高风险改动：增加 check-risk、受影响包的消费者测试及专项检查。')
         if protocol:
             notes.add('涉及协议变更时，按来源对照门禁记录。')
-    docs = any(path.endswith('.md') for path in paths)
-    return {'rust': bool(rust_paths) or full, 'rust_crates': sorted(rust_crates),
+    site = checks.pop('site')
+    return {**checks, 'rust': bool(rust_paths) or full, 'rust_crates': sorted(rust_crates),
             'rust_workspace': bool(rust_paths & {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'}),
             'scripts': scripts, 'structure': structure, 'dart_structure': dart_structure,
-            'rust_structure': rust_structure, 'docs': docs, 'full': full, 'risk': risk and not full,
-            'cargo_lock': scripts or docs,
+            'rust_structure': rust_structure, 'full': full, 'risk': risk and not full,
+            'cargo_lock': scripts or checks['docs'],
             'maintenance': maintenance,
-            'live_launchers': any(path.startswith('scripts/live/') or path in LIVE_LAUNCHER_INPUTS
-                                  for path in paths),
-            'tool_versions': any(path in TOOL_VERSION_INPUTS
-                                 or (path.startswith('.github/') and path.endswith('.yml'))
-                                 for path in paths),
-            'versions': any(path in VERSION_INPUTS for path in paths),
             'native': [['just', 'integration-test']] if full else [
                 ['just', 'integration-test', f'suite={suite}', f'platform={platform}']
                 for suite, platform in sorted(native_checks)],
-            'app_service': app_service or full,
-            'app_service_content': app_service_content or full,
-            'privacy_policy': privacy_policy,
+            'app_service': checks['app_service'] or full,
+            'app_service_content': checks['app_service_content'] or full,
             'packages': [name for name in PACKAGES if name in selected],
             'extra': ([CODEGEN] if codegen or full else []) + ([['npm', 'run', 'docs:build']] if site else []),
             'notes': sorted(notes)}

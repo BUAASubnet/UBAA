@@ -2,10 +2,14 @@
 """验证轻量 Cargo 锁文件门禁，无需编译 CLI。"""
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 CHECKER = ROOT / 'scripts/lib/cargo_locks.py'
 
 
@@ -14,7 +18,7 @@ class CargoLocksTest(unittest.TestCase):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name)
-        subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
+        init_git_fixture(self.root)
         self.write('justfile', 'check:\n    cargo metadata --locked --no-deps --format-version 1\n')
 
     def write(self, name, source):

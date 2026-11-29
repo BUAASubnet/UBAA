@@ -3,10 +3,14 @@ import importlib.util
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 spec = importlib.util.spec_from_file_location('dependency_report', ROOT / 'scripts/release/dependency_report.py')
 report = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(report)
@@ -30,10 +34,9 @@ class OhosMaterialsTest(unittest.TestCase):
         self.addCleanup(lambda: subprocess.run(['rm', '-rf', str(self.sdk)], check=True))
         (self.sdk / 'LICENSE').write_text('上游许可证正文')
         (self.sdk / 'LICENSE_HW').write_text('附加许可证正文')
-        subprocess.run(['git', 'init', '-q', str(self.sdk)], check=True)
+        init_git_fixture(self.sdk)
         subprocess.run(['git', '-C', str(self.sdk), 'add', '.'], check=True)
-        subprocess.run(['git', '-C', str(self.sdk), '-c', 'user.name=测试', '-c',
-                        'user.email=fixture@example.invalid', 'commit', '-qm', '合成 SDK'], check=True)
+        subprocess.run(['git', '-C', str(self.sdk), 'commit', '-qm', '合成 SDK'], check=True)
         head = subprocess.check_output(['git', '-C', str(self.sdk), 'rev-parse', 'HEAD'], text=True).strip()
         self.pins = {'OHOS_FLUTTER_COMMIT': head, 'OHOS_FLUTTER_VERSION': '3.41.10-ohos-1.0.1',
                      'OHOS_FLUTTER_REMOTE': 'https://example.invalid/flutter_ohos.git'}
@@ -75,7 +78,7 @@ class OhosMaterialsTest(unittest.TestCase):
         manifest.write_text('{"name":"plugin","version":"1","dependencies":{"libbridge.so":"file:./types/bridge"}}')
         self.manifests = [manifest]
         import subprocess
-        subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
+        init_git_fixture(self.root)
         subprocess.run(['git', '-C', str(self.root), 'add', 'one', 'LICENSE'], check=True)
         records = report.ohos_evidence(self.root, self.root / 'output', self.manifests, None, self.pins)
         self.assertEqual(records[1]['evidence_status'], 'collected')

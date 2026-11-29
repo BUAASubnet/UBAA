@@ -1,10 +1,14 @@
 """用真实 Git 提交夹具校验断言收窄和提交说明。"""
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 CHECK = ROOT / 'scripts/check/structure/test_assertions.py'
 DART_TEST = 'packages/sample/test/sample_test.dart'
 RUST_TEST = 'crates/sample/tests/sample.rs'
@@ -13,7 +17,7 @@ RUST_TEST = 'crates/sample/tests/sample.rs'
 class TestAssertionsTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.git('init', '-q')
+        init_git_fixture(self.root)
         self.commit('比较基线', {
             DART_TEST: "test('连接成功', () {\n  expect(isReady, isTrue);\n});\n",
             RUST_TEST: '#[test]\nfn available() {\n    assert!(is_ready);\n}\n',
@@ -32,8 +36,7 @@ class TestAssertionsTest(unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(contents, encoding='utf-8')
         self.git('add', '--', *changes)
-        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-                 '-c', 'commit.gpgSign=false', 'commit', '-qm', message)
+        self.git('commit', '-qm', message)
 
     def check(self, succeeds=True):
         result = subprocess.run(
@@ -84,8 +87,7 @@ class TestAssertionsTest(unittest.TestCase):
         self.commit('侧分支说明', {'side.md': '补充'})
         self.git('switch', '-q', branch)
         self.commit('主分支说明', {'base.md': '补充'})
-        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-                 '-c', 'commit.gpgSign=false', 'merge', '--no-ff', '--no-commit', 'side')
+        self.git('merge', '--no-ff', '--no-commit', 'side')
         self.commit('合并时反转断言', {
             DART_TEST: "test('连接成功', () {\n  expect(isReady, isFalse);\n});\n",
         })

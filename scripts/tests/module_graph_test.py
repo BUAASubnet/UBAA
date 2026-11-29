@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+from scripts.tests.git_fixture import init_git_fixture
+
 SCRIPT = Path(__file__).resolve().parents[1] / "check" / "module_graph.py"
 spec = importlib.util.spec_from_file_location("module_graph", SCRIPT)
 module_graph = importlib.util.module_from_spec(spec)
@@ -28,12 +30,11 @@ class ModuleGraphTest(unittest.TestCase):
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text(source)
 
-            git('init', '-q')
+            init_git_fixture(root)
             if reference is not None:
                 write(reference)
                 git('add', '--', *reference)
-                git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-                    '-c', 'commit.gpgSign=false', 'commit', '-qm', '比较提交')
+                git('commit', '-qm', '比较提交')
             if staged is not None:
                 write(staged)
                 git('add', '--', *staged)

@@ -4,10 +4,14 @@ from pathlib import Path
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 
 
 class CodegenGateTest(unittest.TestCase):
@@ -60,9 +64,9 @@ elif os.environ['CASE'] == 'failure':
             (fakebin / 'rustfmt').chmod(0o755)
             def git(*args):
                 subprocess.run(['git', '-C', str(root), *args], check=True, capture_output=True)
-            git('init', '-q')
+            init_git_fixture(root)
             git('add', 'packages', 'crates', 'handwritten.rs')
-            git('-c', 'user.name=测试', '-c', 'user.email=test@example.invalid', 'commit', '-qm', '初始')
+            git('commit', '-qm', '初始')
             if mode == 'staged':
                 (generated / 'existing.dart').write_text('暂存漂移')
                 git('add', 'packages')

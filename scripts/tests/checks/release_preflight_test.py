@@ -4,10 +4,14 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 
 
 class ReleasePreflightTest(unittest.TestCase):
@@ -41,10 +45,9 @@ class ReleasePreflightTest(unittest.TestCase):
         (self.root / "apps/sample/pubspec.lock").write_text("packages: {}\n")
         self.bin = self.base / "bin"
         self.bin.mkdir()
-        subprocess.run(["git", "init", "-q", str(self.root)], check=True)
+        init_git_fixture(self.root)
         subprocess.run(["git", "-C", str(self.root), "add", "scripts", "pubspec.lock", "apps"], check=True)
-        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=测试", "-c",
-                        "user.email=fixture@example.invalid", "commit", "-qm", "合成候选"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "commit", "-qm", "合成候选"], check=True)
 
     def run_preflight(self, mode="strict", **environment):
         output = self.base / "report"

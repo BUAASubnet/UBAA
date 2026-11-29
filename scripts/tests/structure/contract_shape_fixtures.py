@@ -3,17 +3,20 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 CHECK = ROOT / 'scripts/check/structure/contract_shape.py'
 
 
 class ContractShapeTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
-        self.git('init', '-q')
+        init_git_fixture(self.root)
 
     def git(self, *args):
         subprocess.run(['git', '-C', str(self.root), *args], check=True)
@@ -34,8 +37,7 @@ class ContractShapeTest(unittest.TestCase):
 
     def commit(self, *paths):
         self.git('add', '--', *paths)
-        self.git('-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-                 '-c', 'commit.gpgSign=false', 'commit', '-qm', '登记存量合同')
+        self.git('commit', '-qm', '登记存量合同')
 
     def write_cli(self, version, field, description='样例'):
         self.write('crates/ubaa_command/src/io/schema.rs',

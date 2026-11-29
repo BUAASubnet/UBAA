@@ -2,10 +2,14 @@
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 
 
 class MetadataTest(unittest.TestCase):
@@ -16,9 +20,7 @@ class MetadataTest(unittest.TestCase):
             root = Path(folder)
             def git(*args):
                 return subprocess.check_output(['git', *args], cwd=root, stderr=subprocess.DEVNULL, text=True).strip()
-            git('init', '-q')
-            git('config', 'user.name', '合成测试')
-            git('config', 'user.email', 'fixture@example.invalid')
+            init_git_fixture(root)
             (root / 'version.toml').write_text('version="2.0.0"\nbuild_number=2003\n')
             git('add', 'version.toml')
             git('commit', '-qm', '合成候选')

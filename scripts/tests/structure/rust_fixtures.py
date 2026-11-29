@@ -8,6 +8,8 @@ import unittest
 from unittest.mock import patch
 
 REPO = Path(__file__).resolve().parents[3]
+sys.path.insert(0, str(REPO))
+from scripts.tests.git_fixture import init_git_fixture
 sys.path[:0] = [str(REPO / 'scripts/check/structure'), str(REPO / 'scripts/lib')]
 
 import rust_guard as gate
@@ -18,7 +20,7 @@ class RustFixtureTest(unittest.TestCase):
 
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve()
-        self.run_command('git', 'init', '-q')
+        init_git_fixture(self.root)
         self.write('Cargo.toml', '''
 [package]
 name = "structure-fixture"
@@ -53,8 +55,7 @@ edition = "2024"
 
     def commit(self, *paths):
         self.run_command('git', 'add', '--', *paths)
-        self.run_command('git', '-c', 'user.name=Fixture', '-c', 'user.email=fixture@example.invalid',
-                         '-c', 'commit.gpgSign=false', 'commit', '-qm', '比较提交')
+        self.run_command('git', 'commit', '-qm', '比较提交')
 
     def check(self):
         with patch.object(gate, 'ROOT', self.root):
