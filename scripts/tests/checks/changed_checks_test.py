@@ -258,6 +258,32 @@ class ChangedChecksTest(unittest.TestCase):
         self.assertIn(['just', 'integration-test', 'suite=synthetic/command/input_test.dart',
                        f'platform={platform}'], gates.commands(plan))
 
+    def test_local_irreversible_test_changes_use_the_comparison_base(self):
+        for requested, upstream, expected in (
+            ('start', 'upstream-base', 'start'),
+            ('', 'upstream-base', 'upstream-base'),
+            ('', '', ''),
+        ):
+            with self.subTest(requested=requested, upstream=upstream), patch.dict(
+                    gates.os.environ, {'UBAA_STRUCTURE_BASE': ''}), patch.object(
+                    gates, 'subprocess') as process:
+                process.run.return_value.returncode = 0 if upstream else 1
+                process.run.return_value.stdout = upstream + '\n'
+                self.assertEqual(gates.structure_base(gates.ROOT, requested), expected)
+                if not requested:
+                    self.assertEqual(process.run.call_args.args[0][-3:],
+                                     ['merge-base', 'origin/dev', 'HEAD'])
+
+    def test_clean_worktree_with_comparison_base_runs_test_diff_check(self):
+        with patch.object(gates, 'changed_paths', return_value=[]), patch.object(
+                gates, 'structure_base', return_value='upstream-base'), patch.object(
+                gates.sys, 'argv', ['changed_checks.py', '--run']), patch.object(
+                gates.subprocess, 'run') as run, patch('builtins.print'):
+            gates.main()
+        calls = [call for call in run.call_args_list if call.args[0] == ['just', 'test-diff-check']]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].kwargs['env']['UBAA_STRUCTURE_BASE'], 'upstream-base')
+
     def test_generated_bindings_keep_codegen_without_high_risk_native_tests(self):
         plan = self.plan('packages/ubaa_bindings/lib/src/rust/frb_generated.dart')
         self.assertFalse(plan['risk'])

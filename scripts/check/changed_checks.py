@@ -545,7 +545,7 @@ def select_checks(root, paths, mode='commit', previous=None):
 
 def commands(plan, *, compare_commits=False):
     result = [['just', 'check-sensitive'], ['git', 'diff', '--check']]
-    if compare_commits and not plan['full']:
+    if compare_commits and not (plan['scripts'] or plan['full']):
         result.append(['just', 'test-diff-check'])
     if plan['app_service_content']:
         result.append(['just', 'app-service-content-check'])
@@ -588,25 +588,37 @@ def commands(plan, *, compare_commits=False):
     return result
 
 
+def structure_base(root, requested):
+    if requested:
+        return requested.removeprefix('base=')
+    configured = os.environ.get('UBAA_STRUCTURE_BASE', '')
+    if configured and set(configured) != {'0'}:
+        return configured
+    upstream = subprocess.run(['git', '-C', str(root), 'merge-base', 'origin/dev', 'HEAD'],
+                              capture_output=True, text=True, check=False)
+    return upstream.stdout.strip() if upstream.returncode == 0 else ''
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--base', default='', help='可选比较基线；包含基线后提交及全部本地改动')
     parser.add_argument('--mode', choices=['commit', 'full'], default='commit', help='提交分级或完整验收')
     parser.add_argument('--run', action='store_true', help='执行计划；默认仅显示')
     args = parser.parse_args()
+    base = structure_base(ROOT, args.base)
     paths = changed_paths(ROOT, args.base)
-    if not paths and args.mode != 'full':
+    if not paths and not base and args.mode != 'full':
         print('没有待检查改动；检查已提交分支时请传入 --base。')
         return
     plan = select_checks(ROOT, paths, args.mode, previous_reader(ROOT, args.base))
     level = 'full' if plan['full'] else 'L1+' if plan['risk'] else 'L1'
-    checks = commands(plan, compare_commits=bool(args.base))
+    checks = commands(plan, compare_commits=bool(base))
     print(json.dumps({'级别': level, '改动': paths, '命令': checks, '专项说明': plan['notes']},
                      ensure_ascii=False, indent=2), flush=True)
     if args.run:
         environment = os.environ.copy()
-        if args.base:
-            environment['UBAA_STRUCTURE_BASE'] = args.base
+        if base:
+            environment['UBAA_STRUCTURE_BASE'] = base
         for command in checks:
             subprocess.run(command, cwd=ROOT, env=environment, check=True)
 
