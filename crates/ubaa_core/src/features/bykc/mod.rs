@@ -10,6 +10,8 @@ mod write;
 pub(crate) use crate::internal::route_state::BykcCredential;
 #[allow(unused_imports)]
 pub(crate) use auth::ensure_login;
+#[cfg(test)]
+pub(crate) use crypto::PAGING_TEST_KEY;
 #[allow(unused_imports)]
 pub(crate) use crypto::{EncryptedRequest, decrypt_response, encrypt_request};
 pub(crate) use read::{

@@ -140,20 +140,19 @@ mod booking_window_contract {
             "/../../fixtures/business_contracts/boundaries.json"
         )))
         .unwrap();
-        let day = LibBookDaySchedule {
-            day: "2026-11-17".into(),
-            time_slots: vec![],
-            book_start: Some("08:30".into()),
-            book_end: Some("23:00".into()),
-            book_close: Some("23:59".into()),
-        };
         for row in fixture["libbookWindow"].as_array().unwrap() {
+            let day = LibBookDaySchedule {
+                book_start: row[0].as_str().map(str::to_owned),
+                book_end: row[1].as_str().map(str::to_owned),
+                book_close: row[2].as_str().map(str::to_owned),
+                ..Default::default()
+            };
             let time =
-                chrono::NaiveTime::parse_from_str(row[0].as_str().unwrap(), "%H:%M").unwrap();
+                chrono::NaiveTime::parse_from_str(row[3].as_str().unwrap(), "%H:%M").unwrap();
             assert_eq!(
                 check_booking_window(&day, time).is_ok(),
-                row[1].as_bool().unwrap(),
-                "{time}"
+                row[4].as_bool().unwrap(),
+                "{row}"
             );
         }
     }

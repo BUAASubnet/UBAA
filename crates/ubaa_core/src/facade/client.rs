@@ -15,6 +15,10 @@ use crate::runtime::ClientRuntime;
 use crate::session::business_cache::Invalidation;
 use crate::session::{DualSessionCoordinator, FileSessionStore};
 
+#[cfg(test)]
+#[path = "client/paging_tests.rs"]
+mod paging_tests;
+
 pub struct UbaaClient {
     pub(super) raw_diagnostics: super::RawDiagnostics,
     pub(super) network: super::ClientNetworkControl,

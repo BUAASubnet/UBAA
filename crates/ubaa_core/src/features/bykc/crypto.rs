@@ -22,12 +22,20 @@ pub(crate) struct EncryptedRequest {
     pub(super) aes_key: [u8; 16],
 }
 
+// 分页测试用合成密钥核对记录传输收到的 AES 正文。
+#[cfg(test)]
+tokio::task_local! {
+    pub(crate) static PAGING_TEST_KEY: [u8; 16];
+}
+
 pub(crate) fn encrypt_request(json: &str, timestamp: i64) -> Result<EncryptedRequest> {
     let mut key = [0_u8; 16];
     let mut rng = rand::rng();
     for byte in &mut key {
         *byte = KEY_CHARS[rng.random_range(0..KEY_CHARS.len())];
     }
+    #[cfg(test)]
+    let key = PAGING_TEST_KEY.try_with(|key| *key).unwrap_or(key);
     encrypt_request_with_key(json, timestamp, key)
 }
 

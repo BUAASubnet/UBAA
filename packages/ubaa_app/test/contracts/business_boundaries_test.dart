@@ -144,14 +144,14 @@ void main() {
       'bykc': (FeatureId.bykc, FeatureQueryView.summary),
     };
     for (final row in fixture['paging'] as List) {
-      final [name as String, first as int, _, width as int] = row as List;
+      final [name as String, _, _, width as int, samples as List] = row as List;
       final view = views[name];
       if (view == null) continue;
       final (feature, queryView) = view;
-      for (final (requested, sent, displayed) in [
-        (0, first, 1),
-        (first + 1, first + 1, 2),
-      ]) {
+      for (final [sent as int, displayed as int?] in samples.cast<List>()) {
+        // 起点前一页由 Core 拒绝，界面中的默认查询会归到首屏。
+        if (displayed == null) continue;
+        final requested = displayed == 1 ? 0 : sent;
         client.calls.clear();
         final result = await bridge.loadFeatureQuery(
           feature,

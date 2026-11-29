@@ -1,19 +1,32 @@
+import 'dart:convert';
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/libbook/reservation_flow.dart';
 
 void main() {
-  for (final (hour, minute, open) in [
-    (8, 29, false),
-    (8, 30, true),
-    (23, 0, true),
-    (23, 1, false),
-  ]) {
-    testWidgets('预约窗口按北京时间比较端点：$hour:$minute', (tester) async {
+  final fixture =
+      jsonDecode(
+            File(
+              '../../fixtures/business_contracts/boundaries.json',
+            ).readAsStringSync(),
+          )
+          as Map<String, dynamic>;
+  for (final row in fixture['libbookWindow'] as List) {
+    final [
+      start as String?,
+      end as String?,
+      close as String?,
+      time as String,
+      open as bool,
+    ] = row as List;
+    testWidgets('预约窗口 $start/$end/$close 在北京时间 $time 是否开放', (tester) async {
       final queries = <FeatureQuery>[];
+      final now = DateTime.parse('2026-11-17T$time:00+08:00');
       await tester.pumpWidget(
-        _page(queries, () => DateTime.utc(2026, 11, 17, hour - 8, minute)),
+        _page(queries, () => now, window: (start, end, close)),
       );
       await tester.pumpAndSettle();
       expect(find.text('不在预约时间'), open ? findsNothing : findsOneWidget);
@@ -97,6 +110,7 @@ Widget _page(
   List<FeatureQuery> queries,
   DateTime Function() now, {
   bool seats = false,
+  (String?, String?, String?) window = ('08:30', '23:00', '23:59'),
   Future<void> Function(LibbookReserveAction)? onReserve,
 }) {
   final query = FeatureQuery(
@@ -157,7 +171,7 @@ Widget _page(
                       ],
                     ),
                 ]
-              : const [
+              : [
                   FeatureDetail(
                     title: '分区',
                     presentation: LibbookAreaSchedulePresentation(
@@ -166,10 +180,10 @@ Widget _page(
                       days: [
                         LibbookDaySchedulePresentation(
                           day: '2026-11-17',
-                          bookStart: '08:30',
-                          bookEnd: '23:00',
-                          bookClose: '23:59',
-                          timeSlots: [
+                          bookStart: window.$1,
+                          bookEnd: window.$2,
+                          bookClose: window.$3,
+                          timeSlots: const [
                             LibbookTimeSlotPresentation(
                               id: 'slot',
                               start: '07:00',
