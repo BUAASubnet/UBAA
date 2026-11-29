@@ -20,6 +20,8 @@ jobs:
       flutter: ${{ steps.paths.outputs.flutter }}
       flutter_packages: ${{ steps.paths.outputs.flutter_packages }}
       worker: ${{ steps.paths.outputs.worker }}
+      build_targets: ${{ steps.paths.outputs.build_targets }}
+      codegen: ${{ steps.paths.outputs.codegen }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,3 +124,15 @@ jobs:
           just app-service-content-check
           just app-service-check
           node --test scripts/tests/app_service/deploy_workflow_test.mjs
+
+  native:
+    needs: changes
+    if: needs.changes.outputs.build_targets != '[]'
+    uses: ./.github/workflows/flutter-platforms.yml
+    with:
+      build_targets: ${{ needs.changes.outputs.build_targets }}
+
+  codegen:
+    needs: changes
+    if: needs.changes.outputs.codegen == 'true'
+    uses: ./.github/workflows/frb-codegen.yml

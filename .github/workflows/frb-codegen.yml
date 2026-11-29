@@ -1,0 +1,52 @@
+name: FRB 生成零漂移
+on:
+  workflow_call:
+    inputs:
+      checkout_ref:
+        description: 验收指定的提交，留空沿用触发提交
+        type: string
+        default: ''
+permissions:
+  contents: read
+
+jobs:
+  codegen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.checkout_ref }}
+      - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/rust_cache
+        with:
+          kind: codegen
+      - uses: ./.github/actions/flutter
+      - id: tools
+        shell: bash
+        run: |
+          source scripts/tools/versions.env
+          printf 'expand=%s\nfrb=%s\nrust=%s\n' "$CARGO_EXPAND_VERSION" "$FRB_VERSION" "$RUST_VERSION" >> "$GITHUB_OUTPUT"
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-expand@${{ steps.tools.outputs.expand }}
+      - id: frb-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: target/ci_tools/frb
+          key: frb-${{ runner.os }}-${{ runner.arch }}-${{ steps.tools.outputs.rust }}-${{ steps.tools.outputs.frb }}
+      - name: 准备固定 FRB codegen
+        shell: bash
+        run: |
+          source scripts/tools/versions.env
+          root="$GITHUB_WORKSPACE/target/ci_tools/frb"
+          if [[ ! -x "$root/bin/flutter_rust_bridge_codegen" ]]; then
+            cargo install --locked flutter_rust_bridge_codegen --version "=$FRB_VERSION" --root "$root"
+          fi
+          test "$("$root/bin/flutter_rust_bridge_codegen" --version)" = "flutter_rust_bridge_codegen $FRB_VERSION"
+          printf 'UBAA_FRB_CODEGEN=%s/bin/flutter_rust_bridge_codegen\n' "$root" >> "$GITHUB_ENV"
+      - run: just flutter-dependencies
+      - name: 检查 FRB 生成零漂移
+        env:
+          CARGO_INCREMENTAL: 0
+          CARGO_BUILD_JOBS: 1
+        run: just flutter-codegen-check

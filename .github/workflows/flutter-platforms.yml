@@ -7,6 +7,10 @@ on:
         description: Release 使用本机 Apple runner
         type: boolean
         default: false
+      build_targets:
+        description: JSON 构建目标数组，留空构建全部目标
+        type: string
+        default: ''
       checkout_ref:
         description: 完整验收指定的提交，留空沿用触发提交
         type: string
@@ -22,54 +26,31 @@ permissions:
   contents: read
 
 concurrency:
-  group: flutter-native-${{ github.workflow }}-${{ github.ref }}
+  group: flutter-native-${{ github.workflow }}-${{ github.event_name == 'push' && github.run_id || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.targets.outputs.matrix }}
+      ohos: ${{ steps.targets.outputs.ohos }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.checkout_ref }}
+      - id: targets
+        env:
+          BUILD_TARGETS: ${{ inputs.build_targets }}
+        run: python3 scripts/check/ci/changes.py native-matrix
+
   native-debug:
-    if: github.event_name != 'workflow_dispatch' || !inputs.ohos_only
+    needs: plan
+    if: needs.plan.outputs.matrix != '{"include":[]}' && (github.event_name != 'workflow_dispatch' || !inputs.ohos_only)
     name: ${{ matrix.label }} debug
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - label: Linux
-            os: ubuntu-24.04
-            platform: linux
-            artifact: apps/ubaa_flutter/build/linux/x64/debug/bundle
-          - label: Windows
-            os: windows-2025
-            platform: windows
-            artifact: apps/ubaa_flutter/build/windows/x64/runner/Debug
-          - label: macOS
-            os: macos-26
-            platform: macos
-            artifact: apps/ubaa_flutter/build/macos/Build/Products/Debug/UBAA.app
-          - label: iOS simulator
-            os: xcode-27
-            platform: ios-simulator
-            artifact: apps/ubaa_flutter/build/ios/iphonesimulator/Runner.app
-          - label: Android arm64 APK
-            os: ubuntu-24.04
-            platform: android-apk
-            android_target: android-arm64
-            abi: arm64-v8a
-            artifact_id: android-apk-arm64-v8a
-            artifact: apps/ubaa_flutter/build/app/outputs/flutter-apk/app-debug.apk
-          - label: Android armv7 APK
-            os: ubuntu-24.04
-            platform: android-apk
-            android_target: android-arm
-            abi: armeabi-v7a
-            artifact_id: android-apk-armeabi-v7a
-            artifact: apps/ubaa_flutter/build/app/outputs/flutter-apk/app-debug.apk
-          - label: Android x64 APK
-            os: ubuntu-24.04
-            platform: android-apk
-            android_target: android-x64
-            abi: x86_64
-            artifact_id: android-apk-x86_64
-            artifact: apps/ubaa_flutter/build/app/outputs/flutter-apk/app-debug.apk
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ inputs.local_macos && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && github.workflow == 'Release 构建与草稿' && (matrix.os == 'macos-26' || matrix.os == 'xcode-27') && 'ubaa-release-macos' || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -254,6 +235,8 @@ jobs:
           retention-days: 14
 
   native-ohos:
+    needs: plan
+    if: needs.plan.outputs.ohos == 'true'
     name: HarmonyOS debug
     runs-on: ubuntu-24.04
     timeout-minutes: 90

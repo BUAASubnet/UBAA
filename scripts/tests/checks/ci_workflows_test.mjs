@@ -48,7 +48,7 @@ test("Release 由手动构建生成草稿，发布草稿不会再次触发构建
   assert.equal(release.concurrency.group, "release");
   assert.equal(release.concurrency["cancel-in-progress"], false);
 });
-test("开发提交不会触发完整验收和原生矩阵", () => {
+test("开发提交不会直接触发完整验收和原生工作流", () => {
   const full = workflow("ci");
   assert.deepEqual(full.on.pull_request.branches, ["main"]);
   assert.equal(full.on.push, undefined);
@@ -194,13 +194,42 @@ test("main 必需检查拒绝失败、取消和被跳过的验收", () => {
   }
 });
 test("Android 并行作业覆盖三个 ABI 且产物名称互不覆盖", () => {
-  const job = workflow("flutter-platforms").jobs["native-debug"];
-  const android = job.strategy.matrix.include.filter((entry) => entry.platform === "android-apk");
+  const native = workflow("flutter-platforms");
+  const job = native.jobs["native-debug"];
+  stepRunning(native.jobs.plan.steps, "python3 scripts/check/ci/changes.py native-matrix");
+  const selected = spawnSync("python3", ["scripts/check/ci/changes.py", "native-matrix"], {
+    env: { ...process.env, BUILD_TARGETS: '["android-apk"]', GITHUB_OUTPUT: "" }, encoding: "utf8",
+  });
+  assert.equal(selected.status, 0, selected.stderr);
+  assert.equal(job.strategy.matrix, "${{ fromJSON(needs.plan.outputs.matrix) }}");
+  const android = JSON.parse(selected.stdout).include;
+  assert.ok(android.every((entry) => entry.platform === "android-apk"));
   assert.deepEqual(android.map(({ abi, android_target }) => [abi, android_target]).sort(), [
     ["arm64-v8a", "android-arm64"], ["armeabi-v7a", "android-arm"], ["x86_64", "android-x64"],
   ].sort());
   assert.equal(new Set(android.map((entry) => entry.artifact_id)).size, 3);
   assert.equal(job.strategy["fail-fast"], false);
+});
+
+test("dev 按选定目标复用原生作业及 FRB 漂移检查", () => {
+  const { native, codegen, changes } = workflow("dev").jobs;
+  assert.equal(changes.outputs.build_targets, "${{ steps.paths.outputs.build_targets }}");
+  assert.equal(changes.outputs.codegen, "${{ steps.paths.outputs.codegen }}");
+  assert.equal(native.uses, "./.github/workflows/flutter-platforms.yml");
+  assert.equal(native.needs, "changes");
+  assert.equal(native.if, "needs.changes.outputs.build_targets != '[]'");
+  assert.equal(native.with.build_targets, "${{ needs.changes.outputs.build_targets }}");
+  assert.equal(codegen.needs, "changes");
+  assert.equal(codegen.if, "needs.changes.outputs.codegen == 'true'");
+  assert.equal(codegen.uses, workflow("ci").jobs.codegen.uses);
+  assert.equal(workflow("ci").jobs.codegen.with.checkout_ref, "${{ inputs.checkout_ref }}");
+  stepRunning(workflow("frb-codegen").jobs.codegen.steps, "just flutter-codegen-check");
+
+  const jobs = workflow("flutter-platforms").jobs;
+  assert.equal(jobs["native-ohos"].if, "needs.plan.outputs.ohos == 'true'");
+  stepRunning(jobs["native-ohos"].steps, "just ohos-check mode=debug");
+  stepRunning(jobs["native-debug"].steps,
+    'python3 scripts/tests/platform/desktop_command.py "${{ matrix.platform }}" "${{ matrix.artifact }}"');
 });
 
 test("Gradle 依赖缓存只用于非 Release 的 Android 验收", () => {
