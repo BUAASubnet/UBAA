@@ -5,18 +5,13 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart'
-    show
-        VideoPlayback,
-        VideoPlaybackCapability,
-        VideoPlaybackException,
-        VideoPlaybackState;
 
 import '../../common/state_panel.dart' show UiStatePanel;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../../shared/sync_status.dart' show uiIsTouchPlatformName;
 import '../../shared/text.dart' show uiNonBlank;
-import '../coursework/spoc_classroom_access.dart' show SpocClassroomAccess;
+import '../coursework/spoc_classroom_access.dart'
+    show SpocClassroomAccess, ClassroomPlayer, ClassroomPlayerCapability;
 import 'classroom_format.dart';
 import 'classroom_panels.dart';
 import 'player_controls.dart';
@@ -50,15 +45,13 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
   Object? _sessionError;
   ClassroomPlaybackSource? _source;
   final _playbackView =
-      ValueNotifier<({VideoPlayback? playback, bool opening, Object? error})>((
-        playback: null,
-        opening: false,
-        error: null,
-      ));
-  VideoPlayback? get _playback => _playbackView.value.playback;
-  ({VideoPlayback playback, int generation})? _pendingPlayback;
-  final _attachedPlaybackViews = Map<VideoPlayback, int>.identity();
-  final _retiringPlaybacks = Set<VideoPlayback>.identity();
+      ValueNotifier<({ClassroomPlayer? playback, bool opening, Object? error})>(
+        (playback: null, opening: false, error: null),
+      );
+  ClassroomPlayer? get _playback => _playbackView.value.playback;
+  ({ClassroomPlayer playback, int generation})? _pendingPlayback;
+  final _attachedPlaybackViews = Map<ClassroomPlayer, int>.identity();
+  final _retiringPlaybacks = Set<ClassroomPlayer>.identity();
   Future<Object?>? _releasingPlayback;
   double _rate = 1;
   final _teacherPosition = ValueNotifier(Duration.zero);
@@ -67,7 +60,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
   ClassroomLoad<ClassroomSlides>? _slides;
   int _openGeneration = 0;
 
-  VideoPlaybackCapability? get _capability => widget.access.playback;
+  ClassroomPlayerCapability? get _capability => widget.access.playback;
 
   bool get _isLive =>
       (_session?.status ?? widget.session.status) == ClassroomStatus.live;
@@ -112,7 +105,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
   }
 
   Future<void> _pauseInBackground(
-    VideoPlayback playback,
+    ClassroomPlayer playback,
     int? generation,
   ) async {
     try {
@@ -149,7 +142,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     return playback == null ? null : _releasePlayback(playback);
   }
 
-  void _attachPlaybackView(VideoPlayback playback) {
+  void _attachPlaybackView(ClassroomPlayer playback) {
     _attachedPlaybackViews.update(
       playback,
       (count) => count + 1,
@@ -157,7 +150,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     );
   }
 
-  void _detachPlaybackView(VideoPlayback playback) {
+  void _detachPlaybackView(ClassroomPlayer playback) {
     final count = _attachedPlaybackViews[playback]!;
     if (count == 1) {
       _attachedPlaybackViews.remove(playback);
@@ -166,7 +159,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     }
   }
 
-  Future<Object?> _releasePlayback(VideoPlayback playback) {
+  Future<Object?> _releasePlayback(ClassroomPlayer playback) {
     final previous = _releasingPlayback;
     // 等待卸载帧或前一项释放期间，后台事件仍须能暂停这个句柄。
     _retiringPlaybacks.add(playback);
@@ -397,7 +390,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     );
   }
 
-  Widget _controlsFor(VideoPlayback playback, {required bool fullscreen}) =>
+  Widget _controlsFor(ClassroomPlayer playback, {required bool fullscreen}) =>
       ClassroomPlayerControls(
         playback: playback,
         live: _isLive,
@@ -742,9 +735,9 @@ class _PlaybackView extends StatefulWidget {
     required this.onAttach,
     required this.onDetach,
   }) : super(key: ObjectKey(playback));
-  final VideoPlayback playback;
+  final ClassroomPlayer playback;
   final Widget controls;
-  final ValueChanged<VideoPlayback> onAttach, onDetach;
+  final ValueChanged<ClassroomPlayer> onAttach, onDetach;
 
   @override
   State<_PlaybackView> createState() => _PlaybackViewState();

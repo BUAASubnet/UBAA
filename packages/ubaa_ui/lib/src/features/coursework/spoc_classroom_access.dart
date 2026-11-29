@@ -1,5 +1,11 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/widgets.dart' show Widget;
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart';
+
+typedef ClassroomPlayer =
+    ClassroomPlayback<Widget, ValueListenable<VideoPlaybackState>>;
+typedef ClassroomPlayerCapability =
+    ClassroomPlaybackCapability<ClassroomPlayer>;
 
 /// 课堂功能由宿主提供的能力。用 [courses] 的课程标识打开目录，不按课程名查找。
 final class SpocClassroomAccess {
@@ -13,5 +19,5 @@ final class SpocClassroomAccess {
   final ClassroomService service;
   final Future<SpocRead<List<SpocCourse>>> Function() courses;
   final Future<void> Function(Uri url) openExternal;
-  final VideoPlaybackCapability? playback;
+  final ClassroomPlayerCapability? playback;
 }

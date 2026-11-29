@@ -46,7 +46,7 @@ Rust Core 负责协议事实、路由、会话/Cookie 作用域、密码学、�
 | `ubaa_ohos` | `ubaa_host`、`ubaa_bindings`、`ubaa_platform`、三个 OHOS 插件 |
 | `ubaa_test_support` | `ubaa_app`、`ubaa_bindings`、`ubaa_domain`、`ubaa_platform`、`ubaa_ui` |
 
-`ubaa_ui` 的三处既有 Platform 引用由 D1 baseline 限定。`ubaa_app` 经唯一的 `BridgeBackend` 使用 bindings。
+课堂播放由宿主经领域接口注入 `ubaa_ui`。`ubaa_app` 经唯一的 `BridgeBackend` 使用 bindings。
 
 - `ubaa_domain` 定义不可变的 `WriteState/WriteOutcome`。
 - `ubaa_app` 的 `WriteCoordinator` 是唯一的写入状态机，独占待确认意图、提交和失效状态；`WriteReceiptVerifier` 只编排只读核对和安全结果提示。
