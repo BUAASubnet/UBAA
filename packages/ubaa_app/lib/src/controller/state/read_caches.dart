@@ -12,8 +12,66 @@ final class ControllerReadCaches {
   final examTerms = AcademicTermsOwner();
   HomeSupplementCache? _home;
   GradesReadCache? _grades;
-  AcademicWeeksCache? weeks;
-  CgyyPurposeCache? purposes;
+  AcademicWeeksCache? _weeks;
+  CgyyPurposeCache? _purposes;
+  AcademicWeeksCache? get weeks => _weeks;
+  CgyyPurposeCache? get purposes => _purposes;
+
+  AcademicWeeksCache weeksFor(
+    UbaaBackend backend,
+    int lifecycle,
+    int epoch, {
+    bool replace = false,
+  }) {
+    final existing = _weeks;
+    if (!replace &&
+        existing != null &&
+        identical(existing.backend, backend) &&
+        existing.lifecycle == lifecycle &&
+        existing.epoch == epoch)
+      return existing;
+    return _weeks = AcademicWeeksCache(backend, lifecycle, epoch);
+  }
+
+  AcademicWeekEntry beginWeek(AcademicWeeksCache cache, String term) {
+    final entry = AcademicWeekEntry();
+    cache.entries[term] = entry;
+    return entry;
+  }
+
+  void finishWeek(
+    AcademicWeeksCache cache,
+    AcademicWeekEntry entry,
+    String term,
+    FeatureResult result,
+  ) {
+    entry.pending = false;
+    if (result.error != null && identical(cache.entries[term], entry))
+      cache.entries.remove(term);
+    entry.completer.complete(result);
+  }
+
+  CgyyPurposeCache purposesFor(
+    UbaaBackend backend,
+    int lifecycle,
+    int epoch, {
+    bool replace = false,
+  }) {
+    final existing = _purposes;
+    if (!replace &&
+        existing != null &&
+        identical(existing.backend, backend) &&
+        existing.lifecycle == lifecycle &&
+        existing.epoch == epoch)
+      return existing;
+    return _purposes = CgyyPurposeCache(backend, lifecycle, epoch);
+  }
+
+  void finishPurposes(CgyyPurposeCache cache, FeatureResult result) {
+    cache.pending = false;
+    if (result.error != null && identical(_purposes, cache)) _purposes = null;
+    cache.completer.complete(result);
+  }
 
   bool ownsHome(HomeSupplementCache cache) => identical(_home, cache);
 
@@ -97,7 +155,7 @@ final class ControllerReadCaches {
     examTerms.invalidate();
     _home = null;
     _grades = null;
-    weeks = null;
-    purposes = null;
+    _weeks = null;
+    _purposes = null;
   }
 }
