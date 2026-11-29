@@ -132,6 +132,13 @@ impl ClientRuntime {
         Ok(())
     }
 
+    pub(crate) fn discard_library_loan_cookies(&mut self) {
+        self.jar.retain(|cookie| {
+            cookie.domain != "space.lib.buaa.edu.cn"
+                || !matches!(cookie.name.as_str(), "meta-opac.session" | "_zte_sid_")
+        });
+    }
+
     pub(crate) fn clear_with(&mut self, clear_workflow: impl FnOnce()) -> Result<()> {
         self.clear_memory();
         clear_workflow();

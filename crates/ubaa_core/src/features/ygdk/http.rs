@@ -80,7 +80,8 @@ async fn post_request(
             .with_http_status(response.status));
     }
     if response.status != 200 {
-        return Err(super::super::http::http_status_error(&response, "阳光打卡"));
+        return Err(super::super::http::http_status_error(&response, "阳光打卡")
+            .with_business_authentication());
     }
     Ok(super::super::body(&response))
 }

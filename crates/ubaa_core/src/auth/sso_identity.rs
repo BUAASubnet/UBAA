@@ -58,7 +58,7 @@ async fn validate(
     let user = match result {
         Err(error) if error.code == ErrorCode::AuthenticationRequired => {
             runtime.clear_with(clear_workflow)?;
-            return Err(error);
+            return Err(error.with_main_session_invalidated());
         }
         result => result?,
     };
@@ -70,6 +70,7 @@ async fn validate(
             .map_err(|error| error.with_auth_reason(AuthReason::IdentityMismatch))?;
         return Err(
             UbaaError::authentication_required("SSO 身份已变化，请重新登录")
+                .with_main_session_invalidated()
                 .with_auth_reason(AuthReason::IdentityMismatch),
         );
     }

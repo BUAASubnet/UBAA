@@ -126,7 +126,9 @@ async fn 分片恢复认证与最终单发后只读核对() {
         "续传",
         "刷新",
         "第二片失败",
+        "探测认证失败",
         "上传认证失败",
+        "合并认证失败",
         "合并失败",
         "超时匹配",
         "超时不匹配",
@@ -169,6 +171,22 @@ async fn 分片恢复认证与最终单发后只读核对() {
                 "超时不匹配" | "回查失败" => {
                     assert_eq!(result.unwrap_err().error.code, ErrorCode::OutcomeUnknown);
                 }
+                "探测认证失败" | "上传认证失败" | "合并认证失败" => {
+                    assert_eq!(
+                        result.unwrap_err().error.code,
+                        ErrorCode::AuthenticationRequired
+                    );
+                    let store = ubaa_core::facade::testing::FileSessionStore::new(&root).unwrap();
+                    let snapshot = store.load_dual().unwrap().unwrap();
+                    assert!(
+                        if vpn {
+                            snapshot.webvpn()
+                        } else {
+                            snapshot.direct()
+                        }
+                        .is_some()
+                    );
+                }
                 "明确拒绝" => assert_eq!(
                     result.unwrap_err().error.private_display_message(),
                     Some("提交已关闭")
@@ -194,13 +212,17 @@ fn upload_script(case: &str, vpn: bool, large: bool, size: u64, hash: &str) -> V
         "{UPLOAD}?chunkNumber=1&chunkSize=2048000&currentChunkSize={first}&totalSize={size}&identifier={hash}&filename={ENCODED}&relativePath={ENCODED}&totalChunks={count}"
     );
     let mut script = preflight(vpn, "work", "5");
-    if case == "刷新" {
+    if matches!(case, "刷新" | "探测认证失败") {
         script.push(step(&probe, vpn, 403, "application/json", r#"{"code":0}"#));
         script.extend(login(vpn, "fresh"));
     }
+    if case == "探测认证失败" {
+        script.push(step(&probe, vpn, 403, "application/json", r#"{"code":0}"#));
+        return script;
+    }
     let fast = !matches!(
         case,
-        "续传" | "第二片失败" | "上传认证失败" | "合并失败" | "刷新"
+        "续传" | "第二片失败" | "上传认证失败" | "合并认证失败" | "合并失败" | "刷新"
     );
     script.push(item(
         &probe,
@@ -232,7 +254,9 @@ fn upload_script(case: &str, vpn: bool, large: bool, size: u64, hash: &str) -> V
                 r#"{"mc":false,"data":null}"#
             },
         ));
-        if !matches!(case, "第二片失败" | "上传认证失败") {
+        if case == "合并认证失败" {
+            script.push(step(MERGE, vpn, 403, "application/json", r#"{"code":0}"#));
+        } else if !matches!(case, "第二片失败" | "上传认证失败") {
             script.push(item(
                 MERGE,
                 vpn,
@@ -247,7 +271,10 @@ fn upload_script(case: &str, vpn: bool, large: bool, size: u64, hash: &str) -> V
     script
 }
 fn submit_script(case: &str, vpn: bool, script: &mut Vec<Step>) -> (bool, String) {
-    let sent = !matches!(case, "第二片失败" | "上传认证失败" | "合并失败" | "缺ID");
+    let sent = !matches!(
+        case,
+        "第二片失败" | "探测认证失败" | "上传认证失败" | "合并认证失败" | "合并失败" | "缺ID"
+    );
     let mut submit_url = String::new();
     if sent {
         let entry = step(

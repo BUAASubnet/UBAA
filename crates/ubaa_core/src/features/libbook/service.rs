@@ -703,12 +703,19 @@ async fn request_json(
         body_shape = %safe_body_shape(decoded.as_ref().ok()),
         "图书馆业务响应摘要"
     );
-    if response.status == 401 || (allow_retry && decoded.as_ref().is_ok_and(is_expired_response)) {
+    let expired = decoded.as_ref().is_ok_and(is_expired_response);
+    if response.status == 401 || (response.status == 200 || allow_retry) && expired {
+        runtime
+            .feature_state()
+            .libbook
+            .clear_credential_if_matches(&credential);
+    }
+    if response.status == 401 || (allow_retry && expired) {
         if allow_retry {
-            runtime.feature_state().libbook.clear_credential();
             return Box::pin(request_json(runtime, path, body, false)).await;
         }
         return Err(UbaaError::authentication_required("图书馆业务会话已失效")
+            .with_business_authentication()
             .with_diagnostic("authentication", "business_session_required")
             .with_response(&response.body, Some(response.status)));
     }
@@ -793,7 +800,8 @@ async fn current_credential(
             ErrorKind::Authentication,
             false,
             "图书馆登录失败",
-        ));
+        )
+        .with_business_authentication());
     }
     let value: Value =
         serde_json::from_slice(&response.body).map_err(|_| error("图书馆登录响应无法解析"))?;
@@ -808,6 +816,7 @@ async fn current_credential(
                 false,
                 "图书馆登录响应缺少 token",
             )
+            .with_business_authentication()
         })?
         .to_owned();
     let credential = LibBookCredential { token };

@@ -91,6 +91,7 @@ pub(super) fn response_data(mut value: Value) -> Result<Value> {
                 false,
                 "图书馆业务会话已失效",
             )
+            .with_business_authentication()
             .with_diagnostic("authentication", "business_session_required"));
         }
         if code == Some(500) && object.get("data").is_none_or(serde_json::Value::is_null) {

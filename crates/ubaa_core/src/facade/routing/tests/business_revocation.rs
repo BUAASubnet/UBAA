@@ -5,6 +5,17 @@ use crate::internal::route_state::StudentKind;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::session::FileSessionStore;
 
+use self::http::{ExpectedRequest, MockTransport};
+use crate::facade::testing::{HttpMethod, to_webvpn_url};
+use crate::features::classroom::{CLASSROOM_SYNC_URL, CLASSROOM_URL};
+use crate::session::{DualSessionSnapshot, RouteSessionSnapshot};
+
+const DAY: &str = "2026-04-20";
+const CLASSROOM_FIXTURE: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../fixtures/readonly/classroom.json"
+));
+
 #[derive(Clone, Copy)]
 struct NoRequests;
 
@@ -148,20 +159,136 @@ fn prepare_identity_read(client: &mut UbaaClient) {
         .remember_account_name(Some("fixture-user"));
 }
 
-#[test]
-#[ignore = "D-1 补齐主会话失效夹具"]
-fn 主会话失效撤销对应路线的主会话() {
-    let (_path, mut client) = setup("main-session-expired", RouteConfig::default());
-    prepare_identity_read(&mut client);
-    todo!("D-1 注入主会话失效，断言持久槽与共享认证代次被撤销");
+mod http {
+    use crate as ubaa_core;
+
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../ubaa_test_support/src/http.rs"
+    ));
 }
 
-#[test]
-#[ignore = "D-1 补齐业务子系统认证失效夹具"]
-fn 业务子系统认证失效保留主会话() {
-    let (_path, mut client) = setup("subsystem-authentication-expired", RouteConfig::default());
-    prepare_identity_read(&mut client);
-    todo!("D-1 注入局部认证失败，断言主会话持久槽和共享认证代次仍可用");
+fn classroom_requests(route: ConnectionMode, status: u16) -> [ExpectedRequest; 2] {
+    let routed = |url: &str| match route {
+        ConnectionMode::Direct => url.to_owned(),
+        ConnectionMode::WebVpn => to_webvpn_url(url).unwrap(),
+    };
+    let sync = routed(CLASSROOM_SYNC_URL);
+    let query = routed(&format!("{CLASSROOM_URL}?xqid=1&floorid=&date={DAY}"));
+    [
+        ExpectedRequest::new(
+            HttpMethod::Get,
+            &sync,
+            HttpResponse::new(200, &sync, Vec::new()),
+        ),
+        ExpectedRequest::new(
+            HttpMethod::Get,
+            &query,
+            HttpResponse::new(status, &query, CLASSROOM_FIXTURE.as_bytes().to_vec()),
+        ),
+    ]
+}
+
+fn dual_client(
+    direct: MockTransport,
+    webvpn: MockTransport,
+) -> (crate::test_tmp::TestTempDir, FileSessionStore, UbaaClient) {
+    let root = crate::test_tmp::test_temp_dir("ubaa_business_auth").unwrap();
+    let store = FileSessionStore::new(&root).unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let slot = RouteSessionSnapshot {
+        cookies: Vec::new(),
+        authenticated_at: now,
+        last_activity: now,
+    };
+    store
+        .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+        .unwrap();
+    let config = RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap();
+    let client =
+        UbaaClient::with_routing(direct, webvpn, store.clone(), config, SystemGatewayProbe)
+            .unwrap();
+    (root, store, client)
+}
+
+#[tokio::test]
+async fn 主会话失效撤销对应路线的主会话() {
+    for derived in [false, true] {
+        let direct = MockTransport::new(classroom_requests(ConnectionMode::Direct, 401));
+        let webvpn = MockTransport::with_sso_checks(
+            (!derived)
+                .then(|| classroom_requests(ConnectionMode::WebVpn, 200))
+                .into_iter()
+                .flatten(),
+        );
+        let (_root, store, mut parent) = dual_client(direct.clone(), webvpn.clone());
+        let before = store.load_dual().unwrap().unwrap();
+        let mut child = parent.fork_parallel_readonly().unwrap();
+        let sibling = parent.fork_parallel_readonly().unwrap();
+        let client = if derived { &mut child } else { &mut parent };
+        let error = client.classroom_search(1, DAY).await.unwrap_err();
+        assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
+        let after = store.load_dual().unwrap().unwrap();
+        assert_eq!(after.direct().is_some(), derived);
+        assert_eq!(after.webvpn(), before.webvpn());
+        if derived {
+            assert_eq!(after, before);
+        } else {
+            client.config.replace_default_policy(RoutePolicy::WebVpn);
+            client.classroom_search(1, DAY).await.unwrap();
+        }
+        assert!(sibling.direct_runtime.authentication_revoked());
+        if derived {
+            assert!(parent.direct_runtime.authentication_revoked());
+        }
+        assert!(!parent.webvpn_runtime.authentication_revoked());
+        direct.assert_exhausted().unwrap();
+        webvpn.assert_exhausted().unwrap();
+    }
+}
+
+#[tokio::test]
+async fn 业务子系统认证失效保留主会话() {
+    let cas = "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fbooking.lib.buaa.edu.cn%2Fv4%2Flogin%2Fcas";
+    let login = "https://booking.lib.buaa.edu.cn/v4/login/user";
+    for derived in [false, true] {
+        let mut redirect = HttpResponse::new(302, cas, Vec::new());
+        redirect.headers.insert(
+            "Location".into(),
+            vec!["https://booking.lib.buaa.edu.cn/h5/index.html#/cas/?cas=cas-fixture".into()],
+        );
+        let direct = MockTransport::with_sso_checks(
+            [
+                ExpectedRequest::new(HttpMethod::Get, cas, redirect),
+                ExpectedRequest::new(
+                    HttpMethod::Post,
+                    login,
+                    HttpResponse::new(503, login, Vec::new()),
+                ),
+            ]
+            .into_iter()
+            .chain(classroom_requests(ConnectionMode::Direct, 200)),
+        );
+        let webvpn =
+            MockTransport::with_sso_checks(classroom_requests(ConnectionMode::WebVpn, 200));
+        let (_root, store, mut parent) = dual_client(direct.clone(), webvpn.clone());
+        let before = store.load_dual_versioned().unwrap();
+        let mut child = parent.fork_parallel_readonly().unwrap();
+        let mut sibling = parent.fork_parallel_readonly().unwrap();
+        let client = if derived { &mut child } else { &mut parent };
+        let error = client.libbook_libraries(DAY).await.unwrap_err();
+        assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
+        assert_eq!(store.load_dual_versioned().unwrap(), before);
+        assert!(!parent.direct_runtime.authentication_revoked());
+        assert!(!sibling.direct_runtime.authentication_revoked());
+        let reader = if derived { &mut sibling } else { &mut parent };
+        reader.classroom_search(1, DAY).await.unwrap();
+        reader.config.replace_default_policy(RoutePolicy::WebVpn);
+        reader.classroom_search(1, DAY).await.unwrap();
+        direct.assert_exhausted().unwrap();
+        webvpn.assert_exhausted().unwrap();
+        assert_eq!(direct.requests().unwrap().len(), 4);
+    }
 }
 
 fn persist_identity(client: &mut UbaaClient) {

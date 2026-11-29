@@ -555,7 +555,7 @@ impl UbaaClient {
 fn should_clear_invalidated_route<T>(result: &Result<T>) -> bool {
     result
         .as_ref()
-        .is_err_and(|error| error.code == ErrorCode::AuthenticationRequired)
+        .is_err_and(UbaaError::is_main_session_invalidated)
 }
 
 #[track_caller]
@@ -597,12 +597,10 @@ mod tests {
     #[test]
     fn explicit_invalidation_clears_but_timeout_and_server_errors_preserve_session() {
         let valid: Result<()> = Ok(());
-        let invalid: Result<()> = Err(UbaaError::new(
-            ErrorCode::AuthenticationRequired,
-            ErrorKind::Authentication,
-            false,
-            "需要认证",
-        ));
+        let authentication = UbaaError::authentication_required("需要认证");
+        let unspecified: Result<()> = Err(authentication.clone());
+        let invalid: Result<()> = Err(authentication.clone().with_main_session_invalidated());
+        let business: Result<()> = Err(authentication.with_business_authentication());
         let timeout: Result<()> = Err(UbaaError::new(
             ErrorCode::Timeout,
             ErrorKind::Network,
@@ -618,6 +616,8 @@ mod tests {
 
         assert!(!should_clear_invalidated_route(&valid));
         assert!(should_clear_invalidated_route(&invalid));
+        assert!(!should_clear_invalidated_route(&business));
+        assert!(!should_clear_invalidated_route(&unspecified));
         assert!(!should_clear_invalidated_route(&timeout));
         assert!(!should_clear_invalidated_route(&server_error));
     }

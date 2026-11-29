@@ -178,7 +178,8 @@ async fn revise_questionnaire_pattern(
     let expected = request.url.clone();
     let result = async {
         let response = runtime.request(request).await?;
-        super::super::check_response(&response, "评教")?;
+        super::super::check_response(&response, "评教")
+            .map_err(crate::error::UbaaError::with_main_session_invalidated)?;
         if response.final_url != expected {
             return Err(upstream_error("评教模式切换终点无效"));
         }
@@ -224,7 +225,8 @@ async fn fetch_questionnaire_topic(
         .extend_pairs(params.iter().map(|(key, value)| (*key, value.as_str())));
     let expected = url.to_string();
     let response = runtime.request(HttpRequest::get(expected.clone())).await?;
-    super::super::check_response(&response, "评教")?;
+    super::super::check_response(&response, "评教")
+        .map_err(crate::error::UbaaError::with_main_session_invalidated)?;
     if response.final_url != expected {
         return Err(upstream_error("评教题目终点无效"));
     }

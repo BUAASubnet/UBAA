@@ -78,6 +78,7 @@ pub fn parse_envelope(body: &str) -> Result<Value> {
             false,
             "阳光打卡业务会话已失效",
         )
+        .with_business_authentication()
         .with_diagnostic("authentication", "business_session_required")),
         Some(_) => Err(UbaaError::business_rejected("阳光打卡服务器拒绝了该请求")),
         None => {

@@ -5,6 +5,7 @@ use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::runtime::ClientRuntime;
 use crate::session::business_cache::{BusinessMaterial, BusinessScope};
 
+use super::YgdkCredential;
 use super::auth::ensure_login;
 use super::http::{ensure_active_credential, is_pre_send_credential_error, post, post_with_query};
 use super::parser::{
@@ -41,15 +42,9 @@ pub(crate) async fn get_overview_context(
 ) -> Result<YgdkOverviewContext> {
     match get_overview_context_once(runtime).await {
         Err(error) if error.code == ErrorCode::AuthenticationRequired => {
-            if !is_pre_send_credential_error(&error)
-                && let Some(credential) = runtime.feature_state().ygdk.credential()
-            {
-                runtime.reject_business_material(
-                    BusinessScope::Ygdk,
-                    BusinessMaterial::Ygdk(credential),
-                );
+            if !error.is_business_authentication() {
+                runtime.feature_state().ygdk.clear();
             }
-            runtime.feature_state().ygdk.clear();
             get_overview_context_once(runtime).await
         }
         result => result,
@@ -61,16 +56,31 @@ pub(crate) async fn get_overview_context_once(
 ) -> Result<YgdkOverviewContext> {
     let credential = ensure_login(runtime).await?;
     let generation = runtime.feature_state().ygdk.generation();
-    ensure_active_credential(runtime, generation, &credential)?;
+    let result = overview_with_credential(runtime, &credential, generation).await;
+    if result
+        .as_ref()
+        .is_err_and(UbaaError::is_business_authentication)
+    {
+        reject_credential(runtime, &credential);
+    }
+    result
+}
+
+async fn overview_with_credential(
+    runtime: &mut ClientRuntime,
+    credential: &YgdkCredential,
+    generation: u64,
+) -> Result<YgdkOverviewContext> {
+    ensure_active_credential(runtime, generation, credential)?;
     let classify = post(
         runtime,
         "/api/Front/Clockin/Classify/getList",
-        &credential,
+        credential,
         generation,
         &[],
     )
     .await?;
-    ensure_active_credential(runtime, generation, &credential)?;
+    ensure_active_credential(runtime, generation, credential)?;
     let classifies = parse_envelope(&classify)?;
     let selected = classifies
         .as_object()
@@ -92,18 +102,18 @@ pub(crate) async fn get_overview_context_once(
     let items = post_with_query(
         runtime,
         "/api/Front/Clockin/Item/getList",
-        &credential,
+        credential,
         generation,
         &query,
     )
     .await?;
-    ensure_active_credential(runtime, generation, &credential)?;
+    ensure_active_credential(runtime, generation, credential)?;
     parse_envelope(&items)?;
     let (count, count_complete) = optional_success_response(
         post(
             runtime,
             "/api/Front/Clockin/Clockin/getCount",
-            &credential,
+            credential,
             generation,
             &[
                 ("classify_id", classify_id.to_string()),
@@ -112,25 +122,25 @@ pub(crate) async fn get_overview_context_once(
         )
         .await,
     )?;
-    ensure_active_credential(runtime, generation, &credential)?;
+    ensure_active_credential(runtime, generation, credential)?;
     let (term, term_complete) = optional_success_response(
         post(
             runtime,
             "/api/Front/Clockin/Term/get",
-            &credential,
+            credential,
             generation,
             &[],
         )
         .await,
     )?;
-    ensure_active_credential(runtime, generation, &credential)?;
+    ensure_active_credential(runtime, generation, credential)?;
     let overview = parse_overview(&classify, &items, &count, &term)?;
     let complete = count_complete && term_complete && !overview.summary.term_count_unobserved;
     Ok(YgdkOverviewContext {
         overview,
         complete,
         generation,
-        credential,
+        credential: credential.clone(),
     })
 }
 
@@ -205,17 +215,24 @@ pub(crate) async fn get_records_in_context(
         }
         Err(error) => Err(error),
     };
-    if let Err(error) = &result
-        && error.code == ErrorCode::AuthenticationRequired
-        && !is_pre_send_credential_error(error)
+    if result
+        .as_ref()
+        .is_err_and(UbaaError::is_business_authentication)
     {
-        runtime.reject_business_material(
-            BusinessScope::Ygdk,
-            BusinessMaterial::Ygdk(context.credential.clone()),
-        );
-        runtime.feature_state().ygdk.clear();
+        reject_credential(runtime, &context.credential);
     }
     result
+}
+
+pub(super) fn reject_credential(runtime: &mut ClientRuntime, credential: &YgdkCredential) {
+    runtime.reject_business_material(
+        BusinessScope::Ygdk,
+        BusinessMaterial::Ygdk(credential.clone()),
+    );
+    runtime
+        .feature_state()
+        .ygdk
+        .clear_credential_if_matches(credential);
 }
 
 #[cfg(test)]

@@ -121,7 +121,8 @@ fn checked(response: &HttpResponse) -> Result<String> {
             ErrorKind::Authentication,
             false,
             "研究生课表需要重新认证",
-        ));
+        )
+        .with_main_session_invalidated());
     }
     if response.status != 200 {
         return Err(UbaaError::new(

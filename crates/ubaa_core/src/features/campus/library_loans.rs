@@ -122,7 +122,7 @@ async fn activate(runtime: &mut ClientRuntime) -> Result<()> {
                 return Ok(());
             }
             if current_target.host_str() == Some("sso.buaa.edu.cn") {
-                return Err(needs_session());
+                return Err(needs_session().with_main_session_invalidated());
             }
             return Err(invalid());
         }
@@ -281,7 +281,7 @@ async fn max_renew_times(
         result => result?,
     };
     if matches!(response.status, 401 | 403) {
-        return Err(needs_session());
+        return Err(needs_session().with_business_authentication());
     }
     let missing = || {
         if require_conditions {
@@ -330,7 +330,7 @@ async fn list_all(runtime: &mut ClientRuntime, require_conditions: bool) -> Resu
         let url = format!("{LIST}?page={page_number}&pageSize={PAGE_SIZE}");
         let response = get(runtime, &url, true).await?;
         if matches!(response.status, 401 | 403) {
-            return Err(needs_session());
+            return Err(needs_session().with_business_authentication());
         }
         if response.status >= 500 {
             return Err(UbaaError::upstream_unavailable("图书馆服务暂时不可用"));
@@ -387,7 +387,14 @@ async fn read_loans(runtime: &mut ClientRuntime, require_conditions: bool) -> Re
         Ok(value) => Ok(value),
         Err(error) if error.code == ErrorCode::AuthenticationRequired => {
             activate(runtime).await?;
-            list_all(runtime, require_conditions).await
+            let result = list_all(runtime, require_conditions).await;
+            if result
+                .as_ref()
+                .is_err_and(UbaaError::is_business_authentication)
+            {
+                runtime.discard_library_loan_cookies();
+            }
+            result
         }
         Err(error) => Err(error),
     }

@@ -52,7 +52,7 @@ fn upload_error(error: UbaaError, write: bool) -> UbaaError {
     }
 }
 fn response_json(endpoint: &str, response: &HttpResponse) -> Result<Value> {
-    file_response(response)?;
+    file_response(response).map_err(UbaaError::with_business_authentication)?;
     if response.status != 200 || response.final_url != endpoint {
         return Err(invalid());
     }
@@ -103,7 +103,9 @@ pub(super) async fn upload(
             .upload_file_part(request, range, progress)
             .await
             .map_err(|error| upload_error(error, true))?;
-        let response = response_json(&url, &response)?;
+        let response = response_json(&url, &response).inspect_err(|error| {
+            reject_credential(runtime, &credential, error);
+        })?;
         if response.get("mc").and_then(Value::as_bool) != Some(false)
             || response.get("data") != Some(&Value::Null)
         {
@@ -124,8 +126,26 @@ pub(super) async fn upload(
             "application/x-www-form-urlencoded; charset=UTF-8",
         )
         .with_header("Token", credential.token_header());
-    Ok((file_id(&send(runtime, request, true).await?)?, credential))
+    let reply = send(runtime, request, true).await.inspect_err(|error| {
+        reject_credential(runtime, &credential, error);
+    })?;
+    Ok((file_id(&reply)?, credential))
 }
+
+fn reject_credential(runtime: &mut ClientRuntime, credential: &SpocCredential, error: &UbaaError) {
+    use crate::session::business_cache::{BusinessMaterial, BusinessScope};
+    if error.is_business_authentication() {
+        runtime.reject_business_material(
+            BusinessScope::Spoc,
+            BusinessMaterial::Spoc(credential.clone()),
+        );
+        runtime
+            .feature_state()
+            .spoc
+            .clear_credential_if_matches(credential);
+    }
+}
+
 fn invalid() -> UbaaError {
     UbaaError::upstream_changed("SPOC 文件服务未返回可确认的结果")
 }
