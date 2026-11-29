@@ -31,7 +31,6 @@ import 'read_scope.dart';
 import 'lifecycle_owners.dart';
 import 'activity.dart';
 import 'read_caches.dart';
-import 'academic_terms.dart' show CurrentTermsReader;
 import 'operations.dart' show ControllerOperations;
 import 'types.dart' show AppPhase, LoginFormState, SessionRecoveryStatus;
 
@@ -470,9 +469,6 @@ abstract class ControllerState extends ControllerOperations {
 
   @internal
   final internalReadCaches = ControllerReadCaches();
-
-  @internal
-  CurrentTermsReader get internalCurrentTermsReader => internalReadCaches.terms;
 
   @internal
   int get internalLifecycleEpoch => internalSessionLifecycle.epoch;

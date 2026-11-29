@@ -1,5 +1,6 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../contracts/backend.dart';
+import '../read_scheduler.dart';
 import 'academic_terms.dart';
 import 'models.dart';
 import 'read_scope.dart';
@@ -7,15 +8,50 @@ import 'read_scope.dart';
 /// 内存读取缓存的生命周期所有者；清理与后端重建只调用同一失效入口。
 /// 快照是否保留 stale 仍由调用方决定，本类不改变可见页面。
 final class ControllerReadCaches {
-  final terms = AcademicTermsOwner();
-  final gradeTerms = AcademicTermsOwner();
-  final examTerms = AcademicTermsOwner();
+  final _terms = AcademicTermsOwner();
+  final _gradeTerms = AcademicTermsOwner();
+  final _examTerms = AcademicTermsOwner();
   HomeSupplementCache? _home;
   GradesReadCache? _grades;
   AcademicWeeksCache? _weeks;
   CgyyPurposeCache? _purposes;
   AcademicWeeksCache? get weeks => _weeks;
   CgyyPurposeCache? get purposes => _purposes;
+
+  String? currentTermCode(FeatureId feature, ReadScope scope) =>
+      _ownerFor(feature).currentTermCode(scope);
+
+  Future<FeatureResult> loadTerms({
+    required FeatureId feature,
+    required ReadScope scope,
+    required bool forceRefresh,
+    required ReadPriority priority,
+    required Future<FeatureResult> Function(bool Function(), ReadDemand) fetch,
+    required FeatureResult Function() conflict,
+    required void Function() pump,
+  }) => _ownerFor(feature).load(
+    scope: scope,
+    forceRefresh: forceRefresh,
+    priority: priority,
+    fetch: fetch,
+    conflict: conflict,
+    pump: pump,
+  );
+
+  AcademicTermsOwner _ownerFor(FeatureId feature) => switch (feature) {
+    FeatureId.grades => _gradeTerms,
+    FeatureId.exam => _examTerms,
+    FeatureId.schedule ||
+    FeatureId.bykc ||
+    FeatureId.classroom ||
+    FeatureId.spoc ||
+    FeatureId.judge ||
+    FeatureId.libbook ||
+    FeatureId.signin ||
+    FeatureId.cgyy ||
+    FeatureId.ygdk ||
+    FeatureId.evaluation => _terms,
+  };
 
   AcademicWeeksCache weeksFor(
     UbaaBackend backend,
@@ -150,9 +186,9 @@ final class ControllerReadCaches {
   }
 
   void invalidate() {
-    terms.invalidate();
-    gradeTerms.invalidate();
-    examTerms.invalidate();
+    _terms.invalidate();
+    _gradeTerms.invalidate();
+    _examTerms.invalidate();
     _home = null;
     _grades = null;
     _weeks = null;

@@ -136,7 +136,7 @@ mixin ControllerGrades on ControllerState {
       return null;
     final term =
         query.term ??
-        internalReadCaches.gradeTerms.currentTermCode(cache.scope);
+        internalReadCaches.currentTermCode(FeatureId.grades, cache.scope);
     final entry = cache.entries[term];
     final result = entry?.result;
     final overview = result?.overview;
