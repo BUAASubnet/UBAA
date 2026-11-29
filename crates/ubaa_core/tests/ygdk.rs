@@ -224,6 +224,7 @@ fn 上传各类失败均只尝试一次且不会进入最终提交或认证重�
     for (case, reply) in [
         ("transport", FailureReply::Transport),
         ("non-200", FailureReply::Status(503)),
+        ("http-401", FailureReply::Status(401)),
         ("redirect", FailureReply::Redirect),
         ("bad-json", FailureReply::Body("secret invalid json")),
         (
@@ -241,6 +242,22 @@ fn 上传各类失败均只尝试一次且不会进入最终提交或认证重�
         });
         assert_write_request_counts(&requests, 1, 0, case);
     }
+}
+
+#[test]
+fn 照片上传业务认证失败保留主会话并停止打卡() {
+    let requests = run_write_failure_scenario(
+        "business-authentication",
+        FailureStage::Upload,
+        FailureReply::Body(r#"{"code":-98,"msg":"synthetic"}"#),
+        |result| {
+            let error = result.unwrap_err();
+            assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+            assert_eq!(error.kind, ErrorKind::Authentication);
+            assert!(!error.retryable);
+        },
+    );
+    assert_write_request_counts(&requests, 1, 0, "照片上传认证拒绝");
 }
 
 #[test]
@@ -300,7 +317,7 @@ fn run_write_failure_scenario(
             stage,
             reply,
         },
-        store,
+        store.clone(),
     )
     .unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -308,6 +325,7 @@ fn run_write_failure_scenario(
         .build()
         .unwrap();
     assert_result(runtime.block_on(client.ygdk_submit(valid_submit_request())));
+    assert!(store.load().unwrap().is_some());
     let collected = requests.lock().unwrap().clone();
     let _ = std::fs::remove_dir_all(root);
     collected

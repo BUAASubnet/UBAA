@@ -470,6 +470,15 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
   UiErrorKind kind,
   ErrorDiagnostic? diagnostic,
 ) => switch ((code, diagnostic?.reason)) {
+  (
+    UbaaErrorCode.authenticationRequired,
+    'ygdk_photo_upload_session_required',
+  ) =>
+    (
+      title: '阳光打卡会话已失效',
+      message: '阳光打卡会话已失效，打卡未提交，请刷新打卡页面后重新操作',
+      actionLabel: null,
+    ),
   (UbaaErrorCode.unsupported, 'role_teacher_unsupported') => (
     title: '暂不支持',
     message: '暂不支持教师身份',

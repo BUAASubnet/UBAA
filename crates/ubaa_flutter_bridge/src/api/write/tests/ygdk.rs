@@ -287,62 +287,85 @@ async fn 阳光打卡commit重新复核并按冻结wire恰好提交一次() {
 
 #[tokio::test]
 async fn 阳光打卡照片上传失败透传为不可自动重试且不发送最终提交() {
-    let root = test_root("commit-ygdk-upload-failure");
-    let _ = std::fs::remove_dir_all(&root);
-    let store = seed_sessions(&root, true, false);
-    let upload_url = "https://ygdk.buaa.edu.cn/api/Front/Upload/File/post";
-    let direct = MockTransport::new(
-        [oauth_request(), login_request()]
-            .into_iter()
-            .chain(allowed_authority_requests())
-            .chain(allowed_authority_requests())
-            .chain([response_request(
-                HttpMethod::Post,
-                upload_url,
-                r#"{"code":1,"result":{"file_name":123}}"#,
-            )]),
-    );
-    let client = BridgeClient::open(root.to_string_lossy().into_owned()).expect("打开 bridge");
-    install_core(
-        &client,
-        store,
-        "[route]\ndefault = \"direct\"\n",
-        direct.clone(),
-        MockTransport::new([]),
-    )
-    .await;
-    let intent = client
-        .prepare_ygdk_submit(request())
-        .await
-        .expect("准备写意图");
+    for (case, body, code, message) in [
+        (
+            "commit-ygdk-upload-failure",
+            r#"{"code":1,"result":{"file_name":123}}"#,
+            BridgeErrorCode::UpstreamUnavailable,
+            "阳光打卡照片上传未完成",
+        ),
+        (
+            "commit-ygdk-upload-authentication",
+            r#"{"code":-98}"#,
+            BridgeErrorCode::AuthenticationRequired,
+            "阳光打卡业务会话已失效",
+        ),
+    ] {
+        let root = test_root(case);
+        let _ = std::fs::remove_dir_all(&root);
+        let store = seed_sessions(&root, true, false);
+        let upload_url = "https://ygdk.buaa.edu.cn/api/Front/Upload/File/post";
+        let direct = MockTransport::new(
+            [oauth_request(), login_request()]
+                .into_iter()
+                .chain(allowed_authority_requests())
+                .chain(allowed_authority_requests())
+                .chain([response_request(HttpMethod::Post, upload_url, body)]),
+        );
+        let client = BridgeClient::open(root.to_string_lossy().into_owned()).expect("打开 bridge");
+        install_core(
+            &client,
+            store.clone(),
+            "[route]\ndefault = \"direct\"\n",
+            direct.clone(),
+            MockTransport::new([]),
+        )
+        .await;
+        let intent = client
+            .prepare_ygdk_submit(request())
+            .await
+            .expect("准备写意图");
 
-    let error = client
-        .commit_write(intent.intent_id.clone())
-        .await
-        .expect_err("无效上传回执不得进入最终提交");
+        let error = client
+            .commit_write(intent.intent_id.clone())
+            .await
+            .expect_err("无效上传回执不得进入最终提交");
 
-    assert_eq!(error.code, BridgeErrorCode::UpstreamUnavailable);
-    assert!(!error.retryable);
-    assert_eq!(error.message, "阳光打卡照片上传未完成");
-    assert_eq!(error.resolved_route, Some(BridgeConnectionMode::Direct));
-    let requests = direct.requests().expect("读取请求");
-    assert_eq!(
-        requests
-            .iter()
-            .filter(|item| {
-                item.url == "https://ygdk.buaa.edu.cn/api/Front/Clockin/Clockin/clockin"
-            })
-            .count(),
-        0
-    );
-    let reused = client
-        .commit_write(intent.intent_id)
-        .await
-        .expect_err("上传失败后意图必须已经消费");
-    assert_eq!(reused.code, BridgeErrorCode::IntentExpired);
-    direct.assert_exhausted().expect("请求必须恰好消费");
-    client.dispose().await.expect("销毁 bridge");
-    let _ = std::fs::remove_dir_all(root);
+        assert_eq!(error.code, code);
+        assert!(!error.retryable);
+        assert_eq!(error.message, message);
+        if code == BridgeErrorCode::AuthenticationRequired {
+            let diagnostic = ubaa_core::facade::ErrorDiagnostic::from_json(
+                error.diagnostic_json.as_deref().expect("上传认证诊断"),
+            )
+            .unwrap();
+            assert_eq!(diagnostic.stage.as_deref(), Some("ygdk_photo_upload"));
+            assert_eq!(
+                diagnostic.reason.as_deref(),
+                Some("ygdk_photo_upload_session_required")
+            );
+        }
+        assert!(store.load_dual().unwrap().unwrap().direct().is_some());
+        assert_eq!(error.resolved_route, Some(BridgeConnectionMode::Direct));
+        let requests = direct.requests().expect("读取请求");
+        assert_eq!(
+            requests
+                .iter()
+                .filter(|item| {
+                    item.url == "https://ygdk.buaa.edu.cn/api/Front/Clockin/Clockin/clockin"
+                })
+                .count(),
+            0
+        );
+        let reused = client
+            .commit_write(intent.intent_id)
+            .await
+            .expect_err("上传失败后意图必须已经消费");
+        assert_eq!(reused.code, BridgeErrorCode::IntentExpired);
+        direct.assert_exhausted().expect("请求必须恰好消费");
+        client.dispose().await.expect("销毁 bridge");
+        let _ = std::fs::remove_dir_all(root);
+    }
 }
 
 #[tokio::test]

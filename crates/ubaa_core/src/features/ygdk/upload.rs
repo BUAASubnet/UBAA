@@ -107,7 +107,14 @@ pub(super) async fn upload_photo(
     if response.status != 200 || response.final_url != expected_final_url {
         return Err(upload_error());
     }
-    let value = parse_envelope(&super::super::body(&response)).map_err(|_| upload_error())?;
+    let value = parse_envelope(&super::super::body(&response)).map_err(|error| {
+        if error.is_business_authentication() {
+            super::read::reject_credential(runtime, credential);
+            error.with_diagnostic("ygdk_photo_upload", "ygdk_photo_upload_session_required")
+        } else {
+            upload_error()
+        }
+    })?;
     value
         .as_object()
         .and_then(|object| object.get("file_name"))
