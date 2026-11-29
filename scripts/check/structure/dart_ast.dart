@@ -51,14 +51,14 @@ bool hasWildcard(
 };
 
 class UnitCheck {
-  UnitCheck(this.result, this.label, this.owned, this.metrics);
+  UnitCheck(this.result, this.label, this.owned, this.metrics, this.dispatches);
 
   final ResolvedUnitResult result;
   final String label;
   final Set<String> owned;
   final Map<String, Map<String, int>> metrics;
+  final Map<String, List<List<Object>>> dispatches;
   final names = <String, int>{};
-  final dispatches = <String, int>{};
 
   String qualified(String owner, String name) {
     final key = scoped(owner, name);
@@ -71,14 +71,8 @@ class UnitCheck {
 
   LineInfo get lines => result.lineInfo;
 
-  void add(String rule, String key, int value, {bool count = false}) {
-    final values = metrics[rule]!;
-    final identity = '$label:$key';
-    values.update(
-      identity,
-      (prior) => count ? prior + value : value,
-      ifAbsent: () => value,
-    );
+  void add(String rule, String key, int value) {
+    metrics[rule]!['$label:$key'] = value;
   }
 
   void callable(
@@ -118,11 +112,6 @@ class UnitCheck {
   }
 
   void dispatch(Expression subject, Iterable<AstNode> arms, String owner) {
-    final number = dispatches.update(
-      owner,
-      (value) => value + 1,
-      ifAbsent: () => 1,
-    );
     final type = subject.staticType;
     if (type is! InterfaceType) return;
     final element = type.element;
@@ -132,6 +121,8 @@ class UnitCheck {
     }
     final source = element.firstFragment.libraryFragment.source.fullName;
     if (!owned.contains(source)) return;
+    final branches = <String>[];
+    var fallbackCount = 0;
     for (final arm in arms) {
       final pattern = switch (arm) {
         SwitchExpressionCase() => arm.guardedPattern,
@@ -143,15 +134,16 @@ class UnitCheck {
           (pattern != null &&
               pattern.whenClause == null &&
               hasWildcard(pattern.pattern, type, result));
-      if (fallback && !openSet(arm)) {
-        add(
-          'C1-Dart-dispatch',
-          '$owner:switch#$number:${element.name}',
-          1,
-          count: true,
-        );
-      }
+      if (!fallback) branches.add(arm.toSource());
+      if (fallback && !openSet(arm)) fallbackCount++;
     }
+
+    // 同一表达式可能在同一声明中分派多次，用显式分支区分各处。
+    final identity = '$label:$owner:${element.name}:${subject.toSource()}';
+    dispatches.putIfAbsent(identity, () => []).add([
+      jsonEncode(branches..sort()),
+      fallbackCount,
+    ]);
   }
 
   void visit(AstNode node, String owner) {
@@ -204,10 +196,10 @@ Future<void> main(List<String> arguments) async {
   final targets = (input['targets'] as Map).cast<String, String>();
   final owned = (input['owned'] as List).cast<String>().toSet();
   final metrics = {
-    for (final rule in ['A3', 'B1', 'B2', 'B2-params', 'C1-Dart-dispatch'])
-      rule: <String, int>{},
+    for (final rule in ['A3', 'B1', 'B2', 'B2-params']) rule: <String, int>{},
   };
 
+  final dispatches = <String, List<List<Object>>>{};
   final contexts = AnalysisContextCollection(includedPaths: [root]);
   try {
     for (final MapEntry(key: path, value: label) in targets.entries) {
@@ -223,9 +215,15 @@ Future<void> main(List<String> arguments) async {
           throw StateError('$label：${diagnostic.diagnosticCode.name}');
         }
       }
-      UnitCheck(result, label, owned, metrics).visit(result.unit, '');
+      UnitCheck(
+        result,
+        label,
+        owned,
+        metrics,
+        dispatches,
+      ).visit(result.unit, '');
     }
-    print(jsonEncode(metrics));
+    print(jsonEncode({...metrics, 'C1-Dart-dispatch': dispatches}));
   } finally {
     await contexts.dispose();
   }

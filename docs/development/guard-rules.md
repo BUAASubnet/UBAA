@@ -13,7 +13,7 @@
 | A3 | Dart 函数继续增长 | 阻断 | `just structure-dart-check` | `A3.json` | [Dart 结构夹具](../../scripts/tests/structure/dart_fixtures.py) |
 | B1 | Dart 普通函数的形参继续增加 | 阻断 | `just structure-dart-check` | `B1.json` | [Dart 结构夹具](../../scripts/tests/structure/dart_fixtures.py) |
 | B2 | Dart 构造参数膨胀或五个热点构造器继续增加参数名 | 阻断 | `just structure-dart-check` | `B2.json`、`B2-params.json` | [Dart 结构夹具](../../scripts/tests/structure/dart_fixtures.py) |
-| C1 | 自有枚举或 sealed 类型新增成员时被兜底吞掉 | Dart 观测，Rust 阻断 | `just structure-dart-check`、`just structure-rust-check` | Dart 报告兜底位置与数量，Rust 使用 `C1-Rust.json` | [Dart 结构夹具](../../scripts/tests/structure/dart_fixtures.py)、[Rust 结构夹具](../../scripts/tests/structure/rust_fixtures.py) |
+| C1 | 自有枚举或 sealed 类型新增成员时被兜底吞掉 | 阻断 | `just structure-dart-check`、`just structure-rust-check` | Dart 使用比较提交的 AST，Rust 使用 `C1-Rust.json` | [Dart 结构夹具](../../scripts/tests/structure/dart_fixtures.py)、[Rust 结构夹具](../../scripts/tests/structure/rust_fixtures.py) |
 | D1 | Dart 层出现新的逆向依赖 | 阻断 | `just module-check` | `D1.json` | [依赖图夹具](../../scripts/tests/module_graph_test.py) |
 | D1-CLI | CLI 入口导入 Flutter 或依赖 Flutter 的插件，导致纯 Dart 编译失败 | 阻断 | `just structure-dart-check` | — | [CLI 导入闭包夹具](../../scripts/tests/structure/cli_guard_fixtures.py) |
 | D3 | Dart 包形成依赖环 | 阻断 | `just module-check` | — | [依赖图夹具](../../scripts/tests/module_graph_test.py) |

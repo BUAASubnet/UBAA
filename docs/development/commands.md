@@ -108,7 +108,7 @@ just check-changed base=<阶段开始提交> mode=full
 
 结构 baseline 放在 `scripts/check/structure/baseline/`。实测值超过默认阈值且没有存量额度，或超过已登记额度时，检查失败。实测值降低后可收紧额度，额度清空后保留内容为 `{}` 的文件。按改动检查将显式基线用于比较额度，默认与本地 HEAD 比较。dev 推送检查使用推送前提交，PR 使用目标提交。各规则的执行入口和失败夹具见[结构与合同规则登记](guard-rules.md)。
 
-Dart AST 检查复用 `just flutter-dependencies` 准备的根包配置，分别核对暂存区与工作区。A3 的函数行数上限是 100，B1 的普通形参上限是 7，B2 的构造形参上限是 15。B2 同时冻结 `UbaaMainShell`、`FeatureDetailView`、`FeatureDetailList`、`UbaaAppHost` 和 `AgendaView` 的构造形参名，可以删除既有名称。Dart C1 进入观测模式，报告自有枚举和 sealed 类型无条件的 `default:` 或 `_` 兜底位置及数量。确需兜底时，在对应分支紧上一行写 `// structure: open-set <理由>`，该分支会从报告中排除。
+Dart AST 检查复用 `just flutter-dependencies` 准备的根包配置，分别核对暂存区与工作区。A3 的函数行数上限是 100，B1 的普通形参上限是 7，B2 的构造形参上限是 15。B2 同时冻结 `UbaaMainShell`、`FeatureDetailView`、`FeatureDetailList`、`UbaaAppHost` 和 `AgendaView` 的构造形参名，可以删除既有名称。Dart C1 按声明、被分派表达式和显式分支比对 AST，阻断相对于比较提交新增的自有枚举或 sealed 类型无条件 `default:` 或 `_` 兜底。确需兜底时，在对应分支紧上一行写 `// structure: open-set <理由>`，该分支会从计数中排除。
 
 Rust C1 读取当前平台上 Cargo 工作区各构建目标的 Clippy JSON 诊断，只计手写源码中直接报告的自有枚举通配。dev 推送及完整验收的 Rust C1 作业使用 Linux 编译目标，覆盖范围不含 Windows、Android 专属代码及宏展开。F1 在同一作业检查手写 Rust 中的 `allow` 和 `expect` 属性，包括 `cfg_attr` 里的条件属性。新增抑制在属性内写非空的 `reason`。
 

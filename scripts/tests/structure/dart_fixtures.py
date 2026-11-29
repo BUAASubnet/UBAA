@@ -1,7 +1,5 @@
 """通过独立 Git 夹具验证 Dart 棘轮的首批额度、增长及存量验收。"""
 import json
-from contextlib import redirect_stdout
-from io import StringIO
 from pathlib import Path
 import subprocess
 import sys
@@ -41,43 +39,87 @@ class DartFixtureTest(unittest.TestCase):
         with patch.object(gate, 'ROOT', self.root):
             gate.main()
 
-    def test_插入分派时旧兜底只报告(self):
-        contents = '''
-enum Stage { first, second }
-int read(Stage stage) {
-  return (switch (stage) { Stage.first => 1, _ => 2 }) +
-      (switch (stage) { Stage.first => 3, Stage.second => 4 });
-}
-'''
+    def test_插入分派调整顺序和重命名无关变量均通过(self):
+        first = 'switch (left) { Stage.first => 1, _ => 2 }'
+        second = 'switch (right) { Stage.first => 1, Stage.second => 2 }'
+        contents = f"""
+enum Stage {{ first, second }}
+int read(Stage left, Stage right) {{
+  const offset = 1;
+  return ({first}) + ({second}) + offset;
+}}
+"""
         self.write(self.source, contents)
         self.commit('packages/sample/pubspec.yaml', self.source)
-        stock = gate.measure(self.root, gate.dart_snapshot(self.root))
-        path = next(f'scripts/check/structure/baseline/{rule}.json'
-                    for rule in stock if rule.startswith('C1-Dart'))
-        self.write(path, json.dumps(stock[Path(path).stem]))
-        self.commit(path)
-        self.write(self.source, contents.replace(
-            '  return (switch', '  return (switch (true) { true => 0, false => 0 }) + (switch'))
-        output = StringIO()
-        with redirect_stdout(output):
-            self.check()
-        self.assertRegex(output.getvalue(), r'C1-Dart.*read')
+        self.check()
+        for updated in (
+            contents.replace('  return (', '  return (switch (true) { true => 0, false => 0 }) + ('),
+            contents.replace(f'({first}) + ({second})', f'({second}) + ({first})'),
+            contents.replace('offset', 'other'),
+        ):
+            with self.subTest(updated=updated):
+                self.write(self.source, updated)
+                self.check()
 
-    def test_可空枚举显式处理空值后的兜底仍报告(self):
+    def test_新增默认与通配分支只报净增(self):
+        contents = """
+enum Stage { first, second }
+sealed class State {}
+final class Ready extends State {}
+final class Waiting extends State {}
+int existing(Stage stage) => switch (stage) { Stage.first => 1, _ => 2 };
+int visit(Stage stage) => switch (stage) { Stage.first => 1, Stage.second => 2 };
+int read(State state) {
+  switch (state) {
+    case Ready(): return 1;
+    case Waiting(): return 2;
+  }
+}
+"""
+        self.write(self.source, contents)
+        self.commit('packages/sample/pubspec.yaml', self.source)
+        for old, new, declaration in (
+            ('Stage.second => 2', '_ => 2', 'visit'),
+            ('case Waiting():', 'default:', 'read'),
+        ):
+            with self.subTest(declaration=declaration):
+                self.write(self.source, contents.replace(old, new))
+                with self.assertRaisesRegex(ValueError, rf'C1-Dart.*{declaration}.*1 > 0') as failure:
+                    self.check()
+                self.assertNotIn(':existing:', str(failure.exception))
+
+    def test_不同被分派表达式及重复分派的兜底不能抵销(self):
+        first = 'switch (left) { Stage.first => 1, _ => 2 }'
+        contents = f"""
+enum Stage {{ first, second }}
+int read(Stage left, Stage right) {{
+  return ({first}) +
+      (switch (left) {{ Stage.first => 3, Stage.second => 4 }}) +
+      (switch (right) {{ Stage.first => 1, Stage.second => 2 }});
+}}
+"""
+        self.write(self.source, contents)
+        self.commit('packages/sample/pubspec.yaml', self.source)
+        for complete in ('Stage.second => 4', 'Stage.second => 2'):
+            with self.subTest(complete=complete):
+                updated = contents.replace(complete, complete.replace('Stage.second', '_'))
+                self.write(self.source, updated.replace(first, first.replace('_', 'Stage.second')))
+                with self.assertRaisesRegex(ValueError, r'C1-Dart.*read.*1 > 0'):
+                    self.check()
+
+    def test_可空枚举显式处理空值后的兜底仍阻断(self):
         for pattern in ('_?', 'Stage _'):
             with self.subTest(pattern=pattern):
-                self.write(self.source, f'''
+                self.write(self.source, f"""
 enum Stage {{ first, second }}
 int read(Stage? stage) => switch (stage) {{
   null => 0,
   Stage.first => 1,
   {pattern} => 2,
 }};
-''')
-                output = StringIO()
-                with redirect_stdout(output):
+""")
+                with self.assertRaisesRegex(ValueError, r'C1-Dart.*read'):
                     self.check()
-                self.assertRegex(output.getvalue(), r'C1-Dart.*read')
 
     def test_新增违例阻断且存量不变通过(self):
         parameters = [f'int p{index}' for index in range(16)]
@@ -118,17 +160,15 @@ int missingReason(Stage stage) => switch (stage) {
 int external(int value) => switch (value) { 0 => 0, _ => 1 };
 ''' % (', '.join(parameters), ', '.join(parameters[:8]), '  // 填充行\n' * 100)
         self.write(self.source, contents)
-        output = StringIO()
-        with redirect_stdout(output), self.assertRaises(ValueError) as failure:
+        with self.assertRaises(ValueError) as failure:
             self.check()
         message = str(failure.exception)
         for rule, symbol in [('A3', 'long'), ('B1', 'many'), ('B2', 'Wide'),
                              ('B2-params', 'AgendaView')]:
             self.assertRegex(message, rf'{rule} .*{symbol}')
-        self.assertNotIn('C1-Dart', message)
         for symbol in ('onStage', 'onState', 'missingReason'):
-            self.assertRegex(output.getvalue(), rf'C1-Dart.*{symbol}')
-        self.assertNotRegex(output.getvalue(), r'C1-Dart.*(:allowed|:external)')
+            self.assertRegex(message, rf'C1-Dart.*{symbol}')
+        self.assertNotRegex(message, r'C1-Dart.*(:allowed|:external)')
 
         self.commit('packages/sample/pubspec.yaml', self.source)
         stock = gate.measure(self.root, gate.dart_snapshot(self.root))

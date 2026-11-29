@@ -1,4 +1,5 @@
 """用根 Pub 工作区解析 Dart AST，并按 Git 快照比较结构额度。"""
+from collections import defaultdict
 import json
 import os
 from pathlib import Path
@@ -20,7 +21,7 @@ ROOT = REPO
 CONFIG = REPO / '.dart_tool/package_config.json'
 SCRIPT = Path(__file__).with_name('dart_ast.dart')
 LIMITS = {'A3': 100, 'B1': 7, 'B2': 15, 'B2-params': 0}
-OBSERVED = 'C1-Dart-dispatch'
+DISPATCH = 'C1-Dart-dispatch'
 
 
 def package_config(snapshot, packages, temp):
@@ -48,7 +49,7 @@ def package_config(snapshot, packages, temp):
 
 def measure(root, snapshot):
     if not snapshot:
-        return {rule: {} for rule in (*LIMITS, OBSERVED)}
+        return {rule: {} for rule in (*LIMITS, DISPATCH)}
     packages = {name: lib.parent.relative_to(root).as_posix()
                 for name, lib in SourceClosure(root, contents=snapshot).packages.items()}
     owners = {path: name for name, path in packages.items() if name != 'ubaa_test_support'}
@@ -80,6 +81,29 @@ def measure(root, snapshot):
         return json.loads(result.stdout)
 
 
+def added_fallbacks(previous, current, snapshot):
+    for identity, dispatches in sorted(current.items()):
+        old = previous.get(identity, [])
+        if len(old) == len(dispatches) == 1:
+            # 表达式在声明中只分派一次时，修改显式分支仍保留原分派。
+            pairs = [(old[0][1], dispatches[0][1])]
+        else:
+            # 重复分派先按分支节点配对，避免一处删除抵销另一处新增。
+            counts = defaultdict(list)
+            for branches, count in old:
+                counts[branches].append(count)
+            pairs = []
+            for branches, count in sorted(dispatches, key=lambda item: item[1], reverse=True):
+                available = counts[branches]
+                allowed = max(available, default=0)
+                if available:
+                    available.remove(allowed)
+                pairs.append((allowed, count))
+        for allowed, count in pairs:
+            if count > allowed:
+                yield f'{DISPATCH} {snapshot} {identity}：{count} > {allowed}'
+
+
 def main(reference=None):
     root = ROOT.resolve()
     reference = comparison_ref(root, reference)
@@ -88,27 +112,25 @@ def main(reference=None):
     index = worktree if index_contents == worktree_contents else measure(root, index_contents)
     prior = None
 
-    def seed(rule):
+    def previous():
         nonlocal prior
         if prior is None:
             contents = dart_snapshot(root, reference=reference) if reference else {}
             prior = (worktree if contents == worktree_contents
                      else index if contents == index_contents else measure(root, contents))
-        return prior[rule]
+        return prior
 
-    errors = []
-    if index[OBSERVED] != worktree[OBSERVED]:
-        for key, count in sorted(index[OBSERVED].items()):
-            print(f'{OBSERVED} 暂存区 {key}：{count}')
-    for key, count in sorted(worktree[OBSERVED].items()):
-        print(f'{OBSERVED} 工作区 {key}：{count}')
+    prior_dispatches = previous()[DISPATCH]
+    errors = list(added_fallbacks(prior_dispatches, worktree[DISPATCH], 'worktree'))
+    if index[DISPATCH] != worktree[DISPATCH]:
+        errors.extend(added_fallbacks(prior_dispatches, index[DISPATCH], 'index'))
     for rule, limit in LIMITS.items():
         errors.extend(compare_snapshots(root, rule, reference, index[rule], worktree[rule],
                                        lambda _: limit, lambda key, value: f'{key}：{value}',
-                                       lambda: seed(rule)))
+                                       lambda: previous()[rule]))
     if errors:
         raise ValueError('\n'.join(errors))
-    print('Dart A3、B1、B2 检查通过，C1 仅观测')
+    print('Dart A3、B1、B2、C1 检查通过')
 
 
 if __name__ == '__main__':
