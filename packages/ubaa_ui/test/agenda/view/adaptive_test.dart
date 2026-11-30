@@ -275,8 +275,24 @@ void main() {
         expect(previous.lastQuery, isNot(same(initialQuery)));
         expect(find.text('保存中…'), findsOneWidget);
         if (replaceService) {
-          await service.close().timeout(const Duration(seconds: 5));
+          var closed = false;
+          Object? closeError;
+          unawaited(
+            service.close().then<void>(
+              (_) {
+                closed = true;
+              },
+              onError: (Object error) {
+                closeError = error;
+              },
+            ),
+          );
           await tester.pump();
+          if (!closed && closeError == null) {
+            await tester.pump(const Duration(seconds: 5));
+          }
+          expect(closeError, isNull);
+          expect(closed, isTrue, reason: '关闭日程服务不能等待在途冲突查询');
           expect(title, findsOneWidget);
         }
         previous.gate = null;
