@@ -92,6 +92,13 @@ mixin ControllerFormActions on ControllerState, ControllerAppService {
       ? Future.value()
       : internalUserSchoolAction(() async {
           if (internalDisposed) return;
+          final formRevision = internalLoginFormRevision;
+          final routePolicy = internalLoginForm.routePolicy;
+          final routeGeneration = internalRoutePolicyGeneration;
+          bool submissionIsCurrent() =>
+              formRevision == internalLoginFormRevision &&
+              routePolicy == internalLoginForm.routePolicy &&
+              routeGeneration == internalRoutePolicyGeneration;
           if (internalBackendNeedsRebuild) {
             final rebuilding = internalBackendRebuildCompletion;
             if (rebuilding != null) {
@@ -99,6 +106,7 @@ mixin ControllerFormActions on ControllerState, ControllerAppService {
             } else if (!await rebuildBackend()) {
               if (!internalDisposed &&
                   !internalIsSigningOut &&
+                  submissionIsCurrent() &&
                   internalError == null) {
                 internalError = internalRecordFailure(
                   const BackendException(
@@ -113,15 +121,15 @@ mixin ControllerFormActions on ControllerState, ControllerAppService {
             }
             if (internalDisposed ||
                 internalIsSigningOut ||
-                internalBackendNeedsRebuild)
+                internalBackendNeedsRebuild ||
+                !submissionIsCurrent())
               return;
           }
           if (internalAppServiceView.consent == AppServiceConsent.agreed &&
               internalAppServiceView.update?.gateActive == true) {
-            final revision = internalLoginFormRevision;
             final scope = AsyncOperationScope.capture(
               this,
-              contextCurrent: () => revision == internalLoginFormRevision,
+              contextCurrent: submissionIsCurrent,
             );
             final view = await internalReadAppService();
             if (!scope.isCurrent) return;

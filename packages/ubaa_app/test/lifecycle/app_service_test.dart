@@ -276,6 +276,50 @@ void main() {
     expect(backend.loginCalls, 0);
   });
 
+  for (final (change, edit) in <(String, Future<void> Function(AppController))>[
+    ('修改用户名', (gui) async => gui.setUsername('other-fixture-user')),
+    ('修改密码', (gui) async => gui.setPassword('other-fixture-password')),
+    ('切换路线', (gui) => gui.setRoutePolicy(RoutePolicy.webvpn)),
+  ]) {
+    test('重建等待期间$change会丢弃旧登录提交', () async {
+      final replacement = _Backend(_Store());
+      final factory = AsyncPause();
+      final vault = MemoryCredentialVault(
+        initial: const Credential(
+          username: 'fixture-user',
+          password: 'fixture-password',
+          autoLogin: false,
+        ),
+      );
+      final (gui, backend) = await _loginWithUpdateGate(
+        vault: vault,
+        backendFactory: () async {
+          await factory.pause();
+          return replacement;
+        },
+      );
+      gui.internalBackendNeedsRebuild = true;
+      final rebuilding = gui.rebuildBackend();
+      await factory.reached;
+
+      final login = gui.submitLogin();
+      try {
+        await edit(gui);
+      } finally {
+        factory.release();
+      }
+      expect(await rebuilding, isTrue);
+      await login;
+
+      expect(backend.loginCalls, 0);
+      expect(replacement.loginCalls, 0);
+      expect(vault.saveCount, 0);
+      expect(vault.clearCount, 0);
+      expect(gui.error, isNull);
+      expect(gui.phase, AppPhase.login);
+    });
+  }
+
   test('切换路线再切回后，最初路线代次的登录门控结果仍失效', () async {
     final (gui, backend) = await _loginWithUpdateGate();
     final initialRoute = gui.loginForm.routePolicy;
