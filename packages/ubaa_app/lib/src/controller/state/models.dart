@@ -213,6 +213,7 @@ final class RecoveryRequest {
   bool targetOnly = false;
   ConnectionMode? replacedRoute;
   bool replacedAllRoutes = false;
+  UbaaBackend? rebuiltBackend;
   final queriesAfterRebuild = <FeatureId, FeatureQuery>{};
   final completion = Completer<void>();
 }

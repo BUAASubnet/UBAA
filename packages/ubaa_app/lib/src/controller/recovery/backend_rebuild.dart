@@ -126,13 +126,7 @@ mixin ControllerBackendRecovery on ControllerState {
       }
       if (shared?.sharedSnapshot != null)
         internalSharedAccountSnapshot = shared!.sharedSnapshot;
-      internalClearCurrentSessionGrant();
-      internalSessionLifecycle.replaceBackend(replacement);
-      internalBackendNeedsRebuild = false;
-      internalReplaceWriteCoordinator(replacement, sameSession: true);
-      internalProfileRefreshedEpoch = -1;
-      internalProfileFailureEpoch = -1;
-      internalProfileRequest = null;
+      _installRecoveryBackend(request, replacement);
       internalSessionLifecycle.endRebuild();
       final account = internalLocalAccount;
       if (account != null) unawaited(internalRestoreCachedHome(account));
@@ -150,6 +144,17 @@ mixin ControllerBackendRecovery on ControllerState {
       }
       internalNotify();
     }
+  }
+
+  void _installRecoveryBackend(RecoveryRequest request, UbaaBackend backend) {
+    internalClearCurrentSessionGrant();
+    internalSessionLifecycle.replaceBackend(backend);
+    request.rebuiltBackend = backend;
+    internalBackendNeedsRebuild = false;
+    internalReplaceWriteCoordinator(backend, sameSession: true);
+    internalProfileRefreshedEpoch = -1;
+    internalProfileFailureEpoch = -1;
+    internalProfileRequest = null;
   }
 
   @internal

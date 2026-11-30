@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_test_support/async_pause.dart';
 
 void main() {
   for (final fails in <bool>[false, true]) {
@@ -80,6 +81,98 @@ void main() {
       expect(controller.loginForm.routePolicy, RoutePolicy.direct);
       expect(controller.error, isNull);
     });
+  }
+
+  test('首页恢复重建期间只把最后一次路线选择写入继任后端', () async {
+    const limit = Duration(seconds: 5);
+    final factory = AsyncPause();
+    final saved = _SavedRoute();
+    final previous = _PersistentRouteBackend(saved);
+    final replacement = _PersistentRouteBackend(saved);
+    final controller = AppController(
+      backend: previous,
+      backendFactory: () async {
+        await factory.pause();
+        return replacement;
+      },
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    expect(controller.phase, AppPhase.home);
+    previous.dead = true;
+    final recovering = controller.resumeSession();
+    Future<void>? first;
+    Future<void>? last;
+    try {
+      await factory.reached.timeout(limit);
+      first = controller.setRoutePolicy(RoutePolicy.webvpn);
+      last = controller.setRoutePolicy(RoutePolicy.auto);
+      expect(previous.requested, isEmpty);
+      expect(saved.policy, RoutePolicy.direct);
+    } finally {
+      factory.release();
+      await recovering.timeout(limit);
+      await first?.timeout(limit);
+      await last?.timeout(limit);
+    }
+    expect(previous.requested, isEmpty);
+    expect(previous.disposed, isTrue);
+    expect(replacement.requested, [RoutePolicy.auto]);
+    expect(saved.policy, RoutePolicy.auto);
+    expect(controller.loginForm.routePolicy, RoutePolicy.auto);
+  });
+
+  test('路线切换的同步通知中再次选择时只保存后一次', () async {
+    const limit = Duration(seconds: 5);
+    final saved = _SavedRoute();
+    final backend = _PersistentRouteBackend(saved);
+    final controller = AppController(backend: backend);
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    Future<void>? latest;
+    void reselect() {
+      controller.removeListener(reselect);
+      latest = controller.setRoutePolicy(RoutePolicy.auto);
+    }
+
+    controller.addListener(reselect);
+    await controller.setRoutePolicy(RoutePolicy.webvpn).timeout(limit);
+    expect(latest, isNotNull);
+    await latest!.timeout(limit);
+    expect(backend.requested, [RoutePolicy.auto]);
+    expect(backend.policy, RoutePolicy.auto);
+    expect(saved.policy, RoutePolicy.auto);
+    expect(controller.loginForm.routePolicy, RoutePolicy.auto);
+  });
+}
+
+class _SavedRoute {
+  RoutePolicy policy = RoutePolicy.direct;
+}
+
+class _PersistentRouteBackend extends _RouteBackend
+    implements RoutePolicyBackend {
+  _PersistentRouteBackend(this.saved) : super(saved.policy);
+
+  final _SavedRoute saved;
+  bool dead = false;
+
+  @override
+  Future<AuthStatus> authStatus() async {
+    if (dead) {
+      throw const BackendException(
+        UbaaErrorCode.internalError,
+        clientDisposed: true,
+      );
+    }
+    return super.authStatus();
+  }
+
+  @override
+  Future<BackendRouteSettings> setDefaultRoutePolicy(RoutePolicy value) async {
+    requested.add(value);
+    saved.policy = policy = value;
+    return routeSettings();
   }
 }
 
