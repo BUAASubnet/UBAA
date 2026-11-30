@@ -2,6 +2,24 @@ part of 'view.dart';
 
 /// 云盘列表的错误、空状态与读取内容。
 extension _BhpanContent on _BhpanViewState {
+  Future<void> _readLocation(BhpanService service, int generation) async {
+    var result = await service.read(_query);
+    if (!_current(generation)) return;
+    if (_query.view == BhpanReadView.personalRoot) {
+      _baseDepth = 0;
+      if (result.items.length == 1) {
+        final root = result.items.single;
+        _trail
+          ..clear()
+          ..add(root);
+        _baseDepth = 1;
+        _query = BhpanRead(BhpanReadView.directory, target: root.handle);
+        result = await service.read(_query);
+      }
+    }
+    if (_current(generation)) _update(() => _page = result);
+  }
+
   List<BhpanItem> _visibleItems() {
     final query = _filter.toLowerCase();
     final key = (_page, query, _sort, _ascending);
