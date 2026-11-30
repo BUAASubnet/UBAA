@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_test_support/async_pause.dart';
 import 'package:ubaa_ui/src/common/search_field.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'support.dart';
@@ -11,6 +12,7 @@ class _ErrorFiles extends Files {
   final UbaaErrorKind kind;
   bool fail = true;
   int logins = 0;
+  AsyncPause? loginPause;
 
   @override
   Future<BhpanPage> read(BhpanRead query) async {
@@ -29,10 +31,43 @@ class _ErrorFiles extends Files {
   @override
   Future<void> login() async {
     logins++;
+    await loginPause?.pause();
   }
 }
 
 void main() {
+  testWidgets('下拉刷新成功后迟到的云盘重连不阻止打开目录', (tester) async {
+    final pause = AsyncPause();
+    final files = _ErrorFiles(UbaaErrorKind.authentication)
+      ..fail = false
+      ..loginPause = pause;
+    await mount(tester, files);
+    files.fail = true;
+    await pullToRefresh(tester, find.text('报告.txt'));
+    await tester.tap(find.widgetWithText(FilledButton, '重新登录云盘'));
+    try {
+      await tester.pump();
+      await tester.runAsync(
+        () => pause.reached.timeout(const Duration(seconds: 5)),
+      );
+      files.fail = false;
+      final beforeRefresh = files.reads.length;
+      await pullToRefresh(tester, find.text('报告.txt'));
+      expect(files.reads.skip(beforeRefresh).single.target, 'root');
+      expect(find.text('课程资料'), findsOneWidget);
+    } finally {
+      pause.release();
+      await tester.pumpAndSettle();
+    }
+    final beforeOpen = files.reads.length;
+    await tester.tap(find.text('课程资料'));
+    await tester.pumpAndSettle();
+    expect(files.reads.skip(beforeOpen).map((query) => query.target), [
+      'folder',
+    ]);
+    expect(find.text('这个文件夹是空的'), findsOneWidget);
+  });
+
   for (final modifier in [
     LogicalKeyboardKey.metaLeft,
     LogicalKeyboardKey.controlLeft,

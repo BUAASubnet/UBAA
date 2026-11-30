@@ -237,11 +237,9 @@ class _BhpanViewState extends State<BhpanView> {
       if (!keep) _page = null;
     });
     try {
-      if (reconnect) {
-        await service.login();
-        _needsLocationRecovery = true;
-      }
+      if (reconnect) await service.login();
       if (!_current(generation)) return;
+      if (reconnect) _needsLocationRecovery = true;
       if (_needsLocationRecovery) {
         final restored = await restoreBhpanLocation(
           service,
