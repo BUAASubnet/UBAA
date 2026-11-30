@@ -199,7 +199,26 @@ async fn judge_detail_recovery_cannot_reopen_cleared_cache_after_authentication(
             ubaa_core::facade::CacheError::Superseded
         ))
     ));
-    drop((client, cache, other));
+    #[cfg(target_os = "macos")]
+    let database = other.path().to_path_buf();
+    drop((detail, summary, client, cache, other));
+    #[cfg(target_os = "macos")]
+    {
+        // macOS 可以删除仍打开的文件，因此在删除前直接检查本进程的数据库句柄。
+        let open_files = std::process::Command::new("/usr/sbin/lsof")
+            .args(["-nP", "-a", "-t", "-p"])
+            .arg(std::process::id().to_string())
+            .arg("--")
+            .arg(database)
+            .output()
+            .unwrap();
+        assert!(
+            open_files.stdout.is_empty(),
+            "删除目录前必须释放缓存数据库的所有句柄"
+        );
+        assert_eq!(open_files.status.code(), Some(1));
+        assert!(open_files.stderr.is_empty(), "无法检查缓存数据库句柄");
+    }
     std::fs::remove_dir_all(root).unwrap();
 }
 
