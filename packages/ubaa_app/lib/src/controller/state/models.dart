@@ -69,10 +69,17 @@ const controllerHomeDefaultFeatures = <FeatureId>[
 ];
 
 final class ProgressiveScope {
-  ProgressiveScope(this.feature, this.query, this.current);
+  ProgressiveScope(
+    this.feature,
+    this.query,
+    this.current, {
+    this.homeDeliveryCurrent,
+  });
   final FeatureId feature;
   final FeatureQuery? query;
   final bool Function() current;
+  final bool Function()? homeDeliveryCurrent;
+  bool get canDeliver => homeDeliveryCurrent?.call() ?? true;
   FeatureReadTask? task;
   bool preparing = false;
   bool refreshActiveDetails = false;

@@ -14,7 +14,7 @@ import '../reads/judge_projection.dart' show controllerRetainJudgePartial;
 import '../state/models.dart'
     show ProgressiveScope, controllerHomeDefaultFeatures;
 import '../state/state.dart' show AsyncOperationScope, ControllerState;
-import '../state/types.dart' show SessionRecoveryStatus;
+import '../state/types.dart' show AppPhase, SessionRecoveryStatus;
 
 mixin ControllerRefresh on ControllerState {
   @internal
@@ -46,6 +46,14 @@ mixin ControllerRefresh on ControllerState {
     }
     if (features.isEmpty) {
       await Future.wait(firstBatch ? visible : joining);
+      return;
+    }
+    final rebuilding = internalRebuildingBackend && !writeReadback
+        ? internalBackendRebuildCompletion?.future ??
+              internalSessionRecoveryFuture
+        : null;
+    if (rebuilding != null) {
+      await _refreshHomeAfterRebuild(rebuilding, only, firstBatch);
       return;
     }
     // 局部重试只推进目标请求修订，保留其他来源和辅助查询的在途归属。
@@ -114,6 +122,30 @@ mixin ControllerRefresh on ControllerState {
     } else {
       await complete;
     }
+  }
+
+  Future<void> _refreshHomeAfterRebuild(
+    Future<void> rebuilding,
+    Iterable<FeatureId>? only,
+    bool firstBatch,
+  ) async {
+    final localDataGeneration = internalLocalDataGeneration;
+    final routeGeneration = internalRoutePolicyGeneration;
+    final policy = internalLoginForm.routePolicy;
+    final account = internalLocalAccount?.id;
+    final username = internalUser?.username;
+    await rebuilding;
+    if (internalDisposed ||
+        internalIsSigningOut ||
+        internalPhase != AppPhase.home ||
+        localDataGeneration != internalLocalDataGeneration ||
+        routeGeneration != internalRoutePolicyGeneration ||
+        policy != internalLoginForm.routePolicy ||
+        account != internalLocalAccount?.id ||
+        username != internalUser?.username) {
+      return;
+    }
+    await internalRefreshHome(only: only, firstBatch: firstBatch);
   }
 
   Future<void> _finishHomeBatch(
@@ -328,6 +360,12 @@ mixin ControllerRefresh on ControllerState {
             ))) {
       return;
     }
+    final homeDelivery =
+        query == null &&
+            !writeReadback &&
+            controllerHomeDefaultFeatures.contains(feature)
+        ? AsyncOperationScope.capture(this)
+        : null;
     final scope = ProgressiveScope(
       feature,
       query,
@@ -344,13 +382,10 @@ mixin ControllerRefresh on ControllerState {
                 generation,
                 lifecycleEpoch,
               )),
+      homeDeliveryCurrent: homeDelivery == null
+          ? null
+          : () => homeDelivery.isCurrent,
     );
-    final homeDelivery =
-        query == null &&
-            !writeReadback &&
-            controllerHomeDefaultFeatures.contains(feature)
-        ? AsyncOperationScope.capture(this, contextCurrent: () => scope.valid)
-        : null;
     scope.refreshActiveDetails =
         feature == FeatureId.judge &&
         (internalSchoolPrompt != null ||
@@ -446,7 +481,7 @@ mixin ControllerRefresh on ControllerState {
             scope,
             writeReadback: writeReadback,
             onBatch: (batch) {
-              if (!scope.valid || homeDelivery?.isCurrent == false) return;
+              if (!scope.valid || !scope.canDeliver) return;
               final result = controllerRetainJudgePartial(
                 feature,
                 query == null
@@ -491,7 +526,7 @@ mixin ControllerRefresh on ControllerState {
             },
           );
       // 恢复工厂仍在等待时，会话代次可能还没有变化。
-      if (homeDelivery?.isCurrent == false) return;
+      if (homeDelivery != null && (!scope.valid || !scope.canDeliver)) return;
       final displayed = query == null
           ? internalHomeDefaults[feature]!
           : internalSnapshots[feature]!;
@@ -535,7 +570,10 @@ mixin ControllerRefresh on ControllerState {
         latency: DateTime.now().difference(started),
       );
     } on Object catch (error, stackTrace) {
-      if (error is ReadCancelled || homeDelivery?.isCurrent == false) return;
+      if (error is ReadCancelled ||
+          (homeDelivery != null && (!scope.valid || !scope.canDeliver))) {
+        return;
+      }
       final featureCurrent = internalIsFeatureLoadCurrent(
         feature,
         generation,
@@ -587,7 +625,7 @@ mixin ControllerRefresh on ControllerState {
         scope,
         generation,
         lifecycleEpoch,
-        completed: completed && homeDelivery?.isCurrent != false,
+        completed: completed && scope.canDeliver,
         writeReadback: writeReadback,
         outcome: outcome,
       );
@@ -625,6 +663,35 @@ mixin ControllerRefresh on ControllerState {
     if (!scope.completion.isCompleted) scope.completion.complete();
     if (!scope.firstResult.isCompleted) scope.firstResult.complete();
     internalSyncRecoveryRetries();
+    if (scope.homeDeliveryCurrent != null && !completed && !internalDisposed) {
+      _settleAbandonedFeatureLoad(scope, generation);
+    }
+  }
+
+  void _settleAbandonedFeatureLoad(ProgressiveScope scope, int generation) {
+    FeatureSnapshot settle(FeatureSnapshot snapshot) {
+      if (snapshot.status != FeatureLoadStatus.loading ||
+          snapshot.readContext?.requestRevision != generation) {
+        return snapshot;
+      }
+      final hasContent =
+          snapshot.details.isNotEmpty ||
+          snapshot.overview != null ||
+          snapshot.evidence != null ||
+          snapshot.summary?.isNotEmpty == true;
+      return snapshot.copyWith(
+        status: hasContent ? FeatureLoadStatus.stale : FeatureLoadStatus.idle,
+      );
+    }
+
+    final home = internalHomeDefaults[scope.feature]!;
+    final snapshot = internalSnapshots[scope.feature]!;
+    final nextHome = settle(home);
+    final nextSnapshot = settle(snapshot);
+    if (identical(home, nextHome) && identical(snapshot, nextSnapshot)) return;
+    internalHomeDefaults[scope.feature] = nextHome;
+    internalSnapshots[scope.feature] = nextSnapshot;
+    internalNotify();
   }
 
   @internal

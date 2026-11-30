@@ -23,6 +23,7 @@ mixin ControllerProgressive on ControllerState {
     for (final scope in internalReadScopes) {
       if (scope.feature == feature &&
           scope.valid &&
+          scope.canDeliver &&
           FeatureReadContext(
             query: scope.query,
             requestRevision: 0,
@@ -35,7 +36,10 @@ mixin ControllerProgressive on ControllerState {
         if (activeDetails && !scope.refreshActiveDetails) {
           return scope.strongerRefresh ??= () async {
             await scope.completion.future;
-            if (!scope.completed || !scope.current() || internalDisposed)
+            if (!scope.completed ||
+                !scope.current() ||
+                !scope.canDeliver ||
+                internalDisposed)
               return;
             if (query == null) {
               await internalRefreshHome(only: [feature]);

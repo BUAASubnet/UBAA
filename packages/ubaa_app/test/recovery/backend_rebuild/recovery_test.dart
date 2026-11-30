@@ -1,11 +1,14 @@
 import 'dart:async';
 import 'dart:convert';
+import 'package:ubaa_app/src/backend/unavailable.dart';
 import 'package:ubaa_app/src/contracts/lifecycle.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/async_pause.dart';
+import 'package:ubaa_test_support/materials.dart';
+import 'package:ubaa_platform/shared_accounts.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
 import 'fakes.dart';
 
@@ -37,13 +40,18 @@ void main() {
       previous.dead = true;
       final recovering = controller.recoverSession(refreshHomeAfter: false);
       await factory.reached;
-      final home = controller.homeSnapshots[FeatureId.spoc];
-      final feature = controller.snapshots[FeatureId.spoc];
       final diagnostics = controller.diagnostics.records.toList();
       reading.release();
       await pending;
-      expect(controller.homeSnapshots[FeatureId.spoc], same(home));
-      expect(controller.snapshots[FeatureId.spoc], same(feature));
+      for (final snapshots in [
+        controller.homeSnapshots,
+        controller.snapshots,
+      ]) {
+        final snapshot = snapshots[FeatureId.spoc]!;
+        expect(snapshot.status, FeatureLoadStatus.idle);
+        expect(snapshot.details, isEmpty);
+        expect(snapshot.error, isNull);
+      }
       expect(controller.diagnostics.records, diagnostics);
 
       factory.release();
@@ -55,6 +63,233 @@ void main() {
       );
     });
   }
+
+  for (final unavailable in [false, true]) {
+    for (final readFails in [false, true]) {
+      test(
+        '工厂${unavailable ? '不可用' : '抛错'}时旧首页${readFails ? '失败' : '成功'}结束加载并保留内容',
+        () async {
+          const limit = Duration(seconds: 5);
+          final reading = Completer<void>();
+          final factory = Completer<void>();
+          final factoryEntered = Completer<void>();
+          final previous = _PausedHomeBackend('已展示课程');
+          final controller = AppController(
+            backend: previous,
+            backendFactory: () async {
+              factoryEntered.complete();
+              await factory.future;
+              if (unavailable) return const UnavailableBackend();
+              throw StateError('合成工厂失败');
+            },
+            localAccountStore: await support.savedAccounts(),
+          );
+          addTearDown(controller.dispose);
+          await cachedHome(controller, previous);
+          await controller.recoverSession(refreshHomeAfter: false);
+          await controller.refreshHome(only: [FeatureId.spoc]);
+          final readEntered = Completer<void>();
+          previous.nextSpoc = () async {
+            readEntered.complete();
+            await reading.future;
+            if (readFails) {
+              throw const BackendException(UbaaErrorCode.upstreamChanged);
+            }
+            return const FeatureResult.success(
+              details: [FeatureDetail(title: '作废的课程')],
+            );
+          };
+
+          final pending = controller.retryFeature(FeatureId.spoc);
+          Future<void>? recovering;
+          try {
+            await readEntered.future.timeout(limit);
+            expect(
+              controller.homeSnapshots[FeatureId.spoc]!.status,
+              FeatureLoadStatus.loading,
+            );
+            previous.dead = true;
+            recovering = controller.recoverSession(refreshHomeAfter: false);
+            await factoryEntered.future.timeout(limit);
+            reading.complete();
+            await pending.timeout(limit);
+            factory.complete();
+            await recovering.timeout(limit);
+
+            expect(controller.homeState.busy, isFalse);
+            for (final snapshots in [
+              controller.homeSnapshots,
+              controller.snapshots,
+            ]) {
+              final snapshot = snapshots[FeatureId.spoc]!;
+              expect(snapshot.status, FeatureLoadStatus.stale);
+              expect(snapshot.details.single.title, '已展示课程');
+              expect(snapshot.error, isNull);
+              expect(snapshot.refining, isFalse);
+            }
+            expect(
+              controller.diagnostics.records.where(
+                (record) =>
+                    record.feature == FeatureId.spoc && record.code != null,
+              ),
+              isEmpty,
+            );
+          } finally {
+            if (!reading.isCompleted) reading.complete();
+            if (!factory.isCompleted) factory.complete();
+            await pending.timeout(limit);
+            await recovering?.timeout(limit);
+          }
+        },
+      );
+    }
+  }
+
+  test('持久账号末次校验期间重试首页来源，继任后端交付结果', () async {
+    const limit = Duration(seconds: 5);
+    final validation = _PausingAccountIndex();
+    final materials = syntheticMaterials(validation);
+    await materials.probe();
+    final accounts = SecureLocalAccountStore(materials);
+    await accounts.retain('fixture-user', retainSession: true);
+    final previous = _PersistentHomeBackend(validation);
+    final next = _PausedHomeBackend('继任课堂');
+    final controller = AppController(
+      backend: previous,
+      backendFactory: () => next,
+      localAccountStore: accounts,
+    );
+    addTearDown(controller.dispose);
+    await cachedHome(controller, previous);
+    await controller.recoverSession(refreshHomeAfter: false);
+
+    final oldRead = Completer<void>();
+    final delivered = Completer<void>();
+    var oldCalls = 0;
+    var nextCalls = 0;
+    previous.nextSpoc = () async {
+      oldCalls++;
+      await oldRead.future;
+      return const FeatureResult.success(
+        details: [FeatureDetail(title: '旧课堂')],
+      );
+    };
+    next.nextSpoc = () async {
+      nextCalls++;
+      return const FeatureResult.success(
+        details: [FeatureDetail(title: '继任课堂')],
+      );
+    };
+    controller.addListener(() {
+      if (!delivered.isCompleted &&
+          controller
+                  .homeSnapshots[FeatureId.spoc]!
+                  .details
+                  .firstOrNull
+                  ?.title ==
+              '继任课堂') {
+        delivered.complete();
+      }
+    });
+    previous.dead = true;
+    final recovering = controller.recoverSession();
+    Future<void>? retry;
+    try {
+      await validation.entered.future.timeout(
+        limit,
+        onTimeout: () {
+          throw TestFailure(
+            '未等到末次账号校验，旧后端释放次数 ${previous.disposed}，恢复状态 ${controller.sessionRecoveryStatus}',
+          );
+        },
+      );
+      expect(previous.disposed, 1);
+      final beforeRetry = controller.homeSnapshots[FeatureId.spoc];
+      retry = controller.retryFeature(FeatureId.spoc);
+      expect(controller.homeSnapshots[FeatureId.spoc], same(beforeRetry));
+      validation.release.complete();
+      await recovering.timeout(limit);
+      await delivered.future.timeout(limit);
+      await retry.timeout(limit);
+      expect(nextCalls, 1);
+      expect(oldCalls, 0);
+      expect(
+        controller.homeSnapshots[FeatureId.spoc]!.details.single.title,
+        '继任课堂',
+      );
+    } finally {
+      if (!validation.release.isCompleted) validation.release.complete();
+      oldRead.complete();
+      await recovering.timeout(limit);
+      await retry?.timeout(limit);
+    }
+  });
+
+  test('重建等待工厂时重试首页来源不加入在途旧读取', () async {
+    const limit = Duration(seconds: 5);
+    final oldRead = Completer<void>();
+    final oldEntered = Completer<void>();
+    final factory = Completer<void>();
+    final factoryEntered = Completer<void>();
+    var oldCalls = 0;
+    var nextCalls = 0;
+    final previous = _PausedHomeBackend('旧课堂')
+      ..nextSpoc = () async {
+        oldCalls++;
+        oldEntered.complete();
+        await oldRead.future;
+        return const FeatureResult.success(
+          details: [FeatureDetail(title: '旧课堂')],
+        );
+      };
+    final next = _PausedHomeBackend('继任课堂');
+    next.nextSpoc = () async {
+      nextCalls++;
+      return const FeatureResult.success(
+        details: [FeatureDetail(title: '继任课堂')],
+      );
+    };
+    final controller = AppController(
+      backend: previous,
+      backendFactory: () async {
+        factoryEntered.complete();
+        await factory.future;
+        return next;
+      },
+      localAccountStore: await support.savedAccounts(),
+    );
+    addTearDown(controller.dispose);
+    await cachedHome(controller, previous);
+    await controller.recoverSession(refreshHomeAfter: false);
+
+    final previousRead = controller.retryFeature(FeatureId.spoc);
+    Future<void>? recovering;
+    Future<void>? retry;
+    try {
+      await oldEntered.future.timeout(limit);
+      previous.dead = true;
+      recovering = controller.recoverSession(refreshHomeAfter: false);
+      await factoryEntered.future.timeout(limit);
+      retry = controller.retryFeature(FeatureId.spoc);
+      factory.complete();
+      await recovering.timeout(limit);
+      oldRead.complete();
+      await previousRead.timeout(limit);
+      await retry.timeout(limit);
+      expect(oldCalls, 1);
+      expect(nextCalls, 1);
+      expect(
+        controller.homeSnapshots[FeatureId.spoc]!.details.single.title,
+        '继任课堂',
+      );
+    } finally {
+      if (!factory.isCompleted) factory.complete();
+      if (!oldRead.isCompleted) oldRead.complete();
+      await recovering?.timeout(limit);
+      await previousRead.timeout(limit);
+      await retry?.timeout(limit);
+    }
+  });
 
   test('同账号刷新重建客户端时保留已展示待办，退出后立即清空', () async {
     final first = _TodoBackend()..dead = true;
@@ -321,6 +556,7 @@ class _PausedHomeBackend extends Backend implements ProgressiveReadBackend {
   final String title;
   final AsyncPause? pause;
   final bool fails;
+  Future<FeatureResult> Function()? nextSpoc;
 
   @override
   Future<FeatureReadTask?> beginFeatureRead(
@@ -331,8 +567,59 @@ class _PausedHomeBackend extends Backend implements ProgressiveReadBackend {
   @override
   Future<FeatureResult> loadFeature(FeatureId feature) async {
     if (feature != FeatureId.spoc) return const FeatureResult.empty();
+    if (nextSpoc case final read?) return read();
     await pause?.pause();
     if (fails) throw const BackendException(UbaaErrorCode.networkError);
     return FeatureResult.success(details: [FeatureDetail(title: title)]);
   }
+}
+
+class _PausingAccountIndex extends support.MemoryMaterials {
+  final entered = Completer<void>();
+  final release = Completer<void>();
+  bool armed = false;
+
+  @override
+  Future<String?> read(String key) async {
+    if (armed && key.endsWith('account-index.v1')) {
+      armed = false;
+      entered.complete();
+      await release.future;
+    }
+    return super.read(key);
+  }
+}
+
+class _PersistentHomeBackend extends _PausedHomeBackend
+    implements RequiredSessionBackend {
+  _PersistentHomeBackend(this.validation) : super('旧课堂');
+  final _PausingAccountIndex validation;
+
+  @override
+  Future<void> dispose() async {
+    await super.dispose();
+    validation.armed = true;
+  }
+
+  @override
+  Future<RecoveredRouteSession> recoverRequiredSession(
+    FeatureId feature,
+  ) async {
+    if (dead) {
+      throw const BackendException(
+        UbaaErrorCode.internalError,
+        clientDisposed: true,
+      );
+    }
+    return const RecoveredRouteSession(
+      route: ConnectionMode.direct,
+      profile: UserSummary(username: 'fixture-user'),
+    );
+  }
+
+  @override
+  Future<RecoveredRouteSession> loginRequiredRoute(
+    ConnectionMode route,
+    LoginInput input,
+  ) => throw StateError('测试仅复用合成会话');
 }
