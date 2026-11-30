@@ -228,9 +228,7 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
         internalActivities.hasActive ||
         internalWriteCoordinator.hasPendingOperation)
       return false;
-    // 初始化正在读取旧 backend 的认证/路线状态时，生命周期重建会与旧
-    // handle 竞争并可能把结果写入新实例；等待初始化完成后再由下一次
-    // resumed 事件触发重建。
+    // 初始化期间重建会与旧 backend 竞争，等待初始化完成后再重建。
     if (internalPhase == AppPhase.loggingIn ||
         internalPhase == AppPhase.checkingSession) {
       return false;
@@ -254,6 +252,7 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
         throw InitializationException(replacement.failure);
       }
       if (identical(replacement, internalBackend)) {
+        if (internalDisposed || internalIsSigningOut) return false;
         internalError = UbaaErrorMapper.fromCode(UbaaErrorCode.internalError);
         internalSetPhase(AppPhase.login);
         return false;
@@ -299,7 +298,7 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
       );
       return true;
     } on Object catch (error, stackTrace) {
-      if (internalDisposed) return false;
+      if (internalDisposed || internalIsSigningOut) return false;
       internalError = internalRecordFailure(
         error,
         forManualLogin

@@ -23,9 +23,8 @@ mixin ControllerLogout on ControllerState {
     Future<void> Function()? clearLocalData,
   }) async {
     if (internalDisposed || internalIsSigningOut) {
-      if (clearSavedCredential) {
+      if (clearSavedCredential)
         throw const BackendException(UbaaErrorCode.operationConflict);
-      }
       return;
     }
     final localBackend = internalBackend;
@@ -58,6 +57,7 @@ mixin ControllerLogout on ControllerState {
         await action();
       } on Object catch (error, stackTrace) {
         failure ??= (error, stackTrace);
+        if (internalDisposed) return;
         internalError = internalRecordFailure(
           error,
           DiagnosticOperation.logout,

@@ -9,7 +9,7 @@ import 'package:ubaa_app/src/contracts/lifecycle.dart';
 import 'package:ubaa_app/src/contracts/routing.dart';
 import 'package:ubaa_app/src/controller/error_mapper.dart';
 import '../state/activity.dart';
-import '../state/state.dart' show ControllerState;
+import '../state/state.dart' show AsyncOperationScope, ControllerState;
 import '../state/types.dart' show AppPhase, SessionRecoveryStatus;
 
 mixin ControllerAuthentication on ControllerState {
@@ -20,10 +20,6 @@ mixin ControllerAuthentication on ControllerState {
       internalPhase != AppPhase.loggingIn &&
       internalPhase != AppPhase.checkingSession &&
       internalCredentialVault.isAvailable;
-
-  @internal
-  bool internalIsCurrentAuthentication(int generation) =>
-      !internalDisposed && generation == internalLifecycleEpoch;
 
   @internal
   void internalReleaseLoginSecret() {
@@ -44,31 +40,33 @@ mixin ControllerAuthentication on ControllerState {
     final activity = internalBeginOperationTransition(
       ControllerActivityKind.initialization,
     );
-    final generation = internalLifecycleEpoch;
+    var scope = AsyncOperationScope.capture(this);
     internalError = previousLoginError;
     internalSetPhase(AppPhase.checkingSession);
     var stage = DiagnosticInitializationStage.sessionState;
+    bool canContinue() =>
+        scope.isCurrent && !internalNeedsManualLogin(formRevision);
     try {
-      if (internalNeedsManualLogin(formRevision)) return;
+      if (!canContinue()) return;
       if (internalBackend case final RouteSettingsBackend routeBackend) {
         final settings = await routeBackend.routeSettings();
-        if (!internalIsCurrentAuthentication(generation)) return;
+        if (!scope.isCurrent) return;
         internalApplyRouteSettings(settings);
-        if (internalNeedsManualLogin(formRevision)) return;
+        scope = AsyncOperationScope.capture(this);
+        if (!canContinue()) return;
       }
       final status = await internalBackend.authStatus();
-      if (!internalIsCurrentAuthentication(generation)) return;
-      if (internalNeedsManualLogin(formRevision)) return;
+      if (!canContinue()) return;
       if (status == AuthStatus.signedIn) {
         final user = await internalBackend.userInfo();
-        if (!internalIsCurrentAuthentication(generation)) return;
-        if (internalNeedsManualLogin(formRevision)) return;
+        if (!canContinue()) return;
         if (user != null) {
           internalError = null;
           internalUser = user;
           internalReleaseLoginSecret();
+          scope = AsyncOperationScope.capture(this);
           internalSetPhase(AppPhase.home);
-          if (internalIsCurrentAuthentication(generation))
+          if (scope.isCurrent)
             unawaited(internalAutomaticSchoolAction(internalRefreshHome));
           return;
         }
@@ -80,10 +78,8 @@ mixin ControllerAuthentication on ControllerState {
           internalCredentialVault.isAvailable) {
         stage = DiagnosticInitializationStage.credentialRestore;
         final saved = await internalCredentialVault.read();
-        if (!internalIsCurrentAuthentication(generation)) return;
-        if (internalNeedsManualLogin(formRevision)) return;
-        if (internalLoginFormRevision == formRevision &&
-            internalCredentialVault.isAvailable &&
+        if (!canContinue()) return;
+        if (internalCredentialVault.isAvailable &&
             saved != null &&
             saved.isUsable) {
           internalLoginForm = internalLoginForm.copyWith(
@@ -106,16 +102,14 @@ mixin ControllerAuthentication on ControllerState {
       }
       internalSetPhase(AppPhase.login);
     } on Object catch (error, stackTrace) {
-      if (!internalIsCurrentAuthentication(generation)) return;
+      if (!canContinue()) return;
       final failure = internalRecordFailure(
         error,
         DiagnosticOperation.initialization,
         stackTrace: stackTrace,
         initializationStage: stage,
       );
-      internalError = internalLoginFormRevision == formRevision
-          ? previousLoginError ?? failure
-          : failure;
+      internalError = previousLoginError ?? failure;
       internalSetPhase(AppPhase.login);
     } finally {
       internalEndOperationTransition(activity);
