@@ -1,3 +1,8 @@
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_test_support/async_pause.dart';
+import 'package:ubaa_test_support/recovery.dart' as support;
+import 'package:ubaa_ui/src/features/ygdk/home_flow.dart';
+import 'package:ubaa_ui/src/write/ygdk/draft.dart';
 import 'package:ubaa_ui/ubaa_ui.dart' show UiDestination;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -109,6 +114,106 @@ void main() {
     expect(find.text('填写阳光打卡信息'), findsOneWidget);
     expect(find.widgetWithText(TextField, '开始时间'), findsOneWidget);
   });
+  testWidgets('废弃的首页阳光读取保留内容，继任读取成功前不可新增打卡', (tester) async {
+    const limit = Duration(seconds: 5);
+    late final AsyncPause reading;
+    late final AsyncPause factory;
+    final previous = _RebuildingYgdkBackend();
+    final controller = (await tester.runAsync(() async {
+      reading = AsyncPause();
+      factory = AsyncPause();
+      final app = AppController(
+        backend: previous,
+        backendFactory: () async {
+          await factory.pause();
+          return _RebuildingYgdkBackend();
+        },
+        localAccountStore: await support.savedAccounts(),
+      );
+      await app.initialize().timeout(limit);
+      await app.recoverSession(refreshHomeAfter: false).timeout(limit);
+      await app.retryFeature(FeatureId.ygdk).timeout(limit);
+      return app;
+    }))!;
+    addTearDown(controller.dispose);
+    final draft = YgdkFormDraft();
+    addTearDown(draft.dispose);
+
+    Future<void> mountSnapshot() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: YgdkHomeFlow(
+              snapshot: controller.snapshots[FeatureId.ygdk]!,
+              formContext: YgdkFormContext(draft: draft),
+              query: const FeatureQuery(),
+              cacheEpoch: 0,
+              filter: '',
+              fallback: const SizedBox.shrink(),
+              onSubmit: (_) async => throw StateError('禁止提交'),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+    }
+
+    VoidCallback? addAction() => tester
+        .widget<FloatingActionButton>(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget is FloatingActionButton && widget.tooltip == '新增打卡',
+          ),
+        )
+        .onPressed;
+    Future<void>? pending;
+    Future<void>? recovering;
+    var readReleased = false;
+    try {
+      await mountSnapshot();
+      expect(addAction(), isNotNull);
+      await tester.runAsync(() async {
+        previous.pause = reading;
+        pending = controller.retryFeature(FeatureId.ygdk);
+        await reading.reached.timeout(limit);
+        previous.authError = const BackendException(
+          UbaaErrorCode.internalError,
+          clientDisposed: true,
+        );
+        recovering = controller.recoverSession(refreshHomeAfter: false);
+        await factory.reached.timeout(limit);
+        reading.release();
+        readReleased = true;
+        await pending!.timeout(limit);
+      });
+      await mountSnapshot();
+      final stale = controller.snapshots[FeatureId.ygdk]!;
+      expect(stale.status, FeatureLoadStatus.stale);
+      expect(stale.details.single.title, '合成运动项目');
+      expect(find.text('合成历史运动'), findsOneWidget);
+      expect([
+        for (final snapshots in [
+          controller.homeSnapshots,
+          controller.snapshots,
+        ])
+          snapshots[FeatureId.ygdk]!.details.single.action<YgdkSubmitAction>(),
+        addAction(),
+      ], everyElement(isNull));
+    } finally {
+      await tester.runAsync(() async {
+        if (!readReleased) reading.release();
+        factory.release();
+        await pending?.timeout(limit);
+        await recovering?.timeout(limit);
+      });
+    }
+    await tester.runAsync(
+      () => controller.retryFeature(FeatureId.ygdk).timeout(limit),
+    );
+    await mountSnapshot();
+    expect(addAction(), isNotNull);
+  });
+
   testWidgets('阳光记录局部失败保留概要并显示重试，不伪装没有记录', (tester) async {
     await _open(
       tester,
@@ -246,4 +351,46 @@ Future<void> _open(
   );
   await tester.pumpAndSettle();
   if (navigate) await openFeature(tester, FeatureId.ygdk);
+}
+
+class _RebuildingYgdkBackend extends support.FakeRecoveryBackend {
+  AsyncPause? pause;
+
+  @override
+  Future<FeatureResult> loadFeature(FeatureId feature) async {
+    if (feature != FeatureId.ygdk) return const FeatureResult.empty();
+    final wait = pause;
+    pause = null;
+    await wait?.pause();
+    return FeatureResult.success(
+      resolvedRoute: ConnectionMode.direct,
+      evidence: DataEvidence(
+        accountId: 'synthetic',
+        origin: DataOrigin.online,
+        fetchedAt: DateTime(2026, 9, 22),
+        complete: true,
+        savedForOffline: false,
+      ),
+      details: const [
+        FeatureDetail(
+          title: '合成运动项目',
+          actions: [
+            YgdkSubmitAction(
+              classifyId: 31,
+              itemId: 7,
+              eligibility: ActionEligibility.allowed,
+            ),
+          ],
+        ),
+      ],
+      overview: const YgdkOverview(
+        termCount: 1,
+        classifyId: 31,
+        classifyName: '合成体育',
+        defaultItemId: 7,
+        defaultItemName: '合成运动项目',
+        records: _records,
+      ),
+    );
+  }
 }

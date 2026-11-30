@@ -145,6 +145,58 @@ void main() {
     }
   }
 
+  for (final dispose in [false, true]) {
+    test('工厂仍在等待时${dispose ? '销毁' : '退出'}会结束首页重试', () async {
+      const limit = Duration(seconds: 5);
+      final factory = AsyncPause();
+      var reads = 0;
+      Future<FeatureResult> read() async {
+        reads++;
+        return const FeatureResult.success(
+          details: [FeatureDetail(title: '已撤销的读取')],
+        );
+      }
+
+      final previous = _PausedHomeBackend('原后端')..nextSpoc = read;
+      final next = _PausedHomeBackend('继任后端')..nextSpoc = read;
+      final controller = AppController(
+        backend: previous,
+        backendFactory: () async {
+          await factory.pause();
+          return next;
+        },
+        localAccountStore: await support.savedAccounts(),
+      );
+      addTearDown(controller.dispose);
+      await cachedHome(controller, previous);
+      await controller.recoverSession(refreshHomeAfter: false);
+      previous.dead = true;
+      final recovering = controller.recoverSession(refreshHomeAfter: false);
+      Future<void>? retry;
+      try {
+        await factory.reached.timeout(limit);
+        retry = controller.retryFeature(FeatureId.spoc);
+        if (dispose) {
+          controller.dispose();
+        } else {
+          await controller.logout().timeout(limit);
+        }
+        final snapshot = controller.homeSnapshots[FeatureId.spoc];
+        await retry.timeout(limit);
+        expect(next.disposed, 0);
+        expect(reads, 0);
+        expect(controller.homeSnapshots[FeatureId.spoc], same(snapshot));
+      } finally {
+        factory.release();
+        await recovering.timeout(limit);
+        await retry?.timeout(limit);
+      }
+      expect(next.disposed, 1);
+      expect(reads, 0);
+      expect(controller.homeSnapshots[FeatureId.spoc]!.details, isEmpty);
+    });
+  }
+
   test('持久账号末次校验期间重试首页来源，继任后端交付结果', () async {
     const limit = Duration(seconds: 5);
     final validation = _PausingAccountIndex();

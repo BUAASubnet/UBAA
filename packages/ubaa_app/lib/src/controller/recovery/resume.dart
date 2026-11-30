@@ -21,6 +21,12 @@ mixin ControllerDeferredRecovery on ControllerState {
     final requests = internalQueuedRecoveries.values.toList();
     internalQueuedRecoveries.clear();
     internalPendingHomeRecoveryEpoch = null;
+    final homeRetryCancelled = internalActiveRecovery?.homeRetryCancelled;
+    if ((internalDisposed || internalIsSigningOut) &&
+        homeRetryCancelled != null &&
+        !homeRetryCancelled.isCompleted) {
+      homeRetryCancelled.complete();
+    }
     for (final request in requests) {
       if (!request.completion.isCompleted) request.completion.complete();
     }

@@ -134,7 +134,13 @@ mixin ControllerRefresh on ControllerState {
     final policy = internalLoginForm.routePolicy;
     final account = internalLocalAccount?.id;
     final username = internalUser?.username;
-    await rebuilding;
+    // 退出时只解除重试等待，恢复流程继续负责释放迟到的后端。
+    final cancelled = internalActiveRecovery?.homeRetryCancelled.future;
+    if (cancelled == null) {
+      await rebuilding;
+    } else {
+      await Future.any([rebuilding, cancelled]);
+    }
     if (internalDisposed ||
         internalIsSigningOut ||
         internalPhase != AppPhase.home ||
@@ -681,6 +687,8 @@ mixin ControllerRefresh on ControllerState {
           snapshot.summary?.isNotEmpty == true;
       return snapshot.copyWith(
         status: hasContent ? FeatureLoadStatus.stale : FeatureLoadStatus.idle,
+        details: readonlyFeatureDetails(snapshot.details),
+        overview: readonlyFeatureOverview(snapshot.overview),
       );
     }
 

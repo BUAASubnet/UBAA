@@ -34,6 +34,11 @@ void showHomeSyncDetails(BuildContext context, HomeState home) {
     if (snapshot.status == FeatureLoadStatus.failure) return '更新失败';
     if (snapshot.refining || snapshot.status == FeatureLoadStatus.loading)
       return '正在更新';
+    if (snapshot.status == FeatureLoadStatus.idle) return '尚未更新';
+    if (snapshot.status == FeatureLoadStatus.stale)
+      return snapshot.evidence?.origin == DataOrigin.persisted
+          ? '显示已保存数据'
+          : '显示上次数据';
     if (snapshot.evidence?.complete == false) return '部分数据未更新完整';
     return switch (snapshot.evidence?.origin) {
       DataOrigin.persisted => '显示已保存数据',

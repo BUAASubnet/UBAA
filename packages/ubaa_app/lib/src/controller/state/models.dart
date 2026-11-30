@@ -216,6 +216,7 @@ final class RecoveryRequest {
   UbaaBackend? rebuiltBackend;
   final queriesAfterRebuild = <FeatureId, FeatureQuery>{};
   final completion = Completer<void>();
+  final homeRetryCancelled = Completer<void>();
 }
 
 const controllerRecoveryRetryDelays = [

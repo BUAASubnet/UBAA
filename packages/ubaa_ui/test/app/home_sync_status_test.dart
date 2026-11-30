@@ -57,11 +57,25 @@ void main() {
       bool failed = false,
       bool busy = false,
       bool incomplete = false,
+      bool abandoned = false,
     }) async {
       final sources = {
         FeatureId.exam: FeatureSnapshot(
           feature: FeatureId.exam,
-          status: failed ? FeatureLoadStatus.failure : FeatureLoadStatus.empty,
+          status: failed
+              ? FeatureLoadStatus.failure
+              : abandoned
+              ? FeatureLoadStatus.stale
+              : FeatureLoadStatus.empty,
+          evidence: abandoned
+              ? DataEvidence(
+                  accountId: 'synthetic',
+                  origin: DataOrigin.online,
+                  fetchedAt: old,
+                  complete: true,
+                  savedForOffline: false,
+                )
+              : null,
           error: failed
               ? const UiError(
                   code: UbaaErrorCode.networkError,
@@ -126,6 +140,13 @@ void main() {
       await tester.tap(statusText('部分更新失败'));
       await tester.pumpAndSettle();
       expect(find.text('${FeatureId.exam.title}：更新失败：连接失败'), findsOneWidget);
+      await tester.tap(find.text('关闭'));
+      await tester.pumpAndSettle();
+      await mount(abandoned: true);
+      await tester.tap(statusText('部分数据使用缓存'));
+      await tester.pumpAndSettle();
+      expect(find.text('${FeatureId.exam.title}：显示上次数据'), findsOneWidget);
+      expect(find.text('${FeatureId.schedule.title}：尚未更新'), findsOneWidget);
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
       await mount(cache: true, failed: true, busy: true);
