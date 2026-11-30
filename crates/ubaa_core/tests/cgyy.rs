@@ -104,6 +104,7 @@ fn 业务令牌失效时按旧版重建会话并只重放一次() {
 
 #[test]
 fn 业务登录明确拒绝后只清除仍在使用的_sso_cookie() {
+    // 同一条 401 响应通过 Set-Cookie 换新，无条件清除会误删新值。
     let root = std::env::temp_dir().join(format!(
         "ubaa-cgyy-sso-rejection-cookie-{}",
         std::process::id()
