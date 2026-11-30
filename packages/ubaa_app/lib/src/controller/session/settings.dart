@@ -13,13 +13,19 @@ import '../state/types.dart' show AppPhase;
 mixin ControllerSettings on ControllerState {
   Object? _queuedRouteSelection;
 
+  bool get hasQueuedRouteSelection => _queuedRouteSelection != null;
+
   @internal
   Future<void> internalSetRoutePolicyController(RoutePolicy value) async {
     if (internalDisposed || isLoggingIn || internalIsSigningOut) return;
     // 显式重建的登录提交按路线代次作废，路线选择不能等待工厂。
     if (internalActiveRecovery case final recovery?
-        when internalRebuildingBackend &&
-            internalBackendRebuildCompletion == null) {
+        when internalBackendRebuildCompletion == null &&
+            (internalRebuildingBackend || recovery.rebuiltBackend != null)) {
+      if (value == internalLoginForm.routePolicy) {
+        _queuedRouteSelection = null;
+        return;
+      }
       await _setRouteAfterRecovery(value, recovery);
       return;
     }
@@ -158,7 +164,8 @@ mixin ControllerSettings on ControllerState {
     await recovery.completion.future;
     if (!identical(_queuedRouteSelection, selection)) return;
     _queuedRouteSelection = null;
-    if (internalDisposed ||
+    if (!recovery.recoveredSessionPublished ||
+        internalDisposed ||
         internalIsSigningOut ||
         internalRebuildingBackend ||
         !identical(recovery.rebuiltBackend, internalBackend) ||

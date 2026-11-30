@@ -374,6 +374,7 @@ mixin ControllerOfflineStartup on ControllerState {
         internalUser = profile;
         internalInvalidateReadPlansAfterLogin(request);
       }
+      request.recoveredSessionPublished = result is ControllerRecoveredSession;
     }
 
     if (result case ControllerRecoveredSession(

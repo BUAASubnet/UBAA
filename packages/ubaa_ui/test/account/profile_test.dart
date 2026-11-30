@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_test_support/async_pause.dart';
+import 'package:ubaa_test_support/recovery.dart' show FakeRecoveryBackend;
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
 
@@ -14,6 +19,78 @@ const _profile = UserSummary(
 );
 
 void main() {
+  testWidgets('首页恢复重建期间点击已选的直连可撤回暂存路线', (tester) async {
+    final factory = AsyncPause();
+    final saved = ValueNotifier(RoutePolicy.direct);
+    addTearDown(saved.dispose);
+    final previous = _RouteBackend(saved);
+    final replacement = _RouteBackend(saved);
+    final controller = AppController(
+      backend: previous,
+      backendFactory: () async {
+        await factory.pause();
+        return replacement;
+      },
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: ListenableBuilder(
+          listenable: controller,
+          builder: (context, _) => UbaaMainShell(
+            initialDestination: UiDestination.home,
+            user: controller.user,
+            snapshots: controller.snapshots,
+            routePolicy: controller.loginForm.routePolicy,
+            connecting:
+                controller.sessionRecoveryStatus ==
+                SessionRecoveryStatus.restoring,
+            onRefresh: () async {},
+            onRetryFeature: (_) async {},
+            onFeatureQuery: (_, _) async {},
+            onLogout: () async {},
+            onLogoutAndClearAccount: () async {},
+            onRoutePolicyChanged: (policy) {
+              unawaited(controller.setRoutePolicy(policy));
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await openUtility(tester, '设置');
+    previous.authError = const BackendException(
+      UbaaErrorCode.internalError,
+      clientDisposed: true,
+    );
+    final recovering = controller.resumeSession();
+    try {
+      await tester.pump();
+      await tester.runAsync(
+        () => factory.reached.timeout(const Duration(seconds: 5)),
+      );
+      final webvpn = find.byKey(const ValueKey('route-policy-webvpn'));
+      final direct = find.byKey(const ValueKey('route-policy-direct'));
+      await tester.ensureVisible(webvpn);
+      await tester.tap(webvpn);
+      await tester.pump();
+      expect(tester.widget<ListTile>(direct).selected, isTrue);
+      await tester.ensureVisible(direct);
+      await tester.tap(direct);
+      expect(controller.hasQueuedRouteSelection, isFalse);
+    } finally {
+      factory.release();
+      await tester.pumpAndSettle();
+      await recovering;
+    }
+    expect(previous.requested, isEmpty);
+    expect(replacement.requested, isEmpty);
+    expect(saved.value, RoutePolicy.direct);
+    expect(controller.loginForm.routePolicy, RoutePolicy.direct);
+  });
+
   testWidgets('遮罩资料保持联系人保护且在线更新不退出个人页', (tester) async {
     final profile = ValueNotifier<UserSummary?>(
       UserSummary(
@@ -101,6 +178,27 @@ void main() {
     expect(find.text('new@example.invalid'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+}
+
+class _RouteBackend extends FakeRecoveryBackend
+    implements RoutePolicyBackend, RouteSettingsBackend {
+  _RouteBackend(this.saved);
+
+  final ValueNotifier<RoutePolicy> saved;
+  final requested = <RoutePolicy>[];
+
+  @override
+  Future<BackendRouteSettings> routeSettings() async => BackendRouteSettings(
+    defaultPolicy: saved.value,
+    activeRoutes: ConnectionMode.values,
+  );
+
+  @override
+  Future<BackendRouteSettings> setDefaultRoutePolicy(RoutePolicy policy) async {
+    requested.add(policy);
+    saved.value = policy;
+    return routeSettings();
+  }
 }
 
 Future<void> _tap(WidgetTester tester, String label) async {

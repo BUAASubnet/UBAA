@@ -382,6 +382,9 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       onLogout: () => _logoutLocalOwner(localOwner),
       onLogoutAndClearAccount: () => _logoutAndClearLocalData(localOwner),
       onRoutePolicyChanged: (value) {
+        if (value == _controller.loginForm.routePolicy &&
+            !_controller.hasQueuedRouteSelection)
+          return;
         unawaited(_controller.setRoutePolicy(value));
       },
     );

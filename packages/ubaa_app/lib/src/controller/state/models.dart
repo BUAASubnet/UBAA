@@ -215,6 +215,7 @@ final class RecoveryRequest {
   ConnectionMode? replacedRoute;
   bool replacedAllRoutes = false;
   UbaaBackend? rebuiltBackend;
+  bool recoveredSessionPublished = false;
   final queriesAfterRebuild = <FeatureId, FeatureQuery>{};
   final completion = Completer<void>();
   final homeRetryCancelled = Completer<void>();
