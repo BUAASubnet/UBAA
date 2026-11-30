@@ -10,10 +10,11 @@ import '../../support/host/recording_backend.dart';
 
 void main() {
   testWidgets('生产宿主将评教准备能力接到评教专属页', (tester) async {
+    final backend = FixtureRecordingBackend()..signedIn = true;
     await tester.pumpWidget(
       UbaaAppHost(
         preferenceValues: acceptedPrivacyPreferences(),
-        backend: FixtureRecordingBackend()..signedIn = true,
+        backend: backend,
         credentialVault: MemoryCredentialVault(),
         initialDestination: UiDestination.study,
       ),
@@ -26,6 +27,15 @@ void main() {
     );
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     expect(page.access, same(shell.evaluationAccess));
-    expect(page.access.prepareWrite, isNotNull);
+    expect(page.access.prepareWrite, isNotNull, reason: 'prepareWrite');
+    final intent = await page.access.prepareWrite!([
+      const EvaluationSubmitTarget(
+        rwid: 'task',
+        wjid: 'questionnaire',
+        kcdm: 'course',
+      ),
+    ]);
+    expect(intent.operation, WriteOperation.evaluationSubmitCourses);
+    expect(backend.evaluationTargets?.single.kcdm, 'course');
   });
 }

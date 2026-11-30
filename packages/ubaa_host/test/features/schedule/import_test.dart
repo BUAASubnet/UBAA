@@ -121,12 +121,19 @@ void main() {
     );
     final flow = tester.widget<ScheduleFlow>(find.byType(ScheduleFlow));
     expect(page.access, same(shell.scheduleAccess));
+    expect(page.access.loadTerms, isNotNull, reason: 'loadTerms');
     expect(flow.loadTerms, same(page.access.loadTerms));
+    expect(page.access.loadWeeks, isNotNull, reason: 'loadWeeks');
     expect(flow.loadWeeks, same(page.access.loadWeeks));
+    expect(
+      page.access.imports['selected']?.status,
+      ScheduleImportStatus.running,
+      reason: 'imports',
+    );
     expect(flow.imports, same(page.access.imports));
-    expect(flow.onSave, isNotNull);
+    expect(page.access.onSave, isNotNull, reason: 'onSave');
     expect(flow.onSave, same(page.access.onSave));
-    expect(flow.onCancelImport, isNotNull);
+    expect(page.access.onCancelImport, isNotNull, reason: 'onCancelImport');
     expect(flow.onCancelImport, same(page.access.onCancelImport));
     backend.task.pending.complete(
       const ScheduleImportProgress(
