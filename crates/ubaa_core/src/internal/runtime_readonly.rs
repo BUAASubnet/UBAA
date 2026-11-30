@@ -16,6 +16,7 @@ pub(super) struct ReadonlyOwner {
     business_cache_account: Option<String>,
     business_cache_stamp: Option<BusinessCacheStamp>,
     business_seeds: Box<BusinessSeeds>,
+    ygdk_login_revision: Option<u64>,
     #[cfg(test)]
     invalidate_hook: Option<Arc<dyn Fn() + Send + Sync>>,
 }
@@ -52,6 +53,7 @@ impl ClientRuntime {
             business_cache_account: None,
             business_cache_stamp: None,
             business_seeds: Box::default(),
+            ygdk_login_revision: None,
             #[cfg(test)]
             invalidate_hook: None,
         });
@@ -176,6 +178,13 @@ impl ClientRuntime {
             .is_none_or(crate::facade::SharedAccountGuard::retains_session)
     }
 
+    pub(crate) fn begin_ygdk_business_login(&mut self) {
+        if let (Some(cache), Some(owner)) = (&self.business_sessions, &mut self.readonly_generation)
+        {
+            owner.ygdk_login_revision = Some(cache.next_ygdk_login_revision());
+        }
+    }
+
     pub(crate) fn persist_business_session(&mut self) {
         let mode = self.mode();
         let (Some(cache), Some(owner)) = (&self.business_sessions, &self.readonly_generation)
@@ -214,15 +223,17 @@ impl ClientRuntime {
             tracing::warn!("业务会话缓存写回失败");
             return;
         };
-        let updated_scopes =
-            BusinessScope::ALL.map(|scope| changes.iter().any(|(key, _)| scope == *key));
         let store = Arc::clone(&self.store);
         let revision = self.session_revision;
         let lifecycle_generation = owner.generation;
-        let source = SeedSource(Weak::clone(&owner.state), lifecycle_generation);
+        let source = SeedSource {
+            state: Weak::clone(&owner.state),
+            lifecycle_generation,
+            ygdk_login_revision: owner.ygdk_login_revision,
+        };
         let revision_current = move || store.revision_matches_for_cache(revision).unwrap_or(false);
         let lifecycle_current = move || parent.lifecycle_generation() == lifecycle_generation;
-        if let Some(seeds) = cache.write_after_revision_check(
+        if let Some((seeds, updated_scopes)) = cache.write_after_revision_check(
             account,
             stamp,
             mode,
