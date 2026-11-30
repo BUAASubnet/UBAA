@@ -83,23 +83,92 @@ void _registerRaceTests() {
   });
 
   test('初始化读取资料期间改填账号后不发布旧账号的失败', () async {
+    const limit = Duration(seconds: 5);
     final backend = _PendingProfileBackend();
     final controller = AppController(backend: backend);
     addTearDown(controller.dispose);
     final initializing = controller.initialize();
-    await backend.profileStarted.future;
-
-    controller.setUsername('fixture-next-account');
-    backend.profile.completeError(
-      const BackendException(UbaaErrorCode.networkError),
-    );
-    await initializing;
+    try {
+      await backend.profileStarted.future.timeout(limit);
+      controller.setUsername('fixture-next-account');
+    } finally {
+      backend.profile.completeError(
+        const BackendException(UbaaErrorCode.invalidCredentials),
+      );
+      await initializing.timeout(limit);
+    }
 
     expect(controller.phase, AppPhase.login);
     expect(controller.loginForm.username, 'fixture-next-account');
     expect(controller.user, isNull);
     expect(controller.error, isNull);
     expect(controller.diagnostics.records, isEmpty);
+  });
+
+  for (final editUsername in [true, false]) {
+    for (final code in [
+      UbaaErrorCode.networkError,
+      UbaaErrorCode.updateRequired,
+    ]) {
+      test(
+        '初始化期间修改${editUsername ? '用户名' : '密码'}后保留 ${code.wireName}',
+        () async {
+          const limit = Duration(seconds: 5);
+          final backend = _PendingProfileBackend();
+          final controller = AppController(backend: backend);
+          addTearDown(controller.dispose);
+          final initializing = controller.initialize();
+          try {
+            await backend.profileStarted.future.timeout(limit);
+            if (editUsername) {
+              controller.setUsername('fixture-next-account');
+            } else {
+              controller.setPassword('fixture-next-password');
+            }
+          } finally {
+            backend.profile.completeError(BackendException(code));
+            await initializing.timeout(limit);
+          }
+          expect(controller.phase, AppPhase.login);
+          expect(controller.user, isNull);
+          expect(
+            controller.loginForm.username,
+            editUsername ? 'fixture-next-account' : '',
+          );
+          expect(
+            controller.loginForm.password,
+            editUsername ? '' : 'fixture-next-password',
+          );
+          expect(controller.error?.code, code);
+          final record = controller.diagnostics.records.single;
+          expect(record.code, code);
+          expect(record.operation, DiagnosticOperation.initialization);
+          expect(
+            record.initializationStage,
+            DiagnosticInitializationStage.sessionState,
+          );
+        },
+      );
+    }
+  }
+
+  test('初始化读取路线期间改填账号后丢弃迟到的路线设置', () async {
+    const limit = Duration(seconds: 5);
+    final backend = _DelayedRouteInitializeBackend();
+    final controller = AppController(backend: backend);
+    addTearDown(controller.dispose);
+    final initializing = controller.initialize();
+    try {
+      await backend.routeSettingsStarted.future.timeout(limit);
+      controller.setUsername('fixture-next-account');
+    } finally {
+      backend.releaseRouteSettings.complete();
+      await initializing.timeout(limit);
+    }
+    expect(controller.phase, AppPhase.login);
+    expect(controller.loginForm.routePolicy, RoutePolicy.auto);
+    expect(controller.loginForm.username, 'fixture-next-account');
+    expect(backend.authStatusCalls, 0);
   });
 
   test('controller 销毁后延迟登录不会继续读取用户或保存凭据', () async {

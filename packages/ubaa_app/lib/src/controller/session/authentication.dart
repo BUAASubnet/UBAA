@@ -50,10 +50,9 @@ mixin ControllerAuthentication on ControllerState {
       if (!canContinue()) return;
       if (internalBackend case final RouteSettingsBackend routeBackend) {
         final settings = await routeBackend.routeSettings();
-        if (!scope.isCurrent) return;
+        if (!canContinue()) return;
         internalApplyRouteSettings(settings);
         scope = AsyncOperationScope.capture(this);
-        if (!canContinue()) return;
       }
       final status = await internalBackend.authStatus();
       if (!canContinue()) return;
@@ -102,26 +101,38 @@ mixin ControllerAuthentication on ControllerState {
       }
       internalSetPhase(AppPhase.login);
     } on Object catch (error, stackTrace) {
-      if (!canContinue()) return;
+      if (!scope.isCurrent) return;
+      final formCurrent = _initializationFormIsCurrent(formRevision);
+      if (!formCurrent) {
+        final mapped = UbaaErrorMapper.fromObject(error);
+        if (mapped.kind != UbaaErrorKind.network &&
+            mapped.code != UbaaErrorCode.updateRequired) {
+          internalNeedsManualLogin(formRevision);
+          return;
+        }
+      }
       final failure = internalRecordFailure(
         error,
         DiagnosticOperation.initialization,
         stackTrace: stackTrace,
         initializationStage: stage,
       );
-      internalError = previousLoginError ?? failure;
-      internalSetPhase(AppPhase.login);
+      internalError = formCurrent ? previousLoginError ?? failure : failure;
+      if (!internalNeedsManualLogin(formRevision)) {
+        internalSetPhase(AppPhase.login);
+      }
     } finally {
       internalEndOperationTransition(activity);
     }
   }
 
+  bool _initializationFormIsCurrent(int formRevision) =>
+      !internalManualAuthenticationRequired &&
+      internalLoginFormRevision == formRevision;
+
   @internal
   bool internalNeedsManualLogin(int formRevision) {
-    if (!internalManualAuthenticationRequired &&
-        internalLoginFormRevision == formRevision) {
-      return false;
-    }
+    if (_initializationFormIsCurrent(formRevision)) return false;
     // 明确退出或改填账号后，后台不能接受残留旧会话；手动认证成功才
     // 重新允许会话恢复。恢复在途出现新输入也必须交还给当前登录表单。
     internalUser = null;
