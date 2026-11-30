@@ -163,4 +163,73 @@ void main() {
       );
     });
   });
+
+  testWidgets('首页来源详情区分本次部分更新、过期数据和完整在线更新', (tester) async {
+    final now = DateTime(2026, 11, 14, 9);
+    FeatureSnapshot online(
+      FeatureId feature,
+      FeatureLoadStatus status,
+      DateTime fetchedAt, {
+      bool complete = true,
+    }) => FeatureSnapshot(
+      feature: feature,
+      status: status,
+      evidence: DataEvidence(
+        accountId: 'synthetic',
+        origin: DataOrigin.online,
+        fetchedAt: fetchedAt,
+        complete: complete,
+        savedForOffline: false,
+      ),
+    );
+    final sources = {
+      FeatureId.ygdk: online(
+        FeatureId.ygdk,
+        FeatureLoadStatus.stale,
+        now,
+        complete: false,
+      ),
+      FeatureId.exam: online(
+        FeatureId.exam,
+        FeatureLoadStatus.stale,
+        now.subtract(const Duration(days: 1)),
+      ),
+    };
+    await withClock(Clock.fixed(now), () async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: UbaaMainShell(
+            user: null,
+            snapshots: sources,
+            routePolicy: RoutePolicy.auto,
+            onRefresh: () async {},
+            onRetryFeature: (_) async {},
+            onLogout: () async {},
+            onLogoutAndClearAccount: () async {},
+            onRoutePolicyChanged: (_) async {},
+            homeState: HomeState(
+              now: now,
+              sources: sources,
+              schedule: HomeScheduleState(
+                date: '2026-11-14',
+                snapshot: online(
+                  FeatureId.schedule,
+                  FeatureLoadStatus.success,
+                  now,
+                ),
+              ),
+              updatedAt: now,
+              projected: true,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('部分数据未更新完整'));
+      await tester.pumpAndSettle();
+      expect(find.text('${FeatureId.exam.title}：显示上次数据'), findsOneWidget);
+      expect(find.text('${FeatureId.schedule.title}：更新完成'), findsOneWidget);
+      expect(find.text('${FeatureId.ygdk.title}：部分数据未更新完整'), findsOneWidget);
+    });
+  });
 }
