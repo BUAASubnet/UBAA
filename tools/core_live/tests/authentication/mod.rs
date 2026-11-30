@@ -256,9 +256,9 @@ async fn 诊断按需导出并复用课堂脱敏规则() {
             assert!(!text.contains(secret));
         }
         if !login_fails {
-            assert!(text.contains(r#""body_capture":"redacted""#));
-            assert!(text.contains(r#""aUtHoRiZaTiOn":["[已隐藏]"]"#));
-            assert!(text.contains("_token=[已隐藏]"));
+            assert!(text.contains(r#""body_capture":"complete""#));
+            assert!(!text.contains("aUtHoRiZaTiOn"));
+            assert!(!text.contains("_token="));
         }
     }
 }

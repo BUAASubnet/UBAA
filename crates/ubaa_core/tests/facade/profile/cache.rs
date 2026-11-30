@@ -78,13 +78,8 @@ async fn 用户中心资料匹配才导出资料和激活链() {
             ));
             assert_eq!(transport.calls.load(Ordering::SeqCst), 4);
             assert!(report.contains("/serviceValidate"));
-            for marker in [
-                "synthetic-first-profile-response",
-                "synthetic-activation",
-                "synthetic-other-profile-response",
-            ] {
-                assert!(!report.contains(marker), "资料归属未确认时导出了 {marker}");
-            }
+            assert!(!report.contains("/api/uc/userinfo"));
+            assert!(!report.contains("/api/login"));
         } else {
             assert!(result.is_ok());
             assert!(report.contains("/api/uc/userinfo"));

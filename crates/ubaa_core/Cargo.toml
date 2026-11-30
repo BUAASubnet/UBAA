@@ -39,7 +39,7 @@ reqwest = { workspace = true, features = ["stream"] }
 rsa.workspace = true
 scraper.workspace = true
 serde.workspace = true
-serde_json = { workspace = true, features = ["arbitrary_precision"] }
+serde_json = { workspace = true, features = ["arbitrary_precision", "raw_value"] }
 sha1.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time", "fs", "io-util"] }
 toml.workspace = true

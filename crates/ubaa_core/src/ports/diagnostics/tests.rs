@@ -1,4 +1,5 @@
 use super::*;
+use base64::Engine as _;
 
 mod credential_redaction;
 
@@ -60,20 +61,29 @@ async fn 课堂异常正文和授权头在入缓冲前脱敏() {
     ] {
         assert!(!text.contains(secret));
     }
-    assert!(text.contains("mode=[已隐藏]"));
+    assert!(!text.contains("mode="));
 }
 
 #[test]
 fn 课堂诊断递归处理字符串化对象数组和混合大小写地址() {
-    let inner = json!([{"auth_key":"inner-secret","link":"  HtTpS://example.test/x?auth_key=url-secret","other":7}]);
-    let body = json!({"content":json!({"items":inner.to_string()}).to_string(),"link":"\tHTTP://example.test/x?ticket=outer-secret"});
-    let masked = redact::body("https://example.test/", body.to_string().as_bytes()).unwrap();
-    assert!(!masked.contains("-secret"));
-    let outer: Value = serde_json::from_str(&masked).unwrap();
-    let middle: Value = serde_json::from_str(outer["content"].as_str().unwrap()).unwrap();
-    let items: Value = serde_json::from_str(middle["items"].as_str().unwrap()).unwrap();
-    assert_eq!(items[0]["auth_key"], "[已隐藏]");
-    assert_eq!(items[0]["other"], 7);
+    let inner = json!({"pptimgurl":"https://example.test/fixture-slide","other":7});
+    let data = json!({"list":[{"content":inner.to_string()}],"content":inner.to_string(),
+        "link":"\tHTTP://example.test/x?ticket=outer-secret"});
+    let response = HttpResponse::new(
+        200,
+        "https://classroom.msa.buaa.edu.cn/pptnote/v1/schedule/search-ppt",
+        data.to_string().into_bytes(),
+    );
+    let projected = projection::response(&response, "complete");
+    let masked = projected["body"].as_str().unwrap();
+    assert!(!masked.contains("fixture-slide"));
+    assert!(!masked.contains("outer-secret"));
+    let outer: Value = serde_json::from_str(masked).unwrap();
+    let nested: Value =
+        serde_json::from_str(outer["list"][0]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(nested["pptimgurl"], "[已隐藏:字符串:17-64:网址]");
+    assert_eq!(nested["other"], "[已隐藏:数字:1-4]");
+    assert_eq!(outer["content"], "[已隐藏:字符串:17-64:其他]");
 }
 
 #[test]
@@ -82,18 +92,20 @@ fn 课堂诊断遮盖跳转片段中的敏感键() {
         "/x#Ticket=fragment-secret&keep=ok",
         "/x?username=query-secret#/player?auth_key=fragment-secret&keep=ok",
     ] {
-        let mut response = HttpResponse::new(302, "https://example.test/start", vec![]);
+        let mut response = HttpResponse::new(302, "https://sso.buaa.edu.cn/start", vec![]);
         response
             .headers
             .insert("Location".into(), vec![target.into()]);
-        let safe = &redact::headers(&response.final_url, &response)["Location"][0];
-        assert!(!safe.contains("-secret"));
-        assert!(safe.contains("keep=ok"));
+        let safe = projection::response(&response, "complete");
+        assert_eq!(
+            safe["headers"]["Location"],
+            json!(["https://sso.buaa.edu.cn/x"])
+        );
     }
 }
 
 #[tokio::test]
-async fn 课堂两主机及网关快照按请求或响应地址遮盖全部cookie值() {
+async fn 课堂两主机及网关快照全面省略_cookie() {
     let diagnostics = RawDiagnostics::default();
     diagnostics.enable();
     let owner = bind(&diagnostics);
@@ -144,11 +156,7 @@ async fn 课堂两主机及网关快照按请求或响应地址遮盖全部cooki
     let report: Value = serde_json::from_str(&diagnostics.export_json()).unwrap();
     for record in report["records"].as_array().unwrap() {
         let headers = &record["response"]["headers"];
-        assert_eq!(headers["Cookie"], json!(["mode=[已隐藏]; SID=[已隐藏]"]));
-        assert_eq!(
-            headers["Set-Cookie"],
-            json!(["other=[已隐藏]; Path=/x; Secure", "another=[已隐藏]"])
-        );
+        assert_eq!(headers, &json!({}));
     }
 }
 
@@ -170,7 +178,7 @@ impl HttpTransport for Fixture {
 }
 
 #[tokio::test]
-async fn 原始响应保留未知字段重复响应头和重试顺序() {
+async fn 导出遮蔽未知字段和头并保留重试顺序() {
     let diagnostics = RawDiagnostics::default();
     let transport = RecordingTransport {
         inner: Fixture,
@@ -200,16 +208,11 @@ async fn 原始响应保留未知字段重复响应头和重试顺序() {
     let report: Value = serde_json::from_str(&diagnostics.export_json()).unwrap();
     assert_eq!(report["records"].as_array().unwrap().len(), 2);
     assert_eq!(report["records"][1]["request_id"], 2);
-    assert_eq!(
-        report["records"][0]["response"]["headers"]["Set-Cookie"],
-        json!(["fixture=one", "fixture=two"])
-    );
-    assert!(
-        report["records"][0]["response"]["body"]
-            .as_str()
-            .unwrap()
-            .contains("fixture-secret")
-    );
+    assert_eq!(report["records"][0]["response"]["headers"], json!({}));
+    let body: Value =
+        serde_json::from_str(report["records"][0]["response"]["body"].as_str().unwrap()).unwrap();
+    assert_eq!(body["STATUS"], "[已隐藏:字符串:1-4:纯数字]");
+    assert_eq!(body["token"], "[已隐藏:字符串:5-16:其他]");
 }
 
 struct DiagnosticFixtureTransport(Mutex<VecDeque<(HttpRequest, HttpResponse)>>);
@@ -255,7 +258,7 @@ fn route_url(route: ConnectionMode, direct: &str) -> String {
 }
 
 #[tokio::test]
-async fn 门锁诊断遮蔽专用显示材料并保留普通字段() {
+async fn 门锁诊断遮蔽专用显示材料并保留业务码() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let url = route_url(
             route,
@@ -290,11 +293,11 @@ async fn 门锁诊断遮蔽专用显示材料并保留普通字段() {
         let record = &report["records"][0];
         assert!(record["elapsed_ms"].is_u64());
         assert_eq!(record["response"]["status"], 200);
-        assert_eq!(record["response"]["body_capture"], "redacted");
+        assert_eq!(record["response"]["body_capture"], "complete");
         let body: Value =
             serde_json::from_str(record["response"]["body"].as_str().unwrap()).unwrap();
         assert_eq!(body["code"], 200);
-        assert_eq!(body["message"], "读取成功");
+        assert_eq!(body["message"], "[已隐藏:字符串:1-4:含中文]");
     }
 }
 
@@ -338,15 +341,23 @@ async fn 单点登录诊断遮蔽验证码地址图片和登录页挑战() {
         for record in &report["records"].as_array().unwrap()[..2] {
             assert!(record["elapsed_ms"].is_u64());
             assert_eq!(record["response"]["status"], 200);
-            assert_eq!(record["response"]["body_capture"], "redacted");
+            assert_eq!(record["response"]["body_capture"], "complete");
         }
         assert_eq!(report["records"][1]["response"]["body_bytes"], image.len());
         assert_eq!(
             report["records"][1]["response"]["headers"]["Content-Type"],
             json!(["image/jpeg"])
         );
-        assert_eq!(report["records"][2]["url"], unrelated);
-        assert_eq!(report["records"][2]["response"]["body"], "ordinary body");
+        assert_eq!(
+            report["records"][2]["url"],
+            if route == ConnectionMode::Direct {
+                "[已隐藏]"
+            } else {
+                "WebVPN(d.buaa.edu.cn) → [已隐藏]"
+            }
+        );
+        assert!(!text.contains("ordinary body"));
+        assert!(!text.contains("ordinary-id"));
     }
 }
 
@@ -436,7 +447,7 @@ fn cgyy_diagnostic_exchanges(route: ConnectionMode) -> Vec<(HttpRequest, HttpRes
 }
 
 #[tokio::test]
-async fn 研讨室诊断遮蔽凭据并保留普通字段() {
+async fn 研讨室诊断遮蔽凭据并保留验证码校验结果() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let diagnostics = RawDiagnostics::default();
         diagnostics.enable();
@@ -477,29 +488,31 @@ async fn 研讨室诊断遮蔽凭据并保留普通字段() {
             let sso = &records[0]["response"];
             assert_eq!(sso["status"], 302);
             assert_eq!(sso["headers"]["Location"], json!([CGYY_MOBILE_RESERVATION]));
-            assert_eq!(
-                sso["headers"]["Set-Cookie"],
-                json!([
-                    "sso_buaa_zhjs_token=[已隐藏]; Path=/venue-zhjs-server/; Secure",
-                    "view=compact; Path=/"
-                ])
-            );
-            assert_eq!(records[1]["response"]["body"], "合成认证响应");
+            assert!(sso["headers"].get("Set-Cookie").is_none());
         } else {
-            assert_eq!(records[0]["response"]["body"], "合成认证响应");
             assert_eq!(records[1]["response"]["status"], 200);
-            assert_eq!(records[1]["response"]["body_capture"], "redacted");
+            assert_eq!(records[1]["response"]["body_capture"], "complete");
         }
+        assert!(!text.contains("合成认证响应"));
         let body = |index: usize| -> Value {
             serde_json::from_str(records[index]["response"]["body"].as_str().unwrap()).unwrap()
         };
         let login = body(2);
-        assert_eq!(login["message"], "合成业务登录");
-        assert_eq!(login["data"]["token"]["access_token"], "[已隐藏]");
+        assert_eq!(login["message"], "[已隐藏:字符串:5-16:含中文]");
+        assert_eq!(
+            login["data"]["token"]["access_token"],
+            "[已隐藏:字符串:17-64:其他]"
+        );
         let captcha = body(3);
-        assert_eq!(captcha["data"]["success"], true);
-        assert_eq!(captcha["data"]["repData"]["secretKey"], "[已隐藏]");
-        assert_eq!(captcha["data"]["repData"]["token"], "[已隐藏]");
+        assert_eq!(captcha["data"]["success"], "[已隐藏:布尔]");
+        assert_eq!(
+            captcha["data"]["repData"]["secretKey"],
+            "[已隐藏:字符串:5-16:其他]"
+        );
+        assert_eq!(
+            captcha["data"]["repData"]["token"],
+            "[已隐藏:字符串:17-64:其他]"
+        );
         assert_eq!(body(4), json!({"code": 200, "data": {"success": true}}));
     }
 }
@@ -557,7 +570,7 @@ async fn 完整诊断请求侧只记录方法和地址() {
         assert_eq!(records.len(), 2);
         for (record, url) in records.iter().zip([login, check]) {
             assert_eq!(record["method"], json!(super::super::HttpMethod::Post));
-            assert_eq!(record["url"], url);
+            assert_eq!(record["url"], projection::url(&url));
             assert!(record["elapsed_ms"].is_u64());
             assert_eq!(record["response"]["status"], 200);
         }
@@ -592,41 +605,20 @@ async fn 放不下的新暂存不淘汰先前暂存() {
     let diagnostics = RawDiagnostics::default();
     diagnostics.enable();
     let owner = bind(&diagnostics);
-    let transport = RecordingTransport {
-        inner: Fixture,
-        diagnostics: diagnostics.clone(),
-        route: ConnectionMode::Direct,
-    };
-    let confirmed = "https://example.test/confirmed";
     for index in 0..32 {
         let length = if index == 31 { 768 } else { 1024 } * 1024;
-        diagnostics
-            .capture_for(
-                owner,
-                transport.capture(
-                    super::super::HttpMethod::Get,
-                    confirmed.into(),
-                    false,
-                    async { Ok(HttpResponse::new(200, confirmed, vec![b'x'; length])) },
-                ),
-            )
-            .await
-            .unwrap();
+        let id = diagnostics
+            .capture_for(owner, async { diagnostics.begin().unwrap() })
+            .await;
+        diagnostics.push(&id, &json!({"response": {"body":"x".repeat(length)}}));
     }
     let attempt = diagnostics.pending(diagnostics.generation());
     attempt
         .scope(async {
-            transport
-                .execute(HttpRequest::get("https://example.test/first-pending"))
-                .await
-                .unwrap();
-            let large = "https://example.test/binary-captcha";
-            transport
-                .capture(super::super::HttpMethod::Get, large.into(), false, async {
-                    Ok(HttpResponse::new(200, large, vec![0xff; 256 * 1024]))
-                })
-                .await
-                .unwrap();
+            let id = diagnostics.begin().unwrap();
+            diagnostics.push(&id, &json!({"url":"https://sso.buaa.edu.cn/login"}));
+            let id = diagnostics.begin().unwrap();
+            diagnostics.push(&id, &json!({"response": {"body":"x".repeat(256 * 1024)}}));
         })
         .await;
     let journal = diagnostics.lock();
@@ -634,7 +626,7 @@ async fn 放不下的新暂存不淘汰先前暂存() {
         journal
             .records
             .iter()
-            .any(|record| record.text.contains("first-pending"))
+            .any(|record| record.text.contains("sso.buaa.edu.cn/login"))
     );
     assert_eq!(journal.records.len(), 33);
     assert_eq!(journal.dropped, 1);
@@ -664,7 +656,7 @@ async fn 清空诊断后忽略上一轮请求的迟到响应() {
 }
 
 #[tokio::test]
-async fn 非文本响应无损导出且传输失败不伪造响应() {
+async fn 非文本响应只保留类别和字节数且传输失败不伪造响应() {
     let diagnostics = RawDiagnostics::default();
     diagnostics.enable();
     let owner = bind(&diagnostics);
@@ -692,7 +684,8 @@ async fn 非文本响应无损导出且传输失败不伪造响应() {
         )
         .await
         .unwrap();
-    let error = crate::error::UbaaError::upstream_changed("合成错误");
+    let error = crate::error::UbaaError::upstream_changed("合成错误")
+        .with_diagnostic("parse", "response_shape_invalid");
     diagnostics
         .capture_for(
             owner,
@@ -707,14 +700,24 @@ async fn 非文本响应无损导出且传输失败不伪造响应() {
         .unwrap_err();
     let report: Value = serde_json::from_str(&diagnostics.export_json()).unwrap();
     let response = &report["records"][0]["response"];
-    assert_eq!(response["body_encoding"], "base64");
+    assert_eq!(response["body_encoding"], "utf8");
+    assert_eq!(response["body_bytes"], bytes.len());
+    let body: Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
     assert_eq!(
-        base64::engine::general_purpose::STANDARD
-            .decode(response["body"].as_str().unwrap())
-            .unwrap(),
-        bytes
+        body,
+        json!({"category":"binary","body_bytes":4,"empty":false})
+    );
+    assert!(
+        !report
+            .to_string()
+            .contains(&base64::engine::general_purpose::STANDARD.encode(bytes))
     );
     assert!(report["records"][1].get("response").is_none());
-    assert!(report["records"][1].get("transport_error").is_some());
+    let diagnostic = &report["records"][1]["transport_error"]["diagnostic"];
+    assert_eq!(diagnostic["stage"], "parse");
+    assert_eq!(diagnostic["reason"], "response_shape_invalid");
     assert_eq!(report["unfinished_requests"], 0);
 }
+
+#[path = "tests/allowlist.rs"]
+mod allowlist;

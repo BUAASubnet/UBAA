@@ -20,7 +20,7 @@ use crate::connection_codec::{decrypt_host, encrypt_host};
 use crate::domain::{ConnectionMode, RoutePolicy};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 
-const WEBVPN_HOST: &str = "d.buaa.edu.cn";
+pub(crate) const WEBVPN_HOST: &str = "d.buaa.edu.cn";
 const GATEWAY_HOST: &str = "gw.buaa.edu.cn";
 const GATEWAY_PORT: u16 = 80;
 pub(crate) mod control;
@@ -495,7 +495,7 @@ pub(crate) fn business_redirect_target(current: &str, location: &str) -> Result<
     Ok(routed)
 }
 
-fn is_webvpn_protocol_segment(segment: &str) -> bool {
+pub(crate) fn is_webvpn_protocol_segment(segment: &str) -> bool {
     matches!(segment, "http" | "https" | "ws" | "wss")
         || ["http-", "https-", "ws-", "wss-"]
             .iter()

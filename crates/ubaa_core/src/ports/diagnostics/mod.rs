@@ -1,10 +1,9 @@
-//! 用户主动导出的原始学校响应，仅保存在当前客户端的内存中。
+//! 用户主动导出的学校请求诊断，仅保存在当前客户端的内存中。
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
-use base64::Engine;
 use serde_json::{Value, json};
 
 use super::{HttpFileRange, HttpRequest, HttpResponse, HttpTransferObserver, HttpTransport};
@@ -13,12 +12,12 @@ use crate::{
     error::Result,
     facade::SharedAccountGuard,
 };
-mod redact;
+mod projection;
 
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 256;
 
-/// 原始响应的本机内存缓冲；不实现 Debug，避免日志输出响应数据。
+/// 请求诊断的本机内存缓冲。
 #[derive(Clone, Default)]
 pub struct RawDiagnostics(Arc<Mutex<Journal>>);
 
@@ -221,7 +220,7 @@ impl RawDiagnostics {
         }
     }
 
-    /// 只在用户主动导出时调用，内容可能包含个人数据和认证凭据。
+    /// 只在用户主动导出时调用。
     #[must_use]
     pub fn export_json(&self) -> String {
         let binding = self.lock().binding.clone();
@@ -265,8 +264,8 @@ impl RawDiagnostics {
             "started_requests": journal.sequence,
             "completed_requests": journal.completed,
             "unfinished_requests": journal.sequence.saturating_sub(journal.completed),
-            "redacted": false,
-            "redaction_scope": "selected_fields",
+            "redacted": true,
+            "redaction_scope": "allowlisted_fields",
             "records": records,
         })
         .to_string()
@@ -535,34 +534,12 @@ impl<T: HttpTransport> RecordingTransport<T> {
         if let Some(id) = id {
             let mut record = json!({
                 "request_id": id.sequence, "route": self.route,
-                "method": method, "url": redact::url(&url),
+                "method": method, "url": projection::url(&url),
                 "started_at_unix_ms": started, "elapsed_ms": timer.elapsed().as_millis(),
             });
             match &result {
                 Ok((response, capture)) => {
-                    let masked = redact::body(&url, &response.body);
-                    let capture = if masked.is_some() {
-                        "redacted"
-                    } else {
-                        *capture
-                    };
-                    let (encoding, body) = if let Some(text) = masked {
-                        ("utf8", text)
-                    } else {
-                        match std::str::from_utf8(&response.body) {
-                            Ok(text) => ("utf8", text.to_owned()),
-                            Err(_) => (
-                                "base64",
-                                base64::engine::general_purpose::STANDARD.encode(&response.body),
-                            ),
-                        }
-                    };
-                    record["response"] = json!({
-                        "status": response.status, "url": redact::url(&response.final_url),
-                        "headers": redact::headers(&url, response), "body": body, "body_encoding": encoding,
-                        "body_bytes": response.body.len(),
-                        "body_capture": capture,
-                    });
+                    record["response"] = projection::response(response, capture);
                 }
                 Err(error) => {
                     record["transport_error"] =

@@ -110,36 +110,47 @@ async fn 业务认证诊断遮蔽已证端点的凭据和身份字段() {
             assert!(record["elapsed_ms"].is_u64());
             assert_eq!(record["response"]["status"], 200);
         }
-        assert_eq!(response_json(&records[0])["data"]["reservationTotalNum"], 4);
-        assert_eq!(response_json(&records[1])["data"]["success"], true);
-        assert_eq!(response_json(&records[2])["data"]["keep"], "财务登录");
-        assert_eq!(response_json(&records[3])["code"], 200);
-        assert_eq!(response_json(&records[3])["data"]["uid"], 7);
+        assert_eq!(
+            response_json(&records[0])["data"]["reservationTotalNum"],
+            "[已隐藏:数字:1-4]"
+        );
+        assert_eq!(
+            response_json(&records[1])["data"]["success"],
+            "[已隐藏:布尔]"
+        );
+        assert_eq!(
+            response_json(&records[2])["data"]["keep"],
+            "[已隐藏:字符串:1-4:含中文]"
+        );
+        assert_eq!(response_json(&records[3])["code"], "[已隐藏:数字:1-4]");
+        assert_eq!(
+            response_json(&records[3])["data"]["uid"],
+            "[已隐藏:数字:1-4]"
+        );
         assert_eq!(response_json(&records[5])["STATUS"], "0");
         assert_eq!(
             response_json(&records[7])["data"]["idCardTypeName"],
-            "示例证件类型"
+            "[已隐藏:字符串:5-16:含中文]"
         );
         assert_eq!(response_json(&records[8])["code"], "0");
         assert_eq!(
-            response_json(&records[9])["data"]["college"]["collegeName"],
-            "示例学院"
-        );
-        assert!(
-            records[10]["url"]
-                .as_str()
-                .unwrap()
-                .ends_with("?code=ordinary-code")
+            response_json(&records[9])["data"]["id"],
+            "[已隐藏:数字:1-4]"
         );
         assert_eq!(
+            response_json(&records[9])["data"]["college"]["collegeName"],
+            "[已隐藏:字符串:1-4:含中文]"
+        );
+        assert!(!text.contains("ordinary-code"));
+        assert_eq!(
             response_json(&records[10])["data"]["token"],
-            "ordinary-token"
+            "[已隐藏:字符串:5-16:其他]"
         );
     }
 }
 
 #[tokio::test]
-async fn 诊断遮蔽认证跳转的参数并保留普通查询与片段() {
+async fn 诊断删除认证跳转查询和片段并保留已知路由() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let routed = |direct| route_url(route, direct);
         let finance = routed(
@@ -188,26 +199,36 @@ async fn 诊断遮蔽认证跳转的参数并保留普通查询与片段() {
             assert!(record["elapsed_ms"].is_u64());
             assert_eq!(record["response"]["status"], 302);
         }
-        assert!(records[0]["url"].as_str().unwrap().ends_with("sysid=wscx"));
-        let location = |index: usize| {
-            records[index]["response"]["headers"]["Location"][0]
+        assert!(
+            records[0]["url"]
                 .as_str()
                 .unwrap()
-        };
-        assert!(location(1).contains("#/home?code="));
-        assert!(location(1).ends_with("&view=compact"));
-        assert!(location(2).starts_with("/h5/index.html#/cas/?cas="));
-        assert!(location(3).starts_with("?loginName="));
-        assert!(location(4).ends_with("&Func=ordinary-function"));
-        assert!(
-            location(5).ends_with("#/other?code=ordinary-fragment"),
-            "{route:?}"
+                .ends_with("icw.buaa.edu.cn/jump.aspx")
         );
+        for (index, expected) in [
+            "https://chaxun.icw.buaa.edu.cn/gxzhcxzhb/login",
+            "https://ygdk.buaa.edu.cn/",
+            "https://booking.lib.buaa.edu.cn/[已隐藏]/index.html",
+            "https://iclass.buaa.edu.cn:8346/",
+            "https://print.lib.buaa.edu.cn/api/client/Auth/UniEntry",
+            "https://ygdk.buaa.edu.cn/",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let target = records[index]["response"]["headers"]["Location"][0]
+                .as_str()
+                .unwrap();
+            assert!(target.ends_with(expected), "{route:?}：{target}");
+            assert!(!target.contains(['?', '#']));
+        }
+        assert!(!text.contains("sysid"));
+        assert!(!text.contains("ordinary-"));
     }
 }
 
 #[tokio::test]
-async fn 诊断遮蔽已证会话_cookie_且保留同名域外值() {
+async fn 诊断省略会话_cookie_和同名域外值() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let cases = [
             ("https://sso.buaa.edu.cn/login", "CASTGC"),
@@ -276,21 +297,24 @@ async fn 诊断遮蔽已证会话_cookie_且保留同名域外值() {
             "{route:?} 的会话 Cookie 进入了诊断"
         );
         let records = records(&text);
-        for (record, (_, name)) in records.iter().zip(cases) {
-            assert!(record["elapsed_ms"].is_u64());
-            assert_eq!(record["response"]["status"], 200);
-            assert_eq!(
-                record["response"]["headers"]["Set-Cookie"],
-                json!([
-                    format!("{name}=[已隐藏]; Path=/; Secure"),
-                    "view=compact; Path=/",
-                ])
-            );
-        }
         assert_eq!(
-            records.last().unwrap()["response"]["headers"]["Set-Cookie"],
-            json!(["client.oauth2_token=ordinary; Path=/"])
+            records.len(),
+            cases.len()
+                + if route == ConnectionMode::WebVpn {
+                    2
+                } else {
+                    1
+                }
         );
+        for record in records {
+            assert!(record["elapsed_ms"].is_u64());
+            assert!(matches!(
+                record["response"]["status"].as_u64(),
+                Some(200 | 302)
+            ));
+            assert!(record["response"]["headers"].get("Set-Cookie").is_none());
+        }
+        assert!(!text.contains("client.oauth2_token"));
     }
 }
 
@@ -308,7 +332,7 @@ async fn assert_loan_list_cookie_redacted(route: ConnectionMode) {
     assert!(!text.contains("fixture-loan-refresh"), "{route:?}");
     assert_eq!(
         records(&text)[0]["response"]["headers"]["Set-Cookie"],
-        json!(["meta-opac.session=[已隐藏]; Path=/meta-local; Secure; HttpOnly"])
+        Value::Null
     );
 }
 
@@ -322,84 +346,87 @@ async fn 网关诊断遮蔽借阅列表刷新会话() {
     assert_loan_list_cookie_redacted(ConnectionMode::WebVpn).await;
 }
 
+fn disk_exchanges(route: ConnectionMode) -> Vec<(HttpRequest, HttpResponse)> {
+    let routed = |direct| route_url(route, direct);
+    let signin = routed(
+        "https://bhpan.buaa.edu.cn/oauth2/signin?login_challenge=fixture-private-challenge&ignored=keep",
+    );
+    let relative = url::Url::parse(&signin).unwrap();
+    let signin_location = &relative[url::Position::BeforePath..];
+    let authrequest = json!([
+        "GET",
+        "https://object.test/file?signature=fixture-private-signature",
+        "Authorization: fixture-private-object"
+    ]);
+    let completion = routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/oscompleteupload");
+    let complete_request = json!([
+        "POST",
+        "https://object.test/complete",
+        "Authorization: fixture-private-complete"
+    ]);
+    let multipart = format!(
+        "--fixture\r\nContent-Type: application/xml\r\n\r\n<Complete/>\r\n--fixture\r\nContent-Type: application/json\r\n\r\n{{\"authrequest\":{complete_request}}}\r\n--fixture--\r\n"
+    );
+    Vec::from([
+        redirect_exchange(
+            &routed("https://bhpan.buaa.edu.cn/anyshare/oauth2/login"),
+            signin_location,
+        ),
+        (
+            HttpRequest::get(&signin),
+            HttpResponse::new(302, &signin, Vec::new()),
+        ),
+        json_exchange(
+            HttpRequest::post(
+                routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/osdownload"),
+                Vec::new(),
+            ),
+            &json!({"authrequest":authrequest,"docid":"ordinary-doc"}),
+        ),
+        json_exchange(
+            HttpRequest::post(
+                routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/osbeginupload"),
+                Vec::new(),
+            ),
+            &json!({"authrequest":["PUT","https://object.test/upload","Authorization: fixture-private-upload"],"rev":"ordinary-rev"}),
+        ),
+        json_exchange(
+            HttpRequest::post(
+                routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/osuploadpart"),
+                Vec::new(),
+            ),
+            &json!({"authrequests":{"1":["PUT","https://object.test/part","Authorization: fixture-private-part"]}}),
+        ),
+        (
+            HttpRequest::post(&completion, Vec::new()),
+            HttpResponse::new(200, &completion, multipart.into_bytes()),
+        ),
+        json_exchange(
+            HttpRequest::post(
+                routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/batchdownload"),
+                Vec::new(),
+            ),
+            &json!({"url":"https://object.test/fixture-private-zip","keep":true}),
+        ),
+        json_exchange(
+            HttpRequest::get(routed(
+                "https://bhpan.buaa.edu.cn/api/doc-share/v1/docs-shared-with-anyone",
+            )),
+            &json!({"entries":[{"link_configs":[{"title":"示例分享","password":"fixture-private-share"}]}]}),
+        ),
+        json_exchange(
+            HttpRequest::get(routed(
+                "https://bhpan.buaa.edu.cn/api/shared-link/v1/document/folder/fixture-item?type=anonymous",
+            )),
+            &json!([{"id":"ordinary-share","password":"fixture-private-other-share"}]),
+        ),
+    ])
+}
+
 #[tokio::test]
 async fn 云盘诊断遮盖签名地址对象授权与分享材料() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-        let routed = |direct| route_url(route, direct);
-        let signin = routed(
-            "https://bhpan.buaa.edu.cn/oauth2/signin?login_challenge=fixture-private-challenge&ignored=keep",
-        );
-        let relative = url::Url::parse(&signin).unwrap();
-        let signin_location = &relative[url::Position::BeforePath..];
-        let authrequest = json!([
-            "GET",
-            "https://object.test/file?signature=fixture-private-signature",
-            "Authorization: fixture-private-object"
-        ]);
-        let completion = routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/oscompleteupload");
-        let complete_request = json!([
-            "POST",
-            "https://object.test/complete",
-            "Authorization: fixture-private-complete"
-        ]);
-        let multipart = format!(
-            "--fixture\r\nContent-Type: application/xml\r\n\r\n<Complete/>\r\n--fixture\r\nContent-Type: application/json\r\n\r\n{{\"authrequest\":{complete_request}}}\r\n--fixture--\r\n"
-        );
-        let cases = [
-            redirect_exchange(
-                &routed("https://bhpan.buaa.edu.cn/anyshare/oauth2/login"),
-                signin_location,
-            ),
-            (
-                HttpRequest::get(&signin),
-                HttpResponse::new(302, &signin, Vec::new()),
-            ),
-            json_exchange(
-                HttpRequest::post(
-                    routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/osdownload"),
-                    Vec::new(),
-                ),
-                &json!({"authrequest":authrequest,"docid":"ordinary-doc"}),
-            ),
-            json_exchange(
-                HttpRequest::post(
-                    routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/osbeginupload"),
-                    Vec::new(),
-                ),
-                &json!({"authrequest":["PUT","https://object.test/upload","Authorization: fixture-private-upload"],"rev":"ordinary-rev"}),
-            ),
-            json_exchange(
-                HttpRequest::post(
-                    routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/osuploadpart"),
-                    Vec::new(),
-                ),
-                &json!({"authrequests":{"1":["PUT","https://object.test/part","Authorization: fixture-private-part"]}}),
-            ),
-            (
-                HttpRequest::post(&completion, Vec::new()),
-                HttpResponse::new(200, &completion, multipart.into_bytes()),
-            ),
-            json_exchange(
-                HttpRequest::post(
-                    routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/batchdownload"),
-                    Vec::new(),
-                ),
-                &json!({"url":"https://object.test/fixture-private-zip","keep":true}),
-            ),
-            json_exchange(
-                HttpRequest::get(routed(
-                    "https://bhpan.buaa.edu.cn/api/doc-share/v1/docs-shared-with-anyone",
-                )),
-                &json!({"entries":[{"link_configs":[{"title":"示例分享","password":"fixture-private-share"}]}]}),
-            ),
-            json_exchange(
-                HttpRequest::get(routed(
-                    "https://bhpan.buaa.edu.cn/api/shared-link/v1/document/folder/fixture-item?type=anonymous",
-                )),
-                &json!([{"id":"ordinary-share","password":"fixture-private-other-share"}]),
-            ),
-        ];
-        let text = record_exchanges(route, cases.into()).await;
+        let text = record_exchanges(route, disk_exchanges(route)).await;
         assert!(
             !text.contains("fixture-private-"),
             "{route:?} 的云盘凭据进入了诊断"
@@ -410,15 +437,24 @@ async fn 云盘诊断遮盖签名地址对象授权与分享材料() {
         }
         assert_eq!(records[0]["response"]["status"], 302);
         assert_eq!(records[2]["response"]["status"], 200);
-        assert_eq!(response_json(&records[2])["docid"], "ordinary-doc");
-        assert_eq!(response_json(&records[3])["rev"], "ordinary-rev");
-        assert_eq!(records[5]["response"]["body_capture"], "redacted");
-        assert_eq!(response_json(&records[6])["keep"], true);
+        assert_eq!(
+            response_json(&records[2])["docid"],
+            "[已隐藏:字符串:5-16:其他]"
+        );
+        assert_eq!(
+            response_json(&records[3])["rev"],
+            "[已隐藏:字符串:5-16:其他]"
+        );
+        assert_eq!(records[5]["response"]["body_capture"], "complete");
+        assert_eq!(response_json(&records[6])["keep"], "[已隐藏:布尔]");
         assert_eq!(
             response_json(&records[7])["entries"][0]["link_configs"][0]["title"],
-            "示例分享"
+            "[已隐藏:字符串:1-4:含中文]"
         );
-        assert_eq!(response_json(&records[8])[0]["id"], "ordinary-share");
+        assert_eq!(
+            response_json(&records[8])[0]["id"],
+            "[已隐藏:字符串:5-16:其他]"
+        );
     }
 }
 
@@ -456,8 +492,9 @@ async fn 云打印诊断遮盖引导会话和登录账号() {
             response_json(&records[0])["result"]
                 .as_str()
                 .unwrap()
-                .contains("redirectUrl=")
+                .ends_with(":网址]")
         );
+        assert!(!text.contains("redirectUrl="));
         assert_eq!(response_json(&records[1])["code"], 0);
     }
 }

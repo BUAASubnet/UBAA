@@ -30,6 +30,7 @@ pub(super) struct Scenario {
     pub(super) image_final_url: Option<String>,
     pub(super) post_body: String,
     pub(super) post_status: u16,
+    pub(super) post_content_location: Option<&'static str>,
     pub(super) username: String,
     pub(super) redirect_with_cookie: bool,
     pub(super) image_gate: Option<Arc<Gate>>,
@@ -45,6 +46,7 @@ impl ScenarioTransport {
                 image_final_url: None,
                 post_body: "synthetic-authenticated".into(),
                 post_status: 200,
+                post_content_location: None,
                 username: SYNTHETIC_USERNAME.into(),
                 redirect_with_cookie: false,
                 image_gate: None,
@@ -83,6 +85,11 @@ impl HttpTransport for ScenarioTransport {
                 ubaa_core::facade::testing::sso_fixture_response(200, request.url.clone(), body);
             if path == "/login" && request.method == HttpMethod::Post {
                 response.status = scenario.post_status;
+                if let Some(target) = scenario.post_content_location {
+                    response
+                        .headers
+                        .insert("Content-Location".into(), vec![target.into()]);
+                }
             }
             if path == "/login" && request.method == HttpMethod::Get {
                 response.headers.insert(
