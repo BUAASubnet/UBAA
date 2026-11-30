@@ -107,6 +107,51 @@ fn shared_read_cannot_revive_earlier_local_ticket_after_external_replacement() {
     b.validate_read(&winner).unwrap();
 }
 
+#[tokio::test]
+async fn shared_read_rejects_late_result_after_external_clear_and_commit() {
+    use std::time::Duration;
+    use tokio::{sync::oneshot, time::timeout};
+
+    let dir = Fixture::new();
+    let (mut reader, mut writer) = (dir.open(), dir.open());
+    let scope = today();
+    let limit = Duration::from_secs(5);
+    let (started, reading) = oneshot::channel();
+    let (committed, published) = oneshot::channel();
+    tokio::join!(
+        async {
+            let old = reader.begin_read(scope.clone()).unwrap();
+            started.send(()).unwrap();
+            timeout(limit, published).await.unwrap().unwrap();
+            assert_eq!(
+                reader.publish(&old, class("迟到"), 102, CacheCompleteness::Complete),
+                Err(CacheError::Superseded)
+            );
+            assert!(matches!(
+                reader.recover_shared_read(&old, true),
+                Err(CacheError::Superseded)
+            ));
+            let saved = reader.read(&scope, 103).unwrap().unwrap();
+            assert_eq!(saved.payload, class("清理后"));
+            assert_eq!(saved.fetched_at, 101);
+        },
+        async {
+            timeout(limit, reading).await.unwrap().unwrap();
+            writer.clear().unwrap();
+            let replacement = writer.begin_read(scope.clone()).unwrap();
+            writer
+                .publish(
+                    &replacement,
+                    class("清理后"),
+                    101,
+                    CacheCompleteness::Complete,
+                )
+                .unwrap();
+            committed.send(()).unwrap();
+        },
+    );
+}
+
 #[test]
 fn shared_read_cannot_cross_invalidation_even_after_another_instance_saves() {
     let dir = Fixture::new();

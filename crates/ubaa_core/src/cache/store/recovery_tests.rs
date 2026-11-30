@@ -45,7 +45,7 @@ fn 同查询跨路线提交后旧读取可复用完整结果且不能迟到发�
             CacheCompleteness::Complete,
         )
         .unwrap();
-    let (unchanged, recovered) = repository.recover_readonly_scan(&old).unwrap();
+    let (unchanged, recovered) = repository.recover_readonly_scan(&old, true).unwrap();
     let recovered = recovered.unwrap();
     assert_eq!(recovered.payload, selection("新学期"));
     assert_eq!(recovered.scope.route, ConnectionMode::WebVpn);
@@ -64,7 +64,7 @@ fn 同查询较新读取在途时原子分配重读票据且旧票据不能发�
     let (root, mut repository, scope) = fixture();
     let old = repository.begin_read(scope.clone()).unwrap();
     let newer = repository.begin_read(scope).unwrap();
-    let (retry, recovered) = repository.recover_readonly_scan(&old).unwrap();
+    let (retry, recovered) = repository.recover_readonly_scan(&old, true).unwrap();
     assert!(recovered.is_none());
     assert!(retry.revision > newer.revision);
     repository.validate_read(&retry).unwrap();
@@ -91,7 +91,7 @@ fn 已有新完整结果但更新请求在途时仍分配重读而不复用旧�
         )
         .unwrap();
     let pending = repository.begin_read(scope).unwrap();
-    let (retry, recovered) = repository.recover_readonly_scan(&old).unwrap();
+    let (retry, recovered) = repository.recover_readonly_scan(&old, true).unwrap();
     assert!(recovered.is_none());
     assert!(retry.revision > pending.revision);
     repository.validate_read(&retry).unwrap();
@@ -116,7 +116,7 @@ fn 希冀摘要完整提交可复用而部分提交需要重读() {
                 completeness,
             )
             .unwrap();
-        let (retry, recovered) = repository.recover_readonly_scan(&old).unwrap();
+        let (retry, recovered) = repository.recover_readonly_scan(&old, true).unwrap();
         if completeness == CacheCompleteness::Complete {
             assert_eq!(
                 recovered.unwrap().payload,
@@ -138,21 +138,21 @@ fn 无同键替代证据和已经消费的原票据均不恢复() {
     let (root, mut repository, scope) = fixture();
     let old = repository.begin_read(scope.clone()).unwrap();
     assert!(matches!(
-        repository.recover_readonly_scan(&old),
+        repository.recover_readonly_scan(&old, true),
         Err(CacheError::Superseded)
     ));
     repository
         .publish(&old, selection("原学期"), 100, CacheCompleteness::Complete)
         .unwrap();
     assert!(matches!(
-        repository.recover_readonly_scan(&old),
+        repository.recover_readonly_scan(&old, true),
         Err(CacheError::Superseded)
     ));
     let old = repository.begin_read(scope.clone()).unwrap();
     let newer = repository.begin_read(scope).unwrap();
     repository.record_failure(&newer, 101).unwrap();
     assert!(matches!(
-        repository.recover_readonly_scan(&old),
+        repository.recover_readonly_scan(&old, true),
         Err(CacheError::Superseded)
     ));
     drop(repository);
@@ -169,7 +169,7 @@ fn 清理退出重开和账号变化后即使有新提交也不能恢复旧票�
             1 => {
                 repository.deactivate().unwrap();
                 assert!(matches!(
-                    repository.recover_readonly_scan(&old),
+                    repository.recover_readonly_scan(&old, true),
                     Err(CacheError::Inactive)
                 ));
                 repository.activate().unwrap();
@@ -201,7 +201,7 @@ fn 清理退出重开和账号变化后即使有新提交也不能恢复旧票�
             )
             .unwrap();
         assert!(matches!(
-            repository.recover_readonly_scan(&old),
+            repository.recover_readonly_scan(&old, true),
             Err(CacheError::Superseded)
         ));
         drop(repository);
@@ -223,7 +223,7 @@ fn 重开清理后旧仓库句柄不能为新请求恢复旧票据() {
     replacement.clear_for_reopen().unwrap();
     let newer = replacement.begin_read(scope).unwrap();
     assert!(matches!(
-        repository.recover_readonly_scan(&old),
+        repository.recover_readonly_scan(&old, true),
         Err(CacheError::Superseded)
     ));
     replacement.validate_read(&newer).unwrap();
@@ -244,7 +244,7 @@ fn 学校写入影响的查询在失效和较新读取后仍不能恢复旧票�
         .unwrap();
     let newer = repository.begin_read(scope).unwrap();
     assert!(matches!(
-        repository.recover_readonly_scan(&old),
+        repository.recover_readonly_scan(&old, true),
         Err(CacheError::Superseded)
     ));
     repository.validate_read(&newer).unwrap();

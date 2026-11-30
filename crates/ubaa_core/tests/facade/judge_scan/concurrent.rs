@@ -1,4 +1,17 @@
 use super::*;
+use std::time::Duration;
+use tokio::{sync::Barrier, time::timeout};
+
+impl ScanTransport {
+    pub(super) async fn pause_authentication(&self) {
+        let pause = self.auth_pause.lock().unwrap().take();
+        if let Some(pause) = pause {
+            for _ in 0..2 {
+                timeout(Duration::from_secs(5), pause.wait()).await.unwrap();
+            }
+        }
+    }
+}
 use ubaa_core::facade::{CacheError, CacheQuery, CacheScope, JudgeRefreshOptions};
 
 #[test]
@@ -130,6 +143,64 @@ fn judge_detail_pending_competitor_still_returns_requested_detail() {
 #[test]
 fn judge_detail_committed_competitor_still_returns_requested_detail() {
     detail_competition(true);
+}
+
+#[tokio::test]
+async fn judge_detail_recovery_cannot_reopen_cleared_cache_after_authentication() {
+    let (root, mut client, cache, transport) = setup("judge-recovery-cache-clear");
+    let mut detail = client
+        .begin_judge_refresh(
+            &cache,
+            JudgeRefreshOptions {
+                current_assignment: Some(ubaa_core::facade::JudgeAssignmentKey {
+                    course_id: "12".into(),
+                    assignment_id: "101".into(),
+                }),
+                ..JudgeRefreshOptions::default()
+            },
+        )
+        .await
+        .unwrap();
+    let mut summary = client
+        .begin_judge_refresh(&cache, JudgeRefreshOptions::default())
+        .await
+        .unwrap();
+    while !client
+        .next_judge_refresh(&mut summary)
+        .await
+        .unwrap()
+        .batch
+        .finished
+    {}
+
+    let mut other = ubaa_core::facade::OfflineRepository::open(
+        &root,
+        "0123456789abcdef0123456789abcdef",
+        CacheKey::new([9; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap();
+    let pause = Arc::new(Barrier::new(2));
+    *transport.auth_pause.lock().unwrap() = Some(pause.clone());
+    let limit = Duration::from_secs(5);
+    let (result, ()) = tokio::join!(client.next_judge_refresh(&mut detail), async {
+        timeout(limit, pause.wait()).await.unwrap();
+        other.clear().unwrap();
+        timeout(limit, pause.wait()).await.unwrap();
+    });
+    assert_eq!(
+        other.usage().unwrap().entry_count,
+        0,
+        "旧详情不能重新写入已清理的缓存"
+    );
+    assert!(matches!(
+        result,
+        Err(ubaa_core::facade::OfflineReadError::Cache(
+            ubaa_core::facade::CacheError::Superseded
+        ))
+    ));
+    drop((client, cache, other));
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 fn detail_competition(committed: bool) {
