@@ -51,6 +51,6 @@ Linux 桌面需要当前用户已解锁的 Secret Service（如 GNOME 钥匙环�
 
 ## 反馈问题
 
-在 [GitHub Issues](https://github.com/BUAASubnet/UBAA/issues) 说明应用版本（“关于”页可查看）、设备系统、连接方式、操作步骤和错误提示。需要完整诊断时，在“设置 › 诊断信息”选择“分享完整诊断”。文件含学校返回的原始内容，可能包含个人信息和登录凭据。请通过私下渠道发送给维护者，切勿附在公开的 GitHub Issue 中。
+在 [GitHub Issues](https://github.com/BUAASubnet/UBAA/issues) 说明应用版本（“关于”页可查看）、设备系统、连接方式、操作步骤和错误提示。需要完整诊断时，在“设置 › 诊断信息”选择“分享完整诊断”。报告默认遮蔽学校响应中的内容，仍包含操作时间、连接方式和错误信息。请通过私下渠道发送给维护者，切勿附在公开的 GitHub Issue 中。
 
 发送前删除个人资料、账号、Cookie、Token、验证码、研讨室门锁密码和包含个人数据的截图。发现安全漏洞请使用 [GitHub 私有漏洞报告](https://github.com/BUAASubnet/UBAA/security/advisories/new)。

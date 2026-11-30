@@ -124,7 +124,7 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
   String exportFullDiagnostics({String? summary}) {
     final report =
         jsonDecode(summary ?? exportDiagnostics()) as Map<String, dynamic>;
-    report['schema_version'] = 4;
+    report['schema_version'] = 5;
     report['report_type'] = 'full_diagnostics';
     report['contains_sensitive_data'] = true;
     final backend = internalBackend;
