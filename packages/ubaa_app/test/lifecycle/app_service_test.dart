@@ -249,6 +249,33 @@ void main() {
     expect(replacement.loginCalls, 0);
   });
 
+  test('重建期间新提交先等待继任后端再读取登录门控', () async {
+    final replacement = _Backend(_Store());
+    final factoryStarted = Completer<void>();
+    final releaseFactory = Completer<void>();
+    final (gui, backend) = await _loginWithUpdateGate(
+      backendFactory: () async {
+        factoryStarted.complete();
+        await releaseFactory.future;
+        return replacement;
+      },
+    );
+    gui.internalBackendNeedsRebuild = true;
+    final rebuilding = gui.rebuildBackend();
+    await factoryStarted.future;
+
+    final login = gui.submitLogin();
+    await Future<void>.delayed(Duration.zero);
+    expect(replacement.loginCalls, 0);
+
+    releaseFactory.complete();
+    await rebuilding;
+    await login;
+
+    expect(replacement.loginCalls, 1);
+    expect(backend.loginCalls, 0);
+  });
+
   test('切换路线再切回后，最初路线代次的登录门控结果仍失效', () async {
     final (gui, backend) = await _loginWithUpdateGate();
     final initialRoute = gui.loginForm.routePolicy;

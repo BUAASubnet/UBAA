@@ -92,29 +92,6 @@ mixin ControllerFormActions on ControllerState, ControllerAppService {
       ? Future.value()
       : internalUserSchoolAction(() async {
           if (internalDisposed) return;
-          if (internalAppServiceView.consent == AppServiceConsent.agreed &&
-              internalAppServiceView.update?.gateActive == true) {
-            final revision = internalLoginFormRevision;
-            final scope = AsyncOperationScope.capture(
-              this,
-              contextCurrent: () => revision == internalLoginFormRevision,
-            );
-            final view = await internalReadAppService();
-            if (!scope.isCurrent) return;
-            if (view != null &&
-                view.consent == AppServiceConsent.agreed &&
-                view.update?.gateActive == true) {
-              internalError = internalRecordFailure(
-                const BackendException(
-                  UbaaErrorCode.updateRequired,
-                  retryable: false,
-                ),
-                DiagnosticOperation.login,
-              );
-              internalNotify();
-              return;
-            }
-          }
           if (internalBackendNeedsRebuild) {
             final rebuilding = internalBackendRebuildCompletion;
             if (rebuilding != null) {
@@ -138,6 +115,29 @@ mixin ControllerFormActions on ControllerState, ControllerAppService {
                 internalIsSigningOut ||
                 internalBackendNeedsRebuild)
               return;
+          }
+          if (internalAppServiceView.consent == AppServiceConsent.agreed &&
+              internalAppServiceView.update?.gateActive == true) {
+            final revision = internalLoginFormRevision;
+            final scope = AsyncOperationScope.capture(
+              this,
+              contextCurrent: () => revision == internalLoginFormRevision,
+            );
+            final view = await internalReadAppService();
+            if (!scope.isCurrent) return;
+            if (view != null &&
+                view.consent == AppServiceConsent.agreed &&
+                view.update?.gateActive == true) {
+              internalError = internalRecordFailure(
+                const BackendException(
+                  UbaaErrorCode.updateRequired,
+                  retryable: false,
+                ),
+                DiagnosticOperation.login,
+              );
+              internalNotify();
+              return;
+            }
           }
           if (internalBackend case final InteractiveLoginBackend backend) {
             if (internalDisposed ||
