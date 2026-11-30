@@ -12,7 +12,43 @@ use crate::{
     error::Result,
     facade::SharedAccountGuard,
 };
+#[cfg(feature = "local-maintainer-diagnostics")]
+mod local;
 mod projection;
+
+#[derive(Clone, Copy, Default)]
+enum CaptureMode {
+    #[default]
+    Allowlisted,
+    #[cfg(feature = "local-maintainer-diagnostics")]
+    LocalMaintainer,
+}
+
+impl CaptureMode {
+    fn url(self, raw: &str) -> String {
+        match self {
+            Self::Allowlisted => projection::url(raw),
+            #[cfg(feature = "local-maintainer-diagnostics")]
+            Self::LocalMaintainer => raw.to_owned(),
+        }
+    }
+
+    fn response(self, raw: &HttpResponse, capture: &str) -> Value {
+        match self {
+            Self::Allowlisted => projection::response(raw, capture),
+            #[cfg(feature = "local-maintainer-diagnostics")]
+            Self::LocalMaintainer => local::response(raw, capture),
+        }
+    }
+
+    const fn redaction(self) -> (bool, &'static str) {
+        match self {
+            Self::Allowlisted => (true, "allowlisted_fields"),
+            #[cfg(feature = "local-maintainer-diagnostics")]
+            Self::LocalMaintainer => (false, "none_local_maintainer"),
+        }
+    }
+}
 
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 256;
@@ -23,7 +59,7 @@ pub struct RawDiagnostics(Arc<Mutex<Journal>>);
 
 #[derive(Default)]
 struct Journal {
-    enabled: bool,
+    mode: Option<CaptureMode>,
     state: SessionState,
     awaiting_account_acceptance: bool,
     started_ms: u64,
@@ -72,6 +108,7 @@ struct CaptureId {
     generation: u64,
     attempt: Option<u64>,
     sequence: u64,
+    mode: CaptureMode,
 }
 
 #[derive(Clone, Copy)]
@@ -189,8 +226,8 @@ impl Journal {
 
     fn next(&self, state: SessionState) -> Self {
         Self {
-            enabled: self.enabled,
-            started_ms: if self.enabled && state == SessionState::Open {
+            mode: self.mode,
+            started_ms: if self.mode.is_some() && state == SessionState::Open {
                 now_ms()
             } else {
                 0
@@ -213,10 +250,20 @@ impl RawDiagnostics {
 
     /// 宿主装配时启用采集。不会发送请求或读取已有会话文件。
     pub fn enable(&self) {
+        self.enable_mode(CaptureMode::Allowlisted);
+    }
+
+    /// 首次启用时选用维护者本机的原文模式。导出仅用于本机排查。
+    #[cfg(feature = "local-maintainer-diagnostics")]
+    pub fn enable_local_maintainer_capture(&self) {
+        self.enable_mode(CaptureMode::LocalMaintainer);
+    }
+
+    fn enable_mode(&self, mode: CaptureMode) {
         let mut journal = self.lock();
-        if !journal.enabled && journal.state != SessionState::Closed {
+        if journal.mode.is_none() && journal.state != SessionState::Closed {
             journal.started_ms = now_ms();
-            journal.enabled = true;
+            journal.mode = Some(mode);
         }
     }
 
@@ -253,9 +300,10 @@ impl RawDiagnostics {
             })
             .filter_map(|record| serde_json::from_str(&record.text).ok())
             .collect();
+        let (redacted, scope) = journal.mode.unwrap_or_default().redaction();
         json!({
             "capture_scope": "client_lifetime",
-            "enabled": journal.enabled && journal.state == SessionState::Open,
+            "enabled": journal.mode.is_some() && journal.state == SessionState::Open,
             "started_at_unix_ms": journal.started_ms,
             "exported_at_unix_ms": now_ms(),
             "max_records": MAX_RECORDS,
@@ -264,8 +312,8 @@ impl RawDiagnostics {
             "started_requests": journal.sequence,
             "completed_requests": journal.completed,
             "unfinished_requests": journal.sequence.saturating_sub(journal.completed),
-            "redacted": true,
-            "redaction_scope": "allowlisted_fields",
+            "redacted": redacted,
+            "redaction_scope": scope,
             "records": records,
         })
         .to_string()
@@ -417,7 +465,8 @@ impl RawDiagnostics {
                     return None;
                 }
                 let mut journal = self.lock();
-                if !journal.enabled || !journal.accepts(scope.generation) {
+                let mode = journal.mode?;
+                if !journal.accepts(scope.generation) {
                     return None;
                 }
                 journal.sequence += 1;
@@ -425,6 +474,7 @@ impl RawDiagnostics {
                     generation: scope.generation,
                     attempt: scope.attempt,
                     sequence: journal.sequence,
+                    mode,
                 })
             })
             .ok()
@@ -534,12 +584,12 @@ impl<T: HttpTransport> RecordingTransport<T> {
         if let Some(id) = id {
             let mut record = json!({
                 "request_id": id.sequence, "route": self.route,
-                "method": method, "url": projection::url(&url),
+                "method": method, "url": id.mode.url(&url),
                 "started_at_unix_ms": started, "elapsed_ms": timer.elapsed().as_millis(),
             });
             match &result {
                 Ok((response, capture)) => {
-                    record["response"] = projection::response(response, capture);
+                    record["response"] = id.mode.response(response, capture);
                 }
                 Err(error) => {
                     record["transport_error"] =

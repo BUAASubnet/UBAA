@@ -721,3 +721,68 @@ async fn 非文本响应只保留类别和字节数且传输失败不伪造响�
 
 #[path = "tests/allowlist.rs"]
 mod allowlist;
+
+#[cfg(feature = "local-maintainer-diagnostics")]
+#[tokio::test]
+async fn 首次启用的诊断模式适用于整个缓冲() {
+    let url = "https://sso.buaa.edu.cn/login?x=fixture-local-query";
+    for raw_first in [true, false] {
+        let recorder = RawDiagnostics::default();
+        let first = if raw_first {
+            RawDiagnostics::enable_local_maintainer_capture
+        } else {
+            RawDiagnostics::enable
+        };
+        let second = if raw_first {
+            RawDiagnostics::enable
+        } else {
+            RawDiagnostics::enable_local_maintainer_capture
+        };
+        let owner = bind(&recorder);
+        let transport = RecordingTransport {
+            inner: Fixture,
+            diagnostics: recorder.clone(),
+            route: ConnectionMode::Direct,
+        };
+        for enable in [first, second] {
+            enable(&recorder);
+            recorder
+                .capture_for(owner, transport.execute(HttpRequest::get(url)))
+                .await
+                .unwrap();
+        }
+        let report: Value = serde_json::from_str(&recorder.export_json()).unwrap();
+        assert_eq!(report["redacted"], !raw_first);
+        assert_eq!(
+            report["redaction_scope"],
+            if raw_first {
+                "none_local_maintainer"
+            } else {
+                "allowlisted_fields"
+            }
+        );
+        let records = report["records"].as_array().unwrap();
+        assert_eq!(records.len(), 2);
+        for record in records {
+            assert_eq!(
+                record["url"],
+                if raw_first {
+                    url
+                } else {
+                    "https://sso.buaa.edu.cn/login"
+                }
+            );
+            assert_eq!(
+                record["response"]["body"]
+                    .as_str()
+                    .unwrap()
+                    .contains("fixture-secret"),
+                raw_first
+            );
+            assert_eq!(
+                record["response"]["headers"].get("Set-Cookie").is_some(),
+                raw_first
+            );
+        }
+    }
+}

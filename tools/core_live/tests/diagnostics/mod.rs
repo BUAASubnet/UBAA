@@ -8,10 +8,12 @@ fn 允许仓库内相对和绝对路径并创建私有目录() {
     let root = ubaa_test_support::test_temp_dir("core_live_diagnostics_paths").unwrap();
     let expected = root.join(".ubaa_local/课堂/direct.json");
     assert_eq!(
-        prepare_path(&root, Path::new("./.ubaa_local/课堂/./direct.json")).unwrap(),
+        prepare_path(&root, Path::new("./.ubaa_local/课堂/./direct.json"))
+            .unwrap()
+            .as_ref(),
         expected
     );
-    assert_eq!(prepare_path(&root, &expected).unwrap(), expected);
+    assert_eq!(prepare_path(&root, &expected).unwrap().as_ref(), expected);
     for directory in [root.join(".ubaa_local"), root.join(".ubaa_local/课堂")] {
         assert_eq!(
             fs::metadata(directory).unwrap().permissions().mode() & 0o777,

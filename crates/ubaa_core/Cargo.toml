@@ -10,6 +10,7 @@ version.workspace = true
 [features]
 default = []
 test-contract = []
+local-maintainer-diagnostics = []
 
 [dependencies]
 async-trait.workspace = true

@@ -511,3 +511,29 @@ fn windows_cargokit_manifest_avoids_plugin_junction_parent_traversal() {
     assert!(cargokit_cmake.contains("if(IS_ABSOLUTE \"${manifest_dir}\")"));
     assert!(cargokit_cmake.contains("CARGOKIT_MANIFEST_DIR=${CARGOKIT_MANIFEST_DIR}"));
 }
+
+#[test]
+fn 本机原文采集接口只接入维护者工具() {
+    let repo = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let feature = "local-maintainer-diagnostics";
+    let interface = "enable_local_maintainer_capture";
+    for member in ["crates/ubaa_flutter_bridge", "crates/ubaa_command"] {
+        let root = repo.join(member);
+        let manifest = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        assert!(
+            !manifest.contains(feature),
+            "{member} 启用了本机原文采集 feature"
+        );
+        let mut files = Vec::new();
+        collect_source_files(&root.join("src"), &mut files);
+        for path in files {
+            assert!(
+                !std::fs::read_to_string(&path).unwrap().contains(interface),
+                "{} 引用了本机原文采集接口",
+                path.display()
+            );
+        }
+    }
+    assert!(include_str!("../Cargo.toml").contains(feature));
+    assert!(include_str!("../src/diagnostics.rs").contains(interface));
+}

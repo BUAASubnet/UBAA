@@ -1,7 +1,7 @@
 //! Core-live 单路线只读执行步骤。
 
 use std::io::{self, Read as _};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use clap::Parser;
 use ubaa_core::facade::UbaaClient;
@@ -9,7 +9,7 @@ use ubaa_core::facade::{ConnectionMode, JudgeAssignmentKey, LoginInput, SecretVa
 use ubaa_core::facade::{ErrorCode, ErrorKind, Result, UbaaError};
 
 use crate::args::{Args, FEATURES};
-use crate::diagnostics::{DiagnosticsExport, prepare_path};
+use crate::diagnostics::{DiagnosticsExport, DiagnosticsPath, prepare_path};
 use crate::evidence::{Evidence, error_code};
 
 pub(crate) async fn process() -> i32 {
@@ -77,7 +77,7 @@ pub(crate) async fn run_with_client(
     client: &mut UbaaClient,
     mode: ConnectionMode,
     input: LoginInput,
-    diagnostics: Option<PathBuf>,
+    diagnostics: Option<DiagnosticsPath>,
 ) -> Result<Evidence> {
     let export = DiagnosticsExport::start(diagnostics, client);
     let mut evidence = Evidence::new(match mode {
