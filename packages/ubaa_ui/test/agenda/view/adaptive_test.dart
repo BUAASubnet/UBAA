@@ -252,4 +252,76 @@ void main() {
     );
     expect(backend.writes, 0);
   });
+
+  for (final replaceService in [true, false]) {
+    final label = replaceService ? '同账号换服务' : '前台恢复学期';
+    testWidgets('$label后，旧冲突查询不报告保存失败，草稿可保存', (tester) async {
+      final previous = MemoryAgenda();
+      final next = replaceService ? MemoryAgenda() : previous;
+      final service = await opened(previous);
+      final restored = replaceService ? await opened(next) : service;
+      await tester.pumpWidget(app(service));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('agenda-create')));
+      await tester.pumpAndSettle();
+      final title = find.byKey(const ValueKey('agenda-title'));
+      await tester.enterText(title, '恢复后继续编辑的日程');
+
+      final initialQuery = previous.lastQuery;
+      final query = Completer<AgendaQueryResult>();
+      previous.gate = query;
+      try {
+        await saveEditor(tester);
+        expect(previous.lastQuery, isNot(same(initialQuery)));
+        expect(find.text('保存中…'), findsOneWidget);
+        if (replaceService) {
+          await service.close().timeout(const Duration(seconds: 5));
+          await tester.pump();
+          expect(title, findsOneWidget);
+        }
+        previous.gate = null;
+        await tester.pumpWidget(app(restored, term: 'recovered'));
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<TextFormField>(title).controller!.text,
+          '恢复后继续编辑的日程',
+        );
+        query.completeError(const AgendaException(AgendaFailure.corrupt));
+        await tester.pumpAndSettle();
+        expect(find.text('保存失败，原事项保持，请重试'), findsNothing);
+        expect(previous.writes, 0);
+        expect(next.writes, 0);
+        await saveEditor(tester);
+        expect(next.items.values.single.content.title, '恢复后继续编辑的日程');
+      } finally {
+        if (!query.isCompleted) {
+          query.complete(AgendaQueryResult(entries: [], sources: []));
+        }
+        await tester.pump();
+      }
+    });
+  }
+
+  testWidgets('切换账号关闭旧日程草稿，再次新建使用空表单', (tester) async {
+    final previous = MemoryAgenda();
+    final next = MemoryAgenda();
+    final service = await opened(previous);
+    final restored = AgendaService(next);
+    await restored.openAccount('other');
+    await tester.pumpWidget(app(service));
+    await tester.pumpAndSettle();
+    final create = find.byKey(const ValueKey('agenda-create'));
+    final title = find.byKey(const ValueKey('agenda-title'));
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+    await tester.enterText(title, '只属于原账号的草稿');
+    await tester.pumpWidget(app(restored));
+    await tester.pumpAndSettle();
+    expect(title, findsNothing);
+    await tester.tap(create);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextFormField>(title).controller!.text, isEmpty);
+    expect(previous.writes, 0);
+    expect(next.writes, 0);
+  });
 }

@@ -467,17 +467,20 @@ class AgendaViewState extends State<AgendaView> {
                 end = agendaValue(content.end);
             if (start == null || end == null) return [];
             final queryToken = generation.value;
-            final value = await service.query(
-              query(
-                start: agendaDay(start),
-                end: agendaDay(end).add(const Duration(days: 1)),
-                hidden: true,
-              ),
-            );
-            if (!current(queryToken)) {
-              throw const AgendaException(AgendaFailure.superseded);
+            try {
+              final value = await service.query(
+                query(
+                  start: agendaDay(start),
+                  end: agendaDay(end).add(const Duration(days: 1)),
+                  hidden: true,
+                ),
+              );
+              if (current(queryToken))
+                return agendaContentConflicts(content, value.entries);
+            } on Object {
+              if (current(queryToken)) rethrow;
             }
-            return agendaContentConflicts(content, value.entries);
+            throw const AgendaException(AgendaFailure.superseded);
           },
         ),
       ),

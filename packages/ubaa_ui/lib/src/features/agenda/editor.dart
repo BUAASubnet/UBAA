@@ -417,9 +417,8 @@ class _AgendaEditorState extends State<AgendaEditor> {
         if (!mounted || !widget.isCurrent() || confirmed != true) return;
       }
       if (target != widget.service ||
-          targetGeneration != target.accountGeneration) {
-        throw const AgendaException(AgendaFailure.superseded);
-      }
+          targetGeneration != target.accountGeneration)
+        return;
       if (widget.item == null) {
         await target.create(draft, agendaTime(campusDate(clock.now())));
       } else if (_repeat != '按教学周' &&
@@ -448,6 +447,7 @@ class _AgendaEditorState extends State<AgendaEditor> {
       }
       if (mounted && widget.isCurrent()) Navigator.pop(context, true);
     } on Object catch (error) {
+      if (error case AgendaException(failure: AgendaFailure.superseded)) return;
       if (mounted && widget.isCurrent())
         setState(
           () => _error = error is FormatException
