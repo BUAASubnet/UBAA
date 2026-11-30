@@ -4,11 +4,78 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/ubaa_host.dart';
+import 'package:ubaa_test_support/async_pause.dart';
 import 'package:ubaa_test_support/recovery.dart' as fixtures;
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/privacy.dart';
 
 void main() {
+  testWidgets('单功能恢复重建期间点击直连撤回暂存的 WebVPN', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 1100);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final accounts = await fixtures.widgetAccounts(tester);
+    final check = AsyncPause();
+    final route = ValueNotifier(RoutePolicy.direct);
+    addTearDown(route.dispose);
+    final previous = _RouteTargetBackend(route);
+    final replacement = _RouteTargetBackend(route, check: check);
+    final direct = find.byKey(const ValueKey('route-policy-direct'));
+    var opens = 0;
+    try {
+      await tester.pumpWidget(
+        UbaaAppHost(
+          preferenceValues: acceptedPrivacyPreferences(),
+          backendFactory: () => opens++ == 0 ? previous : replacement,
+          localAccountStore: accounts,
+        ),
+      );
+      await accounts.settle(tester);
+      await tester.runAsync(
+        () => check.reached.timeout(const Duration(seconds: 5)),
+      );
+      await tester.pump();
+      final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+      expect(shell.connecting, isFalse);
+
+      await tester.tap(find.byKey(const ValueKey('tab-我的')));
+      await tester.pumpAndSettle();
+      final settings = find.text('设置');
+      await tester.scrollUntilVisible(
+        settings,
+        250,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(settings);
+      await tester.pumpAndSettle();
+
+      final webvpn = find.byKey(const ValueKey('route-policy-webvpn'));
+      await tester.ensureVisible(webvpn);
+      await tester.tap(webvpn);
+      await tester.pump();
+      expect(tester.widget<ListTile>(direct).selected, isTrue);
+      await tester.ensureVisible(direct);
+      await tester.tap(direct);
+    } finally {
+      check.release();
+      await accounts.settle(tester);
+      await tester.pumpAndSettle();
+    }
+    expect(previous.requested, isEmpty);
+    expect(replacement.requested, isEmpty);
+    expect(route.value, RoutePolicy.direct);
+    expect(
+      tester.widget<UbaaMainShell>(find.byType(UbaaMainShell)).routePolicy,
+      RoutePolicy.direct,
+    );
+    await tester.ensureVisible(direct);
+    await tester.tap(direct);
+    await tester.pumpAndSettle();
+    expect(replacement.requested, isEmpty);
+  });
+
   testWidgets('单项目标恢复期间宿主保持非连接状态并提供待办投影', (tester) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final accounts = await fixtures.widgetAccounts(tester);
@@ -182,6 +249,49 @@ void main() {
     expect(backend.loginCalls, 0);
     await tester.pumpWidget(const SizedBox());
   });
+}
+
+class _RouteTargetBackend extends _HomeTargetBackend
+    implements RouteSettingsBackend, RoutePolicyBackend {
+  _RouteTargetBackend(this.route, {this.check}) {
+    releaseSchedule.complete();
+    releaseSpoc.complete();
+  }
+
+  final ValueNotifier<RoutePolicy> route;
+  final AsyncPause? check;
+  final requested = <RoutePolicy>[];
+
+  @override
+  Future<RecoveredRouteSession> recoverRequiredSession(
+    FeatureId feature,
+  ) async {
+    if (feature == FeatureId.spoc && !spocStarted.isCompleted) {
+      final pending = check;
+      if (pending == null) {
+        throw const BackendException(
+          UbaaErrorCode.internalError,
+          clientDisposed: true,
+        );
+      }
+      spocStarted.complete();
+      await pending.pause();
+    }
+    return super.recoverRequiredSession(feature);
+  }
+
+  @override
+  Future<BackendRouteSettings> routeSettings() async => BackendRouteSettings(
+    defaultPolicy: route.value,
+    activeRoutes: ConnectionMode.values,
+  );
+
+  @override
+  Future<BackendRouteSettings> setDefaultRoutePolicy(RoutePolicy policy) async {
+    requested.add(policy);
+    route.value = policy;
+    return routeSettings();
+  }
 }
 
 class _HomeTargetBackend extends fixtures.FakeRecoveryBackend

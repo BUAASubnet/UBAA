@@ -426,7 +426,7 @@ void main() {
     expect(find.widgetWithText(AppBar, '校园'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-  testWidgets('设置页点选连接模式立即生效，当前模式不重复保存', (tester) async {
+  testWidgets('设置页把当前模式和其他模式的点击都交给宿主', (tester) async {
     final changed = <RoutePolicy>[];
     await mount(
       tester,
@@ -436,13 +436,13 @@ void main() {
     await tester.ensureVisible(find.byKey(const ValueKey('route-policy-auto')));
     await tester.tap(find.byKey(const ValueKey('route-policy-auto')));
     await tester.pumpAndSettle();
-    expect(changed, isEmpty);
+    expect(changed, [RoutePolicy.auto]);
     await tester.ensureVisible(
       find.byKey(const ValueKey('route-policy-webvpn')),
     );
     await tester.tap(find.byKey(const ValueKey('route-policy-webvpn')));
     await tester.pumpAndSettle();
-    expect(changed, [RoutePolicy.webvpn]);
+    expect(changed, [RoutePolicy.auto, RoutePolicy.webvpn]);
   });
   testWidgets('少量查询条件按内容展开而不固定占据大半屏', (tester) async {
     await mount(tester, tab: UiDestination.study);

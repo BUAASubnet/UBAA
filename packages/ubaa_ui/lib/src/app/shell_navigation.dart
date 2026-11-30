@@ -337,11 +337,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     user: widget.user,
     routePolicy: widget.routePolicy,
     appService: widget.appService,
-    onRoutePolicyChanged: (policy) {
-      if (policy != widget.routePolicy || widget.connecting) {
-        widget.onRoutePolicyChanged(policy);
-      }
-    },
+    onRoutePolicyChanged: widget.onRoutePolicyChanged,
     onLogout: _logout,
     onLogoutAndClearAccount: widget.onLogoutAndClearAccount,
     activeRoutes: widget.activeRoutes,
