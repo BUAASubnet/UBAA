@@ -53,21 +53,17 @@ impl UbaaClient {
                 Err(error) => return Err(OfflineReadError::Cache(error)),
             }
         }
-        let (ticket, record) = cache
-            .repository(|repo| repo.recover_readonly_scan(&refresh.scan.ticket))
-            .map_err(OfflineReadError::Cache)?;
-        // 指定作业的刷新必须交付该作业正文，不能用较新摘要代替。
+        // 指定作业必须在原缓存代次领取重读票据，再等待认证与正文读取。
         let wanted = refresh.options.current_assignment.clone();
-        let (ticket, record) = match (record, &wanted) {
-            (Some(_), Some(_)) => (None, None),
-            (record, _) => (Some(ticket), record),
-        };
+        let (ticket, record) = cache
+            .repository(|repo| repo.recover_readonly_scan(&refresh.scan.ticket, wanted.is_none()))
+            .map_err(OfflineReadError::Cache)?;
         if let Some(record) = record {
             return finish_shared(refresh, Some(record), false);
         }
         let cancellation = refresh.scan.cancellation();
         let mut replacement = self
-            .begin_judge_refresh_with_ticket(&cache, refresh.options.clone(), ticket)
+            .begin_judge_refresh_with_ticket(&cache, refresh.options.clone(), Some(ticket))
             .await?;
         self.validate_judge_owner(&refresh.scan)?;
         replacement.scan.cancellation = cancellation;

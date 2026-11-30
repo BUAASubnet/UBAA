@@ -1,8 +1,10 @@
+import 'package:ubaa_ui/src/features/bykc/detail_access.dart';
+import 'package:ubaa_ui/src/common/detail_paging.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/src/common/feature_detail.dart';
+import 'package:ubaa_ui/src/features/bykc/detail_view.dart';
 import 'package:ubaa_ui/src/features/agenda/format.dart';
 import 'package:ubaa_ui/src/features/bykc/agenda_conflicts.dart';
 import '../../agenda/support.dart';
@@ -240,16 +242,17 @@ class Harness {
           body: StatefulBuilder(
             builder: (context, change) {
               update = change;
-              return FeatureDetailView(
-                feature: FeatureId.bykc,
+              return BykcDetailView(
                 visible: visible,
-                hasMore: paged && pages == 1,
-                onLoadMore: paged
-                    ? () async {
-                        moreReads++;
-                        update(() => pages = 2);
-                      }
-                    : null,
+                paging: FeatureDetailPaging(
+                  hasMore: paged && pages == 1,
+                  onLoadMore: paged
+                      ? () async {
+                          moreReads++;
+                          update(() => pages = 2);
+                        }
+                      : null,
+                ),
                 snapshot: FeatureSnapshot(
                   feature: FeatureId.bykc,
                   status: FeatureLoadStatus.success,
@@ -297,18 +300,20 @@ class Harness {
                       ? FeatureQueryView.bykcDetail
                       : FeatureQueryView.summary,
                 ),
-                bykcAgenda: BykcAgendaContext(
-                  access: AgendaAccess(service: service, term: '2026-2027-1'),
-                  route: ConnectionMode.direct,
-                  epoch: epoch,
-                ),
-                bykcFilters: BykcCourseFilters(hideAgendaConflicts: hide),
-                onBykcFiltersChanged: (_) {},
                 onBack: () {},
                 onRetry: () async {},
-                onBykcWrite: (operation, id) async {
-                  writes.add((operation, id));
-                },
+                access: BykcDetailAccess(
+                  agenda: BykcAgendaContext(
+                    access: AgendaAccess(service: service, term: '2026-2027-1'),
+                    route: ConnectionMode.direct,
+                    epoch: epoch,
+                  ),
+                  filters: BykcCourseFilters(hideAgendaConflicts: hide),
+                  onFiltersChanged: (_) {},
+                  write: (operation, id) async {
+                    writes.add((operation, id));
+                  },
+                ),
               );
             },
           ),

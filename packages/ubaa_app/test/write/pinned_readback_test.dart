@@ -9,6 +9,44 @@ import '../support/controller/clock_accounts.dart';
 
 void main() {
   setUpAll(() => RustLib.initMock(api: _ReadbackApi()));
+
+  test('图书馆专用回读绕过已打开的离线库并保留原页参数', () async {
+    final client = _ReadbackClient(
+      route: BridgeConnectionMode.webVpn,
+      readFails: false,
+      unknown: false,
+      errorRoute: null,
+    );
+    final controller = AppController(
+      backend: BridgeBackend(client, configDirectory: '/synthetic'),
+      localAccountStore: ClockAccounts(),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await controller.recoverSession(refreshHomeAfter: false);
+    expect(controller.sessionRecoveryStatus, SessionRecoveryStatus.ready);
+    client.calls.clear();
+
+    const query = FeatureQuery(
+      view: FeatureQueryView.libbookBookings,
+      page: 2,
+      size: 7,
+    );
+    await controller.refreshAfterWrite(
+      WriteOperation.libbookCancelBooking,
+      query,
+    );
+
+    expect(client.calls.where((call) => call.startsWith('libbookBookings')), [
+      'libbookBookings:page=2,limit=7',
+    ]);
+    final snapshot = controller.snapshots[FeatureId.libbook]!;
+    expect(snapshot.status, FeatureLoadStatus.success);
+    expect(snapshot.pagination?.page, 2);
+    expect(snapshot.pagination?.size, 7);
+    expect(snapshot.resolvedRoute, ConnectionMode.webvpn);
+  });
+
   for (final (operation, feature, route, page, size, prepare, query) in [
     (
       BridgeWriteOperation.libbookReserve,

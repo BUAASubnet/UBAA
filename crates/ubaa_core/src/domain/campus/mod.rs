@@ -109,6 +109,21 @@ pub struct LibraryLoanRenewRequest {
     pub can_renew_times: Option<u32>,
 }
 
+impl LibraryLoanRenewRequest {
+    /// 借阅标识在去掉两端空白后的最大 UTF-8 字节数。
+    pub const MAX_ID_BYTES: usize = 256;
+
+    /// 校验并返回要发送给借阅系统的标识。
+    #[must_use]
+    pub fn normalized_id(raw: &str) -> Option<&str> {
+        let value = raw.trim();
+        (!value.is_empty()
+            && value.len() <= Self::MAX_ID_BYTES
+            && !value.chars().any(|c| c.is_control() || c.is_whitespace()))
+        .then_some(value)
+    }
+}
+
 impl From<&LibraryLoan> for LibraryLoanRenewRequest {
     fn from(loan: &LibraryLoan) -> Self {
         Self {

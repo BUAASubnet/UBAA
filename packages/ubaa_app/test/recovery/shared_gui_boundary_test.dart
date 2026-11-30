@@ -53,6 +53,10 @@ class _SettingsBackend extends _Backend implements RouteSettingsBackend {
     if (calls == 3) {
       entered.complete();
       await release.future;
+      return const BackendRouteSettings(
+        defaultPolicy: RoutePolicy.webvpn,
+        activeRoutes: [ConnectionMode.webvpn],
+      );
     }
     return const BackendRouteSettings(
       defaultPolicy: RoutePolicy.direct,
@@ -253,6 +257,8 @@ void main() {
           isFalse,
         );
         expect(controller.user!.displayName, isNull);
+        expect(controller.activeRoutes, [ConnectionMode.direct]);
+        expect(controller.loginForm.routePolicy, RoutePolicy.direct);
         expect(backend.profileReads, 0);
         expect(backend.readCalls, 0);
         expect(

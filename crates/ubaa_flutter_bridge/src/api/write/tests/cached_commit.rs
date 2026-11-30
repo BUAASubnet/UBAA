@@ -2,7 +2,8 @@ use super::*;
 use crate::api::offline::{BridgeCacheFailure, BridgeOfflineCache};
 use ubaa_core::facade::{
     CacheCompleteness, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
-    CachedBykcCourse, ConnectionMode, OfflineRepository,
+    CachedBykcCourse, CachedCgyyDayInfo, CachedCgyyOrder, CachedCgyyOrdersPage, ConnectionMode,
+    OfflineRepository,
 };
 const ACCOUNT: &str = "0123456789abcdef0123456789abcdef";
 fn scope(route: ConnectionMode, id: i64) -> CacheScope {
@@ -46,6 +47,91 @@ pub(super) async fn cache(root: &Path) -> (BridgeOfflineCache, OfflineRepository
     .unwrap();
     (cache, repo)
 }
+pub(super) async fn cgyy_cache(
+    root: &Path,
+    site_id: i32,
+    date: &str,
+    order_id: i32,
+) -> (BridgeOfflineCache, OfflineRepository, [CacheScope; 6]) {
+    let mut repo = OfflineRepository::open(
+        root,
+        ACCOUNT,
+        CacheKey::new([8; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap();
+    let day = |site_id| {
+        (
+            CacheQuery::CgyyDay {
+                site_id,
+                date: date.into(),
+            },
+            CachePayload::CgyyDay(CachedCgyyDayInfo {
+                venue_site_id: site_id,
+                reservation_date: date.into(),
+                ..Default::default()
+            }),
+        )
+    };
+    let detail = |id| {
+        (
+            CacheQuery::CgyyDetail { order_id: id },
+            CachePayload::CgyyDetail(CachedCgyyOrder {
+                id,
+                ..Default::default()
+            }),
+        )
+    };
+    let scopes = [
+        day(site_id),
+        day(site_id + 1),
+        detail(order_id),
+        detail(order_id + 1),
+        (
+            CacheQuery::CgyyOrders { page: 0, size: 20 },
+            CachePayload::CgyyOrders(CachedCgyyOrdersPage {
+                size: 20,
+                ..Default::default()
+            }),
+        ),
+        (CacheQuery::CgyySites, CachePayload::CgyySites(vec![])),
+    ]
+    .map(|(query, payload)| {
+        let scope = CacheScope {
+            route: ConnectionMode::Direct,
+            query,
+        };
+        let ticket = repo.begin_read(scope.clone()).unwrap();
+        repo.publish(&ticket, payload, 100, CacheCompleteness::Complete)
+            .unwrap();
+        assert!(repo.read(&scope, 100).unwrap().is_some());
+        scope
+    });
+    let cache = BridgeOfflineCache::open(
+        root.to_string_lossy().into(),
+        ACCOUNT.into(),
+        "synthetic".into(),
+        vec![8; 32],
+    )
+    .await
+    .unwrap();
+    (cache, repo, scopes)
+}
+
+pub(super) fn assert_cgyy_cache_scope(
+    repo: &mut OfflineRepository,
+    scopes: &[CacheScope; 6],
+    retained: &[CacheQuery],
+) {
+    for scope in scopes {
+        assert_eq!(
+            repo.read(scope, 200).unwrap().is_some(),
+            retained.contains(&scope.query),
+            "{scope:?}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn 单次提交成功或未知时失效两路线共享内容_不自动重发() {
     for unknown in [false, true] {

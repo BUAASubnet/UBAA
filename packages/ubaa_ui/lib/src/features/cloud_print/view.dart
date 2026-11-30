@@ -12,6 +12,7 @@ import '../../shared/file_list/file_tile.dart';
 import '../../shared/file_list/selection_bar.dart';
 import '../../shared/when.dart' show uiCampusNow;
 import '../../theme.dart';
+import 'access.dart';
 
 part 'documents.dart';
 part 'document_entries.dart';
@@ -33,20 +34,12 @@ enum _Section {
 class CloudPrintView extends StatefulWidget {
   const CloudPrintView({
     super.key,
-    required this.service,
+    required this.access,
     this.connecting = false,
-    this.pickFiles,
-    this.pickFolder,
-    this.previewPdf,
-    this.renderPdf,
   });
 
-  final CloudPrintService? service;
+  final CloudPrintAccess? access;
   final bool connecting;
-  final Future<List<PrintSource>> Function()? pickFiles;
-  final Future<PrintDownloadFolder?> Function(bool Function())? pickFolder;
-  final PrintPdfPreview? previewPdf;
-  final PrintPdfRenderer? renderPdf;
 
   @override
   State<CloudPrintView> createState() => _CloudPrintViewState();
@@ -58,12 +51,13 @@ class _CloudPrintViewState extends State<CloudPrintView> {
 
   @override
   Widget build(BuildContext context) {
-    final service = widget.service;
-    if (service == null) {
+    final access = widget.access;
+    if (access == null) {
       return widget.connecting
           ? const Center(child: CircularProgressIndicator())
           : const Center(child: Text('请登录学校账号后使用图书馆云打印'));
     }
+    final service = access.service;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -90,10 +84,10 @@ class _CloudPrintViewState extends State<CloudPrintView> {
               key: ValueKey(_section),
               service: service,
               scans: _section == _Section.scans,
-              pickFiles: widget.pickFiles,
-              pickFolder: widget.pickFolder,
-              previewPdf: widget.previewPdf,
-              renderPdf: widget.renderPdf,
+              pickFiles: access.pickFiles,
+              pickFolder: access.pickFolder,
+              previewPdf: access.previewPdf,
+              renderPdf: access.renderPdf,
               onBusy: (value) => setState(() => _busy = value),
             ),
             _Section.stations => _Stations(service: service),

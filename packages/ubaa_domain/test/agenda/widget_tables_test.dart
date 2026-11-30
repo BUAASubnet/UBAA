@@ -302,8 +302,25 @@ void main() {
       'feature&feature=bykc&view=bykcDetail&courseId=${'甲' * 129}',
     ])
       expect(parseWidgetLaunch('$prefix$bad', owner: owner), isNull);
-    final nav = agendaNavigation(AgendaNavigation(feature: AgendaFeature.bykc));
-    expect(nav.query.view, FeatureQueryView.bykcChosenCourses);
+    const destinations = {
+      AgendaFeature.bykc: (FeatureId.bykc, FeatureQueryView.bykcChosenCourses),
+      AgendaFeature.spoc: (FeatureId.spoc, FeatureQueryView.spocDetail),
+      AgendaFeature.judge: (FeatureId.judge, FeatureQueryView.judgeDetail),
+      AgendaFeature.cgyy: (FeatureId.cgyy, FeatureQueryView.cgyyOrders),
+      AgendaFeature.signin: (FeatureId.signin, FeatureQueryView.signinPending),
+      AgendaFeature.exam: (FeatureId.exam, FeatureQueryView.examArranged),
+      AgendaFeature.ygdk: (FeatureId.ygdk, FeatureQueryView.summary),
+      AgendaFeature.schedule: (FeatureId.schedule, FeatureQueryView.summary),
+    };
+    expect(destinations.keys, unorderedEquals(AgendaFeature.values));
+    for (final entry in destinations.entries) {
+      final nav = agendaNavigation(AgendaNavigation(feature: entry.key));
+      expect(
+        (nav.feature, nav.query.view),
+        entry.value,
+        reason: entry.key.name,
+      );
+    }
   });
   test('所有来源的卡片与行链接保留完整账号、日期和公开参数', () {
     final prefix =

@@ -27,6 +27,59 @@ void main() {
     return controller;
   }
 
+  for (final (feature, view) in const [
+    (FeatureId.schedule, FeatureQueryView.scheduleTerms),
+    (FeatureId.grades, FeatureQueryView.gradesTerms),
+    (FeatureId.exam, FeatureQueryView.examTerms),
+  ]) {
+    for (final invalidation in ['换账号', '换路线', '清缓存']) {
+      test('$view $invalidation 后迟到的学期结果不能覆盖新结果', () async {
+        final backend = _Backend();
+        final controller = await setup(backend);
+        final old = Completer<FeatureResult>();
+        final started = Completer<void>();
+        var reads = 0;
+        backend.readTerms = () async {
+          if (++reads == 1) {
+            started.complete();
+            return old.future;
+          }
+          return const FeatureResult.success(
+            details: [FeatureDetail(title: '新学期')],
+          );
+        };
+        final first = controller.loadAcademicTerms(feature: feature);
+        await started.future;
+        switch (invalidation) {
+          case '换账号':
+            await controller.logout();
+            backend.username = 'second-fixture';
+            controller.setUsername(backend.username);
+            controller.setPassword('synthetic-password');
+            await controller.submitLogin();
+            expect(controller.user?.username, 'second-fixture');
+          case '换路线':
+            await controller.setRoutePolicy(RoutePolicy.webvpn);
+          case '清缓存':
+            await controller.clearBusinessCache(
+              accountId: controller.cacheAccountId!,
+            );
+        }
+        final fresh = await controller.loadAcademicTerms(feature: feature);
+        expect(fresh.details.single.title, '新学期');
+        old.complete(
+          const FeatureResult.success(details: [FeatureDetail(title: '旧学期')]),
+        );
+        expect((await first).error?.code, UbaaErrorCode.operationConflict);
+        expect(
+          await controller.loadAcademicTerms(feature: feature),
+          same(fresh),
+        );
+        expect(reads, 2);
+      });
+    }
+  }
+
   test('打不开本地库仍可显式重建，安全密钥用后清零', () async {
     final backend = _RecoveryBackend();
     final controller = await setup(backend);
@@ -199,6 +252,7 @@ class _Backend extends support.FakeRecoveryBackend
         FeatureQueryBackend {
   Completer<void>? clearGate;
   Completer<FeatureResult>? readGate;
+  Future<FeatureResult> Function()? readTerms;
   final readStarted = Completer<void>();
   bool failClear = false;
   int clearCalls = 0;
@@ -209,6 +263,15 @@ class _Backend extends support.FakeRecoveryBackend
     FeatureQuery query,
   ) async {
     readCalls++;
+    if (readTerms case final read?) {
+      if (const {
+        FeatureQueryView.scheduleTerms,
+        FeatureQueryView.gradesTerms,
+        FeatureQueryView.examTerms,
+      }.contains(query.view)) {
+        return read();
+      }
+    }
     if (readGate != null) {
       if (!readStarted.isCompleted) readStarted.complete();
       return readGate!.future;

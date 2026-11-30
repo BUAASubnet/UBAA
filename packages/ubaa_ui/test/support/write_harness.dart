@@ -29,7 +29,7 @@ Widget coordinatedShell({
   SigninQrImageSaver? onSaveSigninQr,
   SigninStatusChecker? onCheckSigninStatus,
   CgyyCancelPreparer? onPrepareCgyyCancelWrite,
-  LibbookReservePreparer? onPrepareLibbookReserveWrite,
+  LibbookReservePreparer? onPrepareLibbookReserve,
   LibbookCancelPreparer? onPrepareLibbookCancelWrite,
   CgyyReservationPreparer? onPrepareCgyySubmitWrite,
   EvaluationSubmitPreparer? onPrepareEvaluationWrite,
@@ -48,6 +48,10 @@ Widget coordinatedShell({
   key: key,
   loadSupplement: onLoadHomeSupplement,
   onWritePrepareAttempt: onWritePrepareAttempt,
+  onWriteSuccess: onWriteSuccess,
+  onVerifyCgyyReceipt: onVerifyCgyyReceipt,
+  onVerifyCgyyCancellation: onVerifyCgyyCancellation,
+  onRefreshEvaluationAfterWrite: onRefreshEvaluationAfterWrite,
   shell: UbaaMainShell(
     user: user,
     snapshots: snapshots,
@@ -60,45 +64,55 @@ Widget coordinatedShell({
     initialDestination: initialDestination,
     agenda: agenda,
     activeRoutes: activeRoutes,
-    onLoadCgyyPurposes: (_) async => const FeatureResult.success(
-      details: [
-        FeatureDetail(
-          title: '合成用途',
-          presentation: CgyyPurposePresentation(
-            key: 2,
-            name: '合成用途',
-            isStaticFallback: false,
+    cgyyAccess: CgyyDetailAccess(
+      loadPurposes: (_) async => const FeatureResult.success(
+        details: [
+          FeatureDetail(
+            title: '合成用途',
+            presentation: CgyyPurposePresentation(
+              key: 2,
+              name: '合成用途',
+              isStaticFallback: false,
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
+      prepareCancel: onPrepareCgyyCancelWrite,
+      prepareSubmit: onPrepareCgyySubmitWrite,
     ),
     onFeatureQuery: onFeatureQuery,
     onPrepareBykcWrite: onPrepareBykcWrite,
     onPrepareBykcSignWrite: onPrepareBykcSignWrite,
-    onFetchSigninQr: onFetchSigninQr,
-    onSaveSigninQr: onSaveSigninQr,
-    onCheckSigninStatus: onCheckSigninStatus,
-    onPrepareCgyyCancelWrite: onPrepareCgyyCancelWrite,
-    onPrepareLibbookReserveWrite: onPrepareLibbookReserveWrite,
-    onPrepareLibbookCancelWrite: onPrepareLibbookCancelWrite,
-    onPrepareCgyySubmitWrite: onPrepareCgyySubmitWrite,
-    onPrepareEvaluationWrite: onPrepareEvaluationWrite,
-    onPrepareYgdkSubmitWrite: onPrepareYgdkSubmitWrite,
-    onPickYgdkPhoto: onPickYgdkPhoto,
-    onCaptureYgdkPhoto: onCaptureYgdkPhoto,
+    signinAccess: SigninDetailAccess(
+      fetchQr: onFetchSigninQr,
+      saveQr: onSaveSigninQr,
+      checkStatus: onCheckSigninStatus,
+    ),
+    libbookAccess: LibbookDetailAccess(
+      prepareReserve: onPrepareLibbookReserve,
+      prepareCancel: onPrepareLibbookCancelWrite,
+    ),
+    evaluationAccess: EvaluationDetailAccess(
+      prepareWrite: onPrepareEvaluationWrite,
+    ),
+    ygdkAccess: YgdkDetailAccess(
+      prepareSubmit: onPrepareYgdkSubmitWrite,
+      pickPhoto: onPickYgdkPhoto,
+      capturePhoto: onCaptureYgdkPhoto,
+      refreshAfterWrite: onRefreshYgdkAfterWrite,
+    ),
     onDiscardWriteIntent: onDiscardWriteIntent,
     onCommitWrite: onCommitWrite,
-    onWriteSuccess: onWriteSuccess,
-    onVerifyCgyyReceipt: onVerifyCgyyReceipt,
-    onVerifyCgyyCancellation: onVerifyCgyyCancellation,
-    onRefreshEvaluationAfterWrite: onRefreshEvaluationAfterWrite,
-    onRefreshYgdkAfterWrite: onRefreshYgdkAfterWrite,
   ),
 );
 
 class _WriteHarness extends StatefulWidget {
   const _WriteHarness({
     required this.shell,
+    this.onWriteSuccess,
+    this.onVerifyCgyyReceipt,
+    this.onVerifyCgyyCancellation,
+    this.onRefreshEvaluationAfterWrite,
     this.loadSupplement,
     this.onWritePrepareAttempt,
     super.key,
@@ -106,6 +120,10 @@ class _WriteHarness extends StatefulWidget {
   final Future<FeatureResult> Function(HomeSupplement, bool)? loadSupplement;
   final ValueChanged<WriteOperation>? onWritePrepareAttempt;
 
+  final WriteSuccessHandler? onWriteSuccess;
+  final CgyyReceiptVerifier? onVerifyCgyyReceipt;
+  final CgyyCancellationVerifier? onVerifyCgyyCancellation;
+  final EvaluationSubmissionRefresher? onRefreshEvaluationAfterWrite;
   final UbaaMainShell shell;
 
   @override
@@ -133,7 +151,7 @@ class _WriteHarnessState extends State<_WriteHarness> {
         }
         await discard(intentId);
       },
-      receiptVerifier: _HarnessReceiptVerifier(() => widget.shell),
+      receiptVerifier: _HarnessReceiptVerifier(() => widget),
     );
   }
 
@@ -174,28 +192,16 @@ class _WriteHarnessState extends State<_WriteHarness> {
           },
           onCancelWrite: _coordinator.cancelForUi,
           onConfirmWrite: _coordinator.confirmForUi,
-          onLoadCgyyPurposes: shell.onLoadCgyyPurposes,
           onFeatureQuery: shell.onFeatureQuery,
           onPrepareBykcWrite: shell.onPrepareBykcWrite,
           onPrepareBykcSignWrite: shell.onPrepareBykcSignWrite,
-          onFetchSigninQr: shell.onFetchSigninQr,
-          onSaveSigninQr: shell.onSaveSigninQr,
-          onCheckSigninStatus: shell.onCheckSigninStatus,
-          onPrepareCgyyCancelWrite: shell.onPrepareCgyyCancelWrite,
-          onPrepareLibbookReserveWrite: shell.onPrepareLibbookReserveWrite,
-          onPrepareLibbookCancelWrite: shell.onPrepareLibbookCancelWrite,
-          onPrepareCgyySubmitWrite: shell.onPrepareCgyySubmitWrite,
-          onPrepareEvaluationWrite: shell.onPrepareEvaluationWrite,
-          onPrepareYgdkSubmitWrite: shell.onPrepareYgdkSubmitWrite,
-          onPickYgdkPhoto: shell.onPickYgdkPhoto,
-          onCaptureYgdkPhoto: shell.onCaptureYgdkPhoto,
+          signinAccess: shell.signinAccess,
+          cgyyAccess: shell.cgyyAccess,
+          libbookAccess: shell.libbookAccess,
+          evaluationAccess: shell.evaluationAccess,
+          ygdkAccess: shell.ygdkAccess,
           onDiscardWriteIntent: shell.onDiscardWriteIntent,
           onCommitWrite: shell.onCommitWrite,
-          onWriteSuccess: shell.onWriteSuccess,
-          onVerifyCgyyReceipt: shell.onVerifyCgyyReceipt,
-          onVerifyCgyyCancellation: shell.onVerifyCgyyCancellation,
-          onRefreshEvaluationAfterWrite: shell.onRefreshEvaluationAfterWrite,
-          onRefreshYgdkAfterWrite: shell.onRefreshYgdkAfterWrite,
         ),
       );
     },
@@ -204,25 +210,25 @@ class _WriteHarnessState extends State<_WriteHarness> {
 
 /// 回调能力可以随父 widget 更新；保留 null，避免虚报已经尝试回读。
 class _HarnessReceiptVerifier extends WriteReceiptVerifier {
-  const _HarnessReceiptVerifier(this.shell);
+  const _HarnessReceiptVerifier(this.harness);
 
-  final UbaaMainShell Function() shell;
-
-  @override
-  WriteSuccessHandler? get refreshAfterWrite => shell().onWriteSuccess;
+  final _WriteHarness Function() harness;
 
   @override
-  CgyyReceiptVerifier? get verifyCgyyReceipt => shell().onVerifyCgyyReceipt;
+  WriteSuccessHandler? get refreshAfterWrite => harness().onWriteSuccess;
+
+  @override
+  CgyyReceiptVerifier? get verifyCgyyReceipt => harness().onVerifyCgyyReceipt;
 
   @override
   CgyyCancellationVerifier? get verifyCgyyCancellation =>
-      shell().onVerifyCgyyCancellation;
+      harness().onVerifyCgyyCancellation;
 
   @override
   YgdkSubmissionRefresher? get refreshYgdkAfterWrite =>
-      shell().onRefreshYgdkAfterWrite;
+      harness().shell.ygdkAccess.refreshAfterWrite;
 
   @override
   EvaluationSubmissionRefresher? get refreshEvaluationAfterWrite =>
-      shell().onRefreshEvaluationAfterWrite;
+      harness().onRefreshEvaluationAfterWrite;
 }

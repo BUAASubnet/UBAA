@@ -9,12 +9,14 @@ use crate::domain::{
     LoginReadiness, SafeError, UserProfile,
 };
 use crate::error::UbaaError;
+use crate::ports::diagnostics::DiagnosticAttempt;
 use crate::upstream::interactive_auth::ImageCaptchaPage;
 
 pub(crate) struct InteractiveAuthState {
     pub(crate) cancellation: InteractiveLoginCancellation,
     pub(crate) context: Option<InteractiveContext>,
     pub(crate) current_login: Option<InteractiveLoginHandle>,
+    pub(crate) pending_diagnostics: Option<Box<PendingLoginDiagnostics>>,
     pub(crate) clock: Arc<dyn Fn() -> Instant + Send + Sync>,
     pub(crate) next_challenge: u64,
 }
@@ -25,10 +27,16 @@ impl Default for InteractiveAuthState {
             cancellation: InteractiveLoginCancellation::default(),
             context: None,
             current_login: None,
+            pending_diagnostics: None,
             clock: Arc::new(Instant::now),
             next_challenge: 0,
         }
     }
+}
+
+pub(crate) struct PendingLoginDiagnostics {
+    pub(crate) generation: u64,
+    pub(crate) routes: [Option<(UserProfile, Option<DiagnosticAttempt>)>; 2],
 }
 
 pub(crate) struct PendingCaptcha {

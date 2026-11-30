@@ -174,8 +174,9 @@ mixin ControllerWriteCache on ControllerState {
             entry.key,
             entry.value,
             refreshQuery:
+                !entry.value.pageQuerySuperseded &&
                 generations[entry.key] ==
-                internalFeatureRefreshGenerations[entry.key],
+                    internalFeatureRefreshGenerations[entry.key],
           ),
         );
       }

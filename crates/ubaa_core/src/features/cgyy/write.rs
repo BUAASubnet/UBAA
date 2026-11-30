@@ -386,7 +386,7 @@ pub(super) fn validate_submit_request(request: &CgyyReservationSubmitRequest) ->
     if request.venue_site_id <= 0 || request.reservation_date.trim().is_empty() {
         return Err(invalid_input("研讨室站点和预约日期不能为空"));
     }
-    if !(1..=2).contains(&request.selections.len())
+    if !(1..=CgyyReservationSubmitRequest::MAX_SELECTIONS).contains(&request.selections.len())
         || request.selections.iter().any(|item| {
             item.space_id <= 0
                 || item.time_id <= 0
@@ -573,4 +573,53 @@ fn cancel_send_error(mut error: UbaaError) -> UbaaError {
         error.message = cancel_outcome_unknown().message;
     }
     error
+}
+
+#[cfg(test)]
+mod selection_boundaries {
+    use super::*;
+    use crate::domain::CgyyReservationSelection;
+
+    #[test]
+    fn 北京场馆预约预检只接受同房间一至两段且不能重复() {
+        let request = |selections| CgyyReservationSubmitRequest {
+            venue_site_id: 4,
+            reservation_date: "2026-11-29".into(),
+            selections,
+            phone: "010-00000000".into(),
+            theme: "合成主题".into(),
+            purpose_type: 1,
+            joiner_num: 1,
+            activity_content: "合成活动".into(),
+            joiners: "合成参与者".into(),
+            ..CgyyReservationSubmitRequest::default()
+        };
+        let selection = |space_id, time_id| CgyyReservationSelection {
+            space_id,
+            time_id,
+            venue_space_group_id: Some(7),
+        };
+        for (count, allowed) in [
+            (0, false),
+            (1, true),
+            (2, true),
+            (3, false),
+            (48, false),
+            (49, false),
+        ] {
+            let input = request((1..=count).map(|time| selection(6, time)).collect());
+            assert_eq!(
+                validate_submit_request(&input).is_ok(),
+                allowed,
+                "段数 {count}"
+            );
+        }
+        for second in [selection(6, 1), selection(7, 2)] {
+            let input = request(vec![selection(6, 1), second]);
+            assert_eq!(
+                validate_submit_request(&input).unwrap_err().code,
+                ErrorCode::InvalidInput
+            );
+        }
+    }
 }

@@ -111,12 +111,8 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       ? _utilityPage == '图书馆云打印'
             ? CloudPrintView(
                 key: ValueKey(_pageContentScope),
-                service: widget.cloudPrintService,
+                access: widget.cloudPrintService,
                 connecting: widget.connecting,
-                pickFiles: widget.onPickPrintFiles,
-                pickFolder: widget.onPickPrintFolder,
-                previewPdf: widget.onPreviewScanPdf,
-                renderPdf: widget.onRenderScanPdf,
               )
             : _utilityPage == '云盘'
             ? BhpanView(
@@ -236,13 +232,13 @@ extension UbaaShellNavigation on _UbaaMainShellState {
               },
             ),
       appNotices: widget.appNotices,
-      gradeScoreNotice: widget.gradeScoreNotice,
-      gradeCheckRoute: widget.gradeCheckRoute,
+      gradeScoreNotice: widget.gradesAccess.scoreNotice,
+      gradeCheckRoute: widget.gradesAccess.checkRoute,
       onOpenGradeNotice: _openGradeNotice,
-      onDismissGradeNotice: widget.onConsumeGradeNotice,
-      onFetchSigninQr: widget.onFetchSigninQr,
-      onSaveSigninQr: widget.onSaveSigninQr,
-      onCheckSigninStatus: widget.onCheckSigninStatus,
+      onDismissGradeNotice: widget.gradesAccess.consumeNotice,
+      onFetchSigninQr: widget.signinAccess.fetchQr,
+      onSaveSigninQr: widget.signinAccess.saveQr,
+      onCheckSigninStatus: widget.signinAccess.checkStatus,
       onObserveProgress: _observeHomeProgress,
       onFeatureTap: _openFeatureList,
       onRetryFeature: widget.onRetryHomeSource ?? widget.onRetryFeature,
@@ -275,9 +271,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           _openedFeature == null,
       agendaClock: widget.homeClock,
       signinSnapshot: widget.snapshots[FeatureId.signin],
-      onFetchSigninQr: widget.onFetchSigninQr,
-      onSaveSigninQr: widget.onSaveSigninQr,
-      onCheckSigninStatus: widget.onCheckSigninStatus,
+      onFetchSigninQr: widget.signinAccess.fetchQr,
+      onSaveSigninQr: widget.signinAccess.saveQr,
+      onCheckSigninStatus: widget.signinAccess.checkStatus,
       reminder:
           _effectiveReminder ?? const YgdkReminderSettings(enabled: false),
       onOpenSchool: _openHomeNavigation,
@@ -382,7 +378,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   Future<void> _importAgendaSchedule() => importAgendaSchedule(
     context,
     widget.agenda.term,
-    widget.onSaveScheduleSemester,
+    widget.scheduleAccess.onSave,
     () => _openFeatureList(FeatureId.schedule),
     (save) => _joinRefresh('agenda-semester', save),
   );
@@ -394,9 +390,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
             page?.currentFrame.query?.view == FeatureQueryView.cgyyLockCode) {
           _refreshLockDisplay();
         } else if (feature == FeatureId.schedule &&
-            widget.onSaveScheduleSemester != null &&
+            widget.scheduleAccess.onSave != null &&
             (page?.currentFrame.query?.term?.trim().isNotEmpty ?? false)) {
-          await widget.onSaveScheduleSemester!(page!.currentFrame.query!.term!);
+          await widget.scheduleAccess.onSave!(page!.currentFrame.query!.term!);
         } else {
           await page?.refreshCurrent();
         }

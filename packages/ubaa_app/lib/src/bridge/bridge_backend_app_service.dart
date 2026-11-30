@@ -3,6 +3,7 @@ part of 'bridge_backend.dart';
 mixin BridgeBackendAppService {
   BridgeAppService? get _appService;
   BridgeContext get _context;
+  BridgeBackendLifecycle get _lifecycle;
   BridgeClient get client;
   AgendaService get agenda;
 
@@ -79,75 +80,14 @@ mixin BridgeBackendAppService {
     }
   }
 
-  Future<void> bindSharedAccount(SharedAccountBinding binding) async {
-    void check() {
-      if (_context.closed)
-        throw const BackendException(
-          UbaaErrorCode.operationConflict,
-          clientDisposed: true,
-        );
-    }
-
-    check();
-    if (binding.isRevocation)
-      throw const BackendException(UbaaErrorCode.invalidInput);
-    await binding.validate();
-    check();
-    final reopened = agenda.accountId != null;
-    await agenda.close();
-    check();
-    _context.cache.generation++;
-    await _context.cache.tail;
-    check();
-    final native = await BridgeSharedAccount.capture(
-      directory: binding.directory,
-      generation: BigInt.from(binding.generation),
-      retainSession: binding.snapshot.state.canRestore,
-    );
-    var adopted = false;
-    try {
-      check();
-      await client.bindSharedAccount(
-        scope: native,
-        expectedDiagnosticsUsername: binding.account.username,
-      );
-      check();
-      await binding.validate();
-      check();
-      final oldCache = _context.cache.handle;
-      BridgeOfflineCache? nextCache;
-      if (oldCache != null &&
-          _context.cache.account?.id == binding.account.id) {
-        nextCache = await oldCache.withSharedAccount(scope: native);
-        if (_context.closed) {
-          nextCache.dispose();
-          check();
-        }
-      } else if (oldCache != null) {
-        await oldCache.close();
-        check();
-        _context.cache.account = null;
-        _context.cache.targetAccountId = null;
-      }
-      final oldNative = _context.nativeAccount;
-      _context.sharedAccount = binding;
-      _context.nativeAccount = native;
-      _context.cache.handle = nextCache;
-      adopted = true;
-      oldCache?.dispose();
-      oldNative?.dispose();
-      if (reopened) await agenda.openAccount(binding.account.id);
-    } finally {
-      if (!adopted) native.dispose();
-    }
-  }
-
+  Future<void> bindSharedAccount(SharedAccountBinding binding) =>
+      _lifecycle.bindSharedAccount(binding, () => client);
   Future<void> logoutSharedAccount(
     SharedAccountBinding revoked, {
     required bool clearCache,
-  }) async {
-    clearAppServiceAccount();
-    await agenda.close();
-    return bridgeSharedLogout(_context, revoked, clearCache: clearCache);
-  }
+  }) => _lifecycle.logoutSharedAccount(
+    revoked,
+    clearCache: clearCache,
+    clearAppServiceAccount: clearAppServiceAccount,
+  );
 }

@@ -131,7 +131,8 @@ pub(crate) async fn get(
                         && next.fragment().is_none()
                 })
             {
-                return Err(UbaaError::authentication_required("WebVPN 会话需要恢复"));
+                return Err(UbaaError::authentication_required("WebVPN 会话需要恢复")
+                    .with_main_session_invalidated());
             }
             target = redirect(&current, location, runtime.mode())?;
             // CAS 回调返回首页；保留调用者所选年份。
@@ -146,7 +147,8 @@ pub(crate) async fn get(
                 && response.status == 200
                 && crate::upstream::extract_execution(&body).is_some())
         {
-            return Err(UbaaError::authentication_required("健康云需要恢复统一认证"));
+            return Err(UbaaError::authentication_required("健康云需要恢复统一认证")
+                .with_main_session_invalidated());
         }
         if response.status != 200 {
             return Err(super::http::http_status_error(&response, "健康云"));

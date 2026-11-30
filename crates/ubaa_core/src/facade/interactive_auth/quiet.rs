@@ -136,6 +136,7 @@ impl UbaaClient {
         }
         self.verified_login = None;
         self.interactive.context = None;
+        self.interactive.pending_diagnostics = None;
         self.interactive.current_login = Some(login.clone());
         let mut context = InteractiveContext {
             login: login.clone(),

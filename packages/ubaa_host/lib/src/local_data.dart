@@ -65,25 +65,6 @@ extension _UbaaAppHostLocalData on _UbaaAppHostState {
     await Future.wait([_controller.logout(), _revokeScheduleWidgets()]);
   }
 
-  Future<YgdkReminderSettings> _readReminder(LocalDataOwnerScope owner) async {
-    await _preferenceMigration;
-    owner.checkCurrent();
-    final value = await _reminderStore.read(owner.accountKey);
-    owner.checkCurrent();
-    return value;
-  }
-
-  Future<void> _saveReminder(
-    LocalDataOwnerScope owner,
-    YgdkReminderSettings value,
-  ) async {
-    await _preferenceMigration;
-    owner.checkCurrent();
-    // 存储同步入队；退出后的clear在同一串行store等待在途保存收尾。
-    await _reminderStore.write(owner.accountKey, value);
-    owner.checkCurrent();
-  }
-
   Future<BykcCourseFilters?> _readBykcFilters(LocalDataOwnerScope owner) async {
     await _preferenceMigration;
     owner.checkCurrent();
@@ -112,25 +93,6 @@ extension _UbaaAppHostLocalData on _UbaaAppHostState {
     } on BackendException {
       throw UbaaErrorMapper.fromCode(UbaaErrorCode.operationConflict);
     }
-  }
-
-  Future<CgyyReservationDefaults?> _readCgyyDefaults(
-    LocalDataOwnerScope owner,
-  ) async {
-    await _preferenceMigration;
-    owner.checkCurrent();
-    final value = await _cgyyDefaultsStore.read(owner.accountKey);
-    owner.checkCurrent();
-    return value;
-  }
-
-  Future<void> _saveCgyyDefaults(
-    LocalDataOwnerScope owner,
-    CgyyReservationDefaults value,
-  ) async {
-    await _preferenceMigration;
-    owner.checkCurrent();
-    await _cgyyDefaultsStore.write(owner.accountKey, value);
   }
 
   Future<void> _logoutAndClearLocalData(LocalDataOwnerScope owner) async {

@@ -96,6 +96,8 @@ enum ErrorCause {
     AgendaCreationRouteChanged,
     BhpanRouteUnverified,
     CaptchaRequired,
+    MainSessionInvalidated,
+    BusinessAuthentication,
     Initialization(InitializationFailure),
 }
 
@@ -348,6 +350,12 @@ impl UbaaError {
         )
     }
 
+    /// 已收到响应，但数据结构不符合已有协议。
+    #[track_caller]
+    pub fn response_shape_invalid(message: impl Into<String>) -> Self {
+        Self::upstream_changed(message).with_diagnostic("parse", "response_shape_invalid")
+    }
+
     /// 构造不可重试的解析错误。
     #[track_caller]
     pub fn parse_error(message: impl Into<String>) -> Self {
@@ -394,6 +402,28 @@ impl UbaaError {
             false,
             message,
         )
+    }
+
+    pub(crate) fn with_main_session_invalidated(mut self) -> Self {
+        if self.code == ErrorCode::AuthenticationRequired && self.cause.is_none() {
+            self.cause = Some(ErrorCause::MainSessionInvalidated);
+        }
+        self
+    }
+
+    pub(crate) fn with_business_authentication(mut self) -> Self {
+        if self.code == ErrorCode::AuthenticationRequired && self.cause.is_none() {
+            self.cause = Some(ErrorCause::BusinessAuthentication);
+        }
+        self
+    }
+
+    pub(crate) fn is_main_session_invalidated(&self) -> bool {
+        self.cause == Some(ErrorCause::MainSessionInvalidated)
+    }
+
+    pub(crate) fn is_business_authentication(&self) -> bool {
+        self.cause == Some(ErrorCause::BusinessAuthentication)
     }
 
     pub(crate) fn captcha_required() -> Self {

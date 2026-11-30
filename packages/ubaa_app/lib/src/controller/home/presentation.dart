@@ -51,6 +51,10 @@ mixin ControllerHomePresentation on ControllerState {
         internalRefreshHome(only: [feature], firstBatch: true),
     readCachedWeek: internalReadCachedHomeWeek,
     readCachedDay: internalReadCachedHomeDay,
+    readScheduleSource: () => (
+      weekly: internalUsesWeeklyHomeSchedule,
+      revision: internalScheduleRevision,
+    ),
     scheduleRefreshDue: () => _scheduleRefreshDue,
     changed: internalNotify,
     reportUserRejection: internalReportSchoolRejection,
@@ -106,8 +110,6 @@ mixin ControllerHomePresentation on ControllerState {
       offline: !internalNetworkOnline,
       foreground: internalAppForeground,
       readDays: _homeVisible,
-      weeklySchedule: internalUsesWeeklyHomeSchedule,
-      scheduleRevision: internalScheduleRevision,
     );
   }
 

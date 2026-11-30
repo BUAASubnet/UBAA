@@ -4,6 +4,7 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
+import 'package:ubaa_test_support/async_pause.dart';
 import '../../cache/query_test.dart' show until;
 
 void main() {
@@ -159,6 +160,56 @@ void main() {
     expect(value.statistics.weightedAverage, 95);
     expect(progress.single.statistics.weightedAverage, 80);
   });
+
+  test('迟到的离线统计与并行在线刷新共享最新的完整结果', () async {
+    final disk = Completer<void>();
+    final backend = GradesBackend()
+      ..online = true
+      ..diskGate = disk;
+    final controller = AppController(
+      backend: backend,
+      localAccountStore: await support.savedAccounts(),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await controller.recoverSession(refreshHomeAfter: false);
+
+    final pending = controller.loadAllGrades();
+    await backend.diskStarted.future;
+    backend.diskGate = null;
+    final online = await controller.loadAllGrades(forceRefresh: true);
+    expect(online.isComplete, isTrue);
+    expect(online.statistics.weightedAverage, 95);
+
+    disk.complete();
+    expect(await pending, same(online));
+    expect(await controller.loadAllGrades(), same(online));
+  });
+
+  test('单学期刷新后较新的离线统计替换先完成的旧统计', () async {
+    final backend = _RefreshingGradesBackend()..online = true;
+    final controller = AppController(
+      backend: backend,
+      localAccountStore: await support.savedAccounts(),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await controller.recoverSession(refreshHomeAfter: false);
+
+    final first = controller.loadAllGrades();
+    await backend.firstSnapshot.reached;
+    final second = controller.loadAllGrades();
+    await backend.secondSnapshot.reached;
+    final refreshed = await controller.loadGradeTerm('b', forceRefresh: true);
+    expect(refreshed.error, isNull);
+
+    backend.firstSnapshot.release();
+    expect((await first).statistics.weightedAverage, 80);
+    backend.secondSnapshot.release();
+    final newer = await second;
+    expect(newer.statistics.weightedAverage, 87.5);
+    expect(await controller.loadAllGrades(), same(newer));
+  });
 }
 
 class GradesBackend
@@ -174,6 +225,7 @@ class GradesBackend
   String? missing, broken, mismatch;
   bool partialIndex = false;
   Completer<void>? diskGate;
+  final diskStarted = Completer<void>();
   int authCalls = 0;
   final fetched = DateTime.utc(2026, 9, 1);
   @override
@@ -208,6 +260,7 @@ class GradesBackend
     FeatureQuery query,
     RoutePolicy policy,
   ) async {
+    if (!diskStarted.isCompleted) diskStarted.complete();
     await diskGate?.future;
     if (feature == FeatureId.grades && query.term == broken)
       throw const BackendException(UbaaErrorCode.internalError);
@@ -280,4 +333,48 @@ class GradesBackend
   Future<void> prepareLogin(RoutePolicy policy) async {}
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _RefreshingGradesBackend extends GradesBackend {
+  final firstSnapshot = AsyncPause();
+  final secondSnapshot = AsyncPause();
+  var _reads = 0;
+  bool _refreshed = false;
+
+  @override
+  Future<OfflineQueryRead> readCachedQuery(
+    FeatureId feature,
+    FeatureQuery query,
+    RoutePolicy policy,
+  ) async {
+    if (feature != FeatureId.grades || query.term != 'b') {
+      return super.readCachedQuery(feature, query, policy);
+    }
+    final first = _reads++ == 0;
+    // 旧查询已取得磁盘行；新查询等单学期刷新保存后再读取。
+    if (!first) await secondSnapshot.pause();
+    final snapshot = OfflineQueryRead(
+      CachedFeatureProjection(
+        feature: feature,
+        query: query,
+        accountId: account!.id,
+        route: ConnectionMode.direct,
+        fetchedAt: _refreshed ? fetched.add(const Duration(days: 1)) : fetched,
+        complete: true,
+        overview: grade('b', _refreshed ? '95' : '80'),
+      ),
+    );
+    if (first) await firstSnapshot.pause();
+    return snapshot;
+  }
+
+  @override
+  Future<FeatureResult> loadFeatureQuery(
+    FeatureId feature,
+    FeatureQuery query,
+  ) async {
+    final result = await super.loadFeatureQuery(feature, query);
+    if (feature == FeatureId.grades && query.term == 'b') _refreshed = true;
+    return result;
+  }
 }

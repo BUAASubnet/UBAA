@@ -94,7 +94,7 @@ impl SharedAccountGuard {
             }
         }
     }
-    pub(crate) fn try_acquire_for_telemetry(&self) -> Result<SharedAccountPermit> {
+    pub(crate) fn try_acquire_current(&self) -> Result<SharedAccountPermit> {
         if self.revoked.load(Ordering::SeqCst) {
             return Err(UbaaError::shared_account_conflict()
                 .with_diagnostic("shared_account", "shared_authority_revoked"));

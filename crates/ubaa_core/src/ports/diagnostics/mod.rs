@@ -11,6 +11,7 @@ use super::{HttpFileRange, HttpRequest, HttpResponse, HttpTransferObserver, Http
 use crate::{
     domain::{ConnectionMode, UserProfile},
     error::Result,
+    facade::SharedAccountGuard,
 };
 mod redact;
 
@@ -25,9 +26,10 @@ pub struct RawDiagnostics(Arc<Mutex<Journal>>);
 struct Journal {
     enabled: bool,
     state: SessionState,
+    awaiting_account_acceptance: bool,
     started_ms: u64,
     generation: u64,
-    expected_account: Option<String>,
+    binding: Option<Arc<SharedBinding>>,
     account: Option<VerifiedAccount>,
     attempt: u64,
     sequence: u64,
@@ -47,6 +49,11 @@ enum SessionState {
 
 struct VerifiedAccount {
     school_id: String,
+    username: Option<String>,
+}
+
+struct SharedBinding {
+    guard: SharedAccountGuard,
     username: Option<String>,
 }
 
@@ -101,11 +108,12 @@ impl DiagnosticAttempt {
             .or(profile.username.as_deref())?;
         let mut journal = self.0.diagnostics.lock();
         if !journal.accepts(self.0.generation)
+            || journal.awaiting_account_acceptance
             || journal
                 .account
                 .as_ref()
                 .is_some_and(|bound| bound.school_id != school_id)
-            || journal.expected_account.as_deref().is_some_and(|expected| {
+            || journal.expected_account().is_some_and(|expected| {
                 school_id != expected && profile.username.as_deref() != Some(expected)
             })
             || !current()
@@ -116,12 +124,26 @@ impl DiagnosticAttempt {
             school_id: school_id.to_owned(),
             username: profile.username.clone(),
         });
-        for record in &mut journal.records {
-            if self.0.owns(&record.id) {
-                record.id.attempt = None;
-            }
-        }
+        self.0.publish(&mut journal);
         Some(ConfirmedOwner(self.0.generation))
+    }
+
+    pub(crate) fn confirm_profile(self, profile: &UserProfile) {
+        let mut journal = self.0.diagnostics.lock();
+        if journal.accepts(self.0.generation)
+            && journal.account.as_ref().is_some_and(|account| {
+                if let Some(id) = profile.school_id.as_deref() {
+                    account.school_id == id.trim()
+                } else {
+                    profile
+                        .username
+                        .as_deref()
+                        .is_some_and(|name| account.matches(name.trim()))
+                }
+            })
+        {
+            self.0.publish(&mut journal);
+        }
     }
 }
 
@@ -144,12 +166,24 @@ impl Drop for DiagnosticAttempt {
 }
 
 impl CaptureScope {
+    fn publish(&self, journal: &mut Journal) {
+        for record in &mut journal.records {
+            if self.owns(&record.id) {
+                record.id.attempt = None;
+            }
+        }
+    }
+
     fn owns(&self, id: &CaptureId) -> bool {
         id.generation == self.generation && id.attempt == self.attempt
     }
 }
 
 impl Journal {
+    fn expected_account(&self) -> Option<&str> {
+        self.binding.as_ref()?.username.as_deref()
+    }
+
     fn accepts(&self, generation: u64) -> bool {
         generation == self.generation && self.state == SessionState::Open
     }
@@ -164,6 +198,8 @@ impl Journal {
             },
             state,
             generation: self.generation + 1,
+            binding: self.binding.clone(),
+            awaiting_account_acceptance: self.awaiting_account_acceptance,
             ..Self::default()
         }
     }
@@ -188,11 +224,34 @@ impl RawDiagnostics {
     /// 只在用户主动导出时调用，内容可能包含个人数据和认证凭据。
     #[must_use]
     pub fn export_json(&self) -> String {
+        let binding = self.lock().binding.clone();
+        // 锁内只核对绑定快照。材料事务繁忙时这次导出直接返回空记录。
+        let permit = binding
+            .as_ref()
+            .and_then(|binding| binding.guard.try_acquire_current().ok());
         let journal = self.lock();
+        let binding_confirmed = match (&binding, &journal.binding) {
+            (None, None) => true,
+            (Some(captured), Some(current)) => {
+                permit.is_some()
+                    && Arc::ptr_eq(captured, current)
+                    && journal.expected_account().is_some_and(|expected| {
+                        journal
+                            .account
+                            .as_ref()
+                            .is_some_and(|account| account.matches(expected))
+                    })
+            }
+            _ => false,
+        };
         let records: Vec<Value> = journal
             .records
             .iter()
-            .filter(|record| record.id.attempt.is_none() && journal.accepts(record.id.generation))
+            .filter(|record| {
+                binding_confirmed
+                    && record.id.attempt.is_none()
+                    && journal.accepts(record.id.generation)
+            })
             .filter_map(|record| serde_json::from_str(&record.text).ok())
             .collect();
         json!({
@@ -215,28 +274,60 @@ impl RawDiagnostics {
 
     /// 本机退出立即清空、停采，并废弃此前已开始的请求。
     pub fn end_local_session(&self) {
-        self.advance(SessionState::SignedOut, |_| true);
+        self.advance(SessionState::SignedOut, false, |_| true);
     }
 
     /// 后端开始关闭时永久废弃此缓冲，无需等待业务锁。
     pub fn close(&self) {
-        self.advance(SessionState::Closed, |_| true);
+        self.advance(SessionState::Closed, false, |_| true);
     }
 
     /// 显式登录在等待会话文件锁之前更换归属代次。
     pub(crate) fn begin_explicit(&self, generation: u64, current: impl FnOnce() -> bool) -> u64 {
-        self.advance(SessionState::Open, |observed| {
+        self.begin_login(generation, false, current)
+    }
+
+    pub(crate) fn begin_interactive(&self, generation: u64, current: impl FnOnce() -> bool) -> u64 {
+        self.begin_login(generation, true, current)
+    }
+
+    fn begin_login(&self, generation: u64, defer: bool, current: impl FnOnce() -> bool) -> u64 {
+        self.advance(SessionState::Open, defer, |observed| {
             observed == generation && current()
         })
         .unwrap_or(generation)
     }
 
-    fn advance(&self, state: SessionState, current: impl FnOnce(u64) -> bool) -> Option<u64> {
+    pub(crate) fn accept_interactive(
+        &self,
+        generation: u64,
+        current: impl FnOnce() -> bool,
+    ) -> bool {
+        let mut journal = self.lock();
+        if !journal.accepts(generation) || !journal.awaiting_account_acceptance || !current() {
+            return false;
+        }
+        journal.awaiting_account_acceptance = false;
+        true
+    }
+
+    /// 交互被撤销后恢复正常采集，暂存记录仍由调用方丢弃。
+    pub(crate) fn discard_interactive(&self) {
+        self.lock().awaiting_account_acceptance = false;
+    }
+
+    fn advance(
+        &self,
+        state: SessionState,
+        defer: bool,
+        current: impl FnOnce(u64) -> bool,
+    ) -> Option<u64> {
         let mut journal = self.lock();
         if journal.state == SessionState::Closed || !current(journal.generation) {
             return None;
         }
-        let next = journal.next(state);
+        let mut next = journal.next(state);
+        next.awaiting_account_acceptance = defer;
         let generation = next.generation;
         let previous = std::mem::replace(&mut *journal, next);
         drop(journal);
@@ -244,21 +335,45 @@ impl RawDiagnostics {
         Some(generation)
     }
 
-    /// 宿主转交固定共享账号的用户名，认证通过后仍需和上游身份比对。
-    pub fn bind_expected_account(&self, username: String) {
+    pub(crate) fn bind_shared_account(
+        &self,
+        guard: Option<SharedAccountGuard>,
+        username: Option<String>,
+    ) {
         let mut journal = self.lock();
         if journal.state == SessionState::Closed {
             return;
         }
-        if journal
-            .account
-            .as_ref()
-            .is_some_and(|account| !account.matches(&username))
-        {
-            let next = journal.next(SessionState::Open);
-            *journal = next;
-        }
-        journal.expected_account = Some(username);
+        let binding = guard.map(|guard| {
+            let username = username.or_else(|| {
+                let previous = journal.binding.as_ref()?;
+                previous
+                    .guard
+                    .same_scope(&guard)
+                    .then(|| previous.username.clone())
+                    .flatten()
+            });
+            Arc::new(SharedBinding { guard, username })
+        });
+        let expected = binding.as_ref().and_then(|bound| bound.username.as_deref());
+        let clear = (journal.binding.is_some() && binding.is_none())
+            || expected.is_some_and(|expected| {
+                journal
+                    .account
+                    .as_ref()
+                    .is_some_and(|account| !account.matches(expected))
+            });
+        let previous = clear.then(|| {
+            let next = journal.next(if journal.state == SessionState::SignedOut {
+                SessionState::SignedOut
+            } else {
+                SessionState::Open
+            });
+            std::mem::replace(&mut *journal, next)
+        });
+        journal.binding = binding;
+        drop(journal);
+        drop(previous);
     }
 
     pub(crate) fn generation(&self) -> u64 {
@@ -327,6 +442,18 @@ impl RawDiagnostics {
         if text.len() > MAX_BYTES {
             journal.dropped += 1;
             return;
+        }
+        if id.attempt.is_some() && journal.bytes + text.len() > MAX_BYTES {
+            let confirmed_bytes: usize = journal
+                .records
+                .iter()
+                .filter(|record| record.id.attempt.is_none())
+                .map(|record| record.text.len())
+                .sum();
+            if confirmed_bytes + text.len() > MAX_BYTES {
+                journal.dropped += 1;
+                return;
+            }
         }
         while journal.records.len() >= MAX_RECORDS || journal.bytes + text.len() > MAX_BYTES {
             // 待确认记录不能挤掉已确认的故障现场。预算由两类记录共用。

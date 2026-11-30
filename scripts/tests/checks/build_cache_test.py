@@ -4,11 +4,15 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 CACHE = ROOT / 'scripts/build/cache.py'
 # 多 feature 组合和一次性重建门禁关闭增量编译；日常入口复用本地缓存。
 INCREMENTAL_DISABLED = {'core-test-contract', 'check-risk', 'check-strict',
@@ -37,7 +41,7 @@ class CacheCommandTest(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.root = Path(self.directory.name) / 'repo'
         self.root.mkdir()
-        subprocess.run(['git', 'init', '-q', str(self.root)], check=True)
+        init_git_fixture(self.root)
         self.write('.gitignore', '/target/\n/apps/ubaa_flutter/build/\n/packages/*/ohos/.cxx\n')
 
     def write(self, name, data='x' * 4096):

@@ -99,7 +99,8 @@ pub(super) fn course_context(
 pub(super) async fn activate(runtime: &mut ClientRuntime) -> Result<()> {
     let response =
         super::super::get_with_redirects(runtime, runtime.url(CAS_URL)?, &[], "评教").await?;
-    super::super::check_response(&response, "评教")?;
+    super::super::check_response(&response, "评教")
+        .map_err(crate::error::UbaaError::with_main_session_invalidated)?;
     ensure_activation_terminal(&response)
 }
 
@@ -123,7 +124,8 @@ pub(super) async fn fetch_result(
     let expected = url.to_string();
     let result = async {
         let response = runtime.request(HttpRequest::get(expected.clone())).await?;
-        super::super::check_response(&response, "评教")?;
+        super::super::check_response(&response, "评教")
+            .map_err(crate::error::UbaaError::with_main_session_invalidated)?;
         if response.final_url != expected {
             return Err(upstream_error("评教读取终点无效"));
         }

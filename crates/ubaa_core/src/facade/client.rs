@@ -15,6 +15,10 @@ use crate::runtime::ClientRuntime;
 use crate::session::business_cache::Invalidation;
 use crate::session::{DualSessionCoordinator, FileSessionStore};
 
+#[cfg(test)]
+#[path = "client/paging_tests.rs"]
+mod paging_tests;
+
 pub struct UbaaClient {
     pub(super) raw_diagnostics: super::RawDiagnostics,
     pub(super) network: super::ClientNetworkControl,
@@ -79,6 +83,15 @@ impl UbaaClient {
     }
     /// 绑定已捕获的本机撤销版本，不采用或恢复新会话。
     pub fn bind_shared_account(&mut self, guard: Option<super::SharedAccountGuard>) {
+        self.bind_shared_account_with_diagnostics(guard, None);
+    }
+
+    /// 同时传入诊断所需的账号名，仍需与已核验的上游身份比对。
+    pub fn bind_shared_account_with_diagnostics(
+        &mut self,
+        guard: Option<super::SharedAccountGuard>,
+        username: Option<String>,
+    ) {
         let same = match (&self.direct_runtime.shared_account, &guard) {
             (Some(previous), Some(next)) => previous.same_scope(next),
             (None, None) => true,
@@ -90,6 +103,8 @@ impl UbaaClient {
             self.webvpn_runtime.reset_msa();
             self.cloud_print = None;
         }
+        self.raw_diagnostics
+            .bind_shared_account(guard.clone(), username);
         self.direct_runtime.shared_account.clone_from(&guard);
         self.webvpn_runtime.shared_account = guard;
     }
@@ -357,6 +372,12 @@ impl UbaaClient {
     ///
     /// 客户端没有配置目录或替换后的路线配置无法持久化时返回错误。
     pub fn set_default_route_policy(&mut self, policy: RoutePolicy) -> Result<()> {
+        self.save_default_route_policy(policy)?;
+        self.clear_interactive_context();
+        Ok(())
+    }
+
+    pub(super) fn save_default_route_policy(&mut self, policy: RoutePolicy) -> Result<()> {
         self.direct_runtime.ensure_primary_client()?;
         let Some(config_dir) = self.config_dir.as_ref() else {
             return Err(UbaaError::new(
@@ -390,7 +411,6 @@ impl UbaaClient {
         {
             tracing::warn!("全量撤销业务会话缓存失败");
         }
-        self.clear_interactive_context();
         Ok(())
     }
 }

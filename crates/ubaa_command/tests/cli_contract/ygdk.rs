@@ -337,13 +337,13 @@ async fn 阳光打卡概览投影关闭其余三类矛盾资格() {
     }
 }
 
-#[tokio::test]
-async fn 阳光打卡记录仅公开图片数量且不泄露图片地址() {
+const RECORD_IMAGE_SENTINEL: &str = "https://ygdk.invalid/private.jpg?token=SENTINEL";
+
+pub(super) async fn records_success() -> (Value, String) {
     let cli = Cli::try_parse_from([
         "ubaa-cli", "--json", "ygdk", "records", "--page", "1", "--size", "20",
     ])
     .unwrap();
-    let sentinel = "https://ygdk.invalid/private.jpg?token=SENTINEL";
     let mut backend = FakeRoutedBackend {
         ygdk_records: Some(YgdkRecordsPage {
             content: vec![YgdkRecord {
@@ -353,7 +353,10 @@ async fn 阳光打卡记录仅公开图片数量且不泄露图片地址() {
                 start_time: Some("2026-04-01 08:00".into()),
                 end_time: Some("2026-04-01 09:00".into()),
                 place: Some("脱敏地点".into()),
-                images: vec![sentinel.into(), "https://ygdk.invalid/second.jpg".into()],
+                images: vec![
+                    RECORD_IMAGE_SENTINEL.into(),
+                    "https://ygdk.invalid/second.jpg".into(),
+                ],
                 is_open: true,
                 state: Some(1),
                 created_at: Some("2026-04-01 09:01".into()),
@@ -374,19 +377,25 @@ async fn 阳光打卡记录仅公开图片数量且不泄露图片地址() {
     let serialized = String::from_utf8(stdout).unwrap();
 
     assert_eq!(exit, 0);
+    assert_eq!(backend.ygdk_records_calls, 1);
+    assert_eq!(stderr.len(), 0);
+    (value, serialized)
+}
+
+#[tokio::test]
+async fn 阳光打卡记录仅公开图片数量且不泄露图片地址() {
+    let (value, serialized) = records_success().await;
     assert_cli_schema(&value);
     assert_eq!(value["data"]["content"][0]["imageCount"], 2);
     assert!(value["data"]["content"][0].get("images").is_none());
-    assert!(!serialized.contains(sentinel));
+    assert!(!serialized.contains(RECORD_IMAGE_SENTINEL));
     assert!(!serialized.contains("SENTINEL"));
-    assert_eq!(backend.ygdk_records_calls, 1);
-    assert_eq!(stderr.len(), 0);
 
     let validator = definition_validator("ygdkRecord");
     assert!(validator.is_valid(&value["data"]["content"][0]));
     let mut unsafe_record = value["data"]["content"][0].clone();
     unsafe_record.as_object_mut().unwrap().remove("imageCount");
-    unsafe_record["images"] = json!([sentinel]);
+    unsafe_record["images"] = json!([RECORD_IMAGE_SENTINEL]);
     assert!(!validator.is_valid(&unsafe_record));
 }
 

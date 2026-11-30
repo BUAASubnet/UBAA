@@ -27,7 +27,8 @@ void main() {
     GradesAggregate? progress, result;
     final delivered = Completer<void>();
     final pending = shell
-        .onLoadAllGrades!(true, (value) {
+        .gradesAccess
+        .loadAllGrades!(true, (value) {
           progress = value;
           if (!delivered.isCompleted) delivered.complete();
         })

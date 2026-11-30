@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_test_support/async_pause.dart';
 import 'package:ubaa_test_support/recovery.dart';
 
 void main() {
@@ -116,6 +117,42 @@ void main() {
 
     expect(controller.homeState.todos, isEmpty);
     expect(controller.homeState.sources[FeatureId.exam]!.details, isEmpty);
+  });
+
+  testWidgets('旧路线首页批次不发布迟到错误或释放继任屏障', (tester) async {
+    final backend = _ExamBackend();
+    final controller = AppController(backend: backend);
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await tester.pump();
+    expect(backend.closedBatches, [1]);
+
+    final oldEnd = AsyncPause();
+    backend.onEnd = (batch) async {
+      if (batch != 2) return;
+      await oldEnd.pause();
+      throw const BackendException(UbaaErrorCode.networkError);
+    };
+    final old = controller.refreshHome();
+    await oldEnd.reached;
+    await controller.setRoutePolicy(RoutePolicy.webvpn);
+    final newBegin = AsyncPause();
+    backend.onBegin = (_) => newBegin.pause();
+    final newer = controller.refreshHome();
+    await newBegin.reached;
+
+    oldEnd.release();
+    await old;
+    expect(controller.diagnostics.records, isEmpty);
+    expect(backend.closedBatches, [1, 2]);
+    final classroom = controller.refreshHome(only: [FeatureId.classroom]);
+    await tester.pump();
+    expect(backend.classroomReads, 0);
+
+    newBegin.release();
+    await Future.wait([newer, classroom]);
+    expect(backend.classroomReads, 1);
+    expect(backend.closedBatches, [1, 2, 3]);
   });
 
   test('关闭客户端后批次收尾不产生未捕获错误', () async {
@@ -235,16 +272,23 @@ class _ExamBackend extends FakeRecoveryBackend
         HomeTodoBackend,
         ProgressiveReadBackend {
   Completer<FeatureResult>? exam;
-  int examReads = 0, spocReads = 0;
+  int examReads = 0, spocReads = 0, classroomReads = 0;
+  Future<void> Function(int)? onBegin, onEnd;
   int _batches = 0;
   final closedBatches = <int>[];
 
   @override
-  Future<int> beginHomeRecoveryBatch() async => ++_batches;
+  Future<int> beginHomeRecoveryBatch() async {
+    final batch = ++_batches;
+    if (onBegin case final begin?) await begin(batch);
+    return batch;
+  }
 
   @override
-  Future<void> endHomeRecoveryBatch(int batch) async =>
-      closedBatches.add(batch);
+  Future<void> endHomeRecoveryBatch(int batch) async {
+    closedBatches.add(batch);
+    if (onEnd case final end?) await end(batch);
+  }
 
   @override
   Future<void> invalidateHomeRecoveryBatch() async {}
@@ -257,6 +301,7 @@ class _ExamBackend extends FakeRecoveryBackend
 
   @override
   Future<FeatureResult> loadFeature(FeatureId feature) async {
+    if (feature == FeatureId.classroom) classroomReads++;
     if (feature == FeatureId.exam) {
       examReads++;
       if (exam case final pending?) return pending.future;

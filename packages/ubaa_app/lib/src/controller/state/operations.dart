@@ -99,6 +99,9 @@ abstract class ControllerOperations extends ChangeNotifier {
   @internal
   void internalApplyRouteSettings(BackendRouteSettings settings);
   @internal
+  /// 读取路线设置，返回在提交结果时同步执行的状态更新。
+  Future<VoidCallback?> internalReadRouteSettings();
+  @internal
   Future<void> internalRefreshRouteSettings();
   @internal
   void internalSetPhase(AppPhase phase);
@@ -419,7 +422,7 @@ abstract class ControllerOperations extends ChangeNotifier {
   @internal
   Future<void> internalRequireReadSession({FeatureId? feature});
   @internal
-  Future<void> internalRetainCurrentAccount({
+  Future<bool> internalRetainCurrentAccount({
     required String username,
     required bool retainSession,
   });
@@ -566,6 +569,7 @@ abstract class ControllerOperations extends ChangeNotifier {
     UserSummary? profile,
     int epoch, {
     ConnectionMode? resolvedRoute,
+    Future<void> Function(bool)? finishDiagnostics,
   });
   @internal
   Future<void> internalMutateCredential(

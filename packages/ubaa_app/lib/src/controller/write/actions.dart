@@ -1,8 +1,10 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/ubaa_platform.dart' show PlatformLocation;
 import 'package:ubaa_app/src/contracts/backend.dart';
 import 'package:ubaa_app/src/contracts/write.dart';
 import 'package:ubaa_app/src/write/cgyy_validation.dart';
 import 'package:ubaa_app/src/write/ygdk_validation.dart';
+import '../error_mapper.dart';
 import '../state/state.dart' show ControllerState;
 import '../write/cgyy_readback.dart' show controllerVerifyCgyyCancellation;
 import '../write/evaluation_readback.dart'
@@ -60,6 +62,29 @@ mixin ControllerWriteActions on ControllerState {
       _ => throw const BackendException(UbaaErrorCode.invalidInput),
     };
   });
+
+  /// 仅在 typed 动作要求时定位，定位完成后核对原写入流程仍有效。
+  Future<WriteIntent> prepareBykcSignAction(
+    BykcSignAction action, {
+    required Future<PlatformLocation?> Function() locate,
+  }) async {
+    final coordinator = writeCoordinator;
+    final coordinated = coordinator.state.phase == WritePhase.preparing;
+    PlatformLocation? location;
+    if (action.requiresCoordinates) {
+      location = await locate();
+    }
+    if (!identical(writeCoordinator, coordinator) ||
+        (coordinated && coordinator.state.phase != WritePhase.preparing)) {
+      throw UbaaErrorMapper.fromCode(UbaaErrorCode.operationConflict);
+    }
+    return prepareBykcSignWrite(
+      action.courseId,
+      action.signType,
+      lat: location?.lat,
+      lng: location?.lng,
+    );
+  }
 
   /// 准备博雅签到/签退；仅接受冻结合同的 signType 1/2 和完整有效坐标对。
   Future<WriteIntent> prepareBykcSignWrite(

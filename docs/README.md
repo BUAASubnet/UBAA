@@ -19,6 +19,7 @@
 - 了解反馈、日常开发和提交 PR 的要求。[贡献指南](../CONTRIBUTING.md)
 - 按改动选择准备、检查和测试命令。[开发命令](development/commands.md)
 - 查阅分支、提交、文档和日志的约定。[开发约定](development/conventions.md)
+- 核对 Dart 异步任务的账号、路线和后端归属。[异步任务的作用域](development/async-operation-scope.md)
 - 了解分层和请求流转，并定位代码。[架构概览](architecture/overview.md)
 - 查阅日程、云盘和命令模式的设计。[产品设计](design/)
 - 查阅导航、响应式布局和操作反馈的规格。[Flutter UI 规格](design/flutter-ui-spec.md)

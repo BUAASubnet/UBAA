@@ -110,6 +110,7 @@ Future<InteractiveLoginCompletion> bridgeContinueInteractiveLogin(
   BridgeContext backend,
   ConnectionMode route, {
   bool pinRoute = false,
+  required bool finishDiagnostics,
 }) async {
   final generation = backend.authentication.generation;
   final login = backend.authentication.login;
@@ -132,6 +133,20 @@ Future<InteractiveLoginCompletion> bridgeContinueInteractiveLogin(
           completed.settings.activeRoutes.map(bridgeToConnectionMode),
         ),
       ),
+      finishDiagnostics: finishDiagnostics
+          ? (accepted) async {
+              try {
+                await backend.client.finishInteractiveLoginDiagnostics(
+                  login: login,
+                  accepted:
+                      accepted &&
+                      generation == backend.authentication.generation,
+                );
+              } on Object {
+                // 本次诊断收尾失败不改变已经交付的登录结果。
+              }
+            }
+          : null,
     );
     _releaseInteractiveReferences(backend);
     return result;

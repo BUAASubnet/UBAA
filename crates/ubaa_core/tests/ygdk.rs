@@ -173,11 +173,58 @@ fn 记录查询在概览刷新凭据后使用当前代次() {
     let _ = std::fs::remove_dir_all(root);
 }
 
+#[tokio::test]
+async fn 记录认证拒绝单次返回且保留路线会话() {
+    let root = std::env::temp_dir().join(format!("ubaa-ygdk-records-auth-{}", std::process::id()));
+    let store = FileSessionStore::new(&root).unwrap();
+    store
+        .save(&SessionSnapshot {
+            mode: ConnectionMode::Direct,
+            cookies: Vec::new(),
+            authenticated_at: 1_000,
+            last_activity: 1_001,
+        })
+        .unwrap();
+    let state = Arc::new(Mutex::new(YgdkRefreshState {
+        classify_calls: 1,
+        reject_records: true,
+        ..Default::default()
+    }));
+    let mut client = RouteClient::with_transport(
+        ConnectionMode::Direct,
+        YgdkCredentialRefreshTransport {
+            state: state.clone(),
+        },
+        store.clone(),
+    )
+    .unwrap();
+
+    let error = client.ygdk_records(1, 20).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+    assert!(store.load().unwrap().is_some());
+    {
+        let state = state.lock().unwrap();
+        assert_eq!(state.login_calls, 1);
+        assert_eq!(
+            state
+                .requests
+                .iter()
+                .filter(|request| request.url.contains("/Clockin/getList"))
+                .count(),
+            1
+        );
+    }
+    client.ygdk_overview().await.unwrap();
+    assert_eq!(state.lock().unwrap().login_calls, 2);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn 上传各类失败均只尝试一次且不会进入最终提交或认证重放() {
     for (case, reply) in [
         ("transport", FailureReply::Transport),
         ("non-200", FailureReply::Status(503)),
+        ("http-401", FailureReply::Status(401)),
         ("redirect", FailureReply::Redirect),
         ("bad-json", FailureReply::Body("secret invalid json")),
         (
@@ -195,6 +242,22 @@ fn 上传各类失败均只尝试一次且不会进入最终提交或认证重�
         });
         assert_write_request_counts(&requests, 1, 0, case);
     }
+}
+
+#[test]
+fn 照片上传业务认证失败保留主会话并停止打卡() {
+    let requests = run_write_failure_scenario(
+        "business-authentication",
+        FailureStage::Upload,
+        FailureReply::Body(r#"{"code":-98,"msg":"synthetic"}"#),
+        |result| {
+            let error = result.unwrap_err();
+            assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+            assert_eq!(error.kind, ErrorKind::Authentication);
+            assert!(!error.retryable);
+        },
+    );
+    assert_write_request_counts(&requests, 1, 0, "照片上传认证拒绝");
 }
 
 #[test]
@@ -254,7 +317,7 @@ fn run_write_failure_scenario(
             stage,
             reply,
         },
-        store,
+        store.clone(),
     )
     .unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -262,6 +325,7 @@ fn run_write_failure_scenario(
         .build()
         .unwrap();
     assert_result(runtime.block_on(client.ygdk_submit(valid_submit_request())));
+    assert!(store.load().unwrap().is_some());
     let collected = requests.lock().unwrap().clone();
     let _ = std::fs::remove_dir_all(root);
     collected
@@ -341,6 +405,7 @@ struct YgdkOptionalTransport;
 struct YgdkRefreshState {
     login_calls: usize,
     classify_calls: usize,
+    reject_records: bool,
     requests: Vec<HttpRequest>,
 }
 
@@ -488,6 +553,9 @@ impl HttpTransport for YgdkCredentialRefreshTransport {
             }
             "/api/Front/Clockin/Clockin/getCount" | "/api/Front/Clockin/Term/get" => {
                 br#"{"code":1,"result":{}}"#.to_vec()
+            }
+            "/api/Front/Clockin/Clockin/getList" if state.reject_records => {
+                br#"{"code":-98,"msg":"synthetic"}"#.to_vec()
             }
             "/api/Front/Clockin/Clockin/getList" => {
                 br#"{"code":1,"result":{"total":0,"list":[]}}"#.to_vec()

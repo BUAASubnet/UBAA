@@ -73,24 +73,7 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
             ),
           );
         case (FeatureId.signin, SigninPresentation p):
-          signin.add(
-            BridgeHomeSignin(
-              fresh:
-                  snapshot.status == FeatureLoadStatus.success &&
-                  snapshot.evidence?.origin != DataOrigin.persisted &&
-                  snapshot.evidence?.complete != false,
-              date:
-                  snapshot.evidence?.scopeDate ??
-                  (snapshot.updatedAt == null
-                      ? date
-                      : homeDateKey(homeCampusTime(snapshot.updatedAt!))),
-              courseId: p.courseId,
-              title: detail.title,
-              start: p.classBeginTime,
-              end: p.classEndTime,
-              signStatus: p.signStatus,
-            ),
-          );
+          signin.add(_homeSignin(snapshot, p, detail.title, date));
         case (FeatureId.exam, ExamPresentation p) when p.arranged:
           exam.add(
             BridgeHomeExam(
@@ -106,7 +89,21 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
               status: p.status,
             ),
           );
-        default:
+        case (
+          FeatureId.schedule ||
+              FeatureId.exam ||
+              FeatureId.grades ||
+              FeatureId.bykc ||
+              FeatureId.classroom ||
+              FeatureId.spoc ||
+              FeatureId.judge ||
+              FeatureId.libbook ||
+              FeatureId.signin ||
+              FeatureId.cgyy ||
+              FeatureId.ygdk ||
+              FeatureId.evaluation,
+          _,
+        ):
           break;
       }
     }
@@ -118,7 +115,7 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
       ygdk.add(
         BridgeHomeYgdk(
           weekCount: overview.weekCount,
-          termCount: overview.termCount,
+          termCount: overview.termCount ?? 0,
         ),
       );
     }
@@ -133,6 +130,28 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
     ygdk: ygdk,
   );
 }
+
+BridgeHomeSignin _homeSignin(
+  FeatureSnapshot snapshot,
+  SigninPresentation course,
+  String title,
+  String today,
+) => BridgeHomeSignin(
+  fresh:
+      snapshot.status == FeatureLoadStatus.success &&
+      snapshot.evidence?.origin != DataOrigin.persisted &&
+      snapshot.evidence?.complete != false,
+  date:
+      snapshot.evidence?.scopeDate ??
+      (snapshot.updatedAt == null
+          ? today
+          : homeDateKey(homeCampusTime(snapshot.updatedAt!))),
+  courseId: course.courseId,
+  title: title,
+  start: course.classBeginTime,
+  end: course.classEndTime,
+  signStatus: course.signStatus,
+);
 
 bool homeAgendaSource(FeatureSnapshot snapshot) {
   if (snapshot.status != FeatureLoadStatus.success &&
@@ -153,7 +172,11 @@ bool homeAgendaSource(FeatureSnapshot snapshot) {
     FeatureId.judge ||
     FeatureId.signin ||
     FeatureId.ygdk => query == null || query.view == FeatureQueryView.summary,
-    _ => false,
+    FeatureId.schedule ||
+    FeatureId.grades ||
+    FeatureId.classroom ||
+    FeatureId.libbook ||
+    FeatureId.evaluation => false,
   };
 }
 

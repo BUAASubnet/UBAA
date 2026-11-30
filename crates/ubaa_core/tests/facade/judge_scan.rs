@@ -24,6 +24,7 @@ struct ScanTransport {
     reject_once: Arc<std::sync::atomic::AtomicBool>,
     embedded_detail: Arc<std::sync::atomic::AtomicBool>,
     rename_assignment: Arc<std::sync::atomic::AtomicBool>,
+    auth_pause: Arc<Mutex<Option<Arc<tokio::sync::Barrier>>>>,
 }
 #[async_trait]
 impl HttpTransport for ScanTransport {
@@ -46,6 +47,7 @@ impl HttpTransport for ScanTransport {
             .query_pairs()
             .collect::<std::collections::HashMap<_, _>>();
         let response = if request.url.contains("/serviceValidate?") {
+            self.pause_authentication().await;
             if self.expire_primary.load(Ordering::SeqCst)
                 && self.reject_detail.load(Ordering::SeqCst)
             {

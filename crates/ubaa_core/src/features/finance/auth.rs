@@ -39,9 +39,9 @@ pub(super) fn check_response(
                 })
         })
     {
-        return Err(
-            required().with_diagnostic_default("authentication", "gateway_session_required")
-        );
+        return Err(required()
+            .with_main_session_invalidated()
+            .with_diagnostic_default("authentication", "gateway_session_required"));
     }
     Ok(())
 }
@@ -201,9 +201,9 @@ async fn portal(runtime: &mut ClientRuntime, generation: u64) -> Result<()> {
         let response = get(runtime, &next, generation).await?;
         if response.status == 200 {
             if next.host_str() == Some("sso.buaa.edu.cn") {
-                return Err(
-                    required().with_diagnostic_default("authentication", "portal_login_required")
-                );
+                return Err(required()
+                    .with_main_session_invalidated()
+                    .with_diagnostic_default("authentication", "portal_login_required"));
             }
             ready = next.host_str() == Some("icw.buaa.edu.cn") && next.path() == "/Newindex.aspx";
             break;

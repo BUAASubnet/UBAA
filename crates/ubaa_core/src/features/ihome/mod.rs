@@ -103,6 +103,9 @@ async fn read(runtime: &mut ClientRuntime, url: &str) -> Result<serde_json::Valu
             if attempt == 0 {
                 continue;
             }
+            return Err(
+                super::http::http_status_error(&response, "iHome").with_main_session_invalidated()
+            );
         }
         if !(200..300).contains(&response.status) {
             return Err(super::http::http_status_error(&response, "iHome"));

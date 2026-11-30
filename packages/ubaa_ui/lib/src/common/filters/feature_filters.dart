@@ -36,19 +36,8 @@ const _statusViews = <FeatureId, List<(FeatureQueryView, String)>>{
   ],
 };
 
-FeatureFilterKind? uiFeatureFilterKind(
-  FeatureId feature,
-  FeatureQuery? query, {
-  required bool assignmentList,
-  required bool bykcChosenDetail,
-}) {
+FeatureFilterKind? uiFeatureFilterKind(FeatureId feature, FeatureQuery? query) {
   final view = query?.view ?? FeatureQueryView.summary;
-  if (assignmentList) return FeatureFilterKind.assignments;
-  if (feature == FeatureId.bykc) {
-    return view == FeatureQueryView.summary && !bykcChosenDetail
-        ? FeatureFilterKind.bykc
-        : null;
-  }
   final views = _statusViews[feature];
   if (views == null || !views.any((item) => item.$1 == view)) return null;
   return FeatureFilterKind.status;

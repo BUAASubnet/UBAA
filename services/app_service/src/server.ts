@@ -2,6 +2,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
 import { Database } from "./database";
+import { migrateSchema } from "./migrations";
 import { RateLimit, ResponseCache, type Environment } from "./environment";
 import app from "./index";
 
@@ -27,32 +28,7 @@ const env: Environment = {
 };
 
 if (process.argv.includes("--migrate")) {
-  await db
-    .prepare(
-      "CREATE TABLE IF NOT EXISTS schema_versions (name TEXT PRIMARY KEY)",
-    )
-    .run();
-  for (const name of [
-    "0001_initial.sql",
-    "0002_minute_counts.sql",
-    "0003_error_samples.sql",
-  ]) {
-    if (
-      await db
-        .prepare("SELECT name FROM schema_versions WHERE name = $1")
-        .bind(name)
-        .first()
-    )
-      continue;
-    const sql = await readFile(
-      new URL(`../../migrations/${name}`, import.meta.url),
-      "utf8",
-    );
-    await db.batch([
-      db.prepare(sql),
-      db.prepare("INSERT INTO schema_versions VALUES ($1)").bind(name),
-    ]);
-  }
+  await migrateSchema(db, new URL("../../migrations/", import.meta.url));
   await db.close();
 } else if (process.argv.includes("--aggregate")) {
   await app.scheduled({ scheduledTime: Date.now(), noRetry() {} }, env);

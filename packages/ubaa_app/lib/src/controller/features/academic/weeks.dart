@@ -51,18 +51,22 @@ mixin ControllerAcademicWeeks on ControllerState {
       );
     }
     final previous = internalReadCaches.weeks;
-    final cache = previous != null && internalWeeksCurrent(previous)
-        ? previous
-        : internalReadCaches.weeks = AcademicWeeksCache(
-            internalBackend,
-            internalLifecycleEpoch,
-            internalReadCacheEpoch,
-          );
+    if (previous != null && internalWeeksCurrent(previous)) {
+      final existing = previous.entries[term];
+      if (existing != null && (existing.pending || !forceRefresh)) {
+        return existing.completer.future;
+      }
+    }
+    final cache = internalReadCaches.weeksFor(
+      internalBackend,
+      internalLifecycleEpoch,
+      internalReadCacheEpoch,
+      replace: forceRefresh,
+    );
     final existing = cache.entries[term];
     if (existing != null && (existing.pending || !forceRefresh))
       return existing.completer.future;
-    final entry = AcademicWeekEntry();
-    cache.entries[term] = entry;
+    final entry = internalReadCaches.beginWeek(cache, term);
     unawaited(
       internalFetchAcademicWeeks(
         cache,
@@ -177,10 +181,7 @@ mixin ControllerAcademicWeeks on ControllerState {
               ),
             );
     }
-    entry.pending = false;
-    // 旧cache对象的完成只清理自身；不能触及新登录/路线代次的在途请求。
-    if (result.error != null && identical(cache.entries[term], entry))
-      cache.entries.remove(term);
-    entry.completer.complete(result);
+    // 旧 cache 对象的完成只清理自身，不能触及新登录或路线代次的在途请求。
+    internalReadCaches.finishWeek(cache, entry, term, result);
   }
 }

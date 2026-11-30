@@ -18,6 +18,7 @@ final class HomeCoordinator {
     required this.changed,
     this.readCachedWeek,
     this.readCachedDay,
+    this.readScheduleSource,
     this.scheduleRefreshDue,
     this.reportUserRejection,
     this.scheduleBackground = scheduleMicrotask,
@@ -30,6 +31,7 @@ final class HomeCoordinator {
   final Future<void> Function(FeatureId) retryMain;
   final Future<FeatureResult?> Function(DateTime)? readCachedWeek;
   final Future<FeatureResult?> Function(String)? readCachedDay;
+  final ({bool weekly, int revision}) Function()? readScheduleSource;
   final bool Function()? scheduleRefreshDue;
   final void Function(Object?)? reportUserRejection;
   final void Function(void Function()) scheduleBackground;
@@ -86,19 +88,12 @@ final class HomeCoordinator {
     required bool blocked,
     required bool foreground,
     bool readDays = true,
-    bool weeklySchedule = false,
-    int scheduleRevision = 0,
     bool offline = false,
   }) {
     if (_disposed) return;
     final offlineChanged = offline != _offline;
     _offline = offline;
-    final scheduleChanged =
-        weeklySchedule != _weeklySchedule ||
-        scheduleRevision != _scheduleRevision;
-    _weeklySchedule = weeklySchedule;
-    _scheduleRevision = scheduleRevision;
-    if (scheduleChanged) _cachedDayTasks.clear();
+    final scheduleChanged = _updateScheduleSource();
     final newOwner = owner != _owner;
     final nextContentScope = contentScope ?? owner;
     final newContentScope = nextContentScope != _contentScope;
@@ -162,12 +157,9 @@ final class HomeCoordinator {
     }
     if (newOwner || resumed) _restoreWeek();
     if (_active && _readDays) _restoreVisibleDay();
-    if (newOwner ||
-        newEpoch ||
-        contentChanged ||
-        agendaChanged ||
-        resumed ||
-        unblocked) {
+    final projectionInputsChanged =
+        newOwner || newEpoch || contentChanged || agendaChanged || resumed;
+    if (projectionInputsChanged || unblocked) {
       _agenda = agenda;
       _dirtyProjection = true;
       // 其他来源重算不改变签到资格；读取范围或签到来源变化才撤销旧操作。
@@ -184,11 +176,7 @@ final class HomeCoordinator {
             .toList();
       }
     }
-    if (newOwner ||
-        newEpoch ||
-        contentChanged ||
-        agendaChanged ||
-        resumed ||
+    if (projectionInputsChanged ||
         blockingChanged ||
         ready ||
         daysReady ||
@@ -198,6 +186,18 @@ final class HomeCoordinator {
       _state = _compose();
       _schedule();
     }
+  }
+
+  bool _updateScheduleSource() {
+    final source = readScheduleSource?.call();
+    final weekly = source?.weekly ?? false;
+    final revision = source?.revision ?? 0;
+    if (weekly == _weeklySchedule && revision == _scheduleRevision)
+      return false;
+    _weeklySchedule = weekly;
+    _scheduleRevision = revision;
+    _cachedDayTasks.clear();
+    return true;
   }
 
   void setReminder(YgdkReminderSettings? value) {

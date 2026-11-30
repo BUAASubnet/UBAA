@@ -9,28 +9,29 @@ class YgdkSummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final p = overview;
+    final termCount = statisticsKnown ? p.termCount : null;
     final theme = Theme.of(context);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          !statisticsKnown
+          termCount == null
               ? '本学期认定次数 --'
               : (p.termTarget ?? 0) > 0
-              ? '本学期认定次数 ${p.termCount} / ${p.termTarget}'
-              : '本学期认定次数 ${p.termCount} 次',
+              ? '本学期认定次数 $termCount / ${p.termTarget}'
+              : '本学期认定次数 $termCount 次',
           style: theme.textTheme.headlineSmall?.copyWith(
             fontWeight: FontWeight.w500,
           ),
         ),
         // 有学期目标时用进度条直观显示完成度，达标后改用成功色。
-        if (statisticsKnown && (p.termTarget ?? 0) > 0) ...[
+        if (termCount != null && (p.termTarget ?? 0) > 0) ...[
           const SizedBox(height: 10),
           LinearProgressIndicator(
-            value: (p.termCount / p.termTarget!).clamp(0, 1).toDouble(),
+            value: (termCount / p.termTarget!).clamp(0, 1).toDouble(),
             minHeight: 6,
             borderRadius: BorderRadius.circular(4),
-            color: p.termCount >= p.termTarget!
+            color: termCount >= p.termTarget!
                 ? UbaaTheme.success(theme.colorScheme)
                 : null,
           ),

@@ -1,10 +1,11 @@
+import 'package:ubaa_ui/src/features/bykc/detail_access.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/common/read_navigator.dart';
-import 'package:ubaa_ui/src/common/feature_detail.dart';
+import 'package:ubaa_ui/src/features/bykc/detail_view.dart';
 import '../support/navigation.dart';
 
 void main() {
@@ -117,11 +118,9 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: FeatureDetailView(
-              feature: FeatureId.bykc,
+            body: BykcDetailView(
               snapshot: snapshot,
-              bykcFilters: BykcCourseFilters(),
-              onBykcFiltersChanged: (_) {},
+              access: BykcDetailAccess(filters: BykcCourseFilters()),
               onBack: () {},
               onRetry: () async {},
             ),
@@ -243,6 +242,73 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('刷新后旧续载收尾不阻塞或误清新续载', (tester) async {
+    final state = await _openPagedCourses(tester);
+    state.dropSuperseded = true;
+    final oldGate = state.gate = Completer<void>();
+    final list = find.byType(ListView).last;
+    final navigator = tester.state<FeatureReadNavigatorState>(
+      find.byType(FeatureReadNavigator),
+    );
+    await tester.drag(list, const Offset(0, -3000));
+    await tester.pump();
+    expect(state.requests.map((q) => q.page), [2]);
+
+    final newGate = state.gate = Completer<void>();
+    state.gatedPage = 2;
+    await tester.tap(find.byTooltip('刷新当前查询'));
+    await tester.pump();
+    await tester.drag(list, const Offset(0, -3000));
+    await tester.pump();
+    expect(state.requests.map((q) => q.page), [2, 1, 2]);
+    expect(navigator.currentFrame.requestingMore, isTrue);
+
+    oldGate.complete();
+    await tester.pump();
+    await tester.pump();
+    expect(navigator.currentFrame.requestingMore, isTrue);
+    expect(navigator.currentFrame.feed.error, isNull);
+    newGate.complete();
+    await tester.pumpAndSettle();
+    expect(navigator.currentFrame.requestingMore, isFalse);
+    expect(navigator.currentFrame.snapshot.details.map((row) => row.title), [
+      for (var i = 0; i < 20; i++) '项目$i',
+    ]);
+    expect(navigator.currentFrame.snapshot.pagination?.page, 2);
+    expect(find.text('没有更多课程').hitTestable(), findsOneWidget);
+    expect(state.requests.map((q) => q.page), [2, 1, 2]);
+  });
+
+  testWidgets('同账号重建重放在途续页时保留首页并从首页重新核对', (tester) async {
+    final state = await _openPagedCourses(tester);
+    state.dropSuperseded = true;
+    final oldGate = state.gate = Completer<void>();
+    final list = find.byType(ListView).last;
+    final navigator = tester.state<FeatureReadNavigatorState>(
+      find.byType(FeatureReadNavigator),
+    );
+    await tester.drag(list, const Offset(0, -3000));
+    await tester.pump();
+    expect(state.requests.map((q) => q.page), [2]);
+
+    state.sessionRefresh();
+    await tester.pump();
+    final firstGate = state.gate = Completer<void>();
+    state.gatedPage = 1;
+    await state.read(FeatureId.bykc, state.requests.single);
+    await tester.pump();
+    expect(navigator.currentFrame.snapshot.details.first.title, '项目0');
+    expect(navigator.currentFrame.snapshot.pagination?.page, 1);
+    expect(state.requests.map((q) => q.page), [2, 2, 1]);
+    expect(find.text('没有更多课程'), findsNothing);
+
+    oldGate.complete();
+    firstGate.complete();
+    await tester.pumpAndSettle();
+    expect(navigator.currentFrame.snapshot.details.first.title, '新项目0');
+    expect(navigator.currentFrame.feed.error, isNull);
+  });
+
   testWidgets('追加在途重复滚动只请求一次，清理缓存拒绝迟到追加并等待显式刷新', (tester) async {
     final key = GlobalKey<_HarnessState>();
     tester.view.physicalSize = const Size(800, 500);
@@ -282,6 +348,23 @@ void main() {
   });
 }
 
+Future<_HarnessState> _openPagedCourses(WidgetTester tester) async {
+  final key = GlobalKey<_HarnessState>();
+  tester.view.physicalSize = const Size(800, 500);
+  tester.view.devicePixelRatio = 1;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+  await tester.pumpWidget(
+    MaterialApp(
+      theme: ThemeData(platform: TargetPlatform.macOS),
+      home: _Harness(key: key),
+    ),
+  );
+  await tester.pumpAndSettle();
+  await openFeature(tester, FeatureId.bykc);
+  return key.currentState!;
+}
+
 class _Harness extends StatefulWidget {
   const _Harness({super.key});
   @override
@@ -291,7 +374,8 @@ class _Harness extends StatefulWidget {
 class _HarnessState extends State<_Harness> {
   final requests = <FeatureQuery>[];
   Completer<void>? gate;
-  bool failNext = false, hidePageTwo = false;
+  int? gatedPage;
+  bool failNext = false, hidePageTwo = false, dropSuperseded = false;
   int total = 20;
   int revision = 0, epoch = 0, contentEpoch = 0;
   late FeatureSnapshot snapshot = result(const FeatureQuery());
@@ -349,7 +433,11 @@ class _HarnessState extends State<_Harness> {
         readContext: next.readContext,
       ),
     );
-    if (gate != null) await gate!.future;
+    final waiting = gate;
+    if (waiting != null && (gatedPage == null || gatedPage == query.page)) {
+      await waiting.future;
+    }
+    if (dropSuperseded && next.readContext!.requestRevision != revision) return;
     setState(() {
       snapshot = failNext
           ? next.copyWith(

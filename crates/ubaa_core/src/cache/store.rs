@@ -313,25 +313,15 @@ impl OfflineRepository {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(CacheError::from)?;
-        validate_ticket(
+        validate_tickets(
             &tx,
             &self.crypto,
             &self.account,
             ticket,
+            parent,
             &key,
             self.generation,
         )?;
-        if let Some(parent) = parent {
-            let parent_key = self.crypto.index(&(&self.account, &parent.scope.query))?;
-            validate_ticket(
-                &tx,
-                &self.crypto,
-                &self.account,
-                parent,
-                &parent_key,
-                self.generation,
-            )?;
-        }
         // 先在同一事务核对退出/替代栅栏，不能让无效载荷掩盖账号失效。
         if !payload.matches(&ticket.scope.query) {
             return Err(CacheError::InvalidInput);
@@ -413,25 +403,15 @@ impl OfflineRepository {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(CacheError::from)?;
-        validate_ticket(
+        validate_tickets(
             &tx,
             &self.crypto,
             &self.account,
             ticket,
+            parent,
             &key,
             self.generation,
         )?;
-        if let Some(parent) = parent {
-            let parent_key = self.crypto.index(&(&self.account, &parent.scope.query))?;
-            validate_ticket(
-                &tx,
-                &self.crypto,
-                &self.account,
-                parent,
-                &parent_key,
-                self.generation,
-            )?;
-        }
         if let Some(body) = load_body(&tx, &key)? {
             let mut record: CacheRecord = self.crypto.open(&body, &key)?;
             record.last_attempt_at = now;
@@ -579,6 +559,23 @@ fn require_active(control: &Control) -> CacheResult<()> {
         Err(CacheError::Inactive)
     }
 }
+fn validate_tickets(
+    db: &Connection,
+    crypto: &Crypto,
+    account: &str,
+    ticket: &CacheReadTicket,
+    parent: Option<&CacheReadTicket>,
+    key: &[u8],
+    generation: Generation,
+) -> CacheResult<()> {
+    validate_ticket(db, crypto, account, ticket, key, generation)?;
+    if let Some(parent) = parent {
+        let parent_key = crypto.index(&(account, &parent.scope.query))?;
+        validate_ticket(db, crypto, account, parent, &parent_key, generation)?;
+    }
+    Ok(())
+}
+
 fn validate_ticket(
     db: &Connection,
     crypto: &Crypto,

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -391,13 +393,48 @@ void main() {
     expect(find.text('我的诉求内容'), findsOneWidget);
     expect(find.text('迟到的公共内容'), findsNothing);
   });
+  testWidgets('iHome 按共享样本展示首屏和次页', (tester) async {
+    final json =
+        jsonDecode(
+              File(
+                '../../fixtures/business_contracts/boundaries.json',
+              ).readAsStringSync(),
+            )
+            as Map<String, dynamic>;
+    final row = (json['paging'] as List).cast<List>().singleWhere(
+      (row) => row.first == 'ihome',
+    );
+    final samples = <int, int>{
+      for (final [request as int, display as int?]
+          in (row[4] as List).cast<List>())
+        if (display != null) request: display,
+    };
+    final service = Service()
+      ..load = (query) async {
+        final display = samples[query.page]!;
+        return page(display, current: display, content: '诉求样本 $display');
+      };
+    await mount(tester, service);
+    await tester.pumpAndSettle();
+    expect(find.text('诉求样本 1'), findsOneWidget);
+    await tester.ensureVisible(find.text('加载更多'));
+    await tester.tap(find.text('加载更多'));
+    await tester.pumpAndSettle();
+    expect(find.text('诉求样本 2'), findsOneWidget);
+    expect(service.queries.map((query) => (query.page, query.limit)), [
+      for (final requested in samples.keys) (requested, row[3]),
+    ]);
+  });
   testWidgets('上游重复首屏时终止分页并保留已显示诉求', (tester) async {
     final service = Service();
     await mount(tester, service);
     await tester.ensureVisible(find.text('加载更多'));
     await tester.tap(find.text('加载更多'));
     await tester.pumpAndSettle();
-    expect(service.queries.last.page, 2);
+    expect(service.queries.map((query) => (query.page, query.limit)), [
+      (IhomeQuery.firstPage, IhomeQuery.defaultLimit),
+      (IhomeQuery.firstPage + 1, IhomeQuery.defaultLimit),
+    ]);
     expect(find.text('测试诉求'), findsOneWidget);
     expect(find.text('加载更多'), findsNothing);
   });

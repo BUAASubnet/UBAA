@@ -108,7 +108,7 @@ typedef SpocSubmitStarter = Future<void> Function(SpocSubmitInput input);
 
 /// 准备 SPOC 提交意图；资源释放和大小校验发生在宿主读取文件之前。
 typedef SpocSubmitPreparer =
-    Future<WriteIntent> Function(SpocSubmitInput input);
+    Future<WriteIntent> Function(SpocSubmitAction action, String path);
 
 /// 选择要提交的本机文件；取消返回 null。
 typedef SpocSubmitFilePicker = Future<SpocSubmitFile?> Function();

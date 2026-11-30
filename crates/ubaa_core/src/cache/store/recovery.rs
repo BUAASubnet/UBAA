@@ -10,11 +10,13 @@ impl OfflineRepository {
     /// 核对同查询较新读取后，复用完整提交或原子分配一次重读票据。
     ///
     /// 仅用于没有学校写入失效操作的 SPOC 选择与希冀摘要查询。返回 `None`
-    /// 表示较新读取尚未提交可复用结果，此时返回新票据。复用提交时返回原票据，
-    /// 原票据始终保持失效。账号核对与新票据分配在同一事务内完成。
+    /// 表示需要重读，此时返回新票据。指定作业需要正文，将在事务内直接分配
+    /// 新票据。复用提交时返回已失效的原票据。账号核对与新票据分配在同一
+    /// 事务内完成。
     pub(crate) fn recover_readonly_scan(
         &mut self,
         ticket: &CacheReadTicket,
+        reuse_complete: bool,
     ) -> CacheResult<(CacheReadTicket, Option<CacheRecord>)> {
         let key = self.crypto.index(&(&self.account, &ticket.scope.query))?;
         let tx = self
@@ -63,7 +65,8 @@ impl OfflineRepository {
             return Err(CacheError::Superseded);
         }
         let reusable = newer_record.filter(|record| {
-            record.completeness == CacheCompleteness::Complete
+            reuse_complete
+                && record.completeness == CacheCompleteness::Complete
                 && record.last_attempt_succeeded
                 && request_revision.is_none_or(|revision| revision <= record.revision)
         });

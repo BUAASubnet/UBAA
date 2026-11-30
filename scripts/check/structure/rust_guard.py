@@ -1,0 +1,162 @@
+"""运行 Clippy 枚举通配专项并检查 Rust lint 抑制理由。"""
+from collections import Counter, defaultdict
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+sys.dont_write_bytecode = True
+sys.path[:0] = [str(Path(__file__).resolve().parents[2] / 'lib')]
+from ratchet import compare_snapshots, comparison_ref
+from repo import ROOT
+from rust_source import Source
+import rust_workspace
+from source_files import classify, git, worktree_paths
+
+RULES = ('C1-Rust', 'F1')
+CLIPPY_LINTS = ('clippy::wildcard_enum_match_arm', 'clippy::match_wildcard_for_single_variants')
+INPUTS = ('*.rs', 'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml', '.cargo/')
+
+
+def crate_name(name):
+    return name.replace('-', '_')
+
+
+def clippy(root, target_dir):
+    command = ['cargo', 'clippy', '--offline', '--locked', '--workspace', '--all-targets',
+               '--all-features', '--message-format=json']
+    if target_dir is not None:
+        command.extend(['--target-dir', str(target_dir)])
+    command.extend(['--', *(f'--force-warn={lint}' for lint in CLIPPY_LINTS)])
+    with subprocess.Popen(command, cwd=root, stdout=subprocess.PIPE, text=True) as process:
+        for line in process.stdout:
+            event = json.loads(line)
+            if event['reason'] == 'compiler-message':
+                message = event['message']
+                if message['level'] in {'error', 'failure-note'}:
+                    print(message['rendered'], file=sys.stderr, end='')
+                if (message.get('code') or {}).get('code') in CLIPPY_LINTS:
+                    yield event
+        if process.wait():
+            raise ValueError(f'Clippy 枚举通配专项失败，退出码 {process.returncode}')
+
+
+def measure(root, paths, target_dir=None):
+    contents, scopes, owned = {}, {}, defaultdict(list)
+    visible = {}
+    packages = rust_workspace.members(root)
+    owners = {}
+    for name, package in packages.items():
+        package_dir = Path(package['manifest_path']).parent.relative_to(root)
+        owners[package_dir] = name
+        local = {crate_name(target['name']) for target in package['targets']}
+        foreign = {'std', 'core', 'alloc'}
+        for dep in package['dependencies']:
+            crate_names = {crate_name(dep['name']), crate_name(dep['rename'] or dep['name'])}
+            (local if dep['name'] in packages else foreign).update(crate_names)
+        visible[name] = (local, foreign)
+    ordered = sorted(owners, key=lambda directory: len(directory.parts), reverse=True)
+    workspace_ids = {package['id'] for package in packages.values()}
+    for path in paths:
+        if not path.endswith('.rs') or not (root / path).is_file():
+            continue
+        relative = Path(path)
+        folder = next((item for item in ordered if relative.is_relative_to(item)), None)
+        if folder is None:
+            continue
+        crate = owners[folder]
+        # 已登记 crate 下的独立编译夹具不参与 workspace 枚举归属。
+        nested = any((root / parent / 'Cargo.toml').is_file() for parent in relative.parents
+                     if parent != folder and parent.is_relative_to(folder))
+        if nested and relative.parts[0] not in {'crates', 'tools'}:
+            continue
+        content = (root / path).read_bytes()
+        source = Source(content)
+        if not nested:
+            for name, variants in source.enums.items():
+                owned[name].extend(variants)
+        if classify(path, lambda: content) == 'handwritten':
+            contents[path] = source
+            scopes[path] = crate
+
+    unexplained = Counter(f'{scopes[path]}:{path}:{label}:{lint}'
+                          for path, source in contents.items()
+                          for label, lint in source.suppressions())
+    wildcard, seen = Counter(), set()
+    for event in clippy(root, target_dir):
+        if event['package_id'] not in workspace_ids:
+            continue
+        message = event['message']
+        span = next((item for item in message['spans'] if item['is_primary']), None)
+        if not span:
+            continue
+        file = Path(span['file_name'])
+        path = file.relative_to(root).as_posix() if file.is_absolute() else file.as_posix()
+        source = contents.get(path)
+        if not source or span.get('expansion') is not None:
+            continue
+        replacement = next((item['suggested_replacement'] for child in message['children']
+                            for item in child['spans'] if item.get('suggested_replacement')), '')
+        index = source.match_index(span['byte_start'])
+        enum = source.enum_match(replacement, index, owned, *visible[scopes[path]])
+        hit = (event['package_id'], path, span['byte_start'], enum)
+        if enum and hit not in seen:
+            seen.add(hit)
+            label = source.label(index) or '<文件>'
+            wildcard[f'{scopes[path]}:{path}:{label}:{enum}'] += 1
+    return {'C1-Rust': wildcard, 'F1': unexplained}
+
+
+def snapshot_measure(root, tree):
+    with tempfile.TemporaryDirectory(prefix='ubaa-rust-structure-') as directory:
+        snapshot = Path(directory).resolve()
+        with tempfile.TemporaryFile() as archive:
+            subprocess.run(['git', 'archive', tree], cwd=root, stdout=archive, check=True)
+            archive.seek(0)
+            with tarfile.open(fileobj=archive) as tar:
+                tar.extractall(snapshot, filter='data')
+        if not (snapshot / 'Cargo.toml').is_file():
+            return {name: {} for name in RULES}
+        paths = [path.relative_to(snapshot).as_posix() for path in snapshot.rglob('*.rs')]
+        target_dir = root / os.environ.get('CARGO_TARGET_DIR', 'target')
+        return measure(snapshot, paths, target_dir)
+
+
+def main(reference=None):
+    root = ROOT.resolve()
+    reference = comparison_ref(root, reference)
+    worktree = measure(root, worktree_paths(root))
+    untracked = git(root, 'ls-files', '--others', '--exclude-standard', '-z', '--', *INPUTS)
+    changed = untracked or git(root, 'diff', '--name-only', '-z', '--', *INPUTS)
+    index = snapshot_measure(root, git(root, 'write-tree').decode().strip()) if changed else worktree
+    prior = None
+
+    def seed(rule):
+        nonlocal prior
+        if prior is None:
+            if reference is None:
+                prior = {name: {} for name in RULES}
+            elif untracked or git(root, 'diff', '--name-only', '-z', reference, '--', *INPUTS):
+                prior = snapshot_measure(root, reference)
+            else:
+                prior = worktree
+        return prior[rule]
+
+    errors = []
+    for rule in RULES:
+        errors.extend(compare_snapshots(root, rule, reference, index[rule], worktree[rule],
+                                       lambda _: 0, lambda key, value: f'{key}：{value} 处',
+                                       lambda: seed(rule)))
+    if errors:
+        raise ValueError('\n'.join(errors))
+    print('Rust C1、F1 检查通过')
+
+
+if __name__ == '__main__':
+    try:
+        main(os.environ.get('UBAA_STRUCTURE_BASE'))
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        raise SystemExit(str(error)) from error

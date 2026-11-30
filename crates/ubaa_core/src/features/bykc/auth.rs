@@ -189,7 +189,7 @@ async fn request_api_inner(
         return Err(if kind == ApiRequestKind::Write {
             write_outcome_unknown().with_response(&response.body, Some(response.status))
         } else {
-            super::super::http::http_status_error(&response, "博雅")
+            super::super::http::http_status_error(&response, "博雅").with_main_session_invalidated()
         });
     }
     let text = super::super::body(&response);

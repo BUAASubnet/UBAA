@@ -18,25 +18,6 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
             widget.locationProvider ?? const UnavailableLocationProvider(),
       );
 
-  Future<WriteIntent> _prepareBykcSignWrite(BykcSignAction action) async {
-    final coordinator = _controller.writeCoordinator;
-    final coordinated = coordinator.state.phase == WritePhase.preparing;
-    PlatformLocation? location;
-    if (action.requiresCoordinates) {
-      location = await _locationProvider.currentLocation();
-    }
-    if (!identical(_controller.writeCoordinator, coordinator) ||
-        (coordinated && coordinator.state.phase != WritePhase.preparing)) {
-      throw UbaaErrorMapper.fromCode(UbaaErrorCode.operationConflict);
-    }
-    return _controller.prepareBykcSignWrite(
-      action.courseId,
-      action.signType,
-      lat: location?.lat,
-      lng: location?.lng,
-    );
-  }
-
   Future<WriteCommitResult> _commitWrite(String intentId) async {
     try {
       return await _controller.commitWrite(intentId);
@@ -123,8 +104,63 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
     );
   }
 
-  Future<WriteIntent> _prepareSpocSubmitWrite(SpocSubmitInput input) =>
-      _controller.prepareSpocSubmitAssignment(input.action, input.file.path);
+  CloudPrintAccess? get _cloudPrintAccess {
+    final service = _controller.cloudPrintService;
+    if (service == null) return null;
+    const files = SystemCloudPrintFiles();
+    return CloudPrintAccess(
+      service: service,
+      pickFiles: files.pick,
+      pickFolder: files.pickFolder,
+      renderPdf: files.canRenderPdf ? files.renderPdf : null,
+      previewPdf: files.canPreviewPdf ? files.previewPdf : null,
+    );
+  }
+
+  YgdkDetailAccess _ygdkAccess(LocalDataOwnerScope owner) {
+    final photoPicker = _photoPicker;
+    final canSubmit =
+        _controller.hasYgdkSubmissionBackendCapabilities && photoPicker != null;
+    final preferences = owner.accountKey.isEmpty
+        ? null
+        : YgdkReminderPreferences(
+            owner,
+            _reminderStore,
+            () => _preferenceMigration,
+          );
+    return YgdkDetailAccess(
+      recordsReadback: _controller.ygdkReadbackState.records,
+      loadReminder: preferences?.read,
+      saveReminder: preferences?.save,
+      publishReminder: _controller.setHomeReminder,
+      prepareSubmit: canSubmit ? _controller.prepareYgdkWrite : null,
+      pickPhoto: canSubmit ? photoPicker.pickPhoto : null,
+      capturePhoto: canSubmit && photoPicker.canCapturePhoto
+          ? photoPicker.capturePhoto
+          : null,
+      refreshAfterWrite: canSubmit ? _controller.refreshYgdkAfterWrite : null,
+    );
+  }
+
+  CgyyDetailAccess _cgyyAccess(LocalDataOwnerScope owner) {
+    final preferences = owner.accountKey.isEmpty
+        ? null
+        : CgyyDefaultPreferences(
+            owner,
+            _cgyyDefaultsStore,
+            () => _preferenceMigration,
+          );
+    return CgyyDetailAccess(
+      openLockDisplay: _controller.openLockDisplay,
+      readLockDisplay: _controller.readLockDisplay,
+      loadPurposes: (force) =>
+          _controller.loadCgyyPurposes(forceRefresh: force),
+      loadDefaults: preferences?.read,
+      saveDefaults: preferences?.save,
+      prepareCancel: _controller.prepareCgyyCancelWrite,
+      prepareSubmit: _controller.prepareCgyySubmitWrite,
+    );
+  }
 
   Widget _buildMainShell() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -139,9 +175,6 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         _retryPendingRecovery();
       }
     });
-    final photoPicker = _photoPicker;
-    final hasYgdkSubmissionCapabilities =
-        _controller.hasYgdkSubmissionBackendCapabilities && photoPicker != null;
     final hasEvaluationSubmissionCapabilities =
         _controller.hasEvaluationSubmissionBackendCapabilities;
     final localOwner = _controller.localDataOwnerScope;
@@ -161,11 +194,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         onChanged: _controller.notifyAgendaChanged,
         prepareSync: _controller.prepareAgendaSync,
         ensureSchedule: _controller.canSaveScheduleSemester
-            ? () async {
-                await _controller.loadHomeSupplement(
-                  HomeSupplement.currentWeek,
-                );
-              }
+            ? _controller.ensureAgendaSchedule
             : null,
         saveFile: (result, name, current) async {
           final saved = await widget.agendaFileSaver.save(
@@ -190,19 +219,13 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       financeService: _controller.financeService,
       campusAccountService: _controller.campusAccountService,
       bhpanService: _controller.bhpanService,
-      spocFilesAccess: _spocFilesAccess,
-      spocClassroomAccess: _spocClassroomAccess,
-      onPrepareSpocSubmitWrite: _prepareSpocSubmitWrite,
-      onPickSpocSubmitFile: _pickSpocSubmitFile,
-      cloudPrintService: _controller.cloudPrintService,
-      onPickPrintFiles: const SystemCloudPrintFiles().pick,
-      onPickPrintFolder: const SystemCloudPrintFiles().pickFolder,
-      onRenderScanPdf: const SystemCloudPrintFiles().canRenderPdf
-          ? const SystemCloudPrintFiles().renderPdf
-          : null,
-      onPreviewScanPdf: const SystemCloudPrintFiles().canPreviewPdf
-          ? const SystemCloudPrintFiles().previewPdf
-          : null,
+      assignmentAccess: AssignmentDetailAccess(
+        files: _spocFilesAccess,
+        classroom: _spocClassroomAccess,
+        prepare: _controller.prepareSpocSubmitAssignment,
+        pickFile: _pickSpocSubmitFile,
+      ),
+      cloudPrintService: _cloudPrintAccess,
       onPickBhpanFile: widget.bhpanFilePicker.pick,
       onPickBhpanDownload: widget.bhpanFileSaver.select,
       onBhpanDeliveryFailure: _controller.recordBhpanDeliveryFailure,
@@ -240,28 +263,32 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       canClearBusinessCache: _controller.canClearBusinessCache,
       onReadCacheUsage: (id) => _controller.cacheUsage(accountId: id),
       onClearBusinessCache: _clearCacheAndWidgets,
-      onLoadExamTerms: (forceRefresh) => _controller.loadAcademicTerms(
-        feature: FeatureId.exam,
-        forceRefresh: forceRefresh,
+      examAccess: ExamDetailAccess(
+        loadTerms: (forceRefresh) => _controller.loadAcademicTerms(
+          feature: FeatureId.exam,
+          forceRefresh: forceRefresh,
+        ),
       ),
-      onLoadAcademicTerms: (forceRefresh) =>
-          _controller.loadAcademicTerms(forceRefresh: forceRefresh),
-      scheduleImports: _controller.scheduleImports,
-      onSaveScheduleSemester: _controller.canSaveScheduleSemester
-          ? _controller.saveScheduleSemester
-          : null,
-      onCancelScheduleImport: _controller.cancelScheduleImport,
-      onLoadAcademicWeeks: (term, forceRefresh) =>
-          _controller.loadAcademicWeeks(term, forceRefresh: forceRefresh),
-      onLoadCgyyPurposes: (force) =>
-          _controller.loadCgyyPurposes(forceRefresh: force),
-      onLoadAllGrades: (forceRefresh, onProgress) => _controller.loadAllGrades(
-        forceRefresh: forceRefresh,
-        onProgress: onProgress,
+      scheduleAccess: ScheduleDetailAccess(
+        loadTerms: (forceRefresh) =>
+            _controller.loadAcademicTerms(forceRefresh: forceRefresh),
+        loadWeeks: (term, forceRefresh) =>
+            _controller.loadAcademicWeeks(term, forceRefresh: forceRefresh),
+        imports: _controller.scheduleImports,
+        onSave: _controller.canSaveScheduleSemester
+            ? _controller.saveScheduleSemester
+            : null,
+        onCancelImport: _controller.cancelScheduleImport,
       ),
-      gradeScoreNotice: _gradeWatch.notice,
-      gradeCheckRoute: _gradeWatch.checkedRoute,
-      onConsumeGradeNotice: _gradeWatch.consumeNotice,
+      gradesAccess: GradesDetailAccess(
+        loadAllGrades: (forceRefresh, onProgress) => _controller.loadAllGrades(
+          forceRefresh: forceRefresh,
+          onProgress: onProgress,
+        ),
+        scoreNotice: _gradeWatch.notice,
+        checkRoute: _gradeWatch.checkedRoute,
+        consumeNotice: _gradeWatch.consumeNotice,
+      ),
       appearance: UiAppearanceSettings(
         themeMode: _themeMode,
         onThemeModeChanged: _setThemeMode,
@@ -275,33 +302,20 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       onFeatureOpened: _controller.recordFeatureOpened,
       onRefreshHome: _controller.refreshHomePage,
       onRetryHomeSource: _controller.retryHomeSource,
-      onHomeReminderChanged: _controller.setHomeReminder,
       agendaEpoch: _controller.agendaProjectionEpoch,
-      onLoadYgdkReminder: localOwner.accountKey.isEmpty
-          ? null
-          : () => _readReminder(localOwner),
-      onSaveYgdkReminder: localOwner.accountKey.isEmpty
-          ? null
-          : (value) => _saveReminder(localOwner, value),
       onLoadBykcFilters: localOwner.accountKey.isEmpty
           ? null
           : () => _readBykcFilters(localOwner),
       onSaveBykcFilters: localOwner.accountKey.isEmpty
           ? null
           : (value) => _saveBykcFilters(localOwner, value),
-      onLoadCgyyDefaults: localOwner.accountKey.isEmpty
-          ? null
-          : () => _readCgyyDefaults(localOwner),
-      onSaveCgyyDefaults: localOwner.accountKey.isEmpty
-          ? null
-          : (value) => _saveCgyyDefaults(localOwner, value),
       onLoadRecentFeatures: localOwner.accountKey.isEmpty
           ? null
           : () => _readRecentFeatures(localOwner),
       onSaveRecentFeatures: localOwner.accountKey.isEmpty
           ? null
           : (value) => _saveRecentFeatures(localOwner, value),
-      ygdkRecordsReadback: _controller.ygdkReadbackState.records,
+      ygdkAccess: _ygdkAccess(localOwner),
       routePolicy: _controller.loginForm.routePolicy,
       activeRoutes: _controller.activeRoutes,
       onReadDiagnostics: _controller.exportDiagnostics,
@@ -314,74 +328,63 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       appNotices: _appServiceNotices,
       onRefresh: _controller.refreshSchoolAgenda,
       onRetryFeature: _controller.retryFeature,
-      onOpenLockDisplay: _controller.openLockDisplay,
-      onReadLockDisplay: _controller.readLockDisplay,
+      cgyyAccess: _cgyyAccess(localOwner),
       onFeatureQuery: (feature, query) {
         return _controller.refreshFeatureQuery(feature, query);
       },
       onPrepareBykcWrite: (operation, courseId) =>
           _controller.prepareBykcWrite(operation, courseId),
-      onPrepareBykcSignWrite: _prepareBykcSignWrite,
-      onFetchSigninQr: _controller.canFetchSigninQr
-          ? (courseId, offset) async {
-              localOwner.checkCurrent();
-              return (await _controller.fetchSigninQr(
-                courseId,
-                offset,
-              )).content;
-            }
-          : null,
-      onCheckSigninStatus: _controller.canCheckSigninStatus
-          ? (courseId) {
-              localOwner.checkCurrent();
-              return _controller.checkSigninSigned(courseId);
-            }
-          : null,
-      onSaveSigninQr: widget.galleryImageSaver.isAvailable
-          ? (png, name) async {
-              localOwner.checkCurrent();
-              final result = await widget.galleryImageSaver.save(
-                png,
-                name: name,
-              );
-              return result == GalleryImageSaveResult.saved;
-            }
-          : null,
-      onPrepareCgyyCancelWrite: _controller.prepareCgyyCancelWrite,
-      onPrepareLibbookReserveWrite: _controller.prepareLibbookReserveWrite,
-      onPrepareLibbookCancelWrite: _controller.prepareLibbookCancelWrite,
+      onPrepareBykcSignWrite: (action) => _controller.prepareBykcSignAction(
+        action,
+        locate: () => _locationProvider.currentLocation(),
+      ),
+      signinAccess: SigninDetailAccess(
+        fetchQr: _controller.canFetchSigninQr
+            ? (courseId, offset) async {
+                localOwner.checkCurrent();
+                return (await _controller.fetchSigninQr(
+                  courseId,
+                  offset,
+                )).content;
+              }
+            : null,
+        checkStatus: _controller.canCheckSigninStatus
+            ? (courseId) {
+                localOwner.checkCurrent();
+                return _controller.checkSigninSigned(courseId);
+              }
+            : null,
+        saveQr: widget.galleryImageSaver.isAvailable
+            ? (png, name) async {
+                localOwner.checkCurrent();
+                final result = await widget.galleryImageSaver.save(
+                  png,
+                  name: name,
+                );
+                return result == GalleryImageSaveResult.saved;
+              }
+            : null,
+      ),
+      libbookAccess: LibbookDetailAccess(
+        prepareReserve: _controller.prepareLibbookReserveWrite,
+        prepareCancel: _controller.prepareLibbookCancelWrite,
+      ),
       onPrepareLibraryLoanRenewWrite: _controller.canPrepareLibraryLoanRenew
           ? _controller.prepareLibraryLoanRenew
           : null,
-      onPrepareCgyySubmitWrite: _controller.prepareCgyySubmitWrite,
-      onPrepareYgdkSubmitWrite: hasYgdkSubmissionCapabilities
-          ? _controller.prepareYgdkWrite
-          : null,
-      onCaptureYgdkPhoto:
-          hasYgdkSubmissionCapabilities && photoPicker.canCapturePhoto
-          ? photoPicker.capturePhoto
-          : null,
-      onPickYgdkPhoto: hasYgdkSubmissionCapabilities
-          ? photoPicker.pickPhoto
-          : null,
-      onPrepareEvaluationWrite: hasEvaluationSubmissionCapabilities
-          ? _controller.prepareEvaluationWrite
-          : null,
+      evaluationAccess: EvaluationDetailAccess(
+        prepareWrite: hasEvaluationSubmissionCapabilities
+            ? _controller.prepareEvaluationWrite
+            : null,
+      ),
       onDiscardWriteIntent: _controller.discardWriteIntent,
       onCommitWrite: _commitWrite,
-      onWriteSuccess: (operation, readbackQuery) =>
-          _controller.refreshAfterWrite(operation, readbackQuery),
-      onVerifyCgyyReceipt: _controller.matchesCgyyReceipt,
-      onVerifyCgyyCancellation: _controller.verifyCgyyCancellation,
-      onRefreshEvaluationAfterWrite: hasEvaluationSubmissionCapabilities
-          ? _controller.refreshEvaluationAfterWrite
-          : null,
-      onRefreshYgdkAfterWrite: hasYgdkSubmissionCapabilities
-          ? _controller.refreshYgdkAfterWrite
-          : null,
       onLogout: () => _logoutLocalOwner(localOwner),
       onLogoutAndClearAccount: () => _logoutAndClearLocalData(localOwner),
       onRoutePolicyChanged: (value) {
+        if (value == _controller.loginForm.routePolicy &&
+            !_controller.hasQueuedRouteSelection)
+          return;
         unawaited(_controller.setRoutePolicy(value));
       },
     );

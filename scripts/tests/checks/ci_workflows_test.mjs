@@ -5,6 +5,22 @@ import { test } from "node:test";
 import { parse } from "yaml";
 
 const workflow = (name) => parse(readFileSync(`.github/workflows/${name}.yml`, "utf8"));
+const stepRunning = (steps, command) => {
+  const matches = steps.filter((step) => step.run?.split("\n").some((line) => line.trim() === command));
+  assert.equal(matches.length, 1, command);
+  const [step] = matches;
+  return step;
+};
+
+test("步骤定位只匹配独立执行的命令行", () => {
+  const command = "cargo clippy --locked --workspace --all-targets -- -D warnings";
+  for (const run of [`# ${command}`, `echo '${command}'`, `printf '%s' '${command}'`]) {
+    assert.throws(() => stepRunning([{ run }], command), { code: "ERR_ASSERTION" });
+  }
+  const step = { run: `cargo fmt --all -- --check\n  ${command}\n` };
+  assert.equal(stepRunning([step], command), step);
+});
+
 test("分发允许复用验收时跳过间接 verify，但要求所有直接依赖成功", () => {
   const job = workflow("release").jobs.distribute;
   const expression = job.if.slice(3, -2).replaceAll("needs.*.result", "Object.values(needs).map(job => job.result)");
@@ -32,7 +48,7 @@ test("Release 由手动构建生成草稿，发布草稿不会再次触发构建
   assert.equal(release.concurrency.group, "release");
   assert.equal(release.concurrency["cancel-in-progress"], false);
 });
-test("开发提交不会触发完整验收和原生矩阵", () => {
+test("开发提交不会直接触发完整验收和原生工作流", () => {
   const full = workflow("ci");
   assert.deepEqual(full.on.pull_request.branches, ["main"]);
   assert.equal(full.on.push, undefined);
@@ -41,6 +57,21 @@ test("开发提交不会触发完整验收和原生矩阵", () => {
   assert.equal(native.on.pull_request, undefined);
   assert.ok(Object.hasOwn(native.on, "workflow_call"));
 });
+
+test("原生工作流合并连续 dev 推送的并发组并隔离其他入口", () => {
+  const { group, "cancel-in-progress": cancelInProgress } = workflow("flutter-platforms").concurrency;
+  assert.equal(cancelInProgress, true);
+  const evaluate = (expression, github) => new Function("github", `return ${expression}`)(github);
+  const groupFor = (github) => group.replace(/\$\{\{(.+?)\}\}/g, (_, expression) => evaluate(expression, github));
+  const dev = { workflow: workflow("dev").name, event_name: "push", ref: "refs/heads/dev", run_id: "1" };
+  const main = { workflow: workflow("ci").name, event_name: "pull_request", ref: "refs/pull/8/merge", run_id: "3" };
+  const manual = { ...dev, event_name: "workflow_dispatch", run_id: "4" };
+  const release = { ...manual, workflow: workflow("release").name, ref: "refs/heads/main", run_id: "5" };
+  assert.equal(groupFor(dev), groupFor({ ...dev, run_id: "2" }));
+  assert.equal(groupFor(main), groupFor({ ...main, run_id: "6" }));
+  assert.equal(new Set([dev, main, manual, release].map(groupFor)).size, 4);
+});
+
 test("dev 的每次推送独立运行，同一个 PR 取消旧运行", () => {
   const { group, "cancel-in-progress": cancelInProgress } = workflow("dev").concurrency;
   const evaluate = (expression, github) => new Function("github", `return ${expression}`)(github);
@@ -62,25 +93,50 @@ test("dev 的每次推送独立运行，同一个 PR 取消旧运行", () => {
 test("dev Rust 执行 Clippy、Core 合同及其余工作区测试", () => {
   const { steps } = workflow("dev").jobs.rust;
   assert.equal(steps.find((step) => step.uses === "./.github/actions/rust_cache").with.kind, "tests");
-  const commands = steps.flatMap((step) => step.run?.split("\n") ?? []);
-  assert.deepEqual(commands, [
+  for (const command of [
     "cargo fmt --all -- --check",
     "cargo clippy --locked --workspace --all-targets -- -D warnings",
+    "just structure-rust-check",
     "just core-test-contract",
     "cargo test --locked --workspace --exclude ubaa-core",
-  ]);
+  ]) stepRunning(steps, command);
+});
+test("Rust CI 用比较基线运行 Clippy 结构守卫", () => {
+  for (const [workflowName, jobName, baseline] of [
+    ["dev", "rust", "${{ github.event.pull_request.base.sha || github.event.before }}"],
+    ["ci", "rust-checks", "${{ github.event.pull_request.base.sha }}"],
+  ]) {
+    const { steps } = workflow(workflowName).jobs[jobName];
+    const checkout = steps.find(step => step.uses?.startsWith("actions/checkout@"));
+    const guard = steps.find(step => step.run?.split("\n").includes("just structure-rust-check"));
+    assert.equal(checkout.with?.["fetch-depth"], 0, workflowName);
+    assert.equal(guard?.env?.UBAA_STRUCTURE_BASE, baseline, workflowName);
+  }
 });
 test("dev Flutter 在静态分析后把选中的包传给非 golden 测试入口", () => {
   const { changes, flutter } = workflow("dev").jobs;
   assert.equal(flutter["runs-on"], "ubuntu-latest");
   assert.equal(flutter.needs, "changes");
   assert.equal(changes.outputs.flutter_packages, "${{ steps.paths.outputs.flutter_packages }}");
-  const commands = flutter.steps.filter((step) => step.run);
-  assert.deepEqual(commands.map(({ run }) => run), [
-    "bash scripts/check/flutter-workspace.sh analyze",
-    'bash scripts/check/flutter-workspace.sh test-non-golden "$FLUTTER_PACKAGES"',
-  ]);
-  assert.equal(commands[1].env.FLUTTER_PACKAGES, "${{ needs.changes.outputs.flutter_packages }}");
+  const analyze = stepRunning(flutter.steps, "bash scripts/check/flutter-workspace.sh analyze");
+  const check = stepRunning(flutter.steps, "just structure-dart-check");
+  const tests = stepRunning(flutter.steps, 'bash scripts/check/flutter-workspace.sh test-non-golden "$FLUTTER_PACKAGES"');
+  assert.ok(flutter.steps.indexOf(analyze) < flutter.steps.indexOf(check));
+  assert.ok(flutter.steps.indexOf(check) < flutter.steps.indexOf(tests));
+  assert.equal(tests.env.FLUTTER_PACKAGES, "${{ needs.changes.outputs.flutter_packages }}");
+});
+test("Flutter 在根依赖解析后运行 Dart AST 守卫并传递比较基线", () => {
+  for (const [workflowName, jobName, baseline] of [
+    ["dev", "flutter", "${{ github.event.pull_request.base.sha || github.event.before }}"],
+    ["ci", "flutter-analysis", "${{ github.event.pull_request.base.sha }}"],
+  ]) {
+    const { steps } = workflow(workflowName).jobs[jobName];
+    const analyze = stepRunning(steps, "bash scripts/check/flutter-workspace.sh analyze");
+    const guard = stepRunning(steps, "just structure-dart-check");
+    assert.ok(steps.indexOf(guard) > steps.indexOf(analyze), workflowName);
+    assert.equal(guard.env?.UBAA_STRUCTURE_BASE, baseline, workflowName);
+    assert.equal(steps.find(step => step.uses?.startsWith("actions/checkout@")).with?.["fetch-depth"], 0);
+  }
 });
 test("dev 夜间定时或手动运行，以只读权限复用 dev 的完整验收", () => {
   const nightly = workflow("dev-nightly");
@@ -90,8 +146,9 @@ test("dev 夜间定时或手动运行，以只读权限复用 dev 的完整验�
   assert.deepEqual(nightly.permissions, { contents: "read", actions: "read" });
   assert.doesNotMatch(JSON.stringify(nightly), /\bsecrets\b/);
   assert.deepEqual(Object.keys(nightly.jobs).sort(), ["prepare", "verify"]);
-  assert.equal(nightly.jobs.prepare.steps[0].with.ref, "refs/heads/dev");
-  assert.equal(nightly.jobs.prepare.steps[0].with["persist-credentials"], false);
+  const checkout = nightly.jobs.prepare.steps.find((step) => step.uses?.startsWith("actions/checkout@"));
+  assert.equal(checkout.with.ref, "refs/heads/dev");
+  assert.equal(checkout.with["persist-credentials"], false);
   const verify = nightly.jobs.verify;
   assert.equal(verify.needs, "prepare");
   assert.equal(verify.if, "needs.prepare.outputs.accepted == 'false'");
@@ -145,20 +202,49 @@ test("main 必需检查拒绝失败、取消和被跳过的验收", () => {
   for (const result of ["success", "failure", "cancelled", "skipped"]) {
     const needs = Object.fromEntries(required.needs.map((key) => [key, { result: "success" }]));
     needs[required.needs[0]].result = result;
-    const execution = spawnSync("bash", ["-euo", "pipefail", "-c", required.steps.find((step) => step.name === "确认全部验收成功").run], {
+    const execution = spawnSync("bash", ["-euo", "pipefail", "-c", stepRunning(required.steps, "python3 scripts/check/ci/plan.py gate").run], {
       env: { ...process.env, NEEDS: JSON.stringify(needs), CODEGEN_REQUIRED: "true" }, encoding: "utf8",
     });
     assert.equal(execution.status, result === "success" ? 0 : 1, execution.stderr);
   }
 });
 test("Android 并行作业覆盖三个 ABI 且产物名称互不覆盖", () => {
-  const job = workflow("flutter-platforms").jobs["native-debug"];
-  const android = job.strategy.matrix.include.filter((entry) => entry.platform === "android-apk");
+  const native = workflow("flutter-platforms");
+  const job = native.jobs["native-debug"];
+  stepRunning(native.jobs.plan.steps, "python3 scripts/check/ci/changes.py native-matrix");
+  const selected = spawnSync("python3", ["scripts/check/ci/changes.py", "native-matrix"], {
+    env: { ...process.env, BUILD_TARGETS: '["android-apk"]', GITHUB_OUTPUT: "" }, encoding: "utf8",
+  });
+  assert.equal(selected.status, 0, selected.stderr);
+  assert.equal(job.strategy.matrix, "${{ fromJSON(needs.plan.outputs.matrix) }}");
+  const android = JSON.parse(selected.stdout).include;
+  assert.ok(android.every((entry) => entry.platform === "android-apk"));
   assert.deepEqual(android.map(({ abi, android_target }) => [abi, android_target]).sort(), [
     ["arm64-v8a", "android-arm64"], ["armeabi-v7a", "android-arm"], ["x86_64", "android-x64"],
   ].sort());
   assert.equal(new Set(android.map((entry) => entry.artifact_id)).size, 3);
   assert.equal(job.strategy["fail-fast"], false);
+});
+
+test("dev 按选定目标复用原生作业及 FRB 漂移检查", () => {
+  const { native, codegen, changes } = workflow("dev").jobs;
+  assert.equal(changes.outputs.build_targets, "${{ steps.paths.outputs.build_targets }}");
+  assert.equal(changes.outputs.codegen, "${{ steps.paths.outputs.codegen }}");
+  assert.equal(native.uses, "./.github/workflows/flutter-platforms.yml");
+  assert.equal(native.needs, "changes");
+  assert.equal(native.if, "needs.changes.outputs.build_targets != '[]'");
+  assert.equal(native.with.build_targets, "${{ needs.changes.outputs.build_targets }}");
+  assert.equal(codegen.needs, "changes");
+  assert.equal(codegen.if, "needs.changes.outputs.codegen == 'true'");
+  assert.equal(codegen.uses, workflow("ci").jobs.codegen.uses);
+  assert.equal(workflow("ci").jobs.codegen.with.checkout_ref, "${{ inputs.checkout_ref }}");
+  stepRunning(workflow("frb-codegen").jobs.codegen.steps, "just flutter-codegen-check");
+
+  const jobs = workflow("flutter-platforms").jobs;
+  assert.equal(jobs["native-ohos"].if, "needs.plan.outputs.ohos == 'true'");
+  stepRunning(jobs["native-ohos"].steps, "just ohos-check mode=debug");
+  stepRunning(jobs["native-debug"].steps,
+    'python3 scripts/tests/platform/desktop_command.py "${{ matrix.platform }}" "${{ matrix.artifact }}"');
 });
 
 test("Gradle 依赖缓存只用于非 Release 的 Android 验收", () => {
@@ -184,7 +270,7 @@ test("Gradle 依赖缓存只用于非 Release 的 Android 验收", () => {
 
 test("Android 只重试 Gradle 下载失败并保留最后一次构建退出码", () => {
   const { steps } = workflow("flutter-platforms").jobs["native-debug"];
-  const build = steps.find((step) => step.name === "构建原生宿主");
+  const build = stepRunning(steps, 'just flutter-build "platform=$PLATFORM" mode=debug');
   const networkError = "Gradle threw an error while downloading artifacts from the network.";
   const rateLimit = "Received status code 429 from server: Too Many Requests";
   const cases = [
@@ -257,26 +343,42 @@ test("HarmonyOS 商店产物与公开安装包分别上传", () => {
 test("Flutter 原生调试产物先收集到 dist 再上传", () => {
   const jobs = workflow("flutter-platforms").jobs;
   const native = jobs["native-debug"];
-  const collect = native.steps.find((step) => step.name === "收集复核用构建产物");
+  const collect = native.steps.find((step) => step.id === "debug-artifact");
   assert.equal(collect.shell, "bash");
   assert.match(collect.run, /dist\/flutter_debug\/\$\{\{ matrix\.artifact_id \|\| matrix\.platform \}\}/);
   const upload = native.steps.find((step) => step.with?.name === "ubaa-${{ matrix.artifact_id || matrix.platform }}-debug-${{ github.run_id }}");
   assert.equal(upload.with.path, "${{ steps.debug-artifact.outputs.path }}");
   const ohos = jobs["native-ohos"];
-  assert.match(ohos.steps.find((step) => step.name === "收集 HarmonyOS 调试产物").run, /dist\/flutter_debug\/ohos/);
+  stepRunning(ohos.steps, "cp apps/ubaa_ohos/build/ohos/hap/*.hap dist/flutter_debug/ohos/");
   assert.equal(ohos.steps.find((step) => step.uses?.startsWith("actions/upload-artifact@")).with.path, "dist/flutter_debug/ohos/*.hap");
 });
 
 test("发布作业始终清理 runner 临时签名和商店密钥", () => {
   const { jobs } = workflow("release");
   for (const name of ["android", "ohos", "app-store", "store-access"]) {
-    const cleanup = jobs[name].steps.at(-1);
+    const { steps } = jobs[name];
+    const cleanup = steps.find((step) => /\$\{RUNNER_TEMP:\?\}\/ubaa_(release_signing|store_api)/.test(step.run));
+    assert.ok(cleanup);
     assert.equal(cleanup.if, "${{ always() }}");
-    assert.match(cleanup.run, /\$\{RUNNER_TEMP:\?\}\/ubaa_(release_signing|store_api)/);
+    assert.equal(steps.at(-1), cleanup);
   }
   for (const name of ["ios", "macos"]) {
-    const cleanup = jobs[name].steps.at(-1);
+    const { steps } = jobs[name];
+    const cleanup = stepRunning(steps, "python3 scripts/release/platforms/apple_signing.py cleanup");
     assert.equal(cleanup.if, "${{ always() }}");
-    assert.equal(cleanup.run, "python3 scripts/release/platforms/apple_signing.py cleanup");
+    assert.equal(steps.at(-1), cleanup);
+  }
+});
+
+test("结构额度按 PR 目标或 dev 推送前版本比较", () => {
+  for (const [name, reference] of [
+    ["dev", "${{ github.event.pull_request.base.sha || github.event.before }}"],
+    ["ci", "${{ github.event.pull_request.base.sha }}"],
+  ]) {
+    const { steps } = workflow(name).jobs.scripts;
+    const checkout = steps.find(step => step.uses?.startsWith("actions/checkout@"));
+    const check = steps.find(step => step.run?.split("\n").includes("just script-check"));
+    assert.equal(checkout.with?.["fetch-depth"], 0, name);
+    assert.equal(check.env?.UBAA_STRUCTURE_BASE, reference, name);
   }
 });

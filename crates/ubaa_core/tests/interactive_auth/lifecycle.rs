@@ -3,9 +3,139 @@ use super::*;
 use std::time::{Duration, Instant};
 use ubaa_core::facade::testing::{HttpMethod, RouteConfig};
 use ubaa_core::facade::{
-    ConnectionMode, DualLoginInput, ErrorCode, LoginReadiness, NetworkState, RoutePolicy,
-    SecretValue,
+    ConnectionMode, DualLoginInput, ErrorCode, LoginInput, LoginReadiness, NetworkState,
+    RoutePolicy, SecretValue,
 };
+
+#[tokio::test]
+async fn 排队的旧答案不能消费刷新后的挑战或另一条路线的挑战() {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let mut fixture = Fixture::new(RoutePolicy::Auto);
+        let prepared = fixture
+            .client
+            .prepare_interactive_login(SYNTHETIC_USERNAME.into())
+            .await
+            .unwrap();
+        let old = prepared.routes[0].challenge.as_ref().unwrap();
+        let webvpn = prepared.routes[1].challenge.as_ref().unwrap();
+        let gate = Arc::new(Gate {
+            started: tokio::sync::Notify::new(),
+            released: tokio::sync::Notify::new(),
+            fail: false,
+        });
+        {
+            let mut direct = fixture.direct.state.lock().unwrap();
+            direct.page = SYNTHETIC_PAGE.replace("synthetic-execution-1", "synthetic-execution-2");
+            direct.image_gate = Some(gate.clone());
+        }
+        let requests = fixture.requests.clone();
+        // 宿主在同一把客户端锁内刷新和提交。
+        let client = tokio::sync::Mutex::new(&mut fixture.client);
+        let mut refresh = Box::pin(async {
+            client
+                .lock()
+                .await
+                .refresh_interactive_captcha(&prepared.login, ConnectionMode::Direct)
+                .await
+        });
+        tokio::select! {
+            () = gate.started.notified() => {},
+            result = &mut refresh => panic!("刷新必须先进入取图传输：{result:?}"),
+        }
+        let mut stale = Box::pin(async {
+            client
+                .lock()
+                .await
+                .submit_interactive_login(&prepared.login, input(), vec![answer(old)])
+                .await
+        });
+        tokio::select! {
+            biased;
+            result = &mut stale => panic!("旧提交应等待刷新释放客户端锁：{result:?}"),
+            () = std::future::ready(()) => {},
+        }
+        gate.released.notify_one();
+        let refreshed = refresh.await.unwrap();
+        let replacement = refreshed.routes[0].challenge.as_ref().unwrap();
+        assert_ne!(replacement.revision(), old.revision());
+        assert_eq!(
+            refreshed.routes[1].challenge.as_ref().unwrap().revision(),
+            webvpn.revision()
+        );
+        let before = requests.lock().unwrap().len();
+        assert_eq!(stale.await.unwrap_err().code, ErrorCode::InvalidInput);
+        assert_eq!(requests.lock().unwrap().len(), before);
+        let completed = client
+            .lock()
+            .await
+            .submit_interactive_login(
+                &prepared.login,
+                input(),
+                vec![answer(replacement), answer(webvpn)],
+            )
+            .await
+            .unwrap();
+        assert_eq!(completed.readiness, LoginReadiness::AllReady);
+    })
+    .await
+    .expect("刷新与排队提交须在局部期限内结束");
+}
+
+#[tokio::test]
+async fn 直连取图期间另一实例更换网页代理会话时丢弃旧挑战() {
+    tokio::time::timeout(Duration::from_secs(10), async {
+        let mut fixture = Fixture::new(RoutePolicy::Auto);
+        let prepared = fixture
+            .client
+            .prepare_interactive_login(SYNTHETIC_USERNAME.into())
+            .await
+            .unwrap();
+        let gate = Arc::new(Gate {
+            started: tokio::sync::Notify::new(),
+            released: tokio::sync::Notify::new(),
+            fail: false,
+        });
+        fixture.direct.state.lock().unwrap().image_gate = Some(gate.clone());
+        let mut successor = UbaaClient::with_transports(
+            fixture.direct.clone(),
+            fixture.webvpn.clone(),
+            FileSessionStore::new(&fixture.root).unwrap(),
+        )
+        .unwrap();
+        let mut refresh = Box::pin(
+            fixture
+                .client
+                .refresh_interactive_captcha(&prepared.login, ConnectionMode::Direct),
+        );
+        tokio::select! {
+            () = gate.started.notified() => {},
+            result = &mut refresh => panic!("刷新必须先进入取图传输：{result:?}"),
+        }
+        let username = "synthetic-successor-account";
+        {
+            let mut webvpn = fixture.webvpn.state.lock().unwrap();
+            webvpn.page = PLAIN_PAGE.into();
+            webvpn.username = username.into();
+        }
+        let result = successor
+            .login_required_route(
+                ConnectionMode::WebVpn,
+                LoginInput {
+                    username: username.into(),
+                    password: input().password,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.data.username.as_deref(), Some(username));
+        gate.released.notify_one();
+        let error = refresh.await.expect_err("旧实例不能交付图片或挑战");
+        assert!(error.is_session_conflict());
+        assert_eq!(successor.active_routes(), vec![ConnectionMode::WebVpn]);
+    })
+    .await
+    .expect("换号与旧图片收尾须在局部期限内结束");
+}
 
 #[test]
 fn expired_replaced_foreign_and_changed_account_handles_are_rejected_before_http() {

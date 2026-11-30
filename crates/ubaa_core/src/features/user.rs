@@ -3,6 +3,7 @@
 use crate::connection::from_webvpn_url;
 use crate::domain::{AuthStatus, UserProfile};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::ports::diagnostics::DiagnosticAttempt;
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 use crate::upstream::{UC_USERINFO_URL, parse_user_info};
@@ -18,6 +19,28 @@ pub(crate) async fn auth_status(
 }
 
 pub(crate) async fn get_user_info(
+    runtime: &mut ClientRuntime,
+    clear_workflow: &mut (dyn FnMut() + Send),
+) -> Result<UserProfile> {
+    let (profile, attempt) = read_user_info(runtime, clear_workflow).await?;
+    attempt.confirm_profile(&profile);
+    Ok(profile)
+}
+
+pub(crate) async fn read_user_info(
+    runtime: &mut ClientRuntime,
+    clear_workflow: &mut (dyn FnMut() + Send),
+) -> Result<(UserProfile, DiagnosticAttempt)> {
+    let attempt = runtime
+        .diagnostics
+        .pending(runtime.diagnostics.generation());
+    let profile = attempt
+        .scope(request_user_info(runtime, clear_workflow))
+        .await?;
+    Ok((profile, attempt))
+}
+
+async fn request_user_info(
     runtime: &mut ClientRuntime,
     clear_workflow: &mut (dyn FnMut() + Send),
 ) -> Result<UserProfile> {

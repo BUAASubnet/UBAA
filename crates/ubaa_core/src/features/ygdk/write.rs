@@ -313,3 +313,38 @@ mod tests {
         assert_eq!(sanitized.message, "阳光打卡提交资格核对响应无效");
     }
 }
+
+#[cfg(test)]
+mod time_boundaries {
+    use super::*;
+
+    #[test]
+    fn 打卡起止时间按校园分钟格式与同日顺序校验() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/business_contracts/boundaries.json"
+        )))
+        .unwrap();
+        for row in fixture["ygdkTime"].as_array().unwrap() {
+            let request = YgdkClockinSubmitRequest {
+                target: YgdkSubmitTarget {
+                    classify_id: 1,
+                    item_id: 2,
+                },
+                start_time: row[0].as_str().unwrap().into(),
+                end_time: row[1].as_str().unwrap().into(),
+                photo: YgdkPhotoUpload {
+                    bytes: vec![1],
+                    file_name: "合成.jpg".into(),
+                    mime_type: "image/jpeg".into(),
+                },
+                ..YgdkClockinSubmitRequest::default()
+            };
+            assert_eq!(
+                validate_submit_request(&request).is_ok(),
+                row[2].as_bool().unwrap(),
+                "{row}"
+            );
+        }
+    }
+}

@@ -4,10 +4,59 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_app/src/controller/read_scheduler.dart' show ReadDemand;
 import 'package:ubaa_app/src/controller/state/academic_terms.dart';
+import 'package:ubaa_app/src/controller/state/read_caches.dart';
 import 'package:ubaa_app/src/controller/state/read_scope.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 void main() {
+  const features = {
+    FeatureId.schedule: 'terms',
+    FeatureId.grades: 'gradeTerms',
+    FeatureId.exam: 'examTerms',
+  };
+  for (final feature in features.keys) {
+    test('${features[feature]} 槽位合并在途，失效后拒绝旧结果且刷新失败可重试', () async {
+      final caches = ControllerReadCaches();
+      final scope = _scope();
+      Future<FeatureResult> load(
+        Future<FeatureResult> Function() fetch, {
+        bool forceRefresh = false,
+      }) => caches.loadTerms(
+        feature: feature,
+        scope: scope,
+        forceRefresh: forceRefresh,
+        priority: ReadPriority.interactive,
+        fetch: (_, _) => fetch(),
+        conflict: _conflict,
+        pump: () {},
+      );
+
+      final old = Completer<FeatureResult>();
+      final first = load(() => old.future);
+      final joined = load(
+        () => throw StateError('应合并在途读取'),
+        forceRefresh: true,
+      );
+      expect(joined, same(first));
+      caches.invalidate();
+      expect((await load(() async => _term('新学期'))).error, isNull);
+      old.complete(_term('旧学期'));
+      expect((await first).error?.code, UbaaErrorCode.operationConflict);
+      expect(caches.currentTermCode(feature, scope), '新学期');
+      for (final other in features.keys.where((other) => other != feature)) {
+        expect(caches.currentTermCode(other, scope), isNull);
+      }
+
+      expect(
+        (await load(() async => _conflict(), forceRefresh: true)).error?.code,
+        UbaaErrorCode.operationConflict,
+      );
+      expect(caches.currentTermCode(feature, scope), isNull);
+      expect((await load(() async => _term('重试成功'))).error, isNull);
+      expect(caches.currentTermCode(feature, scope), '重试成功');
+    });
+  }
+
   test('失效后的旧完成不能发布学期或清掉继任在途读取', () async {
     final owner = AcademicTermsOwner();
     final scope = _scope();

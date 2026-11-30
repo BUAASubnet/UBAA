@@ -320,6 +320,44 @@ async fn finance_缺页重复及连续认证失败均不返回完整结果() {
         assert!(super::incomes(&mut runtime).await.is_err());
     }
 }
+#[cfg(feature = "test-contract")]
+#[tokio::test]
+async fn finance_二次收入401淘汰财务令牌并保留主会话() {
+    let (_, state, root) = fixture(
+        ConnectionMode::Direct,
+        Scenario {
+            unauthorized: 2,
+            ..Default::default()
+        },
+    );
+    let store = FileSessionStore::new(&root).unwrap();
+    let mut client = crate::facade::UbaaClient::with_routing(
+        Transport(state.clone()),
+        Transport(state.clone()),
+        store.clone(),
+        crate::config::RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        crate::connection::SystemGatewayProbe,
+    )
+    .unwrap();
+    let error = client.finance_incomes().await.unwrap_err();
+    assert_eq!(
+        error.error.code,
+        crate::error::ErrorCode::AuthenticationRequired
+    );
+    assert!(store.load_dual().unwrap().unwrap().direct().is_some());
+    assert!(client.finance_incomes().await.is_ok());
+    assert_eq!(
+        state
+            .lock()
+            .unwrap()
+            .requests
+            .iter()
+            .filter(|request| url::Url::parse(&request.url).unwrap().path() == "/api-zhcx/login")
+            .count(),
+        3
+    );
+}
+
 #[test]
 fn finance_登录跳转拒绝外站且失效后不可回写() {
     assert!(

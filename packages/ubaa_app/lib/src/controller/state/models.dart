@@ -69,10 +69,17 @@ const controllerHomeDefaultFeatures = <FeatureId>[
 ];
 
 final class ProgressiveScope {
-  ProgressiveScope(this.feature, this.query, this.current);
+  ProgressiveScope(
+    this.feature,
+    this.query,
+    this.current, {
+    this.homeDeliveryCurrent,
+  });
   final FeatureId feature;
   final FeatureQuery? query;
   final bool Function() current;
+  final bool Function()? homeDeliveryCurrent;
+  bool get canDeliver => homeDeliveryCurrent?.call() ?? true;
   FeatureReadTask? task;
   bool preparing = false;
   bool refreshActiveDetails = false;
@@ -174,6 +181,7 @@ final class GradeReadEntry {
 final class WriteRefreshRequest {
   WriteRefreshRequest(this.current);
   final bool Function() current;
+  bool pageQuerySuperseded = false;
 }
 
 final class WriteReadbackRead {
@@ -207,8 +215,11 @@ final class RecoveryRequest {
   bool targetOnly = false;
   ConnectionMode? replacedRoute;
   bool replacedAllRoutes = false;
+  UbaaBackend? rebuiltBackend;
+  bool recoveredSessionPublished = false;
   final queriesAfterRebuild = <FeatureId, FeatureQuery>{};
   final completion = Completer<void>();
+  final homeRetryCancelled = Completer<void>();
 }
 
 const controllerRecoveryRetryDelays = [

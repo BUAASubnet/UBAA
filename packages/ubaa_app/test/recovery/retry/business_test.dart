@@ -36,6 +36,77 @@ void main() {
     expect(backend.loginCalls, 0);
     controller.dispose();
   });
+  testWidgets('希冀建票遇到网络超时按业务读退避重试', (tester) async {
+    final backend = RouteBusinessBackend();
+    final controller = await start(backend);
+    addTearDown(controller.dispose);
+    await controller.recoverSession(
+      feature: FeatureId.judge,
+      refreshHomeAfter: false,
+    );
+    const query = FeatureQuery(term: 'synthetic-timeout');
+    backend.judgeTicketError = const BackendException(
+      UbaaErrorCode.timeout,
+      retryable: true,
+      kind: UbaaErrorKind.network,
+    );
+
+    await controller.refreshFeatureQuery(FeatureId.judge, query);
+    expect(backend.judgeTickets, 1);
+    final error = controller.snapshots[FeatureId.judge]!.error;
+    expect(error?.code, UbaaErrorCode.timeout);
+    expect(error?.kind, UbaaErrorKind.network);
+    await tester.pump(const Duration(seconds: 29));
+    expect(backend.judgeTickets, 1);
+    await tester.pump(const Duration(seconds: 1));
+    await tester.pumpAndSettle();
+    expect(backend.judgeTickets, 2);
+    controller.dispose();
+  });
+  testWidgets('希冀建票遇到本机锁忙只提示手动重试', (tester) async {
+    final backend = RouteBusinessBackend();
+    final controller = await start(backend);
+    addTearDown(controller.dispose);
+    await controller.recoverSession(
+      feature: FeatureId.judge,
+      refreshHomeAfter: false,
+    );
+    const query = FeatureQuery(term: 'synthetic-locked');
+    backend.judgeTicketError = BackendException(
+      UbaaErrorCode.timeout,
+      retryable: true,
+      kind: UbaaErrorKind.internal,
+      diagnostic: ErrorDiagnostic.parse(
+        '{"source":"crates/ubaa_core/src/facade/judge_scan.rs:122","stage":"cache","reason":"cache_busy"}',
+      ),
+    );
+
+    await controller.refreshFeatureQuery(FeatureId.judge, query);
+    expect(backend.judgeTickets, 1);
+    expect(
+      controller.snapshots[FeatureId.judge]!.error?.message,
+      '本机缓存正在使用，请稍后重试',
+    );
+    expect(
+      controller.snapshots[FeatureId.judge]!.error?.code,
+      UbaaErrorCode.timeout,
+    );
+    await tester.pump(const Duration(seconds: 30));
+    await tester.pumpAndSettle();
+    expect(backend.judgeTickets, 1);
+
+    final recoveries = backend.routeRecoveries;
+    controller.onNetworkChanged(online: false);
+    controller.onNetworkChanged();
+    await tester.pumpAndSettle();
+    expect(backend.routeRecoveries, recoveries);
+    expect(backend.judgeTickets, 1);
+
+    backend.judgeTicketError = null;
+    backend.fail = false;
+    await controller.refreshFeatureQuery(FeatureId.judge, query);
+    expect(controller.snapshots[FeatureId.judge]!.error, isNull);
+  });
   testWidgets('业务退避在后台和待确认写入时停止，恢复后不提交且新查询撤销旧任务', (tester) async {
     final backend = BusinessBackend();
     final controller = await start(backend);
@@ -229,10 +300,14 @@ class BusinessBackend extends fixtures.FakeRecoveryBackend
 
 class RouteBusinessBackend extends BusinessBackend
     implements RequiredSessionBackend, ProgressiveReadBackend {
+  BackendException? judgeTicketError;
+  int judgeTickets = 0;
+  int routeRecoveries = 0;
   @override
   Future<RecoveredRouteSession> recoverRequiredSession(
     FeatureId feature,
   ) async {
+    routeRecoveries++;
     if (feature == FeatureId.grades && authError != null) throw authError!;
     return const RecoveredRouteSession(
       route: ConnectionMode.direct,
@@ -249,5 +324,13 @@ class RouteBusinessBackend extends BusinessBackend
   Future<FeatureReadTask?> beginFeatureRead(
     FeatureId feature,
     FeatureQuery? query,
-  ) async => null;
+  ) async {
+    if (feature == FeatureId.judge &&
+        query != null &&
+        judgeTicketError != null) {
+      judgeTickets++;
+      throw judgeTicketError!;
+    }
+    return null;
+  }
 }

@@ -14,6 +14,19 @@ use ubaa_core::facade::{
     UserProfile, YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkOverview, YgdkRecordsPage,
 };
 
+pub(crate) fn grade_overview() -> GradeOverview {
+    GradeOverview {
+        graduate: true,
+        grades: vec![Grade::default()],
+        statistics: Some(GradeStatistics::default()),
+        terms: vec![GradeTermStatistics {
+            term_code: "2025-2026-1".into(),
+            term_name: "合成学期".into(),
+            statistics: GradeStatistics::default(),
+        }],
+    }
+}
+
 pub(crate) fn assert_cli_schema(value: &serde_json::Value) {
     let schema: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../docs/contracts/cli-json.schema.json"

@@ -29,6 +29,7 @@ class SyncAgenda extends MemoryAgenda implements AgendaSyncBackend {
   Future<int> unsyncedCount() async => items.length + overlays.length;
   final calls = <AgendaSyncAction>[];
   AgendaSyncReport result = unknown;
+  AgendaException? failure;
   @override
   AgendaSyncJob prepareSync(AgendaSyncAction action, AgendaTime now) =>
       () => sync(action, now);
@@ -36,11 +37,25 @@ class SyncAgenda extends MemoryAgenda implements AgendaSyncBackend {
   Future<AgendaSyncReport> sync(AgendaSyncAction action, AgendaTime now) async {
     if (action == AgendaSyncAction.createConfirmed) enabled = true;
     calls.add(action);
+    if (failure case final error?) throw error;
     return result;
   }
 }
 
 void main() {
+  testWidgets('日程同步遇到本机锁忙时提示稍后重试', (tester) async {
+    final backend = SyncAgenda()
+      ..failure = const AgendaException(AgendaFailure.busy);
+    final service = await opened(backend);
+    await tester.pumpWidget(app(service));
+    await tester.pumpAndSettle();
+    await openAgendaDataSheet(tester);
+    expect(find.text('本机日程正在使用，请稍后重试'), findsOneWidget);
+    expect(backend.calls, [AgendaSyncAction.pull]);
+    await tester.pumpWidget(const SizedBox());
+    await service.dispose();
+  });
+
   testWidgets('未启用时打开与本机保存只更新待同步数量', (tester) async {
     final backend = SyncAgenda()..enabled = false;
     final service = await opened(backend);

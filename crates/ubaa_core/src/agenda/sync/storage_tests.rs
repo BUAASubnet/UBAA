@@ -109,13 +109,13 @@ fn legacy(root: &Path, active: bool) -> (PathBuf, Connection, AgendaItem, School
         std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
     }
-    db.execute_batch("CREATE TABLE agenda_meta(id INTEGER PRIMARY KEY CHECK(id=1),schema_version INTEGER NOT NULL,account_alias TEXT NOT NULL,active INTEGER NOT NULL CHECK(active IN (0,1))); CREATE TABLE agenda_items(id TEXT PRIMARY KEY NOT NULL,body TEXT NOT NULL); CREATE TABLE agenda_overlays(key TEXT PRIMARY KEY NOT NULL,body TEXT NOT NULL); PRAGMA user_version=2;").unwrap();
-    db.execute(
-        "INSERT INTO agenda_meta VALUES(1,2,?1,?2)",
-        params![ACCOUNT, i64::from(active)],
-    )
-    .unwrap();
+    db.execute_batch(include_str!("../../../../../fixtures/agenda/local-v2.sql"))
+        .unwrap();
+    if !active {
+        db.execute("UPDATE agenda_meta SET active=0", []).unwrap();
+    }
     let mut item = event();
+    item.id = uuid::Uuid::parse_str("22222222-2222-4222-8222-222222222222").unwrap();
     item.rrule = Some("FREQ=DAILY;COUNT=3".into());
     item.exdates.insert(t("2026-02-01T09:00:00+08:00"));
     let overlay = SchoolAgendaOverlay {
@@ -131,23 +131,6 @@ fn legacy(root: &Path, active: bool) -> (PathBuf, Connection, AgendaItem, School
         deleted_at: None,
         locally_modified: true,
     };
-    db.execute(
-        "INSERT INTO agenda_items VALUES(?1,?2)",
-        params![item.id.to_string(), serde_json::to_string(&item).unwrap()],
-    )
-    .unwrap();
-    db.execute(
-        "INSERT INTO agenda_overlays VALUES(?1,?2)",
-        params![
-            serde_json::to_string(&(
-                overlay.key.source.as_str(),
-                overlay.key.upstream_id.as_str()
-            ))
-            .unwrap(),
-            serde_json::to_string(&overlay).unwrap()
-        ],
-    )
-    .unwrap();
     (path, db, item, overlay)
 }
 #[test]

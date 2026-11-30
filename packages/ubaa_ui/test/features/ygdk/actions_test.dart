@@ -2,10 +2,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/ubaa_platform.dart'
+    show CoreErrorPayload, UiErrorMapper;
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/write_harness.dart';
 import '../../support/ui/ygdk_writes.dart'
     show
+        fixtureYgdkSnapshots,
         fixtureOpenAndFillYgdkForm,
         fixtureOpenYgdkDetails,
         fixturePumpYgdkShell,
@@ -366,6 +369,41 @@ void _registerYgdkWriteResultTests() {
     expect(find.textContaining('请稍后重试'), findsNothing);
   });
 
+  testWidgets('照片上传业务认证拒绝提示刷新打卡页面', (tester) async {
+    var commitCalls = 0;
+    final error = const UiErrorMapper().fromCore(
+      CoreErrorPayload(
+        code: 'authentication_required',
+        kind: 'authentication',
+        retryable: false,
+        diagnostic: ErrorDiagnostic.parse(
+          '{"source":"crates/ubaa_core/src/features/ygdk/upload.rs:110",'
+          '"stage":"ygdk_photo_upload","reason":"ygdk_photo_upload_session_required"}',
+        ),
+      ),
+    );
+    await fixturePumpYgdkShell(
+      tester,
+      key: const ValueKey<String>('upload-authentication'),
+      prepare: (_) async => _validYgdkIntent(),
+      picker: fixtureValidYgdkPhoto,
+      commit: (_) async {
+        commitCalls++;
+        throw error;
+      },
+      discard: (_) async {},
+      refresh: ({required expectedRoute}) async {},
+    );
+
+    await fixtureOpenAndFillYgdkForm(tester);
+    await tester.tap(find.text('提交打卡'));
+    await tester.pumpAndSettle();
+
+    expect(commitCalls, 1);
+    expect(find.text('阳光打卡会话已失效，打卡未提交，请刷新打卡页面后重新操作'), findsOneWidget);
+    expect(error.actionLabel, isNull);
+  });
+
   testWidgets('阳光打卡表单不洗白时间文件名或 MIME 原始输入', (tester) async {
     YgdkSubmitInput? preparedInput;
     await tester.pumpWidget(
@@ -525,30 +563,6 @@ void _registerYgdkWriteResultTests() {
     );
   });
 }
-
-Map<FeatureId, FeatureSnapshot> fixtureYgdkSnapshots() =>
-    <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.ygdk
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '跑步项目',
-                    actions: <FeatureAction>[
-                      YgdkSubmitAction(
-                        classifyId: 31,
-                        itemId: 7,
-                        eligibility: ActionEligibility.allowed,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
-        ),
-    };
 
 WriteIntent _validYgdkIntent({ConnectionMode route = ConnectionMode.direct}) =>
     WriteIntent(

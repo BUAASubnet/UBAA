@@ -986,3 +986,6 @@ fn 借阅引导只接受嵌套图书馆入口的统一认证服务() {
         assert_eq!(scenario.lock().unwrap().requests.len(), 2);
     });
 }
+
+#[path = "request_tests/library_loan_auth.rs"]
+mod library_loan_auth;

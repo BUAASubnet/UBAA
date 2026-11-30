@@ -359,6 +359,41 @@ impl BridgeCommand {
             BridgeCommandFailure::MaterialUnavailable
         })
     }
+    /// 将打开日程库的本机错误交给日程命令的错误投影。
+    pub fn agenda_open_failure(
+        &self,
+        failure: super::agenda::models::BridgeAgendaFailure,
+    ) -> BridgeCommandResult {
+        use super::agenda::models::BridgeAgendaFailure as Failure;
+        if !self.requirements().agenda_sync
+            && let Some(plan) = &self.plan
+            && let command::Command::Agenda(args) = &plan.cli().command
+        {
+            let cause = match failure {
+                Failure::Unavailable => core::CacheError::Unavailable,
+                Failure::InvalidInput => core::CacheError::InvalidInput,
+                Failure::Corrupt => core::CacheError::Corrupt,
+                Failure::UnsupportedVersion => core::CacheError::UnsupportedVersion,
+                Failure::Inactive => core::CacheError::Inactive,
+                Failure::Superseded => core::CacheError::Superseded,
+                Failure::Capacity => core::CacheError::Capacity,
+                Failure::Busy => core::CacheError::Busy,
+            };
+            return self.result(Body::LocalError {
+                json: plan.cli().json,
+                operation: args.command.operation().into(),
+                error: cause.into(),
+            });
+        }
+        // 同步命令沿用独立的同步信封。
+        self.failure(match failure {
+            Failure::Inactive | Failure::Superseded => BridgeCommandFailure::Authentication,
+            Failure::Corrupt | Failure::UnsupportedVersion => BridgeCommandFailure::AgendaCorrupt,
+            Failure::Unavailable | Failure::InvalidInput | Failure::Capacity | Failure::Busy => {
+                BridgeCommandFailure::Storage
+            }
+        })
+    }
     pub fn failure(&self, failure: BridgeCommandFailure) -> BridgeCommandResult {
         if !self.requirements().agenda_sync
             && let Some(plan) = &self.plan

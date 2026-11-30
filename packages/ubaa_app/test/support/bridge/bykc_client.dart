@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'recording_client.dart' show fixtureWebVpnRoute;
+import 'fixture_route.dart';
 
 dynamic fixtureBykcCatalogRead(
   Invocation invocation, {

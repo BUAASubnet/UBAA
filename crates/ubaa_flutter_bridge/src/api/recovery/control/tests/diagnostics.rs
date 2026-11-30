@@ -5,6 +5,7 @@ use ubaa_core::facade::testing::{HttpMethod, sso_fixture_response, sso_fixture_t
 const ACCOUNT: &str = "fixture-user";
 const PRIOR: &str = "synthetic-confirmed-response";
 const OTHER: &str = "synthetic-other-identity";
+const OTHER_RESPONSE: &str = "synthetic-other-verification-response";
 const RECOVERY: &str = "synthetic-password-recovery-response";
 
 #[derive(Default)]
@@ -33,13 +34,13 @@ impl HttpTransport for School {
                 state.validation_released.notify_one();
             }
             let (name, marker) = if other {
-                (OTHER, OTHER)
+                (OTHER, OTHER_RESPONSE)
             } else if state.recovery.load(Ordering::SeqCst) {
                 (ACCOUNT, RECOVERY)
             } else {
                 (ACCOUNT, PRIOR)
             };
-            serde_json::json!({"user":name,"attributes":{"employeeNumber":[name],"name":[marker]}})
+            serde_json::json!({"user":name,"attributes":{"employeeNumber":[name],"name":[name]},"fixtureMarker":marker})
                 .to_string()
         } else if request.method == HttpMethod::Get {
             r#"<form id="fm1"><input name="execution" value="synthetic-form"></form>"#.into()
@@ -81,6 +82,166 @@ async fn verify(bridge: &BridgeClient) -> Result<BridgeRequiredSession, BridgeEr
 }
 
 #[tokio::test]
+async fn 排队的公开登录不能越过本机退出开启采集() {
+    let mut observed = Vec::new();
+    for fixed in [false, true] {
+        let (bridge, _, _root) = bridge();
+        verify(&bridge).await.unwrap();
+        let busy = bridge.inner.lock().await;
+        let queued = async {
+            if fixed {
+                bridge
+                    .login_required_route(
+                        BridgeConnectionMode::Direct,
+                        ACCOUNT.into(),
+                        "synthetic-password".into(),
+                    )
+                    .await
+                    .map(|_| ())
+            } else {
+                bridge
+                    .login(ACCOUNT.into(), "synthetic-password".into())
+                    .await
+                    .map(|_| ())
+            }
+        };
+        tokio::pin!(queued);
+        assert!(futures_util::poll!(&mut queued).is_pending());
+        bridge.end_local_session();
+        drop(busy);
+        let result = queued.await;
+        let report: serde_json::Value =
+            serde_json::from_str(&bridge.export_raw_diagnostics()).unwrap();
+        observed.push((
+            report["enabled"].as_bool(),
+            report["started_requests"].as_u64(),
+            result.err().map(|failure| failure.code),
+        ));
+    }
+    assert_eq!(
+        observed,
+        vec![(Some(false), Some(0), Some(BridgeErrorCode::InvalidInput)); 2]
+    );
+}
+
+#[tokio::test]
+async fn 同步取消验证码不等待会话文件锁() {
+    let (bridge, _, root) = bridge();
+    let login = bridge.begin_interactive_login(ACCOUNT.into()).unwrap();
+    bridge
+        .login_quietly(&login, ACCOUNT.into(), "synthetic-password".into())
+        .await
+        .unwrap();
+    let lock = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(root.join(".session.lock"))
+        .unwrap();
+    lock.try_lock().unwrap();
+    std::thread::scope(|threads| {
+        let (started, calling) = std::sync::mpsc::channel();
+        let (finished, returned) = std::sync::mpsc::channel();
+        let bridge = &bridge;
+        threads.spawn(move || {
+            started.send(()).unwrap();
+            bridge.cancel_interactive_login();
+            let _ = finished.send(());
+        });
+        calling.recv().unwrap();
+        let immediate = returned.recv_timeout(Duration::from_millis(500)).is_ok();
+        lock.unlock().unwrap();
+        assert!(immediate, "同步取消等待了会话文件锁");
+    });
+    assert!(
+        bridge
+            .continue_interactive_login(&login, BridgeConnectionMode::Direct, false)
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn 显式换号验票和继续均不能提前导出新账号() {
+    use crate::api::shared_account::BridgeSharedAccount;
+
+    for (cancelled, accepted) in [(true, true), (false, false), (false, true)] {
+        let (bridge, scenario, root) = bridge();
+        for (name, contents) in [
+            ("materials.lock", ""),
+            ("transaction.v1", "UBAA1:C"),
+            ("account-generation.v1", "UBAA1:1"),
+        ] {
+            std::fs::write(root.join(name), contents).unwrap();
+        }
+        bridge
+            .bind_shared_account(
+                &BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap(),
+                Some(ACCOUNT.into()),
+            )
+            .await
+            .unwrap();
+        verify(&bridge).await.unwrap();
+        assert!(bridge.export_raw_diagnostics().contains(PRIOR));
+        bridge.end_local_session();
+        scenario.other.store(true, Ordering::SeqCst);
+        let login = bridge.begin_interactive_login(OTHER.into()).unwrap();
+        let ready = bridge
+            .login_quietly(&login, OTHER.into(), "synthetic-password".into())
+            .await
+            .unwrap();
+        assert_eq!(
+            ready.readiness,
+            crate::api::client::BridgeLoginReadiness::Partial
+        );
+        assert!(
+            !bridge.export_raw_diagnostics().contains(OTHER_RESPONSE),
+            "单路验票通过还未接纳账号"
+        );
+        if cancelled {
+            assert!(
+                bridge
+                    .continue_interactive_login(&login, BridgeConnectionMode::WebVpn, false)
+                    .await
+                    .is_err()
+            );
+            bridge.cancel_interactive_login();
+            // 持有同一把客户端锁，确保取消清理先于下一次验票。
+            bridge
+                .inner
+                .lock()
+                .await
+                .as_mut()
+                .unwrap()
+                .discard_cancelled_interactive_login();
+        } else {
+            bridge
+                .continue_interactive_login(&login, BridgeConnectionMode::Direct, false)
+                .await
+                .unwrap();
+            std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+            bridge
+                .bind_shared_account(
+                    &BridgeSharedAccount::capture(root.to_string_lossy().into(), 2, true).unwrap(),
+                    Some(OTHER.into()),
+                )
+                .await
+                .unwrap();
+        }
+        verify(&bridge).await.unwrap();
+        assert!(
+            !bridge.export_raw_diagnostics().contains(OTHER_RESPONSE),
+            "宿主尚未接纳账号"
+        );
+        bridge
+            .finish_interactive_login_diagnostics(&login, accepted)
+            .await;
+        let report = bridge.export_raw_diagnostics();
+        assert_eq!(report.contains(OTHER_RESPONSE), !cancelled && accepted);
+        assert!(!report.contains(OTHER));
+    }
+}
+
+#[tokio::test]
 async fn 前置核验返回其他账号后重登只导出绑定账号的记录() {
     let (bridge, scenario, _root) = bridge();
     verify(&bridge).await.unwrap();
@@ -103,7 +264,10 @@ async fn 前置核验返回其他账号后重登只导出绑定账号的记录()
         .await
         .unwrap();
     let report = bridge.export_raw_diagnostics();
-    assert!(!report.contains(OTHER), "报告包含另一账号的验票响应");
+    assert!(
+        !report.contains(OTHER_RESPONSE),
+        "报告包含另一账号的验票响应"
+    );
     assert!(report.contains(PRIOR));
     assert!(report.contains(RECOVERY));
 }
@@ -147,7 +311,7 @@ async fn 受控密码恢复核验前不可导出且取消时保留原记录() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn 共享材料锁延迟核验时隐藏暂存并在核验失败后保留原记录() {
+async fn 共享绑定无法核对或已被另一消费者替换时导出为空() {
     use crate::api::shared_account::BridgeSharedAccount;
 
     let (bridge, scenario, root) = bridge();
@@ -166,6 +330,7 @@ async fn 共享材料锁延迟核验时隐藏暂存并在核验失败后保留�
         .await
         .unwrap();
     verify(&bridge).await.unwrap();
+    assert!(bridge.export_raw_diagnostics().contains(PRIOR));
     scenario.recovery.store(true, Ordering::SeqCst);
     scenario.pause_validation.store(true, Ordering::SeqCst);
     let bridge = Arc::new(bridge);
@@ -199,13 +364,14 @@ async fn 共享材料锁延迟核验时隐藏暂存并在核验失败后保留�
     scenario.validation_released.notified().await;
     assert!(!login.is_finished());
     let report = bridge.export_raw_diagnostics();
-    assert!(report.contains(PRIOR));
+    assert!(!report.contains(PRIOR), "材料事务进行中无法确认当前绑定");
     assert!(!report.contains(RECOVERY));
     std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
     lock.unlock().unwrap();
+    assert!(!bridge.export_raw_diagnostics().contains(PRIOR));
     assert!(login.await.unwrap().is_err());
     let report = bridge.export_raw_diagnostics();
-    assert!(report.contains(PRIOR));
+    assert!(!report.contains(PRIOR));
     assert!(!report.contains(RECOVERY));
 }
 

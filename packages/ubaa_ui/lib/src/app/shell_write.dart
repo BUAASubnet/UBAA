@@ -60,9 +60,9 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
 
   bool get _hasYgdkSubmissionCapabilities =>
       _hasWriteCommands &&
-      widget.onPrepareYgdkSubmitWrite != null &&
-      widget.onPickYgdkPhoto != null &&
-      widget.onRefreshYgdkAfterWrite != null &&
+      widget.ygdkAccess.prepareSubmit != null &&
+      widget.ygdkAccess.pickPhoto != null &&
+      widget.ygdkAccess.refreshAfterWrite != null &&
       widget.onCommitWrite != null &&
       widget.onDiscardWriteIntent != null;
 
@@ -196,7 +196,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startCgyyCancelWrite(CgyyCancelAction action) async {
-    final prepare = widget.onPrepareCgyyCancelWrite;
+    final prepare = widget.cgyyAccess.prepareCancel;
     if (prepare == null || _writeBusy) return;
     if (!await uiConfirmCancelReservation(
       context,
@@ -212,7 +212,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startLibbookReserveWrite(LibbookReserveAction action) async {
-    final prepare = widget.onPrepareLibbookReserveWrite;
+    final prepare = widget.libbookAccess.prepareReserve;
     if (prepare == null) return;
     await _runDirectWrite(
       prepare: () => prepare(action),
@@ -222,7 +222,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startLibbookCancelWrite(LibbookCancelAction action) async {
-    final prepare = widget.onPrepareLibbookCancelWrite;
+    final prepare = widget.libbookAccess.prepareCancel;
     if (prepare == null || _writeBusy) return;
     if (!await uiConfirmCancelReservation(
       context,
@@ -256,7 +256,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startEvaluation(List<EvaluationSubmitTarget> targets) async {
-    final prepare = widget.onPrepareEvaluationWrite;
+    final prepare = widget.evaluationAccess.prepareWrite;
     if (prepare == null || targets.isEmpty || _writeBusy) return;
     if (!await uiConfirmIrreversible(
       context,
@@ -273,7 +273,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startYgdkSubmitWrite(YgdkSubmitInput input) async {
-    final prepare = widget.onPrepareYgdkSubmitWrite;
+    final prepare = widget.ygdkAccess.prepareSubmit;
     if (!_hasYgdkSubmissionCapabilities || prepare == null) return;
     await _runDirectWrite(
       prepare: () => prepare(input),
@@ -283,17 +283,17 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startSpocSubmitWrite(SpocSubmitInput input) async {
-    final prepare = widget.onPrepareSpocSubmitWrite;
+    final prepare = widget.assignmentAccess.prepare;
     if (!_hasWriteCommands || prepare == null) return;
     await _runDirectWrite(
-      prepare: () => prepare(input),
+      prepare: () => prepare(input.action, input.file.path),
       failureMessage: '作业提交失败，请重试',
       expectedOperation: WriteOperation.spocSubmitAssignment,
     );
   }
 
   Future<void> _startCgyySubmitWrite(CgyySubmitInput input) async {
-    final prepare = widget.onPrepareCgyySubmitWrite;
+    final prepare = widget.cgyyAccess.prepareSubmit;
     if (prepare == null) return;
     await _runDirectWrite(
       prepare: () => prepare(input),
@@ -345,7 +345,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
         if (outcome == null) failure = failureMessage;
       }
     } on Object catch (error) {
-      failure = attempted ? '结果未确认，请刷新后查看，勿重复提交' : failureMessage;
+      failure = UbaaFeedback.writeFailure(error, failureMessage, attempted);
       failureDetails = error;
     } finally {
       // 过期等原因未被消费的意图立即释放，避免阻塞下一次操作。

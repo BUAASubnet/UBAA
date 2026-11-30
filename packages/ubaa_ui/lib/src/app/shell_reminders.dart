@@ -27,13 +27,13 @@ extension UbaaShellReminders on _UbaaMainShellState {
   void _publishReminder() {
     final value = _effectiveReminder;
     _publishedReminderEnabled = value?.enabled;
-    widget.onHomeReminderChanged?.call(value);
+    widget.ygdkAccess.publishReminder?.call(value);
   }
 
   Future<void> _loadReminderSettings() async {
     final generation = _accountGeneration;
     final revision = _reminderRevision;
-    final load = widget.onLoadYgdkReminder;
+    final load = widget.ygdkAccess.loadReminder;
     if (load == null) {
       _reminderSettings = const YgdkReminderSettings();
       _publishReminder();
@@ -56,7 +56,7 @@ extension UbaaShellReminders on _UbaaMainShellState {
   }
 
   Future<void> _saveReminderSettings(YgdkReminderSettings value) async {
-    final save = widget.onSaveYgdkReminder;
+    final save = widget.ygdkAccess.saveReminder;
     if (save == null) return;
     final before = _reminderSettings, generation = _accountGeneration;
     final revision = ++_reminderRevision;

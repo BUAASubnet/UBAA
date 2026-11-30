@@ -25,6 +25,7 @@ void main() {
   setUp(() {
     api.calls = 0;
     api.values = null;
+    api.context = null;
     api.handle = _Handle();
   });
   test('在线投影不等待未完成的日程打开或缓存密钥，打开后才使用覆盖', () async {
@@ -218,6 +219,35 @@ void main() {
       ),
     );
     expect(values.exam.single.term, 'resolved-term');
+  });
+
+  test('首页待办仅接受各来源已登记的查询', () {
+    const sourceViews = {
+      FeatureId.bykc: {FeatureQueryView.bykcChosenCourses},
+      FeatureId.spoc: {FeatureQueryView.summary},
+      FeatureId.judge: {FeatureQueryView.summary},
+      FeatureId.cgyy: {FeatureQueryView.cgyyOrders},
+      FeatureId.signin: {FeatureQueryView.summary},
+      FeatureId.exam: {FeatureQueryView.summary, FeatureQueryView.examArranged},
+      FeatureId.ygdk: {FeatureQueryView.summary},
+    };
+    for (final feature in FeatureId.values) {
+      for (final view in FeatureQueryView.values) {
+        final snapshot = FeatureSnapshot(
+          feature: feature,
+          status: FeatureLoadStatus.success,
+          readContext: FeatureReadContext(
+            query: FeatureQuery(view: view),
+            requestRevision: 0,
+          ),
+        );
+        expect(
+          homeAgendaSource(snapshot),
+          sourceViews[feature]?.contains(view) ?? false,
+          reason: '${feature.name}/${view.name}',
+        );
+      }
+    }
   });
   test('首页仅在二维码窗口内投影有在线目标的签到课程', () {
     const start = BridgeAgendaTime(

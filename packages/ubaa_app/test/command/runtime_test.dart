@@ -11,6 +11,7 @@ import 'package:ubaa_platform/shared_accounts.dart';
 import '../../../ubaa_platform/test/support/test_tmp.dart';
 import '../../../ubaa_platform/test/support/shared_account_worker.dart'
     show syntheticWindowsMaterials;
+import '../support/bridge/fixtures.dart' show currentBridgeContractVersion;
 
 class _Opaque {
   @override
@@ -209,6 +210,18 @@ class _LocalCommand extends _Command {
   }) async => _Result('local');
 }
 
+class _WaitingInputCommand extends _Command {
+  _WaitingInputCommand() : super(BridgeCommandClass.early);
+
+  final waiting = Completer<BridgeCommandInput>();
+
+  @override
+  Future<BridgeCommandInput> inputRequest({
+    required List<int> input,
+    required bool eof,
+  }) => waiting.future;
+}
+
 class _SyncCommand extends _Command {
   _SyncCommand() : super(BridgeCommandClass.schoolWrite);
   int calls = 0;
@@ -253,6 +266,8 @@ class _Client extends _Opaque implements BridgeClient {
   _Client(this.invoke);
   final Future<BridgeCommandAttempt> Function(int attempt) invoke;
   int attempts = 0, recoveries = 0, logins = 0, disposals = 0, logouts = 0;
+  @override
+  int contractVersion() => currentBridgeContractVersion;
   @override
   Future<void> bindSharedAccount({
     required BridgeSharedAccount scope,
@@ -566,6 +581,125 @@ void main() {
     expect(await runtime.run(['ubaa-cli', '--help']), 0);
     expect(utf8.decode(io.out), contains('help'));
   });
+  for (final millis in [119999, 120000, 120001]) {
+    testWidgets('命令等待输入使用同一个总期限，预算为 $millis 毫秒', (tester) async {
+      final command = _WaitingInputCommand();
+      final expected = millis > 120000 ? 120000 : millis;
+      final runtime = CommandRuntime(
+        io: _IO(),
+        monotonicNow: () => Duration.zero,
+        parse: ({required argv, required remainingMillis}) {
+          expect(remainingMillis, expected);
+          return command;
+        },
+        openMaterials: (_) => throw StateError('不得初始化材料'),
+      );
+      final done = runtime.run([
+        'ubaa-cli',
+        '--help',
+      ], budget: Duration(milliseconds: millis));
+      try {
+        await tester.pump(Duration(milliseconds: expected - 1));
+        expect(command.cancellations, 0);
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(command.cancellations, 1);
+      } finally {
+        runtime.expire();
+        expect(await done, 5);
+      }
+    });
+  }
+  testWidgets('解析耗时从同一起点扣除输入等待预算', (tester) async {
+    final command = _WaitingInputCommand();
+    var parseTime = Duration.zero;
+    final epoch = tester.binding.clock.now();
+    final runtime = CommandRuntime(
+      io: _IO(),
+      monotonicNow: () =>
+          tester.binding.clock.now().difference(epoch) + parseTime,
+      parse: ({required argv, required remainingMillis}) {
+        expect(remainingMillis, 1000);
+        parseTime = const Duration(milliseconds: 600);
+        return command;
+      },
+      openMaterials: (_) => throw StateError('不得初始化材料'),
+    );
+    final done = runtime.run([
+      'ubaa-cli',
+      '--help',
+    ], budget: const Duration(seconds: 1));
+    try {
+      await tester.pump(const Duration(milliseconds: 399));
+      expect(command.cancellations, 0);
+      await tester.pump(const Duration(milliseconds: 1));
+      expect(command.cancellations, 1);
+    } finally {
+      runtime.expire();
+      expect(await done, 5);
+    }
+  });
+
+  test('恢复控制只收到命令总期限内的剩余预算', () async {
+    final fixture = await _fixture();
+    var elapsed = Duration.zero;
+    final client = _Client((attempt) async {
+      if (attempt == 1) {
+        elapsed = const Duration(seconds: 20);
+        return _Attempt(
+          _Result('expired', code: 3),
+          recoveryTarget: BridgeRecoveryFeature.user,
+        );
+      }
+      return _Attempt(_Result('recovered'));
+    });
+    final runtime = CommandRuntime(
+      io: _IO(),
+      monotonicNow: () => elapsed,
+      parse: ({required argv, required remainingMillis}) =>
+          _Command(BridgeCommandClass.readonly),
+      openMaterials: (_) async => fixture.environment,
+      openClient: ({required configDir}) async => client,
+    );
+    expect(
+      await runtime.run([
+        'ubaa-cli',
+        'user',
+        'show',
+      ], budget: const Duration(seconds: 30)),
+      0,
+    );
+    expect(client.attempts, 2);
+    expect(client.recoveries, 1);
+    expect(api.timeouts.single, inInclusiveRange(1, 10000));
+  });
+
+  test('确认命令输出后只用总期限内的剩余预算收尾', () async {
+    final io = _IO()..stdoutGate = Completer<void>();
+    final result = _Result('help');
+    var elapsed = Duration.zero;
+    final budgets = <Duration>[];
+    final runtime = CommandRuntime(
+      io: io,
+      monotonicNow: () => elapsed,
+      parse: ({required argv, required remainingMillis}) =>
+          _Command(BridgeCommandClass.early, early: result),
+      openMaterials: (_) => throw StateError('不得初始化材料'),
+      uploadAppService: (context) async {
+        expect(result.delivery.acknowledged, true);
+        budgets.add(context.budget);
+      },
+    );
+    final done = runtime.run([
+      'ubaa-cli',
+      '--help',
+    ], budget: const Duration(seconds: 5));
+    await io.stdoutWritten.future;
+    elapsed = const Duration(milliseconds: 4400);
+    io.stdoutGate!.complete();
+    expect(await done, 0);
+    expect(budgets, [const Duration(milliseconds: 600)]);
+  });
+
   test('语义无效命令的早期结果不会访问注入的材料 factory', () async {
     final command = _Command(
       BridgeCommandClass.local,

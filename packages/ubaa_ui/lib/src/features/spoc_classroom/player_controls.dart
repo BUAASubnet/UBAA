@@ -2,9 +2,8 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_platform/ubaa_platform.dart'
-    show VideoPlayback, VideoPlaybackState;
 
+import '../coursework/spoc_classroom_access.dart' show ClassroomPlayer;
 import 'classroom_format.dart' show mediaClock, playbackSourceLabel;
 
 /// 平台无关的播放控件：叠在画面上，播放中 3 秒无操作自动淡出，点画面切换显示。
@@ -23,7 +22,7 @@ class ClassroomPlayerControls extends StatefulWidget {
     required this.fullscreen,
     required this.onFullscreen,
   });
-  final VideoPlayback playback;
+  final ClassroomPlayer playback;
   final bool live, fullscreen;
   final double rate;
   final List<double> rates;

@@ -23,7 +23,14 @@ class PagedResults {
         FeatureId.cgyy => query?.view == FeatureQueryView.cgyyOrders,
         FeatureId.libbook => query?.view == FeatureQueryView.libbookBookings,
         FeatureId.ygdk => query?.view == FeatureQueryView.ygdkRecords,
-        _ => false,
+        FeatureId.schedule ||
+        FeatureId.exam ||
+        FeatureId.grades ||
+        FeatureId.classroom ||
+        FeatureId.spoc ||
+        FeatureId.judge ||
+        FeatureId.signin ||
+        FeatureId.evaluation => false,
       };
 
   static int firstPage(FeatureId feature) => feature == FeatureId.cgyy ? 0 : 1;
@@ -40,6 +47,7 @@ class PagedResults {
   }
 
   void cancelPending() {
+    final hadPending = _expected != null || _recovery != null;
     generation++;
     _expected = null;
     error = null;
@@ -54,7 +62,8 @@ class PagedResults {
         overview: readonlyFeatureOverview(base.overview),
       );
       _recoveryLastPage = base.pagination?.page ?? 1;
-      _recovery = _recoveryLastPage > 1 ? PagedResults() : null;
+      // 恢复可能先返回被撤销的续页；即使只展示过首页，也要从首页重建。
+      _recovery = _recoveryLastPage > 1 || hadPending ? PagedResults() : null;
       _recoveryQuery = null;
     }
   }
@@ -84,9 +93,7 @@ class PagedResults {
     if (!hasMore || _base?.pagination == null) return null;
     error = null;
     _expected = _base!.pagination!.page + 1;
-    return query.copyWith(
-      page: _expected! - (current.feature == FeatureId.cgyy ? 1 : 0),
-    );
+    return query.copyWith(page: _expected! - 1 + firstPage(current.feature));
   }
 
   void fail([String message = '加载更多失败，请重试']) {
@@ -119,8 +126,7 @@ class PagedResults {
     error = null;
     final requested = _recoveryQuery != null;
     _recoveryQuery ??= scope.copyWith(page: firstPage(incoming.feature));
-    final expectedPage =
-        _recoveryQuery!.page + (incoming.feature == FeatureId.cgyy ? 1 : 0);
+    final expectedPage = _recoveryQuery!.page + 1 - firstPage(incoming.feature);
     if (incoming.pagination?.page != expectedPage &&
         incoming.status != FeatureLoadStatus.empty) {
       if (requested) fail('列表已变化，请刷新');

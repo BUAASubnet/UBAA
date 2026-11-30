@@ -250,10 +250,10 @@ mixin ControllerOfflineStartup on ControllerState {
           await internalRejectMismatchedAccount();
           return null;
         }
-        await internalRefreshRouteSettings();
         result = ControllerRecoveredSession(
           profile,
           requiredRecovery?.scope,
+          applyRouteSettings: await internalReadRouteSettings(),
           sharedBindingRebound: requiredRecovery?.sharedBindingRebound ?? false,
         );
       }
@@ -366,7 +366,11 @@ mixin ControllerOfflineStartup on ControllerState {
       final session = result.forSession(targetOnly: request.targetOnly);
       internalSessionRecoveryStatus = session.status;
       internalError = session.error;
-      if (result case ControllerRecoveredSession(:final profile)) {
+      if (result case ControllerRecoveredSession(
+        :final profile,
+        :final applyRouteSettings,
+      )) {
+        applyRouteSettings?.call();
         internalUser = profile;
         if (request.replacedRoute != null ||
             (request.replacedAllRoutes &&
@@ -375,6 +379,7 @@ mixin ControllerOfflineStartup on ControllerState {
         }
         internalInvalidateReadPlansAfterLogin(request);
       }
+      request.recoveredSessionPublished = result is ControllerRecoveredSession;
     }
 
     if (result case ControllerRecoveredSession(
@@ -450,21 +455,22 @@ mixin ControllerOfflineStartup on ControllerState {
   }
 
   @internal
-  Future<void> internalRetainCurrentAccount({
+  Future<bool> internalRetainCurrentAccount({
     required String username,
     required bool retainSession,
   }) async {
     internalClearCurrentSessionGrant();
     final store = internalLocalAccountStore;
-    if (store == null || internalUser == null) return;
+    if (internalUser == null) return false;
+    if (store == null) return true;
     final scope = internalCaptureSessionScope();
     final epoch = scope.lifecycle;
     try {
       final index = await store.retain(username, retainSession: retainSession);
-      if (!scope.isCurrent) return;
+      if (!scope.isCurrent) return false;
       if (store is SecureLocalAccountStore) {
         final shared = await store.capture();
-        if (!scope.isCurrent) return;
+        if (!scope.isCurrent) return false;
         if (shared == null || shared.state.generation != index.generation) {
           throw const RecoveryInterrupted(RecoveryStopReason.superseded);
         }
@@ -475,10 +481,10 @@ mixin ControllerOfflineStartup on ControllerState {
             shared,
             requireRestore: false,
           );
-          if (!scope.isCurrent) return;
+          if (!scope.isCurrent) return false;
           if (backend case final SharedAccountBackend sharedBackend) {
             await sharedBackend.bindSharedAccount(binding);
-            if (!scope.isCurrent) return;
+            if (!scope.isCurrent) return false;
           }
           if (!retainSession) {
             internalCurrentSessionGrant = CurrentSessionGrant(binding, backend);
@@ -501,14 +507,16 @@ mixin ControllerOfflineStartup on ControllerState {
         internalProfileDisplayEpoch = epoch;
         await internalRestoreCachedHome(index.account!);
       }
+      return scope.isCurrent;
     } on Object catch (error, stackTrace) {
-      if (!scope.isCurrent) return;
+      if (!scope.isCurrent) return false;
       // 在线登录成功与能否保留本机材料是两件事，保存失败不得假装未登录。
       internalError = internalRecordFailure(
         error,
         DiagnosticOperation.initialization,
         stackTrace: stackTrace,
       );
+      return false;
     }
   }
 }

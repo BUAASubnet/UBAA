@@ -1,5 +1,7 @@
 use super::*;
 
+mod credential_redaction;
+
 fn bind(diagnostics: &RawDiagnostics) -> ConfirmedOwner {
     diagnostics
         .pending(diagnostics.generation())
@@ -210,14 +212,141 @@ async fn 原始响应保留未知字段重复响应头和重试顺序() {
     );
 }
 
-struct CgyyDiagnosticTransport(Mutex<VecDeque<(HttpRequest, HttpResponse)>>);
+struct DiagnosticFixtureTransport(Mutex<VecDeque<(HttpRequest, HttpResponse)>>);
 
 #[async_trait]
-impl HttpTransport for CgyyDiagnosticTransport {
+impl HttpTransport for DiagnosticFixtureTransport {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
         let (expected, response) = self.0.lock().unwrap().pop_front().unwrap();
         assert_eq!(request, expected);
         Ok(response)
+    }
+}
+
+async fn record_exchanges(
+    route: ConnectionMode,
+    exchanges: Vec<(HttpRequest, HttpResponse)>,
+) -> String {
+    let diagnostics = RawDiagnostics::default();
+    diagnostics.enable();
+    let owner = bind(&diagnostics);
+    let transport = RecordingTransport {
+        inner: DiagnosticFixtureTransport(Mutex::new(exchanges.iter().cloned().collect())),
+        diagnostics: diagnostics.clone(),
+        route,
+    };
+    for (request, response) in exchanges {
+        assert_eq!(
+            diagnostics
+                .capture_for(owner, transport.execute(request))
+                .await
+                .unwrap(),
+            response
+        );
+    }
+    diagnostics.export_json()
+}
+
+fn route_url(route: ConnectionMode, direct: &str) -> String {
+    match route {
+        ConnectionMode::Direct => direct.into(),
+        ConnectionMode::WebVpn => crate::connection::to_webvpn_url(direct).unwrap(),
+    }
+}
+
+#[tokio::test]
+async fn 门锁诊断遮蔽专用显示材料并保留普通字段() {
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let url = route_url(
+            route,
+            "https://cgyy.buaa.edu.cn/venue-zhjs-server/api/orders/lock/code",
+        );
+        let body = json!({
+            "code": 200,
+            "message": "读取成功",
+            "data": {
+                "qrCode": "fixture-lock-code",
+                "dueDate": "fixture-lock-due",
+                "orderView": {
+                    "tradeNo": "fixture-lock-order",
+                    "orderName": "fixture-lock-name",
+                    "reservationDate": "fixture-lock-date",
+                },
+            },
+        });
+        let text = record_exchanges(
+            route,
+            vec![(
+                HttpRequest::get(&url),
+                HttpResponse::new(200, &url, body.to_string().into_bytes()),
+            )],
+        )
+        .await;
+        assert!(
+            !text.contains("fixture-lock-"),
+            "{route:?} 的门锁材料进入了诊断"
+        );
+        let report: Value = serde_json::from_str(&text).unwrap();
+        let record = &report["records"][0];
+        assert!(record["elapsed_ms"].is_u64());
+        assert_eq!(record["response"]["status"], 200);
+        assert_eq!(record["response"]["body_capture"], "redacted");
+        let body: Value =
+            serde_json::from_str(record["response"]["body"].as_str().unwrap()).unwrap();
+        assert_eq!(body["code"], 200);
+        assert_eq!(body["message"], "读取成功");
+    }
+}
+
+#[tokio::test]
+async fn 单点登录诊断遮蔽验证码地址图片和登录页挑战() {
+    let image = b"\xff\xd8fixture-sso-image";
+    let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, image);
+    let page = r#"<form id="fm1"><input name="execution" value="fixture-sso-execution"></form><script>config.captcha = { type: 'image', id: 'fixture-sso-challenge' };</script>"#;
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let login = route_url(route, crate::upstream::SSO_LOGIN_URL);
+        let captcha = route_url(
+            route,
+            &crate::upstream::sso_captcha_url("fixture-sso-challenge"),
+        );
+        let unrelated = route_url(route, "https://example.test/captcha?captchaId=ordinary-id");
+        let mut image_response = HttpResponse::new(200, &captcha, image.to_vec());
+        image_response
+            .headers
+            .insert("Content-Type".into(), vec!["image/jpeg".into()]);
+        let text = record_exchanges(
+            route,
+            vec![
+                (
+                    HttpRequest::get(&login),
+                    HttpResponse::new(200, &login, page.as_bytes().to_vec()),
+                ),
+                (HttpRequest::get(&captcha), image_response),
+                (
+                    HttpRequest::get(&unrelated),
+                    HttpResponse::new(200, &unrelated, b"ordinary body".to_vec()),
+                ),
+            ],
+        )
+        .await;
+        assert!(
+            !text.contains("fixture-sso-"),
+            "{route:?} 的挑战材料进入了诊断"
+        );
+        assert!(!text.contains(&encoded), "{route:?} 的验证码图片进入了诊断");
+        let report: Value = serde_json::from_str(&text).unwrap();
+        for record in &report["records"].as_array().unwrap()[..2] {
+            assert!(record["elapsed_ms"].is_u64());
+            assert_eq!(record["response"]["status"], 200);
+            assert_eq!(record["response"]["body_capture"], "redacted");
+        }
+        assert_eq!(report["records"][1]["response"]["body_bytes"], image.len());
+        assert_eq!(
+            report["records"][1]["response"]["headers"]["Content-Type"],
+            json!(["image/jpeg"])
+        );
+        assert_eq!(report["records"][2]["url"], unrelated);
+        assert_eq!(report["records"][2]["response"]["body"], "ordinary body");
     }
 }
 
@@ -314,7 +443,7 @@ async fn 研讨室诊断遮蔽凭据并保留普通字段() {
         let owner = bind(&diagnostics);
         let exchanges = cgyy_diagnostic_exchanges(route);
         let transport = RecordingTransport {
-            inner: CgyyDiagnosticTransport(Mutex::new(exchanges.iter().cloned().collect())),
+            inner: DiagnosticFixtureTransport(Mutex::new(exchanges.iter().cloned().collect())),
             diagnostics: diagnostics.clone(),
             route,
         };
@@ -376,6 +505,70 @@ async fn 研讨室诊断遮蔽凭据并保留普通字段() {
 }
 
 #[tokio::test]
+async fn 完整诊断请求侧只记录方法和地址() {
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let login = route_url(
+            route,
+            "https://cgyy.buaa.edu.cn/venue-zhjs-server/api/login",
+        );
+        let check = route_url(
+            route,
+            "https://cgyy.buaa.edu.cn/venue-zhjs-server/api/captcha/check",
+        );
+        let text = record_exchanges(
+            route,
+            vec![
+                (
+                    HttpRequest::post(&login, Vec::new())
+                        .with_header("Sso-Token", "fixture-request-sso")
+                        .with_header("sign", "fixture-request-signature"),
+                    HttpResponse::new(200, &login, br#"{"code":200}"#.to_vec()),
+                ),
+                (
+                    HttpRequest::post(
+                        &check,
+                        b"token=fixture-request-token&pointJson=fixture-request-point".to_vec(),
+                    )
+                    .with_header("Content-Type", "application/x-www-form-urlencoded")
+                    .with_header("cgAuthorization", "fixture-request-access"),
+                    HttpResponse::new(
+                        200,
+                        &check,
+                        br#"{"code":200,"data":{"success":true}}"#.to_vec(),
+                    ),
+                ),
+            ],
+        )
+        .await;
+        for (field, sentinel) in [
+            ("Sso-Token", "fixture-request-sso"),
+            ("sign", "fixture-request-signature"),
+            ("cgAuthorization", "fixture-request-access"),
+            ("token", "fixture-request-token"),
+            ("pointJson", "fixture-request-point"),
+        ] {
+            assert!(
+                !text.contains(sentinel),
+                "{route:?} 的请求材料 {field} 进入了诊断"
+            );
+        }
+        let report: Value = serde_json::from_str(&text).unwrap();
+        let records = report["records"].as_array().unwrap();
+        assert_eq!(records.len(), 2);
+        for (record, url) in records.iter().zip([login, check]) {
+            assert_eq!(record["method"], json!(super::super::HttpMethod::Post));
+            assert_eq!(record["url"], url);
+            assert!(record["elapsed_ms"].is_u64());
+            assert_eq!(record["response"]["status"], 200);
+        }
+        assert_eq!(
+            records[1]["response"]["body"],
+            r#"{"code":200,"data":{"success":true}}"#
+        );
+    }
+}
+
+#[tokio::test]
 async fn 容量淘汰明确报告且保留完整记录() {
     let diagnostics = RawDiagnostics::default();
     diagnostics.enable();
@@ -392,6 +585,59 @@ async fn 容量淘汰明确报告且保留完整记录() {
     assert_eq!(report["dropped_records"], 1);
     assert_eq!(report["records"].as_array().unwrap().len(), 256);
     assert_eq!(report["records"][0]["request_id"], 2);
+}
+
+#[tokio::test]
+async fn 放不下的新暂存不淘汰先前暂存() {
+    let diagnostics = RawDiagnostics::default();
+    diagnostics.enable();
+    let owner = bind(&diagnostics);
+    let transport = RecordingTransport {
+        inner: Fixture,
+        diagnostics: diagnostics.clone(),
+        route: ConnectionMode::Direct,
+    };
+    let confirmed = "https://example.test/confirmed";
+    for index in 0..32 {
+        let length = if index == 31 { 768 } else { 1024 } * 1024;
+        diagnostics
+            .capture_for(
+                owner,
+                transport.capture(
+                    super::super::HttpMethod::Get,
+                    confirmed.into(),
+                    false,
+                    async { Ok(HttpResponse::new(200, confirmed, vec![b'x'; length])) },
+                ),
+            )
+            .await
+            .unwrap();
+    }
+    let attempt = diagnostics.pending(diagnostics.generation());
+    attempt
+        .scope(async {
+            transport
+                .execute(HttpRequest::get("https://example.test/first-pending"))
+                .await
+                .unwrap();
+            let large = "https://example.test/binary-captcha";
+            transport
+                .capture(super::super::HttpMethod::Get, large.into(), false, async {
+                    Ok(HttpResponse::new(200, large, vec![0xff; 256 * 1024]))
+                })
+                .await
+                .unwrap();
+        })
+        .await;
+    let journal = diagnostics.lock();
+    assert!(
+        journal
+            .records
+            .iter()
+            .any(|record| record.text.contains("first-pending"))
+    );
+    assert_eq!(journal.records.len(), 33);
+    assert_eq!(journal.dropped, 1);
 }
 
 #[tokio::test]

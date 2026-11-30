@@ -12,7 +12,7 @@ import 'package:ubaa_app/src/contracts/query.dart';
 import 'package:ubaa_app/src/contracts/routing.dart';
 import 'package:ubaa_app/src/controller/error_mapper.dart';
 import '../state/activity.dart';
-import '../state/state.dart' show ControllerState;
+import '../state/state.dart' show AsyncOperationScope, ControllerState;
 import '../state/types.dart' show AppPhase, SessionRecoveryStatus;
 import 'app_service.dart' show ControllerAppService;
 
@@ -228,9 +228,7 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
         internalActivities.hasActive ||
         internalWriteCoordinator.hasPendingOperation)
       return false;
-    // 初始化正在读取旧 backend 的认证/路线状态时，生命周期重建会与旧
-    // handle 竞争并可能把结果写入新实例；等待初始化完成后再由下一次
-    // resumed 事件触发重建。
+    // 初始化期间重建会与旧 backend 竞争，等待初始化完成后再重建。
     if (internalPhase == AppPhase.loggingIn ||
         internalPhase == AppPhase.checkingSession) {
       return false;
@@ -249,11 +247,13 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
     );
     if (!forManualLogin) internalSetPhase(AppPhase.checkingSession);
     try {
+      if (_hasAgenda && !await _closeAgendaForRebuild()) return false;
       final replacement = await factory();
       if (replacement is UnavailableBackend) {
         throw InitializationException(replacement.failure);
       }
       if (identical(replacement, internalBackend)) {
+        if (internalDisposed || internalIsSigningOut) return false;
         internalError = UbaaErrorMapper.fromCode(UbaaErrorCode.internalError);
         internalSetPhase(AppPhase.login);
         return false;
@@ -299,7 +299,7 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
       );
       return true;
     } on Object catch (error, stackTrace) {
-      if (internalDisposed) return false;
+      if (internalDisposed || internalIsSigningOut) return false;
       internalError = internalRecordFailure(
         error,
         forManualLogin
@@ -316,6 +316,23 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
       internalSessionLifecycle.endRebuild();
       internalNotify();
     }
+  }
+
+  bool get _hasAgenda => internalBackend is AgendaProvider;
+
+  Future<bool> _closeAgendaForRebuild() async {
+    try {
+      // 即使共享重绑已暂时关闭日程，重建也要撤销旧服务的重开资格。
+      await internalCloseAgenda();
+    } on Object catch (error, stackTrace) {
+      if (internalDisposed || internalIsSigningOut) return false;
+      internalRecordFailure(
+        error,
+        DiagnosticOperation.disposal,
+        stackTrace: stackTrace,
+      );
+    }
+    return !internalDisposed && !internalIsSigningOut;
   }
 
   Future<void> logout({
@@ -358,26 +375,33 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
   }
 
   @internal
-  Future<void> internalRefreshRouteSettings() async {
-    final scope = internalCaptureSessionScope();
-    if (scope.backend case final RouteSettingsBackend routeBackend) {
+  Future<VoidCallback?> internalReadRouteSettings() async {
+    final scope = AsyncOperationScope.capture(this);
+    if (internalBackend case final RouteSettingsBackend routeBackend) {
       try {
         final settings = await routeBackend.routeSettings();
-        if (!scope.isCurrent) return;
-        internalApplyRouteSettings(settings);
+        return () {
+          if (scope.isCurrent) internalApplyRouteSettings(settings);
+        };
       } on Object catch (error, stackTrace) {
-        if (!scope.isCurrent) return;
-        // 登录已经成功时，路线状态读取失败不能把账号重新置为失败；清空
-        // 不确定的活动槽位，后续读取仍由 Core 返回实际错误。
-        internalActiveRoutes = const <ConnectionMode>[];
-        internalRecordFailure(
-          error,
-          DiagnosticOperation.routeChange,
-          stackTrace: stackTrace,
-        );
+        return () {
+          if (!scope.isCurrent) return;
+          // 已核实的身份仍有效，只清空不确定的活动槽位并记录错误。
+          internalActiveRoutes = const <ConnectionMode>[];
+          internalRecordFailure(
+            error,
+            DiagnosticOperation.routeChange,
+            stackTrace: stackTrace,
+          );
+        };
       }
     }
+    return null;
   }
+
+  @internal
+  Future<void> internalRefreshRouteSettings() async =>
+      (await internalReadRouteSettings())?.call();
 
   @internal
   void internalSetPhase(AppPhase phase) {

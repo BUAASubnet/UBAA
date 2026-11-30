@@ -31,10 +31,7 @@ mixin ControllerHomeSources on ControllerState {
 
   @internal
   Future<void> internalWaitHomeSchoolCache() async {
-    await internalReadCaches
-        .home
-        ?.entries[HomeSupplement.currentWeek]
-        ?.schoolCacheCompletion;
+    await internalReadCaches.homeSchoolCacheCompletion;
   }
 
   @internal
@@ -68,15 +65,11 @@ mixin ControllerHomeSources on ControllerState {
         ),
       );
     }
-    var cache = internalCurrentHomeCache;
-    if (cache == null) {
-      cache = HomeSupplementCache(
-        backend,
-        internalLifecycleEpoch,
-        internalReadCacheEpoch,
-      );
-      internalReadCaches.home = cache;
-    }
+    final cache = internalReadCaches.homeFor(
+      backend,
+      internalLifecycleEpoch,
+      internalReadCacheEpoch,
+    );
     final previous = cache.entries[source];
     if (previous != null && (previous.pending || !forceRefresh)) {
       return previous.completer.future;
@@ -110,7 +103,7 @@ mixin ControllerHomeSources on ControllerState {
         !internalDisposed &&
         internalPhase == AppPhase.home &&
         identical(internalBackend, cache.backend) &&
-        identical(internalReadCaches.home, cache) &&
+        internalReadCaches.ownsHome(cache) &&
         cache.lifecycle == internalLifecycleEpoch &&
         cache.epoch == internalReadCacheEpoch &&
         identical(cache.entries[source], entry);

@@ -6,12 +6,16 @@ from io import StringIO
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[4]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 spec = importlib.util.spec_from_file_location('build_cache', ROOT / 'scripts/build/cache.py')
 pruner = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pruner)
@@ -21,7 +25,7 @@ class IncrementalPruneTest(unittest.TestCase):
     def test_reports_then_removes_old_directories_and_preserves_recent_contents(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            subprocess.run(['git', 'init', '-q', str(root)], check=True)
+            init_git_fixture(root)
             (root / '.git/info/exclude').write_text('/target/\n')
             old = root / 'target/debug/incremental/old-unit'
             old.mkdir(parents=True)

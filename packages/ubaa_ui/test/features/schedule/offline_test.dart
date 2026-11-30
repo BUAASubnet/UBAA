@@ -53,7 +53,9 @@ void main() {
               onLogout: () async {},
               onLogoutAndClearAccount: () async {},
               onRoutePolicyChanged: (_) {},
-              onLoadAcademicWeeks: (_, _) async => const FeatureResult.empty(),
+              scheduleAccess: ScheduleDetailAccess(
+                loadWeeks: (_, _) async => const FeatureResult.empty(),
+              ),
               onFeatureQuery: (_, query) async {
                 queries.add(query);
                 if (query.view != FeatureQueryView.scheduleTerms) return;
@@ -298,13 +300,15 @@ Future<void> _show(
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
           onRoutePolicyChanged: (_) {},
-          onLoadAcademicTerms: loadTerms,
-          onLoadAcademicWeeks: (term, _) async => FeatureResult.success(
-            details: details(
-              FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
+          scheduleAccess: ScheduleDetailAccess(
+            loadTerms: loadTerms,
+            loadWeeks: (term, _) async => FeatureResult.success(
+              details: details(
+                FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
+              ),
+              resolvedRoute: ConnectionMode.direct,
+              evidence: evidence,
             ),
-            resolvedRoute: ConnectionMode.direct,
-            evidence: evidence,
           ),
           onFeatureQuery: (_, query) async {
             queries.add(query);

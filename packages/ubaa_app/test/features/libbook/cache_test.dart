@@ -7,7 +7,77 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 
 void main() {
   setUpAll(() => RustLib.initMock(api: _Api()));
-  setUp(() => _Cache.hasBookings = true);
+  setUp(() {
+    _Cache.hasBookings = true;
+    _Cache.parameters = null;
+    _Cache.areaParameters = null;
+  });
+  test('同一预约页区分本次读取、离线、部分刷新沿用旧值和合法空页', () async {
+    final client = _Client()..empty = false;
+    final backend = BridgeBackend(client, configDirectory: '/synthetic');
+    addTearDown(backend.dispose);
+    await backend.openOfflineAccount(
+      const LocalAccount(id: 'synthetic', username: 'synthetic'),
+      List.filled(32, 1),
+    );
+    const query = FeatureQuery(
+      view: FeatureQueryView.libbookBookings,
+      page: 2,
+      size: 20,
+    );
+    final online = await backend.loadFeatureQuery(FeatureId.libbook, query);
+    final disk = await backend.readCachedQuery(
+      FeatureId.libbook,
+      query,
+      RoutePolicy.direct,
+    );
+    final offline = disk.projection!.toSnapshot();
+    expect(offline.readContext!.query!.hasSameParameters(query), isTrue);
+    expect(offline.status, FeatureLoadStatus.stale);
+    client.partial = true;
+    final partial = await backend.loadFeatureQuery(FeatureId.libbook, query);
+    client
+      ..partial = false
+      ..empty = true;
+    final empty = await backend.loadFeatureQuery(FeatureId.libbook, query);
+
+    for (final (evidence, pagination, origin, complete, stored, timestamp) in [
+      (online.evidence!, online.pagination, DataOrigin.online, true, true, 200),
+      (
+        offline.evidence!,
+        offline.pagination,
+        DataOrigin.persisted,
+        true,
+        true,
+        100,
+      ),
+      (
+        partial.evidence!,
+        partial.pagination,
+        DataOrigin.persisted,
+        false,
+        false,
+        100,
+      ),
+      (empty.evidence!, empty.pagination, DataOrigin.online, true, true, 200),
+    ]) {
+      expect(evidence.accountId, 'synthetic');
+      expect(evidence.origin, origin);
+      expect(evidence.complete, complete);
+      expect(evidence.savedForOffline, stored);
+      expect(evidence.fetchedAt.millisecondsSinceEpoch, timestamp * 1000);
+      expect((pagination?.page, pagination?.size), (2, 20));
+    }
+    expect(online.details.single.title, '合成预约');
+    expect(offline.details.single.title, '合成预约');
+    expect(partial.details.single.title, '合成预约');
+    expect(offline.details.single.actions, isEmpty);
+    expect(partial.details.single.actions, isEmpty);
+    expect(partial.isEmpty, isFalse);
+    expect(empty.isEmpty, isTrue);
+    expect(empty.details, isEmpty);
+  });
+
   test('明确错页且没有旧缓存时不能把别页放进当前查询', () async {
     _Cache.hasBookings = false;
     final client = _Client()
@@ -326,7 +396,9 @@ class _Cache implements BridgeOfflineCache {
 
 class _Client implements BridgeClient {
   int cachedCalls = 0, plainCalls = 0;
-  bool partial = false, wrongPage = false;
+  @override
+  Future<void> dispose() async {}
+  bool partial = false, wrongPage = false, empty = true;
   int seatCalls = 0;
   @override
   Future<BridgeLibBookSeatsRefresh> libbookSeatsCached({
@@ -360,10 +432,25 @@ class _Client implements BridgeClient {
     cachedCalls++;
     return BridgeLibBookBookingsRefresh(
       data: BridgeLibBookBookingsPage(
-        bookings: const [],
+        bookings: empty || partial
+            ? const []
+            : const [
+                BridgeLibBookBooking(
+                  id: 'b1',
+                  nameMerge: '合成预约',
+                  areaName: '合成分区',
+                  seatNo: '1',
+                  day: '2026-09-22',
+                  beginTime: '08:00',
+                  endTime: '09:00',
+                  status: 1,
+                  statusName: '已预约',
+                  cancelEligibility: BridgeActionEligibility.denied,
+                ),
+              ],
         page: wrongPage ? 99 : page,
         limit: limit,
-        total: 0,
+        total: empty || partial ? 0 : 21,
       ),
       route: decision,
       state: BridgeLibBookRefreshState(

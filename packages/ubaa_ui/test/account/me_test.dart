@@ -4,6 +4,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/ubaa_platform.dart' show mapCoreErrorJson;
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/app/account/campus_account_loader.dart';
 
@@ -236,6 +237,52 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('续借准备阶段资格失效时提示查看借阅记录', (tester) async {
+    tester.view.physicalSize = const Size(390, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var commits = 0;
+    await tester.pumpWidget(
+      _app(
+        _FakeCampusService(),
+        readLibraryLoans: () async => const [
+          LibraryLoan(id: 'loan-1', title: '合成书目', canRenewTimes: 1),
+        ],
+        onPrepareLibraryLoanRenewWrite: (_) async => throw mapCoreErrorJson({
+          'code': 'invalid_input',
+          'diagnostic':
+              '{"source":"crates/ubaa_core/src/error/mod.rs:1","stage":"prepare","reason":"library_renew_unavailable"}',
+        }),
+        onRunWritePrepare: (prepare, {required expectedOperation}) => prepare(),
+        onConfirmWrite: () async {
+          commits++;
+          return null;
+        },
+        onCancelWrite: () async {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openMe(tester);
+    await tester.tap(find.byKey(const ValueKey('me-metric-books')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '续借'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认续借'));
+    await tester.pumpAndSettle();
+
+    final messages = tester
+        .widgetList<Text>(
+          find.descendant(
+            of: find.byType(SnackBar),
+            matching: find.byType(Text),
+          ),
+        )
+        .map((text) => text.data)
+        .toList();
+    expect(messages, contains('这本书当前不可续借，请刷新后查看借阅记录'));
+    expect(commits, 0);
   });
 
   testWidgets('待还图书每次续借被拒绝时显示本次学校原因', (tester) async {

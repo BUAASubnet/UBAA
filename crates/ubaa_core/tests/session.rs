@@ -319,20 +319,19 @@ fn legacy_single_session_migrates_only_to_its_mode_slot() {
     let root = test_root("dual-migrate");
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
-    std::fs::write(
-        root.join("session.json"),
-        serde_json::to_vec(&SessionSnapshot {
-            mode: ConnectionMode::WebVpn,
-            cookies: vec![StoredCookie::fixture("W", "webvpn-cookie")],
-            authenticated_at: 20,
-            last_activity: 21,
-        })
-        .unwrap(),
-    )
-    .unwrap();
+    let (_, bytes) = include_str!("../../../fixtures/session/legacy-v1.txt")
+        .split_once('\n')
+        .unwrap();
+    std::fs::write(root.join("session.json"), bytes).unwrap();
     let loaded = store.load_dual().unwrap().unwrap();
     assert!(loaded.direct.is_none());
-    assert_eq!(loaded.webvpn().unwrap().cookies[0].name, "W");
+    let webvpn = loaded.webvpn().unwrap();
+    assert_eq!(
+        webvpn.cookies,
+        vec![StoredCookie::fixture("W", "fixture-session-v1")]
+    );
+    assert_eq!(webvpn.authenticated_at, 20);
+    assert_eq!(webvpn.last_activity, 21);
     let body = std::fs::read_to_string(root.join("session.json")).unwrap();
     assert!(body.contains("\"schemaVersion\": 2"));
     let _ = std::fs::remove_dir_all(root);

@@ -81,11 +81,12 @@ fn check(response: &HttpResponse) -> Result<()> {
             ErrorKind::Authentication,
             false,
             "GSMIS 尚未完成统一认证，请重新登录",
-        ));
+        )
+        .with_main_session_invalidated());
     }
     crate::features::check_response(response, "GSMIS").map_err(|mut error| {
         error.message = format!("{}（HTTP {}）", error.message, response.status);
-        error
+        error.with_main_session_invalidated()
     })
 }
 

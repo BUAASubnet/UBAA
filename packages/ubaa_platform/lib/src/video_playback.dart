@@ -1,61 +1,22 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:ubaa_domain/ubaa_domain.dart'
+    show
+        ClassroomPlayback,
+        ClassroomPlaybackCapability,
+        VideoPlaybackException,
+        VideoPlaybackState;
 
 import 'app_information.dart';
 
-abstract interface class VideoPlaybackCapability {
-  bool get isAvailable;
-  String? get unavailableReason;
-  bool get supportsHls;
-  List<double> get supportedRates;
+export 'package:ubaa_domain/ubaa_domain.dart'
+    show VideoPlaybackException, VideoPlaybackState;
 
-  Future<VideoPlayback> open(Uri url, {Duration? startAt});
-}
+abstract interface class VideoPlaybackCapability
+    implements ClassroomPlaybackCapability<VideoPlayback> {}
 
-abstract interface class VideoPlayback {
-  ValueListenable<VideoPlaybackState> get state;
-
-  Future<void> play();
-  Future<void> pause();
-  Future<void> seekTo(Duration position);
-  Future<void> setRate(double rate);
-  Widget buildView();
-  Future<void> dispose();
-}
-
-@immutable
-final class VideoPlaybackState {
-  const VideoPlaybackState({
-    this.position = Duration.zero,
-    this.duration = Duration.zero,
-    this.buffered = Duration.zero,
-    this.isPlaying = false,
-    this.isBuffering = false,
-    this.rate = 1,
-    this.aspectRatio,
-    this.error,
-    this.isCompleted = false,
-  });
-
-  final Duration position;
-  final Duration duration;
-  final Duration buffered;
-  final bool isPlaying;
-  final bool isBuffering;
-  final double rate;
-  final double? aspectRatio;
-  final String? error;
-  final bool isCompleted;
-}
-
-final class VideoPlaybackException implements Exception {
-  const VideoPlaybackException(this.message);
-
-  final String message;
-
-  @override
-  String toString() => message;
-}
+abstract interface class VideoPlayback
+    implements ClassroomPlayback<Widget, ValueListenable<VideoPlaybackState>> {}
 
 void validateVideoPlaybackUrl(Uri url) {
   if (!url.isScheme('https') || url.host.isEmpty || url.userInfo.isNotEmpty) {

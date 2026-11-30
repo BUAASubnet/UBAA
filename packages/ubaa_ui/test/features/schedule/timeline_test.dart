@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/src/common/feature_detail.dart';
+import 'package:ubaa_ui/src/features/schedule/detail_view.dart';
 import 'package:ubaa_ui/src/features/schedule/content.dart';
 
 void main() {
@@ -22,10 +22,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
-            body: FeatureDetailView(
-              feature: FeatureId.schedule,
-              bykcFilters: const BykcCourseFilters.defaults(),
-              onBykcFiltersChanged: (_) async {},
+            body: ScheduleDetailView(
               query: query,
               snapshot: FeatureSnapshot(
                 feature: FeatureId.schedule,

@@ -5,10 +5,11 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_app/src/contracts/backend.dart';
 import 'package:ubaa_app/src/contracts/interactive_auth.dart';
+import 'package:ubaa_app/src/contracts/lifecycle.dart';
 import 'package:ubaa_app/src/contracts/routing.dart';
 import 'package:ubaa_app/src/controller/error_mapper.dart';
 import '../state/activity.dart';
-import '../state/state.dart' show ControllerState;
+import '../state/state.dart' show AsyncOperationScope, ControllerState;
 import '../state/types.dart' show AppPhase, SessionRecoveryStatus;
 
 mixin ControllerAuthentication on ControllerState {
@@ -19,10 +20,6 @@ mixin ControllerAuthentication on ControllerState {
       internalPhase != AppPhase.loggingIn &&
       internalPhase != AppPhase.checkingSession &&
       internalCredentialVault.isAvailable;
-
-  @internal
-  bool internalIsCurrentAuthentication(int generation) =>
-      !internalDisposed && generation == internalLifecycleEpoch;
 
   @internal
   void internalReleaseLoginSecret() {
@@ -43,31 +40,32 @@ mixin ControllerAuthentication on ControllerState {
     final activity = internalBeginOperationTransition(
       ControllerActivityKind.initialization,
     );
-    final generation = internalLifecycleEpoch;
+    var scope = AsyncOperationScope.capture(this);
     internalError = previousLoginError;
     internalSetPhase(AppPhase.checkingSession);
     var stage = DiagnosticInitializationStage.sessionState;
+    bool canContinue() =>
+        scope.isCurrent && !internalNeedsManualLogin(formRevision);
     try {
-      if (internalNeedsManualLogin(formRevision)) return;
+      if (!canContinue()) return;
       if (internalBackend case final RouteSettingsBackend routeBackend) {
         final settings = await routeBackend.routeSettings();
-        if (!internalIsCurrentAuthentication(generation)) return;
+        if (!canContinue()) return;
         internalApplyRouteSettings(settings);
-        if (internalNeedsManualLogin(formRevision)) return;
+        scope = AsyncOperationScope.capture(this);
       }
       final status = await internalBackend.authStatus();
-      if (!internalIsCurrentAuthentication(generation)) return;
-      if (internalNeedsManualLogin(formRevision)) return;
+      if (!canContinue()) return;
       if (status == AuthStatus.signedIn) {
         final user = await internalBackend.userInfo();
-        if (!internalIsCurrentAuthentication(generation)) return;
-        if (internalNeedsManualLogin(formRevision)) return;
+        if (!canContinue()) return;
         if (user != null) {
           internalError = null;
           internalUser = user;
           internalReleaseLoginSecret();
+          scope = AsyncOperationScope.capture(this);
           internalSetPhase(AppPhase.home);
-          if (internalIsCurrentAuthentication(generation))
+          if (scope.isCurrent)
             unawaited(internalAutomaticSchoolAction(internalRefreshHome));
           return;
         }
@@ -79,10 +77,8 @@ mixin ControllerAuthentication on ControllerState {
           internalCredentialVault.isAvailable) {
         stage = DiagnosticInitializationStage.credentialRestore;
         final saved = await internalCredentialVault.read();
-        if (!internalIsCurrentAuthentication(generation)) return;
-        if (internalNeedsManualLogin(formRevision)) return;
-        if (internalLoginFormRevision == formRevision &&
-            internalCredentialVault.isAvailable &&
+        if (!canContinue()) return;
+        if (internalCredentialVault.isAvailable &&
             saved != null &&
             saved.isUsable) {
           internalLoginForm = internalLoginForm.copyWith(
@@ -105,28 +101,38 @@ mixin ControllerAuthentication on ControllerState {
       }
       internalSetPhase(AppPhase.login);
     } on Object catch (error, stackTrace) {
-      if (!internalIsCurrentAuthentication(generation)) return;
+      if (!scope.isCurrent) return;
+      final formCurrent = _initializationFormIsCurrent(formRevision);
+      if (!formCurrent) {
+        final mapped = UbaaErrorMapper.fromObject(error);
+        if (mapped.kind != UbaaErrorKind.network &&
+            mapped.code != UbaaErrorCode.updateRequired) {
+          internalNeedsManualLogin(formRevision);
+          return;
+        }
+      }
       final failure = internalRecordFailure(
         error,
         DiagnosticOperation.initialization,
         stackTrace: stackTrace,
         initializationStage: stage,
       );
-      internalError = internalLoginFormRevision == formRevision
-          ? previousLoginError ?? failure
-          : failure;
-      internalSetPhase(AppPhase.login);
+      internalError = formCurrent ? previousLoginError ?? failure : failure;
+      if (!internalNeedsManualLogin(formRevision)) {
+        internalSetPhase(AppPhase.login);
+      }
     } finally {
       internalEndOperationTransition(activity);
     }
   }
 
+  bool _initializationFormIsCurrent(int formRevision) =>
+      !internalManualAuthenticationRequired &&
+      internalLoginFormRevision == formRevision;
+
   @internal
   bool internalNeedsManualLogin(int formRevision) {
-    if (!internalManualAuthenticationRequired &&
-        internalLoginFormRevision == formRevision) {
-      return false;
-    }
+    if (_initializationFormIsCurrent(formRevision)) return false;
     // 明确退出或改填账号后，后台不能接受残留旧会话；手动认证成功才
     // 重新允许会话恢复。恢复在途出现新输入也必须交还给当前登录表单。
     internalUser = null;
@@ -190,6 +196,9 @@ mixin ControllerAuthentication on ControllerState {
       internalSetPhase(AppPhase.loggingIn);
     }
     try {
+      if (internalBackend case final RawDiagnosticsLifecycle diagnostics) {
+        diagnostics.endLocalSession();
+      }
       await internalLocalAccountStore?.signOut();
       if (!current()) return;
       await internalBackend.login(input);
@@ -203,15 +212,7 @@ mixin ControllerAuthentication on ControllerState {
       if (!current()) return;
       if (error is BackendException &&
           error.code == UbaaErrorCode.invalidCredentials) {
-        try {
-          await internalMutateCredential(epoch, internalCredentialVault.clear);
-        } on Object catch (clearError, clearStack) {
-          internalRecordFailure(
-            clearError,
-            DiagnosticOperation.logout,
-            stackTrace: clearStack,
-          );
-        }
+        await _clearRejectedLoginCredential(epoch, current);
         if (!current()) return;
       }
       internalError = internalRecordFailure(
@@ -231,6 +232,22 @@ mixin ControllerAuthentication on ControllerState {
       }
       internalEndOperationTransition(activity);
       internalNotify();
+    }
+  }
+
+  Future<void> _clearRejectedLoginCredential(
+    int epoch,
+    bool Function() current,
+  ) async {
+    try {
+      await internalMutateCredential(epoch, internalCredentialVault.clear);
+    } on Object catch (error, stackTrace) {
+      if (!current()) return;
+      internalRecordFailure(
+        error,
+        DiagnosticOperation.logout,
+        stackTrace: stackTrace,
+      );
     }
   }
 

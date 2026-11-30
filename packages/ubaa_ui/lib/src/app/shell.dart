@@ -4,12 +4,15 @@ import '../features/course_hub/pages.dart';
 import '../features/course_hub/navigation.dart';
 import '../features/course_hub/entries.dart';
 import '../features/bykc/agenda_conflicts.dart';
+import '../features/bykc/detail_access.dart';
+import '../features/bykc/detail_view.dart';
 import '../shared/layout/rail_identity.dart';
 import '../shared/dialogs/confirmation.dart';
 import 'navigation/content.dart' show uiShellContent;
 import 'navigation/header.dart' show uiShellHeader;
 import '../features/bhpan/write_flow.dart';
 import '../features/bhpan/view.dart';
+import '../features/cloud_print/access.dart';
 import '../features/cloud_print/view.dart';
 import '../features/agenda/view.dart';
 import '../features/agenda/format.dart' show AgendaAccess;
@@ -40,6 +43,22 @@ import 'navigation/sync.dart';
 import '../features/home/shell_helpers.dart';
 import '../features/course_hub/study_root.dart';
 import '../features/home/ygdk_schedule.dart';
+import '../features/schedule/access.dart' show ScheduleDetailAccess;
+import '../features/schedule/detail_view.dart' show ScheduleDetailView;
+import '../features/ygdk/access.dart' show YgdkDetailAccess;
+import '../features/ygdk/detail_view.dart' show YgdkDetailView;
+import '../features/cgyy/access.dart' show CgyyDetailAccess;
+import '../features/cgyy/detail_view.dart' show CgyyDetailView;
+import '../features/libbook/access.dart' show LibbookDetailAccess;
+import '../features/libbook/detail_view.dart' show LibbookDetailView;
+import '../features/exam/access.dart' show ExamDetailAccess;
+import '../features/exam/detail_view.dart' show ExamDetailView;
+import '../features/grades/access.dart' show GradesDetailAccess;
+import '../features/grades/detail_view.dart' show GradesDetailView;
+import '../features/evaluation/access.dart' show EvaluationDetailAccess;
+import '../features/evaluation/detail_view.dart' show EvaluationDetailView;
+import '../features/signin/access.dart' show SigninDetailAccess;
+import '../features/signin/detail_view.dart' show SigninDetailView;
 import '../theme.dart';
 import 'account/me.dart' show MeView;
 import 'profile.dart' show ProfileView;
@@ -47,11 +66,11 @@ import 'app_service/notices.dart' show AppServiceNotices;
 import 'app_service/settings.dart' show AppServiceControls;
 import 'write_readback_notice.dart' show WriteReadbackNotice;
 import '../common/feature_detail.dart' show FeatureDetailView;
-import '../features/coursework/spoc_classroom_access.dart'
-    show SpocClassroomAccess;
-import '../features/coursework/spoc_files_access.dart' show SpocFilesAccess;
+import '../features/coursework/assignment_access.dart'
+    show AssignmentDetailAccess;
+import '../features/coursework/assignment_view.dart' show AssignmentDetailView;
 import '../common/read_navigator.dart'
-    show FeatureReadNavigator, FeatureReadNavigatorState;
+    show FeatureReadNavigator, FeatureReadNavigatorState, FeatureReadPage;
 import 'account/campus_account_loader.dart';
 
 part 'shell_write.dart';
@@ -82,10 +101,6 @@ class UbaaMainShell extends StatefulWidget {
     this.campusAccountService,
     this.bhpanService,
     this.cloudPrintService,
-    this.onPickPrintFiles,
-    this.onPickPrintFolder,
-    this.onPreviewScanPdf,
-    this.onRenderScanPdf,
     this.onPickBhpanFile,
     this.onPickBhpanDownload,
     this.onPreviewBhpanFile,
@@ -107,15 +122,8 @@ class UbaaMainShell extends StatefulWidget {
     this.canClearBusinessCache = true,
     this.onReadCacheUsage,
     this.onClearBusinessCache,
-    this.onLoadAcademicTerms,
-    this.onLoadExamTerms,
-    this.onLoadAcademicWeeks,
-    this.scheduleImports = const {},
-    this.onSaveScheduleSemester,
-    this.onCancelScheduleImport,
-    this.onLoadCgyyPurposes,
-    this.onLoadCgyyDefaults,
-    this.onSaveCgyyDefaults,
+    this.examAccess = const ExamDetailAccess(),
+    ScheduleDetailAccess scheduleAccess = const ScheduleDetailAccess(),
     this.onLoadAppVersion,
     this.ihomeService,
     this.healthCloudRead,
@@ -124,21 +132,15 @@ class UbaaMainShell extends StatefulWidget {
     this.readLibraryLoans,
     this.pendingLibraryLoans = const {},
     this.onRecheckLibraryLoan,
-    this.onLoadAllGrades,
-    this.gradeScoreNotice,
-    this.gradeCheckRoute,
-    this.onConsumeGradeNotice,
-    this.ygdkRecordsReadback,
+    this.gradesAccess = const GradesDetailAccess(),
+    YgdkDetailAccess ygdkAccess = const YgdkDetailAccess(),
     this.homeState,
     this.onRefreshHome,
     this.onRetryHomeSource,
-    this.onHomeReminderChanged,
     this.onHomeVisibilityChanged,
     this.agendaEpoch = 0,
     this.agendaSchoolRoute,
     this.agenda = const AgendaAccess(),
-    this.onLoadYgdkReminder,
-    this.onSaveYgdkReminder,
     this.onLoadBykcFilters,
     this.onSaveBykcFilters,
     this.placePreferences = const {},
@@ -153,54 +155,39 @@ class UbaaMainShell extends StatefulWidget {
     this.onCancelWrite,
     this.onConfirmWrite,
     this.onFeatureQuery,
-    this.onOpenLockDisplay,
-    this.onReadLockDisplay,
+    CgyyDetailAccess cgyyAccess = const CgyyDetailAccess(),
     this.onPrepareBykcWrite,
     this.onPrepareBykcSignWrite,
-    this.onFetchSigninQr,
-    this.onSaveSigninQr,
-    this.onCheckSigninStatus,
-    this.onPrepareCgyyCancelWrite,
-    this.onPrepareLibbookReserveWrite,
-    this.onPrepareLibbookCancelWrite,
+    this.signinAccess = const SigninDetailAccess(),
+    LibbookDetailAccess libbookAccess = const LibbookDetailAccess(),
     this.onPrepareLibraryLoanRenewWrite,
-    this.onPrepareCgyySubmitWrite,
-    this.onPrepareEvaluationWrite,
-    this.onPrepareYgdkSubmitWrite,
-    this.onPrepareSpocSubmitWrite,
-    this.onPickSpocSubmitFile,
-    this.onPickYgdkPhoto,
-    this.onCaptureYgdkPhoto,
-    this.spocFilesAccess,
+    this.evaluationAccess = const EvaluationDetailAccess(),
+    AssignmentDetailAccess assignmentAccess = const AssignmentDetailAccess(),
     this.courseHub,
     this.onNeedCourseHub,
     this.onLeaveCourseHub,
     this.onRefreshCourseHub,
     this.onSetJudgeLink,
-    this.spocClassroomAccess,
     this.onDiscardWriteIntent,
     this.onCommitWrite,
-    this.onWriteSuccess,
-    this.onVerifyCgyyReceipt,
-    this.onVerifyCgyyCancellation,
-    this.onRefreshEvaluationAfterWrite,
-    this.onRefreshYgdkAfterWrite,
     super.key,
-  });
+  }) : scheduleAccess = scheduleAccess,
+       assignmentAccess = assignmentAccess,
+       libbookAccess = libbookAccess,
+       ygdkAccess = ygdkAccess,
+       cgyyAccess = cgyyAccess;
   final UserSummary? user;
   final Clock? homeClock;
   final Map<FeatureId, FeatureSnapshot> snapshots;
-  final FeatureSnapshot? ygdkRecordsReadback;
+  final YgdkDetailAccess ygdkAccess;
+  final CgyyDetailAccess cgyyAccess;
   final HomeState? homeState;
   final ValueChanged<bool>? onHomeVisibilityChanged;
   final Future<void> Function()? onRefreshHome;
   final Future<void> Function(FeatureId)? onRetryHomeSource;
-  final ValueChanged<YgdkReminderSettings?>? onHomeReminderChanged;
   final int agendaEpoch;
   final ConnectionMode? agendaSchoolRoute;
   final AgendaAccess agenda;
-  final Future<YgdkReminderSettings> Function()? onLoadYgdkReminder;
-  final Future<void> Function(YgdkReminderSettings)? onSaveYgdkReminder;
   final Future<BykcCourseFilters?> Function()? onLoadBykcFilters;
   final Future<void> Function(BykcCourseFilters)? onSaveBykcFilters;
   final Map<String, String> placePreferences;
@@ -222,12 +209,7 @@ class UbaaMainShell extends StatefulWidget {
 
   final CampusAccountService? campusAccountService;
   final BhpanService? bhpanService;
-  final CloudPrintService? cloudPrintService;
-  final Future<List<PrintSource>> Function()? onPickPrintFiles;
-  final Future<PrintDownloadFolder?> Function(bool Function())?
-  onPickPrintFolder;
-  final PrintPdfPreview? onPreviewScanPdf;
-  final PrintPdfRenderer? onRenderScanPdf;
+  final CloudPrintAccess? cloudPrintService;
   final Future<BhpanLocalFile?> Function()? onPickBhpanFile;
   final Future<BhpanDownloadDestination?> Function(String, bool Function())?
   onPickBhpanDownload;
@@ -254,16 +236,8 @@ class UbaaMainShell extends StatefulWidget {
   final bool canClearBusinessCache;
   final Future<CacheUsageSummary> Function(String)? onReadCacheUsage;
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
-  final Future<FeatureResult> Function(bool forceRefresh)? onLoadAcademicTerms;
-  final Future<FeatureResult> Function(bool forceRefresh)? onLoadExamTerms;
-  final Future<FeatureResult> Function(String term, bool forceRefresh)?
-  onLoadAcademicWeeks;
-  final Map<String, ScheduleImportState> scheduleImports;
-  final Future<void> Function(String)? onSaveScheduleSemester;
-  final ValueChanged<String>? onCancelScheduleImport;
-  final Future<FeatureResult> Function(bool forceRefresh)? onLoadCgyyPurposes;
-  final Future<CgyyReservationDefaults?> Function()? onLoadCgyyDefaults;
-  final Future<void> Function(CgyyReservationDefaults)? onSaveCgyyDefaults;
+  final ExamDetailAccess examAccess;
+  final ScheduleDetailAccess scheduleAccess;
   final Future<String?> Function()? onLoadAppVersion;
   final IhomeService? ihomeService;
   final ReadHealthCloud? healthCloudRead;
@@ -274,15 +248,10 @@ class UbaaMainShell extends StatefulWidget {
   final LibraryLoansReader? readLibraryLoans;
   final Set<String> pendingLibraryLoans;
   final LibraryLoanRenewStarter? onRecheckLibraryLoan;
-  final GradesAggregateLoader? onLoadAllGrades;
-  final GradeScoreNotice? gradeScoreNotice;
-  final ConnectionMode? gradeCheckRoute;
-  final VoidCallback? onConsumeGradeNotice;
+  final GradesDetailAccess gradesAccess;
   final List<ConnectionMode> activeRoutes;
 
   final String Function()? onReadDiagnostics;
-  final CgyyLockDisplayOpen? onOpenLockDisplay;
-  final CgyyLockDisplayRead? onReadLockDisplay;
   final WriteState writeState;
   final WritePreparationRunner? onRunWritePrepare;
   final WriteCancellationRunner? onCancelWrite;
@@ -292,37 +261,19 @@ class UbaaMainShell extends StatefulWidget {
   final Future<WriteIntent> Function(WriteOperation operation, int courseId)?
   onPrepareBykcWrite;
   final BykcSignPreparer? onPrepareBykcSignWrite;
-  final SigninCourseQrFetcher? onFetchSigninQr;
-  final SigninQrImageSaver? onSaveSigninQr;
-  final SigninStatusChecker? onCheckSigninStatus;
-  final CgyyCancelPreparer? onPrepareCgyyCancelWrite;
-  final LibbookReservePreparer? onPrepareLibbookReserveWrite;
-  final LibbookCancelPreparer? onPrepareLibbookCancelWrite;
+  final SigninDetailAccess signinAccess;
+  final LibbookDetailAccess libbookAccess;
   final LibraryLoanRenewPreparer? onPrepareLibraryLoanRenewWrite;
-  final CgyyReservationPreparer? onPrepareCgyySubmitWrite;
-  final EvaluationSubmitPreparer? onPrepareEvaluationWrite;
-  final YgdkSubmitPreparer? onPrepareYgdkSubmitWrite;
-  final SpocSubmitPreparer? onPrepareSpocSubmitWrite;
-  final SpocSubmitFilePicker? onPickSpocSubmitFile;
-  final YgdkPhotoPicker? onPickYgdkPhoto;
+  final EvaluationDetailAccess evaluationAccess;
+  final AssignmentDetailAccess assignmentAccess;
 
-  /// SPOC 附件、我的提交与课件的读取和下载；未接线的宿主为 null。
-  final SpocFilesAccess? spocFilesAccess;
   final ValueListenable<CourseHubSnapshot>? courseHub;
   final VoidCallback? onNeedCourseHub;
   final VoidCallback? onLeaveCourseHub;
   final Future<void> Function()? onRefreshCourseHub;
   final SetJudgeLink? onSetJudgeLink;
-  final SpocClassroomAccess? spocClassroomAccess;
-  final YgdkPhotoPicker? onCaptureYgdkPhoto;
   final WriteIntentDiscarder? onDiscardWriteIntent;
   final Future<WriteCommitResult> Function(String intentId)? onCommitWrite;
-  final WriteSuccessHandler? onWriteSuccess;
-
-  final CgyyReceiptVerifier? onVerifyCgyyReceipt;
-  final CgyyCancellationVerifier? onVerifyCgyyCancellation;
-  final EvaluationSubmissionRefresher? onRefreshEvaluationAfterWrite;
-  final YgdkSubmissionRefresher? onRefreshYgdkAfterWrite;
 
   @override
   State<UbaaMainShell> createState() => _UbaaMainShellState();
@@ -581,9 +532,9 @@ class _UbaaMainShellState extends WidgetNavigationState {
   }
 
   void _openGradeNotice() {
-    final notice = widget.gradeScoreNotice;
+    final notice = widget.gradesAccess.scoreNotice;
     if (notice == null) return;
-    widget.onConsumeGradeNotice?.call();
+    widget.gradesAccess.consumeNotice?.call();
     _openHomeNavigation(gradeNoticeTarget(notice));
   }
 

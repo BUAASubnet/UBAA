@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::Mutex;
 
 /// 财务查询系统令牌，只在当前路线的内存状态中保存。
-#[derive(Clone)]
+#[derive(Clone, Eq, PartialEq)]
 pub(crate) struct FinanceCredential {
     pub(crate) user: String,
     pub(crate) token: crate::domain::SecretValue,
@@ -37,7 +37,7 @@ impl std::fmt::Debug for BykcCredential {
 }
 
 /// 图书馆业务令牌，只在当前路线的内存状态中保存。
-#[derive(Clone)]
+#[derive(Clone, Eq, PartialEq)]
 pub(crate) struct LibBookCredential {
     pub(crate) token: String,
 }
@@ -69,7 +69,6 @@ impl std::fmt::Debug for YgdkCredential {
 }
 
 /// iClass 业务凭据，只在当前路线的内存状态中保存。
-#[allow(dead_code)]
 #[derive(Clone)]
 pub(crate) struct SigninCredential {
     pub(crate) user_id: String,
@@ -199,6 +198,19 @@ impl<T> CredentialState<T> {
             && checkpoint == before_lock
         {
             hook.pause();
+        }
+    }
+}
+
+impl<T: PartialEq> CredentialState<T> {
+    pub(crate) fn clear_credential_if_matches(&self, rejected: &T) {
+        let mut cached = self
+            .credential
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if cached.as_ref() == Some(rejected) {
+            self.invalidations.fetch_add(1, Ordering::AcqRel);
+            *cached = None;
         }
     }
 }

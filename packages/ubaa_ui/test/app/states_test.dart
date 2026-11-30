@@ -1,3 +1,5 @@
+import 'package:ubaa_ui/src/features/coursework/assignment_view.dart';
+import 'package:ubaa_ui/src/features/bykc/detail_view.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -771,15 +773,28 @@ void _registerSharedStateTests() {
           MaterialApp(
             theme: UbaaTheme.light(),
             home: Scaffold(
-              body: FeatureDetailView(
-                key: ValueKey((feature, status)),
-                feature: feature,
-                snapshot: snapshot,
-                bykcFilters: const BykcCourseFilters.defaults(),
-                onBykcFiltersChanged: (_) {},
-                onBack: () {},
-                onRetry: () async => retryCalls++,
-              ),
+              body: feature == FeatureId.bykc
+                  ? BykcDetailView(
+                      key: ValueKey((feature, status)),
+                      snapshot: snapshot,
+                      onBack: () {},
+                      onRetry: () async => retryCalls++,
+                    )
+                  : feature == FeatureId.spoc || feature == FeatureId.judge
+                  ? AssignmentDetailView(
+                      key: ValueKey((feature, status)),
+                      feature: feature,
+                      snapshot: snapshot,
+                      onBack: () {},
+                      onRetry: () async => retryCalls++,
+                    )
+                  : FeatureDetailView(
+                      key: ValueKey((feature, status)),
+                      feature: feature,
+                      snapshot: snapshot,
+                      onBack: () {},
+                      onRetry: () async => retryCalls++,
+                    ),
             ),
           ),
         );

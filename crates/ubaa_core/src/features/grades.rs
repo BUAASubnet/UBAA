@@ -143,7 +143,7 @@ pub(crate) async fn get_grades(
         "grades",
     )
     .await?;
-    super::check_response(&page, "grades")?;
+    super::check_response(&page, "grades").map_err(UbaaError::with_main_session_invalidated)?;
     let query_url = runtime.url(GRADES_URL)?;
     let referer = query_url.clone();
     let response = super::post_form(
@@ -157,7 +157,7 @@ pub(crate) async fn get_grades(
         ],
     )
     .await?;
-    super::check_response(&response, "grades")?;
+    super::check_response(&response, "grades").map_err(UbaaError::with_main_session_invalidated)?;
     parse_scores(term_code, &super::body(&response))
 }
 

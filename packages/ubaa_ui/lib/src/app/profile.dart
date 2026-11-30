@@ -129,9 +129,8 @@ class ProfileView extends StatelessWidget {
                   trailing: policy == routePolicy
                       ? const Icon(Icons.check)
                       : null,
-                  onTap: policy == routePolicy
-                      ? null
-                      : () => onRoutePolicyChanged(policy),
+                  // 点击原路线可以撤回恢复期间的暂存选择。
+                  onTap: () => onRoutePolicyChanged(policy),
                 ),
               // 当前状态说明，不是可选项：小字、无点按反馈；未连接时不显示。
               if (activeRoutes.isNotEmpty) ...[

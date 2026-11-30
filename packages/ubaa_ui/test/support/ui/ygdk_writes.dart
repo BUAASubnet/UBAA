@@ -5,7 +5,30 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../write_harness.dart';
 import '../navigation.dart';
-import '../../features/ygdk/actions_test.dart' show fixtureYgdkSnapshots;
+
+Map<FeatureId, FeatureSnapshot> fixtureYgdkSnapshots() =>
+    <FeatureId, FeatureSnapshot>{
+      for (final feature in FeatureId.values)
+        feature: FeatureSnapshot(
+          feature: feature,
+          status: FeatureLoadStatus.success,
+          summary: '已加载',
+          details: feature == FeatureId.ygdk
+              ? const <FeatureDetail>[
+                  FeatureDetail(
+                    title: '跑步项目',
+                    actions: <FeatureAction>[
+                      YgdkSubmitAction(
+                        classifyId: 31,
+                        itemId: 7,
+                        eligibility: ActionEligibility.allowed,
+                      ),
+                    ],
+                  ),
+                ]
+              : const <FeatureDetail>[],
+        ),
+    };
 
 Future<YgdkPhotoInput> fixtureValidYgdkPhoto() async => YgdkPhotoInput(
   bytes: base64Decode(

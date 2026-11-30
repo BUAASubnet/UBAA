@@ -32,7 +32,6 @@ import 'read_scope.dart';
 import 'lifecycle_owners.dart';
 import 'activity.dart';
 import 'read_caches.dart';
-import 'academic_terms.dart' show CurrentTermsReader;
 import 'operations.dart' show ControllerOperations;
 import 'types.dart' show AppPhase, LoginFormState, SessionRecoveryStatus;
 
@@ -410,21 +409,18 @@ abstract class ControllerState extends ControllerOperations {
   int internalScheduleRevision = 0;
 
   @internal
-  HomeSupplementCache? get internalCurrentHomeCache {
-    final home = internalReadCaches.home;
-    return home != null &&
-            identical(home.backend, internalBackend) &&
-            home.lifecycle == internalLifecycleEpoch &&
-            home.epoch == internalReadCacheEpoch
-        ? home
-        : null;
-  }
+  HomeSupplementCache? get internalCurrentHomeCache =>
+      internalReadCaches.currentHome(
+        internalBackend,
+        internalLifecycleEpoch,
+        internalReadCacheEpoch,
+      );
 
   @internal
   void internalInvalidateHomeSchedule({
     ({WeekPresentation week, FeatureResult schedule})? liveWeek,
   }) {
-    final home = internalReadCaches.home;
+    final home = internalCurrentHomeCache;
     home?.days.clear();
     home?.liveWeek = liveWeek;
     internalScheduleRevision++;
@@ -517,9 +513,6 @@ abstract class ControllerState extends ControllerOperations {
 
   @internal
   final internalReadCaches = ControllerReadCaches();
-
-  @internal
-  CurrentTermsReader get internalCurrentTermsReader => internalReadCaches.terms;
 
   @internal
   int get internalLifecycleEpoch => internalSessionLifecycle.epoch;
@@ -688,6 +681,36 @@ abstract class ControllerState extends ControllerOperations {
       Map.unmodifiable(internalHomeDefaults);
 
   LocalDataOwnerScope get internalLocalDataOwnerScope;
+}
+
+/// 异步任务开始时的归属快照，用于发布结果或开始本机写入前复核。
+@internal
+final class AsyncOperationScope {
+  AsyncOperationScope.capture(
+    this._controller, {
+    bool Function()? contextCurrent,
+  }) : _session = _controller.internalCaptureSessionScope(),
+       _accountId = _controller.internalLocalAccount?.id,
+       _username = _controller.internalUser?.username,
+       _routePolicy = _controller.internalLoginForm.routePolicy,
+       _routeGeneration = _controller.internalRoutePolicyGeneration,
+       _contextCurrent = contextCurrent;
+
+  final ControllerState _controller;
+  final SessionScope _session;
+  final String? _accountId;
+  final String? _username;
+  final RoutePolicy _routePolicy;
+  final int _routeGeneration;
+  final bool Function()? _contextCurrent;
+
+  bool get isCurrent =>
+      _session.isCurrent &&
+      _accountId == _controller.internalLocalAccount?.id &&
+      _username == _controller.internalUser?.username &&
+      _routePolicy == _controller.internalLoginForm.routePolicy &&
+      _routeGeneration == _controller.internalRoutePolicyGeneration &&
+      (_contextCurrent?.call() ?? true);
 }
 
 /// 宿主本地偏好的拥有者及其生命期，不包含凭据或写资格。

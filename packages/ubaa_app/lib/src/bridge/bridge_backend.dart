@@ -27,7 +27,8 @@ import '../../runtime.dart'
         RequiredRecoveryOperation;
 import 'auth/required_session.dart';
 import 'auth/network.dart';
-import 'auth/shared_logout.dart';
+import 'backend_lifecycle.dart';
+import 'contract_version.dart';
 import 'auth/session.dart'
     show
         bridgeAuthStatus,
@@ -35,7 +36,6 @@ import 'auth/session.dart'
         bridgeCancelInteractiveLogin,
         bridgeContinueInteractiveLogin,
         bridgeDiscardInteractiveCaptcha,
-        bridgeDispose,
         bridgeLogin,
         bridgeLoginRequiredRoute,
         bridgeLogout,
@@ -52,7 +52,6 @@ import 'cache/lifecycle.dart'
         bridgeCacheUsage,
         bridgeClearBusinessCache,
         bridgeClearOrRebuildBusinessCache,
-        bridgeOfflineSerial,
         bridgeOpenOfflineAccount,
         bridgeWithOfflineRead;
 import 'features/bykc/reader.dart' show bridgeLoadBykcFeature;
@@ -106,7 +105,6 @@ part 'bridge_backend_auth.dart';
 part 'bridge_backend_read.dart';
 part 'bridge_backend_write.dart';
 
-const _supportedBridgeContractVersion = 88;
 const _previousBridgeContractVersion = 54;
 
 /// 基于 FRB opaque client 的生产后端。
@@ -190,10 +188,10 @@ class BridgeBackend
   }) : _appService = appService,
        _context = BridgeContext(client, configDirectory: configDirectory) {
     final contractVersion = client.contractVersion();
-    if (contractVersion != _supportedBridgeContractVersion &&
+    if (!isCurrentBridgeContractVersion(contractVersion) &&
         contractVersion != _previousBridgeContractVersion) {
       _appService?.dispose();
-      _disposeIncompatibleBridgeClient(client);
+      unawaited(disposeIncompatibleBridgeClient(client));
       throw const InitializationException(
         InitializationFailure.bridgeIncompatible,
       );
@@ -236,15 +234,11 @@ class BridgeBackend
   String? get configDirectory => _context.configDirectory;
 
   @override
-  Future<void>? _closing;
-}
-
-void _disposeIncompatibleBridgeClient(BridgeClient client) {
-  try {
-    unawaited(client.dispose().catchError((Object _) {}));
-  } on Object {
-    // 合同已不兼容，释放失败也不能继续启动该 backend。
-  }
+  late final _lifecycle = BridgeBackendLifecycle(
+    _context,
+    agenda: () => agenda,
+    appService: _appService,
+  );
 }
 
 /// 创建生产后端；任何初始化失败都保持明确的不可用状态，不回退到 Demo。

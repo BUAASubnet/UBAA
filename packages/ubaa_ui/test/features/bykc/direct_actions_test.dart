@@ -1,9 +1,11 @@
+import 'package:ubaa_ui/src/features/bykc/detail_access.dart';
+import 'package:ubaa_ui/src/common/detail_paging.dart';
 import 'dart:async';
 import 'package:ubaa_ui/src/features/agenda/format.dart' show AgendaAccess;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/src/common/feature_detail.dart';
+import 'package:ubaa_ui/src/features/bykc/detail_view.dart';
 import '../../support/navigation.dart';
 import '../../support/write_harness.dart';
 
@@ -23,22 +25,22 @@ void main() {
     Future<void> show(bool more, bool writing) => tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: FeatureDetailView(
-            feature: FeatureId.bykc,
+          body: BykcDetailView(
             snapshot: Scenario(false, true)
                 .make(const FeatureQuery())
                 .copyWith(status: FeatureLoadStatus.loading),
-            loadingMore: more,
+            paging: FeatureDetailPaging(loading: more),
             writeBusy: writing,
-            bykcFilters: BykcCourseFilters(),
-            onBykcFiltersChanged: (_) {},
             onBack: () {},
             onRetry: () async {},
-            onBykcWrite: (operation, id) async {
-              expect(operation, WriteOperation.bykcSelectCourse);
-              expect(id, 71);
-              calls++;
-            },
+            access: BykcDetailAccess(
+              filters: BykcCourseFilters(),
+              write: (operation, id) async {
+                expect(operation, WriteOperation.bykcSelectCourse);
+                expect(id, 71);
+                calls++;
+              },
+            ),
           ),
         ),
       ),

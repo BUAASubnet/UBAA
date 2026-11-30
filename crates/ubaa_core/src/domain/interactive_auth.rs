@@ -89,6 +89,16 @@ impl InteractiveLoginHandle {
         Arc::ptr_eq(&self.0, &other.0)
     }
 
+    pub(crate) fn revoke_if_current(&self) {
+        let generation = self.0.generation;
+        let _ = self.0.cancellation.0.compare_exchange(
+            generation,
+            generation.wrapping_add(1),
+            Ordering::SeqCst,
+            Ordering::SeqCst,
+        );
+    }
+
     pub(crate) fn username(&self) -> &str {
         &self.0.username
     }

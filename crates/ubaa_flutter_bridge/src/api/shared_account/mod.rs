@@ -109,10 +109,10 @@ impl BridgeClient {
             return Err(super::client::disposed_error());
         }
         let client = inner.as_mut().ok_or_else(super::client::disposed_error)?;
-        if let Some(username) = expected_diagnostics_username {
-            self.raw_diagnostics.bind_expected_account(username);
-        }
-        client.bind_shared_account(Some(scope.guard.clone()));
+        client.bind_shared_account_with_diagnostics(
+            Some(scope.guard.clone()),
+            expected_diagnostics_username,
+        );
         self.inner.clear_readers().await;
         self.write_intents.lock().await.clear();
         Ok(())

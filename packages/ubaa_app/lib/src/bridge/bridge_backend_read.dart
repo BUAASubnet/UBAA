@@ -1,22 +1,12 @@
 part of 'bridge_backend.dart';
 
 mixin BridgeBackendRead {
-  BridgeAppService? get _appService;
   BridgeContext get _context;
+  BridgeBackendLifecycle get _lifecycle;
   BridgeClient get client;
-  Future<void>? get _closing;
-  set _closing(Future<void>? value);
 
   Future<SigninQr> fetchSigninQr(String courseId, Duration offset) =>
       bridgeFetchSigninQr(_context, courseId, offset);
-
-  String exportRawDiagnostics() => _context.closed
-      ? '{"enabled":false,"unavailable_reason":"backend_closed","records":[]}'
-      : _context.client.exportRawDiagnostics();
-
-  void endLocalSession() {
-    if (!_context.closed) _context.client.endLocalSession();
-  }
 
   Future<CgyyLockDisplaySession> openLockDisplay() async {
     try {
@@ -160,32 +150,6 @@ mixin BridgeBackendRead {
     _context,
     () => bridgeReadCachedQuery(_context, feature, query, policy),
   );
-  Future<void> deactivateOfflineAccount() {
-    _context.cache.generation++;
-    return bridgeOfflineSerial(_context, () async {
-      if (_context.sharedAccount == null)
-        await _context.cache.handle?.deactivate();
-      _context.cache.targetAccountId = null;
-    });
-  }
-
-  Future<void> clearOfflineAccount({required String accountId}) {
-    _context.cache.generation++;
-    _context.cache.targetAccountId = null;
-    return bridgeOfflineSerial(_context, () async {
-      final handle = _context.cache.handle;
-      if (handle == null || _context.cache.account?.id != accountId) {
-        throw const BackendException(
-          UbaaErrorCode.internalError,
-          cacheFailure: CacheMaintenanceFailure.unavailable,
-        );
-      }
-      await handle.clear();
-      _context.cache.handle = null;
-      _context.cache.account = null;
-    });
-  }
-
   Future<FeatureResult> readLibbookAfterWrite(FeatureQuery query) =>
       bridgeLoadLibbookFeature(
         _context,
@@ -295,26 +259,11 @@ mixin BridgeBackendRead {
     required ConnectionMode route,
   }) => bridgeLoadEvaluationOnRoute(_context, route: route);
 
-  Future<void> dispose() {
-    if (_closing != null) return _closing!;
-    _context.closed = true;
-    _appService?.dispose();
-    _context.cache.generation++;
-    _context.cache.targetAccountId = null;
-    final agendaClosed = agenda.dispose();
-    final clientClosed = bridgeDispose(_context);
-    final cacheClosed = bridgeOfflineSerial(_context, () async {
-      await _context.cache.handle?.close();
-      _context.cache.handle?.dispose();
-      _context.cache.handle = null;
-      _context.cache.account = null;
-      _context.nativeAccount?.dispose();
-      _context.nativeAccount = null;
-    });
-    return _closing = Future.wait([
-      agendaClosed,
-      clientClosed,
-      cacheClosed,
-    ]).then((_) {});
-  }
+  String exportRawDiagnostics() => _lifecycle.exportRawDiagnostics();
+  void endLocalSession() => _lifecycle.endLocalSession();
+  Future<void> deactivateOfflineAccount() =>
+      _lifecycle.deactivateOfflineAccount();
+  Future<void> clearOfflineAccount({required String accountId}) =>
+      _lifecycle.clearOfflineAccount(accountId: accountId);
+  Future<void> dispose() => _lifecycle.dispose();
 }

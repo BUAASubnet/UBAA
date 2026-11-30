@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/src/bridge/agenda/backend.dart';
 import 'package:ubaa_app/src/bridge/context.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
@@ -34,7 +33,7 @@ void main() {
     await backend.deactivate();
     expect(api.lastSync!.disposed, isTrue);
   });
-  test('日程损坏与云盘超时保持独立的类型错误', () async {
+  test('日程损坏与云盘超时、认证和限流保留各自处置', () async {
     final client = Client();
     final backend = BridgeAgendaBackend(
       BridgeContext(client, configDirectory: '/synthetic'),
@@ -54,31 +53,52 @@ void main() {
         ),
       ),
     );
-    client.error = const BridgeAgendaSyncError(
-      local: null,
-      remote: BridgeError(
-        code: BridgeErrorCode.timeout,
-        kind: BridgeErrorKind.network,
-        retryable: true,
-        message: '合成超时',
-        resolvedRoute: null,
-        cacheFailure: null,
+    for (final (code, kind, reason, expected, hint) in [
+      (
+        BridgeErrorCode.timeout,
+        BridgeErrorKind.network,
+        null,
+        UbaaErrorCode.timeout,
+        '服务响应较慢，请稍后重试',
       ),
-    );
-    await expectLater(
-      backend.prepareSync(AgendaSyncAction.pull, now)(),
-      throwsA(
-        isA<BackendException>().having(
-          (e) => e.code,
-          '云盘错误',
-          UbaaErrorCode.timeout,
+      (
+        BridgeErrorCode.authenticationRequired,
+        BridgeErrorKind.authentication,
+        null,
+        UbaaErrorCode.authenticationRequired,
+        '请先登录后再继续',
+      ),
+      (
+        BridgeErrorCode.upstreamUnavailable,
+        BridgeErrorKind.upstream,
+        'http_rate_limited',
+        UbaaErrorCode.upstreamUnavailable,
+        '请稍后再次操作',
+      ),
+    ]) {
+      client.error = BridgeAgendaSyncError(
+        local: null,
+        remote: BridgeError(
+          code: code,
+          kind: kind,
+          retryable: true,
+          message: '合成上游原文',
+          diagnosticJson: reason == null
+              ? null
+              : '{"source":"crates/ubaa_core/src/error/mod.rs:140","stage":"http","reason":"$reason"}',
         ),
-      ),
-    );
-    expect(client.actions, [
-      BridgeAgendaSyncAction.pull,
-      BridgeAgendaSyncAction.pull,
-    ]);
+      );
+      await expectLater(
+        backend.prepareSync(AgendaSyncAction.pull, now)(),
+        throwsA(
+          isA<UiError>()
+              .having((e) => e.code, '云盘错误码', expected)
+              .having((e) => e.message, '安全处置提示', hint)
+              .having((e) => e.diagnostic?.reason, '原因', reason),
+        ),
+      );
+    }
+    expect(client.actions, List.filled(4, BridgeAgendaSyncAction.pull));
     await backend.deactivate();
   });
   test('切号期间迟到的同步句柄被释放且不能替换新账号句柄', () async {

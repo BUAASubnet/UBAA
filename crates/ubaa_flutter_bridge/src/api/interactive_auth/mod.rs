@@ -3,6 +3,8 @@
 use std::fmt;
 use std::sync::atomic::Ordering;
 
+use flutter_rust_bridge::BaseAsyncRuntime;
+
 use ubaa_core::facade::{
     CaptchaAnswer, CaptchaChallenge, DualLoginInput, InteractiveLoginHandle,
     InteractiveLoginOutcome, InteractiveRouteState, LoginReadiness, SecretValue,
@@ -218,11 +220,15 @@ impl BridgeClient {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .cancel();
-        if let Ok(mut guard) = self.inner.try_lock() {
-            if let Some(client) = guard.as_mut() {
-                client.discard_cancelled_interactive_login();
-            }
-        }
+        let inner = self.inner.clone();
+        crate::frb_generated::FLUTTER_RUST_BRIDGE_HANDLER
+            .async_runtime()
+            .spawn(async move {
+                let mut guard = inner.lock().await;
+                if let Some(client) = guard.as_mut() {
+                    client.discard_cancelled_interactive_login();
+                }
+            });
     }
 
     /// 准备同步登记的两路验证状态。
@@ -335,10 +341,15 @@ impl BridgeClient {
         catch_panic(async {
             let mut guard = self.inner.lock().await;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            let outcome = client
-                .continue_interactive_login(&login.inner, selected_route.into(), pin_ready_route)
-                .map(map_login_outcome)
-                .map_err(|error| BridgeError::from_core(error, None))?;
+            let result = client
+                .continue_interactive_login_for_host(
+                    &login.inner,
+                    selected_route.into(),
+                    pin_ready_route,
+                )
+                .map_err(|error| BridgeError::from_core(error, None));
+            client.discard_cancelled_interactive_login();
+            let outcome = map_login_outcome(result?);
             Ok(BridgeInteractiveLoginCompletion {
                 outcome,
                 settings: BridgeRouteSettings {
@@ -348,6 +359,18 @@ impl BridgeClient {
             })
         })
         .await
+    }
+
+    /// 宿主完成账号接纳后提交暂存诊断，取消或接纳失败时丢弃。
+    pub async fn finish_interactive_login_diagnostics(
+        &self,
+        login: &BridgeInteractiveLogin,
+        accepted: bool,
+    ) {
+        let mut guard = self.inner.lock().await;
+        if let Some(client) = guard.as_mut() {
+            client.finish_interactive_login_diagnostics(&login.inner, accepted);
+        }
     }
 }
 

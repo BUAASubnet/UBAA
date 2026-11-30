@@ -97,6 +97,30 @@ void main() {
       isEmpty,
     );
   });
+
+  test('单日课表在途时读取本周来源，两条入口保留各自的缓存', () async {
+    final backend = CalendarBackend()..gate = Completer<FeatureResult>();
+    final controller = AppController(backend: backend);
+    addTearDown(controller.dispose);
+    await controller.initialize();
+
+    final pending = controller.loadHomeDaySchedule('2026-10-26');
+    await backend.weekStarted.future;
+    final week = await controller.loadHomeSupplement(
+      HomeSupplement.currentWeek,
+    );
+    expect(week.details.single.presentation, isA<WeekPresentation>());
+
+    backend.gate!.complete(const FeatureResult.success(details: []));
+    final day = await pending;
+    expect(day.error, isNull);
+    expect(await controller.loadHomeDaySchedule('2026-10-26'), same(day));
+    expect(
+      await controller.loadHomeSupplement(HomeSupplement.currentWeek),
+      same(week),
+    );
+  });
+
   test('退出后拒绝迟到课表，失败可强制重试', () async {
     final backend = CalendarBackend()..gate = Completer<FeatureResult>();
     final controller = AppController(backend: backend);

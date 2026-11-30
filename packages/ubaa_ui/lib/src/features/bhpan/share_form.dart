@@ -6,8 +6,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/dialogs/form_page.dart';
 
-/// 来源用该时刻表示「不过期」。
-const bhpanNeverExpires = '1970-01-01T08:00:00+08:00';
+export 'package:ubaa_domain/ubaa_domain.dart' show bhpanNeverExpires;
 
 /// 创建或修改分享的全屏表单，返回用户确认的设置。
 Future<BhpanShareSettings?> bhpanShareDialog(
@@ -60,7 +59,9 @@ class _ShareFormState extends State<_ShareForm> {
 
   /// 自定义到期日（校园日期，当天 23:59:59 失效）。
   DateTime? _customDay;
-  late bool _unlimited = (widget.existing?.limitedTimes ?? -1) == -1;
+  late bool _unlimited =
+      (widget.existing?.limitedTimes ?? bhpanUnlimitedShareTimes) ==
+      bhpanUnlimitedShareTimes;
   late int _times = switch (widget.existing?.limitedTimes) {
     final t? when t > 0 => t,
     _ => 10,
@@ -151,7 +152,7 @@ class _ShareFormState extends State<_ShareForm> {
         expiresAt: expiresAt!,
         password: _passwordMode == _PasswordMode.change ? password : '',
         keepPassword: _passwordMode == _PasswordMode.keep,
-        limitedTimes: _unlimited ? -1 : _times,
+        limitedTimes: _unlimited ? bhpanUnlimitedShareTimes : _times,
         // 「显示」是来源要求的基础权限，始终随分享提交，不单独展示。
         permissions: {BhpanPermission.display, ..._permissions}.toList(),
       ),

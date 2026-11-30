@@ -254,7 +254,7 @@ Color agendaSourceColor(AgendaEntry entry, ColorScheme colors) =>
     uiAgendaSourceColor(
       entry.school == null
           ? null
-          : FeatureId.values.byName(entry.school!.navigation.feature.name),
+          : agendaFeatureId(entry.school!.navigation.feature),
       colors,
       title: agendaTitle(entry),
       customColor: entry.local?.content.color,

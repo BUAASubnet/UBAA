@@ -1,7 +1,7 @@
 use crate::api::client::BridgeClient;
 use std::sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU8, Ordering},
 };
 use tokio::sync::Notify;
 use ubaa_core::facade::{ConnectionMode, NetworkState, UbaaClient};
@@ -9,6 +9,8 @@ use ubaa_test_support::{
     FileSessionStore, GatewayProbe, HttpRequest, HttpResponse, HttpTransport, Result, RouteConfig,
     SessionSnapshot, SessionStore,
 };
+
+const VERIFIED_RESPONSE: &str = "synthetic-confirmed-verification";
 
 struct NoProbe;
 impl GatewayProbe for NoProbe {
@@ -19,6 +21,7 @@ impl GatewayProbe for NoProbe {
 
 #[derive(Clone, Default)]
 struct Transport {
+    verification_failure: Arc<AtomicU8>,
     exam_started: Arc<Notify>,
     finish_exam: Arc<Notify>,
     exam_dropped: Arc<AtomicBool>,
@@ -38,11 +41,29 @@ impl Drop for PendingExam {
 #[async_trait::async_trait]
 impl HttpTransport for Transport {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        if let Some(ticket) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
+        if let Some(mut ticket) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
+            let failure = self.verification_failure.load(Ordering::SeqCst);
+            if failure == 3 {
+                return Err(ubaa_test_support::UbaaError::new(
+                    ubaa_test_support::ErrorCode::Timeout,
+                    ubaa_test_support::ErrorKind::Network,
+                    true,
+                    "合成验票超时",
+                ));
+            }
+            if failure != 0 {
+                ticket.status = 503;
+                ticket.body = b"synthetic-verification-failure".to_vec();
+                if failure == 2 {
+                    ticket
+                        .headers
+                        .insert("Set-Cookie".into(), vec!["fixture=changed; Path=/".into()]);
+                }
+            }
             return Ok(ticket);
         }
         let body = if request.url.contains("/serviceValidate?") {
-            r#"{"user":"fixture-user","attributes":{"employeeNumber":["fixture-user"]}}"#
+            r#"{"user":"fixture-user","attributes":{"employeeNumber":["fixture-user"]},"fixtureMarker":"synthetic-confirmed-verification"}"#
         } else if request.url.ends_with("/logout") {
             if let Some(started) = &self.logout_started {
                 started.notify_one();
@@ -91,6 +112,49 @@ impl HttpTransport for Transport {
             request.url,
             body.as_bytes().to_vec(),
         ))
+    }
+}
+
+#[tokio::test]
+async fn 瞬时核验失败仅在材料未变时保留路线采集() {
+    for failure in [1, 2, 3] {
+        let root = ubaa_test_support::test_temp_dir("ubaa_verification_diagnostics").unwrap();
+        let store = FileSessionStore::new(&root).unwrap();
+        store
+            .save(&SessionSnapshot {
+                mode: ConnectionMode::Direct,
+                cookies: vec![],
+                authenticated_at: 1000,
+                last_activity: 1001,
+            })
+            .unwrap();
+        let transport = Transport::default();
+        let bridge = BridgeClient::from_core(
+            UbaaClient::with_routing(
+                transport.clone(),
+                Transport::default(),
+                store,
+                RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+                NoProbe,
+            )
+            .unwrap(),
+        );
+        bridge.auth_status().await.unwrap();
+        transport
+            .verification_failure
+            .store(failure, Ordering::SeqCst);
+        let result = bridge.auth_status().await.unwrap();
+        assert_eq!(
+            result.readiness,
+            crate::api::client::BridgeLoginReadiness::NoneReady
+        );
+        transport.verification_failure.store(0, Ordering::SeqCst);
+        bridge.schedule_today().await.unwrap();
+        let report = bridge.export_raw_diagnostics();
+        assert!(report.contains(VERIFIED_RESPONSE));
+        assert!(!report.contains("fixture-user"));
+        assert!(!report.contains("synthetic-verification-failure"));
+        assert_eq!(report.contains("teachingSchedule/detail.do"), failure != 2);
     }
 }
 
@@ -420,7 +484,7 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
         .unwrap(),
     ));
     bridge.auth_status().await.unwrap();
-    assert!(bridge.export_raw_diagnostics().contains("fixture-user"));
+    assert!(bridge.export_raw_diagnostics().contains(VERIFIED_RESPONSE));
     let login = bridge
         .begin_interactive_login("fixture-user".into())
         .unwrap();
@@ -436,7 +500,7 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
     });
     // 旧记录清空说明准备已领取资格，文件锁仍阻止清理槽位完成。
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
-        while bridge.export_raw_diagnostics().contains("fixture-user") {
+        while bridge.export_raw_diagnostics().contains(VERIFIED_RESPONSE) {
             tokio::task::yield_now().await;
         }
     })

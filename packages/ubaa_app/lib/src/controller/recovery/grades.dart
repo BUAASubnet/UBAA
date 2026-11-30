@@ -4,7 +4,6 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_app/src/contracts/offline.dart';
 import 'package:ubaa_app/src/presentation/grades.dart';
-import '../state/models.dart' show GradesReadCache;
 import '../state/state.dart' show ControllerState;
 import '../state/types.dart' show AppPhase;
 
@@ -29,13 +28,10 @@ mixin ControllerOfflineGrades on ControllerState {
         policy == internalLoginForm.routePolicy;
     if (!current())
       return GradesAggregate(error: internalAcademicTermsConflict().error);
-    final memory = internalReadCaches.grades;
-    if (!forceRefresh &&
-        memory != null &&
-        memory.scope.isCurrent &&
-        memory.aggregate != null) {
-      onProgress?.call(memory.aggregate!);
-      return memory.aggregate!;
+    final memory = internalReadCaches.currentGradeAggregate;
+    if (!forceRefresh && memory != null) {
+      onProgress?.call(memory);
+      return memory;
     }
     final saved = account != null && backend is OfflineQueryBackend
         ? await internalReadLocalGrades(
@@ -48,18 +44,15 @@ mixin ControllerOfflineGrades on ControllerState {
     if (!current())
       return GradesAggregate(error: internalAcademicTermsConflict().error);
     if (saved != null) {
-      onProgress?.call(saved);
       if (!forceRefresh && saved.isComplete) {
-        final cache = internalReadCaches.grades;
-        if (cache == null || !cache.scope.isCurrent) {
-          internalReadCaches.grades = GradesReadCache(
-            internalCaptureReadScope(),
-          )..aggregate = saved;
-        } else {
-          cache.aggregate = saved;
-        }
-        return saved;
+        final selected = internalReadCaches.seedGrades(
+          internalCaptureReadScope,
+          saved,
+        );
+        onProgress?.call(selected);
+        return selected;
       }
+      onProgress?.call(saved);
     }
     final result = await internalLoadAllGrades(forceRefresh: forceRefresh);
     if (!current())

@@ -33,7 +33,7 @@ pub(crate) async fn get_libraries(
 ) -> Result<Vec<LibBookLibrary>> {
     get_libraries_observed(runtime, day)
         .await
-        .map(|(data, _)| data)
+        .and_then(require_list_shape)
 }
 
 pub(crate) async fn get_libraries_observed(
@@ -56,7 +56,7 @@ pub(crate) async fn get_areas(
 ) -> Result<Vec<LibBookArea>> {
     get_areas_observed(runtime, premises_id, storey_id, day)
         .await
-        .map(|(data, _)| data)
+        .and_then(require_list_shape)
 }
 
 pub(crate) async fn get_areas_observed(
@@ -126,7 +126,7 @@ pub(crate) async fn get_seats(
 ) -> Result<Vec<LibBookSeat>> {
     get_seats_observed(runtime, area_id, day, start_time, end_time)
         .await
-        .map(|(data, _)| data)
+        .and_then(require_list_shape)
 }
 
 pub(crate) async fn get_seats_observed(
@@ -142,6 +142,13 @@ pub(crate) async fn get_seats_observed(
         parse_seats(&body),
         super::observed::list_complete(&body, &["list", "seats"]),
     ))
+}
+
+fn require_list_shape<T>((data, complete): (Vec<T>, bool)) -> Result<Vec<T>> {
+    if data.is_empty() && !complete {
+        return Err(error("图书馆列表响应结构无效"));
+    }
+    Ok(data)
 }
 
 /// 查询当前用户的预约记录。
@@ -696,12 +703,19 @@ async fn request_json(
         body_shape = %safe_body_shape(decoded.as_ref().ok()),
         "图书馆业务响应摘要"
     );
-    if response.status == 401 || (allow_retry && decoded.as_ref().is_ok_and(is_expired_response)) {
+    let expired = decoded.as_ref().is_ok_and(is_expired_response);
+    if response.status == 401 || (response.status == 200 || allow_retry) && expired {
+        runtime
+            .feature_state()
+            .libbook
+            .clear_credential_if_matches(&credential);
+    }
+    if response.status == 401 || (allow_retry && expired) {
         if allow_retry {
-            runtime.feature_state().libbook.clear_credential();
             return Box::pin(request_json(runtime, path, body, false)).await;
         }
         return Err(UbaaError::authentication_required("图书馆业务会话已失效")
+            .with_business_authentication()
             .with_diagnostic("authentication", "business_session_required")
             .with_response(&response.body, Some(response.status)));
     }
@@ -786,7 +800,8 @@ async fn current_credential(
             ErrorKind::Authentication,
             false,
             "图书馆登录失败",
-        ));
+        )
+        .with_business_authentication());
     }
     let value: Value =
         serde_json::from_slice(&response.body).map_err(|_| error("图书馆登录响应无法解析"))?;
@@ -801,6 +816,7 @@ async fn current_credential(
                 false,
                 "图书馆登录响应缺少 token",
             )
+            .with_business_authentication()
         })?
         .to_owned();
     let credential = LibBookCredential { token };

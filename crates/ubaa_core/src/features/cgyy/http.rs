@@ -101,6 +101,7 @@ pub(super) fn check_business_response(response: &HttpResponse, feature: &str) ->
             false,
             format!("{feature}需要认证"),
         )
+        .with_business_authentication()
         .with_diagnostic("authentication", "business_session_required")
         .with_response(&response.body, Some(response.status)));
     }

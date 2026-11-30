@@ -1,3 +1,4 @@
+import 'package:ubaa_ui/src/features/coursework/assignment_view.dart';
 import 'package:ubaa_ui/src/features/coursework/assignment_content.dart'
     show AssignmentCard;
 import 'package:clock/clock.dart';
@@ -290,11 +291,9 @@ Future<void> showFeature(
               ),
             ],
           ),
-          body: FeatureDetailView(
+          body: AssignmentDetailView(
             key: key,
             feature: feature,
-            bykcFilters: const BykcCourseFilters.defaults(),
-            onBykcFiltersChanged: (_) async {},
             snapshot: FeatureSnapshot(
               feature: feature,
               status: FeatureLoadStatus.success,
@@ -347,7 +346,7 @@ Future<void> showFeature(
         },
         routePolicy: RoutePolicy.auto,
         onRefresh: () async {},
-        onLoadAllGrades: onLoadAllGrades,
+        gradesAccess: GradesDetailAccess(loadAllGrades: onLoadAllGrades),
         onRetryFeature: (_) async {},
         onFeatureQuery: (_, query) async {
           queries.add(query);

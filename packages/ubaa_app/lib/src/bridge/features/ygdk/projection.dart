@@ -31,9 +31,13 @@ FeatureResult bridgeMapYgdkOverviewResult(
         ),
       )
       .toList(growable: false);
-  final summary = data.summary.termTarget == null
-      ? '已打卡 ${data.summary.termCount} 次'
-      : '学期进度 ${data.summary.termCount}/${data.summary.termTarget}';
+  final termCount = data.summary.termCount;
+  final termTarget = data.summary.termTarget;
+  final summary = switch ((termCount, termTarget)) {
+    (null, _) => '学期次数未知',
+    (final count?, null) => '已打卡 $count 次',
+    (final count?, final target?) => '学期进度 $count/$target',
+  };
   return FeatureResult.success(
     summary: summary,
     overview: YgdkOverview(

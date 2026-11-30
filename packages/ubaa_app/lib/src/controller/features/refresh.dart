@@ -13,10 +13,17 @@ import 'package:ubaa_app/src/controller/error_mapper.dart';
 import '../reads/judge_projection.dart' show controllerRetainJudgePartial;
 import '../state/models.dart'
     show ProgressiveScope, controllerHomeDefaultFeatures;
-import '../state/state.dart' show ControllerState;
-import '../state/types.dart' show SessionRecoveryStatus;
+import '../state/state.dart' show AsyncOperationScope, ControllerState;
+import '../state/types.dart' show AppPhase, SessionRecoveryStatus;
 
 mixin ControllerRefresh on ControllerState {
+  Iterable<FeatureId> get _homeRefreshFeatures {
+    if (!internalUsesWeeklyHomeSchedule) return controllerHomeDefaultFeatures;
+    return controllerHomeDefaultFeatures.where(
+      (feature) => feature != FeatureId.schedule,
+    );
+  }
+
   @internal
   Future<void> internalRefreshHome({
     Iterable<FeatureId>? only,
@@ -24,6 +31,7 @@ mixin ControllerRefresh on ControllerState {
     bool firstBatch = false,
   }) async {
     if (internalDisposed || internalClearingBusinessCache) return;
+    final batchScope = AsyncOperationScope.capture(this);
     // 考试随首页主来源启动，完整读取和身份复用批次仍等考试收尾。
     bool waitsForFirstBatch(FeatureId feature) =>
         firstBatch &&
@@ -31,12 +39,7 @@ mixin ControllerRefresh on ControllerState {
     final visible = <Future<void>>[];
     final joining = <Future<void>>[];
     final features = <FeatureId>[];
-    for (final feature in (only ?? controllerHomeDefaultFeatures).toSet()) {
-      if (only == null &&
-          feature == FeatureId.schedule &&
-          internalUsesWeeklyHomeSchedule) {
-        continue;
-      }
+    for (final feature in (only ?? _homeRefreshFeatures).toSet()) {
       final waits = waitsForFirstBatch(feature);
       final pending = writeReadback
           ? null
@@ -50,6 +53,14 @@ mixin ControllerRefresh on ControllerState {
     }
     if (features.isEmpty) {
       await Future.wait(firstBatch ? visible : joining);
+      return;
+    }
+    final rebuilding = internalRebuildingBackend && !writeReadback
+        ? internalBackendRebuildCompletion?.future ??
+              internalSessionRecoveryFuture
+        : null;
+    if (rebuilding != null) {
+      await _refreshHomeAfterRebuild(rebuilding, only, firstBatch);
       return;
     }
     // 局部重试只推进目标请求修订，保留其他来源和辅助查询的在途归属。
@@ -104,30 +115,66 @@ mixin ControllerRefresh on ControllerState {
         return loading;
       }),
     ]);
-    final complete = all.then<void>((_) {}).whenComplete(() async {
-      if (batchBackend != null && batch != null) {
-        try {
-          await batchBackend.endHomeRecoveryBatch(await batch);
-        } on Object catch (error) {
-          if (!internalDisposed && identical(internalBackend, batchBackend)) {
-            internalRecordFailure(error, DiagnosticOperation.read);
-          }
-        } finally {
-          if (identical(internalHomeRecoveryBatch, batch))
-            internalHomeRecoveryBatch = null;
-        }
-      }
-    });
+    final complete = all
+        .then<void>((_) {})
+        .whenComplete(() => _finishHomeBatch(batchBackend, batch, batchScope));
     if (firstBatch) {
       unawaited(
         complete.catchError((Object error) {
-          if (!internalDisposed)
+          if (batchScope.isCurrent)
             internalRecordFailure(error, DiagnosticOperation.read);
         }),
       );
       await Future.wait(visible);
     } else {
       await complete;
+    }
+  }
+
+  Future<void> _refreshHomeAfterRebuild(
+    Future<void> rebuilding,
+    Iterable<FeatureId>? only,
+    bool firstBatch,
+  ) async {
+    final localDataGeneration = internalLocalDataGeneration;
+    final routeGeneration = internalRoutePolicyGeneration;
+    final policy = internalLoginForm.routePolicy;
+    final account = internalLocalAccount?.id;
+    final username = internalUser?.username;
+    // 退出时只解除重试等待，恢复流程继续负责释放迟到的后端。
+    final cancelled = internalActiveRecovery?.homeRetryCancelled.future;
+    if (cancelled == null) {
+      await rebuilding;
+    } else {
+      await Future.any([rebuilding, cancelled]);
+    }
+    if (internalDisposed ||
+        internalIsSigningOut ||
+        internalPhase != AppPhase.home ||
+        localDataGeneration != internalLocalDataGeneration ||
+        routeGeneration != internalRoutePolicyGeneration ||
+        policy != internalLoginForm.routePolicy ||
+        account != internalLocalAccount?.id ||
+        username != internalUser?.username) {
+      return;
+    }
+    await internalRefreshHome(only: only, firstBatch: firstBatch);
+  }
+
+  Future<void> _finishHomeBatch(
+    HomeRecoveryBatchBackend? backend,
+    Future<int>? batch,
+    AsyncOperationScope scope,
+  ) async {
+    if (backend == null || batch == null) return;
+    try {
+      await backend.endHomeRecoveryBatch(await batch);
+    } on Object catch (error) {
+      if (scope.isCurrent)
+        internalRecordFailure(error, DiagnosticOperation.read);
+    } finally {
+      if (identical(internalHomeRecoveryBatch, batch))
+        internalHomeRecoveryBatch = null;
     }
   }
 
@@ -147,6 +194,8 @@ mixin ControllerRefresh on ControllerState {
         await pending;
         return;
       }
+      // 写后刷新可能仍在后台排队，此时新查询已开始取得自己的读取归属。
+      internalWriteRefreshes[feature]?.pageQuerySuperseded = true;
     }
     internalCancelSegmentedReadScopes(feature);
     final switchingQuery =
@@ -165,23 +214,7 @@ mixin ControllerRefresh on ControllerState {
     if (!writeReadback && weeklySchedule && switchingQuery) {
       final lifecycle = internalLifecycleEpoch;
       final shared = await internalReadLiveScheduleWeek(query);
-      if (!internalIsFeatureLoadCurrent(feature, generation, lifecycle, null)) {
-        return;
-      }
-      if (shared != null) {
-        internalApplyFeatureResultIfCurrent(
-          feature,
-          shared,
-          generation,
-          lifecycle,
-          readContext: FeatureReadContext(
-            query: query,
-            requestRevision: generation,
-          ),
-        );
-        internalNotify();
-        return;
-      }
+      if (_completeSharedWeek(query, generation, lifecycle, shared)) return;
     }
     // 切周先读取完整缓存；其他查询用限时预读保留刷新期间的内容。
     FeatureSnapshot? seed;
@@ -243,6 +276,32 @@ mixin ControllerRefresh on ControllerState {
       cachedResult: cachedGrades,
       ygdkGeneration: ygdkGeneration,
     );
+  }
+
+  // 请求已被替换，或已采用共享周课表时，无需继续读取。
+  bool _completeSharedWeek(
+    FeatureQuery query,
+    int generation,
+    int lifecycle,
+    FeatureResult? shared,
+  ) {
+    const feature = FeatureId.schedule;
+    if (!internalIsFeatureLoadCurrent(feature, generation, lifecycle, null)) {
+      return true;
+    }
+    if (shared == null) return false;
+    internalApplyFeatureResultIfCurrent(
+      feature,
+      shared,
+      generation,
+      lifecycle,
+      readContext: FeatureReadContext(
+        query: query,
+        requestRevision: generation,
+      ),
+    );
+    internalNotify();
+    return true;
   }
 
   @internal
@@ -347,6 +406,12 @@ mixin ControllerRefresh on ControllerState {
             ))) {
       return;
     }
+    final homeDelivery =
+        query == null &&
+            !writeReadback &&
+            controllerHomeDefaultFeatures.contains(feature)
+        ? AsyncOperationScope.capture(this)
+        : null;
     final scope = ProgressiveScope(
       feature,
       query,
@@ -363,6 +428,9 @@ mixin ControllerRefresh on ControllerState {
                 generation,
                 lifecycleEpoch,
               )),
+      homeDeliveryCurrent: homeDelivery == null
+          ? null
+          : () => homeDelivery.isCurrent,
     );
     scope.refreshActiveDetails =
         feature == FeatureId.judge &&
@@ -459,7 +527,7 @@ mixin ControllerRefresh on ControllerState {
             scope,
             writeReadback: writeReadback,
             onBatch: (batch) {
-              if (!scope.valid) return;
+              if (!scope.valid || !scope.canDeliver) return;
               final result = controllerRetainJudgePartial(
                 feature,
                 query == null
@@ -503,6 +571,8 @@ mixin ControllerRefresh on ControllerState {
               if (!visible.isCompleted) visible.complete();
             },
           );
+      // 恢复工厂仍在等待时，会话代次可能还没有变化。
+      if (homeDelivery != null && (!scope.valid || !scope.canDeliver)) return;
       final displayed = query == null
           ? internalHomeDefaults[feature]!
           : internalSnapshots[feature]!;
@@ -531,26 +601,7 @@ mixin ControllerRefresh on ControllerState {
         internalNotify();
         return;
       }
-      if (feature == FeatureId.schedule &&
-          query?.week != null &&
-          query?.term != null &&
-          result.error == null &&
-          result.evidence?.complete != false &&
-          result.evidence?.origin != DataOrigin.persisted) {
-        final live = internalCurrentHomeCache?.liveWeek;
-        if (result.evidence?.savedForOffline == true) {
-          internalInvalidateHomeSchedule();
-        } else if (live != null &&
-            live.week.responseTerm == query!.term &&
-            live.week.number == query.week) {
-          internalInvalidateHomeSchedule(
-            liveWeek: (week: live.week, schedule: result),
-          );
-        }
-      }
-      if (feature == FeatureId.grades) {
-        internalRememberGradeResult(result, query, fresh: cachedResult == null);
-      }
+      _updateReadCaches(feature, query, result, fresh: cachedResult == null);
       await internalRecordFeature(
         feature,
         success:
@@ -563,7 +614,10 @@ mixin ControllerRefresh on ControllerState {
         latency: DateTime.now().difference(started),
       );
     } on Object catch (error, stackTrace) {
-      if (error is ReadCancelled) return;
+      if (error is ReadCancelled ||
+          (homeDelivery != null && (!scope.valid || !scope.canDeliver))) {
+        return;
+      }
       final featureCurrent = internalIsFeatureLoadCurrent(
         feature,
         generation,
@@ -611,29 +665,109 @@ mixin ControllerRefresh on ControllerState {
         latency: DateTime.now().difference(started),
       );
     } finally {
-      if (completed && scope.valid) {
-        // 写后核对本身不提示，明确加入该读取的用户操作仍接收拒绝结果。
-        if (!writeReadback) internalReportSchoolRejection(outcome);
-        for (final report in scope.joinedSchoolPrompts) {
-          report(outcome);
-        }
-      }
-      if (completed && scope.valid && !writeReadback) {
-        internalFinishBusinessAttempt(
-          feature,
-          query,
-          generation,
-          lifecycleEpoch,
-          outcome,
-        );
-      }
-      scope.completed = completed && scope.valid;
-      scope.cancel();
-      internalReadScopes.remove(scope);
-      if (!scope.completion.isCompleted) scope.completion.complete();
-      if (!visible.isCompleted) visible.complete();
-      internalSyncRecoveryRetries();
+      _finishFeatureLoad(
+        scope,
+        generation,
+        lifecycleEpoch,
+        completed: completed && scope.canDeliver,
+        writeReadback: writeReadback,
+        outcome: outcome,
+      );
     }
+    internalNotify();
+  }
+
+  void _updateReadCaches(
+    FeatureId feature,
+    FeatureQuery? query,
+    FeatureResult result, {
+    required bool fresh,
+  }) {
+    if (feature == FeatureId.grades) {
+      internalRememberGradeResult(result, query, fresh: fresh);
+      return;
+    }
+    if (feature != FeatureId.schedule ||
+        query == null ||
+        query.week == null ||
+        query.term == null ||
+        result.error != null ||
+        result.evidence?.complete == false ||
+        result.evidence?.origin == DataOrigin.persisted) {
+      return;
+    }
+    final live = internalCurrentHomeCache?.liveWeek;
+    if (result.evidence?.savedForOffline == true) {
+      internalInvalidateHomeSchedule();
+    } else if (live != null &&
+        live.week.responseTerm == query.term &&
+        live.week.number == query.week) {
+      internalInvalidateHomeSchedule(
+        liveWeek: (week: live.week, schedule: result),
+      );
+    }
+  }
+
+  void _finishFeatureLoad(
+    ProgressiveScope scope,
+    int generation,
+    int lifecycleEpoch, {
+    required bool completed,
+    required bool writeReadback,
+    required UiError? outcome,
+  }) {
+    if (completed && scope.valid) {
+      // 写后核对本身不提示，明确加入该读取的用户操作仍接收拒绝结果。
+      if (!writeReadback) internalReportSchoolRejection(outcome);
+      for (final report in scope.joinedSchoolPrompts) {
+        report(outcome);
+      }
+    }
+    if (completed && scope.valid && !writeReadback) {
+      internalFinishBusinessAttempt(
+        scope.feature,
+        scope.query,
+        generation,
+        lifecycleEpoch,
+        outcome,
+      );
+    }
+    scope.completed = completed && scope.valid;
+    scope.cancel();
+    internalReadScopes.remove(scope);
+    if (!scope.completion.isCompleted) scope.completion.complete();
+    if (!scope.firstResult.isCompleted) scope.firstResult.complete();
+    internalSyncRecoveryRetries();
+    if (scope.homeDeliveryCurrent != null && !completed && !internalDisposed) {
+      _settleAbandonedFeatureLoad(scope, generation);
+    }
+  }
+
+  void _settleAbandonedFeatureLoad(ProgressiveScope scope, int generation) {
+    FeatureSnapshot settle(FeatureSnapshot snapshot) {
+      if (snapshot.status != FeatureLoadStatus.loading ||
+          snapshot.readContext?.requestRevision != generation) {
+        return snapshot;
+      }
+      final hasContent =
+          snapshot.details.isNotEmpty ||
+          snapshot.overview != null ||
+          snapshot.evidence != null ||
+          snapshot.summary?.isNotEmpty == true;
+      return snapshot.copyWith(
+        status: hasContent ? FeatureLoadStatus.stale : FeatureLoadStatus.idle,
+        details: readonlyFeatureDetails(snapshot.details),
+        overview: readonlyFeatureOverview(snapshot.overview),
+      );
+    }
+
+    final home = internalHomeDefaults[scope.feature]!;
+    final snapshot = internalSnapshots[scope.feature]!;
+    final nextHome = settle(home);
+    final nextSnapshot = settle(snapshot);
+    if (identical(home, nextHome) && identical(snapshot, nextSnapshot)) return;
+    internalHomeDefaults[scope.feature] = nextHome;
+    internalSnapshots[scope.feature] = nextSnapshot;
     internalNotify();
   }
 

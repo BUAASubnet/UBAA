@@ -95,9 +95,12 @@ script-check scope="all":
 _script-contracts:
     just script-test
     just integration-check
-    just layout-check
-    just module-check
+    python3 scripts/check/ci/changes.py check-build-inputs
+    just structure-source-check
     just contract-version-check
+    python3 scripts/tests/structure/contract_shape_fixtures.py ContractShapeTest.test_CLI字段类型变化必须升版并更新快照
+    python3 scripts/check/structure/contract_shape.py cli
+    just test-diff-check
     git diff --check
 
 _script-specialized:
@@ -112,6 +115,8 @@ _script-specialized:
 _rust-shell-contracts:
     just _script-contracts
     just _script-specialized
+    just structure-dart-check
+    just structure-rust-check
     cargo metadata --locked --no-deps --format-version 1 >/dev/null
     cargo fmt --all -- --check
     cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
@@ -130,9 +135,29 @@ layout-check:
     bash ./scripts/check/layout.sh
     PYTHONDONTWRITEBYTECODE=1 python3 scripts/check/directory_names.py
 
+structure-check: structure-source-check structure-dart-check structure-rust-check
+
+structure-source-check: layout-check module-check
+
+structure-dart-check:
+    python3 scripts/check/structure/dart_guard.py
+    python3 scripts/tests/structure/dart_fixtures.py
+    python3 scripts/tests/structure/cli_guard_fixtures.py
+    python3 scripts/check/structure/cli_guard.py
+    python3 scripts/tests/structure/contract_shape_fixtures.py ContractShapeTest.test_Bridge字段类型变化必须升版并更新快照
+    python3 scripts/check/structure/contract_shape.py bridge
+
+structure-rust-check:
+    python3 scripts/check/structure/rust_guard.py
+    python3 scripts/tests/structure/rust_fixtures.py
+
 # 纯静态交叉校验 CLI、Bridge 和应用服务的合同版本。
 contract-version-check:
     bash ./scripts/check/contract-versions.sh
+
+# 有比较基线时，核对测试断言收窄与对应提交说明。
+test-diff-check:
+    python3 scripts/check/structure/test_assertions.py
 
 # 用锁定依赖构建应用服务，并在隔离 PostgreSQL 中验证接口合同。
 app-service-check:
@@ -237,7 +262,7 @@ flutter-test *args:
 
 # 默认定位手写源码；历史验收元数据不混入结果。
 source-files:
-    rg --files apps crates packages scripts -g '!**/cargokit/**' -g '!**/frb_generated.rs' -g '!**/lib/src/rust/**'
+    @python3 scripts/lib/source_files.py
 
 prune-target:
     python3 scripts/build/cache.py prune-target
@@ -252,7 +277,7 @@ quality-tools-bootstrap:
     bash scripts/bootstrap/quality-tools.sh
 
 module-check:
-    python3 scripts/check/module_graph.py
+    bash scripts/tools/python.sh scripts/check/module_graph.py
 
 # 在当前原生 runner 构建指定平台；例如 platform=macos、android-apk、ios-simulator。
 [positional-arguments]

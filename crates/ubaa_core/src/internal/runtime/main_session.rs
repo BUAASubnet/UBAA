@@ -132,6 +132,28 @@ impl ClientRuntime {
         Ok(())
     }
 
+    pub(crate) fn discard_library_loan_cookies(&mut self) -> Result<()> {
+        let before = self.jar.cookies().len();
+        self.jar.retain(|cookie| {
+            cookie.domain != "space.lib.buaa.edu.cn"
+                || !matches!(cookie.name.as_str(), "meta-opac.session" | "_zte_sid_")
+        });
+        if self.jar.cookies().len() == before {
+            return Ok(());
+        }
+        self.refresh_authentication(&mut || {}).map(|_| ())
+    }
+
+    pub(crate) fn clear_cookie_if_matches(
+        &mut self,
+        name: &str,
+        request_url: &str,
+        expected: &str,
+    ) -> Result<bool> {
+        self.jar
+            .remove_if_matches(name, request_url, expected, self.now())
+    }
+
     pub(crate) fn clear_with(&mut self, clear_workflow: impl FnOnce()) -> Result<()> {
         self.clear_memory();
         clear_workflow();

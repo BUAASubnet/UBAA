@@ -15,12 +15,31 @@ pub(crate) async fn validate_status(
     runtime: &mut ClientRuntime,
     clear_workflow: &mut (dyn FnMut() + Send),
 ) -> Result<AuthStatus> {
-    let attempt = runtime.begin_diagnostic_verification(runtime.diagnostics.generation());
-    let status = attempt
-        .scope(validate(runtime, clear_workflow, false))
-        .await?;
-    runtime.confirm_diagnostic_identity(attempt, &status.user, || true);
-    Ok(status)
+    let attempt = runtime
+        .diagnostics
+        .pending(runtime.diagnostics.generation());
+    let mut diagnostics = runtime.stage_status_diagnostics();
+    match attempt
+        .scope(validate(diagnostics.runtime, clear_workflow, false))
+        .await
+    {
+        Ok(status) => {
+            diagnostics.discard_previous();
+            diagnostics
+                .runtime
+                .confirm_diagnostic_identity(attempt, &status.user, || true);
+            Ok(status)
+        }
+        Err(error) => {
+            if !matches!(
+                error.code,
+                ErrorCode::Timeout | ErrorCode::NetworkError | ErrorCode::UpstreamUnavailable
+            ) {
+                diagnostics.discard_previous();
+            }
+            Err(error)
+        }
+    }
 }
 
 pub(super) async fn validate_login(
@@ -39,7 +58,7 @@ async fn validate(
     let user = match result {
         Err(error) if error.code == ErrorCode::AuthenticationRequired => {
             runtime.clear_with(clear_workflow)?;
-            return Err(error);
+            return Err(error.with_main_session_invalidated());
         }
         result => result?,
     };
@@ -51,6 +70,7 @@ async fn validate(
             .map_err(|error| error.with_auth_reason(AuthReason::IdentityMismatch))?;
         return Err(
             UbaaError::authentication_required("SSO 身份已变化，请重新登录")
+                .with_main_session_invalidated()
                 .with_auth_reason(AuthReason::IdentityMismatch),
         );
     }

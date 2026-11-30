@@ -56,7 +56,9 @@ void main() {
     backend.recordVersion = 2;
     final reads = backend.queries.length;
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.onRefreshYgdkAfterWrite!(expectedRoute: ConnectionMode.direct);
+    await shell.ygdkAccess.refreshAfterWrite!(
+      expectedRoute: ConnectionMode.direct,
+    );
     await tester.pumpAndSettle();
     expect(backend.queries, hasLength(reads));
     expect(backend.pinnedReads, ['overview:direct', 'records:direct:1:20']);

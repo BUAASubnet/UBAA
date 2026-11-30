@@ -17,7 +17,7 @@ use std::{
 };
 use ubaa_core::facade::{
     AgendaContent, AgendaExportOptions, AgendaItem, AgendaKind, AgendaQuery, AgendaStore,
-    AgendaTime, CacheError, OfflineCache, SchoolAgendaKey, SchoolAgendaOverlay, SharedAccountGuard,
+    AgendaTime, OfflineCache, SchoolAgendaKey, SchoolAgendaOverlay, SharedAccountGuard,
 };
 
 pub struct SharedAgendaResult {
@@ -106,14 +106,7 @@ pub fn execute_shared_agenda(
         diagnostic,
     }
 }
-fn error(error: CacheError) -> LocalError {
-    match error {
-        CacheError::InvalidInput => LocalError::InvalidInput,
-        CacheError::Inactive => LocalError::RegistrationRequired,
-        CacheError::Superseded => LocalError::StaleIdentity,
-        _ => LocalError::AgendaCorrupt,
-    }
-}
+
 fn time(raw: &str) -> LocalResult<AgendaTime> {
     DateTime::parse_from_rfc3339(raw)
         .map(AgendaTime::new)
@@ -260,10 +253,12 @@ fn execute(
     }
     match command {
         AgendaCommand::Sync { .. } => Err(LocalError::InvalidInput),
-        AgendaCommand::Unsynced => Ok(json!({"count":store.unsynced_count().map_err(error)?})),
-        AgendaCommand::Show { id } => {
-            Ok(json!({"item":store.get(*id).map_err(error)?.ok_or(LocalError::NotFound)?}))
+        AgendaCommand::Unsynced => {
+            Ok(json!({"count":store.unsynced_count().map_err(LocalError::from)?}))
         }
+        AgendaCommand::Show { id } => Ok(
+            json!({"item":store.get(*id).map_err(LocalError::from)?.ok_or(LocalError::NotFound)?}),
+        ),
         AgendaCommand::List {
             from,
             to,
@@ -285,7 +280,7 @@ fn execute(
             } else {
                 store.query_local_agenda(&query)
             }
-            .map_err(error)?;
+            .map_err(LocalError::from)?;
             Ok(
                 json!({"from":from,"to":to,"entries":result.entries.iter().map(entry_value).collect::<Vec<_>>(),"sources":cache_sources(&result,now),"schoolCacheIncluded":school_cache}),
             )
@@ -300,7 +295,7 @@ fn execute(
                 .iter()
                 .map(|v| time(v))
                 .collect::<LocalResult<BTreeSet<_>>>()?;
-            store.create(item.clone()).map_err(error)?;
+            store.create(item.clone()).map_err(LocalError::from)?;
             Ok(json!({"item":item}))
         }
         AgendaCommand::Edit { id, scope, at, .. } => {
@@ -312,7 +307,7 @@ fn execute(
                     .collect::<LocalResult<Vec<_>>>()?,
                 None => store
                     .get(*id)
-                    .map_err(error)?
+                    .map_err(LocalError::from)?
                     .ok_or(LocalError::NotFound)?
                     .exdates
                     .into_iter()
@@ -327,8 +322,8 @@ fn execute(
                     (draft.rrule, exdates),
                     now,
                 )
-                .map_err(error)?;
-            Ok(json!({"item":store.get(*id).map_err(error)?,"successorId":successor}))
+                .map_err(LocalError::from)?;
+            Ok(json!({"item":store.get(*id).map_err(LocalError::from)?,"successorId":successor}))
         }
         AgendaCommand::Delete { id, scope, at, .. } => {
             store
@@ -338,7 +333,7 @@ fn execute(
                     occurrence(*scope, at.as_deref())?,
                     now,
                 )
-                .map_err(error)?;
+                .map_err(LocalError::from)?;
             Ok(json!({"id":id,"deleted":true}))
         }
         AgendaCommand::Complete(args) | AgendaCommand::Reopen(args) => {
@@ -350,8 +345,8 @@ fn execute(
                     matches!(command, AgendaCommand::Complete(_)),
                     now,
                 )
-                .map_err(error)?;
-            Ok(json!({"item":store.get(args.id).map_err(error)?}))
+                .map_err(LocalError::from)?;
+            Ok(json!({"item":store.get(args.id).map_err(LocalError::from)?}))
         }
         AgendaCommand::Overlay { command: overlay } => {
             let (source, upstream_id) = match overlay {
@@ -372,7 +367,7 @@ fn execute(
             };
             match overlay {
                 AgendaOverlayCommand::Clear { .. } => {
-                    store.clear_overlay(&key, now).map_err(error)?;
+                    store.clear_overlay(&key, now).map_err(LocalError::from)?;
                 }
                 AgendaOverlayCommand::Set {
                     completion,
@@ -382,7 +377,7 @@ fn execute(
                 } => {
                     let mut value = store
                         .overlay(&key)
-                        .map_err(error)?
+                        .map_err(LocalError::from)?
                         .filter(|v| v.deleted_at.is_none())
                         .unwrap_or(SchoolAgendaOverlay {
                             key: key.clone(),
@@ -408,17 +403,17 @@ fn execute(
                             std::str::from_utf8(input).map_err(|_| LocalError::InvalidInput)?;
                         value.note = (!note.is_empty()).then(|| note.to_owned());
                     }
-                    store.set_overlay(value, now).map_err(error)?;
+                    store.set_overlay(value, now).map_err(LocalError::from)?;
                 }
             }
-            Ok(json!({"overlay":store.overlay(&key).map_err(error)?}))
+            Ok(json!({"overlay":store.overlay(&key).map_err(LocalError::from)?}))
         }
         AgendaCommand::Clear {
             expected_unsynced,
             confirm_local_write,
         } => {
             if !confirm_local_write || expected_unsynced.is_none() {
-                let count = store.unsynced_count().map_err(error)?;
+                let count = store.unsynced_count().map_err(LocalError::from)?;
                 *diagnostic = Some(format!(
                     "本机日程有 {count} 条未同步记录；清除需要 --confirm-local-write 和 --expected-unsynced {count}"
                 ));
@@ -426,7 +421,7 @@ fn execute(
             }
             let expected = expected_unsynced.ok_or(LocalError::InvalidInput)?;
             Ok(
-                json!({"clearedUnsynced":store.clear_local_data_if_unsynced(expected).map_err(error)?}),
+                json!({"clearedUnsynced":store.clear_local_data_if_unsynced(expected).map_err(LocalError::from)?}),
             )
         }
         AgendaCommand::Export {
@@ -456,7 +451,7 @@ fn execute(
                 let result = cache
                     .ok_or(LocalError::CacheMissing)?
                     .export_agenda_ics(store, &query, !exclude_completed)
-                    .map_err(error)?;
+                    .map_err(LocalError::from)?;
                 (result.snapshot, Some(result.sources))
             } else {
                 (
@@ -468,7 +463,7 @@ fn execute(
                             include_hidden: *include_hidden,
                             include_completed: !exclude_completed,
                         })
-                        .map_err(error)?,
+                        .map_err(LocalError::from)?,
                     None,
                 )
             };
@@ -536,4 +531,52 @@ fn deliver_file(
             Ok(())
         })
         .map_err(|_| LocalError::StaleIdentity)?
+}
+
+#[test]
+fn 日程命令按本机故障原因输出稳定错误码和处置() {
+    use ubaa_core::facade::CacheError;
+    for (cause, code, hint) in [
+        (
+            CacheError::Busy,
+            "agenda_busy",
+            "本机日程正在使用，请稍后重试",
+        ),
+        (
+            CacheError::Capacity,
+            "agenda_capacity",
+            "本次日程操作超出容量限制，请减少处理范围或数据量后重试",
+        ),
+        (
+            CacheError::Unavailable,
+            "agenda_unavailable",
+            "本机日程存储暂不可用，请检查存储访问权限后重试",
+        ),
+        (
+            CacheError::UnsupportedVersion,
+            "agenda_unsupported_version",
+            "本机日程格式暂不支持，请检查应用版本并保留原文件",
+        ),
+        (
+            CacheError::Corrupt,
+            "agenda_corrupt",
+            "本机日程无法读取，已保留原文件",
+        ),
+    ] {
+        let mut stdout = Vec::new();
+        let exit = render(
+            true,
+            "list",
+            Err(LocalError::from(cause)),
+            &mut stdout,
+            &mut Vec::new(),
+        );
+        let value: Value = serde_json::from_slice(&stdout).unwrap();
+        assert_eq!(exit, 7);
+        assert_eq!(value["schemaVersion"], crate::CLI_JSON_SCHEMA_VERSION);
+        assert_eq!(value["meta"]["accountState"], "active");
+        assert_eq!(value["error"]["code"], code);
+        assert_eq!(value["error"]["message"], hint);
+        assert_eq!(value["error"]["retryable"], false);
+    }
 }

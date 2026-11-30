@@ -10,7 +10,7 @@ use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 
 #[track_caller]
 pub(super) fn error(message: impl Into<String>) -> UbaaError {
-    UbaaError::upstream_changed(message).with_diagnostic("parse", "response_shape_invalid")
+    UbaaError::response_shape_invalid(message)
 }
 
 pub(super) fn text(map: &Map<String, Value>, keys: &[&str]) -> String {
@@ -91,6 +91,7 @@ pub(super) fn response_data(mut value: Value) -> Result<Value> {
                 false,
                 "图书馆业务会话已失效",
             )
+            .with_business_authentication()
             .with_diagnostic("authentication", "business_session_required"));
         }
         if code == Some(500) && object.get("data").is_none_or(serde_json::Value::is_null) {

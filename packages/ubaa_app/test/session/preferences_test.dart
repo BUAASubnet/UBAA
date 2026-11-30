@@ -132,6 +132,30 @@ void main() {
     expect(controller.user, isNull);
   });
 
+  test('退出后旧登录清除凭据的迟到失败不进入当前诊断', () async {
+    final backend = _LoginBackend()..rejectLogin = true;
+    final vault = _FaultVault()
+      ..clearGate = Completer<void>()
+      ..failClear = true;
+    final controller = AppController(backend: backend, credentialVault: vault);
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    controller.setUsername('fixture-student');
+    controller.setPassword('fixture-password');
+
+    final login = controller.submitLogin();
+    await vault.clearStarted.future;
+    await controller.logout();
+    controller.setUsername('fixture-next-account');
+    vault.clearGate!.complete();
+    await login;
+
+    expect(controller.phase, AppPhase.login);
+    expect(controller.loginForm.username, 'fixture-next-account');
+    expect(controller.error, isNull);
+    expect(controller.diagnostics.records, isEmpty);
+  });
+
   test('退出并清除成功后不在登录页残留账号和自动登录选项', () async {
     final vault = _FaultVault();
     final controller = AppController(

@@ -1,6 +1,11 @@
+use std::sync::Arc;
+
+use async_trait::async_trait;
+use tokio::sync::Barrier;
 use ubaa_core::facade::testing::{
-    DualSessionSnapshot, FileSessionStore, HttpMethod, RouteSessionSnapshot, SessionMutation,
-    SessionSnapshot, SessionStore, StoredCookie, VersionedSession, to_webvpn_url,
+    DualSessionSnapshot, FileSessionStore, HttpMethod, HttpRequest, HttpResponse, HttpTransport,
+    RouteSessionSnapshot, SessionMutation, SessionSnapshot, SessionStore, StoredCookie,
+    VersionedSession, sso_fixture_ticket, to_webvpn_url,
 };
 use ubaa_core::facade::{
     ConnectionMode, DualLoginInput, ErrorCode, LoginReadiness, Result, RouteClient,
@@ -407,6 +412,56 @@ async fn stale_client_cannot_recreate_a_session_cleared_by_another_process() {
     assert_eq!(next.code, ErrorCode::AuthenticationRequired);
     // 会话修订在请求前已被发现，后续无会话状态也不得再产生网络请求。
     assert_eq!(observer.requests().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn concurrent_status_checks_only_one_can_publish_the_new_session_snapshot() {
+    let barrier = Arc::new(Barrier::new(2));
+    let transport = || ConcurrentStatusTransport {
+        barrier: Arc::clone(&barrier),
+    };
+    let store = persisted_store();
+    let initial_revision = store.load_versioned().unwrap().revision;
+    let mut first =
+        RouteClient::with_transport(ConnectionMode::Direct, transport(), store.clone()).unwrap();
+    let mut second =
+        RouteClient::with_transport(ConnectionMode::Direct, transport(), store.clone()).unwrap();
+
+    let (first, second) = tokio::join!(first.auth_status(), second.auth_status());
+    let errors = [first.as_ref().err(), second.as_ref().err()];
+    assert_eq!(errors.iter().filter(|error| error.is_some()).count(), 1);
+    assert_eq!(
+        errors.iter().flatten().next().map(|error| error.code),
+        Some(ErrorCode::InternalError)
+    );
+    let saved = store.load_versioned().unwrap();
+    assert_eq!(saved.revision, initial_revision + 1);
+    assert_eq!(saved.snapshot.unwrap().cookies[0].name, "SESSION");
+}
+
+struct ConcurrentStatusTransport {
+    barrier: Arc<Barrier>,
+}
+
+#[async_trait]
+impl HttpTransport for ConcurrentStatusTransport {
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+        if let Some(response) = sso_fixture_ticket(&request) {
+            return Ok(response);
+        }
+        assert_eq!(request.method, HttpMethod::Get);
+        assert!(
+            request
+                .url
+                .starts_with("https://sso.buaa.edu.cn/serviceValidate?")
+        );
+        self.barrier.wait().await;
+        Ok(response(
+            200,
+            &request.url,
+            r#"{"code":0,"data":{"name":"Fixture User","schoolid":"TEST-0001","username":"fixture-user"}}"#,
+        ))
+    }
 }
 
 #[tokio::test]

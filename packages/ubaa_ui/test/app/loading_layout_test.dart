@@ -1,3 +1,4 @@
+import 'package:ubaa_ui/src/features/libbook/detail_view.dart';
 import '../support/home_harness.dart';
 import '../support/home_todos.dart';
 import 'dart:async';
@@ -203,14 +204,11 @@ void main() {
     Future<void> mount(FeatureSnapshot snapshot) => tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: FeatureDetailView(
-            feature: FeatureId.libbook,
+          body: LibbookDetailView(
             snapshot: snapshot,
-            bykcFilters: const BykcCourseFilters.defaults(),
-            onBykcFiltersChanged: (_) {},
             onBack: () {},
             onRetry: () async {},
-            onLibbookCancelWrite: (_) async {
+            onCancel: (_) async {
               writes++;
             },
           ),
@@ -283,8 +281,6 @@ void main() {
           body: FeatureDetailView(
             feature: FeatureId.signin,
             snapshot: snapshot,
-            bykcFilters: const BykcCourseFilters.defaults(),
-            onBykcFiltersChanged: (_) {},
             onBack: () {},
             onRetry: () async {},
           ),

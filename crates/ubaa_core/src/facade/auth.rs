@@ -1,8 +1,9 @@
 //! 聚合认证、状态与注销流程。
 
 use crate::domain::{
-    AuthStatus, ConnectionMode, DualLoginInput, DualLoginPreparation, LoginInput, LoginOutcome,
-    LoginReadiness, RouteLoginResult, RouteLoginState, SafeError, UserProfile,
+    AuthStatus, ConnectionMode, DualLoginInput, DualLoginPreparation, InteractiveLoginHandle,
+    LoginInput, LoginOutcome, LoginReadiness, RouteLoginResult, RouteLoginState, SafeError,
+    UserProfile,
 };
 use crate::error::{Result, UbaaError};
 use crate::features::user;
@@ -11,8 +12,8 @@ use crate::session::DualSessionCoordinator;
 use super::client::UbaaClient;
 use super::types::{Operation, RoutedResult};
 
-pub(super) enum RequiredLoginKind {
-    Explicit,
+pub(super) enum RequiredLoginKind<'a> {
+    Explicit(Option<&'a InteractiveLoginHandle>),
     BoundRecovery,
 }
 
@@ -53,7 +54,21 @@ impl UbaaClient {
         route: ConnectionMode,
         input: LoginInput,
     ) -> Result<super::types::CallerPinned<UserProfile>> {
-        self.login_required_route_with_kind(route, input, RequiredLoginKind::Explicit)
+        self.login_required_route_with_kind(route, input, RequiredLoginKind::Explicit(None))
+            .await
+    }
+
+    /// 使用宿主在排队前登记的登录意图认证固定路线。
+    ///
+    /// # Errors
+    /// 排队期间被撤销或认证失败时返回稳定错误。
+    pub async fn login_required_route_for(
+        &mut self,
+        login: &InteractiveLoginHandle,
+        route: ConnectionMode,
+        input: LoginInput,
+    ) -> Result<super::types::CallerPinned<UserProfile>> {
+        self.login_required_route_with_kind(route, input, RequiredLoginKind::Explicit(Some(login)))
             .await
     }
 
@@ -61,15 +76,13 @@ impl UbaaClient {
         &mut self,
         route: ConnectionMode,
         input: LoginInput,
-        kind: RequiredLoginKind,
+        kind: RequiredLoginKind<'_>,
     ) -> Result<super::types::CallerPinned<UserProfile>> {
-        self.verified_login = None;
         let generation = match kind {
-            RequiredLoginKind::Explicit => self
-                .raw_diagnostics
-                .begin_explicit(self.raw_diagnostics.generation(), || true),
+            RequiredLoginKind::Explicit(login) => self.begin_explicit_login_diagnostics(login)?,
             RequiredLoginKind::BoundRecovery => self.raw_diagnostics.generation(),
         };
+        self.verified_login = None;
         self.guard_latest_session_ownership()?;
         self.runtime_for(route).check_school_requests()?;
         let expected = input.username.trim().to_owned();
@@ -127,12 +140,52 @@ impl UbaaClient {
     ///
     /// 双路线会话所有权或协调状态发生冲突时返回错误；单路线认证失败保留在返回结果中。
     pub async fn login(&mut self, input: DualLoginInput) -> Result<LoginOutcome> {
+        self.login_explicit(input, None).await
+    }
+
+    /// 使用宿主在排队前登记的登录意图执行双路线登录。
+    ///
+    /// # Errors
+    /// 排队期间被撤销或认证流程失败时返回稳定错误。
+    pub async fn login_for(
+        &mut self,
+        login: &InteractiveLoginHandle,
+        input: DualLoginInput,
+    ) -> Result<LoginOutcome> {
+        self.login_explicit(input, Some(login)).await
+    }
+
+    fn begin_explicit_login_diagnostics(
+        &self,
+        login: Option<&InteractiveLoginHandle>,
+    ) -> Result<u64> {
+        if let Some(login) = login {
+            login.ensure_owner(&self.interactive.cancellation)?;
+        }
         let generation = self
             .raw_diagnostics
-            .begin_explicit(self.raw_diagnostics.generation(), || true);
+            .begin_explicit(self.raw_diagnostics.generation(), || {
+                login.is_none_or(InteractiveLoginHandle::is_active)
+            });
+        if let Some(login) = login {
+            login.ensure_active()?;
+        }
+        Ok(generation)
+    }
+
+    async fn login_explicit(
+        &mut self,
+        input: DualLoginInput,
+        login: Option<&InteractiveLoginHandle>,
+    ) -> Result<LoginOutcome> {
+        let generation = self.begin_explicit_login_diagnostics(login)?;
         self.guard_latest_session_ownership()?;
         self.check_school_requests()?;
-        self.clear_interactive_context();
+        if login.is_some() {
+            self.clear_interactive_state();
+        } else {
+            self.clear_interactive_context();
+        }
         let mut routes = Vec::with_capacity(2);
         let mut profile = None;
         let mut identities = Vec::new();

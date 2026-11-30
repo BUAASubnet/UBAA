@@ -103,6 +103,11 @@ mixin ControllerReadActions on ControllerState {
   Future<void> refreshHome({Iterable<FeatureId>? only}) =>
       internalUserSchoolAction(() => internalRefreshHome(only: only));
 
+  /// 进入日程时补齐当前周课表，沿用首页的读取与整学期保存流程。
+  Future<void> ensureAgendaSchedule() async {
+    await loadHomeSupplement(HomeSupplement.currentWeek);
+  }
+
   /// 刷新日程学校来源，不依赖首页是否仍挂在界面中。
   Future<void> refreshSchoolAgenda() =>
       internalUserSchoolAction(() => controllerRefreshSchoolAgenda(this));

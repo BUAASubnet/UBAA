@@ -72,8 +72,18 @@ List<(AgendaEntry, DateTime?)> agendaMergeCourses(List<AgendaEntry> sorted) {
   return out;
 }
 
+FeatureId agendaFeatureId(AgendaFeature feature) => switch (feature) {
+  AgendaFeature.bykc => FeatureId.bykc,
+  AgendaFeature.spoc => FeatureId.spoc,
+  AgendaFeature.judge => FeatureId.judge,
+  AgendaFeature.cgyy => FeatureId.cgyy,
+  AgendaFeature.signin => FeatureId.signin,
+  AgendaFeature.exam => FeatureId.exam,
+  AgendaFeature.ygdk => FeatureId.ygdk,
+  AgendaFeature.schedule => FeatureId.schedule,
+};
+
 FeatureReadNavigation agendaNavigation(AgendaNavigation n) {
-  final feature = FeatureId.values.byName(n.feature.name);
   final query = switch (n.feature) {
     AgendaFeature.schedule => FeatureQuery(
       view: FeatureQueryView.summary,
@@ -104,9 +114,12 @@ FeatureReadNavigation agendaNavigation(AgendaNavigation n) {
       view: FeatureQueryView.signinPending,
     ),
     AgendaFeature.cgyy => const FeatureQuery(view: FeatureQueryView.cgyyOrders),
-    _ => const FeatureQuery(),
+    AgendaFeature.ygdk => const FeatureQuery(),
   };
-  return FeatureReadNavigation(feature: feature, query: query);
+  return FeatureReadNavigation(
+    feature: agendaFeatureId(n.feature),
+    query: query,
+  );
 }
 
 ConnectionMode agendaRoute(

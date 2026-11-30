@@ -113,7 +113,8 @@ async fn get_terms_undergraduate(runtime: &mut crate::runtime::ClientRuntime) ->
         "schedule",
     )
     .await?;
-    super::check_response(&response, "schedule")?;
+    super::check_response(&response, "schedule")
+        .map_err(UbaaError::with_main_session_invalidated)?;
     parse_terms(&super::body(&response))
 }
 
@@ -156,7 +157,8 @@ async fn weeks_body(runtime: &mut crate::runtime::ClientRuntime, term: &str) -> 
         "schedule",
     )
     .await?;
-    super::check_response(&response, "schedule")?;
+    super::check_response(&response, "schedule")
+        .map_err(UbaaError::with_main_session_invalidated)?;
     Ok(super::body(&response))
 }
 
@@ -200,7 +202,8 @@ async fn week_body(
         ],
     )
     .await?;
-    super::check_response(&response, "schedule")?;
+    super::check_response(&response, "schedule")
+        .map_err(UbaaError::with_main_session_invalidated)?;
     Ok(super::body(&response))
 }
 
@@ -250,7 +253,8 @@ async fn get_today_after_portal(
         "schedule",
     )
     .await?;
-    super::check_response(&response, "schedule")?;
+    super::check_response(&response, "schedule")
+        .map_err(UbaaError::with_main_session_invalidated)?;
     parse_today(&super::body(&response))
 }
 
@@ -279,7 +283,7 @@ pub(crate) async fn get_exam(
         "exam",
     )
     .await?;
-    super::check_response(&response, "exam")?;
+    super::check_response(&response, "exam").map_err(UbaaError::with_main_session_invalidated)?;
     parse_exam(&super::body(&response))
 }
 
@@ -319,7 +323,8 @@ async fn probe_undergraduate_portal(
 async fn activate_undergraduate_portal(runtime: &mut crate::runtime::ClientRuntime) -> Result<()> {
     let response =
         super::get_with_redirects(runtime, runtime.url(AAS_LOGIN_URL)?, &[], "schedule").await?;
-    super::check_response(&response, "schedule")?;
+    super::check_response(&response, "schedule")
+        .map_err(UbaaError::with_main_session_invalidated)?;
     let final_url = crate::connection::from_webvpn_url(&response.final_url)
         .unwrap_or_else(|_| response.final_url.clone());
     let final_url = url::Url::parse(&final_url).map_err(|_| {
@@ -364,7 +369,8 @@ fn classify_undergraduate_portal(response: &crate::ports::HttpResponse) -> Resul
             ErrorKind::Authentication,
             false,
             "本科教务门户需要认证",
-        ));
+        )
+        .with_main_session_invalidated());
     }
     if response.final_url.contains("/jwapp/sys/byrhmhsy/") {
         return Err(UbaaError::new(

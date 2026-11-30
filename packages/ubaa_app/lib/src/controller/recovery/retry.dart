@@ -15,10 +15,16 @@ import '../state/types.dart' show AppPhase, SessionRecoveryStatus;
 bool controllerTemporaryRecoveryFailure(Object? error) {
   final UbaaErrorCode code;
   if (error is BackendException) {
-    if (error.accountMismatch || error.retryable == false) return false;
+    if (error.accountMismatch ||
+        error.retryable == false ||
+        error.diagnostic?.reason == 'cache_busy') {
+      return false;
+    }
     code = error.code;
   } else if (error is UiError) {
-    if (!error.retryable) return false;
+    if (!error.retryable || error.diagnostic?.reason == 'cache_busy') {
+      return false;
+    }
     code = error.code;
   } else {
     return false;

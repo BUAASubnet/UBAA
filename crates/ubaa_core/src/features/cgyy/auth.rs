@@ -39,7 +39,8 @@ pub(super) async fn ensure_login(runtime: &mut ClientRuntime) -> Result<String> 
         super::super::get_with_redirects(runtime, runtime.url(LOGIN_URL)?, &[], "研讨室预约")
             .await?;
     log_response(runtime, "business_login.sso", &response);
-    super::super::check_response(&response, "研讨室预约")?;
+    super::super::check_response(&response, "研讨室预约")
+        .map_err(UbaaError::with_business_authentication)?;
     let Some(sso_token) = get_sso_token(runtime).await? else {
         warn!(target: "ubaa::cgyy", operation = "business_login.sso", route = ?runtime.mode(), sso_cookie_present = false, "Cgyy SSO 响应未写入令牌 Cookie");
         return Err(authentication_error("未获取到研讨室预约 SSO 令牌"));
@@ -52,7 +53,9 @@ pub(super) async fn ensure_login(runtime: &mut ClientRuntime) -> Result<String> 
         BTreeMap::new(),
         None,
     )?;
-    request.headers.insert("Sso-Token".into(), sso_token);
+    request
+        .headers
+        .insert("Sso-Token".into(), sso_token.clone());
     debug!(
         target: "ubaa::cgyy",
         operation = "business_login.api",
@@ -62,7 +65,13 @@ pub(super) async fn ensure_login(runtime: &mut ClientRuntime) -> Result<String> 
     );
     let response = runtime.request(request).await?;
     log_response(runtime, "business_login.api", &response);
-    super::super::check_response(&response, "研讨室预约")?;
+    if let Err(error) = super::super::check_response(&response, "研讨室预约") {
+        let error = UbaaError::with_business_authentication(error);
+        if error.is_business_authentication() {
+            runtime.clear_cookie_if_matches(SSO_COOKIE, LOGIN_URL, &sso_token)?;
+        }
+        return Err(error);
+    }
     let value = data(&super::super::body(&response))?;
     let token = value
         .get("token")
@@ -123,9 +132,15 @@ pub(super) async fn business_request(
                 info!(target: "ubaa::cgyy", feature = "cgyy", operation, attempt = attempt + 1, elapsed_ms = elapsed_millis(started), "Cgyy 请求成功");
                 return Ok(super::super::body(&response));
             }
-            Err(error) if attempt == 0 && error.code == ErrorCode::AuthenticationRequired => {
+            Err(error) if error.is_business_authentication() => {
+                runtime
+                    .feature_state()
+                    .cgyy
+                    .clear_credential_if_matches(&access_token);
+                if attempt != 0 {
+                    return Err(error);
+                }
                 warn!(target: "ubaa::cgyy", feature = "cgyy", operation, attempt = attempt + 1, error_code = ?error.code, "Cgyy 业务会话失效，清理令牌并重试");
-                runtime.feature_state().cgyy.clear();
             }
             Err(error) => {
                 warn!(target: "ubaa::cgyy", feature = "cgyy", operation, attempt = attempt + 1, elapsed_ms = elapsed_millis(started), error_code = ?error.code, "Cgyy 请求失败");
@@ -209,4 +224,5 @@ fn authentication_error(message: &str) -> UbaaError {
         false,
         message,
     )
+    .with_business_authentication()
 }

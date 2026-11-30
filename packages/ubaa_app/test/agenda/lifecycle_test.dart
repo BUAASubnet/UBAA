@@ -133,6 +133,52 @@ void main() {
     expect(first.data.active, isFalse);
   });
 
+  test('显式重建工厂等待期间先撤销旧日程引用和迟到读取', () async {
+    final first = _RebuildBackend();
+    final next = _RebuildBackend();
+    final factoryStarted = Completer<void>();
+    final factoryGate = Completer<UbaaBackend>();
+    final controller = AppController(
+      backend: first,
+      backendFactory: () {
+        factoryStarted.complete();
+        return factoryGate.future;
+      },
+      localAccountStore: await support.savedAccounts(),
+    );
+    addTearDown(controller.dispose);
+    await rebuild.cachedHome(controller, first);
+    await first.agenda.unsyncedCount();
+    final account = first.agenda.accountId;
+    first.data.countStarted = Completer<void>();
+    first.data.countGate = Completer<int>();
+    final reading = first.agenda.unsyncedCount();
+    await first.data.countStarted.future;
+    final rebuilding = controller.rebuildBackend();
+    try {
+      await factoryStarted.future;
+      final rejected = expectLater(
+        reading,
+        throwsA(
+          isA<AgendaException>().having(
+            (error) => error.failure,
+            '旧实例迟到结果',
+            AgendaFailure.superseded,
+          ),
+        ),
+      );
+      first.data.countGate!.complete(99);
+      await rejected;
+      expect(first.agenda.accountId, isNull);
+    } finally {
+      factoryGate.complete(next);
+      await rebuilding;
+    }
+    expect(await rebuilding, isTrue);
+    expect(controller.agenda, same(next.agenda));
+    expect(next.agenda.accountId, account);
+  });
+
   test('日程停用尚未返回也先持久禁止账号自动恢复', () async {
     final accounts = _MissingKey(await support.savedAccounts());
     final backend = _Backend();
@@ -423,7 +469,7 @@ class _Agenda implements AgendaBackend, AgendaSyncBackend {
   final accounts = <String>[];
   Object? openError;
   Completer<int>? countGate;
-  final countStarted = Completer<void>();
+  var countStarted = Completer<void>();
   Completer<void>? openGate;
   final openStarted = Completer<void>();
   bool active = false;

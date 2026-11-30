@@ -27,27 +27,22 @@ Future<FeatureResult> _loadHomeDay(
       ),
     );
   }
-  var cache = owner.internalCurrentHomeCache;
-  if (cache == null) {
-    cache = HomeSupplementCache(
-      backend,
-      owner.internalLifecycleEpoch,
-      owner.internalReadCacheEpoch,
-    );
-    owner.internalReadCaches.home = cache;
-  }
+  final cache = owner.internalReadCaches.homeFor(
+    backend,
+    owner.internalLifecycleEpoch,
+    owner.internalReadCacheEpoch,
+  );
   final previous = cache.days[date];
   if (previous != null && (previous.pending || !force))
     return previous.completer.future;
   final entry = HomeSupplementEntry();
   cache.days[date] = entry;
-  final activeCache = cache;
   final scope = owner.internalCaptureReadScope();
   bool current() =>
       scope.isCurrent &&
       owner.internalPhase == AppPhase.home &&
-      identical(owner.internalReadCaches.home, activeCache) &&
-      identical(activeCache.days[date], entry);
+      owner.internalReadCaches.ownsHome(cache) &&
+      identical(cache.days[date], entry);
   unawaited(() async {
     try {
       var result = await _fetchHomeDay(owner, day, force, current);

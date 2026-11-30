@@ -42,12 +42,12 @@ mixin ControllerCgyyPurposes on ControllerState {
         (previous.pending || !forceRefresh)) {
       return previous.completer.future;
     }
-    final cache = CgyyPurposeCache(
+    final cache = internalReadCaches.purposesFor(
       internalBackend,
       internalLifecycleEpoch,
       internalReadCacheEpoch,
+      replace: forceRefresh,
     );
-    internalReadCaches.purposes = cache;
     unawaited(internalFetchCgyyPurposes(cache));
     return cache.completer.future;
   }
@@ -112,9 +112,6 @@ mixin ControllerCgyyPurposes on ControllerState {
             : UbaaErrorMapper.fromCode(UbaaErrorCode.operationConflict),
       );
     }
-    cache.pending = false;
-    if (result.error != null && identical(internalReadCaches.purposes, cache))
-      internalReadCaches.purposes = null;
-    cache.completer.complete(result);
+    internalReadCaches.finishPurposes(cache, result);
   }
 }

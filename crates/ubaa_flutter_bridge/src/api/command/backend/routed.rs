@@ -231,14 +231,13 @@ impl RoutedCliBackend for CommandBackend<'_> {
     async fn libbook_libraries(&mut self, day: &str) -> RoutedResult<Vec<LibBookLibrary>> {
         current_core!(self, guard, client);
         if let Some(cache) = self.cache {
-            return project(
+            return cache::project_libbook_list(
                 client
                     .refresh_cached_libbook(
                         &cache.cache,
                         core::LibBookCacheQuery::Libraries { day: day.into() },
                     )
-                    .await
-                    .map(|v| v.result),
+                    .await,
                 cache::libbook_libraries,
             );
         }
@@ -253,7 +252,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     ) -> RoutedResult<Vec<LibBookArea>> {
         current_core!(self, guard, client);
         if let Some(cache) = self.cache {
-            return project(
+            return cache::project_libbook_list(
                 client
                     .refresh_cached_libbook(
                         &cache.cache,
@@ -263,8 +262,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
                             day: day.into(),
                         },
                     )
-                    .await
-                    .map(|v| v.result),
+                    .await,
                 cache::libbook_areas,
             );
         }
@@ -299,7 +297,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     ) -> RoutedResult<Vec<LibBookSeat>> {
         current_core!(self, guard, client);
         if let Some(cache) = self.cache {
-            return project(
+            return cache::project_libbook_list(
                 client
                     .refresh_cached_libbook(
                         &cache.cache,
@@ -310,8 +308,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
                             end_time: end_time.into(),
                         },
                     )
-                    .await
-                    .map(|v| v.result),
+                    .await,
                 cache::libbook_seats,
             );
         }

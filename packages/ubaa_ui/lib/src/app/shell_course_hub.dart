@@ -46,11 +46,11 @@ extension _ShellCourseHub on _UbaaMainShellState {
       onOpenFeature: _openFeatureList,
       onRefresh: widget.onRefreshCourseHub,
       onSetJudgeLink: widget.onSetJudgeLink,
-      classroomAccess: widget.spocClassroomAccess,
-      filesAccess: widget.spocFilesAccess,
-      onFetchSigninQr: widget.onFetchSigninQr,
-      onSaveSigninQr: widget.onSaveSigninQr,
-      onCheckSigninStatus: widget.onCheckSigninStatus,
+      classroomAccess: widget.assignmentAccess.classroom,
+      filesAccess: widget.assignmentAccess.files,
+      onFetchSigninQr: widget.signinAccess.fetchQr,
+      onSaveSigninQr: widget.signinAccess.saveQr,
+      onCheckSigninStatus: widget.signinAccess.checkStatus,
     ),
   );
 
