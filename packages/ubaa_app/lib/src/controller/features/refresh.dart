@@ -13,7 +13,7 @@ import 'package:ubaa_app/src/controller/error_mapper.dart';
 import '../reads/judge_projection.dart' show controllerRetainJudgePartial;
 import '../state/models.dart'
     show ProgressiveScope, controllerHomeDefaultFeatures;
-import '../state/state.dart' show ControllerState;
+import '../state/state.dart' show AsyncOperationScope, ControllerState;
 import '../state/types.dart' show SessionRecoveryStatus;
 
 mixin ControllerRefresh on ControllerState {
@@ -24,6 +24,7 @@ mixin ControllerRefresh on ControllerState {
     bool firstBatch = false,
   }) async {
     if (internalDisposed || internalClearingBusinessCache) return;
+    final batchScope = AsyncOperationScope.capture(this);
     // 考试随首页主来源启动，完整读取和身份复用批次仍等考试收尾。
     bool waitsForFirstBatch(FeatureId feature) =>
         firstBatch &&
@@ -99,30 +100,36 @@ mixin ControllerRefresh on ControllerState {
         return loading;
       }),
     ]);
-    final complete = all.then<void>((_) {}).whenComplete(() async {
-      if (batchBackend != null && batch != null) {
-        try {
-          await batchBackend.endHomeRecoveryBatch(await batch);
-        } on Object catch (error) {
-          if (!internalDisposed && identical(internalBackend, batchBackend)) {
-            internalRecordFailure(error, DiagnosticOperation.read);
-          }
-        } finally {
-          if (identical(internalHomeRecoveryBatch, batch))
-            internalHomeRecoveryBatch = null;
-        }
-      }
-    });
+    final complete = all
+        .then<void>((_) {})
+        .whenComplete(() => _finishHomeBatch(batchBackend, batch, batchScope));
     if (firstBatch) {
       unawaited(
         complete.catchError((Object error) {
-          if (!internalDisposed)
+          if (batchScope.isCurrent)
             internalRecordFailure(error, DiagnosticOperation.read);
         }),
       );
       await Future.wait(visible);
     } else {
       await complete;
+    }
+  }
+
+  Future<void> _finishHomeBatch(
+    HomeRecoveryBatchBackend? backend,
+    Future<int>? batch,
+    AsyncOperationScope scope,
+  ) async {
+    if (backend == null || batch == null) return;
+    try {
+      await backend.endHomeRecoveryBatch(await batch);
+    } on Object catch (error) {
+      if (scope.isCurrent)
+        internalRecordFailure(error, DiagnosticOperation.read);
+    } finally {
+      if (identical(internalHomeRecoveryBatch, batch))
+        internalHomeRecoveryBatch = null;
     }
   }
 
@@ -338,6 +345,12 @@ mixin ControllerRefresh on ControllerState {
                 lifecycleEpoch,
               )),
     );
+    final homeDelivery =
+        query == null &&
+            !writeReadback &&
+            controllerHomeDefaultFeatures.contains(feature)
+        ? AsyncOperationScope.capture(this, contextCurrent: () => scope.valid)
+        : null;
     scope.refreshActiveDetails =
         feature == FeatureId.judge &&
         (internalSchoolPrompt != null ||
@@ -433,7 +446,7 @@ mixin ControllerRefresh on ControllerState {
             scope,
             writeReadback: writeReadback,
             onBatch: (batch) {
-              if (!scope.valid) return;
+              if (!scope.valid || homeDelivery?.isCurrent == false) return;
               final result = controllerRetainJudgePartial(
                 feature,
                 query == null
@@ -477,6 +490,8 @@ mixin ControllerRefresh on ControllerState {
               if (!visible.isCompleted) visible.complete();
             },
           );
+      // 恢复工厂仍在等待时，会话代次可能还没有变化。
+      if (homeDelivery?.isCurrent == false) return;
       final displayed = query == null
           ? internalHomeDefaults[feature]!
           : internalSnapshots[feature]!;
@@ -520,7 +535,7 @@ mixin ControllerRefresh on ControllerState {
         latency: DateTime.now().difference(started),
       );
     } on Object catch (error, stackTrace) {
-      if (error is ReadCancelled) return;
+      if (error is ReadCancelled || homeDelivery?.isCurrent == false) return;
       final featureCurrent = internalIsFeatureLoadCurrent(
         feature,
         generation,
@@ -568,30 +583,48 @@ mixin ControllerRefresh on ControllerState {
         latency: DateTime.now().difference(started),
       );
     } finally {
-      if (completed && scope.valid) {
-        // 写后核对本身不提示，明确加入该读取的用户操作仍接收拒绝结果。
-        if (!writeReadback) internalReportSchoolRejection(outcome);
-        for (final report in scope.joinedSchoolPrompts) {
-          report(outcome);
-        }
-      }
-      if (completed && scope.valid && !writeReadback) {
-        internalFinishBusinessAttempt(
-          feature,
-          query,
-          generation,
-          lifecycleEpoch,
-          outcome,
-        );
-      }
-      scope.completed = completed && scope.valid;
-      scope.cancel();
-      internalReadScopes.remove(scope);
-      if (!scope.completion.isCompleted) scope.completion.complete();
-      if (!visible.isCompleted) visible.complete();
-      internalSyncRecoveryRetries();
+      _finishFeatureLoad(
+        scope,
+        generation,
+        lifecycleEpoch,
+        completed: completed && homeDelivery?.isCurrent != false,
+        writeReadback: writeReadback,
+        outcome: outcome,
+      );
     }
     internalNotify();
+  }
+
+  void _finishFeatureLoad(
+    ProgressiveScope scope,
+    int generation,
+    int lifecycleEpoch, {
+    required bool completed,
+    required bool writeReadback,
+    required UiError? outcome,
+  }) {
+    if (completed && scope.valid) {
+      // 写后核对本身不提示，明确加入该读取的用户操作仍接收拒绝结果。
+      if (!writeReadback) internalReportSchoolRejection(outcome);
+      for (final report in scope.joinedSchoolPrompts) {
+        report(outcome);
+      }
+    }
+    if (completed && scope.valid && !writeReadback) {
+      internalFinishBusinessAttempt(
+        scope.feature,
+        scope.query,
+        generation,
+        lifecycleEpoch,
+        outcome,
+      );
+    }
+    scope.completed = completed && scope.valid;
+    scope.cancel();
+    internalReadScopes.remove(scope);
+    if (!scope.completion.isCompleted) scope.completion.complete();
+    if (!scope.firstResult.isCompleted) scope.firstResult.complete();
+    internalSyncRecoveryRetries();
   }
 
   @internal

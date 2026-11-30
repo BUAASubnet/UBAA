@@ -5,10 +5,57 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_test_support/async_pause.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
 import 'fakes.dart';
 
 void main() {
+  for (final fails in [false, true]) {
+    test('继任工厂等待期间旧首页来源的${fails ? "失败" : "成功"}不交付', () async {
+      final reading = AsyncPause();
+      final factory = AsyncPause();
+      final previous = _PausedHomeBackend(
+        '旧首页来源',
+        pause: reading,
+        fails: fails,
+      );
+      final next = _PausedHomeBackend('新首页来源');
+      final controller = AppController(
+        backend: previous,
+        backendFactory: () async {
+          await factory.pause();
+          return next;
+        },
+        localAccountStore: await support.savedAccounts(),
+      );
+      addTearDown(controller.dispose);
+      await cachedHome(controller, previous);
+      await controller.recoverSession(refreshHomeAfter: false);
+      final pending = controller.refreshHome(only: [FeatureId.spoc]);
+      await reading.reached;
+
+      previous.dead = true;
+      final recovering = controller.recoverSession(refreshHomeAfter: false);
+      await factory.reached;
+      final home = controller.homeSnapshots[FeatureId.spoc];
+      final feature = controller.snapshots[FeatureId.spoc];
+      final diagnostics = controller.diagnostics.records.toList();
+      reading.release();
+      await pending;
+      expect(controller.homeSnapshots[FeatureId.spoc], same(home));
+      expect(controller.snapshots[FeatureId.spoc], same(feature));
+      expect(controller.diagnostics.records, diagnostics);
+
+      factory.release();
+      await recovering;
+      await controller.refreshHome(only: [FeatureId.spoc]);
+      expect(
+        controller.homeSnapshots[FeatureId.spoc]!.details.single.title,
+        '新首页来源',
+      );
+    });
+  }
+
   test('同账号刷新重建客户端时保留已展示待办，退出后立即清空', () async {
     final first = _TodoBackend()..dead = true;
     final next = _TodoBackend();
@@ -267,4 +314,25 @@ class _RawClient implements BridgeClient {
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _PausedHomeBackend extends Backend implements ProgressiveReadBackend {
+  _PausedHomeBackend(this.title, {this.pause, this.fails = false});
+  final String title;
+  final AsyncPause? pause;
+  final bool fails;
+
+  @override
+  Future<FeatureReadTask?> beginFeatureRead(
+    FeatureId feature,
+    FeatureQuery? query,
+  ) async => null;
+
+  @override
+  Future<FeatureResult> loadFeature(FeatureId feature) async {
+    if (feature != FeatureId.spoc) return const FeatureResult.empty();
+    await pause?.pause();
+    if (fails) throw const BackendException(UbaaErrorCode.networkError);
+    return FeatureResult.success(details: [FeatureDetail(title: title)]);
+  }
 }
