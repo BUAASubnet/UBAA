@@ -47,6 +47,7 @@ class PagedResults {
   }
 
   void cancelPending() {
+    final hadPending = _expected != null || _recovery != null;
     generation++;
     _expected = null;
     error = null;
@@ -61,7 +62,8 @@ class PagedResults {
         overview: readonlyFeatureOverview(base.overview),
       );
       _recoveryLastPage = base.pagination?.page ?? 1;
-      _recovery = _recoveryLastPage > 1 ? PagedResults() : null;
+      // 恢复可能先返回被撤销的续页；即使只展示过首页，也要从首页重建。
+      _recovery = _recoveryLastPage > 1 || hadPending ? PagedResults() : null;
       _recoveryQuery = null;
     }
   }

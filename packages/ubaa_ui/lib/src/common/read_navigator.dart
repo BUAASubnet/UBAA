@@ -581,7 +581,8 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
     if (next == null) return;
     final generation = frame.feed.generation;
     setState(() {
-      frame.requestingMore = true;
+      frame._requestingMoreGeneration = generation;
+      frame.moreInterrupted = false;
       frame.query = next;
     });
     try {
@@ -594,21 +595,19 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
     } finally {
       // 宿主状态通知在下一帧传入，不能把尚未构建的成功响应当成失败。
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+        if (!mounted || generation != frame.feed.generation) return;
         setState(() {
-          frame.requestingMore = false;
+          frame._requestingMoreGeneration = null;
           final interrupted = frame.moreInterrupted;
           frame.moreInterrupted = false;
-          if (generation == frame.feed.generation && frame.feed.loading) {
+          if (frame.feed.loading) {
             // 被选退课打断的续载不算失败；列表回到续载前的内容。
             interrupted ? frame.feed.abandon() : frame.feed.fail();
             if (frame.feed.snapshot != null)
               frame.snapshot = frame.feed.snapshot!;
           }
         });
-        if (generation == frame.feed.generation &&
-            frame.feed.recoveryQuery != null)
-          _scheduleRecoveryRead(frame);
+        if (frame.feed.recoveryQuery != null) _scheduleRecoveryRead(frame);
       });
       if (mounted) setState(() {});
     }
@@ -938,7 +937,8 @@ class _ReadFrame {
     if (!preservePosition) paginationGeneration++;
   }
 
-  bool requestingMore = false;
+  int? _requestingMoreGeneration;
+  bool get requestingMore => _requestingMoreGeneration == feed.generation;
   bool needsReload = false;
   final pageKey = GlobalKey<FeatureDetailViewState>();
   final scheduleFlowKey = GlobalKey<ScheduleFlowState>();
