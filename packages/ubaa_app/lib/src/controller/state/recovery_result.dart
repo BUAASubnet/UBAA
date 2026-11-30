@@ -21,10 +21,12 @@ final class ControllerRecoveredSession extends ControllerRecoveryResult {
   const ControllerRecoveredSession(
     this.profile,
     this.deliveryScope, {
+    this.applyRouteSettings,
     this.sharedBindingRebound = false,
   });
   final UserSummary profile;
   final RecoveryScope? deliveryScope;
+  final void Function()? applyRouteSettings;
   final bool sharedBindingRebound;
   @override
   SessionRecoveryStatus get status => SessionRecoveryStatus.ready;

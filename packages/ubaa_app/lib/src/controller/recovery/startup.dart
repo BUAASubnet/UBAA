@@ -250,10 +250,10 @@ mixin ControllerOfflineStartup on ControllerState {
           await internalRejectMismatchedAccount();
           return null;
         }
-        await internalRefreshRouteSettings();
         result = ControllerRecoveredSession(
           profile,
           requiredRecovery?.scope,
+          applyRouteSettings: await internalReadRouteSettings(),
           sharedBindingRebound: requiredRecovery?.sharedBindingRebound ?? false,
         );
       }
@@ -366,7 +366,11 @@ mixin ControllerOfflineStartup on ControllerState {
       final session = result.forSession(targetOnly: request.targetOnly);
       internalSessionRecoveryStatus = session.status;
       internalError = session.error;
-      if (result case ControllerRecoveredSession(:final profile)) {
+      if (result case ControllerRecoveredSession(
+        :final profile,
+        :final applyRouteSettings,
+      )) {
+        applyRouteSettings?.call();
         internalUser = profile;
         internalInvalidateReadPlansAfterLogin(request);
       }

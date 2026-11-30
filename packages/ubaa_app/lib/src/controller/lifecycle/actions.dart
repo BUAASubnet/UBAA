@@ -12,7 +12,7 @@ import 'package:ubaa_app/src/contracts/query.dart';
 import 'package:ubaa_app/src/contracts/routing.dart';
 import 'package:ubaa_app/src/controller/error_mapper.dart';
 import '../state/activity.dart';
-import '../state/state.dart' show ControllerState;
+import '../state/state.dart' show AsyncOperationScope, ControllerState;
 import '../state/types.dart' show AppPhase, SessionRecoveryStatus;
 import 'app_service.dart' show ControllerAppService;
 
@@ -357,26 +357,33 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
   }
 
   @internal
-  Future<void> internalRefreshRouteSettings() async {
-    final scope = internalCaptureSessionScope();
-    if (scope.backend case final RouteSettingsBackend routeBackend) {
+  Future<VoidCallback?> internalReadRouteSettings() async {
+    final scope = AsyncOperationScope.capture(this);
+    if (internalBackend case final RouteSettingsBackend routeBackend) {
       try {
         final settings = await routeBackend.routeSettings();
-        if (!scope.isCurrent) return;
-        internalApplyRouteSettings(settings);
+        return () {
+          if (scope.isCurrent) internalApplyRouteSettings(settings);
+        };
       } on Object catch (error, stackTrace) {
-        if (!scope.isCurrent) return;
-        // 登录已经成功时，路线状态读取失败不能把账号重新置为失败；清空
-        // 不确定的活动槽位，后续读取仍由 Core 返回实际错误。
-        internalActiveRoutes = const <ConnectionMode>[];
-        internalRecordFailure(
-          error,
-          DiagnosticOperation.routeChange,
-          stackTrace: stackTrace,
-        );
+        return () {
+          if (!scope.isCurrent) return;
+          // 已核实的身份仍有效，只清空不确定的活动槽位并记录错误。
+          internalActiveRoutes = const <ConnectionMode>[];
+          internalRecordFailure(
+            error,
+            DiagnosticOperation.routeChange,
+            stackTrace: stackTrace,
+          );
+        };
       }
     }
+    return null;
   }
+
+  @internal
+  Future<void> internalRefreshRouteSettings() async =>
+      (await internalReadRouteSettings())?.call();
 
   @internal
   void internalSetPhase(AppPhase phase) {
