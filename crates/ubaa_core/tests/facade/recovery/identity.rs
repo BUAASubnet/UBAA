@@ -82,22 +82,83 @@ default = "{policy}"
 }
 
 #[tokio::test]
-async fn 同代派生401撤销父已取身份能力() {
-    for route in ["direct", "webvpn"] {
-        let (mut parent, transport) = 客户端(route).await;
-        let old = parent.take_verified_login_identity().unwrap();
-        let mut child = parent.fork_parallel_readonly().unwrap();
-        *transport.status.lock().unwrap() = 401;
-        let error = child
-            .recover_required_session(ReadonlyFeature::Schedule)
+async fn 作废的准备不能撤销继任登录的身份票据() {
+    let (mut client, _) = 客户端("direct").await;
+    let control = client.interactive_login_cancellation();
+    let queued = control.begin("fixture-b").unwrap();
+    let current = control.begin("fixture-a").unwrap();
+    assert_eq!(
+        client.login_for(&current, 输入()).await.unwrap().readiness,
+        LoginReadiness::AllReady
+    );
+    let identity = client.take_verified_login_identity().unwrap();
+    assert_eq!(
+        client
+            .prepare_interactive_login_for(&queued)
             .await
-            .unwrap_err();
-        assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
-        assert!(
-            parent.validate_login_identity(&old).is_err(),
-            "派生明确401后仍接受旧能力"
-        );
-    }
+            .unwrap_err()
+            .code,
+        ErrorCode::InvalidInput
+    );
+    assert_eq!(
+        client.validate_login_identity(&identity).unwrap(),
+        "fixture-a"
+    );
+    client.consume_login_identity(&identity).unwrap();
+}
+
+#[tokio::test]
+async fn 并发消费同一身份票据只成功一次() {
+    let (mut parent, _) = 客户端("direct").await;
+    let identity = parent.take_verified_login_identity().unwrap();
+    let client = tokio::sync::Mutex::new(&mut parent);
+    let start = tokio::sync::Barrier::new(2);
+    let consume = || async {
+        start.wait().await;
+        client.lock().await.consume_login_identity(&identity)
+    };
+    let (first, second) = tokio::time::timeout(test_timeout::TEST_HANG_TIMEOUT, async {
+        tokio::join!(consume(), consume())
+    })
+    .await
+    .expect("两个消费者须在局部期限内完成");
+    assert_ne!(first.is_ok(), second.is_ok());
+    assert_eq!(
+        first.and(second).unwrap_err().code,
+        ErrorCode::PermissionDenied
+    );
+}
+
+#[tokio::test]
+async fn 同代派生401撤销父已取身份能力() {
+    tokio::time::timeout(test_timeout::TEST_HANG_TIMEOUT, async {
+        for route in ["direct", "webvpn"] {
+            let (mut parent, transport) = 客户端(route).await;
+            let old = parent.take_verified_login_identity().unwrap();
+            let mut child = parent.fork_parallel_readonly().unwrap();
+            let gate = Arc::new(Gate::default());
+            *transport.status.lock().unwrap() = 401;
+            *transport.gate.lock().unwrap() = Some(gate.clone());
+            let mut pending = Box::pin(child.recover_required_session(ReadonlyFeature::Schedule));
+            tokio::select! {
+                () = gate.started.notified() => {},
+                result = &mut pending => panic!("派生验票必须先进入传输：{result:?}"),
+            }
+            assert_eq!(parent.validate_login_identity(&old).unwrap(), "fixture-a");
+            gate.finish.notify_one();
+            assert_eq!(
+                pending.await.unwrap_err().error.code,
+                ErrorCode::AuthenticationRequired
+            );
+            assert_eq!(
+                parent.consume_login_identity(&old).unwrap_err().code,
+                ErrorCode::PermissionDenied,
+                "派生验票确认失效后仍接受旧能力"
+            );
+        }
+    })
+    .await
+    .expect("派生验票和票据消费须在局部期限内结束");
 }
 
 #[tokio::test]

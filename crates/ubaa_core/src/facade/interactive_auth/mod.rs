@@ -58,9 +58,9 @@ impl UbaaClient {
         required_route: Option<ConnectionMode>,
     ) -> Result<InteractiveLoginOutcome> {
         let previous_generation = self.raw_diagnostics.generation();
-        self.verified_login = None;
         self.direct_runtime.ensure_primary_client()?;
         login.ensure_owner(&self.interactive.cancellation)?;
+        self.verified_login = None;
         self.check_school_requests()?;
         login.claim_preparation()?;
         let diagnostic_generation = self
