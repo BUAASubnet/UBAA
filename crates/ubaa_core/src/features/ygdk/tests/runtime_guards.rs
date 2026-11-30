@@ -219,6 +219,14 @@ struct PendingBusinessLogin {
     logins: AtomicUsize,
 }
 
+struct ReleaseBusinessLogin<'a>(&'a tokio::sync::Notify);
+
+impl Drop for ReleaseBusinessLogin<'_> {
+    fn drop(&mut self) {
+        self.0.notify_one();
+    }
+}
+
 #[async_trait]
 impl HttpTransport for Arc<PendingBusinessLogin> {
     async fn execute(&self, request: HttpRequest) -> crate::error::Result<HttpResponse> {
@@ -260,11 +268,13 @@ async fn 业务登录响应在途时失去路线凭据归属或主会话修订�
             ClientRuntime::new(ConnectionMode::Direct, transport.clone(), store.clone()).unwrap();
         let sibling = runtime.fork_with_cookie_filter(|_| true);
         let state = runtime.feature_state();
+        let release = ReleaseBusinessLogin(&transport.release);
         let (result, ()) = tokio::time::timeout(limit, async {
             tokio::join!(ensure_login(&mut runtime), async {
                 transport.started.notified().await;
                 if change == "路线状态撤销" {
                     sibling.clear_feature_state();
+                    drop(release);
                 } else {
                     let other = FileSessionStore::new(&root).unwrap();
                     let expected = other.load_versioned().unwrap().revision;
@@ -273,17 +283,13 @@ async fn 业务登录响应在途时失去路线凭据归属或主会话修订�
                         last_activity: session.last_activity + 100,
                         ..session.clone()
                     };
-                    assert!(matches!(
-                        other
-                            .compare_exchange(
-                                expected,
-                                (change == "外部快照换号").then_some(&replacement)
-                            )
-                            .unwrap(),
-                        SessionMutation::Applied { .. },
-                    ));
+                    let mutation = other.compare_exchange(
+                        expected,
+                        (change == "外部快照换号").then_some(&replacement),
+                    );
+                    drop(release);
+                    assert!(matches!(mutation.unwrap(), SessionMutation::Applied { .. }));
                 }
-                transport.release.notify_one();
             })
         })
         .await
@@ -307,6 +313,7 @@ async fn 同一路线内存槽的并发获取只建立一次阳光打卡业务�
     let transport = Arc::new(PendingBusinessLogin::default());
     let mut first = ClientRuntime::new(ConnectionMode::Direct, transport.clone(), store).unwrap();
     let mut second = first.fork_with_cookie_filter(|_| true);
+    let release = ReleaseBusinessLogin(&transport.release);
     let (old, latest) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         tokio::join!(ensure_login(&mut first), async {
             transport.started.notified().await;
@@ -316,9 +323,10 @@ async fn 同一路线内存槽的并发获取只建立一次阳光打卡业务�
                 std::task::Poll::Ready(std::future::Future::poll(waiting.as_mut(), context))
             })
             .await;
+            let logins = transport.logins.load(Ordering::SeqCst);
+            drop(release);
             assert!(status.is_pending());
-            assert_eq!(transport.logins.load(Ordering::SeqCst), 1);
-            transport.release.notify_one();
+            assert_eq!(logins, 1);
             waiting.await
         })
     })
@@ -338,13 +346,14 @@ async fn 路线运行时重建后旧读组不能交付阳光打卡业务凭据()
     let route = ConnectionMode::Direct;
     let mut parent = ClientRuntime::new(route, transport.clone(), store.clone()).unwrap();
     let mut old = parent.fork_parallel_readonly();
+    let release = ReleaseBusinessLogin(&transport.release);
     let (result, successor) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         tokio::join!(ensure_login(&mut old), async {
             transport.started.notified().await;
             drop(parent);
-            let replacement = ClientRuntime::new(route, transport.clone(), store).unwrap();
-            transport.release.notify_one();
-            replacement
+            let replacement = ClientRuntime::new(route, transport.clone(), store);
+            drop(release);
+            replacement.unwrap()
         })
     })
     .await
@@ -392,6 +401,7 @@ async fn 两个同路线读组的迟到业务凭据不能覆盖已经发布的�
     parent.business_sessions = Some(Arc::new(BusinessSessionCache::new(&store)));
     let mut old = parent.fork_parallel_readonly();
     let mut new = parent.fork_parallel_readonly();
+    let release = ReleaseBusinessLogin(&transport.release);
     tokio::time::timeout(std::time::Duration::from_secs(5), async {
         tokio::join!(
             async {
@@ -400,9 +410,10 @@ async fn 两个同路线读组的迟到业务凭据不能覆盖已经发布的�
             },
             async {
                 transport.started.notified().await;
-                assert_eq!(ensure_login(&mut new).await.unwrap().uid, 8);
+                let credential = ensure_login(&mut new).await.unwrap();
                 new.persist_business_session();
-                transport.release.notify_one();
+                drop(release);
+                assert_eq!(credential.uid, 8);
             }
         );
     })
