@@ -53,7 +53,7 @@ void main() {
               onLogout: () async {},
               onLogoutAndClearAccount: () async {},
               onRoutePolicyChanged: (_) {},
-              scheduleImports: ScheduleDetailAccess(
+              scheduleAccess: ScheduleDetailAccess(
                 loadWeeks: (_, _) async => const FeatureResult.empty(),
               ),
               onFeatureQuery: (_, query) async {
@@ -300,7 +300,7 @@ Future<void> _show(
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
           onRoutePolicyChanged: (_) {},
-          scheduleImports: ScheduleDetailAccess(
+          scheduleAccess: ScheduleDetailAccess(
             loadTerms: loadTerms,
             loadWeeks: (term, _) async => FeatureResult.success(
               details: details(

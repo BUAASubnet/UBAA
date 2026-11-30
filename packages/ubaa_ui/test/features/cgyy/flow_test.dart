@@ -481,7 +481,7 @@ Future<void> _open(
           onFeatureQuery: (_, query) async {
             queries.add(query);
           },
-          onOpenLockDisplay: CgyyDetailAccess(
+          cgyyAccess: CgyyDetailAccess(
             loadPurposes: loadPurposes,
             prepareSubmit: prepare ?? (_) async => throw StateError('本用例禁止写准备'),
           ),

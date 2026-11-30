@@ -57,7 +57,7 @@ void main() {
       expect(backend.importTerms, ['selected']);
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
       expect(
-        shell.schedule.imports['selected']!.status,
+        shell.scheduleAccess.imports['selected']!.status,
         ScheduleImportStatus.saved,
       );
       var refreshed = false;
@@ -120,7 +120,7 @@ void main() {
       find.byType(ScheduleDetailView),
     );
     final flow = tester.widget<ScheduleFlow>(find.byType(ScheduleFlow));
-    expect(page.access, same(shell.schedule));
+    expect(page.access, same(shell.scheduleAccess));
     expect(flow.loadTerms, same(page.access.loadTerms));
     expect(flow.loadWeeks, same(page.access.loadWeeks));
     expect(flow.imports, same(page.access.imports));
@@ -154,11 +154,11 @@ void main() {
     await accounts.settle(tester);
     await tester.pumpAndSettle();
     UbaaMainShell shell() => tester.widget(find.byType(UbaaMainShell));
-    expect(shell().schedule.onSave, isNotNull);
+    expect(shell().scheduleAccess.onSave, isNotNull);
     await backend.task.started.future;
     expect(backend.term, 'selected');
     expect(
-      shell().schedule.imports['selected']!.status,
+      shell().scheduleAccess.imports['selected']!.status,
       ScheduleImportStatus.running,
     );
     backend.task.pending.completeError(
@@ -167,7 +167,7 @@ void main() {
     await accounts.settle(tester);
     await tester.pumpAndSettle();
     expect(
-      shell().schedule.imports['selected']!.status,
+      shell().scheduleAccess.imports['selected']!.status,
       ScheduleImportStatus.failed,
     );
     await openFeature(tester, FeatureId.schedule);
@@ -190,7 +190,7 @@ void main() {
     expect(backend.importTerms, ['selected', 'selected']);
     expect(backend.weekReads, reads);
     expect(
-      shell().schedule.imports['selected']!.status,
+      shell().scheduleAccess.imports['selected']!.status,
       ScheduleImportStatus.saved,
     );
     expect(find.text('合成第3周'), findsOneWidget);

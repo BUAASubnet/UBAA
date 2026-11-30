@@ -123,7 +123,7 @@ class UbaaMainShell extends StatefulWidget {
     this.onReadCacheUsage,
     this.onClearBusinessCache,
     this.examAccess = const ExamDetailAccess(),
-    ScheduleDetailAccess scheduleImports = const ScheduleDetailAccess(),
+    ScheduleDetailAccess scheduleAccess = const ScheduleDetailAccess(),
     this.onLoadAppVersion,
     this.ihomeService,
     this.healthCloudRead,
@@ -133,7 +133,7 @@ class UbaaMainShell extends StatefulWidget {
     this.pendingLibraryLoans = const {},
     this.onRecheckLibraryLoan,
     this.gradesAccess = const GradesDetailAccess(),
-    YgdkDetailAccess ygdkRecordsReadback = const YgdkDetailAccess(),
+    YgdkDetailAccess ygdkAccess = const YgdkDetailAccess(),
     this.homeState,
     this.onRefreshHome,
     this.onRetryHomeSource,
@@ -155,15 +155,14 @@ class UbaaMainShell extends StatefulWidget {
     this.onCancelWrite,
     this.onConfirmWrite,
     this.onFeatureQuery,
-    CgyyDetailAccess onOpenLockDisplay = const CgyyDetailAccess(),
+    CgyyDetailAccess cgyyAccess = const CgyyDetailAccess(),
     this.onPrepareBykcWrite,
     this.onPrepareBykcSignWrite,
     this.signinAccess = const SigninDetailAccess(),
-    LibbookDetailAccess onPrepareLibbookReserveWrite =
-        const LibbookDetailAccess(),
+    LibbookDetailAccess libbookAccess = const LibbookDetailAccess(),
     this.onPrepareLibraryLoanRenewWrite,
     this.evaluationAccess = const EvaluationDetailAccess(),
-    AssignmentDetailAccess spocFilesAccess = const AssignmentDetailAccess(),
+    AssignmentDetailAccess assignmentAccess = const AssignmentDetailAccess(),
     this.courseHub,
     this.onNeedCourseHub,
     this.onLeaveCourseHub,
@@ -172,16 +171,16 @@ class UbaaMainShell extends StatefulWidget {
     this.onDiscardWriteIntent,
     this.onCommitWrite,
     super.key,
-  }) : assignmentAccess = spocFilesAccess,
-       schedule = scheduleImports,
-       libbook = onPrepareLibbookReserveWrite,
-       ygdk = ygdkRecordsReadback,
-       cgyy = onOpenLockDisplay;
+  }) : scheduleAccess = scheduleAccess,
+       assignmentAccess = assignmentAccess,
+       libbookAccess = libbookAccess,
+       ygdkAccess = ygdkAccess,
+       cgyyAccess = cgyyAccess;
   final UserSummary? user;
   final Clock? homeClock;
   final Map<FeatureId, FeatureSnapshot> snapshots;
-  final YgdkDetailAccess ygdk;
-  final CgyyDetailAccess cgyy;
+  final YgdkDetailAccess ygdkAccess;
+  final CgyyDetailAccess cgyyAccess;
   final HomeState? homeState;
   final ValueChanged<bool>? onHomeVisibilityChanged;
   final Future<void> Function()? onRefreshHome;
@@ -238,7 +237,7 @@ class UbaaMainShell extends StatefulWidget {
   final Future<CacheUsageSummary> Function(String)? onReadCacheUsage;
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
   final ExamDetailAccess examAccess;
-  final ScheduleDetailAccess schedule;
+  final ScheduleDetailAccess scheduleAccess;
   final Future<String?> Function()? onLoadAppVersion;
   final IhomeService? ihomeService;
   final ReadHealthCloud? healthCloudRead;
@@ -263,7 +262,7 @@ class UbaaMainShell extends StatefulWidget {
   onPrepareBykcWrite;
   final BykcSignPreparer? onPrepareBykcSignWrite;
   final SigninDetailAccess signinAccess;
-  final LibbookDetailAccess libbook;
+  final LibbookDetailAccess libbookAccess;
   final LibraryLoanRenewPreparer? onPrepareLibraryLoanRenewWrite;
   final EvaluationDetailAccess evaluationAccess;
   final AssignmentDetailAccess assignmentAccess;

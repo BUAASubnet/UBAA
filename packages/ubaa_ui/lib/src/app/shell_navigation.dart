@@ -378,7 +378,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   Future<void> _importAgendaSchedule() => importAgendaSchedule(
     context,
     widget.agenda.term,
-    widget.schedule.onSave,
+    widget.scheduleAccess.onSave,
     () => _openFeatureList(FeatureId.schedule),
     (save) => _joinRefresh('agenda-semester', save),
   );
@@ -390,9 +390,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
             page?.currentFrame.query?.view == FeatureQueryView.cgyyLockCode) {
           _refreshLockDisplay();
         } else if (feature == FeatureId.schedule &&
-            widget.schedule.onSave != null &&
+            widget.scheduleAccess.onSave != null &&
             (page?.currentFrame.query?.term?.trim().isNotEmpty ?? false)) {
-          await widget.schedule.onSave!(page!.currentFrame.query!.term!);
+          await widget.scheduleAccess.onSave!(page!.currentFrame.query!.term!);
         } else {
           await page?.refreshCurrent();
         }

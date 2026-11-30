@@ -32,7 +32,7 @@ void main() {
       find.byType(LibbookDetailView),
     );
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(page.access, same(shell.libbook));
+    expect(page.access, same(shell.libbookAccess));
     expect(page.access.prepareReserve, isNotNull);
     expect(page.access.prepareCancel, isNotNull);
     expect(page.onCancel, isNotNull);

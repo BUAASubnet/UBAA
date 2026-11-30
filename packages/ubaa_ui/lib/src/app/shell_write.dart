@@ -60,9 +60,9 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
 
   bool get _hasYgdkSubmissionCapabilities =>
       _hasWriteCommands &&
-      widget.ygdk.prepareSubmit != null &&
-      widget.ygdk.pickPhoto != null &&
-      widget.ygdk.refreshAfterWrite != null &&
+      widget.ygdkAccess.prepareSubmit != null &&
+      widget.ygdkAccess.pickPhoto != null &&
+      widget.ygdkAccess.refreshAfterWrite != null &&
       widget.onCommitWrite != null &&
       widget.onDiscardWriteIntent != null;
 
@@ -196,7 +196,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startCgyyCancelWrite(CgyyCancelAction action) async {
-    final prepare = widget.cgyy.prepareCancel;
+    final prepare = widget.cgyyAccess.prepareCancel;
     if (prepare == null || _writeBusy) return;
     if (!await uiConfirmCancelReservation(
       context,
@@ -212,7 +212,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startLibbookReserveWrite(LibbookReserveAction action) async {
-    final prepare = widget.libbook.prepareReserve;
+    final prepare = widget.libbookAccess.prepareReserve;
     if (prepare == null) return;
     await _runDirectWrite(
       prepare: () => prepare(action),
@@ -222,7 +222,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startLibbookCancelWrite(LibbookCancelAction action) async {
-    final prepare = widget.libbook.prepareCancel;
+    final prepare = widget.libbookAccess.prepareCancel;
     if (prepare == null || _writeBusy) return;
     if (!await uiConfirmCancelReservation(
       context,
@@ -273,7 +273,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startYgdkSubmitWrite(YgdkSubmitInput input) async {
-    final prepare = widget.ygdk.prepareSubmit;
+    final prepare = widget.ygdkAccess.prepareSubmit;
     if (!_hasYgdkSubmissionCapabilities || prepare == null) return;
     await _runDirectWrite(
       prepare: () => prepare(input),
@@ -293,7 +293,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startCgyySubmitWrite(CgyySubmitInput input) async {
-    final prepare = widget.cgyy.prepareSubmit;
+    final prepare = widget.cgyyAccess.prepareSubmit;
     if (prepare == null) return;
     await _runDirectWrite(
       prepare: () => prepare(input),

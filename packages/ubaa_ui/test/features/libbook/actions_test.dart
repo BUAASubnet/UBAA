@@ -428,7 +428,7 @@ Future<void> _pumpLibbookShell(
         routePolicy: RoutePolicy.auto,
         onRefresh: () async {},
         onRetryFeature: (_) async {},
-        onPrepareLibbookReserveWrite: onPrepare,
+        onPrepareLibbookReserve: onPrepare,
         onCommitWrite: onCommit,
         onWriteSuccess: onRefresh,
         onLogout: () async {},

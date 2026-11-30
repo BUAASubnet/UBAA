@@ -164,7 +164,7 @@ void main() {
       await shell.onLogout();
       expect((await reminders.read('fixture-school')).enabled, isFalse);
       await expectLater(
-        shell.ygdk.saveReminder!(const YgdkReminderSettings()),
+        shell.ygdkAccess.saveReminder!(const YgdkReminderSettings()),
         throwsA(isA<BackendException>()),
       );
       await expectLater(
@@ -181,7 +181,7 @@ void main() {
     await tester.runAsync(() async {
       final shell = await mount(tester);
       reminders.readGate = Completer<void>();
-      final reading = shell.ygdk.loadReminder!();
+      final reading = shell.ygdkAccess.loadReminder!();
       final rejected = expectLater(reading, throwsA(isA<BackendException>()));
       await shell.onLogoutAndClearAccount();
       reminders.readGate!.complete();
@@ -221,7 +221,7 @@ void main() {
         throwsA(isA<BackendException>()),
       );
       await expectLater(
-        shell.ygdk.saveReminder!(_settings),
+        shell.ygdkAccess.saveReminder!(_settings),
         throwsA(isA<BackendException>()),
       );
       await expectLater(

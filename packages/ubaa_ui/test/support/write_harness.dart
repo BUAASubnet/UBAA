@@ -29,7 +29,7 @@ Widget coordinatedShell({
   SigninQrImageSaver? onSaveSigninQr,
   SigninStatusChecker? onCheckSigninStatus,
   CgyyCancelPreparer? onPrepareCgyyCancelWrite,
-  LibbookReservePreparer? onPrepareLibbookReserveWrite,
+  LibbookReservePreparer? onPrepareLibbookReserve,
   LibbookCancelPreparer? onPrepareLibbookCancelWrite,
   CgyyReservationPreparer? onPrepareCgyySubmitWrite,
   EvaluationSubmitPreparer? onPrepareEvaluationWrite,
@@ -64,7 +64,7 @@ Widget coordinatedShell({
     initialDestination: initialDestination,
     agenda: agenda,
     activeRoutes: activeRoutes,
-    onOpenLockDisplay: CgyyDetailAccess(
+    cgyyAccess: CgyyDetailAccess(
       loadPurposes: (_) async => const FeatureResult.success(
         details: [
           FeatureDetail(
@@ -88,14 +88,14 @@ Widget coordinatedShell({
       saveQr: onSaveSigninQr,
       checkStatus: onCheckSigninStatus,
     ),
-    onPrepareLibbookReserveWrite: LibbookDetailAccess(
-      prepareReserve: onPrepareLibbookReserveWrite,
+    libbookAccess: LibbookDetailAccess(
+      prepareReserve: onPrepareLibbookReserve,
       prepareCancel: onPrepareLibbookCancelWrite,
     ),
     evaluationAccess: EvaluationDetailAccess(
       prepareWrite: onPrepareEvaluationWrite,
     ),
-    ygdkRecordsReadback: YgdkDetailAccess(
+    ygdkAccess: YgdkDetailAccess(
       prepareSubmit: onPrepareYgdkSubmitWrite,
       pickPhoto: onPickYgdkPhoto,
       capturePhoto: onCaptureYgdkPhoto,
@@ -196,10 +196,10 @@ class _WriteHarnessState extends State<_WriteHarness> {
           onPrepareBykcWrite: shell.onPrepareBykcWrite,
           onPrepareBykcSignWrite: shell.onPrepareBykcSignWrite,
           signinAccess: shell.signinAccess,
-          onOpenLockDisplay: shell.cgyy,
-          onPrepareLibbookReserveWrite: shell.libbook,
+          cgyyAccess: shell.cgyyAccess,
+          libbookAccess: shell.libbookAccess,
           evaluationAccess: shell.evaluationAccess,
-          ygdkRecordsReadback: shell.ygdk,
+          ygdkAccess: shell.ygdkAccess,
           onDiscardWriteIntent: shell.onDiscardWriteIntent,
           onCommitWrite: shell.onCommitWrite,
         ),
@@ -226,7 +226,7 @@ class _HarnessReceiptVerifier extends WriteReceiptVerifier {
 
   @override
   YgdkSubmissionRefresher? get refreshYgdkAfterWrite =>
-      harness().shell.ygdk.refreshAfterWrite;
+      harness().shell.ygdkAccess.refreshAfterWrite;
 
   @override
   EvaluationSubmissionRefresher? get refreshEvaluationAfterWrite =>

@@ -166,7 +166,7 @@ void _registerCallbackTests() {
     expect(backend.signinQrRead, ('signin-course-41004', Duration.zero));
     expect(backend.signinCourseId, isNull);
 
-    final libbookCancelIntent = await shell.libbook.prepareCancel!(
+    final libbookCancelIntent = await shell.libbookAccess.prepareCancel!(
       const LibbookCancelAction(
         bookingId: ' booking-41005 ',
         page: 2,
@@ -180,7 +180,7 @@ void _registerCallbackTests() {
     expect(backend.libbookCancellationPage, 2);
     expect(backend.libbookCancellationLimit, 10);
 
-    final cgyyCancelIntent = await shell.cgyy.prepareCancel!(
+    final cgyyCancelIntent = await shell.cgyyAccess.prepareCancel!(
       const CgyyCancelAction(
         orderId: 41006,
         orderStatus: 1,
@@ -202,7 +202,9 @@ void _registerCallbackTests() {
       endTime: ' 09:12 ',
       eligibility: ActionEligibility.allowed,
     );
-    final reserveIntent = await shell.libbook.prepareReserve!(libbookAction);
+    final reserveIntent = await shell.libbookAccess.prepareReserve!(
+      libbookAction,
+    );
     expect(reserveIntent.operation, WriteOperation.libbookReserve);
     expect(reserveIntent.intentId, 'intent-libbook-reserve');
     expect(backend.libbookReservation?.areaId, 'area-41007');
@@ -229,7 +231,7 @@ void _registerCallbackTests() {
       shareToSquare: true,
       photo: writePhoto,
     );
-    final ygdkIntent = await shell.ygdk.prepareSubmit!(ygdkInput);
+    final ygdkIntent = await shell.ygdkAccess.prepareSubmit!(ygdkInput);
     expect(ygdkIntent.operation, WriteOperation.ygdkSubmit);
     expect(ygdkIntent.intentId, 'intent-ygdk-submit');
     expect(backend.ygdkInput?.action.classifyId, 41014);
@@ -263,7 +265,7 @@ void _registerCallbackTests() {
       isPhilosophySocialSciences: true,
       isOffSchoolJoiner: false,
     );
-    final cgyyIntent = await shell.cgyy.prepareSubmit!(cgyyInput);
+    final cgyyIntent = await shell.cgyyAccess.prepareSubmit!(cgyyInput);
     expect(cgyyIntent.operation, WriteOperation.cgyySubmitReservation);
     expect(cgyyIntent.intentId, 'intent-cgyy-submit');
     expect(backend.cgyyInput?.actions.single.venueSiteId, 41020);
@@ -332,14 +334,16 @@ void _registerCallbackTests() {
     expect(backend.committedIntentId, 'intent-commit-41052');
     expect(commitResult, same(FixtureRecordingBackend.commitResult));
 
-    expect(await shell.ygdk.pickPhoto!(), same(photo));
+    expect(await shell.ygdkAccess.pickPhoto!(), same(photo));
     expect(permissions.requests, <PlatformPermission>[
       PlatformPermission.foregroundLocation,
       PlatformPermission.photos,
     ]);
 
     backend.resetReadCalls();
-    await shell.ygdk.refreshAfterWrite!(expectedRoute: ConnectionMode.webvpn);
+    await shell.ygdkAccess.refreshAfterWrite!(
+      expectedRoute: ConnectionMode.webvpn,
+    );
     expect(backend.loadedFeatures, isEmpty);
     expect(backend.queryCalls, isEmpty);
     expect(backend.ygdkOverviewRoutes, <ConnectionMode>[ConnectionMode.webvpn]);

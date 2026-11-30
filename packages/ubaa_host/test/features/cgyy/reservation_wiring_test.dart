@@ -25,7 +25,7 @@ void main() {
     final flow = tester.widget<CgyyReservationFlow>(
       find.byType(CgyyReservationFlow),
     );
-    expect(page.access, same(shell.cgyy));
+    expect(page.access, same(shell.cgyyAccess));
     expect(page.access.openLockDisplay, isNotNull);
     expect(page.access.readLockDisplay, isNotNull);
     expect(flow.formContext.loadPurposes, same(page.access.loadPurposes));

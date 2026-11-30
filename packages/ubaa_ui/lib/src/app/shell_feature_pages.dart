@@ -48,14 +48,14 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
             : feature == FeatureId.schedule
             ? ScheduleDetailView.forPage(
                 page,
-                access: widget.schedule,
+                access: widget.scheduleAccess,
                 visible: _openedFeature == feature && page.isCurrent,
                 readCacheEpoch: _contentEpoch,
               )
             : feature == FeatureId.libbook
             ? LibbookDetailView.forPage(
                 page,
-                access: widget.libbook,
+                access: widget.libbookAccess,
                 onReserve: _hasWriteCommands ? _startLibbookReserveWrite : null,
                 onCancel: _hasWriteCommands ? _startLibbookCancelWrite : null,
                 writeBusy:
@@ -124,11 +124,11 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
   YgdkDetailView _buildYgdkDetail(FeatureReadPage page) =>
       YgdkDetailView.forPage(
         page,
-        access: widget.ygdk,
+        access: widget.ygdkAccess,
         reminder: (
           settings: _effectiveReminder,
           error: _reminderError,
-          onChanged: widget.ygdk.saveReminder == null
+          onChanged: widget.ygdkAccess.saveReminder == null
               ? null
               : _setReminderEnabled,
         ),
@@ -141,7 +141,7 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
       CgyyDetailView.forPage(
         page,
         visible: _openedFeature == FeatureId.cgyy && page.isCurrent,
-        access: widget.cgyy,
+        access: widget.cgyyAccess,
         presentation: (
           lockRefreshRevision: _lockRefreshRevision,
           onlyAvailable: _cgyyOnlyAvailable,

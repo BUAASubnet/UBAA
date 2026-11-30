@@ -219,7 +219,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       financeService: _controller.financeService,
       campusAccountService: _controller.campusAccountService,
       bhpanService: _controller.bhpanService,
-      spocFilesAccess: AssignmentDetailAccess(
+      assignmentAccess: AssignmentDetailAccess(
         files: _spocFilesAccess,
         classroom: _spocClassroomAccess,
         prepare: _controller.prepareSpocSubmitAssignment,
@@ -269,7 +269,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
           forceRefresh: forceRefresh,
         ),
       ),
-      scheduleImports: ScheduleDetailAccess(
+      scheduleAccess: ScheduleDetailAccess(
         loadTerms: (forceRefresh) =>
             _controller.loadAcademicTerms(forceRefresh: forceRefresh),
         loadWeeks: (term, forceRefresh) =>
@@ -315,7 +315,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       onSaveRecentFeatures: localOwner.accountKey.isEmpty
           ? null
           : (value) => _saveRecentFeatures(localOwner, value),
-      ygdkRecordsReadback: _ygdkAccess(localOwner),
+      ygdkAccess: _ygdkAccess(localOwner),
       routePolicy: _controller.loginForm.routePolicy,
       activeRoutes: _controller.activeRoutes,
       onReadDiagnostics: _controller.exportDiagnostics,
@@ -328,7 +328,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       appNotices: _appServiceNotices,
       onRefresh: _controller.refreshSchoolAgenda,
       onRetryFeature: _controller.retryFeature,
-      onOpenLockDisplay: _cgyyAccess(localOwner),
+      cgyyAccess: _cgyyAccess(localOwner),
       onFeatureQuery: (feature, query) {
         return _controller.refreshFeatureQuery(feature, query);
       },
@@ -365,7 +365,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
               }
             : null,
       ),
-      onPrepareLibbookReserveWrite: LibbookDetailAccess(
+      libbookAccess: LibbookDetailAccess(
         prepareReserve: _controller.prepareLibbookReserveWrite,
         prepareCancel: _controller.prepareLibbookCancelWrite,
       ),

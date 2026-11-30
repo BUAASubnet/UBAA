@@ -457,7 +457,7 @@ void _registerFeatureInputTests() {
           routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareLibbookReserveWrite: (action) async {
+          onPrepareLibbookReserve: (action) async {
             prepareCalls++;
             expect(identical(action, expectedAction), isTrue);
             expect(action.areaId, 'area-authority');

@@ -53,7 +53,7 @@ void main() {
                 onFeatureQuery: (feature, query) async {
                   queries.add(query);
                 },
-                scheduleImports: ScheduleDetailAccess(
+                scheduleAccess: ScheduleDetailAccess(
                   loadWeeks: (_, _) async => const FeatureResult.empty(),
                   imports: {if (state != null) 'selected': state!},
                   onSave: (term) async {
