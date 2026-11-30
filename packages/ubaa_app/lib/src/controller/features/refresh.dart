@@ -187,6 +187,8 @@ mixin ControllerRefresh on ControllerState {
         await pending;
         return;
       }
+      // 写后刷新可能仍在后台排队，此时新查询已开始取得自己的读取归属。
+      internalWriteRefreshes[feature]?.pageQuerySuperseded = true;
     }
     internalCancelSegmentedReadScopes(feature);
     // 换学期/视图可复用完整集合；同查询表示明确刷新，继续执行原读取。

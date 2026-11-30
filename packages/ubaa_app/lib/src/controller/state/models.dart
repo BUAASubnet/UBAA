@@ -180,6 +180,7 @@ final class GradeReadEntry {
 final class WriteRefreshRequest {
   WriteRefreshRequest(this.current);
   final bool Function() current;
+  bool pageQuerySuperseded = false;
 }
 
 final class WriteReadbackRead {

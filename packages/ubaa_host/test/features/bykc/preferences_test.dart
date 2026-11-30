@@ -8,6 +8,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_test_support/async_pause.dart';
 import 'package:ubaa_test_support/privacy.dart';
 
 void main() {
@@ -163,6 +164,96 @@ void main() {
     expect((await store.read('fixture-a'))!.categories, {'美育'});
     expect((await store.read('fixture-b'))!.categories, {'德育'});
   });
+
+  for (final saving in [false, true]) {
+    testWidgets('换号后旧账号在途筛选${saving ? '保存' : '读取'}结束时拒绝交付', (tester) async {
+      _largeView(tester);
+      await tester.runAsync(() async {
+        const limit = Duration(seconds: 5);
+        final values = _PreferenceValues();
+        PreferencesBykcCourseFilterStore openStore() =>
+            PreferencesBykcCourseFilterStore(
+              scope: 'synthetic-switch',
+              values: values,
+            );
+        final store = openStore();
+        final oldFilters = BykcCourseFilters(categories: ['美育']);
+        final newFilters = BykcCourseFilters(categories: ['德育']);
+        final saved = BykcCourseFilters(categories: ['美育'], statuses: const []);
+        await store.write('fixture-a', oldFilters);
+        await store.write('fixture-b', newFilters);
+        await tester.pumpWidget(_host(_BykcBackend(), store: store));
+        await tester.pumpAndSettle();
+
+        final pause = AsyncPause();
+        var reached = false;
+        var completed = false;
+        Object? failure;
+        Future<void> stop() {
+          reached = true;
+          return pause.pause();
+        }
+
+        final oldShell = tester.widget<UbaaMainShell>(
+          find.byType(UbaaMainShell),
+        );
+        if (saving) {
+          values.beforeWrite = stop;
+        } else {
+          values.beforeRead = stop;
+        }
+        try {
+          final Future<Object?> pending = saving
+              ? oldShell.onSaveBykcFilters!(saved).then((_) => null)
+              : oldShell.onLoadBykcFilters!();
+          unawaited(
+            pending.then<void>(
+              (_) {
+                completed = true;
+              },
+              onError: (Object error) {
+                failure = error;
+                completed = true;
+              },
+            ),
+          );
+          await tester.pump();
+          expect(reached, isTrue);
+          await oldShell.onLogout().timeout(limit);
+          await tester.pumpAndSettle();
+          await _login(tester, 'fixture-b').timeout(limit);
+          expect(completed, isFalse);
+        } finally {
+          pause.release();
+          await tester.pumpAndSettle();
+        }
+
+        expect(completed, isTrue);
+        expect(
+          failure,
+          saving
+              ? isA<UiError>().having(
+                  (error) => error.code,
+                  '错误码',
+                  UbaaErrorCode.operationConflict,
+                )
+              : isA<BackendException>().having(
+                  (error) => error.code,
+                  '错误码',
+                  UbaaErrorCode.operationConflict,
+                ),
+        );
+        await _openBykc(tester);
+        await _openFilters(tester);
+        expect(_selected(tester, '德育'), isTrue);
+        expect(_selected(tester, '美育'), isFalse);
+        final reopened = openStore();
+        expect(await reopened.read('fixture-a'), saving ? saved : oldFilters);
+        expect(await reopened.read('fixture-b'), newFilters);
+        await tester.pumpWidget(const SizedBox());
+      });
+    });
+  }
 
   for (final failures in [
     (vault: false, grade: false, filters: false),
@@ -522,10 +613,20 @@ Future<void> _backgroundAndResume(WidgetTester tester) async {
 
 class _PreferenceValues implements PreferenceValues {
   final values = <String, String>{};
+  Future<void> Function()? beforeRead, beforeWrite;
   @override
-  Future<String?> read(String key) async => values[key];
+  Future<String?> read(String key) async {
+    final pause = beforeRead;
+    beforeRead = null;
+    await pause?.call();
+    return values[key];
+  }
+
   @override
   Future<void> write(String key, String value) async {
+    final pause = beforeWrite;
+    beforeWrite = null;
+    await pause?.call();
     values[key] = value;
   }
 
