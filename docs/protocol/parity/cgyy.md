@@ -35,7 +35,7 @@
 
 | 操作 | CAS/引导与 service | 重定向与最终 URL | Cookie、Session、Token 作用域 | HTTP 方法与精确参数 | 请求头与正文编码 | 加密与签名 | DTO 与解析 | 缓存、并发与重试 | 错误、退出与产品语义 |
 |---|---|---|---|---|---|---|---|---|---|
-| 北京研讨室登录及查询 | 沿用 `manageLogin`、`/api/login`，WebVPN Cookie 同步沿基线 | 沿基线主机白名单和实际路线。业务查询识别 SSO 跳转，不跟随 | 使用同路线的业务 SSO Cookie 与 `access_token` | 登录 POST，验收查询沿基线各 GET 的原参数，含 `nocache` | 沿基线 `Sso-Token`、`cgAuthorization` 与签名头及表单编码 | 沿旧版 MD5 签名 | 继续检查 `data.token.access_token` 及各查询信封 | 业务拒绝淘汰仍匹配的访问令牌。查询仍最多重登并重读一次 | 业务登录缺 Cookie、缺访问令牌及查询认证拒绝维持 `authentication_required`。保留主会话及同代派生读取 |
+| 北京研讨室登录及查询 | 沿用 `manageLogin`、`/api/login`，WebVPN Cookie 同步沿基线 | 沿基线主机白名单和实际路线。业务查询识别 SSO 跳转，不跟随 | 使用同路线的业务 SSO Cookie 与 `access_token` | 登录 POST，验收查询沿基线各 GET 的原参数，含 `nocache` | 沿基线 `Sso-Token`、`cgAuthorization` 与签名头及表单编码 | 沿旧版 MD5 签名 | 继续检查 `data.token.access_token` 及各查询信封 | 业务拒绝淘汰仍匹配的访问令牌；`/api/login` 明确拒绝时同步淘汰仍等于本次发送值的 `sso_buaa_zhjs_token`，并保留并发换新后的 Cookie。查询仍最多重登并重读一次 | 业务登录缺 Cookie、缺访问令牌及查询认证拒绝维持 `authentication_required`。保留主会话及同代派生读取 |
 
 待真实验证（Direct、WebVPN）。用 `cgyy` 先读场馆列表和我的订单，有条目再查详情。若缺令牌或重登后仍拒绝，在同客户端先检查持久槽，再用原路线独立验票。
 

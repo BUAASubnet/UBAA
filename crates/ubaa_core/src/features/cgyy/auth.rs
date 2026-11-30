@@ -53,7 +53,9 @@ pub(super) async fn ensure_login(runtime: &mut ClientRuntime) -> Result<String> 
         BTreeMap::new(),
         None,
     )?;
-    request.headers.insert("Sso-Token".into(), sso_token);
+    request
+        .headers
+        .insert("Sso-Token".into(), sso_token.clone());
     debug!(
         target: "ubaa::cgyy",
         operation = "business_login.api",
@@ -63,8 +65,13 @@ pub(super) async fn ensure_login(runtime: &mut ClientRuntime) -> Result<String> 
     );
     let response = runtime.request(request).await?;
     log_response(runtime, "business_login.api", &response);
-    super::super::check_response(&response, "研讨室预约")
-        .map_err(UbaaError::with_business_authentication)?;
+    if let Err(error) = super::super::check_response(&response, "研讨室预约") {
+        let error = UbaaError::with_business_authentication(error);
+        if error.is_business_authentication() {
+            runtime.clear_cookie_if_matches(SSO_COOKIE, LOGIN_URL, &sso_token)?;
+        }
+        return Err(error);
+    }
     let value = data(&super::super::body(&response))?;
     let token = value
         .get("token")

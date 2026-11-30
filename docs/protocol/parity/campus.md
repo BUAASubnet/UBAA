@@ -37,6 +37,10 @@ Core 以 `current_library_loans()` 返回完整范围，以 `library_loans_on_ro
 - **WebVPN：** 认证通过。经 WebVPN 包装的列表 GET 返回 HTTP 302，`Location` 指向未包装的 `https://space.lib.buaa.edu.cn/meta-local/opac/users/loans`，路径和查询键与原请求一致。响应体约 103 字节，是指向原站的短 `<a href>`。该站点未被代理；客户端不跟随这个跳转。
 - **重跑条件：** 有在借记录的账号授权后，在 Direct 核对条目字段和续借上限关联。只读报告区分条目数与续借条件已知数。若 WebVPN 日后开始代理原站，再重新验证该路线。真实续借未执行，需另行授权具体图书、路线和时间。
 
+#### 2026-11-30 借阅业务拒绝后的本机 Cookie 处理
+
+本次只调整本机状态处理。借阅列表在重新认证后仍收到明确业务拒绝时，Core 同步淘汰 `space.lib.buaa.edu.cn` 的 `meta-opac.session` 与 `_zte_sid_`，并将更新后的主会话快照写入既有版本条件存储。重新打开客户端时沿用已保存的淘汰结果。请求地址、方法、参数、请求头、解析字段和认证重试次数不变。该分支由脱敏 Fixture 覆盖，真实只读回归仍按 Direct 与 WebVPN 两条路线执行。
+
 #### 本次续借结果提示（2026-11-18）
 
 学校公开脚本 `lend-e7733bf7.js` 的 `ReaderLendList.relendClick` 按当前选中记录的 `loanId` 匹配

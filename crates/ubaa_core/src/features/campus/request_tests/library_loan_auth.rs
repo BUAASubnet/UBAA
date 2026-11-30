@@ -18,7 +18,14 @@ fn 借阅重新激活后仍被拒绝只清借阅业务_cookie() {
                 ..Step::json(&list, "")
             },
         ];
-        let (mut client, scenario, _) = runtime(ConnectionMode::Direct, steps);
+        let (mut client, scenario, store) = runtime(ConnectionMode::Direct, steps);
+        client
+            .set_scoped_cookie(
+                "meta-opac.session=fixture-old; Path=/meta-local; Secure",
+                LIB_ENTRY,
+            )
+            .unwrap();
+        client.refresh_authentication(&mut || {}).unwrap();
         let error = crate::features::campus::current_loans(&mut client)
             .await
             .unwrap_err();
@@ -35,5 +42,18 @@ fn 借阅重新激活后仍被拒绝只清借阅业务_cookie() {
             Some("fixture-sso")
         );
         assert!(scenario.lock().unwrap().steps.is_empty());
+        drop(client);
+        let mut reopened = ClientRuntime::new(
+            ConnectionMode::Direct,
+            Transport(Arc::clone(&scenario)),
+            store,
+        )
+        .unwrap();
+        assert!(
+            reopened
+                .cookie_value("meta-opac.session", &list)
+                .unwrap()
+                .is_none()
+        );
     });
 }

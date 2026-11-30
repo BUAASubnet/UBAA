@@ -398,7 +398,7 @@ async fn read_loans(runtime: &mut ClientRuntime, require_conditions: bool) -> Re
                 .as_ref()
                 .is_err_and(UbaaError::is_business_authentication)
             {
-                runtime.discard_library_loan_cookies();
+                runtime.discard_library_loan_cookies()?;
             }
             result
         }
