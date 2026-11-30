@@ -201,15 +201,7 @@ mixin ControllerAuthentication on ControllerState {
       if (!current()) return;
       if (error is BackendException &&
           error.code == UbaaErrorCode.invalidCredentials) {
-        try {
-          await internalMutateCredential(epoch, internalCredentialVault.clear);
-        } on Object catch (clearError, clearStack) {
-          internalRecordFailure(
-            clearError,
-            DiagnosticOperation.logout,
-            stackTrace: clearStack,
-          );
-        }
+        await _clearRejectedLoginCredential(epoch, current);
         if (!current()) return;
       }
       internalError = internalRecordFailure(
@@ -229,6 +221,22 @@ mixin ControllerAuthentication on ControllerState {
       }
       internalEndOperationTransition(activity);
       internalNotify();
+    }
+  }
+
+  Future<void> _clearRejectedLoginCredential(
+    int epoch,
+    bool Function() current,
+  ) async {
+    try {
+      await internalMutateCredential(epoch, internalCredentialVault.clear);
+    } on Object catch (error, stackTrace) {
+      if (!current()) return;
+      internalRecordFailure(
+        error,
+        DiagnosticOperation.logout,
+        stackTrace: stackTrace,
+      );
     }
   }
 

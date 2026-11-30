@@ -247,6 +247,7 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
     );
     if (!forManualLogin) internalSetPhase(AppPhase.checkingSession);
     try {
+      if (_hasOpenAgenda && !await _closeAgendaForRebuild()) return false;
       final replacement = await factory();
       if (replacement is UnavailableBackend) {
         throw InitializationException(replacement.failure);
@@ -315,6 +316,25 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
       internalSessionLifecycle.endRebuild();
       internalNotify();
     }
+  }
+
+  bool get _hasOpenAgenda => switch (internalBackend) {
+    AgendaProvider(:final agenda) => agenda.accountId != null,
+    _ => false,
+  };
+
+  Future<bool> _closeAgendaForRebuild() async {
+    try {
+      await internalCloseAgenda();
+    } on Object catch (error, stackTrace) {
+      if (internalDisposed || internalIsSigningOut) return false;
+      internalRecordFailure(
+        error,
+        DiagnosticOperation.disposal,
+        stackTrace: stackTrace,
+      );
+    }
+    return !internalDisposed && !internalIsSigningOut;
   }
 
   Future<void> logout({
