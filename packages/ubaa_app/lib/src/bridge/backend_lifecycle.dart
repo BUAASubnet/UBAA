@@ -39,8 +39,11 @@ final class BridgeBackendLifecycle {
       throw const BackendException(UbaaErrorCode.invalidInput);
     await binding.validate();
     check();
-    final reopened = _agenda().accountId != null;
-    await _agenda().close();
+    final agenda = _agenda();
+    final reopen = agenda.accountId != null;
+    final closing = agenda.close();
+    final agendaGeneration = agenda.accountGeneration;
+    await closing;
     check();
     _context.cache.generation++;
     await _context.cache.tail;
@@ -82,7 +85,8 @@ final class BridgeBackendLifecycle {
       adopted = true;
       oldCache?.dispose();
       oldNative?.dispose();
-      if (reopened) await _agenda().openAccount(binding.account.id);
+      if (reopen && agenda.accountGeneration == agendaGeneration)
+        await agenda.openAccount(binding.account.id);
     } finally {
       if (!adopted) native.dispose();
     }

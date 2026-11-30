@@ -247,7 +247,7 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
     );
     if (!forManualLogin) internalSetPhase(AppPhase.checkingSession);
     try {
-      if (_hasOpenAgenda && !await _closeAgendaForRebuild()) return false;
+      if (_hasAgenda && !await _closeAgendaForRebuild()) return false;
       final replacement = await factory();
       if (replacement is UnavailableBackend) {
         throw InitializationException(replacement.failure);
@@ -318,13 +318,11 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
     }
   }
 
-  bool get _hasOpenAgenda => switch (internalBackend) {
-    AgendaProvider(:final agenda) => agenda.accountId != null,
-    _ => false,
-  };
+  bool get _hasAgenda => internalBackend is AgendaProvider;
 
   Future<bool> _closeAgendaForRebuild() async {
     try {
+      // 即使共享重绑已暂时关闭日程，重建也要撤销旧服务的重开资格。
       await internalCloseAgenda();
     } on Object catch (error, stackTrace) {
       if (internalDisposed || internalIsSigningOut) return false;
