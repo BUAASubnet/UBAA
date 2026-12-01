@@ -16,7 +16,7 @@ import '../features/home/todo_grid.dart';
 import '../shared/loading.dart' show LoadingPlaceholder;
 import '../features/grades/notice.dart' show GradeScoreBanner;
 import 'app_service/notices.dart' show AppServiceNoticeList, AppServiceNotices;
-import '../shared/feature_icons.dart' show uiFeatureIcon;
+import '../shared/feature_catalog.dart' show uiFeatureIcon;
 import '../shared/refresh.dart' show PullToRefresh;
 
 class HomeView extends StatefulWidget {

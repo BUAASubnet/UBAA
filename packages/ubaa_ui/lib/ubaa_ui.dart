@@ -25,6 +25,6 @@ export 'src/features/signin/access.dart';
 export 'src/features/coursework/course_files_view.dart'
     show CourseFilesView, uiCourseFileIcon, uiFileSize;
 export 'src/widgets.dart';
-export 'src/app/destination.dart';
+export 'src/shared/feature_catalog.dart' show UiDestination;
 
 export 'src/shared/place_memory.dart' show UiPlaceKeys;

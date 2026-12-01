@@ -1,4 +1,5 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
+import '../shared/feature_catalog.dart' show uiFeatureRegistration;
 
 /// 当前导航帧的展示集合，不回写业务快照或改变写操作资格。
 class PagedResults {
@@ -17,23 +18,10 @@ class PagedResults {
   List<FeatureDetail> get details => List.unmodifiable(_details);
 
   static bool supports(FeatureId feature, FeatureQuery? query) =>
-      switch (feature) {
-        FeatureId.bykc =>
-          (query?.view ?? FeatureQueryView.summary) == FeatureQueryView.summary,
-        FeatureId.cgyy => query?.view == FeatureQueryView.cgyyOrders,
-        FeatureId.libbook => query?.view == FeatureQueryView.libbookBookings,
-        FeatureId.ygdk => query?.view == FeatureQueryView.ygdkRecords,
-        FeatureId.schedule ||
-        FeatureId.exam ||
-        FeatureId.grades ||
-        FeatureId.classroom ||
-        FeatureId.spoc ||
-        FeatureId.judge ||
-        FeatureId.signin ||
-        FeatureId.evaluation => false,
-      };
+      uiFeatureRegistration(feature).pagination.supports(query);
 
-  static int firstPage(FeatureId feature) => feature == FeatureId.cgyy ? 0 : 1;
+  static int firstPage(FeatureId feature) =>
+      uiFeatureRegistration(feature).pagination.firstPage;
 
   static int? _resultPage(FeatureSnapshot result) {
     final page = result.pagination?.page;

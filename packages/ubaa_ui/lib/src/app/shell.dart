@@ -36,7 +36,7 @@ import '../shared/feedback.dart';
 import '../shared/refresh.dart' show PullToRefresh;
 import 'about.dart' show AboutView;
 import 'home.dart' show FeatureGridView, HomeView, HomeViewState;
-import 'destination.dart';
+import '../shared/feature_catalog.dart' show UiDestination;
 import 'navigation/rail.dart' show uiShellRail;
 import 'navigation/bottom_bar.dart' show uiShellBottomBar;
 import 'navigation/sync.dart';

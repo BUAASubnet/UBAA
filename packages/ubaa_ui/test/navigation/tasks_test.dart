@@ -1,16 +1,120 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_ui/src/common/paged_results.dart';
+import 'package:ubaa_ui/src/shared/feature_catalog.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
 import '../support/home_shell_harness.dart';
 
+const _featureExpectations =
+    <FeatureId, (IconData, UiDestination, String?, bool, FeatureQueryView?)>{
+      FeatureId.schedule: (
+        Icons.calendar_today,
+        UiDestination.study,
+        null,
+        false,
+        null,
+      ),
+      FeatureId.exam: (
+        Icons.assignment_outlined,
+        UiDestination.study,
+        '搜索课程或考场',
+        true,
+        null,
+      ),
+      FeatureId.grades: (
+        Icons.grade,
+        UiDestination.study,
+        '搜索课程名称',
+        true,
+        null,
+      ),
+      FeatureId.bykc: (
+        Icons.school,
+        UiDestination.study,
+        '搜索课程、教师或地点',
+        true,
+        FeatureQueryView.summary,
+      ),
+      FeatureId.classroom: (
+        Icons.meeting_room,
+        UiDestination.campus,
+        '搜索教学楼或教室',
+        false,
+        null,
+      ),
+      FeatureId.spoc: (
+        Icons.assignment_turned_in,
+        UiDestination.study,
+        '搜索课程名称或作业标题',
+        true,
+        null,
+      ),
+      FeatureId.judge: (
+        Icons.code,
+        UiDestination.study,
+        '搜索课程名称或作业标题',
+        true,
+        null,
+      ),
+      FeatureId.libbook: (
+        Icons.event_seat,
+        UiDestination.campus,
+        null,
+        false,
+        FeatureQueryView.libbookBookings,
+      ),
+      FeatureId.signin: (
+        Icons.how_to_reg,
+        UiDestination.study,
+        '搜索课程',
+        true,
+        null,
+      ),
+      FeatureId.cgyy: (
+        Icons.groups_outlined,
+        UiDestination.campus,
+        null,
+        false,
+        FeatureQueryView.cgyyOrders,
+      ),
+      FeatureId.ygdk: (
+        Icons.wb_sunny,
+        UiDestination.campus,
+        null,
+        false,
+        FeatureQueryView.ygdkRecords,
+      ),
+      FeatureId.evaluation: (
+        Icons.rate_review_outlined,
+        UiDestination.study,
+        '搜索课程或教师',
+        true,
+        null,
+      ),
+    };
+
 void main() {
+  test('每个功能都有完整的界面登记', () {
+    for (final feature in FeatureId.values) {
+      expect(
+        () => uiFeatureRegistration(feature),
+        returnsNormally,
+        reason: feature.name,
+      );
+    }
+  });
+
   testWidgets('十二个领域沿展示分组进入且不新增查询', (tester) async {
     await _mount(tester);
     expect(find.widgetWithText(AppBar, '首页'), findsOneWidget);
     for (final feature in FeatureId.values) {
-      final group = UiDestination.forFeature(feature);
+      final (icon, group, hint, filter, pagedView) =
+          _featureExpectations[feature]!;
+      expect(uiFeatureIcon(feature), icon, reason: feature.name);
+      expect(UiDestination.forFeature(feature), group, reason: feature.name);
+      _expectPagination(feature, pagedView);
       await openFeature(tester, feature);
       expect(
         find.widgetWithText(
@@ -20,11 +124,39 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('合成详情-${feature.wireName}'), findsOneWidget);
+      _expectToolbar(feature, hint, filter);
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
       expect(find.widgetWithText(AppBar, group.label), findsOneWidget);
       expect(find.byTooltip('返回'), findsNothing);
       expect(tester.takeException(), isNull);
+    }
+  });
+
+  test('学习和校园入口保留各自的展示顺序', () {
+    expect(UiDestination.study.features, [
+      FeatureId.schedule,
+      FeatureId.signin,
+      FeatureId.spoc,
+      FeatureId.judge,
+      FeatureId.bykc,
+      FeatureId.exam,
+      FeatureId.grades,
+      FeatureId.evaluation,
+    ]);
+    expect(UiDestination.campus.features, [
+      FeatureId.classroom,
+      FeatureId.libbook,
+      FeatureId.cgyy,
+      FeatureId.ygdk,
+    ]);
+    for (final destination in [
+      UiDestination.home,
+      UiDestination.agenda,
+      UiDestination.me,
+      UiDestination.settings,
+    ]) {
+      expect(destination.features, isEmpty, reason: destination.name);
     }
   });
 
@@ -82,6 +214,43 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+}
+
+void _expectPagination(FeatureId feature, FeatureQueryView? pagedView) {
+  expect(
+    FeatureQueryView.values.where(
+      (view) => PagedResults.supports(feature, FeatureQuery(view: view)),
+    ),
+    pagedView == null ? isEmpty : [pagedView],
+    reason: feature.name,
+  );
+  expect(
+    PagedResults.supports(feature, null),
+    pagedView == FeatureQueryView.summary,
+    reason: feature.name,
+  );
+  expect(PagedResults.firstPage(feature), feature == FeatureId.cgyy ? 0 : 1);
+}
+
+void _expectToolbar(FeatureId feature, String? hint, bool filter) {
+  expect(
+    searchField,
+    hint == null ? findsNothing : findsOneWidget,
+    reason: feature.name,
+  );
+  if (hint != null) {
+    expect(find.text(hint), findsOneWidget, reason: feature.name);
+  }
+  expect(
+    find.byKey(const ValueKey<String>('feature-filter-button')),
+    filter ? findsOneWidget : findsNothing,
+    reason: feature.name,
+  );
+  expect(
+    find.byTooltip('选择学期'),
+    feature == FeatureId.schedule ? findsOneWidget : findsNothing,
+    reason: feature.name,
+  );
 }
 
 Future<void> _mount(WidgetTester tester) async {

@@ -77,14 +77,6 @@ class _LibbookDetailViewState extends FeatureDetailViewState {
           FeatureQueryView.libbookBookings;
 
   @override
-  bool get showsToolbar =>
-      !widget.isLanding &&
-      widget.query?.view == FeatureQueryView.libbookBookings;
-
-  @override
-  String get searchHint => '搜索场馆或座位';
-
-  @override
   Widget wrapDetails(Widget child) => _isReservation
       ? LibbookReservationFlow(
           key: _flowKey,

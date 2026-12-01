@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../features/home/shell_helpers.dart' show homeRailButtonStyle;
-import '../destination.dart';
+import '../../shared/feature_catalog.dart' show UiDestination;
 
 /// 宽屏侧边导航：窄于 1000 时为图标栏，更宽时为带文字的抽屉式列表。
 Widget uiShellRail(

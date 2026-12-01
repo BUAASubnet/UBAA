@@ -70,15 +70,11 @@ class _BykcDetailViewState extends FeatureDetailViewState {
 
   @override
   bool get showsToolbar =>
-      !widget.isLanding &&
-      ((_catalog && !_access.chosenDetail) ||
-          widget.query?.view == FeatureQueryView.bykcChosenCourses);
+      super.showsToolbar && (!_catalog || !_access.chosenDetail);
 
   @override
-  String get searchHint => '搜索课程、教师或地点';
-
-  @override
-  FeatureFilterControls? get filterControls => _catalog && !_access.chosenDetail
+  FeatureFilterControls? get filterControls =>
+      hasListFilters && !_access.chosenDetail
       ? FeatureFilterControls(
           kind: FeatureFilterKind.bykc,
           feature: FeatureId.bykc,

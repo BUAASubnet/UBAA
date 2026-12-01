@@ -75,13 +75,6 @@ class _CgyyDetailViewState extends FeatureDetailViewState {
   }.contains(widget.query?.view ?? FeatureQueryView.summary);
 
   @override
-  bool get showsToolbar =>
-      !widget.isLanding && widget.query?.view == FeatureQueryView.cgyyOrders;
-
-  @override
-  String get searchHint => '搜索研讨室或日期';
-
-  @override
   void selectView(FeatureQueryView view) {
     final navigate = widget.onNavigate;
     if (view == FeatureQueryView.cgyyLockCode && navigate != null) {

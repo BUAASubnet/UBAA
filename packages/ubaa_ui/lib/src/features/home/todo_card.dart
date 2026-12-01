@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../common/tag.dart';
 import '../../common/agenda_colors.dart';
-import '../../shared/feature_icons.dart' show uiFeatureIcon;
+import '../../shared/feature_catalog.dart' show uiFeatureIcon;
 import '../coursework/signin_qr_button.dart';
 import '../../theme.dart';
 

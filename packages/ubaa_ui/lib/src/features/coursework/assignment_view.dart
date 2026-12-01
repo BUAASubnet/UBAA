@@ -77,15 +77,7 @@ class _AssignmentDetailViewState extends FeatureDetailViewState {
   String _lastFilter = '';
 
   @override
-  bool get showsToolbar =>
-      !widget.isLanding &&
-      (_isList || widget.query?.view == FeatureQueryView.judgeBatchDetails);
-
-  @override
-  String get searchHint => '搜索课程名称或作业标题';
-
-  @override
-  FeatureFilterControls? get filterControls => !_isList
+  FeatureFilterControls? get filterControls => !hasListFilters
       ? null
       : FeatureFilterControls(
           kind: FeatureFilterKind.assignments,

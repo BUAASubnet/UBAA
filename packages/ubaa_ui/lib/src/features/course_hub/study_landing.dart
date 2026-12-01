@@ -3,7 +3,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../common/section.dart'
     show UiEntryCard, UiEntryList, UiSectionHeader;
-import '../../shared/feature_icons.dart' show uiFeatureIcon;
+import '../../shared/feature_catalog.dart' show uiFeatureIcon;
 import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../shared/refresh.dart' show PullToRefresh;
 import '../../shared/when.dart' show uiCampusNow;

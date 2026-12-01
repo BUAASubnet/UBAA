@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../common/section.dart' show UiEntryCard, UiEntryList;
-import '../../shared/feature_icons.dart' show uiFeatureIcon;
+import '../../shared/feature_catalog.dart' show uiFeatureIcon;
 import '../../theme.dart' show UbaaTheme;
 
 export 'assignments_page.dart' show CourseHubAssignmentsPage;
