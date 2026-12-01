@@ -1,5 +1,16 @@
-//! 课堂签到只读查询的冻结响应解析。
+//! 课堂签到查询、二维码生成与提交。
 #![allow(clippy::missing_errors_doc)]
+
+#[path = "signin/qr.rs"]
+mod qr;
+#[path = "signin/scan.rs"]
+mod scan;
+pub(crate) use qr::{decode_qr_image, parse_scan_qr};
+pub(crate) use scan::perform_scan_signin;
+
+#[cfg(test)]
+#[path = "signin/scan_tests.rs"]
+mod scan_tests;
 
 use serde::Deserialize;
 use serde_json::Value;

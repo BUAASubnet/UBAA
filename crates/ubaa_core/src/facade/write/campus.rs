@@ -2,8 +2,8 @@
 
 use crate::connection::RouteResolution;
 use crate::domain::{
-    BykcActionResult, BykcSignRequest, ConnectionMode, ReadonlyFeature, SigninActionResult,
-    YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkSubmitPreflight,
+    BykcActionResult, BykcSignRequest, ConnectionMode, ReadonlyFeature, ScannedSigninQr,
+    SigninActionResult, YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkSubmitPreflight,
 };
 
 use super::super::client::UbaaClient;
@@ -11,6 +11,46 @@ use super::super::routing::{invalid_input, routed_error};
 use super::super::types::{Operation, RoutedError, RoutedResult};
 
 impl UbaaClient {
+    /// 本地解码 PNG 或 JPEG 图片中的二维码内容。
+    ///
+    /// # Errors
+    ///
+    /// 图片损坏、超过解码预算或没有可读二维码时返回输入错误。
+    pub fn decode_qr_image(bytes: &[u8]) -> crate::error::Result<String> {
+        crate::features::signin::decode_qr_image(bytes)
+    }
+
+    /// 本地解析扫码结果，返回可供宿主确认的排课标识和时间戳。
+    ///
+    /// # Errors
+    ///
+    /// 地址或必要参数无效时返回输入错误。
+    pub fn parse_signin_scan_qr(raw: &str) -> crate::error::Result<ScannedSigninQr> {
+        crate::features::signin::parse_scan_qr(raw)
+    }
+
+    /// 使用当前签到路线签名并提交一次扫码签到。
+    ///
+    /// # Errors
+    ///
+    /// 二维码、路线或认证不可用时在提交前返回错误。提交后无法判定结果时返回
+    /// `OutcomeUnknown`，调用方应只读核对今日状态。
+    pub async fn perform_signin_scan(
+        &mut self,
+        qr_content: &str,
+    ) -> RoutedResult<SigninActionResult> {
+        let qr = Self::parse_signin_scan_qr(qr_content).map_err(|error| RoutedError {
+            error,
+            resolution: None,
+        })?;
+        let resolution = self.resolve_write_route(ReadonlyFeature::Signin, None)?;
+        let ibuaa = self.ibuaa.clone();
+        let runtime = self.runtime_for(resolution.mode);
+        runtime.begin_non_idempotent_operation();
+        let result = crate::features::signin::perform_scan_signin(runtime, &ibuaa, &qr).await;
+        self.finish_routed_write(resolution, result)
+    }
+
     /// 选择一门博雅课程。
     ///
     /// # Errors

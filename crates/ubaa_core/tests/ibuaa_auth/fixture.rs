@@ -2,7 +2,7 @@
 
 use std::{path::PathBuf, time::Duration};
 
-use ubaa_core::facade::testing::{FileSessionStore, GatewayProbe, RouteConfig};
+use ubaa_core::facade::testing::{FileSessionStore, GatewayProbe, HttpTransport, RouteConfig};
 use ubaa_core::facade::{
     CacheKey, DualLoginInput, LoginInput, NetworkState, RoutePolicy, SecretValue, UbaaClient,
 };
@@ -65,11 +65,19 @@ impl Fixture {
     }
 
     pub(super) fn client_for(&self, policy: RoutePolicy) -> UbaaClient {
+        self.client_with_transport(policy, self.sso.clone())
+    }
+
+    pub(super) fn client_with_transport(
+        &self,
+        policy: RoutePolicy,
+        transport: impl HttpTransport + Clone + 'static,
+    ) -> UbaaClient {
         let mut config = RouteConfig::default();
         config.default = policy;
         UbaaClient::with_routing(
-            self.sso.clone(),
-            self.sso.clone(),
+            transport.clone(),
+            transport,
             FileSessionStore::new(&self.root).unwrap(),
             config,
             OffCampus,

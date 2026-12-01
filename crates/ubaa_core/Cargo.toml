@@ -36,6 +36,7 @@ md-5.workspace = true
 crc32fast = "=1.5.5"
 regex = "1.13.1"
 rand.workspace = true
+rqrr.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
 rsa.workspace = true
 scraper.workspace = true
@@ -50,7 +51,7 @@ rusqlite.workspace = true
 aes-gcm.workspace = true
 hmac.workspace = true
 sha2.workspace = true
-zeroize.workspace = true
+zeroize = { workspace = true, features = ["serde"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"

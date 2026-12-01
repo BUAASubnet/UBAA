@@ -28,6 +28,7 @@ const USER: u64 = 83;
 const CORP: u64 = 59;
 const ST: &[u8] = b"synthetic-st";
 const APP_CALLBACK: &str = "https://app.buaa.edu.cn/uc/wap/qy-login/oauth-local";
+const ICLASS_OAUTH: &str = "https://open.weixin.qq.com/connect/oauth2/authorize?appid=ww11558f83e7dcb7cb&redirect_uri=https%3A%2F%2Ficlass.buaa.edu.cn%3A8346%2F%3Ftype%3DjumpMyCenter%23%2FMyCenter&response_type=code&scope=snsapi_base&state=STATE&agentid=1000191#wechat_redirect";
 
 type Hook = Arc<dyn Fn(u64) + Send + Sync>;
 
@@ -40,6 +41,7 @@ struct State {
     invalid_integrity: bool,
     wrong_challenge: bool,
     invalid_callback: Option<String>,
+    iclass_authorizations: usize,
     password_count: usize,
     seen_ticket: Vec<Vec<u8>>,
     hook: Option<Hook>,
@@ -256,7 +258,10 @@ fn business(state: &mut State, command: u64, body: &[u8]) -> Vec<u8> {
         assert_eq!(input[&2].number(), 0);
         assert_eq!(input[&3].number(), 1);
     } else {
-        assert_eq!(input[&1].bytes(), OAUTH.as_bytes());
+        let iclass = input[&1].bytes() == ICLASS_OAUTH.as_bytes();
+        if !iclass {
+            assert_eq!(input[&1].bytes(), OAUTH.as_bytes());
+        }
         assert_eq!(input[&3].number(), USER);
         for field in [6, 7, 8] {
             assert_eq!(input[&field].number(), 0);
@@ -266,10 +271,17 @@ fn business(state: &mut State, command: u64, body: &[u8]) -> Vec<u8> {
             let head = message(&[number(5, 131), number(7, (-2061_i64).cast_unsigned())]);
             return encode_frame(0x1f, &head, &[]);
         }
-        let callback = state
-            .invalid_callback
-            .clone()
-            .unwrap_or_else(|| format!("{APP_CALLBACK}?code={CALLBACK_CODE}"));
+        let callback = if let Some(url) = &state.invalid_callback {
+            url.clone()
+        } else if iclass {
+            state.iclass_authorizations += 1;
+            format!(
+                "https://iclass.buaa.edu.cn:8346/?type=jumpMyCenter&code=synthetic-iclass-oauth-{}&state=STATE#/MyCenter",
+                state.iclass_authorizations
+            )
+        } else {
+            format!("{APP_CALLBACK}?code={CALLBACK_CODE}")
+        };
         reply.extend(bytes(
             2,
             &message(&[bytes(1, callback.as_bytes()), number(2, 1)]),

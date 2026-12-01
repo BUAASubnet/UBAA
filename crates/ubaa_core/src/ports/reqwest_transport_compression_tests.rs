@@ -68,6 +68,7 @@ fn read_at(
     let transport = ReqwestTransport {
         object_client: client.clone(),
         fast_connect_client: client.clone(),
+        signin_client: client.clone(),
         client,
     };
     let mut request = HttpRequest::get(format!("http://{host}:{}{path}", address.port()));

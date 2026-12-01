@@ -117,7 +117,8 @@ impl IbuaaNativeClient {
                 request(path, name, device.user_id, &head_hex, &frame),
             )
             .await?;
-        let frame = Frame::decode(&response.body)?;
+        let response_body = Zeroizing::new(response.body);
+        let frame = Frame::decode(&response_body)?;
         let header = if frame.marker == ENCRYPTED {
             aes_decrypt(session.hkey.as_bytes(), frame.header)?
         } else {

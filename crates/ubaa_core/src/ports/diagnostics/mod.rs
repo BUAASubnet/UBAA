@@ -573,6 +573,10 @@ impl<T: HttpTransport> RecordingTransport<T> {
         address: AddressProjection,
         pending: impl std::future::Future<Output = Result<(HttpResponse, &'static str)>> + Send,
     ) -> Result<HttpResponse> {
+        // 签到授权码和签名材料即使在维护者原文模式中也不能进入缓冲。
+        if address == AddressProjection::Route && super::is_single_use_signin_request(&url) {
+            return pending.await.map(|(response, _)| response);
+        }
         let id = self.diagnostics.begin();
         let started = now_ms();
         let timer = Instant::now();

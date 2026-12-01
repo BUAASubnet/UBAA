@@ -7,7 +7,7 @@ use async_trait::async_trait;
 
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 
-use super::{HttpMethod, HttpRequest, HttpResponse, HttpTransport};
+use super::{HttpMethod, HttpRequest, HttpResponse, HttpTransport, is_single_use_signin_request};
 
 #[path = "reqwest_transport_diagnostic.rs"]
 mod diagnostic;
@@ -32,6 +32,7 @@ const MAX_JUDGE_DETAIL_BODY_BYTES: usize = 16 * 1024 * 1024;
 pub struct ReqwestTransport {
     client: reqwest::Client,
     fast_connect_client: reqwest::Client,
+    signin_client: reqwest::Client,
     object_client: reqwest::Client,
 }
 
@@ -42,16 +43,18 @@ impl ReqwestTransport {
     ///
     /// 无法构造执行 TLS 校验的客户端时返回内部错误。
     pub fn new() -> Result<Self> {
-        let ordinary = |connect_seconds| {
-            reqwest::Client::builder()
+        let ordinary = |connect_seconds, single_attempt| {
+            let mut builder = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             // 只协商响应压缩；正文上限继续由流式解压后的累计字节数检查。
             .gzip(true)
             .connect_timeout(std::time::Duration::from_secs(connect_seconds))
             .timeout(std::time::Duration::from_secs(30))
-            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0")
-            .build()
-            .map_err(|_| {
+            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0");
+            if single_attempt {
+                builder = builder.retry(reqwest::retry::never());
+            }
+            builder.build().map_err(|_| {
                 crate::error::UbaaError::new(
                     crate::error::ErrorCode::InternalError,
                     crate::error::ErrorKind::Internal,
@@ -60,8 +63,9 @@ impl ReqwestTransport {
                 )
             })
         };
-        let client = ordinary(10)?;
-        let fast_connect_client = ordinary(2)?;
+        let client = ordinary(10, false)?;
+        let fast_connect_client = ordinary(2, false)?;
+        let signin_client = ordinary(10, true)?;
         let object_client = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
             .gzip(false)
@@ -79,8 +83,23 @@ impl ReqwestTransport {
         Ok(Self {
             client,
             fast_connect_client,
+            signin_client,
             object_client,
         })
+    }
+
+    async fn execute_school_request(
+        &self,
+        ordinary: &reqwest::Client,
+        request: HttpRequest,
+    ) -> Result<HttpResponse> {
+        let client = if is_single_use_signin_request(&request.url) {
+            &self.signin_client
+        } else {
+            ordinary
+        };
+        let body_limit = response_body_limit(request.method, &request.url);
+        execute_with_client(client, request, body_limit).await
     }
 }
 
@@ -129,8 +148,8 @@ impl HttpTransport for ReqwestTransport {
         .await
     }
     async fn execute_with_fast_connect(&self, request: HttpRequest) -> Result<HttpResponse> {
-        let body_limit = response_body_limit(request.method, &request.url);
-        execute_with_client(&self.fast_connect_client, request, body_limit).await
+        self.execute_school_request(&self.fast_connect_client, request)
+            .await
     }
     async fn upload(
         &self,
@@ -150,8 +169,7 @@ impl HttpTransport for ReqwestTransport {
     }
 
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        let body_limit = response_body_limit(request.method, &request.url);
-        execute_with_client(&self.client, request, body_limit).await
+        self.execute_school_request(&self.client, request).await
     }
 }
 
@@ -426,6 +444,7 @@ mod tests {
     fn direct_test_transport() -> ReqwestTransport {
         ReqwestTransport {
             fast_connect_client: reqwest::Client::builder().no_proxy().build().unwrap(),
+            signin_client: reqwest::Client::builder().no_proxy().build().unwrap(),
             object_client: reqwest::Client::builder()
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())

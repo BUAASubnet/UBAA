@@ -139,6 +139,52 @@ impl IbuaaCoordinator {
         Self::default()
     }
 
+    /// 以当前路线已确认的账号执行原生命令 131。
+    pub(crate) async fn authorize_oauth_url(
+        &self,
+        runtime: &ClientRuntime,
+        authorization_url: &Url,
+    ) -> Result<Url> {
+        runtime.ensure_primary_client()?;
+        check_scope(runtime)?;
+        let authentication_required =
+            || UbaaError::authentication_required("扫码签到需要 i 北航原生会话，请重新登录后重试");
+        let current = runtime.account_name().ok_or_else(authentication_required)?;
+        let account = {
+            let state = self.state.lock().expect("i 北航会话锁");
+            state
+                .account
+                .as_ref()
+                .filter(|account| account.verified && account.matches(current))
+                .map(|account| account.id.clone())
+                .or_else(|| {
+                    state
+                        .binding
+                        .as_ref()
+                        .filter(|binding| binding.account.eq_ignore_ascii_case(current))
+                        .map(|binding| binding.account.clone())
+                })
+        }
+        .filter(|_| self.enabled())
+        .ok_or_else(authentication_required)?;
+        let credential = Credential::Ticket(&account);
+        let result = match self.session(runtime, credential).await {
+            Ok(attempt) => {
+                self.authorize(runtime, credential, None, &attempt, authorization_url)
+                    .await
+            }
+            Err(error) => Err(error),
+        };
+        result.map_err(|error| match error {
+            NativeError::TicketUnavailable | NativeError::Rejected(_) => authentication_required(),
+            error @ (NativeError::Invalid
+            | NativeError::UnsupportedIntegrity
+            | NativeError::Transport(_)
+            | NativeError::Bridge(_)
+            | NativeError::Stopped(_)) => error.into_error(),
+        })
+    }
+
     pub(crate) fn bind_ticket_key(&self, account: Option<String>, key: Option<CacheKey>) {
         let mut state = self.state.lock().expect("i 北航会话锁");
         state.binding = account
@@ -252,13 +298,21 @@ impl IbuaaCoordinator {
         if state.revision != revision {
             return Err(NativeError::Stopped(UbaaError::shared_account_conflict()));
         }
-        state.account = Some(Account {
-            id: account,
-            ticket: session.ticket.clone(),
-            session: Some(session.clone()),
-            verified: false,
-            alias: None,
-        });
+        if let Some(owner) = state.account.as_mut()
+            && owner.matches(&account)
+            && Arc::ptr_eq(&owner.ticket, &session.ticket)
+        {
+            // TGT 续期沿用同一原生身份及 CAS 验票得到的账号别名。
+            owner.session = Some(session.clone());
+        } else {
+            state.account = Some(Account {
+                id: account,
+                ticket: session.ticket.clone(),
+                session: Some(session.clone()),
+                verified: false,
+                alias: None,
+            });
+        }
         self.save_bound(&state);
         Ok(SessionAttempt {
             session,
