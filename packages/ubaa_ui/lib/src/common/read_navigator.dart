@@ -861,11 +861,14 @@ class _ReadFrame {
   FeatureSnapshot? bykcCatalog;
   BykcCoursePresentation? get bykcListCourse {
     final catalog = bykcCatalog;
-    if (catalog == null ||
+    if (snapshot.status != FeatureLoadStatus.loading ||
+        snapshot.details.isNotEmpty ||
+        catalog == null ||
         catalog.status != FeatureLoadStatus.success ||
         catalog.evidence?.origin == DataOrigin.persisted ||
         catalog.resolvedRoute == null ||
-        catalog.resolvedRoute != snapshot.resolvedRoute)
+        snapshot.resolvedRoute != null &&
+            catalog.resolvedRoute != snapshot.resolvedRoute)
       return null;
     final matches = catalog.details
         .map((detail) => detail.presentation)

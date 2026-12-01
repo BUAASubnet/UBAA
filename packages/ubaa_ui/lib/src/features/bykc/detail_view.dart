@@ -7,6 +7,8 @@ import '../../common/read_navigator.dart' show FeatureReadPage;
 import 'agenda_conflicts.dart';
 import 'detail_access.dart';
 import 'detail_list.dart';
+import 'display.dart' show BykcStatusChip, uiBykcDisplayStatus;
+import 'section.dart';
 
 /// 复用详情页的载入、搜索和分段布局，独立处理博雅筛选与列表。
 class BykcDetailView extends FeatureDetailView {
@@ -89,6 +91,12 @@ class _BykcDetailViewState extends FeatureDetailViewState {
 
   @override
   Widget? get detailsNotice {
+    if (_access.listCourse case final course?) {
+      return BykcSection(course.courseName, [
+        BykcStatusChip(uiBykcDisplayStatus(course)),
+        ...bykcCourseCountLines(course),
+      ]);
+    }
     final error = _access.filterError;
     return error == null
         ? null
