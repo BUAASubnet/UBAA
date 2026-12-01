@@ -7,8 +7,10 @@ use super::{
     safe_interactive_error,
 };
 use crate::auth::automatic::PendingManualCaptcha;
+use crate::auth::ibuaa::{IbuaaCoordinator, SharedAttempt};
 use crate::config::FeatureRouteConfig;
 use crate::connection::resolve_route;
+use crate::error::UbaaError;
 
 impl UbaaClient {
     /// 校园网只准备 Direct，校外 Auto 准备两条独立路线。
@@ -33,7 +35,8 @@ impl UbaaClient {
         } else {
             Some(resolution.mode)
         };
-        self.prepare_interactive_routes(login, required).await
+        self.prepare_interactive_routes(login, required, !self.ibuaa.enabled())
+            .await
     }
 
     /// 在当前账号意图内完成有界自动认证，只将最终人工输入状态投影给宿主。
@@ -74,11 +77,17 @@ impl UbaaClient {
         }
         self.ensure_interactive_active(login)?;
         let [direct, webvpn] = &mut context.routes;
-        let (direct, webvpn) = tokio::join!(
+        let shared = SharedAttempt::default();
+        let native = (&*self.ibuaa, &shared);
+        self.direct_runtime
+            .set_interactive_login_scope(Some(login.clone()));
+        self.webvpn_runtime
+            .set_interactive_login_scope(Some(login.clone()));
+        let outcomes = tokio::try_join!(
             Box::pin(authenticate(
                 &mut self.direct_runtime,
                 &mut self.direct_auth,
-                login,
+                native,
                 &input,
                 enabled[0].then_some(direct),
                 context.diagnostic_generation,
@@ -86,13 +95,17 @@ impl UbaaClient {
             Box::pin(authenticate(
                 &mut self.webvpn_runtime,
                 &mut self.webvpn_auth,
-                login,
+                native,
                 &input,
                 enabled[1].then_some(webvpn),
                 context.diagnostic_generation,
             )),
         );
+        self.direct_runtime.set_interactive_login_scope(None);
+        self.webvpn_runtime.set_interactive_login_scope(None);
         self.ensure_interactive_active(login)?;
+        self.clear_on_session_conflict()?;
+        let (direct, webvpn) = outcomes?;
         for (index, completed) in [direct, webvpn].into_iter().enumerate() {
             let Some((result, manual)) = completed else {
                 continue;
@@ -186,28 +199,36 @@ impl UbaaClient {
 async fn authenticate(
     runtime: &mut crate::runtime::ClientRuntime,
     auth: &mut crate::auth::AuthWorkflow,
-    login: &InteractiveLoginHandle,
+    native: (&IbuaaCoordinator, &SharedAttempt),
     input: &DualLoginInput,
     stored: Option<&mut StoredRoute>,
     generation: u64,
-) -> Option<(
-    Result<crate::domain::UserProfile>,
-    Option<PendingManualCaptcha>,
-)> {
-    let stored = stored?;
+) -> Result<
+    Option<(
+        Result<crate::domain::UserProfile>,
+        Option<PendingManualCaptcha>,
+    )>,
+> {
+    let Some(stored) = stored else {
+        return Ok(None);
+    };
     let attempt = stored
         .diagnostics
         .get_or_insert_with(|| runtime.begin_diagnostic_verification(generation));
-    runtime.set_interactive_login_scope(Some(login.clone()));
     let result = attempt
-        .scope(auth.login_automatically(
+        .scope(native.0.login(
             runtime,
+            auth,
             LoginInput {
                 username: input.username.trim().to_owned(),
                 password: input.password.clone(),
             },
+            true,
+            Some(native.1),
         ))
         .await;
-    runtime.set_interactive_login_scope(None);
-    Some((result, auth.manual_captcha.take()))
+    Ok(Some((
+        result.map_err(UbaaError::for_facade)?,
+        auth.manual_captcha.take(),
+    )))
 }

@@ -78,6 +78,16 @@ impl DualSessionCoordinator {
         })
     }
 
+    #[cfg(feature = "test-contract")]
+    pub(crate) fn config_directory(&self) -> std::path::PathBuf {
+        self.state
+            .lock()
+            .expect("双路线会话锁")
+            .store
+            .directory()
+            .to_path_buf()
+    }
+
     pub(crate) fn with_business_cache(mut self, cache: &Arc<BusinessSessionCache>) -> Self {
         self.business_cache = Arc::downgrade(cache);
         self

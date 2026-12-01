@@ -5,12 +5,12 @@ use crate::domain::{
     LoginInput, LoginOutcome, LoginReadiness, RouteLoginResult, RouteLoginState, SafeError,
     UserProfile,
 };
-use crate::error::{Result, UbaaError};
+use crate::error::{AuthReason, ErrorCode, Result, UbaaError};
 use crate::features::user;
 use crate::session::DualSessionCoordinator;
 
 use super::client::UbaaClient;
-use super::types::{Operation, RoutedResult};
+use super::types::{Operation, RoutedError, RoutedResult};
 
 pub(super) enum RequiredLoginKind<'a> {
     Explicit(Option<&'a InteractiveLoginHandle>),
@@ -18,7 +18,7 @@ pub(super) enum RequiredLoginKind<'a> {
 }
 
 impl UbaaClient {
-    /// 校验当前任务所需路线，不等待另一条路线或提交凭据。
+    /// 校验当前任务所需路线。会话失效时可使用宿主已绑定且允许恢复的原生票据。
     ///
     /// # Errors
     ///
@@ -27,8 +27,24 @@ impl UbaaClient {
         &mut self,
         feature: crate::domain::ReadonlyFeature,
     ) -> RoutedResult<AuthStatus> {
-        let resolution = self.resolve_recovery_operation(Operation::Feature(feature))?;
-        self.recover_resolved_session(resolution).await
+        let resolved = self.resolve_recovery_operation(Operation::Feature(feature));
+        self.recover_session_for_resolution(resolved).await
+    }
+
+    pub(super) async fn recover_session_for_resolution(
+        &mut self,
+        resolved: std::result::Result<super::RouteResolution, RoutedError>,
+    ) -> RoutedResult<AuthStatus> {
+        match resolved {
+            Ok(resolution) => self.recover_resolved_session(resolution).await,
+            Err(RoutedError {
+                error,
+                resolution: Some(resolution),
+            }) if error.code == ErrorCode::AuthenticationRequired => {
+                self.finish_session_recovery(resolution, Err(error)).await
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub(super) async fn recover_resolved_session(
@@ -39,6 +55,31 @@ impl UbaaClient {
             return self.finish_routed(resolution, Ok(status));
         }
         let result = self.auth_status_route(resolution.mode).await;
+        self.finish_session_recovery(resolution, result).await
+    }
+
+    async fn finish_session_recovery(
+        &mut self,
+        resolution: super::RouteResolution,
+        result: Result<AuthStatus>,
+    ) -> RoutedResult<AuthStatus> {
+        let result = match result {
+            Err(error)
+                if error.code == ErrorCode::AuthenticationRequired
+                    && !error.auth_diagnostic().is_some_and(|diagnostic| {
+                        diagnostic.reason == Some(AuthReason::IdentityMismatch)
+                    }) =>
+            {
+                let ibuaa = self.ibuaa.clone();
+                let (runtime, auth) = self.route_parts_for(resolution.mode);
+                match Box::pin(ibuaa.recover_bound_ticket(runtime, auth)).await {
+                    Ok(Some(recovered)) => Ok(recovered),
+                    Ok(None) => Err(error),
+                    Err(stopped) => Err(stopped),
+                }
+            }
+            result => result,
+        };
         if let Ok(status) = &result {
             self.remember_recovery_status(resolution.mode, status);
         }
@@ -78,6 +119,10 @@ impl UbaaClient {
         input: LoginInput,
         kind: RequiredLoginKind<'_>,
     ) -> Result<super::types::CallerPinned<UserProfile>> {
+        let scope = match &kind {
+            RequiredLoginKind::Explicit(login) => *login,
+            RequiredLoginKind::BoundRecovery => None,
+        };
         let generation = match kind {
             RequiredLoginKind::Explicit(login) => self.begin_explicit_login_diagnostics(login)?,
             RequiredLoginKind::BoundRecovery => self.raw_diagnostics.generation(),
@@ -86,11 +131,15 @@ impl UbaaClient {
         self.guard_latest_session_ownership()?;
         self.runtime_for(route).check_school_requests()?;
         let expected = input.username.trim().to_owned();
+        let ibuaa = self.ibuaa.clone();
         let (runtime, auth) = self.route_parts_for(route);
         let attempt = runtime.begin_diagnostic_verification(generation);
+        runtime.set_interactive_login_scope(scope.cloned());
         let result = attempt
-            .scope(auth.login_automatically(runtime, input))
-            .await;
+            .scope(Box::pin(ibuaa.login(runtime, auth, input, true, None)))
+            .await
+            .and_then(std::convert::identity);
+        runtime.set_interactive_login_scope(None);
         self.clear_on_session_conflict()?;
         if let Ok(profile) = &result
             && login_profile_matches(profile, &expected, false)
@@ -194,12 +243,15 @@ impl UbaaClient {
                 .login_route(
                     route,
                     generation,
+                    login,
                     LoginInput {
                         username: input.username.clone(),
                         password: input.password.clone(),
                     },
                 )
                 .await;
+            self.clear_on_session_conflict()?;
+            let login = login.map_err(UbaaError::for_facade)?;
             if let Ok(ref current) = login {
                 identities.push(super::verified_identity::login_identity(
                     current,
@@ -255,7 +307,7 @@ impl UbaaClient {
         self.direct_runtime.ensure_primary_client()?;
         self.raw_diagnostics.end_local_session();
         self.guard_latest_session_ownership()?;
-        {
+        let ticket_result = {
             let _permit = self
                 .shared_account_guard()
                 .as_ref()
@@ -270,7 +322,8 @@ impl UbaaClient {
             {
                 tracing::warn!("注销前撤销业务会话缓存失败");
             }
-        }
+            self.ibuaa.clear_now()
+        };
         self.cloud_print = None;
         self.clear_interactive_context();
         self.direct_auth
@@ -293,7 +346,7 @@ impl UbaaClient {
         self.business_sessions.discard_seeds();
         self.direct_runtime.set_session_revision(revisions.direct);
         self.webvpn_runtime.set_session_revision(revisions.webvpn);
-        Ok(())
+        ticket_result
     }
 
     /// 校验两条持久化路线会话，并保留部分成功结果。
@@ -381,18 +434,25 @@ impl UbaaClient {
         &mut self,
         route: ConnectionMode,
         generation: u64,
+        scope: Option<&InteractiveLoginHandle>,
         input: LoginInput,
-    ) -> Result<UserProfile> {
+    ) -> Result<Result<UserProfile>> {
         let expected = input.username.trim().to_owned();
+        let ibuaa = self.ibuaa.clone();
         let (runtime, auth) = self.route_parts_for(route);
         let attempt = runtime.begin_diagnostic_verification(generation);
-        let result = attempt.scope(auth.login(runtime, input)).await;
+        runtime.set_interactive_login_scope(scope.cloned());
+        let result = attempt
+            .scope(Box::pin(ibuaa.login(runtime, auth, input, false, None)))
+            .await;
+        runtime.set_interactive_login_scope(None);
+        let result = result?;
         if let Ok(profile) = &result
             && login_profile_matches(profile, &expected, false)
         {
             runtime.confirm_diagnostic_identity(attempt, profile, || true);
         }
-        result
+        Ok(result)
     }
 
     pub(super) async fn auth_status_route(&mut self, route: ConnectionMode) -> Result<AuthStatus> {

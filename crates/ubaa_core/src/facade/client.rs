@@ -5,7 +5,7 @@ use std::sync::Arc;
 #[cfg(feature = "test-contract")]
 use std::time::Duration;
 
-use crate::auth::AuthWorkflow;
+use crate::auth::{AuthWorkflow, ibuaa::IbuaaCoordinator};
 use crate::config::RouteConfig;
 use crate::connection::{CachingGatewayProbe, GatewayProbe, SystemGatewayProbe};
 use crate::domain::{ConnectionMode, RoutePolicy};
@@ -14,6 +14,8 @@ use crate::ports::{HttpTransport, ReqwestTransport};
 use crate::runtime::ClientRuntime;
 use crate::session::business_cache::Invalidation;
 use crate::session::{DualSessionCoordinator, FileSessionStore};
+
+mod ibuaa;
 
 #[cfg(test)]
 #[path = "client/paging_tests.rs"]
@@ -32,6 +34,7 @@ pub struct UbaaClient {
     pub(super) probe: Arc<CachingGatewayProbe<Box<dyn GatewayProbe>>>,
     pub(super) direct_runtime: ClientRuntime,
     pub(super) webvpn_runtime: ClientRuntime,
+    pub(super) ibuaa: Arc<IbuaaCoordinator>,
     pub(super) direct_auth: AuthWorkflow,
     pub(super) webvpn_auth: AuthWorkflow,
     pub(super) sessions: DualSessionCoordinator,
@@ -86,7 +89,7 @@ impl UbaaClient {
         self.bind_shared_account_with_diagnostics(guard, None);
     }
 
-    /// 同时传入诊断所需的账号名，仍需与已核验的上游身份比对。
+    /// 同时传入诊断所需的账号名。首次绑定时可保留该账号已核验的原生会话。
     pub fn bind_shared_account_with_diagnostics(
         &mut self,
         guard: Option<super::SharedAccountGuard>,
@@ -97,6 +100,12 @@ impl UbaaClient {
             (None, None) => true,
             _ => false,
         };
+        if !same || guard.is_none() {
+            let adopting_account = username
+                .as_deref()
+                .filter(|_| self.direct_runtime.shared_account.is_none() && guard.is_some());
+            self.ibuaa.reset_scope(adopting_account);
+        }
         if !same {
             self.invalidate_read_recovery_batch();
             self.direct_runtime.reset_msa();
@@ -131,6 +140,7 @@ impl UbaaClient {
         reopened.direct_runtime.consumer_closed = self.direct_runtime.consumer_closed.clone();
         reopened.webvpn_runtime.consumer_closed = self.webvpn_runtime.consumer_closed.clone();
         reopened.bind_shared_account(self.shared_account_guard());
+        reopened.ibuaa.clone_from(&self.ibuaa);
         if let Some(service) = &self.direct_runtime.app_service {
             reopened.bind_app_service(service.clone());
         }
@@ -178,6 +188,7 @@ impl UbaaClient {
         )
         .map_err(|error| error.with_initialization_failure(InitializationFailure::Session))?;
         client.config_dir = Some(config_dir.to_path_buf());
+        client.ibuaa = Arc::new(IbuaaCoordinator::new(Arc::new(transport()?), config_dir));
         client.domain_routes = Arc::new(std::sync::Mutex::new(
             super::routing::domains::DomainRoutes::load(config_dir),
         ));
@@ -338,6 +349,7 @@ impl UbaaClient {
                 },
                 &sessions,
             )?,
+            ibuaa: Arc::new(IbuaaCoordinator::disabled()),
             direct_auth: AuthWorkflow::default(),
             webvpn_auth: AuthWorkflow::default(),
             sessions,

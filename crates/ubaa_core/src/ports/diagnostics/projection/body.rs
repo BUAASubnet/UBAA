@@ -15,7 +15,11 @@ pub(super) fn project(response: &HttpResponse, target: Option<&Url>) -> Value {
         "application/x-www-form-urlencoded" | "multipart/form-data" => "form",
         "application/json" => "invalid_json",
         "application/xml" | "text/xml" => "xml",
-        "application/octet-stream" | "application/pdf" | "image/png" | "image/jpeg" => "binary",
+        "application/x-protobuf"
+        | "application/octet-stream"
+        | "application/pdf"
+        | "image/png"
+        | "image/jpeg" => "binary",
         _ => "text",
     };
     let html = if let Ok(text) = std::str::from_utf8(bytes) {

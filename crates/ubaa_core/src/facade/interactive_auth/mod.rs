@@ -49,13 +49,14 @@ impl UbaaClient {
         &mut self,
         login: &InteractiveLoginHandle,
     ) -> Result<InteractiveLoginOutcome> {
-        self.prepare_interactive_routes(login, None).await
+        self.prepare_interactive_routes(login, None, true).await
     }
 
     async fn prepare_interactive_routes(
         &mut self,
         login: &InteractiveLoginHandle,
         required_route: Option<ConnectionMode>,
+        prepare_sso: bool,
     ) -> Result<InteractiveLoginOutcome> {
         let previous_generation = self.raw_diagnostics.generation();
         self.direct_runtime.ensure_primary_client()?;
@@ -93,7 +94,11 @@ impl UbaaClient {
                 continue;
             }
             self.ensure_interactive_active(&context.login)?;
-            *frame = self.prepare_interactive_route(&mut context, index).await?;
+            if prepare_sso {
+                *frame = self.prepare_interactive_route(&mut context, index).await?;
+            } else {
+                context.routes[index].state = InteractiveRouteState::Prepared;
+            }
         }
         self.finish_interactive(context, frames)
     }

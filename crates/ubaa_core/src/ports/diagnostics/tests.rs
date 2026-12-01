@@ -811,3 +811,41 @@ async fn 首次启用的诊断模式适用于整个缓冲() {
         }
     }
 }
+
+#[tokio::test]
+async fn 原生登录诊断省略头值授权码和可读的二进制正文() {
+    let endpoint = "https://qywx.buaa.edu.cn/cgi-bin/?inputf=pb&outputf=pb";
+    let request = HttpRequest::post(endpoint, b"synthetic-password-marker".to_vec())
+        .with_header("HeadHex", "synthetic-head-marker")
+        .with_header("uin", "synthetic-uin-marker");
+    let mut response = HttpResponse::new(200, endpoint, b"synthetic-tgt-marker".to_vec());
+    response
+        .headers
+        .insert("Content-Type".into(), vec!["application/x-protobuf".into()]);
+    response
+        .headers
+        .insert("HeadHex".into(), vec!["synthetic-head-marker".into()]);
+    response
+        .headers
+        .insert("uin".into(), vec!["synthetic-uin-marker".into()]);
+    response.headers.insert(
+        "Location".into(),
+        vec![
+            "https://app.buaa.edu.cn/uc/wap/qy-login/oauth-local?code=synthetic-code-marker".into(),
+        ],
+    );
+    let text = record_exchanges(ConnectionMode::Direct, vec![(request, response)]).await;
+    for marker in ["password", "head", "uin", "tgt", "code"] {
+        assert!(!text.contains(&format!("synthetic-{marker}-marker")));
+    }
+    assert!(!text.contains("HeadHex"));
+    let report: Value = serde_json::from_str(&text).unwrap();
+    let response = &report["records"][0]["response"];
+    let body: Value = serde_json::from_str(response["body"].as_str().unwrap()).unwrap();
+    assert_eq!(body["category"], "binary");
+    assert_eq!(response["url"], "https://qywx.buaa.edu.cn/cgi-bin/");
+    assert_eq!(
+        response["headers"]["Location"],
+        json!(["https://app.buaa.edu.cn/uc/wap/qy-login/oauth-local"])
+    );
+}

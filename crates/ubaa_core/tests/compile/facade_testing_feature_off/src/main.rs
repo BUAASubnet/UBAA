@@ -27,12 +27,14 @@ where
 fn ubaa_client_with_transports<TDirect, TWebVpn>(
     direct: TDirect,
     webvpn: TWebVpn,
+    native: impl HttpTransport + 'static,
     store: FileSessionStore,
 ) where
     TDirect: HttpTransport + 'static,
     TWebVpn: HttpTransport + 'static,
 {
-    let _ = UbaaClient::with_transports(direct, webvpn, store);
+    let _ = UbaaClient::with_transports(direct, webvpn, store)
+        .map(|client| client.with_ibuaa_transport(native));
 }
 
 #[allow(dead_code)]
