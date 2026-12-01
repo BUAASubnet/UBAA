@@ -66,14 +66,15 @@ final class _OhosVideoPlayback implements VideoPlayback {
   final VideoPlayerController _controller;
   final List<double> _rates;
   final _state = ValueNotifier(const VideoPlaybackState());
-  bool _disposed = false;
-  Future<void>? _disposal;
+  Future<void>? _controllerDisposal, _disposal;
+
+  bool get _inactive => _controllerDisposal != null;
 
   @override
   ValueListenable<VideoPlaybackState> get state => _state;
 
   void _refresh() {
-    if (_disposed) return;
+    if (_inactive) return;
     final value = _controller.value;
     final buffered = value.buffered.fold(
       Duration.zero,
@@ -93,11 +94,11 @@ final class _OhosVideoPlayback implements VideoPlayback {
   }
 
   Future<void> _run(Future<void> Function() action) async {
-    if (_disposed) return;
+    if (_inactive) return;
     try {
       await action();
     } on Object {
-      if (!_disposed) throw const VideoPlaybackException('视频播放操作失败');
+      if (!_inactive) throw const VideoPlaybackException('视频播放操作失败');
     }
   }
 
@@ -111,25 +112,33 @@ final class _OhosVideoPlayback implements VideoPlayback {
 
   @override
   Future<void> setRate(double rate) async {
-    if (_disposed) return;
+    if (_inactive) return;
     if (!_rates.contains(rate)) throw const VideoPlaybackException('不支持此播放倍速');
     await _run(() => _controller.setPlaybackSpeed(rate));
   }
 
   @override
   Widget buildView() =>
-      _disposed ? const SizedBox.shrink() : VideoPlayer(_controller);
+      _inactive ? const SizedBox.shrink() : VideoPlayer(_controller);
 
   @override
-  Future<void> dispose() => _disposal ??= _dispose();
+  Future<void> stopStreaming() => _controllerDisposal ??= _disposeController();
 
-  Future<void> _dispose() async {
-    _disposed = true;
+  Future<void> _disposeController() async {
     _controller.removeListener(_refresh);
     try {
       await _controller.dispose();
     } on Object {
       throw const VideoPlaybackException('无法释放播放器');
+    }
+  }
+
+  @override
+  Future<void> dispose() => _disposal ??= _dispose();
+
+  Future<void> _dispose() async {
+    try {
+      await stopStreaming();
     } finally {
       _state.dispose();
     }

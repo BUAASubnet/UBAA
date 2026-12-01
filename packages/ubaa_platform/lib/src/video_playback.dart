@@ -123,6 +123,10 @@ final class MemoryVideoPlayback implements VideoPlayback {
   Future<void> play() async => _update(playing: true);
   @override
   Future<void> pause() async => _update(playing: false);
+
+  @override
+  Future<void> stopStreaming() => pause();
+
   @override
   Future<void> seekTo(Duration position) async => _update(position: position);
 

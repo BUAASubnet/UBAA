@@ -162,10 +162,10 @@ final class _MediaKitVideoPlayback implements VideoPlayback {
   }
 
   void _onError() {
-    if (_disposed || _error != null || _loaded) return;
+    if (_inactive || _error != null || _loaded) return;
     _failureTimer ??= Timer(_failureGrace, () {
       _failureTimer = null;
-      if (_disposed || _loaded) return;
+      if (_inactive || _loaded) return;
       _error = '视频播放失败';
       refresh();
     });
@@ -178,13 +178,15 @@ final class _MediaKitVideoPlayback implements VideoPlayback {
   late final List<StreamSubscription<Object?>> _subscriptions;
   String? _error;
   bool _disposed = false;
-  Future<void>? _disposal;
+  Future<void>? _stopping, _playerDisposal, _disposal;
+
+  bool get _inactive => _disposed || _stopping != null;
 
   @override
   ValueListenable<VideoPlaybackState> get state => _state;
 
   void refresh() {
-    if (_disposed) return;
+    if (_inactive) return;
     if (_loaded) {
       _failureTimer?.cancel();
       _failureTimer = null;
@@ -209,11 +211,11 @@ final class _MediaKitVideoPlayback implements VideoPlayback {
   }
 
   Future<void> _run(Future<void> Function() action) async {
-    if (_disposed) return;
+    if (_inactive) return;
     try {
       await action();
     } on Object {
-      if (!_disposed) throw const VideoPlaybackException('视频播放操作失败');
+      if (!_inactive) throw const VideoPlaybackException('视频播放操作失败');
     }
   }
 
@@ -226,13 +228,35 @@ final class _MediaKitVideoPlayback implements VideoPlayback {
 
   @override
   Future<void> setRate(double rate) async {
-    if (_disposed) return;
+    if (_inactive) return;
     if (!_rates.contains(rate)) throw const VideoPlaybackException('不支持此播放倍速');
     await _run(() => _player.setRate(rate));
   }
 
   @override
-  Widget buildView() => _disposed ? const SizedBox.shrink() : _view;
+  Widget buildView() => _inactive ? const SizedBox.shrink() : _view;
+
+  @override
+  Future<void> stopStreaming() =>
+      _disposed ? Future<void>.value() : _stopping ??= _stopStreaming();
+
+  Future<void> _stopStreaming() async {
+    try {
+      await _player.stop();
+    } on Object {
+      await _releasePlayer();
+    }
+  }
+
+  Future<void> _releasePlayer() => _playerDisposal ??= _disposePlayer();
+
+  Future<void> _disposePlayer() async {
+    try {
+      await _player.dispose();
+    } on Object {
+      throw const VideoPlaybackException('无法释放播放器');
+    }
+  }
 
   @override
   Future<void> dispose() => _disposal ??= _dispose();
@@ -248,9 +272,9 @@ final class _MediaKitVideoPlayback implements VideoPlayback {
     } finally {
       _state.dispose();
       try {
-        await _player.dispose();
-      } on Object {
-        throw const VideoPlaybackException('无法释放播放器');
+        await _stopping;
+      } finally {
+        await _releasePlayer();
       }
     }
   }

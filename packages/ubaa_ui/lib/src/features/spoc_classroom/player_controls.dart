@@ -18,6 +18,9 @@ class ClassroomPlayerControls extends StatefulWidget {
     required this.current,
     required this.onSwitch,
     required this.onRate,
+    required this.onPlay,
+    required this.onToggle,
+    required this.onSeek,
     required this.onExternal,
     required this.fullscreen,
     required this.onFullscreen,
@@ -30,7 +33,9 @@ class ClassroomPlayerControls extends StatefulWidget {
   final ClassroomPlaybackSource? current;
   final void Function(ClassroomPlaybackSource) onSwitch;
   final void Function(double) onRate;
-  final VoidCallback onExternal, onFullscreen;
+  final void Function(Duration?) onPlay;
+  final void Function(Duration) onSeek;
+  final VoidCallback onToggle, onExternal, onFullscreen;
 
   @override
   State<ClassroomPlayerControls> createState() =>
@@ -157,10 +162,9 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
                                   foregroundColor: Colors.white,
                                 ),
                                 onPressed: () {
-                                  if (state.isCompleted) {
-                                    widget.playback.seekTo(Duration.zero);
-                                  }
-                                  widget.playback.play();
+                                  widget.onPlay(
+                                    state.isCompleted ? Duration.zero : null,
+                                  );
                                   _bump();
                                 },
                                 icon: Icon(
@@ -275,7 +279,7 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
                 },
                 onChanged: (v) => setState(() => _dragMs = v),
                 onChangeEnd: (v) {
-                  widget.playback.seekTo(Duration(milliseconds: v.round()));
+                  widget.onSeek(Duration(milliseconds: v.round()));
                   setState(() => _dragMs = null);
                   _bump();
                 },
@@ -287,9 +291,7 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
                 tooltip: state.isPlaying ? '暂停' : '播放',
                 color: Colors.white,
                 onPressed: () {
-                  state.isPlaying
-                      ? widget.playback.pause()
-                      : widget.playback.play();
+                  widget.onToggle();
                   _bump();
                 },
                 icon: Icon(
@@ -304,30 +306,7 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
                   style: text,
                 ),
               const Spacer(),
-              if (!widget.live && widget.rates.length > 1)
-                PopupMenuButton<double>(
-                  tooltip: '倍速',
-                  onOpened: _hide?.cancel,
-                  initialValue: widget.rate,
-                  onSelected: (r) {
-                    widget.onRate(r);
-                    _bump();
-                  },
-                  itemBuilder: (_) => [
-                    for (final r in widget.rates)
-                      PopupMenuItem(value: r, child: Text(_rateLabel(r))),
-                  ],
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    child: Text(
-                      widget.rate == 1 ? '倍速' : _rateLabel(widget.rate),
-                      style: text,
-                    ),
-                  ),
-                ),
+              if (!widget.live && widget.rates.length > 1) _ratePicker(text),
               IconButton(
                 tooltip: widget.fullscreen ? '退出全屏' : '全屏',
                 color: Colors.white,
@@ -342,6 +321,27 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
       ),
     );
   }
+
+  Widget _ratePicker(TextStyle? text) => PopupMenuButton<double>(
+    tooltip: '倍速',
+    onOpened: _hide?.cancel,
+    initialValue: widget.rate,
+    onSelected: (r) {
+      widget.onRate(r);
+      _bump();
+    },
+    itemBuilder: (_) => [
+      for (final r in widget.rates)
+        PopupMenuItem(value: r, child: Text(_rateLabel(r))),
+    ],
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      child: Text(
+        widget.rate == 1 ? '倍速' : _rateLabel(widget.rate),
+        style: text,
+      ),
+    ),
+  );
 }
 
 class _LivePill extends StatelessWidget {

@@ -11,106 +11,8 @@ import 'package:ubaa_ui/src/features/spoc_classroom/player_page.dart';
 
 import 'fixture.dart';
 
-final class _RecordingPlayback implements VideoPlaybackCapability {
-  _RecordingPlayback({
-    this.supportsHls = true,
-    this.beforeOpen,
-    this.beforePlay,
-    this.beforePause,
-    this.beforeDispose,
-  });
-
-  final memory = MemoryVideoPlaybackCapability();
-  final opens = <(Uri, Duration?)>[];
-  final playbacks = <_RecordedPlayback>[];
-  final Future<void> Function(Uri)? beforeOpen;
-  final Future<void> Function()? beforePlay, beforePause, beforeDispose;
-
-  @override
-  final bool supportsHls;
-
-  @override
-  bool get isAvailable => memory.isAvailable;
-
-  @override
-  String? get unavailableReason => memory.unavailableReason;
-
-  @override
-  List<double> get supportedRates => memory.supportedRates;
-
-  @override
-  Future<VideoPlayback> open(Uri url, {Duration? startAt}) async {
-    opens.add((url, startAt));
-    await beforeOpen?.call(url);
-    final playback = _RecordedPlayback(
-      await memory.open(url, startAt: startAt),
-      url,
-      beforePlay,
-      beforePause,
-      beforeDispose,
-    );
-    playbacks.add(playback);
-    return playback;
-  }
-}
-
-final class _RecordedPlayback implements VideoPlayback {
-  _RecordedPlayback(
-    this.memory,
-    this.url,
-    this.beforePlay,
-    this.beforePause,
-    this.beforeDispose,
-  );
-
-  final MemoryVideoPlayback memory;
-  final Uri url;
-  final Future<void> Function()? beforePlay, beforePause, beforeDispose;
-  final calls = <String>[];
-
-  @override
-  ValueListenable<VideoPlaybackState> get state => memory.state;
-
-  @override
-  Future<void> play() async {
-    calls.add('播放');
-    await beforePlay?.call();
-    await memory.play();
-  }
-
-  @override
-  Future<void> pause() async {
-    calls.add('暂停');
-    await beforePause?.call();
-    await memory.pause();
-  }
-
-  @override
-  Future<void> seekTo(Duration position) {
-    calls.add('跳转');
-    return memory.seekTo(position);
-  }
-
-  @override
-  Future<void> setRate(double rate) => memory.setRate(rate);
-
-  @override
-  Widget buildView() => SizedBox(key: ValueKey(url));
-
-  @override
-  Future<void> dispose() async {
-    calls.add('释放');
-    try {
-      await beforeDispose?.call();
-    } finally {
-      await memory.dispose();
-    }
-  }
-}
-
-final _teacherUrl = Uri.https('example.invalid', '/teacher.mp4');
-final _slidesUrl = Uri.https('example.invalid', '/slides.mp4');
-final _liveUrl = Uri.https('example.invalid', '/teacher.m3u8');
+part 'player_command_cases.dart';
+part 'player_test_playback.dart';
 
 Future<void> _pumpPlayer(
   WidgetTester tester,
@@ -498,6 +400,37 @@ void main() {
         }
       }
     }
+  }
+
+  for (final retiring in [false, true]) {
+    testWidgets('后台暂停失败时，${retiring ? '退役' : '当前'}画面卸载前已停流', (tester) async {
+      final fixture = await ClassroomFixture.load();
+      final capability = _RecordingPlayback(
+        beforePause: () async => throw const VideoPlaybackException('合成后台暂停失败'),
+      );
+      await _pumpPlayer(tester, fixture, playback: capability);
+      final teacher = capability.playbacks.single;
+      if (retiring) await tester.tap(find.text('PPT'));
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      try {
+        await tester.idle();
+        expect(find.byKey(ValueKey(_teacherUrl)), findsOneWidget);
+        expect(teacher.calls, ['播放', '暂停']);
+        expect(teacher.streamStops, 1);
+        expect(teacher.state.value.isPlaying, isFalse);
+      } finally {
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+      }
+      await tester.pumpAndSettle();
+      expect(teacher.calls, ['播放', '暂停', '释放']);
+      expect(
+        find.text(retiring ? '合成后台暂停失败' : '切换到 PPT'),
+        retiring ? findsNothing : findsOneWidget,
+      );
+    });
   }
 
   for (final switchSource in [false, true]) {
@@ -954,6 +887,8 @@ void main() {
     final playback = capability.memory.lastPlayback!;
     await _expectDisposed(playback);
   });
+
+  _testPlayerCommands();
 
   testWidgets('播放错误与标题相同则显示通用失败说明', (tester) async {
     final fixture = await ClassroomFixture.load();

@@ -19,6 +19,9 @@ abstract interface class ClassroomPlayback<Surface, ObservableState> {
   Future<void> seekTo(Duration position);
   Future<void> setRate(double rate);
   Surface buildView();
+
+  /// 画面仍挂载时停止媒体数据流。随后仍须调用 [dispose] 清理界面状态。
+  Future<void> stopStreaming();
   Future<void> dispose();
 }
 
