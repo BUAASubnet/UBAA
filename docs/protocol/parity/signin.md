@@ -2,6 +2,20 @@
 
 本文件收录 iClass 课堂签到查询、签到提交与业务会话的来源对照。
 
+### 2026-12-01 扫码签名签到（i 北航原生 OAuth + JYDSIGN）
+
+2026-12-01 Direct 和 WebVPN 只读实测均确认，`8347/app/user/login.action` 的 `user_id` 和 `sessionId` 可用于 8346 的 `get_sign_secret.action`。两条路线均收到 HTTP 200、`STATUS="0"`、`taskid`、32 字符 `signSecret` 和 `expire=60`。官方 iClass 前端 `18.5d2c04777b2bec9cf687.js` 提供 `JYDSIGN` 的签名依据，`app.14f6cb4ce3996c7204c8.js` 的 `t._6` 提供提交请求与结果判定依据。冻结旧版只提供历史二维码与提交接口，两份冻结来源均无同等签名流程。
+
+| 操作 | CAS/引导与 service | 重定向与最终 URL | Cookie、Session、Token | HTTP 方法与精确参数 | 请求头与编码 | 加密与签名 | DTO 与解析 | 缓存、并发、重试 | 错误与产品语义 |
+|---|---|---|---|---|---|---|---|---|---|
+| 原生 OAuth 授权 | `https://open.weixin.qq.com/connect/oauth2/authorize`；`appid=ww11558f83e7dcb7cb`、`redirect_uri=https://iclass.buaa.edu.cn:8346/?type=jumpMyCenter#/MyCenter`、`response_type=code`、`scope=snsapi_base`、`state=STATE`、`agentid=1000191`、片段 `wechat_redirect`。`redirect_uri` 在授权 URL 中作查询参数编码。 | 命令 `131` 返回回调地址。Core 校验 HTTPS、主机 `iclass.buaa.edu.cn`、端口 `8346` 及无 userinfo 后读取查询参数。Core 不访问该回调地址。 | 两条路线共享当前已核实账号的原生会话。普通 SSO 会话只提供 CAS 认证，原生授权还需要同账号的原生会话或已加密绑定的 TGT。 | 原生协议直连 `qywx.buaa.edu.cn` 执行 `131`，授权 URL 是该命令的参数。 | 复用[原生登录协议](auth-session.md#2026-12-01-i-北航原生登录与-sso-桥接优先通道与回退)的请求帧与编码。 | 沿用原生协议加密与完整性校验。 | 回调查询参数 `code` 必须非空。 | 内存会话授权被拒后驱逐该会话，以绑定 TGT 执行 `3004 → 10 → 2251` 续期，再尝试一次 `131`。一次性 `code` 随本次请求使用。 | 没有可用原生会话或 TGT 时返回 `authentication_required`，提示重新登录以建立原生会话。授权 URL 仅进入原生协议，不向 `open.weixin.qq.com` 发 HTTP。 |
+| 获取签名密钥 | 使用所在路线的既有 iClass 业务登录，复用 8347 的 `SigninCredential`。 | Direct 使用 `https://iclass.buaa.edu.cn:8346/app/course/get_sign_secret.action`，WebVPN 包装同一地址。 | `sessionId` 来自当前路线的内存业务会话。 | `POST`，查询串只有 `code`。 | `sessionId` 请求头，空正文。 | 此步取得 HMAC 密钥。 | 成功响应包括 `STATUS="0"`、非空 `taskid` 和 32 字符 `signSecret`。实测同时返回 `expire=60`。 | 授权码和签名材料仅存在于本次操作。预期端点返回 HTTP 401 时，清除匹配的业务凭据，登录并取得新 `code` 后最多再取一次密钥。 | 重复 401 结束操作。其他 HTTP 状态、异常落点、未知业务拒绝或畸形响应在提交前停止。现有证据未确认业务过期专用 `STATUS` 值。 |
+| 签名提交 | 使用扫码解析结果、当前业务会话和新取得的签名材料。 | Direct 固定 `https://iclass.buaa.edu.cn:8346/app/course/stu_scan_sign.action`，WebVPN 包装同一地址。 | `id` 为业务 `user_id`，`sessionId` 为同一路线业务会话。 | `POST`，查询串含 `courseSchedId`、`timestamp`、`id`、`taskid`、`nonce`、`signature`。 | `sessionId` 请求头，空正文。 | `nonce` 从 `abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789` 随机取 8 字符。用 `signSecret` 的 UTF-8 字节作 HMAC-SHA256 密钥，对 `JYDSIGN`、`taskid`、`nonce`、`stu_scan_sign` 按顺序无分隔拼接后的 UTF-8 字节签名，输出小写十六进制。 | `STATUS` 为数字或字符串 `0`、`200`，或字符串 `success` 时通过第一项判断。存在 `result.stuSignStatus` 时还须是非零整数或等价整数文本。 | 由主客户端按签到路线串行提交，沿用共享账号和非幂等发送边界。提交只发送一次。 | 明确业务拒绝返回 `success=false`。HTTP 非 200、异常落点、传输或解析失败在发送后返回 `outcome_unknown`，宿主应先回读今日状态。错误不透传原始 `ERRMSG`。 |
+
+二维码由本地文本解析或 PNG/JPEG 图片解码得到。文本接受指向 `app/course/stu_scan_sign.action` 的 iClass HTTP(S) 地址（无显式端口或端口为 8081、8346、8347），也接受该路径的无主机片段。Core 验证来源地址后只保留排课标识和十进制毫秒时间戳，宿主可以在提交前比对排课目标。两个签名端点关闭 HTTP 传输层重发，请求和响应均不进入诊断缓冲。原生授权走独立传输。`code`、`taskid`、`signSecret`、`nonce`、`signature` 和扫码原文不得写入日志或诊断。
+
+2026-12-01 实测范围截至获取签名密钥。Direct 和 WebVPN 的真实 `stu_scan_sign.action` 提交均待维护者逐次授权后验收。
+
 ## 逐操作基线矩阵
 
 以下矩阵沿用[逐操作历史矩阵](general.md#逐操作历史矩阵)的取证说明：原始取证版本、换钉后的适用方式和重新核对要求以该节为准。
