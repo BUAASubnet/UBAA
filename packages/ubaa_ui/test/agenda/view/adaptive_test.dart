@@ -305,6 +305,7 @@ void main() {
         query.completeError(const AgendaException(AgendaFailure.corrupt));
         await tester.pumpAndSettle();
         expect(find.text('保存失败，原事项保持，请重试'), findsNothing);
+        expect(find.text('登录状态或网络已变化，请刷新后再试'), findsNothing);
         expect(previous.writes, 0);
         expect(next.writes, 0);
         await saveEditor(tester);

@@ -475,12 +475,14 @@ class AgendaViewState extends State<AgendaView> {
                   hidden: true,
                 ),
               );
-              if (current(queryToken))
+              if (current(queryToken)) {
                 return agendaContentConflicts(content, value.entries);
+              }
             } on Object {
               if (current(queryToken)) rethrow;
             }
-            throw const AgendaException(AgendaFailure.superseded);
+            // 已确认查询作用域变化，保留草稿并结束本次保存。
+            return null;
           },
         ),
       ),
