@@ -11,15 +11,21 @@ Future<void> bridgeSharedLogout(
   BridgeContext backend,
   SharedAccountBinding revoked, {
   required bool clearCache,
+  required Future<void> Function() closeLocalAccount,
 }) async {
   if (backend.closed || !revoked.isRevocation)
     throw const BackendException(UbaaErrorCode.operationConflict);
+  final previous = backend.sharedAccount;
   await revoked.validate();
   final native = await BridgeSharedAccount.capture(
     directory: revoked.directory,
     generation: BigInt.from(revoked.generation),
     retainSession: revoked.snapshot.state.canRestore,
   );
+  if (backend.closed || !identical(backend.sharedAccount, previous)) {
+    native.dispose();
+    throw const BackendException(UbaaErrorCode.operationConflict);
+  }
   (Object, StackTrace)? failure;
   Future<void> attempt(Future<void> Function() action) async {
     try {
@@ -34,6 +40,7 @@ Future<void> bridgeSharedLogout(
   backend.cache.generation++;
   backend.cache.targetAccountId = null;
   try {
+    await attempt(closeLocalAccount);
     if (clearCache)
       await attempt(() async {
         final key = await revoked.accounts.materials.coordinate(() async {
@@ -66,6 +73,7 @@ Future<void> bridgeSharedLogout(
   } finally {
     await attempt(
       () => bridgeOfflineSerial(backend, () async {
+        if (!identical(backend.sharedAccount, previous)) return;
         final cache = backend.cache.handle;
         backend.cache.handle = null;
         backend.cache.account = null;

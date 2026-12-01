@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
@@ -36,6 +37,9 @@ class _LocalOnlyLogoutClient implements BridgeClient {
     scope: scope,
     expectedDiagnosticsUsername: expectedDiagnosticsUsername,
   );
+  @override
+  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>
+      _delegate.bindIbuaaTicketKey(accountId: accountId, key: key);
   @override
   void endLocalSession() => _delegate.endLocalSession();
   @override

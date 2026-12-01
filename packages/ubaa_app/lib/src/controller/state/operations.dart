@@ -435,6 +435,8 @@ abstract class ControllerOperations extends ChangeNotifier {
   @internal
   Future<void> internalCloseOfflineAccount({bool remove = false});
   @internal
+  Future<void> internalRevokeAccountForLogin(bool Function() current);
+  @internal
   Future<void> internalRejectMismatchedAccount();
   @internal
   Future<void> internalLogoutController({

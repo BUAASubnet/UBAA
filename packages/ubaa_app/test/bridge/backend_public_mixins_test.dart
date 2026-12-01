@@ -31,7 +31,7 @@ class _Client implements BridgeClient {
   bool disposed = false;
 
   @override
-  int contractVersion() => 91;
+  int contractVersion() => 92;
 
   @override
   String exportRawDiagnostics() => '{"enabled":true,"records":[]}';

@@ -176,6 +176,7 @@ class BridgeBackend
         ScheduleImportBackend,
         BackendLifecycle,
         SharedAccountBackend,
+        SharedAccountReleaseBackend,
         SharedAccountLogoutBackend,
         AppBootstrapBackend,
         ConfirmedAppServiceAccountBackend,

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/runtime.dart';
@@ -325,6 +326,9 @@ class _Client extends FixtureCharacterizationBridgeClient {
     boundAccount = scope;
     boundUsername = expectedDiagnosticsUsername;
   }
+
+  @override
+  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) async {}
 }
 
 class _Api implements RustLibApi {

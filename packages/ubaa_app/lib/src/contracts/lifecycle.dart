@@ -24,6 +24,11 @@ abstract interface class SharedAccountBackend {
   Future<void> bindSharedAccount(SharedAccountBinding binding);
 }
 
+/// 使用已撤销的本机版本释放旧会话，不执行学校退出请求。
+abstract interface class SharedAccountReleaseBackend {
+  Future<void> releaseSharedAccount(SharedAccountBinding revoked);
+}
+
 /// 显式退出的受限清理；票据只能来自条件撤销，不绑定为新的普通能力。
 abstract interface class SharedAccountLogoutBackend {
   Future<void> logoutSharedAccount(

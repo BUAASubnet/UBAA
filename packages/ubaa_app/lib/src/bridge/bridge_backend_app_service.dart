@@ -82,6 +82,8 @@ mixin BridgeBackendAppService {
 
   Future<void> bindSharedAccount(SharedAccountBinding binding) =>
       _lifecycle.bindSharedAccount(binding, () => client);
+  Future<void> releaseSharedAccount(SharedAccountBinding revoked) =>
+      _lifecycle.releaseSharedAccount(revoked);
   Future<void> logoutSharedAccount(
     SharedAccountBinding revoked, {
     required bool clearCache,

@@ -199,7 +199,7 @@ mixin ControllerAuthentication on ControllerState {
       if (internalBackend case final RawDiagnosticsLifecycle diagnostics) {
         diagnostics.endLocalSession();
       }
-      await internalLocalAccountStore?.signOut();
+      await internalRevokeAccountForLogin(current);
       if (!current()) return;
       await internalBackend.login(input);
       if (!current()) return;

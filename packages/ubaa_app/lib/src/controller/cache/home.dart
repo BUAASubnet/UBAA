@@ -178,12 +178,28 @@ mixin ControllerOfflineCache on ControllerState {
     internalSetPhase(AppPhase.login);
     final scope = internalCaptureSessionScope();
     final formRevision = internalLoginCredentialRevision;
+    final accounts = internalLocalAccountStore;
+    final snapshot = internalSharedAccountSnapshot;
+    Future<void> revokeAccount() async {
+      if (accounts is SecureLocalAccountStore &&
+          scope.backend is SharedAccountReleaseBackend) {
+        if (snapshot == null) return;
+        try {
+          final revoked = await accounts.revokeBinding(snapshot);
+          if (scope.isCurrent) internalSharedAccountSnapshot = revoked.snapshot;
+          await (scope.backend as SharedAccountReleaseBackend)
+              .releaseSharedAccount(revoked);
+        } on LocalAccountConflict {
+          // 其他进程已取代原快照，不清理新账号的票据。
+        }
+      } else {
+        await accounts?.signOut();
+      }
+    }
+
     try {
       // 同步入队两个关闭动作，不能在等待安全索引时让新登录先启用缓存。
-      await Future.wait<void>([
-        internalLocalAccountStore?.signOut() ?? Future<void>.value(),
-        internalCloseOfflineAccount(),
-      ]);
+      await Future.wait<void>([revokeAccount(), internalCloseOfflineAccount()]);
     } on Object catch (error, stackTrace) {
       if (!scope.isCurrent || formRevision != internalLoginCredentialRevision)
         return;
