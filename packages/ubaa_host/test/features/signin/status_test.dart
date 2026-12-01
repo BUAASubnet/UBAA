@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_test_support/navigation.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
-import 'package:ubaa_test_support/privacy.dart';
+
+import '../../support/host_harness.dart';
 
 void main() {
   testWidgets('取码限流经宿主保留诊断提示', (tester) {
@@ -20,8 +20,7 @@ void main() {
           ),
         );
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
+        buildTestHost(
           backend: backend,
           initialDestination: UiDestination.study,
         ),
@@ -41,8 +40,7 @@ void main() {
     return withClock(Clock.fixed(DateTime.utc(2026, 11, 19, 0, 10)), () async {
       final backend = _Backend();
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
+        buildTestHost(
           backend: backend,
           initialDestination: UiDestination.study,
         ),

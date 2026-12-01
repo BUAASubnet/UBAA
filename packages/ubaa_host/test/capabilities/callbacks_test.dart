@@ -1,12 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host/recording_backend.dart' show FixtureRecordingBackend;
 import '../support/host/fakes.dart' show FixtureHostReadOnlyBackend;
-import 'package:ubaa_test_support/privacy.dart';
+import '../support/host_harness.dart';
 
 void _registerCallbackTests() {
   testWidgets('共享宿主完整连接登录页与主界面回调', (tester) async {
@@ -29,8 +28,7 @@ void _registerCallbackTests() {
     );
 
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         credentialVault: vault,
         photoPicker: picker,
@@ -493,8 +491,7 @@ void main() {
   testWidgets('宿主只为支持预览的平台连接云盘预览回调', (tester) async {
     final previewer = _Previewer();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: FixtureHostReadOnlyBackend(),
         bhpanFilePreviewer: previewer,
       ),

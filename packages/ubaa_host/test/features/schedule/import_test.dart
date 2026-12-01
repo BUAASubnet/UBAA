@@ -3,14 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/features/schedule/detail_view.dart';
 import 'package:ubaa_ui/src/features/schedule/flow.dart';
 import 'package:ubaa_ui/src/features/agenda/view.dart';
 import 'package:ubaa_test_support/recovery.dart' as startup;
 import 'package:ubaa_test_support/navigation.dart';
-import 'package:ubaa_test_support/privacy.dart';
+
+import '../../support/host_harness.dart';
 
 void main() {
   for (final (currentWeek, destination) in [
@@ -24,8 +24,7 @@ void main() {
       final accounts = await startup.widgetAccounts(tester);
       final backend = _Backend()..currentWeek = currentWeek;
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
+        buildTestHost(
           backend: backend,
           localAccountStore: accounts,
           initialDestination: destination,
@@ -89,11 +88,7 @@ void main() {
     final accounts = await startup.widgetAccounts(tester);
     final backend = _Backend()..selectedTerm = false;
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
-        backend: backend,
-        localAccountStore: accounts,
-      ),
+      buildTestHost(backend: backend, localAccountStore: accounts),
     );
     await accounts.settle(tester);
     await tester.pumpAndSettle();
@@ -105,8 +100,7 @@ void main() {
     final accounts = await startup.widgetAccounts(tester);
     final backend = _Backend();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         localAccountStore: accounts,
         initialDestination: UiDestination.study,
@@ -152,11 +146,7 @@ void main() {
     final accounts = await startup.widgetAccounts(tester);
     final backend = _Backend();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
-        backend: backend,
-        localAccountStore: accounts,
-      ),
+      buildTestHost(backend: backend, localAccountStore: accounts),
     );
     await accounts.settle(tester);
     await tester.pumpAndSettle();

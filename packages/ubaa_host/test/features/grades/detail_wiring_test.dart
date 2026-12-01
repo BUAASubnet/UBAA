@@ -1,13 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/demo_backend.dart';
 import 'package:ubaa_test_support/navigation.dart';
-import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_ui/src/features/grades/detail_view.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+
+import '../../support/host_harness.dart';
 
 void main() {
   testWidgets('生产宿主将成绩聚合读取能力接到成绩专属页', (tester) async {
@@ -28,8 +28,7 @@ void main() {
       ),
     );
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         credentialVault: MemoryCredentialVault(),
         gradeScoreStore: baseline,

@@ -3,11 +3,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_test_support/async_pause.dart';
 import 'package:ubaa_test_support/recovery.dart' as fixtures;
 import 'package:ubaa_ui/ubaa_ui.dart';
-import 'package:ubaa_test_support/privacy.dart';
+
+import '../support/host_harness.dart';
 
 void main() {
   testWidgets('单功能恢复重建期间点击直连撤回暂存的 WebVPN', (tester) async {
@@ -26,8 +26,7 @@ void main() {
     var opens = 0;
     try {
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
+        buildTestHost(
           backendFactory: () => opens++ == 0 ? previous : replacement,
           localAccountStore: accounts,
         ),
@@ -86,11 +85,7 @@ void main() {
       if (!backend.releaseSpoc.isCompleted) backend.releaseSpoc.complete();
     });
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
-        backend: backend,
-        localAccountStore: accounts,
-      ),
+      buildTestHost(backend: backend, localAccountStore: accounts),
     );
     await accounts.settle(tester);
     Future<void> pumpUntil(bool Function() completed) async {
@@ -125,8 +120,7 @@ void main() {
     final accounts = await fixtures.widgetAccounts(tester);
     final backend = fixtures.FakeRecoveryBackend();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backendFactory: () => opened.future,
         localAccountStore: accounts,
         networkChanges: events.stream,
@@ -160,8 +154,7 @@ void main() {
     final accounts = await fixtures.widgetAccounts(tester);
     final backend = fixtures.FakeRecoveryBackend();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backendFactory: () => opened.future,
         localAccountStore: accounts,
       ),
@@ -183,8 +176,7 @@ void main() {
       final accounts = await fixtures.widgetAccounts(tester);
       final backend = fixtures.FakeRecoveryBackend();
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
+        buildTestHost(
           backend: backend,
           localAccountStore: accounts,
           networkChanges: events.stream,
@@ -220,11 +212,7 @@ void main() {
     final accounts = await fixtures.widgetAccounts(tester);
     final backend = fixtures.FakeRecoveryBackend();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
-        backend: backend,
-        localAccountStore: accounts,
-      ),
+      buildTestHost(backend: backend, localAccountStore: accounts),
     );
     await accounts.settle(tester);
     await tester.pumpAndSettle();

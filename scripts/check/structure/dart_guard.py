@@ -22,8 +22,10 @@ CONFIG = REPO / '.dart_tool/package_config.json'
 SCRIPT = Path(__file__).with_name('dart_ast.dart')
 LIMITS = {'A3': 100, 'B1': 7, 'B2': 15, 'B2-params': 0}
 DISPATCH = 'C1-Dart-dispatch'
+# 集中接线，避免生产签名变化时逐个修改测试场景。
 TEST_CONSTRUCTORS = {
     'UbaaMainShell': 'packages/ubaa_ui/test/support/home_shell_harness.dart',
+    'UbaaAppHost': 'packages/ubaa_host/test/support/host_harness.dart',
 }
 TEST_ROOTS = ('packages/ubaa_ui/test/', 'packages/ubaa_host/test/')
 

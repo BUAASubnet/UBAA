@@ -12,7 +12,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import '../support/host/fakes.dart' show fixtureCapabilities;
-import 'package:ubaa_test_support/privacy.dart';
+import '../support/host_harness.dart';
 
 void main() {
   testWidgets('设置分享完整诊断保留遮蔽标记和正文形状', (tester) async {
@@ -32,8 +32,7 @@ void main() {
     );
     final backend = _RawDiagnosticBackend();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         diagnosticReportExporter: const DiagnosticReportExporter(
           operatingSystem: 'android',
@@ -92,8 +91,7 @@ void main() {
     );
     final appInformation = _PendingAppInformation();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         appInformation: appInformation,
         diagnosticReportExporter: const DiagnosticReportExporter(
           operatingSystem: 'android',
@@ -127,8 +125,7 @@ void main() {
 
   testWidgets('诊断版本读取未完成时可关闭宿主且不遗留定时器', (tester) async {
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: DemoBackend(),
         appInformation: _PendingAppInformation(),
       ),
@@ -178,7 +175,7 @@ void main() {
         .last;
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(
-      UbaaAppHost(
+      buildTestHost(
         preferenceValues: preferences,
         appInformation: _PendingAppInformation()..completeVersion('2.0.2+2110'),
         diagnosticReportExporter: const DiagnosticReportExporter(
@@ -220,8 +217,7 @@ void main() {
       ),
     );
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: _SignedInBackend(),
         diagnosticReportExporter: const DiagnosticReportExporter(
           operatingSystem: 'android',
@@ -271,8 +267,7 @@ void main() {
       ),
     );
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: _FailingInitialization(),
         diagnosticReportExporter: const DiagnosticReportExporter(
           operatingSystem: 'android',

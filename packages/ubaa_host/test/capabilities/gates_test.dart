@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host/fakes.dart'
@@ -12,14 +11,13 @@ import '../support/host/fakes.dart'
         FixtureHostYgdkWriteOnlyBackend,
         fixtureSafeHostPhoto;
 import '../support/host/recording_backend.dart' show FixtureRecordingBackend;
-import 'package:ubaa_test_support/privacy.dart';
+import '../support/host_harness.dart';
 
 void _registerCapabilityGateTests() {
   testWidgets('共享宿主在照片选择器不可用时整组关闭阳光打卡能力', (tester) async {
     final backend = FixtureRecordingBackend()..signedIn = true;
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         photoPicker: const UnavailablePhotoPicker(),
         permissionGateway: MemoryPermissionGateway(),
@@ -38,8 +36,7 @@ void _registerCapabilityGateTests() {
   testWidgets('共享宿主在权限网关缺失时整组关闭阳光打卡能力', (tester) async {
     final backend = FixtureRecordingBackend()..signedIn = true;
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         photoPicker: MemoryPhotoPicker(photo: fixtureSafeHostPhoto),
         initialDestination: UiDestination.campus,
@@ -60,8 +57,7 @@ void _registerCapabilityGateTests() {
       FixtureHostYgdkReadbackOnlyBackend(),
     ]) {
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
+        buildTestHost(
           key: UniqueKey(),
           backend: backend,
           photoPicker: MemoryPhotoPicker(photo: fixtureSafeHostPhoto),
@@ -85,8 +81,7 @@ void _registerCapabilityGateTests() {
       FixtureHostEvaluationReadbackOnlyBackend(),
     ]) {
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
+        buildTestHost(
           key: UniqueKey(),
           backend: backend,
           initialDestination: UiDestination.campus,
@@ -101,12 +96,7 @@ void _registerCapabilityGateTests() {
 
   testWidgets('共享宿主把提交异常隔离为 domain UiError', (tester) async {
     final backend = FixtureRecordingBackend()..signedIn = true;
-    await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
-        backend: backend,
-      ),
-    );
+    await tester.pumpWidget(buildTestHost(backend: backend));
     await tester.pumpAndSettle();
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
 

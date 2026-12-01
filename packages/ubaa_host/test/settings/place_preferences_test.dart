@@ -5,11 +5,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/materials.dart';
 import 'package:ubaa_test_support/privacy.dart';
+
+import '../support/host_harness.dart';
 
 void main() {
   testWidgets('地点恢复未完成时保存，重读仍保留其他地点', (tester) async {
@@ -27,7 +28,7 @@ void main() {
       final restore = Completer<void>();
       values.nextPlaceRead = restore.future;
       await tester.pumpWidget(
-        UbaaAppHost(backend: _Backend(), preferenceValues: values),
+        buildTestHost(backend: _Backend(), preferenceValues: values),
       );
       await tester.pumpAndSettle();
       expect(values.nextPlaceRead, isNull);
@@ -70,7 +71,7 @@ void main() {
         final profile = Completer<UserSummary?>();
         final backend = _Backend(profile: profile.future);
         Future<void> mount() => tester.pumpWidget(
-          UbaaAppHost(
+          buildTestHost(
             backend: backend,
             preferenceValues: values,
             localAccountStore: accounts,
@@ -143,7 +144,7 @@ void main() {
       final profile = Completer<UserSummary?>();
       final backend = _Backend(profile: profile.future);
       await tester.pumpWidget(
-        UbaaAppHost(
+        buildTestHost(
           backend: backend,
           preferenceValues: values,
           localAccountStore: accounts,
@@ -190,7 +191,7 @@ void main() {
       final values = _Preferences();
       Future<void> mount() async {
         await tester.pumpWidget(
-          UbaaAppHost(backend: _Backend(), preferenceValues: values),
+          buildTestHost(backend: _Backend(), preferenceValues: values),
         );
         await tester.pumpAndSettle();
       }
@@ -218,7 +219,7 @@ void main() {
         final values = _Preferences();
         final places = _openPlaces(values);
         await tester.pumpWidget(
-          UbaaAppHost(
+          buildTestHost(
             backend: _Backend(),
             preferenceValues: values,
             credentialVault: MemoryCredentialVault(),
@@ -269,7 +270,7 @@ void main() {
       final theme = ThemePreferenceStore(values: values);
       await theme.write('dark');
       await tester.pumpWidget(
-        UbaaAppHost(backend: _Backend(), preferenceValues: values),
+        buildTestHost(backend: _Backend(), preferenceValues: values),
       );
       await tester.pumpAndSettle();
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));

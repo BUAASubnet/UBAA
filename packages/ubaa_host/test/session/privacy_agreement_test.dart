@@ -6,9 +6,10 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
+
+import '../support/host_harness.dart';
 
 void main() {
   testWidgets('拒绝启动同意后保留凭据且不自动登录', (tester) async {
@@ -20,7 +21,7 @@ void main() {
     final vault = MemoryCredentialVault(initial: saved);
     final backend = _Backend();
     await tester.pumpWidget(
-      UbaaAppHost(
+      buildTestHost(
         backend: backend,
         credentialVault: vault,
         preferenceValues: MemoryPreferenceValues(),
@@ -51,7 +52,7 @@ void main() {
     );
     final backend = _Backend();
     await tester.pumpWidget(
-      UbaaAppHost(
+      buildTestHost(
         backend: backend,
         credentialVault: vault,
         preferenceValues: prefs,
@@ -71,7 +72,7 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     final restarted = _Backend();
     await tester.pumpWidget(
-      UbaaAppHost(
+      buildTestHost(
         backend: restarted,
         credentialVault: vault,
         preferenceValues: prefs,
@@ -90,7 +91,7 @@ void main() {
       final prefs = MemoryPreferenceValues();
       final backend = _ServiceBackend(initial);
       await tester.pumpWidget(
-        UbaaAppHost(backend: backend, preferenceValues: prefs),
+        buildTestHost(backend: backend, preferenceValues: prefs),
       );
       await tester.pumpAndSettle();
       expect(backend.authChecks, 0);

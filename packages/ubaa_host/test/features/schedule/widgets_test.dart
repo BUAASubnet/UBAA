@@ -4,11 +4,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/recovery.dart' as startup;
-import 'package:ubaa_test_support/privacy.dart';
+
+import '../../support/host_harness.dart';
 
 void main() {
   testWidgets('退出后返回前台不取组件暂存链接', (tester) async {
@@ -85,8 +85,7 @@ void main() {
     final accounts = await startup.widgetAccounts(tester);
     final owner = (await tester.runAsync(accounts.read))!.account!.id;
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         localAccountStore: accounts,
         scheduleWidgetGateway: gateway,
@@ -171,8 +170,7 @@ Future<(startup.WidgetAccounts, String)> _mountLaunchHost(
   final owner = (await tester.runAsync(accounts.read))!.account!.id;
   if (!signedIn) await tester.runAsync(accounts.signOut);
   await tester.pumpWidget(
-    UbaaAppHost(
-      preferenceValues: acceptedPrivacyPreferences(),
+    buildTestHost(
       backend: _Backend()..signedIn = signedIn,
       localAccountStore: accounts,
       widgetLaunchChannel: WidgetLaunchChannel(),

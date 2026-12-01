@@ -2,20 +2,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/write_cache.dart' as fixtures;
 import 'package:ubaa_test_support/recovery.dart' as startup;
 import 'package:ubaa_test_support/navigation.dart' show openFeature;
-import 'package:ubaa_test_support/privacy.dart';
+
+import '../support/host_harness.dart';
 
 void main() {
   testWidgets('直接选课只调用一次脱敏提交，回读和同步失败仍撤下旧动作', (tester) async {
     final backend = fixtures.SyntheticWriteCacheBackend()..failRefresh = true;
     final accounts = await startup.widgetAccounts(tester);
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         localAccountStore: accounts,
         initialDestination: UiDestination.study,

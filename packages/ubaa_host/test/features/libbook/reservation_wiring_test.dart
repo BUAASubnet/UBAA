@@ -1,20 +1,18 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/navigation.dart';
-import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_ui/src/features/libbook/detail_view.dart';
 import 'package:ubaa_ui/src/features/libbook/reservation_flow.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/host/recording_backend.dart';
+import '../../support/host_harness.dart';
 
 void main() {
   testWidgets('生产宿主将图书馆写入能力接到图书馆专属页', (tester) async {
     final backend = FixtureRecordingBackend()..signedIn = true;
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         credentialVault: MemoryCredentialVault(),
         initialDestination: UiDestination.campus,

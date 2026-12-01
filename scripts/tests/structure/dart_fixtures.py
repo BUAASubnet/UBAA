@@ -52,6 +52,11 @@ class DartFixtureTest(unittest.TestCase):
             'ubaa_ui', 'UbaaMainShell', 'home_shell_harness.dart',
         )
 
+    def test_宿主只由测试装配直接构造(self):
+        self.assert_test_harness(
+            'ubaa_host', 'UbaaAppHost', 'host_harness.dart',
+        )
+
     def assert_test_harness(self, package, widget, harness):
         root = f'packages/{package}'
         manifest = f'{root}/pubspec.yaml'

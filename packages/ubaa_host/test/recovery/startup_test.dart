@@ -5,10 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
-import 'package:ubaa_test_support/privacy.dart';
+
+import '../support/host_harness.dart';
 
 void main() {
   testWidgets('首页首帧后无需点击即开始恢复，挂起期间三入口仍可用', (tester) async {
@@ -23,11 +23,7 @@ void main() {
       await accounts.retain('fixture-user', retainSession: true);
       final backend = _Backend();
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
-          backend: backend,
-          localAccountStore: accounts,
-        ),
+        buildTestHost(backend: backend, localAccountStore: accounts),
       );
       await pumpRecoveryUntil(tester, () => backend.authCalls == 1);
       expect(find.byType(UbaaMainShell), findsOneWidget);
@@ -72,11 +68,7 @@ void main() {
       );
       final backend = _Backend()..gate.complete(AuthStatus.signedOut);
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
-          backend: backend,
-          localAccountStore: accounts,
-        ),
+        buildTestHost(backend: backend, localAccountStore: accounts),
       );
       await pumpRecoveryUntil(
         tester,

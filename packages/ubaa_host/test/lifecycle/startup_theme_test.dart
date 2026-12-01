@@ -10,6 +10,8 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host/fakes.dart' show fixtureCapabilities;
 import 'package:ubaa_test_support/privacy.dart';
 
+import '../support/host_harness.dart';
+
 Future<void> _bootstrap(
   Future<ThemeMode> Function() read,
   void Function(Widget) launch, {
@@ -44,7 +46,7 @@ void main() {
     expect(host.initialThemeMode, ThemeMode.dark);
     final backend = Completer<DemoBackend>();
     await tester.pumpWidget(
-      UbaaAppHost(
+      buildTestHost(
         initialThemeMode: host.initialThemeMode,
         preferenceValues: preferences,
         backendFactory: () => backend.future,
