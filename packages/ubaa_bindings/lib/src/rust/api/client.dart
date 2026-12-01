@@ -285,7 +285,13 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String name,
   });
 
-  /// 绑定本机版本。已知的账号名只用于比对原始诊断的归属。
+  /// 为当前账号绑定平台安全存储提供的密钥。两个参数均为空时解除绑定。
+  ///
+  /// # Errors
+  /// 账号与密钥未成对提供、账号为空、密钥长度非法、共享归属失效或客户端已关闭时拒绝。
+  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key});
+
+  /// 绑定本机版本。账号名用于比对原始诊断归属和首次接纳同账号的原生会话。
   ///
   /// # Errors
   /// 身份版本已撤销、输入非法或本地存储不可用时返回稳定错误。
@@ -492,6 +498,12 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   /// 清除设置中的业务会话缓存和派生读组。
   Future<void> clearBusinessSessionCache();
+
+  /// 清理当前账号的本机原生票据、会话与密钥绑定。
+  ///
+  /// # Errors
+  /// 共享归属失效、本地清理失败或客户端已关闭时返回稳定错误。
+  Future<void> clearIbuaaTicket();
 
   Future<List<BridgeError?>> cloudPrintDelete({
     required bool scans,
@@ -1085,10 +1097,18 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeConnectionMode route,
   });
 
-  /// 仅供显式登录开始使用，先丢弃旧写意图与派生读取。
+  /// 凭当前撤销票据删除旧账号的本机原生票据，再解除共享归属。
   ///
   /// # Errors
-  /// 身份版本已撤销、输入非法或本地存储不可用时返回稳定错误。
+  /// 撤销票据过时、客户端已关闭或本机清理失败时返回稳定错误。
+  Future<void> releaseRevokedSharedAccountForLogin({
+    required BridgeSharedAccount scope,
+  });
+
+  /// 为显式登录解除本进程的共享归属，清理旧写意图与派生读取。
+  ///
+  /// # Errors
+  /// 客户端已关闭或更新门控生效时返回稳定错误。
   Future<void> releaseSharedAccountForLogin();
 
   /// 接续自动会话恢复留下的人工验证码，不重发自动登录或重开共享账号。
