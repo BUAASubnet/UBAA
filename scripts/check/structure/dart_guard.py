@@ -24,17 +24,18 @@ LIMITS = {'A3': 100, 'B1': 7, 'B2': 15, 'B2-params': 0}
 DISPATCH = 'C1-Dart-dispatch'
 # 集中接线，避免生产签名变化时逐个修改测试场景。
 TEST_CONSTRUCTORS = {
-    'UbaaMainShell': 'packages/ubaa_ui/test/support/home_shell_harness.dart',
-    'UbaaAppHost': 'packages/ubaa_host/test/support/host_harness.dart',
+    'UbaaMainShell': ('package:ubaa_ui/src/app/shell.dart',
+                      'packages/ubaa_ui/test/support/home_shell_harness.dart'),
+    'UbaaAppHost': ('package:ubaa_host/src/ubaa_app_host.dart',
+                     'packages/ubaa_host/test/support/host_harness.dart'),
 }
 TEST_ROOTS = ('packages/ubaa_ui/test/', 'packages/ubaa_host/test/')
 
 
-def test_constructors(path, contents):
+def test_constructors(path):
     if not path.startswith(TEST_ROOTS):
-        return []
-    return [name for name, harness in TEST_CONSTRUCTORS.items()
-            if path != harness and name.encode() in contents]
+        return {}
+    return {name: uri for name, (uri, harness) in TEST_CONSTRUCTORS.items() if path != harness}
 
 
 def package_config(snapshot, packages, temp):
@@ -75,8 +76,8 @@ def measure(root, snapshot):
             absolute = temp / path
             absolute.parent.mkdir(parents=True, exist_ok=True)
             absolute.write_bytes(contents)
-            if names := test_constructors(path, contents):
-                tests[str(absolute)] = {'path': path, 'constructors': names}
+            if constructors := test_constructors(path):
+                tests[str(absolute)] = {'path': path, 'constructors': constructors}
             parts = path.split('/')
             package = owners.get('/'.join(parts[:2]))
             if package is None or len(parts) < 4 or parts[2] not in {'lib', 'bin'}:
@@ -153,11 +154,14 @@ def main(reference=None):
 
     prior_dispatches = previous()[DISPATCH]
     errors = list(worktree['testConstructors'])
-    if index['testConstructors'] != worktree['testConstructors']:
-        # 暂存前允许 index 保留比较基线里的调用，工作区必须已完成迁移。
-        inherited = set(previous()['testConstructors'])
-        errors.extend(f'index {error}' for error in index['testConstructors']
-                      if error not in inherited)
+    staged = index['testConstructors']
+    if staged and staged != worktree['testConstructors']:
+        # 暂存前允许 index 保留 HEAD 里的调用，工作区必须已完成迁移。
+        head = comparison_ref(root, None)
+        head_contents = dart_snapshot(root, reference=head) if head else {}
+        head_result = index if head_contents == index_contents else measure(root, head_contents)
+        inherited = set(head_result['testConstructors'])
+        errors.extend(f'index {error}' for error in staged if error not in inherited)
     errors.extend(added_fallbacks(prior_dispatches, worktree[DISPATCH], 'worktree'))
     if index[DISPATCH] != worktree[DISPATCH]:
         errors.extend(added_fallbacks(prior_dispatches, index[DISPATCH], 'index'))

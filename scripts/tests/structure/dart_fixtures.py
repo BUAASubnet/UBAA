@@ -35,9 +35,9 @@ class DartFixtureTest(unittest.TestCase):
         self.git('add', '--', *paths)
         self.git('commit', '-qm', '比较提交')
 
-    def check(self):
+    def check(self, reference=None):
         with patch.object(gate, 'ROOT', self.root):
-            gate.main()
+            gate.main(reference)
 
     def prepare_parameter_baseline(self, source):
         self.write(self.source, source)
@@ -49,23 +49,27 @@ class DartFixtureTest(unittest.TestCase):
 
     def test_主壳只由测试装配直接构造(self):
         self.assert_test_harness(
-            'ubaa_ui', 'UbaaMainShell', 'home_shell_harness.dart',
+            'ubaa_ui', 'src/app/shell.dart', 'UbaaMainShell', 'home_shell_harness.dart',
         )
 
     def test_宿主只由测试装配直接构造(self):
         self.assert_test_harness(
-            'ubaa_host', 'UbaaAppHost', 'host_harness.dart',
+            'ubaa_host', 'src/ubaa_app_host.dart', 'UbaaAppHost', 'host_harness.dart',
         )
 
-    def assert_test_harness(self, package, widget, harness):
+    def write_widget(self, package, library, widget):
         root = f'packages/{package}'
         manifest = f'{root}/pubspec.yaml'
-        source = f'{root}/lib/shell.dart'
-        support = f'{root}/test/support/{harness}'
-        scenario = f'{root}/test/shell_test.dart'
+        source = f'{root}/lib/{library}'
         self.write(manifest, f'name: {package}\nenvironment: {{sdk: ^3.14.0}}\n')
         self.write(source, f'class {widget} {{ const {widget}(); }}')
-        import_line = f"import 'package:{package}/shell.dart'"
+        return manifest, source
+
+    def assert_test_harness(self, package, library, widget, harness):
+        manifest, source = self.write_widget(package, library, widget)
+        support = f'packages/{package}/test/support/{harness}'
+        scenario = f'packages/{package}/test/shell_test.dart'
+        import_line = f"import 'package:{package}/{library}'"
         self.write(support, f'{import_line};\nObject fixture() => {widget}();')
         self.write(scenario, f'''
 {import_line} as ui;
@@ -77,6 +81,64 @@ String example() => '{widget}()';
         self.write(scenario, f'{import_line} as ui;\nObject widget() => const ui.{widget}();')
         with self.assertRaisesRegex(ValueError, rf'{scenario}:2.*{widget}'):
             self.check()
+
+    def test_无关库的同名构造通过(self):
+        self.write_widget('ubaa_ui', 'src/app/shell.dart', 'UbaaMainShell')
+        self.write_widget('ubaa_host', 'src/ubaa_app_host.dart', 'UbaaAppHost')
+        self.write('packages/ubaa_host/lib/other.dart', 'class UbaaAppHost {}')
+        self.write('packages/ubaa_ui/test/local_shell_test.dart', '''\
+class UbaaMainShell {}
+Object create() => UbaaMainShell();
+Object Function() factory() => UbaaMainShell.new;
+''')
+        self.write('packages/ubaa_host/test/other_host_test.dart', '''\
+import 'package:ubaa_host/other.dart';
+Object create() => UbaaAppHost();
+Object Function() factory() => UbaaAppHost.new;
+''')
+        self.check()
+
+    def test_跨文件类型别名构造失败(self):
+        self.write_widget('ubaa_host', 'src/ubaa_app_host.dart', 'UbaaAppHost')
+        self.write('packages/ubaa_host/test/support/alias.dart', '''\
+import 'package:ubaa_host/src/ubaa_app_host.dart';
+typedef Host = UbaaAppHost;
+''')
+        scenario = 'packages/ubaa_host/test/alias_test.dart'
+        self.write(scenario, "import 'support/alias.dart';\nObject create() => Host();")
+        with self.assertRaisesRegex(ValueError, rf'{scenario}:2.*UbaaAppHost'):
+            self.check()
+
+    def test_生产构造器引用失败(self):
+        self.write_widget('ubaa_host', 'src/ubaa_app_host.dart', 'UbaaAppHost')
+        scenario = 'packages/ubaa_host/test/factory_test.dart'
+        self.write(scenario, '''\
+import 'package:ubaa_host/src/ubaa_app_host.dart';
+Object create() => (UbaaAppHost.new)();
+Object useFactory(Object Function() factory) => factory();
+Object createViaFactory() => useFactory(UbaaAppHost.new);
+''')
+        with self.assertRaises(ValueError) as failure:
+            self.check()
+        self.assertEqual(str(failure.exception).splitlines(), [
+            f'{scenario}:{line}：请通过测试装配构造 UbaaAppHost' for line in (2, 4)
+        ])
+
+    def test_暂存区恢复旧基线构造失败(self):
+        manifest, source = self.write_widget('ubaa_host', 'src/ubaa_app_host.dart', 'UbaaAppHost')
+        scenario = 'packages/ubaa_host/test/host_test.dart'
+        support = 'packages/ubaa_host/test/support/host_harness.dart'
+        direct = "import 'package:ubaa_host/src/ubaa_app_host.dart';\nObject create() => UbaaAppHost();"
+        self.write(support, direct)
+        self.write(scenario, direct)
+        self.commit(manifest, source, scenario, support)
+
+        self.write(scenario, "import 'support/host_harness.dart' as harness;\nObject create() => harness.create();")
+        self.check()
+        self.commit(scenario)
+        self.git('restore', '--staged', '--source=HEAD^', '--', scenario)
+        with self.assertRaisesRegex(ValueError, rf'index {scenario}:2.*UbaaAppHost'):
+            self.check('HEAD^')
 
     def test_插入分派调整顺序和重命名无关变量均通过(self):
         first = 'switch (left) { Stage.first => 1, _ => 2 }'

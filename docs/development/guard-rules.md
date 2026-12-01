@@ -41,7 +41,7 @@
 | H3 | 转换错误时丢掉最终展示依赖的原因、阶段或路线 | 评审 | PR 清单 | — | — |
 | T1 | 新能力的实现绕开了正式宿主的装配入口 | 评审 | PR 清单 | — | — |
 | T2 | 替身绕开生产分派，导致测试没有命中实际调用 | 阻断、评审 | Flutter 的 `ubaa_app` 测试、PR 清单 | — | [Bridge 写入结果与调用合同](../../packages/ubaa_app/test/write/bridge_results_test.dart) |
-| T3 | 测试重复装配与断言无关的参数，放大签名变更 | 评审 | PR 清单 | — | — |
+| T3 | 测试重复装配与断言无关的参数，放大签名变更 | 阻断、评审 | `just structure-dart-check` 通过 Dart AST 拦截测试装配入口之外的生产 `UbaaMainShell`、`UbaaAppHost` 构造，其余重复装配由 PR 清单评审 | — | [Dart 结构夹具](../../scripts/tests/structure/dart_fixtures.py) |
 | T4 | 断言反转、跳过测试或删除用例后失去覆盖 | 阻断 | `just test-diff-check` | — | [测试差异夹具](../../scripts/tests/structure/test_assertions_test.py) |
 | T5 | 用例共享可变录波，或把实现顺序当成公开行为 | 评审 | PR 清单 | — | — |
 | X1 | 支持的平台缺少通道处理、注册或不可用路径 | 评审 | PR 清单 | — | — |

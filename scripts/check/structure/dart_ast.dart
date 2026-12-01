@@ -227,17 +227,30 @@ class TestConstructorCheck extends RecursiveAstVisitor<void> {
 
   final String path;
   final LineInfo lines;
-  final Set<String> constructors;
+  final Map<String, String> constructors;
   final errors = <String>[];
+
+  void check(ConstructorElement? constructor, int offset) {
+    final declaration = constructor?.enclosingElement;
+    final name = declaration?.name;
+    if (declaration == null ||
+        constructors[name] != declaration.enclosingElement.uri.toString()) {
+      return;
+    }
+    final line = lines.getLocation(offset).lineNumber;
+    errors.add('$path:$line：请通过测试装配构造 $name');
+  }
 
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    final name = node.constructorName.element?.enclosingElement.name;
-    if (constructors.contains(name)) {
-      final line = lines.getLocation(node.offset).lineNumber;
-      errors.add('$path:$line：请通过测试装配构造 $name');
-    }
+    check(node.constructorName.element, node.offset);
     super.visitInstanceCreationExpression(node);
+  }
+
+  @override
+  void visitConstructorReference(ConstructorReference node) {
+    check(node.constructorName.element, node.offset);
+    super.visitConstructorReference(node);
   }
 }
 
@@ -258,7 +271,7 @@ Future<List<String>> checkTestConstructors(
     final check = TestConstructorCheck(
       path,
       result.lineInfo,
-      (test['constructors'] as List).cast<String>().toSet(),
+      (test['constructors'] as Map).cast<String, String>(),
     );
     result.unit.accept(check);
     errors.addAll(check.errors);
