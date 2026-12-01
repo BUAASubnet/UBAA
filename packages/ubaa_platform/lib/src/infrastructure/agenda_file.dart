@@ -2,7 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 import 'package:flutter/services.dart';
+import 'package:ubaa_domain/ubaa_domain.dart' show UiError;
 import 'package:file_selector/file_selector.dart' as selector;
+
+import 'file_channel_failure.dart';
 
 /// 系统文件对话框取消与保存完成分别返回，不暴露选择的本机路径。
 enum AgendaFileResult { saved, cancelled, superseded, savedBeforeScopeChange }
@@ -42,24 +45,26 @@ final class SystemAgendaFileSaver implements AgendaFileSaver {
       if (!isCurrent()) return AgendaFileResult.superseded;
       final os = operatingSystem ?? Platform.operatingSystem;
       if (os == 'android' || os == 'ios' || os == 'ohos') {
-        final selection = await _channel.invokeMethod<String>('select', {
-          'name': name,
-        });
+        final selection = await withAgendaFileCapability(
+          _channel.invokeMethod<String>('select', {'name': name}),
+        );
         if (selection == null)
           return isCurrent()
               ? AgendaFileResult.cancelled
               : AgendaFileResult.superseded;
         if (!isCurrent()) {
-          await _channel.invokeMethod<void>('discard', {
-            'selection': selection,
-          });
+          await withAgendaFileCapability(
+            _channel.invokeMethod<void>('discard', {'selection': selection}),
+          );
           return AgendaFileResult.superseded;
         }
         // 选择结束并确认作用域后，才把日历内容交给原生写入。提交后不能撤回文件。
-        await _channel.invokeMethod<void>('write', {
-          'selection': selection,
-          'bytes': Uint8List.fromList(utf8.encode(ics)),
-        });
+        await withAgendaFileCapability(
+          _channel.invokeMethod<void>('write', {
+            'selection': selection,
+            'bytes': Uint8List.fromList(utf8.encode(ics)),
+          }),
+        );
         return isCurrent()
             ? AgendaFileResult.saved
             : AgendaFileResult.savedBeforeScopeChange;
@@ -87,6 +92,8 @@ final class SystemAgendaFileSaver implements AgendaFileSaver {
       return isCurrent()
           ? AgendaFileResult.saved
           : AgendaFileResult.savedBeforeScopeChange;
+    } on UiError {
+      rethrow;
     } on Object {
       throw const AgendaFileException();
     }

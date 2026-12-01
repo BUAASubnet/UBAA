@@ -68,6 +68,22 @@ void main() {
     expect(calls, 2);
     expect(find.text('保存失败，请检查存储权限后重试'), findsOneWidget);
   });
+  testWidgets('系统保存能力不可用时，日历文件提示平台限制', (tester) async {
+    final service = await opened(MemoryAgenda());
+    await tester.pumpWidget(
+      app(
+        service,
+        saveFile: (_, _, _) async => throw const UiError(
+          code: UbaaErrorCode.unsupported,
+          title: '暂不支持',
+          message: '此功能暂不支持',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await chooseExport(tester);
+    expect(find.text('当前平台暂不能保存日历文件'), findsOneWidget);
+  });
   testWidgets('旧作用域的导出结果不能打开保存面板，日期面板随作用域关闭', (tester) async {
     final backend = MemoryAgenda()..exportGate = Completer();
     final service = await opened(backend);

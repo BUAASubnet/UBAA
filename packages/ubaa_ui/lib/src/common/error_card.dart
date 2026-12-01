@@ -346,8 +346,10 @@ class _ReportExportButtonState extends State<_ReportExportButton> {
       } else {
         message = await widget.export(report);
       }
-    } on Object {
-      message = '诊断未能导出，请重试';
+    } on Object catch (error) {
+      message = error is UiError && error.code == UbaaErrorCode.unsupported
+          ? error.message
+          : '诊断未能导出，请重试';
     } finally {
       if (mounted) setState(() => _busy = false);
     }
