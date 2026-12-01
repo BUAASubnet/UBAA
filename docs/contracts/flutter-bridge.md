@@ -9,6 +9,7 @@ Flutter 与 OHOS 宿主通过 FRB 的 typed 接口调用 Rust Core facade。Brid
 - **版本协商。** Core 导出的版本以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)。图形宿主也接受 [`bridge_backend.dart`](../../packages/ubaa_app/lib/src/bridge/bridge_backend.dart) 明确列出的兼容版本。命令宿主在共享绑定前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式和 CLI 输出版本独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、短期锁码和主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
 - **本机退出。** 宿主通过同步的 `end_local_session` 清空并暂停原始诊断采集。调用无需等待在途请求或取得共享账号清理票据。远端退出仍由原有注销入口处理。
+- **iClass 扫码签到。** Bridge v93 的 `BridgeClient.decodeQrImage` 本地解码图片，`BridgeClient.parseSigninScanQr` 返回课程安排标识和毫秒时间戳字符串，供宿主核对课程。完成用户确认后，宿主在当前 `BridgeClient` 上执行 `performSigninScan`。Core 处理当前账号、路线、原生 OAuth 和签名。确定的业务响应返回 `BridgeSigninActionResult`，发送后无法确认时返回 `OutcomeUnknown`，由宿主提示在原路线核对。协议见 [iClass 签到对照](../protocol/parity/signin.md)。
 - **i 北航原生票据。** Bridge v92 接收当前账号标识和平台安全存储提供的 32 字节密钥，由 Core 保存、恢复和清理加密票据。显式登录可凭当前撤销票据清理旧账号材料，图形与命令宿主均无需读取原生票据。
 - **命令日程库打开错误。** Bridge v91 将打开阶段的本机日程错误按类型交给命令运行时，使用与本机日程执行阶段相同的错误映射。
 - **阳光打卡学期次数。** Bridge v90 的概览学期次数允许为空。普通及固定路线读取在未观察到次数时返回空值，上游明确返回零次时返回 0。分类和项目仍可使用。

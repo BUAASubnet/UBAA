@@ -1080,6 +1080,7 @@
         "Future<BridgeRoutedYgdkRecords> ygdkRecords ({required int page, required int size})",
         "Future<BridgeScheduleImportProgress> nextScheduleImport ({required BridgeScheduleImportTask task})",
         "Future<BridgeScheduleImportTask> beginScheduleImport ({required BridgeOfflineCache cache, required String term})",
+        "Future<BridgeSigninActionResult> performSigninScan ({required String qrContent})",
         "Future<BridgeSpocDetailScan> beginSpocDetailOnline ({String? expectedIdentity, required String assignmentId})",
         "Future<BridgeSpocDetailScan> beginSpocDetailScan ({required BridgeOfflineCache cache, required String assignmentId})",
         "Future<BridgeSpocDetailScanBatch> nextSpocDetailScan ({required BridgeSpocDetailScan task})",
@@ -1133,8 +1134,10 @@
         "Future<void> releaseSharedAccountForLogin ()",
         "String exportRawDiagnostics ()",
         "int contractVersion ()",
+        "static BridgeScannedSigninQr parseSigninScanQr ({required String raw})",
         "static Future<BridgeClient> open ({required String configDir})",
         "static Future<BridgeClient> openWithAppService ({required String configDir, required BridgeAppService appService})",
+        "static Future<String> decodeQrImage ({required List<int> bytes})",
         "void cancelInteractiveLogin ()",
         "void cancelNetworkReads ()",
         "void endLocalSession ()"
@@ -3915,6 +3918,19 @@
         "final String id"
       ]
     },
+    "write/signin.dart": {
+      "class BridgeScannedSigninQr": [
+        "const new ({required this.courseId, required this.timestamp})",
+        "final String courseId",
+        "final String timestamp"
+      ],
+      "class BridgeSigninActionResult": [
+        "const new ({required this.code, required this.success, required this.message})",
+        "final String message",
+        "final bool success",
+        "final int code"
+      ]
+    },
     "write/spoc.dart": {
       "class BridgeSpocSubmitReceipt": [
         "const new ({this.submittedAt, required this.fileName, required this.fileId})",
@@ -3935,5 +3951,5 @@
       ]
     }
   },
-  "version": 92
+  "version": 93
 }
