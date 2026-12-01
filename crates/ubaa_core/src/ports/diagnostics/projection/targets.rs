@@ -1,6 +1,6 @@
-use super::{HIDDEN, HttpResponse};
+use super::{AddressProjection, HIDDEN, HttpResponse};
 use crate::connection::{
-    WEBVPN_HOST, business_redirect_target, from_webvpn_url, is_webvpn_protocol_segment,
+    WEBVPN_HOST, WebVpnAddress, business_redirect_target, decode_webvpn_address,
 };
 use std::collections::BTreeMap;
 use url::Url;
@@ -40,30 +40,29 @@ fn parse(raw: &str) -> Option<(Url, bool)> {
     }
     parsed.set_username("").ok()?;
     parsed.set_password(None).ok()?;
-    if parsed.host_str() != Some(WEBVPN_HOST) {
-        return Some((parsed, false));
+    match decode_webvpn_address(&parsed).ok()? {
+        WebVpnAddress::Original => Some((parsed, false)),
+        WebVpnAddress::InvalidWrapper => None,
+        WebVpnAddress::Upstream(direct) => {
+            let target = Url::parse(&direct).ok()?;
+            matches!(target.scheme(), "http" | "https").then_some((target, true))
+        }
     }
-    let direct = from_webvpn_url(parsed.as_str()).ok()?;
-    if direct == parsed.as_str() {
-        let resembles_wrapper = parsed
-            .path()
-            .split('/')
-            .nth(1)
-            .is_some_and(is_webvpn_protocol_segment);
-        return (!resembles_wrapper).then_some((parsed, false));
-    }
-    let target = Url::parse(&direct).ok()?;
-    matches!(target.scheme(), "http" | "https").then_some((target, true))
 }
 
 pub(super) fn upstream(raw: &str) -> Option<Url> {
     parse(raw).map(|(target, _)| target)
 }
 
-pub(in super::super) fn url(raw: &str) -> String {
+pub(in super::super) fn url(raw: &str, address: AddressProjection) -> String {
     let Some((target, wrapped)) = parse(raw) else {
         return HIDDEN.into();
     };
+    if address == AddressProjection::Object {
+        return target
+            .host_str()
+            .map_or_else(|| HIDDEN.into(), |host| format!("{host}/{HIDDEN}"));
+    }
     let projected = direct_url(&target);
     if wrapped {
         format!("WebVPN({WEBVPN_HOST}) → {projected}")
@@ -80,13 +79,35 @@ fn direct_url(target: &Url) -> String {
         ("iclass.buaa.edu.cn", Some(port @ (8346 | 8347 | 8081 | 8181))) => format!(":{port}"),
         (_, _) => String::new(),
     };
-    let path = target
-        .path()
-        .split('/')
+    let mut segments: Vec<_> = target.path().split('/').collect();
+    if let Some(index) = dynamic_segment(host, &segments) {
+        segments[index] = HIDDEN;
+    }
+    let path = segments
+        .into_iter()
         .map(path_segment)
         .collect::<Vec<_>>()
         .join("/");
     format!("{}://{host}{port}{path}", target.scheme())
+}
+
+fn dynamic_segment(host: &str, segments: &[&str]) -> Option<usize> {
+    let segments = segments.strip_suffix(&[""]).unwrap_or(segments);
+    match (host, segments) {
+        ("bhpan.buaa.edu.cn", ["", "link", _] | ["", "folders", _, ..]) => Some(2),
+        ("bhpan.buaa.edu.cn", ["", "api", "efast", "v1", "folders", _, ..]) => Some(5),
+        ("print.lib.buaa.edu.cn", ["", "authcenter", "doAuth", _]) => Some(3),
+        ("cgyy.buaa.edu.cn", ["", "api", "orders", id]) if *id != "mine" => Some(3),
+        ("cgyy.buaa.edu.cn", ["", "venue-zhjs-server", "api", "orders", id]) if *id != "mine" => {
+            Some(4)
+        }
+        ("i.buaa.edu.cn", ["", "api", "appeal", id])
+            if !matches!(*id, "my_appreal" | "my_follow") =>
+        {
+            Some(3)
+        }
+        _ => None,
+    }
 }
 
 fn path_segment(segment: &str) -> &str {
@@ -120,9 +141,9 @@ fn route_word(stem: &str) -> bool {
             .all(|byte| byte.is_ascii_alphabetic() || matches!(byte, b'_' | b'-'))
 }
 
-fn redirect(current: &str, location: &str) -> String {
+fn redirect(current: &str, location: &str, address: AddressProjection) -> String {
     if Url::parse(location).is_ok() {
-        return url(location);
+        return url(location, address);
     }
     let Ok(target) = business_redirect_target(current, location) else {
         return HIDDEN.into();
@@ -131,9 +152,9 @@ fn redirect(current: &str, location: &str) -> String {
     if let Ok(routed) = Url::parse(current).and_then(|base| base.join(location))
         && parse(routed.as_str()).is_some_and(|(direct, wrapped)| wrapped && direct == target)
     {
-        return url(routed.as_str());
+        return url(routed.as_str(), address);
     }
-    url(target.as_str())
+    url(target.as_str(), address)
 }
 
 fn content_type(value: &str) -> &'static str {
@@ -153,7 +174,10 @@ pub(super) fn media_type(value: &str) -> &str {
     value.split(';').next().unwrap_or("").trim()
 }
 
-pub(super) fn headers(raw: &HttpResponse) -> BTreeMap<&'static str, Vec<String>> {
+pub(super) fn headers(
+    raw: &HttpResponse,
+    address: AddressProjection,
+) -> BTreeMap<&'static str, Vec<String>> {
     let mut headers = BTreeMap::<_, Vec<_>>::new();
     for (key, values) in &raw.headers {
         let (name, projected) = match key.to_ascii_lowercase().as_str() {
@@ -169,7 +193,10 @@ pub(super) fn headers(raw: &HttpResponse) -> BTreeMap<&'static str, Vec<String>>
                 };
                 (
                     name,
-                    values.iter().map(|v| redirect(&raw.final_url, v)).collect(),
+                    values
+                        .iter()
+                        .map(|v| redirect(&raw.final_url, v, address))
+                        .collect(),
                 )
             }
             "content-encoding" => (

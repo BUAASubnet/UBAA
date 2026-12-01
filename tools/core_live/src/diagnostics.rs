@@ -47,13 +47,17 @@ pub(crate) fn prepare_path(repo: &Path, requested: &Path) -> io::Result<Diagnost
     let repo = repo.canonicalize()?;
     let path = repo.join(requested);
     let relative = path.strip_prefix(&repo).map_err(|_| invalid())?;
-    let filename = relative
-        .strip_prefix(".ubaa_local")
-        .map_err(|_| invalid())?
-        .file_name()
+    let parent = relative
+        .parent()
+        .filter(|parent| {
+            parent
+                .strip_prefix(".ubaa_local")
+                .is_ok_and(|task| !task.as_os_str().is_empty())
+        })
         .ok_or_else(invalid)?;
+    let filename = relative.file_name().ok_or_else(invalid)?;
     let mut directory = repo;
-    for part in relative.parent().ok_or_else(invalid)? {
+    for part in parent {
         directory.push(part);
         let metadata = match fs::symlink_metadata(&directory) {
             Ok(metadata) => metadata,

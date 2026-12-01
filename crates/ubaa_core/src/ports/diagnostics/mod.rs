@@ -12,6 +12,7 @@ use crate::{
     error::Result,
     facade::SharedAccountGuard,
 };
+use projection::AddressProjection;
 #[cfg(feature = "local-maintainer-diagnostics")]
 mod local;
 mod projection;
@@ -25,17 +26,17 @@ enum CaptureMode {
 }
 
 impl CaptureMode {
-    fn url(self, raw: &str) -> String {
+    fn url(self, raw: &str, address: AddressProjection) -> String {
         match self {
-            Self::Allowlisted => projection::url(raw),
+            Self::Allowlisted => projection::url(raw, address),
             #[cfg(feature = "local-maintainer-diagnostics")]
             Self::LocalMaintainer => raw.to_owned(),
         }
     }
 
-    fn response(self, raw: &HttpResponse, capture: &str) -> Value {
+    fn response(self, raw: &HttpResponse, capture: &str, address: AddressProjection) -> Value {
         match self {
-            Self::Allowlisted => projection::response(raw, capture),
+            Self::Allowlisted => projection::response(raw, capture, address),
             #[cfg(feature = "local-maintainer-diagnostics")]
             Self::LocalMaintainer => local::response(raw, capture),
         }
@@ -553,20 +554,14 @@ impl<T: HttpTransport> RecordingTransport<T> {
         &self,
         method: super::HttpMethod,
         url: String,
-        streamed: bool,
+        address: AddressProjection,
         pending: F,
     ) -> Result<HttpResponse>
     where
         F: std::future::Future<Output = Result<HttpResponse>> + Send,
     {
-        self.capture_response(method, url, async move {
-            let response = pending.await?;
-            let capture = if streamed && response.status == 200 {
-                "delivered_to_file"
-            } else {
-                "complete"
-            };
-            Ok((response, capture))
+        self.capture_response(method, url, address, async move {
+            Ok((pending.await?, "complete"))
         })
         .await
     }
@@ -575,6 +570,7 @@ impl<T: HttpTransport> RecordingTransport<T> {
         &self,
         method: super::HttpMethod,
         url: String,
+        address: AddressProjection,
         pending: impl std::future::Future<Output = Result<(HttpResponse, &'static str)>> + Send,
     ) -> Result<HttpResponse> {
         let id = self.diagnostics.begin();
@@ -584,12 +580,12 @@ impl<T: HttpTransport> RecordingTransport<T> {
         if let Some(id) = id {
             let mut record = json!({
                 "request_id": id.sequence, "route": self.route,
-                "method": method, "url": id.mode.url(&url),
+                "method": method, "url": id.mode.url(&url, address),
                 "started_at_unix_ms": started, "elapsed_ms": timer.elapsed().as_millis(),
             });
             match &result {
                 Ok((response, capture)) => {
-                    record["response"] = id.mode.response(response, capture);
+                    record["response"] = id.mode.response(response, capture, address);
                 }
                 Err(error) => {
                     record["transport_error"] =
@@ -609,17 +605,22 @@ impl<T: HttpTransport> HttpTransport for RecordingTransport<T> {
         request: HttpRequest,
         sink: &mut super::StreamSink,
     ) -> Result<HttpResponse> {
-        self.capture_response(request.method, request.url.clone(), async {
-            let response = self.inner.download_stream(request, sink).await?;
-            Ok((response, sink.capture_kind()))
-        })
+        self.capture_response(
+            request.method,
+            request.url.clone(),
+            AddressProjection::Route,
+            async {
+                let response = self.inner.download_stream(request, sink).await?;
+                Ok((response, sink.capture_kind()))
+            },
+        )
         .await
     }
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
         self.capture(
             request.method,
             request.url.clone(),
-            false,
+            AddressProjection::Route,
             self.inner.execute(request),
         )
         .await
@@ -628,7 +629,7 @@ impl<T: HttpTransport> HttpTransport for RecordingTransport<T> {
         self.capture(
             request.method,
             request.url.clone(),
-            false,
+            AddressProjection::Route,
             self.inner.execute_with_fast_connect(request),
         )
         .await
@@ -642,7 +643,7 @@ impl<T: HttpTransport> HttpTransport for RecordingTransport<T> {
         self.capture(
             request.method,
             request.url.clone(),
-            false,
+            AddressProjection::Object,
             self.inner.upload(request, body, observer),
         )
         .await
@@ -653,11 +654,19 @@ impl<T: HttpTransport> HttpTransport for RecordingTransport<T> {
         destination: std::fs::File,
         observer: Arc<dyn HttpTransferObserver>,
     ) -> Result<HttpResponse> {
-        self.capture(
+        self.capture_response(
             request.method,
             request.url.clone(),
-            true,
-            self.inner.download(request, destination, observer),
+            AddressProjection::Object,
+            async {
+                let response = self.inner.download(request, destination, observer).await?;
+                let capture = if response.status == 200 {
+                    "delivered_to_file"
+                } else {
+                    "complete"
+                };
+                Ok((response, capture))
+            },
         )
         .await
     }

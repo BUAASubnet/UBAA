@@ -306,12 +306,17 @@ async fn 诊断省略会话_cookie_和同名域外值() {
                     1
                 }
         );
-        for record in records {
+        for (index, record) in records.into_iter().enumerate() {
             assert!(record["elapsed_ms"].is_u64());
-            assert!(matches!(
-                record["response"]["status"].as_u64(),
-                Some(200 | 302)
-            ));
+            let expected = if route == ConnectionMode::WebVpn && index == cases.len() {
+                302
+            } else {
+                200
+            };
+            assert_eq!(
+                record["response"]["status"], expected,
+                "{route:?} 第 {index} 条"
+            );
             assert!(record["response"]["headers"].get("Set-Cookie").is_none());
         }
         assert!(!text.contains("client.oauth2_token"));

@@ -1,5 +1,174 @@
 use super::*;
 
+#[tokio::test]
+async fn 对象上传和下载的三处地址只保留主机() {
+    let root = crate::test_tmp::test_temp_dir("diagnostics_object").unwrap();
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        for host in ["bhpan.buaa.edu.cn", "objects.example.test"] {
+            let url = format!("https://{host}/fixtureObjectSignature?sig=fixture-query");
+            let download = HttpRequest::get(&url);
+            let upload = HttpRequest::post(&url, Vec::new());
+            let mut response = HttpResponse::new(302, &url, vec![]);
+            response.headers.insert(
+                "Location".into(),
+                vec![
+                    url.clone(),
+                    "../fixtureRedirectSignature?sig=fixture-query".into(),
+                ],
+            );
+            response
+                .headers
+                .insert("Content-Location".into(), vec![url]);
+            let (transport, owner) = recording_fixture(
+                route,
+                &[
+                    (download.clone(), response.clone()),
+                    (upload.clone(), response.clone()),
+                ],
+            );
+            let diagnostics = &transport.diagnostics;
+            let destination = std::fs::File::create(root.join("object.fixture")).unwrap();
+            let observer = Arc::new(ObjectObserver);
+            assert_eq!(
+                diagnostics
+                    .capture_for(
+                        owner,
+                        transport.download(download, destination, observer.clone())
+                    )
+                    .await
+                    .unwrap(),
+                response
+            );
+            assert_eq!(
+                diagnostics
+                    .capture_for(owner, transport.upload(upload, None, observer))
+                    .await
+                    .unwrap(),
+                response
+            );
+            let report = diagnostics.export_json();
+            for secret in [
+                "fixtureObjectSignature",
+                "fixtureRedirectSignature",
+                "fixture-query",
+            ] {
+                assert!(
+                    !report.contains(secret),
+                    "{route:?} {host} 导出包含 {secret}"
+                );
+            }
+            let report: Value = serde_json::from_str(&report).unwrap();
+            let records = report["records"].as_array().unwrap();
+            assert_eq!(records.len(), 2);
+            let hidden = format!("{host}/[已隐藏]");
+            for (record, method) in records.iter().zip(["GET", "POST"]) {
+                assert_eq!(record["route"], json!(route));
+                assert_eq!(record["method"], method);
+                assert_eq!(record["url"], hidden);
+                assert_eq!(record["response"]["url"], hidden);
+                assert_eq!(
+                    record["response"]["headers"]["Location"],
+                    json!([hidden, hidden])
+                );
+                assert_eq!(
+                    record["response"]["headers"]["Content-Location"],
+                    json!([hidden])
+                );
+            }
+        }
+    }
+}
+
+struct ObjectObserver;
+impl HttpTransferObserver for ObjectObserver {
+    fn check(&self) -> Result<()> {
+        Ok(())
+    }
+
+    fn advance(&self, _bytes: u64) {}
+}
+
+#[tokio::test]
+async fn 已登记动态路由的三处地址遮蔽标识() {
+    let cases = [
+        (
+            "https://bhpan.buaa.edu.cn/link/",
+            "fixtureShareIdentity",
+            "",
+        ),
+        (
+            "https://print.lib.buaa.edu.cn/authcenter/doAuth/",
+            "abcdefabcdefabcdefabcdefabcdefab",
+            "",
+        ),
+        (
+            "https://bhpan.buaa.edu.cn/api/efast/v1/folders/",
+            "fixtureFolderIdentity",
+            "/sub_objects",
+        ),
+        (
+            "https://cgyy.buaa.edu.cn/venue-zhjs-server/api/orders/",
+            "fixtureOrderIdentity",
+            "",
+        ),
+        (
+            "https://i.buaa.edu.cn/api/appeal/",
+            "fixtureAppealIdentity",
+            "",
+        ),
+    ];
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        for (prefix, identity, suffix) in cases {
+            let url = route_url(route, &format!("{prefix}{identity}{suffix}"));
+            let mut response = HttpResponse::new(302, &url, Vec::new());
+            response
+                .headers
+                .insert("Location".into(), vec![url.clone()]);
+            response
+                .headers
+                .insert("Content-Location".into(), vec![url.clone()]);
+            let report = record_exchanges(route, vec![(HttpRequest::get(url), response)]).await;
+            assert!(!report.contains(identity), "{route:?} 导出包含 {identity}");
+            let report: Value = serde_json::from_str(&report).unwrap();
+            let record = &report["records"][0];
+            let expected = format!("{prefix}[已隐藏]{suffix}");
+            for address in [
+                &record["url"],
+                &record["response"]["url"],
+                &record["response"]["headers"]["Location"][0],
+                &record["response"]["headers"]["Content-Location"][0],
+            ] {
+                assert!(
+                    address.as_str().unwrap().ends_with(&expected),
+                    "{route:?} {address}"
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn 网关包装解包失败时整体遮蔽绝对跳转() {
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let url = route_url(route, "https://sso.buaa.edu.cn/login");
+        let mut response = HttpResponse::new(302, &url, Vec::new());
+        response.headers.insert(
+            "Location".into(),
+            vec![
+                "https://d.buaa.edu.cn//https/fixtureInvalidPayload/landing".into(),
+                "https://d.buaa.edu.cn/token-login".into(),
+            ],
+        );
+        let report = record_exchanges(route, vec![(HttpRequest::get(url), response)]).await;
+        assert!(!report.contains("fixtureInvalidPayload"), "{route:?}");
+        let report: Value = serde_json::from_str(&report).unwrap();
+        assert_eq!(
+            report["records"][0]["response"]["headers"]["Location"],
+            json!(["[已隐藏]", "https://d.buaa.edu.cn/token-login"])
+        );
+    }
+}
+
 fn body(record: &Value) -> Value {
     serde_json::from_str(record["response"]["body"].as_str().unwrap()).unwrap()
 }
@@ -28,25 +197,32 @@ async fn 默认遮蔽对象地址和三类用户标识() {
         );
         let cases = [
             (
-                "https://print.lib.buaa.edu.cn/api/client/Auth/Check",
+                HttpRequest::post(
+                    route_url(route, "https://print.lib.buaa.edu.cn/api/client/Auth/Check"),
+                    Vec::new(),
+                )
+                .with_header("Content-Length", "0"),
                 json!({"code":0,"result":{"SessionId":"fixture-print-session"}}),
             ),
             (
-                "http://iclass.buaa.edu.cn:8346/app/course/get_stu_course_sched.action?id=fixture-iclass-query",
+                HttpRequest::get(route_url(
+                    route,
+                    "https://iclass.buaa.edu.cn:8347/app/course/get_stu_course_sched.action?id=fixture-iclass-query",
+                )),
                 json!({"STATUS":"2","result":[{"id":"fixture-iclass-row"}]}),
             ),
             (
-                "https://bykc.buaa.edu.cn/sscv/getUserProfile",
+                HttpRequest::get(route_url(
+                    route,
+                    "https://bykc.buaa.edu.cn/sscv/getUserProfile",
+                )),
                 json!({"status":"0","data":{"id":7},"newField":"fixture-new-field","other":{"status":"0"}}),
             ),
         ];
         let mut exchanges = vec![(HttpRequest::get(&object), download)];
-        exchanges.extend(cases.map(|(url, body)| {
-            let url = route_url(route, url);
-            (
-                HttpRequest::get(&url),
-                HttpResponse::new(200, &url, body.to_string().into_bytes()),
-            )
+        exchanges.extend(cases.map(|(request, body)| {
+            let response = HttpResponse::new(200, &request.url, body.to_string().into_bytes());
+            (request, response)
         }));
         let text = record_exchanges(route, exchanges).await;
         for secret in [
@@ -76,8 +252,18 @@ async fn 默认遮蔽对象地址和三类用户标识() {
         );
         assert_eq!(records[1]["request_id"], 2);
         assert_eq!(records[1]["route"], json!(route));
+        assert_eq!(records[1]["method"], "POST");
         assert!(records[1]["elapsed_ms"].is_u64());
         assert_eq!(body(&records[1])["code"], 0);
+        assert_eq!(
+            body(&records[1])["result"]["SessionId"],
+            "[已隐藏:字符串:17-64:其他]"
+        );
+        assert!(
+            records[2]["url"].as_str().unwrap().ends_with(
+                "https://iclass.buaa.edu.cn:8347/app/course/get_stu_course_sched.action"
+            )
+        );
         assert_eq!(body(&records[2])["STATUS"], "2");
         let profile = body(&records[3]);
         assert_eq!(profile["status"], "0");
@@ -202,7 +388,7 @@ fn 标签骨架对深度和节点数分别截断() {
         response
             .headers
             .insert("Content-Type".into(), vec!["text/html".into()]);
-        let projected = projection::response(&response, "complete");
+        let projected = projection::response(&response, "complete", AddressProjection::Route);
         serde_json::from_str::<Value>(projected["body"].as_str().unwrap()).unwrap()
     };
     let deep = project(format!(
@@ -239,7 +425,7 @@ fn 地址和头只保留固定项目() {
             .headers
             .insert(name.into(), values.into_iter().map(str::to_owned).collect());
     }
-    let projected = projection::response(&response, "delivered_to_file");
+    let projected = projection::response(&response, "delivered_to_file", AddressProjection::Route);
     assert_eq!(
         projected["url"],
         "https://sso.buaa.edu.cn/ab-c_D/v1/v99/[已隐藏]/[已隐藏]/[已隐藏]/[已隐藏]/[已隐藏]/[已隐藏]/[已隐藏]/login.action"

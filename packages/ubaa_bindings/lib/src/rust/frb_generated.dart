@@ -51554,7 +51554,7 @@ class BridgeClientImpl extends RustOpaque implements BridgeClient {
     scope: scope,
   );
 
-  /// 用户主动分享完整诊断时读取原始响应；不得用于遥测或普通错误展示。
+  /// 用户主动分享完整诊断时读取默认遮蔽的 HTTP 记录，不用于遥测或普通错误展示。
   String exportRawDiagnostics() => RustLib.instance.api
       .crateApiClientBridgeClientExportRawDiagnostics(that: this);
 

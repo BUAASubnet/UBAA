@@ -18,72 +18,64 @@ fn bind(diagnostics: &RawDiagnostics) -> ConfirmedOwner {
 
 #[tokio::test]
 async fn 课堂异常正文和授权头在入缓冲前脱敏() {
-    let diagnostics = RawDiagnostics::default();
-    diagnostics.enable();
-    let owner = bind(&diagnostics);
-    let transport = RecordingTransport {
-        inner: Fixture,
-        diagnostics: diagnostics.clone(),
-        route: ConnectionMode::Direct,
-    };
-    let endpoint =
-        "https://classroom.msa.buaa.edu.cn/courseapi/v3/portal-home-setting/get-sub-info";
-    let mut response = HttpResponse::new(
-        502,
-        endpoint,
-        b"upstream failure: ?auth_key=fixture-media-secret".to_vec(),
-    );
-    response.headers.insert(
-        "aUtHoRiZaTiOn".into(),
-        vec!["Bearer fixture-token-secret".into()],
-    );
-    response.headers.insert(
-        "Cookie".into(),
-        vec!["mode=1; _token=fixture-cookie-secret".into()],
-    );
-    diagnostics
-        .capture_for(
-            owner,
-            transport.capture(
-                super::super::HttpMethod::Get,
-                endpoint.into(),
-                false,
-                async { Ok(response) },
-            ),
-        )
-        .await
-        .unwrap();
-    let text = diagnostics.export_json();
-    for secret in [
-        "fixture-media-secret",
-        "fixture-token-secret",
-        "fixture-cookie-secret",
-    ] {
-        assert!(!text.contains(secret));
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let endpoint = route_url(
+            route,
+            "https://classroom.msa.buaa.edu.cn/courseapi/v3/portal-home-setting/get-sub-info",
+        );
+        let mut response = HttpResponse::new(
+            502,
+            &endpoint,
+            b"upstream failure: ?auth_key=fixture-media-secret".to_vec(),
+        );
+        response.headers.insert(
+            "aUtHoRiZaTiOn".into(),
+            vec!["Bearer fixture-token-secret".into()],
+        );
+        response.headers.insert(
+            "Cookie".into(),
+            vec!["mode=1; _token=fixture-cookie-secret".into()],
+        );
+        let text = record_exchanges(route, vec![(HttpRequest::get(endpoint), response)]).await;
+        for secret in [
+            "fixture-media-secret",
+            "fixture-token-secret",
+            "fixture-cookie-secret",
+            "mode=",
+        ] {
+            assert!(!text.contains(secret), "{route:?} 导出包含 {secret}");
+        }
+        let report: Value = serde_json::from_str(&text).unwrap();
+        let response = &report["records"][0]["response"];
+        assert_eq!(response["status"], 502);
+        assert_eq!(response["headers"], json!({}));
     }
-    assert!(!text.contains("mode="));
 }
 
-#[test]
-fn 课堂诊断递归处理字符串化对象数组和混合大小写地址() {
+#[tokio::test]
+async fn 课堂诊断递归处理字符串化对象数组和混合大小写地址() {
     let inner = json!({"pptimgurl":"https://example.test/fixture-slide","other":7});
     let data = json!({"list":[{"content":inner.to_string()}],"content":inner.to_string(),
         "link":"\tHTTP://example.test/x?ticket=outer-secret"});
-    let response = HttpResponse::new(
-        200,
-        "https://classroom.msa.buaa.edu.cn/pptnote/v1/schedule/search-ppt",
-        data.to_string().into_bytes(),
-    );
-    let projected = projection::response(&response, "complete");
-    let masked = projected["body"].as_str().unwrap();
-    assert!(!masked.contains("fixture-slide"));
-    assert!(!masked.contains("outer-secret"));
-    let outer: Value = serde_json::from_str(masked).unwrap();
-    let nested: Value =
-        serde_json::from_str(outer["list"][0]["content"].as_str().unwrap()).unwrap();
-    assert_eq!(nested["pptimgurl"], "[已隐藏:字符串:17-64:网址]");
-    assert_eq!(nested["other"], "[已隐藏:数字:1-4]");
-    assert_eq!(outer["content"], "[已隐藏:字符串:17-64:其他]");
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let endpoint = route_url(
+            route,
+            "https://classroom.msa.buaa.edu.cn/pptnote/v1/schedule/search-ppt",
+        );
+        let response = HttpResponse::new(200, &endpoint, data.to_string().into_bytes());
+        let text = record_exchanges(route, vec![(HttpRequest::get(endpoint), response)]).await;
+        assert!(!text.contains("fixture-slide"), "{route:?}");
+        assert!(!text.contains("outer-secret"), "{route:?}");
+        let report: Value = serde_json::from_str(&text).unwrap();
+        let outer: Value =
+            serde_json::from_str(report["records"][0]["response"]["body"].as_str().unwrap())
+                .unwrap();
+        let nested: Value =
+            serde_json::from_str(outer["list"][0]["content"].as_str().unwrap()).unwrap();
+        assert_eq!(nested["pptimgurl"], "[已隐藏:字符串:17-64:网址]");
+        assert_eq!(nested["other"], "[已隐藏:数字:1-4]");
+        assert_eq!(outer["content"], "[已隐藏:字符串:17-64:其他]");
+    }
 }
 
 #[test]
@@ -96,7 +88,7 @@ fn 课堂诊断遮盖跳转片段中的敏感键() {
         response
             .headers
             .insert("Location".into(), vec![target.into()]);
-        let safe = projection::response(&response, "complete");
+        let safe = projection::response(&response, "complete", AddressProjection::Route);
         assert_eq!(
             safe["headers"]["Location"],
             json!(["https://sso.buaa.edu.cn/x"])
@@ -144,7 +136,7 @@ async fn 课堂两主机及网关快照全面省略_cookie() {
                         transport.capture(
                             super::super::HttpMethod::Get,
                             request_url.into(),
-                            false,
+                            AddressProjection::Route,
                             async { Ok(response) },
                         ),
                     )
@@ -224,20 +216,50 @@ impl HttpTransport for DiagnosticFixtureTransport {
         assert_eq!(request, expected);
         Ok(response)
     }
+
+    async fn download(
+        &self,
+        request: HttpRequest,
+        _destination: std::fs::File,
+        _observer: Arc<dyn HttpTransferObserver>,
+    ) -> Result<HttpResponse> {
+        self.execute(request).await
+    }
+
+    async fn upload(
+        &self,
+        request: HttpRequest,
+        _body: Option<HttpFileRange>,
+        _observer: Arc<dyn HttpTransferObserver>,
+    ) -> Result<HttpResponse> {
+        self.execute(request).await
+    }
+}
+
+fn recording_fixture(
+    route: ConnectionMode,
+    exchanges: &[(HttpRequest, HttpResponse)],
+) -> (
+    RecordingTransport<DiagnosticFixtureTransport>,
+    ConfirmedOwner,
+) {
+    let diagnostics = RawDiagnostics::default();
+    diagnostics.enable();
+    let owner = bind(&diagnostics);
+    let transport = RecordingTransport {
+        inner: DiagnosticFixtureTransport(Mutex::new(exchanges.iter().cloned().collect())),
+        diagnostics,
+        route,
+    };
+    (transport, owner)
 }
 
 async fn record_exchanges(
     route: ConnectionMode,
     exchanges: Vec<(HttpRequest, HttpResponse)>,
 ) -> String {
-    let diagnostics = RawDiagnostics::default();
-    diagnostics.enable();
-    let owner = bind(&diagnostics);
-    let transport = RecordingTransport {
-        inner: DiagnosticFixtureTransport(Mutex::new(exchanges.iter().cloned().collect())),
-        diagnostics: diagnostics.clone(),
-        route,
-    };
+    let (transport, owner) = recording_fixture(route, &exchanges);
+    let diagnostics = &transport.diagnostics;
     for (request, response) in exchanges {
         assert_eq!(
             diagnostics
@@ -570,7 +592,10 @@ async fn 完整诊断请求侧只记录方法和地址() {
         assert_eq!(records.len(), 2);
         for (record, url) in records.iter().zip([login, check]) {
             assert_eq!(record["method"], json!(super::super::HttpMethod::Post));
-            assert_eq!(record["url"], projection::url(&url));
+            assert_eq!(
+                record["url"],
+                projection::url(&url, AddressProjection::Route)
+            );
             assert!(record["elapsed_ms"].is_u64());
             assert_eq!(record["response"]["status"], 200);
         }
@@ -672,7 +697,7 @@ async fn 非文本响应只保留类别和字节数且传输失败不伪造响�
             transport.capture(
                 super::super::HttpMethod::Get,
                 "https://example.test/binary".into(),
-                false,
+                AddressProjection::Route,
                 async {
                     Ok(HttpResponse::new(
                         200,
@@ -692,7 +717,7 @@ async fn 非文本响应只保留类别和字节数且传输失败不伪造响�
             transport.capture(
                 super::super::HttpMethod::Get,
                 "https://example.test/failure".into(),
-                false,
+                AddressProjection::Route,
                 async { Err(error) },
             ),
         )

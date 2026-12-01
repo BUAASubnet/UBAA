@@ -120,7 +120,7 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
   String exportDiagnostics({String? issueId}) =>
       internalDiagnostics.exportText(issueId: issueId);
 
-  /// 主动分享时才读取原始响应，不写入普通诊断存储或遥测。
+  /// 主动分享时才读取默认遮蔽的 HTTP 记录，不写入普通诊断存储或遥测。
   String exportFullDiagnostics({String? summary}) {
     final report =
         jsonDecode(summary ?? exportDiagnostics()) as Map<String, dynamic>;
