@@ -56,6 +56,7 @@ import 'api/simple.dart';
 import 'api/write.dart';
 import 'api/write/cache.dart';
 import 'api/write/readback.dart';
+import 'api/write/signin.dart';
 import 'api/write/spoc.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -2651,6 +2652,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeSafeError dco_decode_bridge_safe_error(dynamic raw);
 
   @protected
+  BridgeScannedSigninQr dco_decode_bridge_scanned_signin_qr(dynamic raw);
+
+  @protected
   BridgeScheduleImportProgress dco_decode_bridge_schedule_import_progress(
     dynamic raw,
   );
@@ -2663,6 +2667,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeSectionTime dco_decode_bridge_section_time(dynamic raw);
+
+  @protected
+  BridgeSigninActionResult dco_decode_bridge_signin_action_result(dynamic raw);
 
   @protected
   BridgeSigninClass dco_decode_bridge_signin_class(dynamic raw);
@@ -6797,6 +6804,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeSafeError sse_decode_bridge_safe_error(SseDeserializer deserializer);
 
   @protected
+  BridgeScannedSigninQr sse_decode_bridge_scanned_signin_qr(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeScheduleImportProgress sse_decode_bridge_schedule_import_progress(
     SseDeserializer deserializer,
   );
@@ -6813,6 +6825,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeSectionTime sse_decode_bridge_section_time(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeSigninActionResult sse_decode_bridge_signin_action_result(
     SseDeserializer deserializer,
   );
 
@@ -11858,6 +11875,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_scanned_signin_qr(
+    BridgeScannedSigninQr self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_schedule_import_progress(
     BridgeScheduleImportProgress self,
     SseSerializer serializer,
@@ -11878,6 +11901,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_section_time(
     BridgeSectionTime self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_signin_action_result(
+    BridgeSigninActionResult self,
     SseSerializer serializer,
   );
 

@@ -46,6 +46,7 @@ import 'sensitive.dart';
 import 'shared_account.dart';
 import 'write.dart';
 import 'write/cache.dart';
+import 'write/signin.dart';
 import 'write/spoc.dart';
 
 // These functions are ignored because they are not marked as `pub`: `catch_panic`, `disposed_error`, `from_core`, `from_core`, `from_routed`, `local_diagnostic`, `local`, `map_login_outcome`, `map_preparation`, `map_profile`, `map_route_login`, `map_route`, `map_safe_error`, `panic_error`, `with_diagnostic`
@@ -585,6 +586,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeConnectionMode route,
   });
 
+  /// 在本地从图片解码二维码文本。
+  ///
+  /// # Errors
+  /// 图片无效、超出大小限制或无法识别二维码时返回输入错误。
+  static Future<String> decodeQrImage({required List<int> bytes}) => RustLib
+      .instance
+      .api
+      .crateApiClientBridgeClientDecodeQrImage(bytes: bytes);
+
   /// 放弃一个尚未提交的写入意图。
   ///
   /// 已不存在的标识按幂等成功处理；已经进入 commit 的请求不会被异步中断。
@@ -993,6 +1003,23 @@ abstract class BridgeClient implements RustOpaqueInterface {
     configDir: configDir,
     appService: appService,
   );
+
+  /// 解析签到二维码供宿主对照当前课程。
+  ///
+  /// # Errors
+  /// 二维码地址或签到参数不合法时返回输入错误。
+  static BridgeScannedSigninQr parseSigninScanQr({required String raw}) =>
+      RustLib.instance.api.crateApiClientBridgeClientParseSigninScanQr(
+        raw: raw,
+      );
+
+  /// 提交宿主已确认的签到二维码，使用当前账号与 Core 解析的路线。
+  ///
+  /// # Errors
+  /// 输入、客户端、会话或路线异常时返回稳定错误，发送后无法确认结果时返回结果未知。
+  Future<BridgeSigninActionResult> performSigninScan({
+    required String qrContent,
+  });
 
   /// 在线读取门户身份与学院，不写业务缓存。
   Future<BridgePortalProfileResult> portalProfile();
