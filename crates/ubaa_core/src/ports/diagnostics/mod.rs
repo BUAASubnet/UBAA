@@ -596,6 +596,22 @@ impl<T: HttpTransport> RecordingTransport<T> {
         }
         result.map(|(response, _)| response)
     }
+
+    async fn capture_upload(
+        &self,
+        request: HttpRequest,
+        body: Option<HttpFileRange>,
+        observer: Arc<dyn HttpTransferObserver>,
+        address: AddressProjection,
+    ) -> Result<HttpResponse> {
+        self.capture(
+            request.method,
+            request.url.clone(),
+            address,
+            self.inner.upload(request, body, observer),
+        )
+        .await
+    }
 }
 
 #[async_trait]
@@ -640,13 +656,17 @@ impl<T: HttpTransport> HttpTransport for RecordingTransport<T> {
         body: Option<HttpFileRange>,
         observer: Arc<dyn HttpTransferObserver>,
     ) -> Result<HttpResponse> {
-        self.capture(
-            request.method,
-            request.url.clone(),
-            AddressProjection::Object,
-            self.inner.upload(request, body, observer),
-        )
-        .await
+        self.capture_upload(request, body, observer, AddressProjection::Route)
+            .await
+    }
+    async fn upload_signed_object(
+        &self,
+        request: HttpRequest,
+        body: Option<HttpFileRange>,
+        observer: Arc<dyn HttpTransferObserver>,
+    ) -> Result<HttpResponse> {
+        self.capture_upload(request, body, observer, AddressProjection::Object)
+            .await
     }
     async fn download(
         &self,

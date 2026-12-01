@@ -3,9 +3,18 @@ use super::*;
 #[tokio::test]
 async fn 对象上传和下载的三处地址只保留主机() {
     let root = crate::test_tmp::test_temp_dir("diagnostics_object").unwrap();
-    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+    for (route, wrap) in [
+        (ConnectionMode::Direct, false),
+        (ConnectionMode::WebVpn, false),
+        (ConnectionMode::WebVpn, true),
+    ] {
         for host in ["bhpan.buaa.edu.cn", "objects.example.test"] {
-            let url = format!("https://{host}/fixtureObjectSignature?sig=fixture-query");
+            let direct = format!("https://{host}/fixtureObjectSignature?sig=fixture-query");
+            let url = if wrap {
+                route_url(route, &direct)
+            } else {
+                direct
+            };
             let download = HttpRequest::get(&url);
             let upload = HttpRequest::post(&url, Vec::new());
             let mut response = HttpResponse::new(302, &url, vec![]);
@@ -41,7 +50,10 @@ async fn 对象上传和下载的三处地址只保留主机() {
             );
             assert_eq!(
                 diagnostics
-                    .capture_for(owner, transport.upload(upload, None, observer))
+                    .capture_for(
+                        owner,
+                        transport.upload_signed_object(upload, None, observer)
+                    )
                     .await
                     .unwrap(),
                 response
