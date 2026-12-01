@@ -159,7 +159,7 @@ void main() {
         ensureFlutterInitialized: () {},
         initializeSdk: () async => throw oldFailure,
         debugHello: () => 'UBAA FRB 2.13.0 ready',
-        createCapabilities: () async => fixtureCapabilities(),
+        createCapabilities: (_) async => fixtureCapabilities(),
         runApplication: (app) => launched = app,
         preferenceValues: preferences,
         appInformation: oldInformation,

@@ -26,6 +26,7 @@ Widget coordinatedShell({
   SigninCourseQrFetcher? onFetchSigninQr,
   SigninQrImageSaver? onSaveSigninQr,
   SigninStatusChecker? onCheckSigninStatus,
+  SigninScanRunner? onScanSignin,
   CgyyCancelPreparer? onPrepareCgyyCancelWrite,
   LibbookReservePreparer? onPrepareLibbookReserve,
   LibbookCancelPreparer? onPrepareLibbookCancelWrite,
@@ -85,6 +86,7 @@ Widget coordinatedShell({
       fetchQr: onFetchSigninQr,
       saveQr: onSaveSigninQr,
       checkStatus: onCheckSigninStatus,
+      scan: onScanSignin,
     ),
     libbookAccess: LibbookDetailAccess(
       prepareReserve: onPrepareLibbookReserve,

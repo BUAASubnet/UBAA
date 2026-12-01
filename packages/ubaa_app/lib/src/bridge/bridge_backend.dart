@@ -80,7 +80,8 @@ import 'support/mapping.dart'
         bridgeDateOnly,
         bridgeMapError,
         bridgeToBridgeConnectionMode,
-        bridgeToConnectionMode;
+        bridgeToConnectionMode,
+        bridgeTypedErrorCode;
 import 'write/operations.dart'
     show
         bridgeCommitWrite,
@@ -143,6 +144,7 @@ class BridgeBackend
         FeatureQueryBackend,
         SigninQrBackend,
         SigninReadbackBackend,
+        SigninScanBackend,
         BykcReadbackBackend,
         LibbookReadbackBackend,
         CgyyCancellationReadbackBackend,

@@ -21,7 +21,7 @@ Future<void> _bootstrap(
   readThemeMode: read,
   initializeSdk: initialize ?? () async {},
   debugHello: () => 'UBAA FRB 2.13.0 ready',
-  createCapabilities: () async => fixtureCapabilities(),
+  createCapabilities: (_) async => fixtureCapabilities(),
   runApplication: launch,
 );
 
@@ -138,7 +138,7 @@ void main() {
           if (fail) throw StateError('合成初始化失败');
         },
         debugHello: () => 'UBAA FRB 2.13.0 ready',
-        createCapabilities: () async => fixtureCapabilities(),
+        createCapabilities: (_) async => fixtureCapabilities(),
         runApplication: apps.add,
       );
       if (fail) {

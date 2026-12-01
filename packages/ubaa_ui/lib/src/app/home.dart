@@ -3,13 +3,11 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/theme.dart';
-import '../write_callbacks.dart'
-    show SigninCourseQrFetcher, SigninStatusChecker;
+import '../features/signin/access.dart';
 import '../common/section.dart';
 import '../features/coursework/assignment_filters.dart'
     show AssignmentListFilters;
-import '../features/coursework/signin_qr_sheet.dart'
-    show SigninQrImageSaver, showSigninQrSheet;
+import '../features/coursework/signin_qr_sheet.dart' show showSigninQrSheet;
 import '../features/home/schedule.dart';
 import '../features/home/todo_card.dart';
 import '../features/home/todo_grid.dart';
@@ -29,9 +27,7 @@ class HomeView extends StatefulWidget {
     required this.visible,
     required this.onTodoTap,
     this.onVisibilityChanged,
-    this.onFetchSigninQr,
-    this.onSaveSigninQr,
-    this.onCheckSigninStatus,
+    this.signinAccess = const SigninDetailAccess(),
     this.onObserveProgress,
     this.gradeScoreNotice,
     this.gradeCheckRoute,
@@ -51,9 +47,7 @@ class HomeView extends StatefulWidget {
   final Future<void> Function() onRefresh;
   final bool visible;
   final ValueChanged<HomeTodo> onTodoTap;
-  final SigninCourseQrFetcher? onFetchSigninQr;
-  final SigninQrImageSaver? onSaveSigninQr;
-  final SigninStatusChecker? onCheckSigninStatus;
+  final SigninDetailAccess signinAccess;
   final void Function(WeekPresentation, YgdkOverview)? onObserveProgress;
   final GradeScoreNotice? gradeScoreNotice;
   final ConnectionMode? gradeCheckRoute;
@@ -98,24 +92,41 @@ class HomeViewState extends State<HomeView> {
       return;
     }
     final course = item.signin;
-    final fetch = widget.onFetchSigninQr;
+    final fetch = widget.signinAccess.fetchQr;
     if (course == null || fetch == null) return;
     final phase = signinPhase(course, now);
     if (!phase.canOpenQr) return;
     final target = course.actionTarget!.trim();
-    final check = phase.isCompleted ? null : widget.onCheckSigninStatus;
+    final check = phase.isCompleted ? null : widget.signinAccess.checkStatus;
     _signinQrOpen = true;
     try {
       await showSigninQrSheet(
         context,
         courseTitle: item.title,
         fetch: (offset) => fetch(target, offset),
-        save: widget.onSaveSigninQr,
+        save: widget.signinAccess.saveQr,
         closeWhenSigned: check == null ? null : () => check(target),
       );
     } finally {
       _signinQrOpen = false;
     }
+  }
+
+  Future<bool> _scanSignin(
+    HomeTodo item,
+    Future<bool> Function() confirmMismatch,
+  ) async {
+    final scan = widget.signinAccess.scan;
+    final course = item.signin;
+    final now = homeCampusTime((widget.homeClock ?? clock).now());
+    if (!widget.visible ||
+        scan == null ||
+        course == null ||
+        homeDateKey(now) != homeDateKey(homeCampusTime(_now)) ||
+        signinPhase(course, now) != SigninPhase.open) {
+      return false;
+    }
+    return scan(course.actionTarget!.trim(), confirmMismatch);
   }
 
   Future<void> _refreshSignin(HomeTodo item) async {
@@ -384,14 +395,18 @@ class HomeViewState extends State<HomeView> {
     children: [
       for (final (task, more) in preview.take(limit))
         HomeTodoCard(
+          key: ValueKey(task.id),
           item: task,
           moreCount: more,
           now: campusNow,
           onTap: () => widget.onTodoTap(task),
           refreshingSignin: _refreshingSignin == task.id,
-          onOpenSigninQr: widget.onFetchSigninQr != null
+          onOpenSigninQr: widget.signinAccess.fetchQr != null
               ? () => _openSigninQr(task)
               : null,
+          onScanSignin: widget.signinAccess.scan == null
+              ? null
+              : (confirmMismatch) => _scanSignin(task, confirmMismatch),
           onRefreshSignin: _refreshingSignin == null
               ? () => _refreshSignin(task)
               : null,

@@ -72,9 +72,7 @@ class _SigninDetailListState extends State<SigninDetailList> {
                 feature: FeatureId.signin,
                 details: details,
                 evaluationRow: (_) => const SizedBox.shrink(),
-                onFetchSigninQr: widget.access.fetchQr,
-                onSaveSigninQr: widget.access.saveQr,
-                onCheckSigninStatus: widget.access.checkStatus,
+                signinAccess: widget.access,
               )
             : ListView.separated(
                 padding: UbaaTheme.pageInsets(context, top: 8),

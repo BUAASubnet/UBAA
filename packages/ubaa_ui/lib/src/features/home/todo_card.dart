@@ -28,6 +28,7 @@ class HomeTodoCard extends StatelessWidget {
     required this.now,
     required this.onTap,
     this.onOpenSigninQr,
+    this.onScanSignin,
     this.onRefreshSignin,
     this.refreshingSignin = false,
     this.moreCount = 0,
@@ -39,6 +40,8 @@ class HomeTodoCard extends StatelessWidget {
   final DateTime now;
   final VoidCallback onTap;
   final VoidCallback? onOpenSigninQr, onRefreshSignin;
+  final Future<bool> Function(Future<bool> Function() confirmMismatch)?
+  onScanSignin;
   final bool refreshingSignin;
   @override
   Widget build(BuildContext context) {
@@ -48,11 +51,8 @@ class HomeTodoCard extends StatelessWidget {
     final phase = course == null
         ? SigninPhase.unknown
         : signinPhase(course, now);
-    final signinTap = switch (phase) {
-      SigninPhase.open => onOpenSigninQr,
-      SigninPhase.unknown => onRefreshSignin,
-      _ => null,
-    };
+    final trailing = _trailing(isSignin, phase, theme.colorScheme);
+    final signinTap = phase == SigninPhase.unknown ? onRefreshSignin : null;
     final status = refreshingSignin
         ? '正在刷新'
         : switch (phase) {
@@ -165,18 +165,28 @@ class HomeTodoCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (isSignin && phase != SigninPhase.ended) ...[
-                const SizedBox(width: 8),
-                Center(
-                  child: SigninQrButton(phase: phase, onOpen: onOpenSigninQr),
-                ),
-              ] else if (!isSignin && item.navigation != null)
-                Icon(
-                  Icons.chevron_right,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+              if (trailing != null) trailing,
             ],
           ),
+        ),
+      ),
+    );
+  }
+
+  Widget? _trailing(bool isSignin, SigninPhase phase, ColorScheme colors) {
+    if (!isSignin) {
+      return item.navigation == null
+          ? null
+          : Icon(Icons.chevron_right, color: colors.onSurfaceVariant);
+    }
+    if (phase == SigninPhase.ended) return null;
+    return Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: Center(
+        child: SigninQrButton(
+          phase: phase,
+          onOpen: onOpenSigninQr,
+          onScan: onScanSignin,
         ),
       ),
     );

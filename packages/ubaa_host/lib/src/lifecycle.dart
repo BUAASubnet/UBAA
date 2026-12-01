@@ -25,7 +25,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   }
 
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
-  final _navigatorKey = GlobalKey<NavigatorState>();
+  late final _navigatorKey = widget.navigatorKey ?? GlobalKey<NavigatorState>();
   DialogRoute<void>? _captchaDialogRoute;
   StreamSubscription<void>? _updatePromptSubscription;
   bool _updatePromptOpen = false;

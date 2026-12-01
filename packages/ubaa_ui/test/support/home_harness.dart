@@ -5,6 +5,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_app/src/controller/home/coordinator.dart';
 import 'package:ubaa_ui/src/app/home.dart';
 import 'package:ubaa_ui/src/features/home/schedule.dart';
+import 'package:ubaa_ui/src/features/signin/access.dart';
 import 'package:ubaa_ui/src/write_callbacks.dart' show SigninCourseQrFetcher;
 
 class HomeHarness extends StatefulWidget {
@@ -141,7 +142,7 @@ class _HomeHarnessState extends State<HomeHarness> {
     onRefresh: model.refresh,
     visible: widget.visible,
     onTodoTap: widget.onTodoTap,
-    onFetchSigninQr: widget.onFetchSigninQr,
+    signinAccess: SigninDetailAccess(fetchQr: widget.onFetchSigninQr),
     onObserveProgress: widget.onObserveProgress,
     gradeScoreNotice: widget.gradeScoreNotice,
     gradeCheckRoute: widget.gradeCheckRoute,

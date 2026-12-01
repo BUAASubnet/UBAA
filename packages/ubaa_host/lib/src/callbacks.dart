@@ -28,6 +28,75 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
     }
   }
 
+  Future<String?> _scanSigninQr() async {
+    try {
+      return await widget.media.qrScanner.scan();
+    } on PlatformQrScanException catch (error) {
+      final (code, message) = switch (error.failure) {
+        PlatformQrScanFailure.unavailable => (
+          UbaaErrorCode.unsupported,
+          '当前设备暂时无法扫码',
+        ),
+        PlatformQrScanFailure.imageTooLarge => (
+          UbaaErrorCode.invalidInput,
+          '请选择不超过 16 MiB 的 PNG 或 JPEG 图片',
+        ),
+        PlatformQrScanFailure.unreadableImage => (
+          UbaaErrorCode.invalidInput,
+          '无法读取所选图片，请重新选择',
+        ),
+        PlatformQrScanFailure.invalidQrImage => (
+          UbaaErrorCode.invalidInput,
+          '无法从图片识别二维码，请选择二维码清晰的 PNG 或 JPEG 图片',
+        ),
+      };
+      throw UiError(code: code, title: '无法扫码', message: message);
+    }
+  }
+
+  SigninDetailAccess _signinAccess(LocalDataOwnerScope owner) =>
+      SigninDetailAccess(
+        scan: _controller.canScanSignin
+            ? (target, confirmMismatch) async {
+                try {
+                  owner.checkCurrent();
+                } on BackendException catch (error) {
+                  throw UbaaErrorMapper.fromException(error);
+                }
+                return _controller.scanSignin(
+                  actionTarget: target,
+                  scan: _scanSigninQr,
+                  confirmMismatch: confirmMismatch,
+                );
+              }
+            : null,
+        fetchQr: _controller.canFetchSigninQr
+            ? (courseId, offset) async {
+                owner.checkCurrent();
+                return (await _controller.fetchSigninQr(
+                  courseId,
+                  offset,
+                )).content;
+              }
+            : null,
+        checkStatus: _controller.canCheckSigninStatus
+            ? (courseId) {
+                owner.checkCurrent();
+                return _controller.checkSigninSigned(courseId);
+              }
+            : null,
+        saveQr: widget.media.galleryImageSaver.isAvailable
+            ? (png, name) async {
+                owner.checkCurrent();
+                final result = await widget.media.galleryImageSaver.save(
+                  png,
+                  name: name,
+                );
+                return result == GalleryImageSaveResult.saved;
+              }
+            : null,
+      );
+
   Widget _buildApplication() => AnimatedBuilder(
     animation: Listenable.merge([_controller, _gradeWatch]),
     builder: (context, _) => MaterialApp(
@@ -100,7 +169,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       courses: files.courses,
       openExternal: (url) =>
           openExternally(url, opener: widget.openExternalUrl),
-      playback: widget.videoPlayback,
+      playback: widget.media.videoPlayback,
     );
   }
 
@@ -338,33 +407,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         action,
         locate: () => _locationProvider.currentLocation(),
       ),
-      signinAccess: SigninDetailAccess(
-        fetchQr: _controller.canFetchSigninQr
-            ? (courseId, offset) async {
-                localOwner.checkCurrent();
-                return (await _controller.fetchSigninQr(
-                  courseId,
-                  offset,
-                )).content;
-              }
-            : null,
-        checkStatus: _controller.canCheckSigninStatus
-            ? (courseId) {
-                localOwner.checkCurrent();
-                return _controller.checkSigninSigned(courseId);
-              }
-            : null,
-        saveQr: widget.galleryImageSaver.isAvailable
-            ? (png, name) async {
-                localOwner.checkCurrent();
-                final result = await widget.galleryImageSaver.save(
-                  png,
-                  name: name,
-                );
-                return result == GalleryImageSaveResult.saved;
-              }
-            : null,
-      ),
+      signinAccess: _signinAccess(localOwner),
       libbookAccess: LibbookDetailAccess(
         prepareReserve: _controller.prepareLibbookReserveWrite,
         prepareCancel: _controller.prepareLibbookCancelWrite,

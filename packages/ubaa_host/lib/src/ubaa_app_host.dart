@@ -33,7 +33,8 @@ Future<void> bootstrapUbaaHost({
   required void Function() ensureFlutterInitialized,
   required Future<void> Function() initializeSdk,
   required String Function() debugHello,
-  required Future<PlatformCapabilities> Function() createCapabilities,
+  required Future<PlatformCapabilities> Function(GlobalKey<NavigatorState>)
+  createCapabilities,
   required void Function(Widget app) runApplication,
   Future<ThemeMode> Function()? readThemeMode,
   Future<UbaaAccent> Function()? readAccent,
@@ -46,22 +47,15 @@ Future<void> bootstrapUbaaHost({
   final information = appInformation ?? SystemAppInformation();
   final diagnostics = _newStartupDiagnostics(preferences);
   unawaited(_readDiagnosticVersion(diagnostics, information));
-  // 首帧前有限等待保存的主题，启动页与宿主使用同一初值。
-  final themeStore = ThemePreferenceStore(values: preferences);
-  final (themeMode, accent) = await (
-    _readStartupPreference(
-      readThemeMode ??
-          () async => ThemeMode.values.byName(await themeStore.read()),
-      ThemeMode.system,
-    ),
-    _readStartupPreference(
-      readAccent ?? () async => UbaaAccent.parse(await themeStore.readAccent()),
-      UbaaAccent.blue,
-    ),
-  ).wait;
+  final (themeMode, accent) = await _readStartupAppearance(
+    preferences,
+    readThemeMode,
+    readAccent,
+  );
+  final navigatorKey = GlobalKey<NavigatorState>();
   var stage = DiagnosticInitializationStage.sdk;
   Future<void> openPlatform() async {
-    final capabilities = await createCapabilities();
+    final capabilities = await createCapabilities(navigatorKey);
     runApplication(
       UbaaAppHost(
         credentialVault: capabilities.credentialVault,
@@ -69,14 +63,18 @@ Future<void> bootstrapUbaaHost({
             ? SecureLocalAccountStore(capabilities.secureMaterials!)
             : null,
         photoPicker: capabilities.photoPicker,
-        galleryImageSaver: capabilities.galleryImageSaver,
-        videoPlayback: capabilities.videoPlayback,
+        media: UbaaHostMedia(
+          galleryImageSaver: capabilities.galleryImageSaver,
+          qrScanner: capabilities.qrScanner,
+          videoPlayback: capabilities.videoPlayback,
+        ),
         permissionGateway: capabilities.permissionGateway,
         locationProvider: capabilities.locationProvider,
         initialThemeMode: themeMode,
         initialAccent: accent,
         preferenceValues: preferences,
         appInformation: information,
+        navigatorKey: navigatorKey,
         diagnosticReportExporter: reportExporter,
         startupDiagnostics: diagnostics,
         materialRecovery: capabilities.materialRecovery,
@@ -132,6 +130,26 @@ Future<void> bootstrapUbaaHost({
   }
 }
 
+/// 首帧前有限等待保存的主题，启动页与宿主使用同一初值。
+Future<(ThemeMode, UbaaAccent)> _readStartupAppearance(
+  PreferenceValues preferences,
+  Future<ThemeMode> Function()? readThemeMode,
+  Future<UbaaAccent> Function()? readAccent,
+) {
+  final themeStore = ThemePreferenceStore(values: preferences);
+  return (
+    _readStartupPreference(
+      readThemeMode ??
+          () async => ThemeMode.values.byName(await themeStore.read()),
+      ThemeMode.system,
+    ),
+    _readStartupPreference(
+      readAccent ?? () async => UbaaAccent.parse(await themeStore.readAccent()),
+      UbaaAccent.blue,
+    ),
+  ).wait;
+}
+
 /// 有限等待偏好读取；超时或失败时使用默认外观，继续启动首帧。
 Future<T> _readStartupPreference<T>(
   Future<T> Function() read,
@@ -176,8 +194,7 @@ class UbaaAppHost extends StatefulWidget {
     this.credentialVault,
     this.localAccountStore,
     this.photoPicker,
-    this.galleryImageSaver = const UnavailableGalleryImageSaver(),
-    this.videoPlayback = const UnavailableVideoPlayback(),
+    this.media = const UbaaHostMedia(),
     this.permissionGateway,
     this.locationProvider,
     this.initialDestination = UiDestination.home,
@@ -204,6 +221,7 @@ class UbaaAppHost extends StatefulWidget {
     this.scheduleWidgetGateway,
     this.widgetLaunchChannel,
     this.urlOpener,
+    this.navigatorKey,
     super.key,
   });
 
@@ -219,8 +237,7 @@ class UbaaAppHost extends StatefulWidget {
   final CredentialVault? credentialVault;
   final LocalAccountStore? localAccountStore;
   final PlatformPhotoPicker? photoPicker;
-  final GalleryImageSaver galleryImageSaver;
-  final VideoPlaybackCapability videoPlayback;
+  final UbaaHostMedia media;
   final PlatformPermissionGateway? permissionGateway;
   final PlatformLocationProvider? locationProvider;
   final UiDestination initialDestination;
@@ -248,6 +265,7 @@ class UbaaAppHost extends StatefulWidget {
   final void Function(bool persisted)? onGradeCheckComplete;
   final ScheduleWidgetGateway? scheduleWidgetGateway;
   final WidgetLaunchChannel? widgetLaunchChannel;
+  final GlobalKey<NavigatorState>? navigatorKey;
 
   /// 打开更新和公告链接；测试可以注入，默认只接受 HTTPS 并交给系统浏览器。
   final Future<bool> Function(Uri url)? urlOpener;
@@ -257,4 +275,17 @@ class UbaaAppHost extends StatefulWidget {
 
   @override
   State<UbaaAppHost> createState() => _UbaaAppHostState();
+}
+
+/// 宿主使用的图片保存、扫码和播放能力。
+final class UbaaHostMedia {
+  const UbaaHostMedia({
+    this.galleryImageSaver = const UnavailableGalleryImageSaver(),
+    this.qrScanner = const UnavailableQrScanner(),
+    this.videoPlayback = const UnavailableVideoPlayback(),
+  });
+
+  final GalleryImageSaver galleryImageSaver;
+  final PlatformQrScanner qrScanner;
+  final VideoPlaybackCapability videoPlayback;
 }

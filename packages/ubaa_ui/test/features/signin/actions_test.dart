@@ -31,7 +31,7 @@ void main() {
       );
       expect(find.text('已签到'), findsOneWidget);
       expect(find.text('上课'), findsNothing);
-      await tester.tap(find.widgetWithText(FilledButton, '二维码'));
+      await tester.tap(find.byTooltip('上课二维码'));
       await tester.pumpAndSettle();
       expect(_sheet, findsOneWidget);
       expect(offsets, [Duration.zero]);
@@ -55,7 +55,7 @@ void main() {
       await withClock(Clock.fixed(instant), () async {
         await _mount(tester, signed: true, fetch: (_, _) async => '合成二维码');
         expect(find.text('已签到'), findsOneWidget);
-        expect(find.text('二维码'), findsNothing);
+        expect(find.byTooltip('上课二维码'), findsNothing);
         expect(find.text('上课'), findsNothing);
       });
     });
@@ -103,19 +103,33 @@ void main() {
     });
   });
 
-  testWidgets('每日课程点击上课直接打开二维码且不调用写入', (tester) async {
+  testWidgets('每日课程的两个按钮分别打开二维码和扫码', (tester) async {
     await withClock(_clock, () async {
-      final targets = <String>[];
-      await _open(
+      final reads = <String>[], scans = <String>[];
+      await _mount(
         tester,
         fetch: (target, _) async {
-          targets.add(target);
+          reads.add(target);
           return '合成二维码';
         },
+        scan: (target, _) async {
+          scans.add(target);
+          return false;
+        },
       );
+      final qr = find.byTooltip('上课二维码');
+      final scan = find.widgetWithText(FilledButton, '上课');
+      expect(tester.getCenter(qr).dx, lessThan(tester.getCenter(scan).dx));
+      await tester.tap(scan);
+      await tester.pumpAndSettle();
+      expect(scans, ['synthetic-target']);
+      expect(reads, isEmpty);
+      expect(_sheet, findsNothing);
+      await tester.tap(qr);
+      await tester.pumpAndSettle();
       expect(_sheet, findsOneWidget);
-      expect(targets, ['synthetic-target']);
-      expect(find.text('确认每日课程'), findsNothing);
+      expect(reads, ['synthetic-target']);
+      expect(scans, hasLength(1));
     });
   });
 }
@@ -126,7 +140,7 @@ Future<void> _open(
   SigninStatusChecker? check,
 }) async {
   await _mount(tester, fetch: fetch, check: check);
-  await tester.tap(find.widgetWithText(FilledButton, '上课'));
+  await tester.tap(find.byTooltip('上课二维码'));
   await tester.pumpAndSettle();
 }
 
@@ -135,6 +149,7 @@ Future<void> _mount(
   required SigninCourseQrFetcher fetch,
   SigninStatusChecker? check,
   SigninQrImageSaver? save,
+  SigninScanRunner? scan,
   bool signed = false,
 }) async {
   await tester.pumpWidget(
@@ -171,6 +186,7 @@ Future<void> _mount(
         onRetryFeature: (_) async {},
         onFetchSigninQr: fetch,
         onSaveSigninQr: save,
+        onScanSignin: scan,
         onCheckSigninStatus: check,
         onWritePrepareAttempt: (_) => fail('二维码入口不得准备写入'),
         onCommitWrite: (_) async => fail('二维码入口不得提交写入'),

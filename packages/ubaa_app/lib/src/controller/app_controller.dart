@@ -14,6 +14,7 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_app/src/contracts/backend.dart';
 import 'package:ubaa_app/src/contracts/query.dart' show SigninReadbackBackend;
 import 'package:ubaa_app/src/contracts/signin/qr.dart';
+import 'package:ubaa_app/src/contracts/signin/scan.dart';
 import 'package:ubaa_app/src/controller/read_scheduler.dart';
 import 'package:ubaa_app/src/contracts/lifecycle.dart';
 import 'package:ubaa_app/src/contracts/recovery.dart' show RecoveryTarget;
@@ -62,6 +63,8 @@ import 'write/memory.dart' show ControllerWriteCache;
 import 'write/readback.dart' show ControllerWriteReadbacks;
 export 'state/types.dart' show AppPhase, SessionRecoveryStatus, LoginFormState;
 export 'state/state.dart' show LocalDataOwnerScope;
+
+part 'features/signin/scan.dart';
 
 /// 应用唯一的状态与通知实例；宿主仅使用公共查询、命令和扩展。
 /// 局部实现共享同一账号代次、快照与写协调器，不建立独立通知代理。
@@ -383,6 +386,8 @@ class AppController extends ControllerState
   }
 
   final _signinStatusRead = PendingFeatureRead();
+  int _signinStatusRevision = 0;
+  bool _signinScanInFlight = false;
 
   AppController({
     required UbaaBackend backend,
@@ -473,6 +478,7 @@ extension AppControllerSigninQr on AppController {
 
   Future<FeatureResult> _readLatestSignin() async {
     const feature = FeatureId.signin;
+    final revision = ++_signinStatusRevision;
     final scope = internalCaptureReadScope();
     final route = internalRoutePolicyGeneration;
     bool current() =>
@@ -480,7 +486,8 @@ extension AppControllerSigninQr on AppController {
         internalPhase == AppPhase.home &&
         internalAppForeground &&
         !internalReadTransitionBlocked &&
-        route == internalRoutePolicyGeneration;
+        route == internalRoutePolicyGeneration &&
+        revision == _signinStatusRevision;
     final backend = scope.backend;
     if (backend is! SigninReadbackBackend) {
       throw const BackendException(UbaaErrorCode.unsupported);

@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/coursework/signin_qr_sheet.dart';
+import 'package:ubaa_ui/src/features/home/todo_card.dart';
 import '../../support/home_harness.dart';
 import '../../support/write_harness.dart';
 
 final _button = find.widgetWithText(FilledButton, '上课');
+final _qrButton = find.byTooltip('上课二维码');
 final _sheet = find.byType(SigninQrSheet);
 final _inWindow = Clock.fixed(DateTime.utc(2026, 10, 26, 7));
 const _qr = 'https://example.invalid/signin';
@@ -16,12 +20,17 @@ void main() {
     var now = DateTime.utc(2026, 10, 26, 5, 49);
     await withClock(Clock(() => now), () async {
       final state = await mount(tester, signed: true, check: (_) async => true);
-      final button = find.widgetWithText(FilledButton, '二维码');
+      final signedCard = find.ancestor(
+        of: find.text('课程1'),
+        matching: find.byType(HomeTodoCard),
+      );
+      final button = find.descendant(of: signedCard, matching: _qrButton);
       expect(button, findsNothing);
       now = DateTime.utc(2026, 10, 26, 5, 50);
       await tester.pump(const Duration(minutes: 1));
       await tester.pumpAndSettle();
       expect(find.text('已签到'), findsOneWidget);
+      expect(find.descendant(of: signedCard, matching: _button), findsNothing);
       await tester.tap(button);
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 3));
@@ -37,15 +46,41 @@ void main() {
     });
   });
 
-  testWidgets('首页点击上课直接打开二维码且不调用写入', (tester) async {
+  testWidgets('首页的两个按钮分别打开二维码和扫码', (tester) async {
     await withClock(_inWindow, () async {
       final state = await mount(tester);
+      expect(
+        tester.getCenter(_qrButton.first).dx,
+        lessThan(tester.getCenter(_button.first).dx),
+      );
       await tester.tap(_button.first);
-      await tester.pump();
+      await tester.pumpAndSettle();
+      expect(state.scanTargets, ['canonical-1']);
+      expect(state.qrTargets, isEmpty);
+      expect(_sheet, findsNothing);
+
+      await tester.tap(_qrButton.first);
+      await tester.pumpAndSettle();
       expect(state.prepares, 0);
       expect(state.commits, 0);
       expect(_sheet, findsOneWidget);
       expect(state.qrTargets, ['canonical-1']);
+      expect(state.scanTargets, hasLength(1));
+    });
+  });
+
+  testWidgets('首页扫码提交期间连点不会打开二维码或再次扫码', (tester) async {
+    await withClock(_inWindow, () async {
+      final submit = Completer<bool>();
+      final state = await mount(tester, scan: (_) => submit.future);
+      await tester.tap(_button.first);
+      await tester.pump();
+      await tester.tap(_button.first);
+      expect(state.scanTargets, ['canonical-1']);
+      expect(state.qrTargets, isEmpty);
+      submit.complete(false);
+      await tester.pumpAndSettle();
+      expect(_sheet, findsNothing);
     });
   });
 
@@ -55,6 +90,7 @@ void main() {
       final state = await mount(tester);
       expect(tester.widget<FilledButton>(_button.first).onPressed, isNull);
       expect(find.text('上课前 10 分钟开放'), findsNWidgets(2));
+      expect(_qrButton, findsNothing);
       await tester.tap(find.text('课程1'));
       expect(state.qrTargets, isEmpty);
 
@@ -72,7 +108,7 @@ void main() {
     });
   });
 
-  testWidgets('午夜后尚未触发分钟刷新时点击旧上课只刷新，不打开二维码', (tester) async {
+  testWidgets('午夜后尚未触发分钟刷新时点击旧二维码只刷新，不打开二维码', (tester) async {
     var now = DateTime.parse('2026-03-24T23:59:55+08:00');
     var qrFetches = 0, refreshes = 0;
     await tester.pumpWidget(
@@ -124,7 +160,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     now = DateTime.parse('2026-03-25T00:00:05+08:00');
-    await tester.tap(_button);
+    await tester.tap(_qrButton);
     await tester.pumpAndSettle();
     expect(refreshes, 1);
     expect(qrFetches, 0);
@@ -134,8 +170,8 @@ void main() {
   testWidgets('首页连点只打开一张面板，确认已签到后关闭并移除对应待办', (tester) async {
     await withClock(_inWindow, () async {
       final state = await mount(tester, check: (_) async => true);
-      await tester.tap(_button.first);
-      await tester.tap(_button.first, warnIfMissed: false);
+      await tester.tap(_qrButton.first);
+      await tester.tap(_qrButton.first, warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(_sheet, findsOneWidget);
       expect(state.qrTargets, ['canonical-1']);
@@ -152,7 +188,7 @@ void main() {
   testWidgets('首页二维码获取失败保留待办，不自动重试或提交', (tester) async {
     await withClock(_inWindow, () async {
       final state = await mount(tester, fetchFailure: true);
-      await tester.tap(_button.first);
+      await tester.tap(_qrButton.first);
       await tester.pumpAndSettle();
       expect(find.text('二维码获取失败'), findsOneWidget);
       await tester.pump(const Duration(seconds: 4));
@@ -170,7 +206,7 @@ void main() {
         tester,
         check: (_) async => throw StateError('合成错误'),
       );
-      await tester.tap(_button.first);
+      await tester.tap(_qrButton.first);
       await tester.pumpAndSettle();
       await tester.pump(const Duration(seconds: 3));
       expect(_sheet, findsOneWidget);
@@ -191,7 +227,7 @@ void main() {
       expect(state.refreshes, 1);
       expect(state.qrTargets, isEmpty);
       expect(find.widgetWithText(AppBar, '首页'), findsOneWidget);
-      await tester.tap(_button.first);
+      await tester.tap(_qrButton.first);
       await tester.pumpAndSettle();
       expect(_sheet, findsOneWidget);
       expect(state.qrTargets, ['canonical-1']);
@@ -202,7 +238,9 @@ void main() {
 
 class Scenario {
   int prepares = 0, commits = 0, refreshes = 0;
-  final qrTargets = <String>[], statusTargets = <String>[];
+  final qrTargets = <String>[],
+      statusTargets = <String>[],
+      scanTargets = <String>[];
 }
 
 Future<Scenario> mount(
@@ -211,6 +249,7 @@ Future<Scenario> mount(
   bool fetchFailure = false,
   bool signed = false,
   Future<bool> Function(String)? check,
+  Future<bool> Function(String)? scan,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(1280, 1100);
@@ -262,6 +301,10 @@ Future<Scenario> mount(
             state.qrTargets.add(target);
             if (fetchFailure) throw StateError('合成错误');
             return _qr;
+          },
+          onScanSignin: (target, _) async {
+            state.scanTargets.add(target);
+            return scan?.call(target) ?? false;
           },
           onCheckSigninStatus: check == null
               ? null

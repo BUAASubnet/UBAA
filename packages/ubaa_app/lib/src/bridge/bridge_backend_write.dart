@@ -59,6 +59,26 @@ mixin BridgeBackendWrite {
   Future<WriteIntent> prepareSigninPerform({required String courseId}) =>
       bridgePrepareSigninPerform(_context, courseId: courseId);
 
+  ScannedSigninQr parseSigninScanQr(String raw) {
+    try {
+      final qr = BridgeClient.parseSigninScanQr(raw: raw);
+      return ScannedSigninQr(courseId: qr.courseId, timestamp: qr.timestamp);
+    } on BridgeError catch (error) {
+      throw BackendException(bridgeTypedErrorCode(error.code));
+    }
+  }
+
+  Future<bool> performSigninScan(String qrContent) async {
+    try {
+      final result = await _context.client.performSigninScan(
+        qrContent: qrContent,
+      );
+      return result.success;
+    } on BridgeError catch (error) {
+      throw BackendException(bridgeTypedErrorCode(error.code));
+    }
+  }
+
   Future<WriteIntent> prepareLibraryLoanRenew({required String loanId}) =>
       bridgePrepareLibraryLoanRenew(_context, loanId: loanId);
 

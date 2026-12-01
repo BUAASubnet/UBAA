@@ -11,6 +11,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 part 'media/desktop_photo.dart';
 part 'media/plugin_photo.dart';
+part 'media/qr_scanner.dart';
 
 const maxPhotoBytes = YgdkPhotoInput.maxBytes;
 

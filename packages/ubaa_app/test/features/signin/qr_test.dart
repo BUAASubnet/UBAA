@@ -1,11 +1,15 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_bindings/src/rust/frb_generated.dart' show RustLibApi;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../support/bridge/fixtures.dart';
 
 void main() {
+  final api = _SigninScanApi();
+  setUpAll(() => RustLib.initMock(api: api));
+
   test('读取二维码每次传递排课与毫秒偏移并保留服务器结果', () async {
     final client = _SigninQrClient();
     final backend = BridgeBackend(client);
@@ -54,6 +58,33 @@ void main() {
       ),
     );
   });
+
+  test('扫码解析与提交将原文原样交给 Bridge，只投影所需结果', () async {
+    const raw = '脱敏扫码样本';
+    final client = _SigninScanClient();
+    final SigninScanBackend backend = BridgeBackend(client);
+    final qr = backend.parseSigninScanQr(raw);
+    expect(api.raw, raw);
+    expect(qr.courseId, '排课甲');
+    expect(qr.timestamp, '1700000000000');
+
+    expect(await backend.performSigninScan(raw), isFalse);
+    expect(client.writes, [raw]);
+  });
+
+  test('扫码 Bridge 错误只跨越稳定分类', () async {
+    final client = _SigninScanClient()..fails = true;
+    final SigninScanBackend backend = BridgeBackend(client);
+    await expectLater(
+      backend.performSigninScan('脱敏扫码样本'),
+      throwsA(
+        isA<BackendException>()
+            .having((error) => error.code, '错误类型', UbaaErrorCode.outcomeUnknown)
+            .having((error) => error.detail, '后台正文', isNull),
+      ),
+    );
+    expect(client.writes, ['脱敏扫码样本']);
+  });
 }
 
 final class _SigninQrClient extends FixtureContractVersionClient {
@@ -90,6 +121,51 @@ final class _SigninQrClient extends FixtureContractVersionClient {
         initialRoute: BridgeConnectionMode.direct,
         usedFallback: false,
       ),
+    );
+  }
+}
+
+final class _SigninScanApi implements RustLibApi {
+  String? raw;
+
+  @override
+  BridgeScannedSigninQr crateApiClientBridgeClientParseSigninScanQr({
+    required String raw,
+  }) {
+    this.raw = raw;
+    return const BridgeScannedSigninQr(
+      courseId: '排课甲',
+      timestamp: '1700000000000',
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _SigninScanClient extends FixtureContractVersionClient {
+  _SigninScanClient() : super(currentBridgeContractVersion);
+
+  final writes = <String>[];
+  bool fails = false;
+
+  @override
+  Future<BridgeSigninActionResult> performSigninScan({
+    required String qrContent,
+  }) async {
+    writes.add(qrContent);
+    if (fails) {
+      throw BridgeError(
+        code: BridgeErrorCode.outcomeUnknown,
+        kind: BridgeErrorKind.network,
+        retryable: false,
+        message: qrContent,
+      );
+    }
+    return BridgeSigninActionResult(
+      code: 0,
+      success: false,
+      message: qrContent,
     );
   }
 }

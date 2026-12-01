@@ -24,6 +24,7 @@ final class PlatformCapabilities {
     this.materialRecovery,
     this.galleryImageSaver = const UnavailableGalleryImageSaver(),
     this.videoPlayback = const UnavailableVideoPlayback(),
+    this.qrScanner = const UnavailableQrScanner(),
   });
 
   final CredentialVault credentialVault;
@@ -34,6 +35,7 @@ final class PlatformCapabilities {
   final PlatformLocationProvider locationProvider;
   final GalleryImageSaver galleryImageSaver;
   final VideoPlaybackCapability videoPlayback;
+  final PlatformQrScanner qrScanner;
 }
 
 /// 命令与 GUI 共用的最小账号能力，不初始化图片、位置或首页。
@@ -77,6 +79,7 @@ Future<PlatformCapabilities> createDefaultPlatformCapabilities({
   MaterialCoordinator? coordinator,
   SecureMaterialTransport? transport,
   VideoPlaybackCapability videoPlayback = const UnavailableVideoPlayback(),
+  PlatformQrScanner qrScanner = const UnavailableQrScanner(),
 }) async {
   final session = await createDefaultSessionPlatformCapabilities(
     coordinator: coordinator,
@@ -95,6 +98,7 @@ Future<PlatformCapabilities> createDefaultPlatformCapabilities({
     locationProvider: locationProvider,
     galleryImageSaver: createDefaultGalleryImageSaver(),
     videoPlayback: videoPlayback,
+    qrScanner: qrScanner,
   );
 }
 

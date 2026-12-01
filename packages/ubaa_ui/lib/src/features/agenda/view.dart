@@ -28,11 +28,9 @@ import '../../shared/layout/page_transition.dart' show UiPageTransition;
 import '../../shared/sync_status.dart' show UiSyncStatus;
 import '../../common/state_panel.dart';
 import '../../common/tag.dart';
-import '../../write_callbacks.dart'
-    show SigninCourseQrFetcher, SigninStatusChecker;
+import '../signin/access.dart';
 import '../coursework/signin_qr_button.dart';
-import '../coursework/signin_qr_sheet.dart'
-    show SigninQrImageSaver, showSigninQrSheet;
+import '../coursework/signin_qr_sheet.dart' show showSigninQrSheet;
 import '../../theme.dart';
 part 'details.dart';
 part 'export.dart';
@@ -63,9 +61,7 @@ class AgendaView extends StatefulWidget {
     this.now,
     this.agendaClock,
     this.signinSnapshot,
-    this.onFetchSigninQr,
-    this.onSaveSigninQr,
-    this.onCheckSigninStatus,
+    this.signinAccess = const SigninDetailAccess(),
     this.failure,
     this.onRefreshSchool,
     this.prepareSync,
@@ -95,9 +91,7 @@ class AgendaView extends StatefulWidget {
   final DateTime? now;
   final Clock? agendaClock;
   final FeatureSnapshot? signinSnapshot;
-  final SigninCourseQrFetcher? onFetchSigninQr;
-  final SigninQrImageSaver? onSaveSigninQr;
-  final SigninStatusChecker? onCheckSigninStatus;
+  final SigninDetailAccess signinAccess;
   final AgendaFailure? failure;
   final Future<void> Function()? onRefreshSchool;
   final AgendaSyncPrepare? prepareSync;

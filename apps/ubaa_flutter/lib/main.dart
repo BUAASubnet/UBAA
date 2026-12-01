@@ -1,9 +1,10 @@
-import 'package:flutter/widgets.dart';
+import 'package:flutter/material.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 
 import 'command_main.dart';
+import 'flutter_qr_scanner.dart';
 import 'media_kit_playback.dart';
 
 /// 保留官方 Flutter 宿主的既有公开名称。
@@ -28,10 +29,11 @@ Future<void> bootstrapUbaaFlutterApp({
       ensureInitialized ?? WidgetsFlutterBinding.ensureInitialized,
   initializeSdk: initializeRust ?? RustLib.init,
   debugHello: debugHello ?? bridgeHello,
-  createCapabilities:
-      createCapabilities ??
-      () => createDefaultPlatformCapabilities(
+  createCapabilities: (navigatorKey) =>
+      createCapabilities?.call() ??
+      createDefaultPlatformCapabilities(
         videoPlayback: createMediaKitVideoPlaybackCapability(),
+        qrScanner: createFlutterQrScanner(navigatorKey),
       ),
   runApplication: runApplication ?? runApp,
 );
