@@ -147,6 +147,33 @@ void main() {
     expect(merged.pagination!.total, 6);
     expect(merged.pagination!.page, 2);
   });
+
+  test('缺页码的空续页符合零基来件查询时，发布已复核的首页', () {
+    final feed = PagedResults();
+    const query = FeatureQuery(view: FeatureQueryView.cgyyOrders);
+    final first = page(1, [1, 2]);
+    feed.accept(first, query);
+    final second = feed.begin(first, query)!;
+    feed.accept(page(2, [3, 4]), second);
+
+    feed.cancelPending();
+    feed.accept(page(2, [13, 14]), second);
+    feed.accept(page(1, [11, 12]), feed.recoveryQuery);
+    expect(feed.recoveryQuery!.page, 1);
+    final shown = feed.accept(
+      FeatureSnapshot(
+        feature: FeatureId.cgyy,
+        status: FeatureLoadStatus.empty,
+        readContext: FeatureReadContext(query: second, requestRevision: 4),
+      ),
+      second,
+    );
+    expect(shown.details.map((detail) => detail.title), ['订单11', '订单12']);
+    expect(shown.pagination?.page, 1);
+    expect(feed.hasMore, isFalse);
+    expect(feed.error, isNull);
+  });
+
   test('路线变化或重复页不能并入原列表', () {
     final feed = PagedResults();
     const query = FeatureQuery(view: FeatureQueryView.cgyyOrders);

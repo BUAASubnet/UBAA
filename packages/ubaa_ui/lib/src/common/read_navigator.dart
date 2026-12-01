@@ -226,6 +226,14 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (TickerMode.valuesOf(context).enabled) {
+      _scheduleRecoveryRead(_current);
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant FeatureReadNavigator oldWidget) {
     super.didUpdateWidget(oldWidget);
     final incoming = widget.snapshot;
