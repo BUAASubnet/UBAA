@@ -8,6 +8,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/common/feature_detail.dart';
 import '../../support/navigation.dart';
+import '../../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('SPOC列表沿旧版只展示一次课程分组并把score标为分值', (tester) async {
@@ -321,7 +322,7 @@ Future<void> showFeature(
         ).copyWith(textScaler: TextScaler.linear(textScale)),
         child: child!,
       ),
-      home: UbaaMainShell(
+      home: ShellFixture(
         user: const UserSummary(username: 'fixture'),
         initialDestination: UiDestination.forFeature(feature),
         snapshots: {
@@ -344,17 +345,11 @@ Future<void> showFeature(
                   )
                 : FeatureSnapshot(feature: id),
         },
-        routePolicy: RoutePolicy.auto,
-        onRefresh: () async {},
         gradesAccess: GradesDetailAccess(loadAllGrades: onLoadAllGrades),
-        onRetryFeature: (_) async {},
         onFeatureQuery: (_, query) async {
           queries.add(query);
         },
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
-      ),
+      ).build(),
     ),
   );
   await tester.pumpAndSettle();

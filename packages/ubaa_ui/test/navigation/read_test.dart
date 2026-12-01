@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('清理业务缓存保留当前查询，返回不复活已清内容', (tester) async {
@@ -205,7 +206,7 @@ class _HarnessState extends State<_Harness> {
   }
 
   @override
-  Widget build(BuildContext context) => UbaaMainShell(
+  Widget build(BuildContext context) => ShellFixture(
     user: const UserSummary(username: 'fixture-student'),
     initialDestination: UiDestination.study,
     snapshots: {
@@ -216,12 +217,6 @@ class _HarnessState extends State<_Harness> {
     },
     readCacheEpoch: epoch,
     businessCacheEpoch: businessEpoch,
-    routePolicy: RoutePolicy.auto,
-    onRefresh: () async {},
-    onRetryFeature: (_) async {},
     onFeatureQuery: query,
-    onLogout: () async {},
-    onLogoutAndClearAccount: () async {},
-    onRoutePolicyChanged: (_) {},
-  );
+  ).build();
 }

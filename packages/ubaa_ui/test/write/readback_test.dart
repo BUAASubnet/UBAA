@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('首页续借提示直接打开待还图书', (tester) async {
@@ -81,18 +81,13 @@ Future<void> mount(
         ).copyWith(textScaler: TextScaler.linear(textScale)),
         child: child!,
       ),
-      home: UbaaMainShell(
+      home: ShellFixture(
         user: const UserSummary(username: 'fixture-user'),
         snapshots: {
           for (final feature in FeatureId.values)
             feature: FeatureSnapshot(feature: feature),
         },
         routePolicy: RoutePolicy.direct,
-        onRefresh: () async {},
-        onRetryFeature: (_) async {},
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
         writeReadbacks: [
           WriteReadbackHint(
             id: '0123456789abcdef0123456789abcdef',
@@ -104,7 +99,7 @@ Future<void> mount(
         onDismissWriteReadback: dismiss,
         readLibraryLoans: () async => [],
         onFeatureOpened: onOpened,
-      ),
+      ).build(),
     ),
   );
   await tester.pumpAndSettle();

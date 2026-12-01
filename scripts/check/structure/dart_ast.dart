@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:analyzer/dart/analysis/analysis_context_collection.dart';
 import 'package:analyzer/dart/analysis/results.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/element/type.dart';
 import 'package:analyzer/source/line_info.dart';
@@ -221,6 +222,50 @@ class UnitCheck {
   }
 }
 
+class TestConstructorCheck extends RecursiveAstVisitor<void> {
+  TestConstructorCheck(this.path, this.lines, this.constructors);
+
+  final String path;
+  final LineInfo lines;
+  final Set<String> constructors;
+  final errors = <String>[];
+
+  @override
+  void visitInstanceCreationExpression(InstanceCreationExpression node) {
+    final name = node.constructorName.element?.enclosingElement.name;
+    if (constructors.contains(name)) {
+      final line = lines.getLocation(node.offset).lineNumber;
+      errors.add('$path:$line：请通过测试装配构造 $name');
+    }
+    super.visitInstanceCreationExpression(node);
+  }
+}
+
+Future<List<String>> checkTestConstructors(
+  AnalysisContextCollection contexts,
+  Map<String, dynamic> tests,
+) async {
+  final errors = <String>[];
+  for (final MapEntry(key: file, value: test) in tests.entries) {
+    final path = test['path'] as String;
+    final result = await contexts
+        .contextFor(file)
+        .currentSession
+        .getResolvedUnit(file);
+    if (result is! ResolvedUnitResult) {
+      throw StateError('无法解析 $path：${result.runtimeType}');
+    }
+    final check = TestConstructorCheck(
+      path,
+      result.lineInfo,
+      (test['constructors'] as List).cast<String>().toSet(),
+    );
+    result.unit.accept(check);
+    errors.addAll(check.errors);
+  }
+  return errors;
+}
+
 Future<void> main(List<String> arguments) async {
   final input = jsonDecode(File(arguments.single).readAsStringSync()) as Map;
   final root = input['root'] as String;
@@ -254,7 +299,17 @@ Future<void> main(List<String> arguments) async {
         dispatches,
       ).visit(result.unit, '', '', []);
     }
-    print(jsonEncode({...metrics, 'C1-Dart-dispatch': dispatches}));
+    final testErrors = await checkTestConstructors(
+      contexts,
+      (input['tests'] as Map).cast<String, dynamic>(),
+    );
+    print(
+      jsonEncode({
+        ...metrics,
+        'C1-Dart-dispatch': dispatches,
+        'testConstructors': testErrors,
+      }),
+    );
   } finally {
     await contexts.dispose();
   }

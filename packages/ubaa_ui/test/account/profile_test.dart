@@ -8,6 +8,7 @@ import 'package:ubaa_test_support/async_pause.dart';
 import 'package:ubaa_test_support/recovery.dart' show FakeRecoveryBackend;
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
+import '../support/home_shell_harness.dart';
 
 const _profile = UserSummary(
   username: 'fixture-login',
@@ -39,23 +40,18 @@ void main() {
         theme: UbaaTheme.light(),
         home: ListenableBuilder(
           listenable: controller,
-          builder: (context, _) => UbaaMainShell(
-            initialDestination: UiDestination.home,
+          builder: (context, _) => ShellFixture(
             user: controller.user,
             snapshots: controller.snapshots,
             routePolicy: controller.loginForm.routePolicy,
             connecting:
                 controller.sessionRecoveryStatus ==
                 SessionRecoveryStatus.restoring,
-            onRefresh: () async {},
-            onRetryFeature: (_) async {},
             onFeatureQuery: (_, _) async {},
-            onLogout: () async {},
-            onLogoutAndClearAccount: () async {},
             onRoutePolicyChanged: (policy) {
               unawaited(controller.setRoutePolicy(policy));
             },
-          ),
+          ).build(),
         ),
       ),
     );
@@ -224,21 +220,17 @@ Future<void> _mount(
       theme: UbaaTheme.light(),
       home: ValueListenableBuilder<UserSummary?>(
         valueListenable: profile,
-        builder: (context, user, _) => UbaaMainShell(
-          initialDestination: UiDestination.home,
+        builder: (context, user, _) => ShellFixture(
           user: user,
           snapshots: {
             for (final feature in FeatureId.values)
               feature: FeatureSnapshot(feature: feature),
           },
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async => reads.add('refresh'),
           onRetryFeature: (_) async => reads.add('retry'),
           onFeatureQuery: (_, _) async => reads.add('query'),
-          onLogout: () async {},
           onLogoutAndClearAccount: onClear ?? () async {},
-          onRoutePolicyChanged: (_) {},
-        ),
+        ).build(),
       ),
     ),
   );

@@ -65,8 +65,7 @@ void main() {
         home: StatefulBuilder(
           builder: (context, redraw) => HomeShellHarness(
             project: homeTodoFixture,
-            child: UbaaMainShell(
-              user: const UserSummary(username: 'synthetic'),
+            fixture: ShellFixture(
               cacheAccountId: 'synthetic',
               agenda: AgendaAccess(service: service, term: 'synthetic'),
               homeClock: Clock.fixed(DateTime(2026, 11, 5, 9)),
@@ -112,10 +111,6 @@ void main() {
                 );
               },
               onRefresh: () async => fail('本机导航不刷新学校'),
-              onRetryFeature: (_) async {},
-              onLogout: () async {},
-              onLogoutAndClearAccount: () async {},
-              onRoutePolicyChanged: (_) {},
             ),
           ),
         ),

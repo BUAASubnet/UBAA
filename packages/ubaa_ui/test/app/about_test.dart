@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('旧侧栏关于入口保留单标题与项目反馈链接', (tester) async {
@@ -128,8 +129,7 @@ Future<void> _mount(
 }) => tester.pumpWidget(
   MaterialApp(
     theme: UbaaTheme.light(),
-    home: UbaaMainShell(
-      user: const UserSummary(username: 'synthetic'),
+    home: ShellFixture(
       snapshots: {
         for (final feature in FeatureId.values)
           feature: FeatureSnapshot(
@@ -137,15 +137,9 @@ Future<void> _mount(
             status: FeatureLoadStatus.empty,
           ),
       },
-      routePolicy: RoutePolicy.auto,
-      onRefresh: () async {},
-      onRetryFeature: (_) async {},
-      onLogout: () async {},
-      onLogoutAndClearAccount: () async {},
-      onRoutePolicyChanged: (_) {},
       onLoadAppVersion: version,
       onOpenAppLink: open,
-    ),
+    ).build(),
   ),
 );
 

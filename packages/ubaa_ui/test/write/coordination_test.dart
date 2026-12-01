@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   for (final missing in ['prepare', 'cancel', 'confirm']) {
@@ -10,7 +11,7 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: UbaaTheme.light(),
-          home: UbaaMainShell(
+          home: ShellFixture(
             user: const UserSummary(username: 'student'),
             snapshots: {
               for (final feature in FeatureId.values)
@@ -39,12 +40,7 @@ void main() {
                 : (prepare, {required expectedOperation}) async => prepare(),
             onCancelWrite: missing == 'cancel' ? null : () async {},
             onConfirmWrite: missing == 'confirm' ? null : () async => null,
-            onRefresh: () async {},
-            onRetryFeature: (_) async {},
-            onLogout: () async {},
-            onLogoutAndClearAccount: () async {},
-            onRoutePolicyChanged: (_) {},
-          ),
+          ).build(),
         ),
       );
       await openFeature(tester, FeatureId.bykc);

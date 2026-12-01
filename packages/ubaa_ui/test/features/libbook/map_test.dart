@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/navigation.dart';
+import '../../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('图书馆地图只按typed分区ID打开静态资源，缩放重置不请求业务', (tester) async {
@@ -46,9 +47,8 @@ Future<void> _open(WidgetTester tester, String id) async {
   addTearDown(tester.view.resetPhysicalSize);
   await tester.pumpWidget(
     MaterialApp(
-      home: UbaaMainShell(
+      home: ShellFixture(
         initialDestination: UiDestination.campus,
-        user: const UserSummary(username: 'synthetic'),
         snapshots: {
           for (final feature in FeatureId.values)
             feature: FeatureSnapshot(
@@ -81,13 +81,7 @@ Future<void> _open(WidgetTester tester, String id) async {
                   : const [],
             ),
         },
-        routePolicy: RoutePolicy.auto,
-        onRefresh: () async {},
-        onRetryFeature: (_) async {},
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
-      ),
+      ).build(),
     ),
   );
   await tester.pumpAndSettle();

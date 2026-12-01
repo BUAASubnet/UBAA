@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('希冀首批在继续加载时可见可打开，返回后继续未完成列表', (tester) async {
@@ -156,7 +157,7 @@ class _HarnessState extends State<_Harness> {
   }
 
   @override
-  Widget build(BuildContext context) => UbaaMainShell(
+  Widget build(BuildContext context) => ShellFixture(
     user: const UserSummary(username: 'fixture'),
     initialDestination: UiDestination.study,
     snapshots: {
@@ -164,12 +165,6 @@ class _HarnessState extends State<_Harness> {
         id: id == FeatureId.judge ? snapshot : FeatureSnapshot(feature: id),
     },
     readCacheEpoch: epoch,
-    routePolicy: RoutePolicy.auto,
-    onRefresh: () async {},
-    onRetryFeature: (_) async {},
     onFeatureQuery: query,
-    onLogout: () async {},
-    onLogoutAndClearAccount: () async {},
-    onRoutePolicyChanged: (_) {},
-  );
+  ).build();
 }

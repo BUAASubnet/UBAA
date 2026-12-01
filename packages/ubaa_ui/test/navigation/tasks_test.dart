@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('十二个领域沿展示分组进入且不新增查询', (tester) async {
@@ -91,7 +92,7 @@ Future<void> _mount(WidgetTester tester) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.light(),
-      home: UbaaMainShell(
+      home: ShellFixture(
         user: const UserSummary(username: 'fixture-student'),
         snapshots: <FeatureId, FeatureSnapshot>{
           for (final feature in FeatureId.values)
@@ -125,15 +126,11 @@ Future<void> _mount(WidgetTester tester) async {
               ],
             ),
         },
-        routePolicy: RoutePolicy.auto,
         onRefresh: () async => fail('导航不能新增刷新'),
         onRetryFeature: (_) async => fail('导航不能新增重试'),
         onFeatureQuery: (_, _) async => fail('导航不能新增业务查询'),
         onCommitWrite: (_) async => fail('功能卡片只能导航，不能提交写入'),
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
-      ),
+      ).build(),
     ),
   );
   await tester.pumpAndSettle();

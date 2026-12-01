@@ -3,10 +3,10 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/common/read_navigator.dart';
 import 'package:ubaa_ui/src/features/bykc/detail_view.dart';
 import '../support/navigation.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('博雅到达总页数后显示底线，反复触底不再请求，刷新后可以继续', (tester) async {
@@ -564,20 +564,13 @@ class _HarnessState extends State<_Harness> {
   }
 
   @override
-  Widget build(BuildContext context) => UbaaMainShell(
-    user: const UserSummary(username: 'synthetic'),
+  Widget build(BuildContext context) => ShellFixture(
     readCacheEpoch: epoch,
     businessCacheEpoch: contentEpoch,
     snapshots: {
       for (final id in FeatureId.values)
         id: id == FeatureId.bykc ? snapshot : FeatureSnapshot(feature: id),
     },
-    routePolicy: RoutePolicy.auto,
-    onRefresh: () async {},
-    onRetryFeature: (_) async {},
     onFeatureQuery: read,
-    onLogout: () async {},
-    onLogoutAndClearAccount: () async {},
-    onRoutePolicyChanged: (_) {},
-  );
+  ).build();
 }

@@ -6,6 +6,7 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/features/agenda/view.dart';
 import '../support/write_harness.dart';
 import '../support/navigation.dart';
+import '../support/home_shell_harness.dart';
 
 void _registerResponsiveAccessibilityTests() {
   testWidgets('窄屏动态字体、键盘焦点和全部卡片语义可用', (tester) async {
@@ -132,7 +133,7 @@ void _registerLayoutMatrix() {
               ),
               child: child!,
             ),
-            home: UbaaMainShell(
+            home: ShellFixture(
               user: const UserSummary(username: 'synthetic-layout'),
               snapshots: {
                 for (final feature in FeatureId.values)
@@ -141,14 +142,10 @@ void _registerLayoutMatrix() {
                     status: FeatureLoadStatus.empty,
                   ),
               },
-              routePolicy: RoutePolicy.auto,
               onRefresh: () async => fail('布局切换不能刷新'),
               onRetryFeature: (_) async => fail('布局切换不能重新读取'),
-              onLogout: () async {},
-              onLogoutAndClearAccount: () async {},
-              onRoutePolicyChanged: (_) {},
               appearance: UiAppearanceSettings(onThemeModeChanged: changes.add),
-            ),
+            ).build(),
           ),
         );
         await tester.pumpAndSettle();

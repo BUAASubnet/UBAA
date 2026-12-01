@@ -7,6 +7,7 @@ import '../../support/navigation.dart';
 import 'package:ubaa_ui/src/features/cgyy/reservation_flow.dart';
 import 'package:ubaa_ui/src/write/cgyy/draft.dart';
 import 'package:ubaa_ui/src/shared/loading.dart';
+import '../../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('整页无可用时段提示并允许恢复全部表格', (tester) async {
@@ -452,11 +453,10 @@ Future<void> _open(
       ),
       home: ValueListenableBuilder<int>(
         valueListenable: revision,
-        builder: (context, value, _) => UbaaMainShell(
+        builder: (context, value, _) => ShellFixture(
           readCacheEpoch: value,
           businessCacheEpoch: clearContent ? value : 0,
           initialDestination: UiDestination.campus,
-          user: const UserSummary(username: 'synthetic'),
           snapshots: {
             for (final id in FeatureId.values)
               id: cached && id == FeatureId.cgyy
@@ -475,9 +475,6 @@ Future<void> _open(
                       details: id == FeatureId.cgyy ? details : const [],
                     ),
           },
-          routePolicy: RoutePolicy.auto,
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
           onFeatureQuery: (_, query) async {
             queries.add(query);
           },
@@ -489,10 +486,7 @@ Future<void> _open(
               prepare(),
           onCancelWrite: () async {},
           onConfirmWrite: () async => null,
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
-        ),
+        ).build(),
       ),
     ),
   );

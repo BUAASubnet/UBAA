@@ -47,6 +47,32 @@ class DartFixtureTest(unittest.TestCase):
         self.write(path, json.dumps(measured['B2-params']))
         self.commit(path)
 
+    def test_主壳只由测试装配直接构造(self):
+        self.assert_test_harness(
+            'ubaa_ui', 'UbaaMainShell', 'home_shell_harness.dart',
+        )
+
+    def assert_test_harness(self, package, widget, harness):
+        root = f'packages/{package}'
+        manifest = f'{root}/pubspec.yaml'
+        source = f'{root}/lib/shell.dart'
+        support = f'{root}/test/support/{harness}'
+        scenario = f'{root}/test/shell_test.dart'
+        self.write(manifest, f'name: {package}\nenvironment: {{sdk: ^3.14.0}}\n')
+        self.write(source, f'class {widget} {{ const {widget}(); }}')
+        import_line = f"import 'package:{package}/shell.dart'"
+        self.write(support, f'{import_line};\nObject fixture() => {widget}();')
+        self.write(scenario, f'''
+{import_line} as ui;
+Type widgetType() => ui.{widget};
+String example() => '{widget}()';
+''')
+        self.commit(manifest, source, support, scenario)
+        self.check()
+        self.write(scenario, f'{import_line} as ui;\nObject widget() => const ui.{widget}();')
+        with self.assertRaisesRegex(ValueError, rf'{scenario}:2.*{widget}'):
+            self.check()
+
     def test_插入分派调整顺序和重命名无关变量均通过(self):
         first = 'switch (left) { Stage.first => 1, _ => 2 }'
         second = 'switch (right) { Stage.first => 1, Stage.second => 2 }'

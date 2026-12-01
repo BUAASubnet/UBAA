@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
+import '../support/home_shell_harness.dart';
 
 const _searchField = ValueKey<String>('feature-search-field');
 const _filterButton = ValueKey<String>('feature-filter-button');
@@ -16,7 +17,7 @@ Future<List<FeatureQuery>> _pumpShell(WidgetTester tester) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.light(),
-      home: UbaaMainShell(
+      home: ShellFixture(
         user: const UserSummary(username: 'fixture-student'),
         snapshots: {
           for (final id in FeatureId.values)
@@ -26,14 +27,8 @@ Future<List<FeatureQuery>> _pumpShell(WidgetTester tester) async {
               details: const [FeatureDetail(title: '保留的课程结果')],
             ),
         },
-        routePolicy: RoutePolicy.auto,
         onFeatureQuery: (_, query) async => queries.add(query),
-        onRefresh: () async {},
-        onRetryFeature: (_) async {},
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
-      ),
+      ).build(),
     ),
   );
   await tester.pumpAndSettle();

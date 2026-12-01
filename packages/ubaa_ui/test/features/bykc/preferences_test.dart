@@ -6,6 +6,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../../support/navigation.dart';
+import '../../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('日程冲突筛选可以开启并通过恢复默认关闭', (tester) async {
@@ -203,7 +204,7 @@ Future<void> _mount(WidgetTester tester, _Scenario state) async {
         builder: (context, update) {
           state.update = update;
           final account = state.account;
-          return UbaaMainShell(
+          return ShellFixture(
             user: UserSummary(username: '合成显示名', schoolId: account),
             snapshots: {
               for (final feature in FeatureId.values)
@@ -225,12 +226,7 @@ Future<void> _mount(WidgetTester tester, _Scenario state) async {
             },
             onFeatureQuery: (_, _) async => state.queries++,
             routePolicy: RoutePolicy.direct,
-            onRefresh: () async {},
-            onRetryFeature: (_) async {},
-            onLogout: () async {},
-            onLogoutAndClearAccount: () async {},
-            onRoutePolicyChanged: (_) {},
-          );
+          ).build();
         },
       ),
     ),
