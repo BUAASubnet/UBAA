@@ -1,7 +1,8 @@
 //! Core facade、测试注入面与生产宿主依赖方向的架构门禁。
 
+#[path = "../support/mod.rs"]
 mod support;
-#[path = "support/test_modules.rs"]
+#[path = "../support/test_modules.rs"]
 mod test_modules;
 
 use std::collections::BTreeSet;
@@ -18,15 +19,16 @@ const LEGACY_PUBLIC_MODULES: [&str; 6] = [
     "session",
 ];
 
-const TEST_CONSTRUCTORS: [(&str, &str); 5] = [
+const TEST_CONSTRUCTORS: [(&str, &str); 6] = [
     ("src/facade/diagnostic.rs", "with_transport"),
     ("src/facade/diagnostic.rs", "with_transport_at"),
     ("src/facade/client.rs", "with_transports"),
     ("src/facade/client.rs", "with_routing"),
     ("src/facade/client.rs", "with_routing_and_probe_ttl"),
+    ("src/facade/client/ibuaa.rs", "with_ibuaa_transport"),
 ];
 
-const FEATURE_TEST_TARGETS: [(&str, &str); 14] = [
+const FEATURE_TEST_TARGETS: [(&str, &str); 15] = [
     ("bykc", "tests/bykc.rs"),
     ("cgyy", "tests/cgyy.rs"),
     ("config_security", "tests/config_security.rs"),
@@ -34,6 +36,7 @@ const FEATURE_TEST_TARGETS: [(&str, &str); 14] = [
     ("contracts", "tests/contracts.rs"),
     ("evaluation", "tests/evaluation.rs"),
     ("facade", "tests/facade.rs"),
+    ("ibuaa_auth", "tests/ibuaa_auth.rs"),
     ("interactive_auth", "tests/interactive_auth.rs"),
     ("libbook", "tests/libbook.rs"),
     ("route_matrix", "tests/route_matrix.rs"),
@@ -263,7 +266,7 @@ fn 需要注入的行为测试显式登记且不能被源码_cfg_静默删除() 
 }
 
 #[test]
-fn 测试注入模块与五个构造器仅在_test_contract_下编译() {
+fn 测试注入模块与构造器仅在_test_contract_下编译() {
     let facade_mod = rust_tokens(&read(&manifest_dir().join("src/facade/mod.rs")));
     assert_guarded_declaration(&facade_mod, "mod", "testing", "facade::testing");
 
