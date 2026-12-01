@@ -133,6 +133,8 @@ void main() {
       of: find.byType(CourseHubLanding),
       matching: find.byType(Scrollable),
     );
+    await tester.tap(find.text('其他课程（24）'));
+    await tester.pumpAndSettle();
     final course = find.byKey(const ValueKey('course-hub-course-course-17'));
     await tester.scrollUntilVisible(course, 300, scrollable: scrollable);
     await tester.pumpAndSettle();
@@ -225,6 +227,7 @@ void main() {
       await tester.pump();
       expect(needs, 1);
       await back();
+      await tap('其他课程（1）');
       for (final label in ['合成课程', '作业']) {
         await tap(label);
         await tap('合成练习');

@@ -98,14 +98,15 @@ Future<void> show(WidgetTester tester, Widget child) =>
     tester.pumpWidget(MaterialApp(home: Scaffold(body: child)));
 
 void main() {
-  testWidgets('学习页保持在读、已结课、仅 SPOC 的顺序；待交数区分来源完整性', (tester) async {
+  testWidgets('学习页默认折叠无后续排课的课程，展开后可进入课程且刷新保留展开状态', (tester) async {
     var retries = 0;
+    String? openedCourse;
     Future<void> landing(CourseHubSnapshot hub) => show(
       tester,
       CourseHubLanding(
         snapshot: hub,
         onOpenFeature: (_) {},
-        onOpenCourse: (_) {},
+        onOpenCourse: (key) => openedCourse = key,
         onOpenAssignments: () {},
         onOpenSources: () {},
         onRefresh: () async {
@@ -140,19 +141,33 @@ void main() {
     ];
     for (final partial in [false, true]) {
       await landing(snapshot(courses, partial: partial));
+      if (!partial) {
+        expect(find.text('在读'), findsOneWidget);
+        expect(find.text('已结课'), findsNothing);
+        expect(find.text('独立'), findsNothing);
+        await tester.tap(find.text('其他课程（2）'));
+        await tester.pumpAndSettle();
+      }
       final positions = [
         for (final name in ['在读', '已结课', '独立'])
           tester.getCenter(find.text(name)).dy,
       ];
       expect(positions[0], lessThan(positions[1]));
       expect(positions[1], lessThan(positions[2]));
-      expect(find.text(partial ? '已知 1 项待交' : '1 项待交'), findsOneWidget);
+      expect(find.text('1 项待交'), findsOneWidget);
       expect(find.textContaining('0 项待交'), findsNothing);
       expect(find.text('未关联课表'), findsOneWidget);
     }
     expect(find.textContaining('希冀作业暂未加载'), findsOneWidget);
     await tester.tap(find.text('重试'));
     expect(retries, 1);
+    await tester.tap(find.text('独立'));
+    expect(openedCourse, '独立');
+    await tester.tap(find.text('其他课程（2）'));
+    await tester.pumpAndSettle();
+    expect(find.text('已结课'), findsNothing);
+    expect(find.text('独立'), findsNothing);
+    expect(find.text('在读'), findsOneWidget);
   });
 
   testWidgets('课程主页按来源显示待交，截止与已交分组折叠，信息页可取消关联', (tester) async {
