@@ -392,6 +392,34 @@ void main() {
     expect(input.signin.single.date, '2026-03-23');
     expect(input.signin.single.fresh, isFalse);
   });
+  test('首页 SPOC 待办输入只保留课程名，不传递教师列表', () {
+    final input = bridgeHomeAgendaInputs(
+      request(
+        sources: const {
+          FeatureId.spoc: FeatureSnapshot(
+            feature: FeatureId.spoc,
+            status: FeatureLoadStatus.success,
+            details: [
+              FeatureDetail(
+                title: '合成作业',
+                presentation: SpocAssignmentPresentation(
+                  assignmentId: 'a-1',
+                  courseId: 'c-1',
+                  courseName: '合成课程',
+                  teacherName: '教师甲,教师乙,教师丙',
+                  dueTime: '2026-03-25 12:00',
+                  status: AssignmentSubmissionStatus.unsubmitted,
+                  statusText: '未提交',
+                ),
+              ),
+            ],
+          ),
+        },
+      ),
+    );
+    expect(input.spoc.single.courseName, '合成课程');
+    expect(input.spoc.single.teacher, isNull);
+  });
 }
 
 class _Api extends RustLibApi {

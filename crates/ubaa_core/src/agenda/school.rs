@@ -69,11 +69,7 @@ pub(super) fn spoc(v: &SpocAssignmentSummary, now: AgendaTime) -> Option<SchoolA
             assignment_id: v.assignment_id.clone(),
         },
     );
-    item.subtitle = join(
-        &[Some(&v.course_name), v.teacher_name.as_deref()],
-        "SPOC 作业",
-        " · ",
-    );
+    item.subtitle = join(&[Some(&v.course_name)], "SPOC 作业", " · ");
     item.status_label = if v.submission_status == SpocSubmissionStatus::Unsubmitted {
         "待提交".into()
     } else {
