@@ -101,7 +101,7 @@ just check-changed base=<阶段开始提交> mode=full
 | `just check-risk` | 追加 Core 测试边界合同和选定 crate 的高风险检查 |
 | `just check-strict` | 严格 ShellCheck、全套脚本检查和 Rust workspace 完整验收 |
 | `just flutter-check` | 对根 Pub workspace 的八个成员执行一次锁定 pub get、一次 format 检查和一次多目录 analyze，再逐包 test（`UBAA_FLUTTER_TEST_JOBS` 可设并行包数，默认 1：8 核本机并行反而更慢）；golden 使用 macOS 基准 |
-| `just flutter-codegen-check` | 锁定 FRB codegen 2.13.0 重生成，只写 FRB 生成路径并格式化生成 Rust 文件，检查 index、工作区及未跟踪生成文件；禁用 Web 输出 |
+| `just flutter-codegen-check` | 锁定 FRB codegen 2.13.0 重生成，只写 FRB 生成路径并格式化生成 Rust 文件，默认以 HEAD 检查 index、工作区及未跟踪生成文件。验收尚未提交的候选时，设置 `UBAA_FRB_BASELINE=worktree` 比较重生成前后的文件。禁用 Web 输出 |
 | `git diff --check` | 检查当前差异中的空白错误；提交前另查 `git diff --cached --check`，验收提交范围时传入基线 |
 
 `script-check` 与 `check-strict` 共用 `_script-contracts`，执行脚本自测、原生清单、源码布局和依赖图、合同版本和差异空白检查。两者也通过 `_script-specialized` 执行维护与 live launcher 合同、隐私政策、文档断链、工具版本、产品版本和 Cargo 命令锁定检查。`script-check scoped` 由按改动检查分开选择专项。`check-strict` 还执行 Dart AST 与 Rust 结构检查、Cargo metadata、fmt、Clippy、Core 合同、其余 workspace 测试、构建和 Rustdoc。
