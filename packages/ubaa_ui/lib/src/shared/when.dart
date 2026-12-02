@@ -51,11 +51,12 @@ String uiDay(DateTime t, {DateTime? now}) {
 }
 
 /// 去掉秒并改成“11月8日 23:59”；无法解析时原样返回。
-String uiShortDateTime(String raw, {DateTime? now}) {
-  final t = uiParseCampusTime(raw, day: now);
-  if (t == null) return raw.trim();
-  final day = _dateTime.hasMatch(raw.trim()) ? uiDay(t, now: now) : null;
-  return [?day, if (_hasClock(raw)) uiClock(t)].join(' ');
+String uiShortDateTime(String raw, {DateTime? now, DateTime? parsed}) {
+  final trimmed = raw.trim();
+  final t = parsed ?? uiParseCampusTime(trimmed, day: now);
+  if (t == null) return trimmed;
+  final day = _dateTime.hasMatch(trimmed) ? uiDay(t, now: now) : null;
+  return [?day, if (_hasClock(trimmed)) uiClock(t)].join(' ');
 }
 
 /// 时间段：同一天只写一次日期，例如“11月7日 19:00–20:00”。

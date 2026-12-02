@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/contracts/backend.dart' show CampusAccountBackend;
 import 'package:ubaa_app/src/contracts/course_hub.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -492,4 +493,105 @@ void main() {
     await refresh;
     expect(hub.value.courses, isEmpty);
   });
+
+  test('启动后无需先打开我的或成绩，从门户缓存识别本科身份并关联课表', () async {
+    final backend = _IdentityBackend(
+      cachedSnapshot: CampusAccountSnapshot(
+        identity: PortalIdentity(
+          identity: '本科生',
+          department: '示例学院',
+          fetchedAt: DateTime.utc(2026, 9, 6),
+        ),
+      ),
+    );
+    final app = _Controller(backend)
+      ..internalNetworkOnline = false
+      ..internalPhase = AppPhase.home
+      ..internalUser = const UserSummary(username: 'synthetic')
+      ..internalAgendaSchoolScope = (
+        accountId: 'synthetic',
+        routeGeneration: 0,
+        term: 'term',
+        route: ConnectionMode.direct,
+      );
+    final hub = CourseHubController(app);
+    addTearDown(() {
+      hub.dispose();
+      app.dispose();
+    });
+    hub.ensureLoaded();
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.cachedCalls, 1);
+    expect(backend.identityCalls, 0);
+    expect(hub.value.graduate, isFalse);
+    expect(backend.weekReads, 1);
+    expect(hub.value.courses.single.scheduleLinked, isTrue);
+  });
+
+  test('门户缓存无身份时在线回退查一次身份并关联课表', () async {
+    final backend = _IdentityBackend(
+      cachedSnapshot: const CampusAccountSnapshot(),
+      liveIdentity: PortalIdentity(
+        identity: '本科生',
+        department: '示例学院',
+        fetchedAt: DateTime.utc(2026, 9, 6),
+      ),
+    );
+    final app = _Controller(backend)
+      ..internalNetworkOnline = true
+      ..internalPhase = AppPhase.home
+      ..internalUser = const UserSummary(username: 'synthetic')
+      ..internalAgendaSchoolScope = (
+        accountId: 'synthetic',
+        routeGeneration: 0,
+        term: 'term',
+        route: ConnectionMode.direct,
+      );
+    final hub = CourseHubController(app);
+    addTearDown(() {
+      hub.dispose();
+      app.dispose();
+    });
+    hub.ensureLoaded();
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.cachedCalls, 1);
+    expect(backend.identityCalls, 1);
+    expect(hub.value.graduate, isFalse);
+    expect(backend.weekReads, 1);
+    expect(hub.value.courses.single.scheduleLinked, isTrue);
+  });
+}
+
+class _IdentityBackend extends _Backend
+    implements CampusAccountBackend, CampusAccountService {
+  _IdentityBackend({required this.cachedSnapshot, this.liveIdentity});
+
+  final CampusAccountSnapshot cachedSnapshot;
+  final PortalIdentity? liveIdentity;
+  int cachedCalls = 0, identityCalls = 0;
+
+  @override
+  CampusAccountService get campusAccount => this;
+
+  @override
+  Future<CampusAccountSnapshot> cached() async {
+    cachedCalls++;
+    return cachedSnapshot;
+  }
+
+  @override
+  Future<PortalIdentity> identity() async {
+    identityCalls++;
+    final value = liveIdentity;
+    if (value == null) throw StateError('无在线身份');
+    return value;
+  }
+
+  @override
+  Future<CampusMetrics> metrics() => throw UnimplementedError();
+
+  @override
+  Future<NetworkUsage> networkUsage() => throw UnimplementedError();
 }

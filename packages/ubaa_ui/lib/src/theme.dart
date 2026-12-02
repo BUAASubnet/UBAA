@@ -86,6 +86,33 @@ class UbaaTheme {
   static const double cardRadius = 16;
   static const double controlRadius = 12;
 
+  static BorderRadius groupedRowRadius({
+    required bool first,
+    required bool last,
+  }) => BorderRadius.vertical(
+    top: first ? const Radius.circular(cardRadius) : Radius.zero,
+    bottom: last ? const Radius.circular(cardRadius) : Radius.zero,
+  );
+
+  /// 虚拟化分组卡片单行边框装饰；首末行带圆角，行间复用 1px 顶分隔线且无需 Clip。
+  static BoxDecoration groupedRowDecoration(
+    ColorScheme colors, {
+    required bool first,
+    required bool last,
+  }) {
+    final side = BorderSide(color: colors.outlineVariant);
+    return BoxDecoration(
+      color: colors.surface,
+      borderRadius: groupedRowRadius(first: first, last: last),
+      border: Border(
+        left: side,
+        right: side,
+        top: side,
+        bottom: last ? side : BorderSide.none,
+      ),
+    );
+  }
+
   /// 成功与临近截止的语义色；Material 配色没有这两类，统一在此定义。
   static Color success(ColorScheme colors) =>
       colors.brightness == Brightness.dark

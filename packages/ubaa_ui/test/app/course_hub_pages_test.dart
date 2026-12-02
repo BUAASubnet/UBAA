@@ -98,7 +98,7 @@ Future<void> show(WidgetTester tester, Widget child) =>
     tester.pumpWidget(MaterialApp(home: Scaffold(body: child)));
 
 void main() {
-  testWidgets('学习页默认折叠无后续排课的课程，展开后可进入课程且刷新保留展开状态', (tester) async {
+  testWidgets('学习页只折叠未关联课表的课程，展开后可进入课程且刷新保留展开状态', (tester) async {
     var retries = 0;
     String? openedCourse;
     Future<void> landing(CourseHubSnapshot hub) => show(
@@ -143,9 +143,13 @@ void main() {
       await landing(snapshot(courses, partial: partial));
       if (!partial) {
         expect(find.text('在读'), findsOneWidget);
-        expect(find.text('已结课'), findsNothing);
+        expect(find.text('已结课'), findsOneWidget);
         expect(find.text('独立'), findsNothing);
-        await tester.tap(find.text('其他课程（2）'));
+        expect(
+          tester.getCenter(find.text('在读')).dy,
+          lessThan(tester.getCenter(find.text('已结课')).dy),
+        );
+        await tester.tap(find.text('其他课程（1）'));
         await tester.pumpAndSettle();
       }
       final positions = [
@@ -163,11 +167,51 @@ void main() {
     expect(retries, 1);
     await tester.tap(find.text('独立'));
     expect(openedCourse, '独立');
-    await tester.tap(find.text('其他课程（2）'));
+    await tester.tap(find.text('其他课程（1）'));
     await tester.pumpAndSettle();
-    expect(find.text('已结课'), findsNothing);
+    expect(find.text('已结课'), findsOneWidget);
     expect(find.text('独立'), findsNothing);
     expect(find.text('在读'), findsOneWidget);
+  });
+
+  testWidgets('没有待交作业在课程作业与全部作业页居中醒目展示', (tester) async {
+    final c = course('示例课程', scheduled: true);
+    await show(
+      tester,
+      CourseHubCoursePage(
+        snapshot: snapshot([c]),
+        courseKey: c.key,
+        onOpenAssignment: (_) {},
+        onOpenFeature: (_) {},
+      ),
+    );
+    final courseText = find.text('没有待交作业');
+    expect(courseText, findsOneWidget);
+    expect(
+      tester.getCenter(courseText).dx,
+      closeTo(tester.getSize(find.byType(CourseHubCoursePage)).width / 2, 1),
+    );
+    expect(
+      tester.widget<Text>(courseText).style?.fontSize,
+      greaterThanOrEqualTo(16),
+    );
+
+    await show(
+      tester,
+      CourseHubAssignmentsPage(
+        snapshot: snapshot([c]),
+        onOpenAssignment: (_) {},
+      ),
+    );
+    final allText = find.text('没有待交作业');
+    expect(allText, findsOneWidget);
+    expect(
+      tester.getCenter(allText).dx,
+      closeTo(
+        tester.getSize(find.byType(CourseHubAssignmentsPage)).width / 2,
+        1,
+      ),
+    );
   });
 
   testWidgets('学习页在希冀后台更新时提示进度，课程列表仍可展开、滚动和点击', (tester) async {

@@ -19,7 +19,9 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
   CourseHubBackend? _backend;
   bool _needed = false, _closed = false;
   bool? _graduate;
-  int _catalogTicket = 0, _localTicket = 0;
+  int _catalogTicket = 0, _localTicket = 0, _identityTicket = 0;
+  bool _identityTriedCached = false, _identityTriedOnline = false;
+  Future<void>? _identityWork;
   List<SpocCourse> _catalog = const [];
   List<CourseHubWeek> _weeks = const [];
   Set<String> _overrides = const {};
@@ -67,6 +69,10 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
     if (_identityOwner != identityOwner) {
       _identityOwner = identityOwner;
       _graduate = null;
+      _identityTicket++;
+      _identityWork = null;
+      _identityTriedCached = false;
+      _identityTriedOnline = false;
     }
     final owner =
         app.phase != AppPhase.home ||
@@ -124,39 +130,8 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
     _timer ??= Timer.periodic(const Duration(minutes: 1), (_) => _publish());
     if (_online && _catalogStatus == _idle && app.spocFilesService != null)
       unawaited(_loadCatalog());
-    final term = _term,
-        route = app.currentAgendaRoute,
-        backend = _backend,
-        account = app.cacheAccountId;
-    final saved = app.internalScheduleImports[term];
-    final localKey = (
-      account,
-      route,
-      term,
-      _graduate,
-      saved?.status == ScheduleImportStatus.saved ? saved : null,
-    );
-    if (localKey != _localKey || refreshLocal) {
-      if (localKey != _localKey) {
-        _weeks = const [];
-        _overrides = const {};
-        _linksAvailable = false;
-      }
-      _localKey = localKey;
-      final ticket = ++_localTicket;
-      _localWork = null;
-      _scheduleStatus = _graduate == false
-          ? _idle
-          : const CourseHubSourceStatus(CourseHubSourceState.notApplicable);
-      if (term != null &&
-          route != null &&
-          account != null &&
-          backend != null &&
-          _graduate == false) {
-        _scheduleStatus = _loading;
-        _localWork = _loadLocal(ticket, backend, account, route, term);
-      }
-    }
+    if (identityOwner != null) _ensureAcademicIdentity(identityOwner);
+    _syncSchedule(refreshLocal: refreshLocal);
     final defaults = app.internalHomeDefaults;
     final revision = (
       defaults[FeatureId.spoc],
@@ -171,6 +146,45 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
     if (resumed || revision != _revision) {
       _revision = revision;
       _publish();
+    }
+  }
+
+  void _syncSchedule({required bool refreshLocal}) {
+    final term = _term,
+        route = app.currentAgendaRoute,
+        backend = _backend,
+        account = app.cacheAccountId;
+    final saved = app.internalScheduleImports[term];
+    final identityLoading = _graduate == null && _identityWork != null;
+    final localKey = (
+      account,
+      route,
+      term,
+      _graduate,
+      identityLoading,
+      saved?.status == ScheduleImportStatus.saved ? saved : null,
+    );
+    if (localKey == _localKey && !refreshLocal) return;
+    if (localKey != _localKey) {
+      _weeks = const [];
+      _overrides = const {};
+      _linksAvailable = false;
+    }
+    _localKey = localKey;
+    final ticket = ++_localTicket;
+    _localWork = null;
+    _scheduleStatus = _graduate == false
+        ? _idle
+        : identityLoading
+        ? _loading
+        : const CourseHubSourceStatus(CourseHubSourceState.notApplicable);
+    if (term != null &&
+        route != null &&
+        account != null &&
+        backend != null &&
+        _graduate == false) {
+      _scheduleStatus = _loading;
+      _localWork = _loadLocal(ticket, backend, account, route, term);
     }
   }
 
@@ -245,6 +259,7 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
     if (_owner == null) return;
     _sync(refreshLocal: true);
     await Future.wait([
+      if (_identityWork case final work?) work,
       if (_localWork case final work?) work,
       if (_online) ...[
         _loadCatalog(),
@@ -254,6 +269,60 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
         ),
       ],
     ]);
+  }
+
+  void _ensureAcademicIdentity(Object identityOwner) {
+    if (_graduate != null || _identityWork != null) return;
+    final needOnline = _online && !_identityTriedOnline;
+    if (_identityTriedCached && !needOnline) return;
+    final service = app.campusAccountService;
+    if (service == null) return;
+    _identityWork = _resolveIdentity(++_identityTicket, identityOwner, service);
+  }
+
+  Future<void> _resolveIdentity(
+    int ticket,
+    Object identityOwner,
+    CampusAccountService service,
+  ) async {
+    bool? mapGraduate(String? raw) => switch (raw) {
+      '本科生' => false,
+      '研究生' || '硕士研究生' || '博士研究生' => true,
+      _ => null,
+    };
+    bool active() =>
+        !_closed &&
+        ticket == _identityTicket &&
+        _identityOwner == identityOwner;
+    bool? resolved;
+    try {
+      if (!_identityTriedCached) {
+        _identityTriedCached = true;
+        try {
+          final snap = await service.cached();
+          if (!active()) return;
+          resolved = mapGraduate(snap.identity?.identity);
+        } on Object {
+          if (!active()) return;
+        }
+      }
+      if (resolved == null && _online && !_identityTriedOnline) {
+        _identityTriedOnline = true;
+        try {
+          final live = await service.identity();
+          if (!active()) return;
+          resolved = mapGraduate(live.identity);
+        } on Object {
+          if (!active()) return;
+        }
+      }
+    } finally {
+      if (active()) {
+        _identityWork = null;
+        if (resolved != null) _graduate = resolved;
+        _sync();
+      }
+    }
   }
 
   Future<void> setJudgeLink(
@@ -366,6 +435,7 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
   @override
   void dispose() {
     _closed = true;
+    _identityTicket++;
     _localTicket++;
     _catalogTicket++;
     _timer?.cancel();

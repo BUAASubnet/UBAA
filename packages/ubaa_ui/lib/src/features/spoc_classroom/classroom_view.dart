@@ -129,7 +129,7 @@ class _ClassroomViewState extends State<ClassroomView> {
 /// 一门课的节次列表：直播置顶，其余按教学周分组、新周在上。
 ///
 /// 独立的课堂页与课程主页的课堂页签共用；[header] 只在独立页面里显示课程名。
-class ClassroomSessionList extends StatelessWidget {
+class ClassroomSessionList extends StatefulWidget {
   const ClassroomSessionList({
     super.key,
     required this.access,
@@ -148,67 +148,113 @@ class ClassroomSessionList extends StatelessWidget {
   /// 刷新失败、显示的是上次读到的目录。
   final bool stale;
 
-  void _open(BuildContext context, ClassroomSessionSummary session) {
+  @override
+  State<ClassroomSessionList> createState() => _ClassroomSessionListState();
+}
+
+typedef _SessionItem = ({
+  ClassroomSessionSummary session,
+  DateTime start,
+  String range,
+  String periodLabel,
+  bool first,
+  bool last,
+});
+
+class _ClassroomSessionListState extends State<ClassroomSessionList> {
+  late List<WidgetBuilder> _entries;
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuildEntries();
+  }
+
+  @override
+  void didUpdateWidget(ClassroomSessionList old) {
+    super.didUpdateWidget(old);
+    if (old.catalog != widget.catalog ||
+        old.stale != widget.stale ||
+        old.header != widget.header ||
+        old.courseName != widget.courseName) {
+      _rebuildEntries();
+    }
+  }
+
+  void _open(ClassroomSessionSummary session) {
     Navigator.of(context, rootNavigator: true).push(
       MaterialPageRoute<void>(
         builder: (_) => ClassroomPlayerPage(
-          access: access,
-          courseId: catalog.courseId,
-          courseTitle: uiNonBlank(catalog.title) ?? courseName,
+          access: widget.access,
+          courseId: widget.catalog.courseId,
+          courseTitle: uiNonBlank(widget.catalog.title) ?? widget.courseName,
           session: session,
         ),
       ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  void _rebuildEntries() {
+    final sessions = widget.catalog.sessions;
     final live = [
-      for (final s in catalog.sessions)
+      for (final s in sessions)
         if (s.status == ClassroomStatus.live) s,
     ];
     final groups = groupSessionsByWeek([
-      for (final s in catalog.sessions)
+      for (final s in sessions)
         if (s.status != ClassroomStatus.live) s,
     ]);
-    return RefreshIndicator(
-      onRefresh: onRefresh,
-      child: ListView(
-        key: const ValueKey('spoc-classroom-sessions'),
-        padding: UbaaTheme.pageInsets(context, top: 8, bottom: 24),
-        children: [
-          ?header,
-          if (stale) ...[
-            const SizedBox(height: 12),
-            _StaleBanner(onRetry: onRefresh),
-          ],
-          for (final session in live) ...[
-            const SizedBox(height: 12),
-            _LiveCard(session: session, onOpen: () => _open(context, session)),
-          ],
-          if (catalog.sessions.isEmpty) ...[
-            const SizedBox(height: 12),
-            const UiStatePanel(
-              icon: Icons.smart_display_outlined,
-              title: '还没有课堂记录',
-              detail: '老师开课后，直播和回放会显示在这里',
+    _entries = [
+      if (widget.header case final header?) (_) => header,
+      if (widget.stale) ...[
+        (_) => const SizedBox(height: 12),
+        (_) => _StaleBanner(onRetry: widget.onRefresh),
+      ],
+      for (final session in live) ...[
+        (_) => const SizedBox(height: 12),
+        (_) => _LiveCard(session: session, onOpen: () => _open(session)),
+      ],
+      if (sessions.isEmpty) ...[
+        (_) => const SizedBox(height: 12),
+        (_) => const UiStatePanel(
+          icon: Icons.smart_display_outlined,
+          title: '还没有课堂记录',
+          detail: '老师开课后，直播和回放会显示在这里',
+        ),
+      ],
+      for (final (index, group) in groups.indexed) ...[
+        (_) => SizedBox(
+          height: widget.header == null && index == 0 && live.isEmpty ? 4 : 16,
+        ),
+        (_) => _WeekHeader(label: group.label, count: group.sessions.length),
+        (_) => const SizedBox(height: 8),
+        for (var i = 0; i < group.sessions.length; i++)
+          (_) => _SessionRowSlice(
+            item: (
+              session: group.sessions[i],
+              start: sessionStart(group.sessions[i]),
+              range: sessionTimeRange(group.sessions[i]),
+              periodLabel: sessionPeriodLabel(group.sessions[i]),
+              first: i == 0,
+              last: i == group.sessions.length - 1,
             ),
-          ],
-          for (final (index, group) in groups.indexed) ...[
-            SizedBox(
-              height: header == null && index == 0 && live.isEmpty ? 4 : 16,
-            ),
-            _WeekHeader(label: group.label, count: group.sessions.length),
-            const SizedBox(height: 8),
-            _SessionCard(
-              sessions: group.sessions,
-              onOpen: (session) => _open(context, session),
-            ),
-          ],
-        ],
-      ),
-    );
+            onOpen: _open,
+          ),
+      ],
+    ];
   }
+
+  @override
+  Widget build(BuildContext context) => RefreshIndicator(
+    onRefresh: widget.onRefresh,
+    child: ListView.builder(
+      key: const ValueKey('spoc-classroom-sessions'),
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: UbaaTheme.pageInsets(context, top: 8, bottom: 24),
+      itemCount: _entries.length,
+      itemBuilder: (context, index) => _entries[index](context),
+    ),
+  );
 }
 
 class _CourseHeader extends StatelessWidget {
@@ -387,49 +433,22 @@ class _WeekHeader extends StatelessWidget {
   }
 }
 
-class _SessionCard extends StatelessWidget {
-  const _SessionCard({required this.sessions, required this.onOpen});
-  final List<ClassroomSessionSummary> sessions;
-  final void Function(ClassroomSessionSummary) onOpen;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Card.outlined(
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
-        side: BorderSide(color: colors.outlineVariant),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          for (var i = 0; i < sessions.length; i++) ...[
-            if (i > 0) Divider(height: 1, color: colors.outlineVariant),
-            _SessionRow(session: sessions[i], onOpen: onOpen),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-class _SessionRow extends StatelessWidget {
-  const _SessionRow({required this.session, required this.onOpen});
-  final ClassroomSessionSummary session;
+class _SessionRowSlice extends StatelessWidget {
+  const _SessionRowSlice({required this.item, required this.onOpen});
+  final _SessionItem item;
   final void Function(ClassroomSessionSummary) onOpen;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final session = item.session;
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
     final playable = sessionPlayable(session.status);
-    final start = sessionStart(session);
     final detail = [
-      sessionTimeRange(session),
+      item.range,
       ?uiNonBlank(session.room),
       ?uiNonBlank(session.lecturer),
     ];
@@ -442,12 +461,12 @@ class _SessionRow extends StatelessWidget {
             child: Column(
               children: [
                 Text(
-                  '${start.month}/${start.day}',
+                  '${item.start.month}/${item.start.day}',
                   style: theme.textTheme.titleSmall?.copyWith(
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
-                Text(weekdayLabel(start), style: muted),
+                Text(weekdayLabel(item.start), style: muted),
               ],
             ),
           ),
@@ -457,7 +476,7 @@ class _SessionRow extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  sessionPeriodLabel(session),
+                  item.periodLabel,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: theme.textTheme.bodyMedium?.copyWith(
@@ -490,11 +509,26 @@ class _SessionRow extends StatelessWidget {
       ),
     );
     final hint = sessionUnavailableHint(session.status);
-    return Semantics(
-      button: playable,
-      child: InkWell(
-        onTap: playable ? () => onOpen(session) : null,
-        child: hint == null ? row : Tooltip(message: hint, child: row),
+    return DecoratedBox(
+      decoration: UbaaTheme.groupedRowDecoration(
+        colors,
+        first: item.first,
+        last: item.last,
+      ),
+      child: Material(
+        type: MaterialType.transparency,
+        child: Semantics(
+          button: playable,
+          hint: hint,
+          child: InkWell(
+            borderRadius: UbaaTheme.groupedRowRadius(
+              first: item.first,
+              last: item.last,
+            ),
+            onTap: playable ? () => onOpen(session) : null,
+            child: row,
+          ),
+        ),
       ),
     );
   }

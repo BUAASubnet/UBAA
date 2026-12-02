@@ -33,12 +33,15 @@ class CourseHubLanding extends StatelessWidget {
     final hub = snapshot;
     final theme = Theme.of(context);
     final now = uiCampusNow();
-    final upcoming = hub.courses.where((c) => c.nextClass != null).toList();
-    final other = [
+    final linked = [
       for (final course in hub.courses)
-        if (course.nextClass == null && course.scheduleLinked) course,
+        if (course.scheduleLinked && course.nextClass != null) course,
       for (final course in hub.courses)
-        if (course.nextClass == null && !course.scheduleLinked) course,
+        if (course.scheduleLinked && course.nextClass == null) course,
+    ];
+    final unlinked = [
+      for (final course in hub.courses)
+        if (!course.scheduleLinked) course,
     ];
     return PullToRefresh(
       onRefresh: onRefresh,
@@ -62,17 +65,17 @@ class CourseHubLanding extends StatelessWidget {
           else if (hub.courses.isEmpty)
             const _EmptyCourses()
           else ...[
-            if (upcoming.isNotEmpty) _courseList(upcoming, now),
-            if (other.isNotEmpty)
+            if (linked.isNotEmpty) _courseList(linked, now),
+            if (unlinked.isNotEmpty)
               Theme(
                 data: theme.copyWith(dividerColor: Colors.transparent),
                 child: ExpansionTile(
                   key: const PageStorageKey('course-hub-other-courses'),
                   tilePadding: const EdgeInsets.symmetric(horizontal: 16),
                   childrenPadding: EdgeInsets.zero,
-                  title: Text('其他课程（${other.length}）'),
-                  subtitle: const Text('没有后续排课或未关联课表'),
-                  children: [_courseList(other, now)],
+                  title: Text('其他课程（${unlinked.length}）'),
+                  subtitle: const Text('仅来自教学平台，尚未关联课表'),
+                  children: [_courseList(unlinked, now)],
                 ),
               ),
           ],

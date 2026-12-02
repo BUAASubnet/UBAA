@@ -1,8 +1,11 @@
+import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../shared/schedule_values.dart' show uiWeekdays;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart' show uiClock, uiDay, uiParseCampusTime;
+
+final _teacherSplit = RegExp(r'\s*[,，、]\s*');
 
 /// 作业在课程中心里的三种去向，口径与 SPOC、希冀列表的默认筛选一致：
 /// 未提交（希冀含部分提交）且未过截止 → 待交；未提交且已过截止 → 已截止未交；
@@ -40,6 +43,25 @@ int courseHubByDue(FeatureDetail a, FeatureDetail b) {
       ? (y == null ? 0 : 1)
       : (y == null ? -1 : x.compareTo(y));
   return order != 0 ? order : a.title.compareTo(b.title);
+}
+
+/// 按截止时间升序排列；提前只解析一次截止时间，避免比较器内重复正则解析。
+List<CourseHubAssignment> sortCourseHubByDue(
+  Iterable<CourseHubAssignment> items,
+) {
+  final keyed = [
+    for (final item in items) (item: item, due: courseHubDue(item.detail)),
+  ];
+  keyed.sort((a, b) {
+    final x = a.due, y = b.due;
+    final order = x == null
+        ? (y == null ? 0 : 1)
+        : (y == null ? -1 : x.compareTo(y));
+    return order != 0
+        ? order
+        : a.item.detail.title.compareTo(b.item.detail.title);
+  });
+  return [for (final entry in keyed) entry.item];
 }
 
 String courseHubAssignmentCourse(FeatureDetail detail) =>
@@ -91,8 +113,68 @@ String? courseHubSlotWhen(ScheduleCoursePresentation p) {
 String? courseHubTeachers(List<String> teachers) {
   final names = [
     for (final t in teachers)
-      for (final n in t.split(RegExp(r'\s*[,，、]\s*')))
+      for (final n in t.split(_teacherSplit))
         if (n.trim().isNotEmpty) n.trim(),
   ];
   return names.isEmpty ? null : {...names}.join('、');
+}
+
+/// 课程作业与全部作业页共用的无待交提示。
+class CourseHubEmptyPending extends StatelessWidget {
+  const CourseHubEmptyPending({super.key, required this.partial});
+
+  final bool partial;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 28, horizontal: 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.task_alt_outlined,
+              size: 32,
+              color: scheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              partial ? '已加载的作业里没有待交项' : '没有待交作业',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: scheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// 作业列表使用的轻量折叠组头，避免一次性挂载大量折叠卡片。
+class CourseHubCollapseHeader extends StatelessWidget {
+  const CourseHubCollapseHeader({
+    super.key,
+    required this.title,
+    required this.count,
+    required this.expanded,
+    required this.onTap,
+  });
+
+  final String title;
+  final int count;
+  final bool expanded;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => ListTile(
+    contentPadding: EdgeInsets.zero,
+    title: Text('$title（$count）'),
+    trailing: Icon(expanded ? Icons.expand_less : Icons.expand_more),
+    onTap: onTap,
+  );
 }
