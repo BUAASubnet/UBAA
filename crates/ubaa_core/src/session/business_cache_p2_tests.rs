@@ -108,14 +108,13 @@ fn 重开旁车按账号和路线恢复对应材料() {
 }
 
 #[test]
-fn 业务材料按各自期限读取() {
+fn 三种材料按各自期限读取() {
     let path = root("ttl");
     write_materials(&path, NOW);
     for (scope, ttl) in [
         (BusinessScope::Spoc, 3 * 60 * 60),
         (BusinessScope::Ygdk, 12 * 60 * 60),
         (BusinessScope::Identity, 7 * 24 * 60 * 60),
-        (BusinessScope::Campus, 7 * 24 * 60 * 60),
     ] {
         let reopened = cache(&path);
         let (_, seeds) = reopened.seeds(ACCOUNT, ConnectionMode::Direct, NOW + ttl);
@@ -123,6 +122,19 @@ fn 业务材料按各自期限读取() {
         let (_, seeds) = reopened.seeds(ACCOUNT, ConnectionMode::Direct, NOW + ttl + 1);
         assert!(seeds[scope as usize].material.is_none());
     }
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn 校区材料按七天期限读取() {
+    let path = root("campus-ttl");
+    write_materials(&path, NOW);
+    let ttl = 7 * 24 * 60 * 60;
+    let reopened = cache(&path);
+    let (_, seeds) = reopened.seeds(ACCOUNT, ConnectionMode::Direct, NOW + ttl);
+    assert!(seeds[BusinessScope::Campus as usize].material.is_some());
+    let (_, seeds) = reopened.seeds(ACCOUNT, ConnectionMode::Direct, NOW + ttl + 1);
+    assert!(seeds[BusinessScope::Campus as usize].material.is_none());
     std::fs::remove_dir_all(path).unwrap();
 }
 
