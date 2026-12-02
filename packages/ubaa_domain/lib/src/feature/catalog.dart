@@ -1,3 +1,7 @@
+import 'package:meta/meta.dart';
+
+import '../common/account_scope.dart';
+
 /// 首页和普通功能页中展示的只读功能。
 enum FeatureId {
   schedule,
@@ -53,6 +57,40 @@ const campusFeatureIds = <FeatureId>[
   FeatureId.cgyy,
   FeatureId.ygdk,
 ];
+
+@immutable
+class FeatureAudience {
+  const FeatureAudience({required this.campuses, this.academicKinds});
+
+  static const all = FeatureAudience(
+    campuses: {CampusArea.beijing, CampusArea.hangzhou},
+  );
+
+  final Set<CampusArea> campuses;
+  final Set<StudentKind>? academicKinds;
+
+  bool matches(AccountScope scope) {
+    final academic = scope.academic;
+    final kinds = academicKinds;
+    return campuses.contains(scope.effectiveCampus) &&
+        (kinds == null || academic == null || kinds.contains(academic));
+  }
+}
+
+FeatureAudience featureAudience(FeatureId feature) => switch (feature) {
+  FeatureId.schedule => FeatureAudience.all,
+  FeatureId.exam => FeatureAudience.all,
+  FeatureId.grades => FeatureAudience.all,
+  FeatureId.bykc => FeatureAudience.all,
+  FeatureId.classroom => FeatureAudience.all,
+  FeatureId.spoc => FeatureAudience.all,
+  FeatureId.judge => FeatureAudience.all,
+  FeatureId.libbook => FeatureAudience.all,
+  FeatureId.signin => FeatureAudience.all,
+  FeatureId.cgyy => const FeatureAudience(campuses: {CampusArea.beijing}),
+  FeatureId.ygdk => FeatureAudience.all,
+  FeatureId.evaluation => FeatureAudience.all,
+};
 
 extension FeatureIdText on FeatureId {
   String get title => switch (this) {

@@ -145,6 +145,8 @@ mixin ControllerSettings on ControllerState {
       }
     }
     if (!isCurrent()) return;
+    if (internalPhase == AppPhase.home) await internalSyncAccountScope();
+    if (!isCurrent()) return;
     unawaited(
       internalAutomaticSchoolAction(
         () => internalQueueProfileRefresh(force: true),

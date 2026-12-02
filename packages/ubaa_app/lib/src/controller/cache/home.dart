@@ -43,6 +43,7 @@ mixin ControllerOfflineCache on ControllerState {
       if (!current()) return;
       unawaited(internalLoadWriteReadbacks());
       final profileEpoch = internalLifecycleEpoch;
+      final campus = accountScope.effectiveCampus;
       unawaited(internalRestoreCachedProfile(backend, account, profileEpoch));
       final read = await internalReadCurrentCachedHome(offline, current);
       if (read == null || !current()) return;
@@ -57,43 +58,7 @@ mixin ControllerOfflineCache on ControllerState {
         (backend as ConfirmedAppServiceAccountBackend)
             .confirmAppServiceAccount();
       }
-      for (final projection in projections) {
-        final feature = projection.feature;
-        final view = projection.readContext.query?.view;
-        final supplement =
-            (feature == FeatureId.bykc &&
-                view == FeatureQueryView.bykcChosenCourses) ||
-            (feature == FeatureId.cgyy && view == FeatureQueryView.cgyyOrders);
-        if (projection.accountId != account.id ||
-            (feature == FeatureId.schedule && internalUsesWeeklyHomeSchedule) ||
-            (!controllerHomeDefaultFeatures.contains(feature) && !supplement)) {
-          continue;
-        }
-        final previous = internalHomeDefaults[feature]!;
-        // 磁盘慢于网络时不能倒退；当前查询面板不接收首页默认查询的数据。
-        if ((previous.evidence != null &&
-                previous.evidence!.origin != DataOrigin.persisted) ||
-            previous.status == FeatureLoadStatus.success ||
-            previous.status == FeatureLoadStatus.empty)
-          continue;
-        final snapshot = projection.toSnapshot().copyWith(
-          readContext: supplement
-              ? projection.readContext
-              : previous.readContext,
-        );
-        internalHomeDefaults[feature] = snapshot;
-        if (supplement) continue;
-        final visible = internalSnapshots[feature]!;
-        if (visible.readContext?.query == null &&
-            (visible.evidence == null ||
-                visible.evidence!.origin == DataOrigin.persisted) &&
-            visible.status != FeatureLoadStatus.success &&
-            visible.status != FeatureLoadStatus.empty) {
-          internalSnapshots[feature] = snapshot.copyWith(
-            readContext: visible.readContext,
-          );
-        }
-      }
+      _restoreCachedProjections(projections, account, campus);
       internalLocalCacheError = projections.error == null
           ? null
           : internalRecordFailure(
@@ -112,6 +77,51 @@ mixin ControllerOfflineCache on ControllerState {
       internalNotify();
     } finally {
       if (!opened.isCompleted) opened.complete();
+    }
+  }
+
+  void _restoreCachedProjections(
+    OfflineHomeRead projections,
+    LocalAccount account,
+    CampusArea campus,
+  ) {
+    for (final projection in projections) {
+      final feature = projection.feature;
+      if (feature == FeatureId.cgyy && campus != accountScope.effectiveCampus) {
+        continue;
+      }
+      final view = projection.readContext.query?.view;
+      final supplement =
+          (feature == FeatureId.bykc &&
+              view == FeatureQueryView.bykcChosenCourses) ||
+          (feature == FeatureId.cgyy && view == FeatureQueryView.cgyyOrders);
+      if (projection.accountId != account.id ||
+          (feature == FeatureId.schedule && internalUsesWeeklyHomeSchedule) ||
+          (!controllerHomeDefaultFeatures.contains(feature) && !supplement)) {
+        continue;
+      }
+      final previous = internalHomeDefaults[feature]!;
+      // 磁盘慢于网络时不能倒退；当前查询面板不接收首页默认查询的数据。
+      if ((previous.evidence != null &&
+              previous.evidence!.origin != DataOrigin.persisted) ||
+          previous.status == FeatureLoadStatus.success ||
+          previous.status == FeatureLoadStatus.empty)
+        continue;
+      final snapshot = projection.toSnapshot().copyWith(
+        readContext: supplement ? projection.readContext : previous.readContext,
+      );
+      internalHomeDefaults[feature] = snapshot;
+      if (supplement) continue;
+      final visible = internalSnapshots[feature]!;
+      if (visible.readContext?.query == null &&
+          (visible.evidence == null ||
+              visible.evidence!.origin == DataOrigin.persisted) &&
+          visible.status != FeatureLoadStatus.success &&
+          visible.status != FeatureLoadStatus.empty) {
+        internalSnapshots[feature] = snapshot.copyWith(
+          readContext: visible.readContext,
+        );
+      }
     }
   }
 

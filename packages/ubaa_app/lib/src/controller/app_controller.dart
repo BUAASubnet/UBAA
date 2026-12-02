@@ -53,6 +53,7 @@ import 'session/authentication.dart' show ControllerAuthentication;
 import 'session/form_actions.dart' show ControllerFormActions;
 import 'session/interactive.dart' show ControllerInteractiveAuthentication;
 import 'session/logout.dart' show ControllerLocalData, ControllerLogout;
+import 'session/account_scope.dart' show ControllerAccountScope;
 import 'session/settings.dart' show ControllerSettings;
 import 'state/grade_baseline.dart';
 import 'state/read_scope.dart' show PendingFeatureRead;
@@ -108,6 +109,7 @@ class AppController extends ControllerState
         ControllerAuthentication,
         ControllerAuthenticationCompletion,
         ControllerSettings,
+        ControllerAccountScope,
         ControllerInteractiveAuthentication,
         ControllerLifecycleActions,
         ControllerFormActions,
@@ -347,11 +349,13 @@ class AppController extends ControllerState
             !internalDisposed &&
             !internalIsSigningOut &&
             !internalInteractiveEngaged &&
+            !internalRebuildingBackend &&
             internalPhase == AppPhase.home &&
             internalLifecycleEpoch == epoch &&
             identical(internalBackend, backend),
         read: internalReadService,
         onRejected: internalReportUserSchoolRejection,
+        syncAccountScope: internalSyncAccountScope,
       );
     }
     return _campusService;

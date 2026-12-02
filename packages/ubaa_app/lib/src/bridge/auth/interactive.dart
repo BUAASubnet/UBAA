@@ -6,6 +6,7 @@ Future<LoginVerificationState> bridgeBeginInteractiveLogin(
 ) async {
   bridgeCancelInteractiveLogin(backend);
   final generation = backend.authentication.generation;
+  backend.selectAccountScopeOwner(input.username);
   try {
     if (backend.sharedAccount != null)
       await backend.client.releaseSharedAccountForLogin();

@@ -57,6 +57,7 @@ mixin ControllerBackendRecovery on ControllerState {
     if (!internalRecoveryIsCurrent(request.epoch) || internalIsSigningOut)
       return false;
     internalSessionLifecycle.beginRebuild();
+    internalNotify();
     final previous = internalBackend;
     final previousAccount = internalLocalAccount;
     try {
@@ -147,8 +148,7 @@ mixin ControllerBackendRecovery on ControllerState {
   }
 
   void _installRecoveryBackend(RecoveryRequest request, UbaaBackend backend) {
-    internalClearCurrentSessionGrant();
-    internalSessionLifecycle.replaceBackend(backend);
+    internalReplaceSessionBackend(backend);
     request.rebuiltBackend = backend;
     internalBackendNeedsRebuild = false;
     internalReplaceWriteCoordinator(backend, sameSession: true);

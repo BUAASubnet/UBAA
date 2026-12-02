@@ -1,6 +1,95 @@
 part of 'ubaa_app_host.dart';
 
 extension _UbaaAppHostLocalData on _UbaaAppHostState {
+  void _unbindCampusPreference() {
+    if (_campusPreferenceOwner == null) return;
+    _campusPreferenceOwner = null;
+    _campusPreferenceChanged = null;
+    _savedCampusChoice = null;
+    _campusRestoreRequired = true;
+    _campusPreferenceRevision++;
+  }
+
+  void _syncCampusPreference(
+    LocalDataOwnerScope owner, {
+    required bool migrating,
+  }) {
+    if (_campusPreferenceOwner?.accountKey != owner.accountKey) {
+      _unbindCampusPreference();
+    } else if (_campusPreferenceOwner case final previous?) {
+      try {
+        previous.checkCurrent();
+      } on BackendException {
+        _unbindCampusPreference();
+      }
+    }
+    if (owner.accountKey.isEmpty) return;
+    if (_campusPreferenceOwner == null) {
+      _campusPreferenceOwner = owner;
+      _campusPreferenceChanged = (value) => _setCampusPreference(owner, value);
+    }
+    if (_controller.isRebuildingBackend) {
+      _campusRestoreRequired = true;
+      return;
+    }
+    if (_campusRestoreRequired || (migrating && _savedCampusChoice == null)) {
+      _campusRestoreRequired = false;
+      unawaited(_restoreCampusPreference(owner));
+    }
+  }
+
+  Future<void> _restoreCampusPreference(LocalDataOwnerScope owner) async {
+    final revision = _campusPreferenceRevision;
+    try {
+      await _preferenceMigration;
+      owner.checkCurrent();
+      final value = await _campusPreferenceStore.read(owner.accountKey);
+      owner.checkCurrent();
+      if (revision == _campusPreferenceRevision &&
+          !_controller.isRebuildingBackend) {
+        await _controller.setCampusPreference(value);
+      }
+    } on Object {
+      // 偏好损坏或账号已离开时，继续使用当前校区状态。
+    }
+  }
+
+  Future<void> _setCampusPreference(
+    LocalDataOwnerScope owner,
+    CampusPreference value,
+  ) async {
+    try {
+      owner.checkCurrent();
+      final revision = ++_campusPreferenceRevision;
+      // 保存与别名迁移按调用顺序执行，自动识别也可以覆盖旧别名。
+      final write = _preferenceMigration.then((_) async {
+        owner.checkCurrent();
+        if (revision != _campusPreferenceRevision) return;
+        await _campusPreferenceStore.write(owner.accountKey, value);
+        owner.checkCurrent();
+        _savedCampusChoice = value;
+      });
+      _preferenceMigration = write.then<void>(
+        (_) {},
+        onError: (Object _, StackTrace _) {},
+      );
+      await write;
+      owner.checkCurrent();
+      if (revision == _campusPreferenceRevision &&
+          !_controller.isRebuildingBackend) {
+        await _controller.setCampusPreference(value);
+      }
+    } on BackendException catch (error) {
+      throw UbaaErrorMapper.fromException(error);
+    } on Object {
+      throw const UiError(
+        code: UbaaErrorCode.internalError,
+        title: '校区设置未完成',
+        message: '请重试校区设置',
+      );
+    }
+  }
+
   void _migratePreferences(LocalDataOwnerScope owner) {
     if (_preferenceOwner != owner.accountKey) {
       _preferenceOwner = owner.accountKey;
@@ -9,6 +98,7 @@ extension _UbaaAppHostLocalData on _UbaaAppHostState {
     for (final alias in owner.identities) {
       if (alias == owner.accountKey || !_preferenceAliases.add(alias)) continue;
       _preferenceMigration = _preferenceMigration.then((_) async {
+        var retry = false;
         try {
           owner.checkCurrent();
           var changed = false;
@@ -35,8 +125,24 @@ extension _UbaaAppHostLocalData on _UbaaAppHostState {
           owner.checkCurrent();
           if (mounted && changed) _preferencesChanged();
         } on Object {
-          if (_preferenceOwner == owner.accountKey)
-            _preferenceAliases.remove(alias);
+          retry = true;
+        }
+        try {
+          owner.checkCurrent();
+          final campusStore = _campusPreferenceStore;
+          if (_savedCampusChoice == CampusPreference.auto) {
+            await campusStore.clearAccount(alias);
+          } else if (campusStore is AccountPreferenceMigration) {
+            await (campusStore as AccountPreferenceMigration).migrateAccount(
+              alias,
+              owner.accountKey,
+            );
+          }
+        } on Object {
+          retry = true;
+        }
+        if (retry && _preferenceOwner == owner.accountKey) {
+          _preferenceAliases.remove(alias);
         }
       });
     }
@@ -118,6 +224,7 @@ extension _UbaaAppHostLocalData on _UbaaAppHostState {
               _cgyyDefaultsStore.clearAccount,
               _recentFeatureStore.clearAccount,
               _placeStore.clearAccount,
+              _campusPreferenceStore.clearAccount,
             ]) {
               try {
                 await clear(identity);

@@ -1,3 +1,5 @@
+import '../../support/bridge/fixtures.dart'
+    show currentBridgeContractVersion, FixtureBridgeAccountScope;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
@@ -18,9 +20,9 @@ void main() {
   });
 }
 
-class _Client implements BridgeClient {
+class _Client with FixtureBridgeAccountScope {
   @override
-  int contractVersion() => 95;
+  int contractVersion() => currentBridgeContractVersion;
 
   @override
   Future<BridgeSigninScanPreparation> prepareSigninScan() async {

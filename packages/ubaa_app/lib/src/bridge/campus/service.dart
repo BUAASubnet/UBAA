@@ -2,7 +2,8 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../contracts/backend.dart' show BackendException;
 import '../../controller/error_mapper.dart' show UbaaErrorMapper;
-import '../cache/lifecycle.dart' show bridgeAwaitOfflineScope;
+import '../cache/lifecycle.dart'
+    show bridgeAwaitOfflineScope, bridgeCheckOfflineGeneration;
 import '../context.dart';
 import '../support/mapping.dart'
     show bridgeMapError, bridgeTypedErrorCode, bridgeToConnectionMode;
@@ -50,6 +51,8 @@ class BridgeCampusAccountService implements CampusAccountService {
     }
     final cache = _context.cache.handle, account = _context.cache.account;
     if (cache == null || account == null) return const CampusAccountSnapshot();
+    final generation = _context.cache.generation;
+    final scope = _context.accountScopeGeneration;
 
     // 两条路线的快照属于同一账号，取最近的一份。
     Future<BridgeCachedCampusSection?> newest(
@@ -71,10 +74,11 @@ class BridgeCampusAccountService implements CampusAccountService {
     final profile = await newest(BridgeCampusCacheQuery.profile);
     final metrics = await newest(BridgeCampusCacheQuery.metrics);
     final network = await newest(BridgeCampusCacheQuery.networkUsage);
-    if (_context.cache.account?.id != account.id) {
+    if (generation != _context.cache.generation ||
+        scope != _context.accountScopeGeneration) {
       return const CampusAccountSnapshot();
     }
-    _notifyIdentity(profile?.data.profile, _context);
+    _notifyIdentity(profile?.data.profile, cached: true);
     return CampusAccountSnapshot(
       identity: profile?.data.profile == null
           ? null
@@ -88,22 +92,27 @@ class BridgeCampusAccountService implements CampusAccountService {
     );
   }
 
-  static void _notifyIdentity(
-    BridgePortalProfile? profile,
-    BridgeContext context,
-  ) {
-    final graduate = switch (profile?.identity) {
-      '本科生' => false,
-      '研究生' || '硕士研究生' || '博士研究生' => true,
-      _ => null,
-    };
-    if (graduate != null) context.recordAcademicIdentity(graduate);
+  void _notifyIdentity(BridgePortalProfile? profile, {bool cached = false}) {
+    if (profile == null) return;
+    _context.recordCampusProfile(
+      identity: profile.identity,
+      // 只有缓存与旧合同需要由 Dart 补齐校区。
+      department: cached || _client.contractVersion() < 96
+          ? profile.department
+          : null,
+    );
   }
 
   @override
   Future<PortalIdentity> identity() => _call(() async {
+    final generation = _context.cache.generation;
+    final scope = _context.accountScopeGeneration;
     PortalIdentity project(BridgePortalProfile value) {
-      _notifyIdentity(value, _context);
+      bridgeCheckOfflineGeneration(_context, generation);
+      if (scope != _context.accountScopeGeneration) {
+        throw const BackendException(UbaaErrorCode.operationConflict);
+      }
+      _notifyIdentity(value);
       return _identity(value);
     }
 

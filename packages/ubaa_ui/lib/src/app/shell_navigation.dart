@@ -285,24 +285,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     ),
     2 => _buildAgendaTab(),
     1 => _buildStudyRoot(),
-    3 => FeatureGridView(
-      onOpenCloudPrint: widget.cloudPrintService == null
-          ? null
-          : () => _openUtility('图书馆云打印'),
-      onOpenBhpan: () => _openUtility('云盘'),
-      onOpenIhome: () => _openUtility('iHome'),
-      onOpenHealthCloud: widget.healthCloudRead == null
-          ? null
-          : () => _openUtility(healthCloudTitle),
-      onOpenFinance: widget.financeService == null
-          ? null
-          : () => _openUtility('财务查询'),
-      features: _UbaaMainShellState._tabs[index].features,
-      homeState: widget.homeState,
-      snapshots: widget.snapshots,
-      onFeatureTap: _openFeatureList,
-      onRetryFeature: widget.onRetryFeature,
-    ),
+    3 => _buildCampusTab(context),
     4 => PullToRefresh(
       onRefresh: () => _pull(_refreshCampusAccount),
       enabled:
@@ -324,6 +307,30 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     ),
     _ => _buildProfile(),
   };
+  Widget _buildCampusTab(BuildContext context) {
+    final scope = AccountScopeScope.effectiveScopeOf(context);
+    return FeatureGridView(
+      onOpenCloudPrint: widget.cloudPrintService == null
+          ? null
+          : () => _openUtility('图书馆云打印'),
+      onOpenBhpan: () => _openUtility('云盘'),
+      onOpenIhome: () => _openUtility('iHome'),
+      onOpenHealthCloud: widget.healthCloudRead == null
+          ? null
+          : () => _openUtility(healthCloudTitle),
+      onOpenFinance: widget.financeService == null
+          ? null
+          : () => _openUtility('财务查询'),
+      features: UiDestination.campus.features
+          .where((feature) => featureAudience(feature).matches(scope))
+          .toList(growable: false),
+      homeState: widget.homeState,
+      snapshots: widget.snapshots,
+      onFeatureTap: _openFeatureList,
+      onRetryFeature: widget.onRetryFeature,
+    );
+  }
+
   Widget _buildProfile() => ProfileView(
     cacheAccountId: widget.cacheAccountId,
     canClearBusinessCache: widget.canClearBusinessCache,

@@ -50,9 +50,14 @@ Future<AuthStatus> bridgeAuthStatus(BridgeContext backend) async {
 }
 
 Future<UserSummary?> bridgeUserInfo(BridgeContext backend) async {
+  final scope = backend.accountScopeGeneration;
   try {
     final result = await backend.client.userInfo();
-    return bridgeProfileSummary(result.data);
+    final profile = bridgeProfileSummary(result.data);
+    if (profile != null && scope == backend.accountScopeGeneration) {
+      backend.selectAccountScopeOwner(profile.username);
+    }
+    return profile;
   } on BridgeError catch (error, stack) {
     Error.throwWithStackTrace(bridgeMapError(error), stack);
   }
@@ -108,6 +113,7 @@ Future<BackendRouteSettings> bridgeRouteSettings(BridgeContext backend) async {
 
 Future<void> bridgeLogin(BridgeContext backend, LoginInput input) async {
   _interruptInteractiveLogin(backend);
+  backend.selectAccountScopeOwner(input.username);
   try {
     if (backend.sharedAccount != null)
       await backend.client.releaseSharedAccountForLogin();
@@ -142,6 +148,7 @@ Future<void> bridgeLogin(BridgeContext backend, LoginInput input) async {
 
 Future<void> bridgeLogout(BridgeContext backend) async {
   _interruptInteractiveLogin(backend);
+  backend.resetAccountScope();
   try {
     await backend.client.logout();
   } on BridgeError catch (error, stack) {

@@ -109,7 +109,13 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         exportLabel: widget.diagnosticReportExporter.supportsSharing
             ? '分享完整诊断'
             : '保存完整诊断',
-        child: child!,
+        child: AccountScopeScope(
+          controls: AccountScopeControls(
+            scope: _controller.accountScope,
+            onCampusPreferenceChanged: _campusPreferenceChanged,
+          ),
+          child: child!,
+        ),
       ),
       title: 'UBAA',
       scaffoldMessengerKey: _messengerKey,

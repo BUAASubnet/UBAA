@@ -5,7 +5,8 @@ import 'package:ubaa_bindings/src/rust/frb_generated.dart' show RustLibApi;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 
-import '../../support/bridge/fixtures.dart' show currentBridgeContractVersion;
+import '../../support/bridge/fixtures.dart'
+    show currentBridgeContractVersion, FixtureBridgeAccountScope;
 
 void main() {
   final api = _Api();
@@ -386,7 +387,7 @@ class _Cache implements BridgeOfflineCache {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-class _Client implements BridgeClient {
+class _Client with FixtureBridgeAccountScope {
   static const _cacheRoute = BridgeRouteDecision(
     policy: BridgeRoutePolicy.webVpn,
     resolvedRoute: BridgeConnectionMode.webVpn,

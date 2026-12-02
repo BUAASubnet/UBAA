@@ -148,15 +148,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pumpAndSettle();
-    final tile = tester.widget<SwitchListTile>(
-      find.byKey(const ValueKey('settings-product-telemetry')),
-    );
-    expect(tile.value, isTrue);
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('settings-product-telemetry')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('settings-product-telemetry')));
+    final tile = await _scrollToTelemetrySwitch(tester);
+    expect(tester.widget<SwitchListTile>(tile).value, isTrue);
+    await tester.tap(tile);
     await tester.pumpAndSettle();
     expect(backend.telemetryEnabled, isFalse);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -187,17 +181,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.settings_outlined));
       await tester.pumpAndSettle();
-      final tile = tester.widget<SwitchListTile>(
-        find.byKey(const ValueKey('settings-product-telemetry')),
-      );
-      expect(tile.value, isFalse);
+      final tile = await _scrollToTelemetrySwitch(tester);
+      expect(tester.widget<SwitchListTile>(tile).value, isFalse);
       expect(backend.consent, AppServiceConsent.basic);
       if (startup == 0) await tester.pumpWidget(const SizedBox.shrink());
     }
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('settings-product-telemetry')),
-    );
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('settings-product-telemetry')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('privacy-consent-agree')));
@@ -219,10 +207,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byIcon(Icons.settings_outlined));
       await tester.pumpAndSettle();
-      final tile = tester.widget<SwitchListTile>(
-        find.byKey(const ValueKey('settings-product-telemetry')),
-      );
-      expect(tile.value, isFalse);
+      final tile = await _scrollToTelemetrySwitch(tester);
+      expect(tester.widget<SwitchListTile>(tile).value, isFalse);
       expect((backend.consent, backend.telemetryEnabled), (consent, false));
       await tester.pumpWidget(const SizedBox.shrink());
     }
@@ -264,6 +250,20 @@ void main() {
       dispatcher.onError = originalPlatform;
     }
   });
+}
+
+Future<Finder> _scrollToTelemetrySwitch(WidgetTester tester) async {
+  final tile = find.byKey(const ValueKey('settings-product-telemetry'));
+  await tester.scrollUntilVisible(
+    tile,
+    200,
+    scrollable: find.descendant(
+      of: find.byType(ProfileView),
+      matching: find.byType(Scrollable),
+    ),
+  );
+  await tester.pumpAndSettle();
+  return tile;
 }
 
 class _Backend extends DemoBackend {

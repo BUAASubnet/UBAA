@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'course_hub.dart';
-
+import 'campus/account_scope.dart';
 import 'agenda/backend.dart';
 import 'app_service.dart';
 import '../contracts/app_service.dart';
@@ -18,8 +18,7 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_app/src/backend.dart';
-import 'package:ubaa_app/src/bridge/context.dart';
-
+import 'context.dart';
 import '../../runtime.dart'
     show
         ControlledRequiredTargetSessionBackend,
@@ -119,7 +118,8 @@ class BridgeBackend
         BridgeBackendAuth,
         BridgeBackendRead,
         BridgeBackendWrite,
-        BridgeCourseHub
+        BridgeCourseHub,
+        BridgeAccountScopeBackend
     implements
         UbaaBackend,
         RawDiagnosticsBackend,

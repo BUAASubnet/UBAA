@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
-import 'support/preference_fake.dart';
+import '../support/preference_fake.dart';
 
 void main() {
   test('跨实例恢复访问顺序，账号与配置隔离，清除不影响其他账号', () async {

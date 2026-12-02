@@ -809,6 +809,13 @@
       ]
     },
     "campus.dart": {
+      "class BridgeAccountScope": [
+        "const new ({this.academic, this.detectedCampus, required this.campusPreference, required this.effectiveCampus})",
+        "final BridgeCampusArea effectiveCampus",
+        "final BridgeCampusArea? detectedCampus",
+        "final BridgeCampusPreference campusPreference",
+        "final BridgeStudentKind? academic"
+      ],
       "class BridgeCachedCampusSection": [
         "const new ({required this.data, required this.sourceRoute, required this.fetchedAt})",
         "final BridgeCampusSection data",
@@ -915,16 +922,29 @@
         "final BridgePortalProfile data",
         "final BridgeRouteDecision route"
       ],
+      "enum BridgeCampusArea": [
+        "beijing",
+        "hangzhou"
+      ],
       "enum BridgeCampusCacheQuery": [
         "profile",
         "metrics",
         "networkUsage"
+      ],
+      "enum BridgeCampusPreference": [
+        "auto",
+        "beijing",
+        "hangzhou"
       ],
       "enum BridgeLibraryLoanStatus": [
         "normal",
         "soon",
         "overdue",
         "other"
+      ],
+      "enum BridgeStudentKind": [
+        "undergraduate",
+        "graduate"
       ]
     },
     "client.dart": {
@@ -940,6 +960,8 @@
         "Future<BridgeAcademicTermsRefresh> examTermsCached ({required BridgeOfflineCache cache})",
         "Future<BridgeAcademicWeekRefresh> academicWeekCached ({required BridgeOfflineCache cache, required String term, required int week})",
         "Future<BridgeAcademicWeeksRefresh> academicWeeksCached ({required BridgeOfflineCache cache, required String term})",
+        "Future<BridgeAccountScope> accountScope ()",
+        "Future<BridgeAccountScope> setCampusPreference ({required BridgeCampusPreference preference})",
         "Future<BridgeAgendaSyncReport> createAgendaSyncConfirmed ({required BridgeAgendaSyncService service, required BridgeAgendaTime now, required BridgeAgendaSyncScope scope})",
         "Future<BridgeAgendaSyncReport> syncAgenda ({required BridgeAgendaSyncService service, required BridgeAgendaSyncAction action, required BridgeAgendaTime now})",
         "Future<BridgeBhpanCapabilities> bhpanCapabilities ()",
@@ -3957,5 +3979,5 @@
       ]
     }
   },
-  "version": 95
+  "version": 96
 }

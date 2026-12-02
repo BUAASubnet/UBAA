@@ -13,7 +13,8 @@ import 'package:ubaa_test_support/async_pause.dart';
 import 'package:ubaa_test_support/materials.dart';
 import 'package:ubaa_test_support/recovery.dart';
 
-import '../../support/bridge/fixtures.dart' show currentBridgeContractVersion;
+import '../../support/bridge/fixtures.dart'
+    show currentBridgeContractVersion, FixtureBridgeAccountScope;
 
 void main() {
   final api = _Api();
@@ -243,7 +244,7 @@ class _NativeSharedAccount implements BridgeSharedAccount {
   bool get isDisposed => disposed;
 }
 
-class _Client implements BridgeClient {
+class _Client with FixtureBridgeAccountScope {
   String? expectedUsername;
   AsyncPause? bindPause;
   final ticketAccounts = <String?>[];

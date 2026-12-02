@@ -101,6 +101,7 @@ Set<String> _producedReasons(Map<String, String> sources) {
         r'with_diagnostic(?:_default)?|local_diagnostic',
         1,
         forwarded: switch (path) {
+          '${_core}features/campus_scope.rs' ||
           '${_core}features/msa/mod.rs' ||
           '${_core}features/finance/parser.rs' ||
           '${_core}features/spoc/classroom.rs' ||
@@ -112,6 +113,8 @@ Set<String> _producedReasons(Map<String, String> sources) {
           _ => {},
         },
       ),
+    for (final source in sources.values)
+      ..._fixedArguments(source, 'require_direct_only_campus_route', 1),
     for (final MapEntry(key: path, value: source) in sources.entries)
       if (path.startsWith('${_core}features/finance/'))
         ..._fixedArguments(
@@ -319,6 +322,17 @@ void main() {
     };
     expect(_producedReasons(fixture).difference(_producedReasons(sources)), {
       'synthetic_signature_null',
+    });
+  });
+
+  test('杭州专用路线限制从调用点提取固定原因', () {
+    final fixture = {
+      ...sources,
+      '${_core}features/fixture_campus.rs':
+          'require_direct_only_campus_route(runtime, "synthetic_campus_route", "合成提示")',
+    };
+    expect(_producedReasons(fixture).difference(_producedReasons(sources)), {
+      'synthetic_campus_route',
     });
   });
 

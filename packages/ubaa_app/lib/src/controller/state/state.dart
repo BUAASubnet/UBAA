@@ -91,6 +91,24 @@ abstract class ControllerState extends ControllerOperations {
   }
 
   @internal
+  AccountScope internalAccountScope = AccountScope.initial;
+
+  AccountScope get accountScope => internalAccountScope;
+
+  @internal
+  void internalResetAccountScope();
+
+  @internal
+  Future<void> internalSyncAccountScope();
+
+  @internal
+  void internalReplaceSessionBackend(UbaaBackend backend) {
+    internalClearCurrentSessionGrant();
+    internalSessionLifecycle.replaceBackend(backend);
+    internalResetAccountScope();
+  }
+
+  @internal
   UbaaBackend get internalBackend => internalSessionLifecycle.backend;
 
   @internal

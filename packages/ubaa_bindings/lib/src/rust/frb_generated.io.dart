@@ -956,6 +956,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCampusAmount dco_decode_box_autoadd_bridge_campus_amount(dynamic raw);
 
   @protected
+  BridgeCampusArea dco_decode_box_autoadd_bridge_campus_area(dynamic raw);
+
+  @protected
   BridgeCampusMetricFailure dco_decode_box_autoadd_bridge_campus_metric_failure(
     dynamic raw,
   );
@@ -1142,6 +1145,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeStudentKind dco_decode_box_autoadd_bridge_student_kind(dynamic raw);
+
+  @protected
   BridgeTeachingWeekInput dco_decode_box_autoadd_bridge_teaching_week_input(
     dynamic raw,
   );
@@ -1220,6 +1226,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAcademicWeeksRefresh dco_decode_bridge_academic_weeks_refresh(
     dynamic raw,
   );
+
+  @protected
+  BridgeAccountScope dco_decode_bridge_account_scope(dynamic raw);
 
   @protected
   BridgeActionEligibility dco_decode_bridge_action_eligibility(dynamic raw);
@@ -1800,6 +1809,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCampusAmountMetric dco_decode_bridge_campus_amount_metric(dynamic raw);
 
   @protected
+  BridgeCampusArea dco_decode_bridge_campus_area(dynamic raw);
+
+  @protected
   BridgeCampusCacheQuery dco_decode_bridge_campus_cache_query(dynamic raw);
 
   @protected
@@ -1817,6 +1829,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCampusMetricsResult dco_decode_bridge_campus_metrics_result(
     dynamic raw,
   );
+
+  @protected
+  BridgeCampusPreference dco_decode_bridge_campus_preference(dynamic raw);
 
   @protected
   BridgeCampusRefresh dco_decode_bridge_campus_refresh(dynamic raw);
@@ -2757,6 +2772,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeSpocSubmittedFile dco_decode_bridge_spoc_submitted_file(dynamic raw);
 
   @protected
+  BridgeStudentKind dco_decode_bridge_student_kind(dynamic raw);
+
+  @protected
   BridgeTeachingWeekInput dco_decode_bridge_teaching_week_input(dynamic raw);
 
   @protected
@@ -3523,6 +3541,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeCampusArea? dco_decode_opt_box_autoadd_bridge_campus_area(dynamic raw);
+
+  @protected
   BridgeCampusMetricFailure?
   dco_decode_opt_box_autoadd_bridge_campus_metric_failure(dynamic raw);
 
@@ -3651,6 +3672,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeSpocSubmittedFile?
   dco_decode_opt_box_autoadd_bridge_spoc_submitted_file(dynamic raw);
+
+  @protected
+  BridgeStudentKind? dco_decode_opt_box_autoadd_bridge_student_kind(
+    dynamic raw,
+  );
 
   @protected
   BridgeUserProfile? dco_decode_opt_box_autoadd_bridge_user_profile(
@@ -4582,6 +4608,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeCampusArea sse_decode_box_autoadd_bridge_campus_area(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeCampusMetricFailure sse_decode_box_autoadd_bridge_campus_metric_failure(
     SseDeserializer deserializer,
   );
@@ -4816,6 +4847,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeStudentKind sse_decode_box_autoadd_bridge_student_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeTeachingWeekInput sse_decode_box_autoadd_bridge_teaching_week_input(
     SseDeserializer deserializer,
   );
@@ -4896,6 +4932,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAcademicWeeksRefresh sse_decode_bridge_academic_weeks_refresh(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAccountScope sse_decode_bridge_account_scope(
     SseDeserializer deserializer,
   );
 
@@ -5666,6 +5707,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeCampusArea sse_decode_bridge_campus_area(SseDeserializer deserializer);
+
+  @protected
   BridgeCampusCacheQuery sse_decode_bridge_campus_cache_query(
     SseDeserializer deserializer,
   );
@@ -5687,6 +5731,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCampusMetricsResult sse_decode_bridge_campus_metrics_result(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCampusPreference sse_decode_bridge_campus_preference(
     SseDeserializer deserializer,
   );
 
@@ -6955,6 +7004,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeStudentKind sse_decode_bridge_student_kind(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeTeachingWeekInput sse_decode_bridge_teaching_week_input(
     SseDeserializer deserializer,
   );
@@ -7943,6 +7997,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeCampusArea? sse_decode_opt_box_autoadd_bridge_campus_area(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeCampusMetricFailure?
   sse_decode_opt_box_autoadd_bridge_campus_metric_failure(
     SseDeserializer deserializer,
@@ -8105,6 +8164,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeSpocSubmittedFile?
   sse_decode_opt_box_autoadd_bridge_spoc_submitted_file(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeStudentKind? sse_decode_opt_box_autoadd_bridge_student_kind(
     SseDeserializer deserializer,
   );
 
@@ -9167,6 +9231,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_campus_area(
+    BridgeCampusArea self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_campus_metric_failure(
     BridgeCampusMetricFailure self,
     SseSerializer serializer,
@@ -9431,6 +9501,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_student_kind(
+    BridgeStudentKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_teaching_week_input(
     BridgeTeachingWeekInput self,
     SseSerializer serializer,
@@ -9529,6 +9605,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_academic_weeks_refresh(
     BridgeAcademicWeeksRefresh self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_account_scope(
+    BridgeAccountScope self,
     SseSerializer serializer,
   );
 
@@ -10481,6 +10563,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_campus_area(
+    BridgeCampusArea self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_campus_cache_query(
     BridgeCampusCacheQuery self,
     SseSerializer serializer,
@@ -10507,6 +10595,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_campus_metrics_result(
     BridgeCampusMetricsResult self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_campus_preference(
+    BridgeCampusPreference self,
     SseSerializer serializer,
   );
 
@@ -12074,6 +12168,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_student_kind(
+    BridgeStudentKind self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_teaching_week_input(
     BridgeTeachingWeekInput self,
     SseSerializer serializer,
@@ -13238,6 +13338,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_campus_area(
+    BridgeCampusArea? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_campus_metric_failure(
     BridgeCampusMetricFailure? self,
     SseSerializer serializer,
@@ -13414,6 +13520,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_spoc_submitted_file(
     BridgeSpocSubmittedFile? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_student_kind(
+    BridgeStudentKind? self,
     SseSerializer serializer,
   );
 

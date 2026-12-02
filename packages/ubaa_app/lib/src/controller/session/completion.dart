@@ -98,6 +98,7 @@ mixin ControllerAuthenticationCompletion on ControllerState {
     if (internalUser?.username != null && internalUser!.username != username ||
         internalLocalAccount != null &&
             internalLocalAccount!.username != username) {
+      internalResetAccountScope();
       internalWriteCoordinator.clearLibraryReadbacks();
     }
     if (internalLocalAccount != null &&
@@ -159,6 +160,8 @@ mixin ControllerAuthenticationCompletion on ControllerState {
       username: username,
       retainSession: input.rememberPassword,
     );
+    if (!current()) return;
+    await internalSyncAccountScope();
     if (!current()) return;
     if (internalError == null) internalAutomaticCredentialBlocked = false;
     internalManualAuthenticationRequired = false;

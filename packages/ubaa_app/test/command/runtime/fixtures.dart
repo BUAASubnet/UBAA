@@ -12,7 +12,8 @@ import 'package:ubaa_platform/shared_accounts.dart';
 import '../../../../ubaa_platform/test/support/shared_account_worker.dart'
     show syntheticWindowsMaterials;
 import '../../../../ubaa_platform/test/support/test_tmp.dart';
-import '../../support/bridge/fixtures.dart' show currentBridgeContractVersion;
+import '../../support/bridge/fixtures.dart'
+    show currentBridgeContractVersion, FixtureBridgeAccountScope;
 
 class FakeBridgeOpaque {
   @override
@@ -212,7 +213,8 @@ class FakeCommand extends FakeBridgeOpaque implements BridgeCommand {
   }
 }
 
-class FakeCommandClient extends FakeBridgeOpaque implements BridgeClient {
+class FakeCommandClient extends FakeBridgeOpaque
+    with FixtureBridgeAccountScope {
   FakeCommandClient(this.invoke);
   final Future<BridgeCommandAttempt> Function(int attempt) invoke;
   int attempts = 0, recoveries = 0, logins = 0, disposals = 0, logouts = 0;

@@ -37,6 +37,7 @@ Future<void> bridgeSharedLogout(
     }
   }
 
+  backend.resetAccountScope();
   backend.cache.generation++;
   backend.cache.targetAccountId = null;
   try {

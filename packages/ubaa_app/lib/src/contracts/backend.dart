@@ -112,6 +112,12 @@ abstract interface class CampusAccountBackend {
   CampusAccountService get campusAccount;
 }
 
+/// 当前账号的学段、校区识别与本次会话校区偏好。
+abstract interface class AccountScopeBackend {
+  Future<AccountScope> accountScope();
+  Future<AccountScope> setCampusPreference(CampusPreference preference);
+}
+
 abstract interface class FinanceBackend {
   FinanceService get finance;
 }

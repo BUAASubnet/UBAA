@@ -10,10 +10,11 @@ import '../support/bridge/fixtures.dart'
         FixtureFakeCancellationProjectionClient,
         FixtureFakeCgyyCommitClient,
         FixtureFakeYgdkRecordsClient,
+        FixtureBridgeAccountScope,
         currentBridgeContractVersion,
         fixtureWriteIntent;
 
-class _LibraryLoansClient implements BridgeClient {
+class _LibraryLoansClient with FixtureBridgeAccountScope {
   BridgeLibraryLoanRenewRequest? prepared;
 
   @override

@@ -13,6 +13,9 @@ import 'package:ubaa_platform/ubaa_platform.dart'
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import 'crash_handlers.dart';
+import 'startup_feedback.dart';
+
+export 'startup_feedback.dart' show UbaaBootSplash;
 
 part 'app_service.dart';
 part 'callbacks.dart';
@@ -45,8 +48,8 @@ Future<void> bootstrapUbaaHost({
   ensureFlutterInitialized();
   final preferences = preferenceValues ?? PluginPreferenceValues();
   final information = appInformation ?? SystemAppInformation();
-  final diagnostics = _newStartupDiagnostics(preferences);
-  unawaited(_readDiagnosticVersion(diagnostics, information));
+  final diagnostics = newStartupDiagnostics(preferences);
+  unawaited(readDiagnosticVersion(diagnostics, information));
   final (themeMode, accent) = await _readStartupAppearance(
     preferences,
     readThemeMode,
@@ -85,14 +88,14 @@ Future<void> bootstrapUbaaHost({
   void showSplash() =>
       runApplication(UbaaBootSplash(themeMode: themeMode, accent: accent));
   void showFailure(Object error, StackTrace stackTrace) {
-    final failure = _recordStartupError(diagnostics, stage, error, stackTrace);
+    final failure = recordStartupError(diagnostics, stage, error, stackTrace);
     runApplication(
-      _startupApplication(
+      startupApplication(
         themeMode: themeMode,
         accent: accent,
         reportExporter: reportExporter,
         openLink: information.open,
-        home: _StartupFailure(
+        home: StartupFailure(
           error: failure,
           stage: stage,
           diagnostics: diagnostics,
@@ -162,24 +165,6 @@ Future<T> _readStartupPreference<T>(
   } on Object {
     return fallback;
   }
-}
-
-/// 启动页使用首帧前读出的主题，与宿主保持一致。
-class UbaaBootSplash extends StatelessWidget {
-  const UbaaBootSplash({
-    super.key,
-    this.themeMode = ThemeMode.system,
-    this.accent = UbaaAccent.blue,
-  });
-  final ThemeMode themeMode;
-  final UbaaAccent accent;
-
-  @override
-  Widget build(BuildContext context) => _startupApplication(
-    themeMode: themeMode,
-    accent: accent,
-    home: const UbaaSplashView(),
-  );
 }
 
 /// Flutter 与 HarmonyOS 共用的应用组合根。

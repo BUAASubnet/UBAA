@@ -398,6 +398,8 @@ mixin ControllerOfflineStartup on ControllerState {
           case final ConfirmedAppServiceAccountBackend service) {
         service.confirmAppServiceAccount();
       }
+      await internalSyncAccountScope();
+      if (!current()) return;
       unawaited(internalAutomaticSchoolAction(internalQueueProfileRefresh));
       // 共享身份重绑后使用新读取修订，避免合并到已撤销的旧任务。
       unawaited(internalLoadWriteReadbacks(force: sharedBindingRebound));

@@ -1,5 +1,5 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'infrastructure/preferences.dart';
+import 'preferences.dart';
 
 /// 只保存功能标识的本机导航偏好，不保存页面内容或查询参数。
 abstract interface class RecentFeatureStore {

@@ -9,8 +9,10 @@ class GuardedCampusAccountService implements CampusAccountService {
     this.current, {
     this.onRejected,
     this.read,
+    this.syncAccountScope,
   });
   final ServiceRead? read;
+  final Future<void> Function()? syncAccountScope;
   final CampusAccountService delegate;
   final bool Function() current;
   final void Function(Object)? onRejected;
@@ -42,6 +44,7 @@ class GuardedCampusAccountService implements CampusAccountService {
   Future<CampusAccountSnapshot> cached() async {
     if (!current()) return const CampusAccountSnapshot();
     final value = await delegate.cached();
+    if (current() && value.identity != null) await syncAccountScope?.call();
     return current() ? value : const CampusAccountSnapshot();
   }
 
@@ -55,17 +58,22 @@ class GuardedCampusAccountService implements CampusAccountService {
   }
 
   @override
-  Future<PortalIdentity> identity() => _read(
-    RecoveryTarget.portal,
-    DiagnosticOperation.portalIdentity,
-    delegate.identity,
-  );
+  Future<PortalIdentity> identity() =>
+      _readPortal(DiagnosticOperation.portalIdentity, delegate.identity);
   @override
-  Future<CampusMetrics> metrics() => _read(
-    RecoveryTarget.portal,
-    DiagnosticOperation.portalMetrics,
-    delegate.metrics,
-  );
+  Future<CampusMetrics> metrics() =>
+      _readPortal(DiagnosticOperation.portalMetrics, delegate.metrics);
+
+  Future<T> _readPortal<T>(
+    DiagnosticOperation operation,
+    Future<T> Function() call,
+  ) async {
+    final value = await _read(RecoveryTarget.portal, operation, call);
+    if (current()) await syncAccountScope?.call();
+    _check();
+    return value;
+  }
+
   @override
   Future<NetworkUsage> networkUsage() => _read(
     RecoveryTarget.network,

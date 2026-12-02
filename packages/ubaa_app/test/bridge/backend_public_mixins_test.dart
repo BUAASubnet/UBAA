@@ -1,8 +1,8 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_bindings/ubaa_bindings.dart';
 
-import '../support/bridge/fixtures.dart' show currentBridgeContractVersion;
+import '../support/bridge/fixtures.dart'
+    show currentBridgeContractVersion, FixtureBridgeAccountScope;
 
 void main() {
   test('包入口的两个 Bridge mixin 保留公开生命周期接口', () async {
@@ -28,7 +28,7 @@ void main() {
   });
 }
 
-class _Client implements BridgeClient {
+class _Client with FixtureBridgeAccountScope {
   bool ended = false;
   bool disposed = false;
 

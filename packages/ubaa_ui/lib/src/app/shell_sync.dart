@@ -8,9 +8,20 @@ extension UbaaShellSync on _UbaaMainShellState {
       _selectedIndex == UiDestination.me.index;
   void _resetCampusAccount({bool keepContent = false}) =>
       _campusLoader.bind(widget.campusAccountService, keepContent: keepContent);
-  void _ensureCampusAccountLoaded() {
-    _campusLoader.ensure(online: !widget.connecting);
+  void _afterCampusFrame(VoidCallback action) =>
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) action();
+      });
+
+  void _updateCampusArea() {
+    final area = AccountScopeScope.effectiveScopeOf(context).effectiveCampus;
+    if (_campusLoader.bindCampus(area, visible: _onMeTab)) {
+      _afterCampusFrame(() => unawaited(_refreshCampusAccount()));
+    }
   }
+
+  void _ensureCampusAccountLoaded() =>
+      _campusLoader.ensure(online: !widget.connecting);
 
   Future<void> _refreshCampusAccount() =>
       widget.connecting ? Future.value() : _campusLoader.refresh();

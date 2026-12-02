@@ -12,7 +12,8 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/materials.dart';
 import 'package:ubaa_test_support/recovery.dart';
 
-import '../../support/bridge/fixtures.dart' show currentBridgeContractVersion;
+import '../../support/bridge/fixtures.dart'
+    show currentBridgeContractVersion, FixtureBridgeAccountScope;
 
 void main() {
   test('D1 不记住密码的手动登录可以刷新完整首页', () async {
@@ -663,7 +664,7 @@ const _disposed = BackendException(
   clientDisposed: true,
 );
 
-class _DisposedBatchClient implements BridgeClient {
+class _DisposedBatchClient with FixtureBridgeAccountScope {
   @override
   int contractVersion() => currentBridgeContractVersion;
 

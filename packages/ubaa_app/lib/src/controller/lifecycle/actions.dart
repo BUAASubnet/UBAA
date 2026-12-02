@@ -277,8 +277,7 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
         }
         return false;
       }
-      internalClearCurrentSessionGrant();
-      internalSessionLifecycle.replaceBackend(replacement);
+      internalReplaceSessionBackend(replacement);
       if (internalPrivacyAccepted &&
           replacement is HostPrivacyAppServiceBackend) {
         (replacement as HostPrivacyAppServiceBackend).allowHostPrivacy();
@@ -406,6 +405,7 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
   @internal
   void internalSetPhase(AppPhase phase) {
     if (phase == AppPhase.login) {
+      internalResetAccountScope();
       internalCacheLifecycle.invalidateReads();
       internalSessionLifecycle.invalidate();
       internalYgdkGeneration++;

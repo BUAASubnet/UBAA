@@ -117,6 +117,9 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String term,
   });
 
+  /// 读取当前账号的学段与校区作用域。
+  Future<BridgeAccountScope> accountScope();
+
   /// 校验本机持有的会话。
   ///
   /// # Errors
@@ -1178,6 +1181,11 @@ abstract class BridgeClient implements RustOpaqueInterface {
   });
 
   Future<BridgeRoutedWeeks> scheduleWeeks({required String term});
+
+  /// 更新当前账号的校区偏好并返回更新后的作用域。
+  Future<BridgeAccountScope> setCampusPreference({
+    required BridgeCampusPreference preference,
+  });
 
   /// 等待在途操作收尾后保存全局策略、清除 feature override 并重开 Core client。
   ///

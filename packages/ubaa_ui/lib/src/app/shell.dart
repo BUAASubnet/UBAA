@@ -72,6 +72,7 @@ import '../features/coursework/assignment_view.dart' show AssignmentDetailView;
 import '../common/read_navigator.dart'
     show FeatureReadNavigator, FeatureReadNavigatorState, FeatureReadPage;
 import 'account/campus_account_loader.dart';
+import 'account/account_scope.dart' show AccountScopeScope;
 
 part 'shell_write.dart';
 part 'shell_navigation.dart';
@@ -383,9 +384,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
   late final _campusLoader = CampusAccountLoader(
     service: widget.campusAccountService,
     now: () => (widget.homeClock ?? clock).now(),
-    changed: () {
-      if (mounted) setState(() {});
-    },
+    changed: () => mounted ? setState(() {}) : null,
   );
   void _updateShell(VoidCallback change) => setState(change);
   CourseHubPage? _hubPage;
@@ -428,11 +427,13 @@ class _UbaaMainShellState extends WidgetNavigationState {
     unawaited(_loadReminderSettings());
     unawaited(_loadBykcFilters());
     unawaited(_loadRecentFeatures());
-    if (_onMeTab) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => mounted ? _ensureCampusAccountLoaded() : null,
-      );
-    }
+    if (_onMeTab) _afterCampusFrame(_ensureCampusAccountLoaded);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _updateCampusArea();
   }
 
   @override
@@ -460,28 +461,15 @@ class _UbaaMainShellState extends WidgetNavigationState {
         oldWidget.routePolicy != widget.routePolicy ||
         !identical(oldWidget.bhpanService, widget.bhpanService))
       _bhpanModalScope.value++;
-    if (accountChanged ||
-        oldWidget.routePolicy != widget.routePolicy ||
-        oldWidget.businessCacheEpoch != widget.businessCacheEpoch ||
-        !identical(
-          oldWidget.campusAccountService,
-          widget.campusAccountService,
-        )) {
-      _resetCampusAccount(keepContent: !contentChanged);
-      if (_onMeTab) {
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => mounted ? _ensureCampusAccountLoaded() : null,
-        );
-      }
+    final oldCampus = oldWidget.campusAccountService;
+    final campusChanged =
+        contentChanged || !identical(oldCampus, widget.campusAccountService);
+    if (campusChanged) _resetCampusAccount(keepContent: !contentChanged);
+    if ((_onMeTab || _campusLoader.campusRefreshPending) &&
+        (campusChanged || oldWidget.connecting && !widget.connecting)) {
+      _afterCampusFrame(_ensureCampusAccountLoaded);
     }
-    if (oldWidget.connecting && !widget.connecting && _onMeTab) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _ensureCampusAccountLoaded();
-      });
-    }
-    if (accountChanged ||
-        oldWidget.routePolicy != widget.routePolicy ||
-        oldWidget.businessCacheEpoch != widget.businessCacheEpoch) {
+    if (contentChanged) {
       _hubPage = null;
       _refreshes.clear();
       _readPageKeys[FeatureId.bykc]?.currentState?.cancelBykcCourseWrite();
@@ -507,8 +495,6 @@ class _UbaaMainShellState extends WidgetNavigationState {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _hubVisible) widget.onNeedCourseHub?.call();
         });
-    }
-    if (accountChanged) {
       _recentRevision++;
       _recentFeatures = [];
       unawaited(_loadRecentFeatures());
@@ -579,7 +565,6 @@ class _UbaaMainShellState extends WidgetNavigationState {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 600;
-    const maxContentWidth = UbaaTheme.pageMaxWidth;
     if (_openedFeature case final feature?) _visitedFeatures.add(feature);
     final pages = _visitedFeatures.toList(growable: false);
     final body = IndexedStack(
@@ -655,7 +640,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
                     if (wide)
                       homeRailScroll(context, _buildRailContent(context)),
                     uiShellContent(
-                      maxWidth: maxContentWidth,
+                      maxWidth: UbaaTheme.pageMaxWidth,
                       wide: wide,
                       header:
                           _selectedIndex != UiDestination.agenda.index ||

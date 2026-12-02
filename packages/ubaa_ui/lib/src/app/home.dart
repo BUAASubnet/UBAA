@@ -13,6 +13,7 @@ import '../features/home/todo_card.dart';
 import '../features/home/todo_grid.dart';
 import '../shared/loading.dart' show LoadingPlaceholder;
 import '../features/grades/notice.dart' show GradeScoreBanner;
+import 'account/account_scope.dart' show AccountScopeScope;
 import 'app_service/notices.dart' show AppServiceNoticeList, AppServiceNotices;
 import '../shared/feature_catalog.dart' show uiFeatureIcon;
 import '../shared/refresh.dart' show PullToRefresh;
@@ -153,13 +154,18 @@ class HomeViewState extends State<HomeView> {
       onOpenSchedule: () => widget.onFeatureTap(FeatureId.schedule),
     );
     // 最近使用不足四个时用常用功能补齐，入口位置保持稳定。
-    final quick = <FeatureId>{
-      ...widget.recentFeatures,
-      FeatureId.schedule,
-      FeatureId.bykc,
-      FeatureId.classroom,
-      FeatureId.grades,
-    }.take(4).toList();
+    final scope = AccountScopeScope.effectiveScopeOf(context);
+    final quick =
+        <FeatureId>{
+              ...widget.recentFeatures,
+              FeatureId.schedule,
+              FeatureId.bykc,
+              FeatureId.classroom,
+              FeatureId.grades,
+            }
+            .where((feature) => featureAudience(feature).matches(scope))
+            .take(4)
+            .toList();
     final quickEntries = _QuickEntries(
       features: quick,
       onTap: widget.onFeatureTap,

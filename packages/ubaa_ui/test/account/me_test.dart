@@ -74,6 +74,7 @@ class _FakeCampusService implements CampusAccountService {
 Widget _app(
   CampusAccountService service, {
   String account = 'synthetic',
+  bool connecting = false,
   RoutePolicy routePolicy = RoutePolicy.auto,
   Clock? now,
   LibraryLoansReader? readLibraryLoans,
@@ -87,6 +88,7 @@ Widget _app(
   home: ShellFixture(
     user: UserSummary(username: account, displayName: '测试同学'),
     campusAccountService: service,
+    connecting: connecting,
     homeClock: now,
     readLibraryLoans: readLibraryLoans,
     onFeatureOpened: onFeatureOpened,
@@ -110,6 +112,46 @@ Future<void> _openMe(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('校区变化后重新读取已加载的校园账号数据', (tester) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final service = _FakeCampusService();
+    Future<void> mount(AccountScope scope, {bool connecting = false}) async {
+      await tester.pumpWidget(
+        AccountScopeScope(
+          controls: AccountScopeControls(scope: scope),
+          child: _app(service, connecting: connecting),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await mount(AccountScope.initial);
+    expect(service.calls, 0);
+    await _openMe(tester);
+    expect(service.calls, 1);
+    await tester.tap(find.byKey(const ValueKey('tab-首页')));
+    await tester.pumpAndSettle();
+
+    await mount(
+      const AccountScope(campusPreference: CampusPreference.hangzhou),
+    );
+    expect(service.calls, 2);
+    await mount(
+      const AccountScope(
+        academic: StudentKind.graduate,
+        campusPreference: CampusPreference.hangzhou,
+      ),
+    );
+    expect(service.calls, 2);
+
+    await mount(AccountScope.initial, connecting: true);
+    expect(service.calls, 2);
+    await mount(AccountScope.initial);
+    expect(service.calls, 3);
+  });
+
   testWidgets('点击待还图书打开当前借阅页面', (tester) async {
     final opened = <String>[];
     tester.view.physicalSize = const Size(390, 1600);

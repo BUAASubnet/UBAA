@@ -97,6 +97,7 @@ final class BridgeBackendLifecycle {
         _context.cache.targetAccountId = null;
       }
       final oldNative = _context.nativeAccount;
+      _context.selectAccountScopeOwner(binding.account.username);
       _context.sharedAccount = binding;
       _context.nativeAccount = native;
       _context.cache.handle = nextCache;
@@ -115,6 +116,7 @@ final class BridgeBackendLifecycle {
         } on BridgeError catch (error, stack) {
           Error.throwWithStackTrace(bridgeMapError(error), stack);
         }
+        _context.resetAccountScope();
         _context.sharedAccount = null;
         _context.nativeAccount?.dispose();
         _context.nativeAccount = null;
@@ -149,7 +151,10 @@ final class BridgeBackendLifecycle {
       : _context.client.exportRawDiagnostics();
 
   void endLocalSession() {
-    if (!_context.closed) _context.client.endLocalSession();
+    if (!_context.closed) {
+      _context.resetAccountScope();
+      _context.client.endLocalSession();
+    }
   }
 
   Future<void> deactivateOfflineAccount() {

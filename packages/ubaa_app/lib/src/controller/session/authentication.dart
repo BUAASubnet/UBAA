@@ -34,8 +34,10 @@ mixin ControllerAuthentication on ControllerState {
     internalInitialized = true;
     if (internalLocalAccountStore != null &&
         !internalManualAuthenticationRequired &&
-        await internalInitializeLocalHome())
+        await internalInitializeLocalHome()) {
+      if (internalPhase == AppPhase.home) unawaited(internalSyncAccountScope());
       return;
+    }
     final formRevision = internalLoginFormRevision;
     final activity = internalBeginOperationTransition(
       ControllerActivityKind.initialization,
@@ -60,13 +62,7 @@ mixin ControllerAuthentication on ControllerState {
         final user = await internalBackend.userInfo();
         if (!canContinue()) return;
         if (user != null) {
-          internalError = null;
-          internalUser = user;
-          internalReleaseLoginSecret();
-          scope = AsyncOperationScope.capture(this);
-          internalSetPhase(AppPhase.home);
-          if (scope.isCurrent)
-            unawaited(internalAutomaticSchoolAction(internalRefreshHome));
+          await _acceptRestoredUser(user, formRevision);
           return;
         }
       }
@@ -123,6 +119,19 @@ mixin ControllerAuthentication on ControllerState {
       }
     } finally {
       internalEndOperationTransition(activity);
+    }
+  }
+
+  Future<void> _acceptRestoredUser(UserSummary user, int formRevision) async {
+    internalError = null;
+    internalUser = user;
+    internalReleaseLoginSecret();
+    final scope = AsyncOperationScope.capture(this);
+    await internalSyncAccountScope();
+    if (!scope.isCurrent || internalNeedsManualLogin(formRevision)) return;
+    internalSetPhase(AppPhase.home);
+    if (scope.isCurrent) {
+      unawaited(internalAutomaticSchoolAction(internalRefreshHome));
     }
   }
 

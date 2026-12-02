@@ -9,7 +9,39 @@ import 'offline.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `cached_amount`, `cached_count`, `map_library_loans`, `merged_metrics`, `metrics`, `network_usage`, `profile`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+
+/// 当前账号的学段、校区及生效的校区。
+class BridgeAccountScope {
+  final BridgeStudentKind? academic;
+  final BridgeCampusArea? detectedCampus;
+  final BridgeCampusPreference campusPreference;
+  final BridgeCampusArea effectiveCampus;
+
+  const BridgeAccountScope({
+    this.academic,
+    this.detectedCampus,
+    required this.campusPreference,
+    required this.effectiveCampus,
+  });
+
+  @override
+  int get hashCode =>
+      academic.hashCode ^
+      detectedCampus.hashCode ^
+      campusPreference.hashCode ^
+      effectiveCampus.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAccountScope &&
+          runtimeType == other.runtimeType &&
+          academic == other.academic &&
+          detectedCampus == other.detectedCampus &&
+          campusPreference == other.campusPreference &&
+          effectiveCampus == other.effectiveCampus;
+}
 
 class BridgeCachedCampusSection {
   final BridgeCampusSection data;
@@ -78,6 +110,9 @@ class BridgeCampusAmountMetric {
           failure == other.failure &&
           fetchedAt == other.fetchedAt;
 }
+
+/// 账号所属或业务当前使用的校区。
+enum BridgeCampusArea { beijing, hangzhou }
 
 enum BridgeCampusCacheQuery { profile, metrics, networkUsage }
 
@@ -177,6 +212,9 @@ class BridgeCampusMetricsResult {
           data == other.data &&
           route == other.route;
 }
+
+/// 用户选择的校区。
+enum BridgeCampusPreference { auto, beijing, hangzhou }
 
 class BridgeCampusRefresh {
   final BridgeCampusSection data;
@@ -446,3 +484,6 @@ class BridgePortalProfileResult {
           data == other.data &&
           route == other.route;
 }
+
+/// 账号的学段。
+enum BridgeStudentKind { undergraduate, graduate }

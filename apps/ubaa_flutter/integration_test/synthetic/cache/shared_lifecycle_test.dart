@@ -28,6 +28,12 @@ class _LocalOnlyLogoutClient implements BridgeClient {
   @override
   int contractVersion() => _delegate.contractVersion();
   @override
+  Future<BridgeAccountScope> accountScope() => _delegate.accountScope();
+  @override
+  Future<BridgeAccountScope> setCampusPreference({
+    required BridgeCampusPreference preference,
+  }) => _delegate.setCampusPreference(preference: preference);
+  @override
   Future<BridgeRouteSettings> routeSettings() => _delegate.routeSettings();
   @override
   Future<void> bindSharedAccount({
