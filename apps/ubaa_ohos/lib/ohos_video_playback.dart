@@ -87,6 +87,7 @@ final class _OhosVideoPlayback implements VideoPlayback {
       isPlaying: value.isPlaying,
       isBuffering: value.isBuffering,
       rate: value.playbackSpeed,
+      volume: value.volume.clamp(0.0, 1.0),
       aspectRatio: value.size.isEmpty ? null : value.aspectRatio,
       error: value.hasError ? '视频播放失败' : null,
       isCompleted: value.isCompleted,
@@ -116,6 +117,10 @@ final class _OhosVideoPlayback implements VideoPlayback {
     if (!_rates.contains(rate)) throw const VideoPlaybackException('不支持此播放倍速');
     await _run(() => _controller.setPlaybackSpeed(rate));
   }
+
+  @override
+  Future<void> setVolume(double volume) =>
+      _run(() => _controller.setVolume(volume.clamp(0.0, 1.0).toDouble()));
 
   @override
   Widget buildView() =>

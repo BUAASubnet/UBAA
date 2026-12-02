@@ -101,7 +101,12 @@ final class MemoryVideoPlayback implements VideoPlayback {
     if (!_disposed) _state.value = value;
   }
 
-  void _update({Duration? position, bool? playing, double? rate}) {
+  void _update({
+    Duration? position,
+    bool? playing,
+    double? rate,
+    double? volume,
+  }) {
     if (_disposed) return;
     final value = _state.value;
     replaceState(
@@ -112,6 +117,7 @@ final class MemoryVideoPlayback implements VideoPlayback {
         isPlaying: playing ?? value.isPlaying,
         isBuffering: value.isBuffering,
         rate: rate ?? value.rate,
+        volume: volume ?? value.volume,
         aspectRatio: value.aspectRatio,
         error: value.error,
         isCompleted: value.isCompleted && position == null && playing != true,
@@ -136,6 +142,10 @@ final class MemoryVideoPlayback implements VideoPlayback {
     if (!_rates.contains(rate)) throw const VideoPlaybackException('不支持此播放倍速');
     _update(rate: rate);
   }
+
+  @override
+  Future<void> setVolume(double volume) async =>
+      _update(volume: volume.clamp(0.0, 1.0).toDouble());
 
   @override
   Widget buildView() => const SizedBox.shrink();

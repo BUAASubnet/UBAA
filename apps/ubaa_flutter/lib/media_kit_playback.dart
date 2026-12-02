@@ -142,6 +142,7 @@ final class _MediaKitVideoPlayback implements VideoPlayback {
         stream.playing,
         stream.buffering,
         stream.rate,
+        stream.volume,
         stream.videoParams,
         stream.completed,
       ])
@@ -202,6 +203,7 @@ final class _MediaKitVideoPlayback implements VideoPlayback {
       isPlaying: value.playing,
       isBuffering: value.buffering,
       rate: value.rate,
+      volume: (value.volume / 100).clamp(0.0, 1.0),
       aspectRatio: aspect == null || !aspect.isFinite || aspect <= 0
           ? null
           : (rotated ? 1 / aspect : aspect),
@@ -232,6 +234,10 @@ final class _MediaKitVideoPlayback implements VideoPlayback {
     if (!_rates.contains(rate)) throw const VideoPlaybackException('不支持此播放倍速');
     await _run(() => _player.setRate(rate));
   }
+
+  @override
+  Future<void> setVolume(double volume) =>
+      _run(() => _player.setVolume((volume.clamp(0.0, 1.0) * 100).toDouble()));
 
   @override
   Widget buildView() => _inactive ? const SizedBox.shrink() : _view;

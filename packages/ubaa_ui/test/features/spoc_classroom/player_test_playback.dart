@@ -105,6 +105,9 @@ final class _RecordedPlayback implements VideoPlayback {
   }
 
   @override
+  Future<void> setVolume(double volume) => memory.setVolume(volume);
+
+  @override
   Widget buildView() => SizedBox(key: ValueKey(url));
 
   @override

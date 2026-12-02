@@ -15,6 +15,7 @@ import '../coursework/spoc_classroom_access.dart'
 import 'classroom_format.dart';
 import 'classroom_panels.dart';
 import 'player_controls.dart';
+import 'player_gestures.dart' show ClassroomPlayerGestures;
 import 'slide_strip.dart';
 
 part 'player_view.dart';
@@ -55,7 +56,8 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
   final _attachedPlaybackViews = Map<ClassroomPlayer, int>.identity();
   final _retiringPlaybacks = Set<ClassroomPlayer>.identity();
   Future<Object?>? _releasingPlayback;
-  double _rate = 1;
+  final _rate = ValueNotifier<double>(1);
+  final _brightness = ValueNotifier<double>(1);
   bool? _terminalWasPlaying;
   final _teacherPosition = ValueNotifier(Duration.zero);
   ClassroomLoad<ClassroomTranscript>? _transcript;
@@ -85,6 +87,8 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
       _playbackView.dispose();
     });
     _teacherPosition.dispose();
+    _rate.dispose();
+    _brightness.dispose();
     _transcript?.dispose();
     _summary?.dispose();
     _slides?.dispose();
@@ -298,7 +302,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
         return;
       }
       _pendingPlayback = (playback: playback, generation: generation);
-      if (_rate != 1 && !_isLive) await playback.setRate(_rate);
+      if (_rate.value != 1 && !_isLive) await playback.setRate(_rate.value);
       if (!isCurrent()) return;
       if (play && !_isBackground(binding.lifecycleState)) {
         await playback.play();
@@ -398,9 +402,18 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
       _runCommand(playback, (generation) async {
         await playback.setRate(rate);
         if (_isCurrentPlayback(playback, generation)) {
-          setState(() => _rate = rate);
+          _rate.value = rate;
+          setState(() {});
         }
       });
+
+  Future<void> _setTemporaryRate(ClassroomPlayer playback, double? rate) =>
+      _runCommand(playback, (_) => playback.setRate(rate ?? _rate.value));
+
+  void _setVolume(ClassroomPlayer playback, double volume) {
+    if (_playback != playback) return;
+    unawaited(playback.setVolume(volume).catchError((_) {}));
+  }
 
   Future<void> _openExternally() async {
     final source = _source;
@@ -424,7 +437,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
         opaque: true,
         pageBuilder: (_, _, _) => _FullscreenPlayer(
           content: ListenableBuilder(
-            listenable: _playbackView,
+            listenable: Listenable.merge([_playbackView, _rate]),
             builder: (viewContext, _) => mounted
                 ? _videoContent(fullscreen: true)
                 : Center(
@@ -446,11 +459,13 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
       ClassroomPlayerControls(
         playback: playback,
         live: _isLive,
-        rate: _rate,
+        rate: _rate.value,
         rates: _capability?.supportedRates ?? const [1],
-        sources: _session?.sources ?? const [],
-        current: _source,
-        onSwitch: _switch,
+        sourceControl: (
+          sources: _session?.sources ?? const [],
+          current: _source,
+          onSwitch: _switch,
+        ),
         onRate: (rate) => _setRate(playback, rate),
         onPlay: (position) => _play(playback, startAt: position),
         onToggle: () => _togglePlay(playback),
@@ -460,6 +475,12 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
         onFullscreen: fullscreen
             ? () => Navigator.of(context, rootNavigator: true).maybePop()
             : _fullscreen,
+        gestures: ClassroomPlayerGestures(
+          brightness: _brightness,
+          onBrightness: (value) => _brightness.value = value,
+          onVolume: (value) => _setVolume(playback, value),
+          onTemporaryRate: (rate) => _setTemporaryRate(playback, rate),
+        ),
       );
 
   @override
@@ -486,7 +507,8 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
               _subtitle(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 13.5,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
@@ -614,6 +636,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
       final controls = _controlsFor(playback, fullscreen: fullscreen);
       return _PlaybackView(
         playback: playback,
+        brightness: _brightness,
         controls: fullscreen ? SafeArea(child: controls) : controls,
         onAttach: _attachPlaybackView,
         onDetach: _detachPlaybackView,
@@ -712,14 +735,14 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
             ?uiNonBlank(widget.session.room),
             ?uiNonBlank(widget.session.lecturer),
           ].join(' · '),
-          style: theme.textTheme.bodySmall?.copyWith(
+          style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: 12),
         Text(
           '直播结束后，回放、逐字稿和摘要一般会在课后陆续生成。',
-          style: theme.textTheme.bodySmall?.copyWith(
+          style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),

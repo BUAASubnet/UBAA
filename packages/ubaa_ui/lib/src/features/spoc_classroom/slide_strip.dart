@@ -80,7 +80,7 @@ class _ClassroomSlideStripState extends State<ClassroomSlideStrip> {
       if (slides.isEmpty) return const SizedBox.shrink();
       final colors = Theme.of(context).colorScheme;
       return SizedBox(
-        height: 54 + 18 + 16,
+        height: 54 + 22 + 16,
         child: ListView.separated(
           controller: _scroll,
           scrollDirection: Axis.horizontal,
@@ -118,6 +118,7 @@ class _ClassroomSlideStripState extends State<ClassroomSlideStrip> {
                           slide.thumbUrl,
                           fit: BoxFit.cover,
                           width: _thumbWidth,
+                          cacheWidth: 192,
                           errorBuilder: (_, _, _) => ColoredBox(
                             color: colors.surfaceContainerHighest,
                             child: Icon(
@@ -131,7 +132,10 @@ class _ClassroomSlideStripState extends State<ClassroomSlideStrip> {
                       const SizedBox(height: 2),
                       Text(
                         mediaClock(Duration(milliseconds: slide.offsetMs)),
-                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        maxLines: 1,
+                        softWrap: false,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          fontSize: 13,
                           color: active
                               ? colors.primary
                               : colors.onSurfaceVariant,
