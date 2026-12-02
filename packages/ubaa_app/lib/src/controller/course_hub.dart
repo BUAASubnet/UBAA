@@ -248,7 +248,10 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
       if (_localWork case final work?) work,
       if (_online) ...[
         _loadCatalog(),
-        app.refreshHome(only: [FeatureId.spoc, FeatureId.judge]),
+        app.refreshHome(
+          only: [FeatureId.spoc, FeatureId.judge],
+          judgeFirstBatch: true,
+        ),
       ],
     ]);
   }
@@ -323,7 +326,7 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
       sources[source] = CourseHubSourceStatus(switch (snap.status) {
         FeatureLoadStatus.idle => CourseHubSourceState.notLoaded,
         FeatureLoadStatus.loading =>
-          snap.details.isEmpty
+          source == CourseHubSource.judgeAssignments || snap.details.isEmpty
               ? CourseHubSourceState.loading
               : CourseHubSourceState.partial,
         FeatureLoadStatus.failure => CourseHubSourceState.failed,

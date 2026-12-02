@@ -7,7 +7,12 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'support/controller/grades.dart';
 
 class _Backend extends FixtureGradesBackend
-    implements CourseHubBackend, SpocFilesBackend, SpocFilesService {
+    implements
+        CourseHubBackend,
+        SpocFilesBackend,
+        SpocFilesService,
+        ProgressiveReadBackend,
+        ConcurrentReadBackend {
   @override
   SpocFilesService get spocFiles => this;
   @override
@@ -17,6 +22,8 @@ class _Backend extends FixtureGradesBackend
   bool emptyWeeks = false;
   ConnectionMode readRoute = ConnectionMode.direct;
   Completer<List<String>>? overrideRead;
+  final assignmentTasks = <FeatureId, _AssignmentTask>{};
+  final judgeQueries = <FeatureQuery?>[];
   final writes = <bool>[];
   Completer<void>? saving;
   @override
@@ -73,16 +80,82 @@ class _Backend extends FixtureGradesBackend
   }
 
   @override
+  Future<FeatureReadTask?> beginFeatureRead(
+    FeatureId feature,
+    FeatureQuery? query,
+  ) async {
+    final task = assignmentTasks[feature];
+    if (feature == FeatureId.judge && task != null) judgeQueries.add(query);
+    return task;
+  }
+
+  @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+class _AssignmentTask implements FeatureReadTask {
+  _AssignmentTask(int count)
+    : batches = List.generate(count, (_) => Completer<FeatureReadBatch>());
+
+  final List<Completer<FeatureReadBatch>> batches;
+  int calls = 0;
+
+  @override
+  Future<FeatureReadBatch> next() => batches[calls++].future;
+
+  @override
+  void cancel() {
+    for (final batch in batches) {
+      if (!batch.isCompleted) {
+        batch.complete(
+          const FeatureReadBatch(FeatureResult.empty(), finished: true),
+        );
+      }
+    }
+  }
+}
+
+FeatureResult _judgeResult(String title, {required bool complete}) =>
+    FeatureResult.success(
+      details: [
+        FeatureDetail(
+          title: title,
+          presentation: JudgeAssignmentPresentation(
+            courseId: 'judge',
+            courseName: '合成课程',
+            assignmentId: 'item',
+            totalProblems: 1,
+            submittedCount: 0,
+            status: AssignmentSubmissionStatus.unsubmitted,
+            statusText: '未交',
+          ),
+        ),
+      ],
+      resolvedRoute: ConnectionMode.direct,
+      evidence: DataEvidence(
+        accountId: 'synthetic',
+        origin: DataOrigin.persisted,
+        fetchedAt: DateTime.utc(2026, 9, 7),
+        complete: complete,
+        savedForOffline: true,
+      ),
+    );
+
 class _Controller extends AppController {
   _Controller(_Backend backend) : super(backend: backend);
+  bool readAssignments = false;
   @override
   String get cacheAccountId => user?.username ?? 'synthetic';
   @override
-  Future<void> refreshHome({Iterable<FeatureId>? only}) async {
+  Future<void> refreshHome({
+    Iterable<FeatureId>? only,
+    bool judgeFirstBatch = false,
+  }) async {
     expect(only, [FeatureId.spoc, FeatureId.judge]);
+    expect(judgeFirstBatch, isTrue);
+    if (readAssignments) {
+      await super.refreshHome(only: only, judgeFirstBatch: judgeFirstBatch);
+    }
   }
 }
 
@@ -171,6 +244,96 @@ void main() {
       CourseHubSourceState.partial,
     );
   });
+  for (final cached in [false, true]) {
+    test('学习页等待本地、SPOC 和希冀首批，希冀后续继续发布（缓存=$cached）', () async {
+      app.readAssignments = true;
+      if (cached) {
+        final previous = _judgeResult('缓存作业', complete: true);
+        app.internalHomeDefaults[FeatureId.judge] = FeatureSnapshot(
+          feature: FeatureId.judge,
+          status: FeatureLoadStatus.success,
+          details: previous.details,
+          evidence: previous.evidence,
+          resolvedRoute: previous.resolvedRoute,
+        );
+      }
+      backend.onAcademicIdentity!(false);
+      hub.ensureLoaded();
+      await settle();
+      expect(hub.value.courses.single.name, '合成课程');
+      final local = backend.overrideRead = Completer<List<String>>();
+      final catalog = Completer<List<SpocCourse>>();
+      backend.catalog = () => catalog.future;
+      final spoc = backend.assignmentTasks[FeatureId.spoc] = _AssignmentTask(2);
+      final judge = backend.assignmentTasks[FeatureId.judge] = _AssignmentTask(
+        2,
+      );
+      var completed = false;
+      final refresh = hub.refresh().then((_) => completed = true);
+      await settle();
+      expect(backend.judgeQueries.single!.refreshIndices, isTrue);
+      expect(backend.judgeQueries.single!.refreshActiveDetails, isTrue);
+      expect(judge.calls, 1);
+      expect(spoc.calls, 1);
+
+      void releaseJudgeFirstBatch() {
+        judge.batches.first.complete(
+          FeatureReadBatch(
+            _judgeResult('首批作业', complete: false),
+            finished: false,
+          ),
+        );
+      }
+
+      if (!cached) {
+        releaseJudgeFirstBatch();
+        local.complete([]);
+        catalog.complete(const [
+          SpocCourse(courseId: 'k', name: '合成课程', courseCode: 'A'),
+        ]);
+      }
+      spoc.batches.first.complete(
+        const FeatureReadBatch(FeatureResult.empty(), finished: false),
+      );
+      await settle();
+      expect(completed, isFalse, reason: 'SPOC 必须读取到最后一批');
+      spoc.batches.last.complete(
+        const FeatureReadBatch(FeatureResult.empty(), finished: true),
+      );
+      if (cached) {
+        await settle();
+        expect(completed, isFalse, reason: '旧缓存不能替代新计划的首批');
+        releaseJudgeFirstBatch();
+        await settle();
+        expect(completed, isFalse, reason: '需要等待本地课表与 SPOC 课程');
+        local.complete([]);
+        await settle();
+        expect(completed, isFalse, reason: '需要等待 SPOC 课程');
+        catalog.complete(const [
+          SpocCourse(courseId: 'k', name: '合成课程', courseCode: 'A'),
+        ]);
+      }
+      await settle();
+      expect(judge.calls, 2);
+      expect(completed, isTrue);
+      await refresh;
+      expect(hub.value.allAssignments.single.detail.title, '首批作业');
+      expect(
+        hub.value.sources[CourseHubSource.judgeAssignments]?.state,
+        CourseHubSourceState.loading,
+      );
+
+      judge.batches.last.complete(
+        FeatureReadBatch(_judgeResult('完整作业', complete: true), finished: true),
+      );
+      await settle();
+      expect(hub.value.allAssignments.single.detail.title, '完整作业');
+      expect(
+        hub.value.sources[CourseHubSource.judgeAssignments]?.state,
+        CourseHubSourceState.ready,
+      );
+    });
+  }
   test('关联写入串行，迟到的覆盖读取不撤销已经保存的开关', () async {
     app.internalHomeDefaults[FeatureId.judge] = FeatureSnapshot(
       feature: FeatureId.judge,

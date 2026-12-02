@@ -12,7 +12,10 @@ import 'package:ubaa_app/src/contracts/recovery.dart';
 import 'package:ubaa_app/src/controller/error_mapper.dart';
 import '../reads/judge_projection.dart' show controllerRetainJudgePartial;
 import '../state/models.dart'
-    show ProgressiveScope, controllerHomeDefaultFeatures;
+    show
+        ProgressiveScope,
+        controllerHomeDefaultFeatures,
+        controllerSameJudgeRefreshTarget;
 import '../state/state.dart' show AsyncOperationScope, ControllerState;
 import '../state/types.dart' show AppPhase, SessionRecoveryStatus;
 
@@ -22,30 +25,38 @@ mixin ControllerRefresh on ControllerState {
     Iterable<FeatureId>? only,
     bool writeReadback = false,
     bool firstBatch = false,
+    bool judgeFirstBatch = false,
   }) async {
     if (internalDisposed || internalClearingBusinessCache) return;
     final batchScope = AsyncOperationScope.capture(this);
-    // 考试随首页主来源启动，完整读取和身份复用批次仍等考试收尾。
-    bool waitsForFirstBatch(FeatureId feature) =>
-        firstBatch &&
-        (feature != FeatureId.exam || only != null || writeReadback);
+    final returnsEarly = firstBatch || judgeFirstBatch;
     final visible = <Future<void>>[];
+    void trackVisible(FeatureId feature, Future<void> complete) {
+      final tracked = _visibleHomeFuture(
+        feature,
+        complete,
+        firstBatch: firstBatch,
+        judgeFirstBatch: judgeFirstBatch,
+        allowExamEarly: only != null || writeReadback,
+      );
+      if (tracked != null) visible.add(tracked);
+    }
+
     final joining = <Future<void>>[];
     final features = <FeatureId>[];
     for (final feature in (only ?? controllerHomeDefaultFeatures).toSet()) {
-      final waits = waitsForFirstBatch(feature);
       final pending = writeReadback
           ? null
-          : internalPendingFeatureRead(feature, null, firstBatch: waits);
+          : internalPendingFeatureRead(feature, null);
       if (pending != null) {
         joining.add(pending);
-        if (waits) visible.add(pending);
+        trackVisible(feature, pending);
       } else {
         features.add(feature);
       }
     }
     if (features.isEmpty) {
-      await Future.wait(firstBatch ? visible : joining);
+      await Future.wait(returnsEarly ? visible : joining);
       return;
     }
     final rebuilding = internalRebuildingBackend && !writeReadback
@@ -53,12 +64,58 @@ mixin ControllerRefresh on ControllerState {
               internalSessionRecoveryFuture
         : null;
     if (rebuilding != null) {
-      await _refreshHomeAfterRebuild(rebuilding, only, firstBatch);
+      await _refreshHomeAfterRebuild(
+        rebuilding,
+        only,
+        firstBatch: firstBatch,
+        judgeFirstBatch: judgeFirstBatch,
+      );
       return;
     }
     // 局部重试只推进目标请求修订，保留其他来源和辅助查询的在途归属。
     if (only == null) internalCacheLifecycle.invalidateReads();
     final lifecycleEpoch = internalLifecycleEpoch;
+    final (generations, ygdkGeneration) = _beginHomeFeatureReads(features);
+    final batchBackend =
+        only == null &&
+            !writeReadback &&
+            internalBackend is HomeRecoveryBatchBackend
+        ? internalBackend as HomeRecoveryBatchBackend
+        : null;
+    final batch = batchBackend?.beginHomeRecoveryBatch();
+    if (batch != null) internalHomeRecoveryBatch = batch;
+    internalNotify();
+    final all = Future.wait<void>([
+      ...joining,
+      ...features.map((feature) {
+        final loading = internalLoadFeature(
+          feature,
+          generations[feature]!,
+          lifecycleEpoch,
+          writeReadback: writeReadback,
+          ygdkGeneration: feature == FeatureId.ygdk ? ygdkGeneration : null,
+        );
+        trackVisible(feature, loading);
+        return loading;
+      }),
+    ]);
+    final complete = all
+        .then<void>((_) {})
+        .whenComplete(() => _finishHomeBatch(batchBackend, batch, batchScope));
+    if (returnsEarly) {
+      unawaited(
+        complete.catchError((Object error) {
+          if (batchScope.isCurrent)
+            internalRecordFailure(error, DiagnosticOperation.read);
+        }),
+      );
+      await Future.wait(visible);
+    } else {
+      await complete;
+    }
+  }
+
+  (Map<FeatureId, int>, int?) _beginHomeFeatureReads(List<FeatureId> features) {
     final generations = <FeatureId, int>{
       for (final feature in features) feature: ++internalReadRequestRevision,
     };
@@ -80,55 +137,40 @@ mixin ControllerRefresh on ControllerState {
         internalBeginFeatureRead(feature, generation, null);
       }
     }
-    final batchBackend =
-        only == null &&
-            !writeReadback &&
-            internalBackend is HomeRecoveryBatchBackend
-        ? internalBackend as HomeRecoveryBatchBackend
-        : null;
-    final batch = batchBackend?.beginHomeRecoveryBatch();
-    if (batch != null) internalHomeRecoveryBatch = batch;
-    internalNotify();
-    final all = Future.wait<void>([
-      ...joining,
-      ...features.map((feature) {
-        final loading = internalLoadFeature(
-          feature,
-          generations[feature]!,
-          lifecycleEpoch,
-          writeReadback: writeReadback,
-          ygdkGeneration: feature == FeatureId.ygdk ? ygdkGeneration : null,
-        );
-        if (waitsForFirstBatch(feature)) {
-          visible.add(
-            internalPendingFeatureRead(feature, null, firstBatch: true) ??
-                loading,
-          );
-        }
-        return loading;
-      }),
-    ]);
-    final complete = all
-        .then<void>((_) {})
-        .whenComplete(() => _finishHomeBatch(batchBackend, batch, batchScope));
-    if (firstBatch) {
-      unawaited(
-        complete.catchError((Object error) {
-          if (batchScope.isCurrent)
-            internalRecordFailure(error, DiagnosticOperation.read);
-        }),
-      );
-      await Future.wait(visible);
-    } else {
-      await complete;
+    return (generations, ygdkGeneration);
+  }
+
+  Future<void>? _visibleHomeFuture(
+    FeatureId feature,
+    Future<void> complete, {
+    required bool firstBatch,
+    required bool judgeFirstBatch,
+    required bool allowExamEarly,
+  }) {
+    final returnsEarly = firstBatch || judgeFirstBatch;
+    // 考试随首页主来源启动，完整读取和身份复用批次仍等考试收尾。
+    if (!returnsEarly ||
+        (firstBatch && feature == FeatureId.exam && !allowExamEarly)) {
+      return null;
     }
+    final judgeEarly = judgeFirstBatch && feature == FeatureId.judge;
+    return firstBatch || judgeEarly
+        ? internalPendingFeatureRead(
+                feature,
+                null,
+                firstBatch: true,
+                allowActiveFirstBatch: judgeEarly,
+              ) ??
+              complete
+        : complete;
   }
 
   Future<void> _refreshHomeAfterRebuild(
     Future<void> rebuilding,
-    Iterable<FeatureId>? only,
-    bool firstBatch,
-  ) async {
+    Iterable<FeatureId>? only, {
+    required bool firstBatch,
+    required bool judgeFirstBatch,
+  }) async {
     final localDataGeneration = internalLocalDataGeneration;
     final routeGeneration = internalRoutePolicyGeneration;
     final policy = internalLoginForm.routePolicy;
@@ -151,7 +193,11 @@ mixin ControllerRefresh on ControllerState {
         username != internalUser?.username) {
       return;
     }
-    await internalRefreshHome(only: only, firstBatch: firstBatch);
+    await internalRefreshHome(
+      only: only,
+      firstBatch: firstBatch,
+      judgeFirstBatch: judgeFirstBatch,
+    );
   }
 
   Future<void> _finishHomeBatch(
@@ -205,12 +251,18 @@ mixin ControllerRefresh on ControllerState {
         (query.view == FeatureQueryView.scheduleWeek ||
             query.view == FeatureQueryView.summary);
     // 切周先读取完整缓存；其他查询用限时预读保留刷新期间的内容。
-    FeatureSnapshot? seed;
+    final previous = internalSnapshots[feature]!;
+    FeatureSnapshot? seed =
+        feature == FeatureId.judge &&
+            controllerSameJudgeRefreshTarget(previous.readContext?.query, query)
+        ? previous
+        : null;
     if (!writeReadback &&
+        seed == null &&
         cachedGrades == null &&
         internalBackend is OfflineQueryBackend &&
         internalLocalAccount != null &&
-        internalSnapshots[feature]!.readContext?.hasSameQuery(query) != true) {
+        previous.readContext?.hasSameQuery(query) != true) {
       final lifecycle = internalLifecycleEpoch;
       seed = await internalPeekCachedQuery(
         feature,
@@ -410,14 +462,14 @@ mixin ControllerRefresh on ControllerState {
               (item) => item.presentation is JudgeAssignmentPresentation,
             ) ||
             (home.details.isEmpty && home.evidence!.complete))) {
-      // 已有内容先交付首页，在线计划仍负责核对列表及复查过期详情。
+      // 自动刷新先交付缓存。主动核验的首批须由新计划交付。
       internalHomeDefaults[feature] = home.copyWith(refining: true);
       if (internalSnapshots[feature]!.readContext?.query == null) {
         internalSnapshots[feature] = internalSnapshots[feature]!.copyWith(
           refining: true,
         );
       }
-      visible.complete();
+      if (!scope.refreshActiveDetails) visible.complete();
       internalNotify();
     }
     if (query == null &&
@@ -665,7 +717,6 @@ mixin ControllerRefresh on ControllerState {
         outcome,
       );
     }
-    scope.completed = completed && scope.valid;
     scope.cancel();
     internalReadScopes.remove(scope);
     if (!scope.completion.isCompleted) scope.completion.complete();

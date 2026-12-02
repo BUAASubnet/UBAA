@@ -170,6 +170,62 @@ void main() {
     expect(find.text('在读'), findsOneWidget);
   });
 
+  testWidgets('学习页在希冀后台更新时提示进度，课程列表仍可展开、滚动和点击', (tester) async {
+    final courses = [
+      course('在读', scheduled: true, upcoming: true),
+      for (var i = 1; i <= 12; i++) course('其他课程 $i'),
+    ];
+    String? openedCourse;
+    Future<void> landing(CourseHubSourceState judgeState) => show(
+      tester,
+      CourseHubLanding(
+        snapshot: CourseHubSnapshot(
+          courses: courses,
+          sources: {
+            CourseHubSource.judgeAssignments: CourseHubSourceStatus(judgeState),
+          },
+        ),
+        onOpenFeature: (_) {},
+        onOpenCourse: (key) => openedCourse = key,
+        onOpenAssignments: () {},
+        onOpenSources: () {},
+        onRefresh: () async {},
+      ),
+    );
+    final notice = find.text('正在更新希冀作业');
+    await landing(CourseHubSourceState.notLoaded);
+    expect(notice, findsNothing);
+
+    await landing(CourseHubSourceState.loading);
+    expect(notice, findsOneWidget);
+    expect(find.byType(LoadingPlaceholder), findsNothing);
+    expect(find.textContaining('希冀作业暂未加载'), findsNothing);
+    await tester.tap(find.text('在读'));
+    expect(openedCourse, '在读');
+    await tester.tap(find.text('其他课程（12）'));
+    await tester.pumpAndSettle();
+
+    final scrollable = find.byType(Scrollable);
+    final lastCourse = find.text('其他课程 12');
+    await tester.drag(find.byType(ListView), const Offset(0, -350));
+    await tester.pumpAndSettle();
+    final position = tester.state<ScrollableState>(scrollable).position;
+    expect(position.pixels, greaterThan(0));
+    await tester.ensureVisible(lastCourse);
+    await tester.pumpAndSettle();
+    await tester.tap(lastCourse.hitTestable());
+    expect(openedCourse, '其他课程 12');
+
+    position.jumpTo(0);
+    await landing(CourseHubSourceState.ready);
+    expect(notice, findsNothing);
+    expect(find.text('其他课程 1'), findsOneWidget);
+
+    await landing(CourseHubSourceState.failed);
+    expect(notice, findsNothing);
+    expect(find.textContaining('希冀作业暂未加载'), findsOneWidget);
+  });
+
   testWidgets('课程主页按来源显示待交，截止与已交分组折叠，信息页可取消关联', (tester) async {
     final items = [
       assignment('作业甲'),

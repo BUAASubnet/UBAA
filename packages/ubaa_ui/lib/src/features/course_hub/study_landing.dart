@@ -31,6 +31,7 @@ class CourseHubLanding extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hub = snapshot;
+    final theme = Theme.of(context);
     final now = uiCampusNow();
     final upcoming = hub.courses.where((c) => c.nextClass != null).toList();
     final other = [
@@ -54,7 +55,7 @@ class CourseHubLanding extends StatelessWidget {
             pending: _pendingTotal(hub, now),
           ),
           const SizedBox(height: 20),
-          UiSectionHeader(title: '本学期课程', subtitle: hub.termName),
+          _coursesHeader(hub, theme),
           ..._warnings(context, hub),
           if (hub.courses.isEmpty && _loading(hub))
             const LoadingPlaceholder(compact: true)
@@ -64,9 +65,7 @@ class CourseHubLanding extends StatelessWidget {
             if (upcoming.isNotEmpty) _courseList(upcoming, now),
             if (other.isNotEmpty)
               Theme(
-                data: Theme.of(
-                  context,
-                ).copyWith(dividerColor: Colors.transparent),
+                data: theme.copyWith(dividerColor: Colors.transparent),
                 child: ExpansionTile(
                   key: const PageStorageKey('course-hub-other-courses'),
                   tilePadding: const EdgeInsets.symmetric(horizontal: 16),
@@ -110,6 +109,28 @@ class CourseHubLanding extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _coursesHeader(CourseHubSnapshot hub, ThemeData theme) {
+    final judgeUpdating =
+        hub.courses.isNotEmpty &&
+        hub.sources[CourseHubSource.judgeAssignments]?.state ==
+            CourseHubSourceState.loading;
+    return UiSectionHeader(
+      title: '本学期课程',
+      subtitle: hub.termName,
+      trailing: judgeUpdating
+          ? Semantics(
+              liveRegion: true,
+              child: Text(
+                '正在更新希冀作业',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            )
+          : null,
     );
   }
 

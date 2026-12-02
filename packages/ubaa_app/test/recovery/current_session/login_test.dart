@@ -490,12 +490,14 @@ class _Controller extends AppController {
     Iterable<FeatureId>? only,
     bool writeReadback = false,
     bool firstBatch = false,
+    bool judgeFirstBatch = false,
   }) async {
     if (deferHomeRefresh) return;
     await super.internalRefreshHome(
       only: only,
       writeReadback: writeReadback,
       firstBatch: firstBatch,
+      judgeFirstBatch: judgeFirstBatch,
     );
   }
 }
