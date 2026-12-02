@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/navigation.dart';
+import '../../support/home_shell_harness.dart';
 
 void main() {
   for (final status in [FeatureLoadStatus.loading, FeatureLoadStatus.stale]) {
@@ -38,8 +39,7 @@ void main() {
         home: StatefulBuilder(
           builder: (context, setState) {
             update = setState;
-            return UbaaMainShell(
-              user: const UserSummary(username: 'synthetic'),
+            return ShellFixture(
               initialDestination: UiDestination.study,
               snapshots: {
                 for (final feature in FeatureId.values)
@@ -48,11 +48,6 @@ void main() {
                       : FeatureSnapshot(feature: feature),
               },
               routePolicy: RoutePolicy.direct,
-              onRefresh: () async {},
-              onRetryFeature: (_) async {},
-              onLogout: () async {},
-              onLogoutAndClearAccount: () async {},
-              onRoutePolicyChanged: (_) {},
               scheduleAccess: ScheduleDetailAccess(
                 loadWeeks: (_, _) async => const FeatureResult.empty(),
               ),
@@ -87,7 +82,7 @@ void main() {
                   ),
                 );
               },
-            );
+            ).build();
           },
         ),
       ),
@@ -285,8 +280,7 @@ Future<void> _show(
   await tester.pumpWidget(
     MaterialApp(
       home: StatefulBuilder(
-        builder: (context, update) => UbaaMainShell(
-          user: const UserSummary(username: 'synthetic'),
+        builder: (context, update) => ShellFixture(
           initialDestination: UiDestination.study,
           snapshots: {
             for (final feature in FeatureId.values)
@@ -295,11 +289,6 @@ Future<void> _show(
                   : FeatureSnapshot(feature: feature),
           },
           routePolicy: RoutePolicy.direct,
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
           scheduleAccess: ScheduleDetailAccess(
             loadTerms: loadTerms,
             loadWeeks: (term, _) async => FeatureResult.success(
@@ -328,7 +317,7 @@ Future<void> _show(
               ),
             );
           },
-        ),
+        ).build(),
       ),
     ),
   );

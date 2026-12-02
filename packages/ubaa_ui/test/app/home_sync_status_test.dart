@@ -3,8 +3,8 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/shared/sync_status.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   test('完整混合来源不提示异常，渐进读取先展示进度', () {
@@ -89,14 +89,9 @@ void main() {
       await tester.pumpWidget(
         MaterialApp(
           theme: ThemeData(platform: TargetPlatform.android),
-          home: UbaaMainShell(
+          home: ShellFixture(
             user: null,
             snapshots: sources,
-            routePolicy: RoutePolicy.auto,
-            onRefresh: () async {},
-            onRetryFeature: (_) async {},
-            onLogout: () async {},
-            onLogoutAndClearAccount: () async {},
             onRoutePolicyChanged: (_) async {},
             homeState: HomeState(
               now: now,
@@ -122,7 +117,7 @@ void main() {
               busy: busy,
               projected: true,
             ),
-          ),
+          ).build(),
         ),
       );
       await tester.pump(const Duration(milliseconds: 500));
@@ -198,14 +193,9 @@ void main() {
     await withClock(Clock.fixed(now), () async {
       await tester.pumpWidget(
         MaterialApp(
-          home: UbaaMainShell(
+          home: ShellFixture(
             user: null,
             snapshots: sources,
-            routePolicy: RoutePolicy.auto,
-            onRefresh: () async {},
-            onRetryFeature: (_) async {},
-            onLogout: () async {},
-            onLogoutAndClearAccount: () async {},
             onRoutePolicyChanged: (_) async {},
             homeState: HomeState(
               now: now,
@@ -221,7 +211,7 @@ void main() {
               updatedAt: now,
               projected: true,
             ),
-          ),
+          ).build(),
         ),
       );
       await tester.pumpAndSettle();

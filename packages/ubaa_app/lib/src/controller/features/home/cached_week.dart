@@ -71,7 +71,6 @@ Future<FeatureResult?> _cachedHomeCalendar(
       day,
       term: term,
     );
-    if (week == null) return null;
     final school = owner.internalAgendaSchoolScope;
     if (!includeCourses &&
         (school == null ||
@@ -89,6 +88,7 @@ Future<FeatureResult?> _cachedHomeCalendar(
       owner.internalAgendaEpoch++;
       owner.internalNotify();
     }
+    if (week == null) return null;
     if (includeCourses) {
       final weekly = await read(
         FeatureQuery(

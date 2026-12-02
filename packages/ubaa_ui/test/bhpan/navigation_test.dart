@@ -4,6 +4,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/features/bhpan/view.dart';
 import 'support.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('同账号服务重建重新取得目录句柄并保留所在路径', (tester) async {
@@ -38,8 +39,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
-        home: UbaaMainShell(
-          user: const UserSummary(username: 'synthetic'),
+        home: ShellFixture(
           initialDestination: UiDestination.campus,
           bhpanService: files,
           snapshots: {
@@ -48,12 +48,7 @@ void main() {
           },
           routePolicy: RoutePolicy.direct,
           activeRoutes: const [ConnectionMode.direct],
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
-        ),
+        ).build(),
       ),
     );
     await tester.pumpAndSettle();

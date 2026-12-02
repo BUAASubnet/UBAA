@@ -3,10 +3,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use ubaa_core::facade::testing::{HttpMethod, sso_fixture_response, sso_fixture_ticket};
 
 const ACCOUNT: &str = "fixture-user";
-const PRIOR: &str = "synthetic-confirmed-response";
+const PRIOR: &str = "https://sso.buaa.edu.cn/login";
 const OTHER: &str = "synthetic-other-identity";
-const OTHER_RESPONSE: &str = "synthetic-other-verification-response";
-const RECOVERY: &str = "synthetic-password-recovery-response";
+const OTHER_RESPONSE: &str = "https://sso.buaa.edu.cn/captcha";
+const RECOVERY: &str = "https://sso.buaa.edu.cn/logout";
 
 #[derive(Default)]
 struct Scenario {
@@ -26,6 +26,7 @@ impl HttpTransport for School {
             return Ok(ticket);
         }
         let state = &self.0;
+        let mut target = None;
         let body = if request.url.contains("/serviceValidate?") {
             let other = state.other.load(Ordering::SeqCst);
             if state.pause_validation.load(Ordering::SeqCst) {
@@ -40,15 +41,32 @@ impl HttpTransport for School {
             } else {
                 (ACCOUNT, PRIOR)
             };
-            serde_json::json!({"user":name,"attributes":{"employeeNumber":[name],"name":[name]},"fixtureMarker":marker})
+            target = Some(marker);
+            serde_json::json!({"user":name,"attributes":{"employeeNumber":[name],"name":[name]}})
                 .to_string()
         } else if request.method == HttpMethod::Get {
             r#"<form id="fm1"><input name="execution" value="synthetic-form"></form>"#.into()
         } else {
-            RECOVERY.into()
+            target = Some(RECOVERY);
+            "合成登录响应".into()
         };
-        Ok(sso_fixture_response(200, request.url, body.into_bytes()))
+        let mut response = sso_fixture_response(200, request.url, body.into_bytes());
+        if let Some(target) = target {
+            response
+                .headers
+                .insert("Content-Location".into(), vec![target.into()]);
+        }
+        Ok(response)
     }
+}
+
+fn recorded(report: &str, target: &str) -> bool {
+    let report: serde_json::Value = serde_json::from_str(report).unwrap();
+    report["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|record| record["response"]["headers"]["Content-Location"][0] == target)
 }
 
 fn bridge() -> (BridgeClient, Arc<Scenario>, ubaa_test_support::TestTempDir) {
@@ -181,7 +199,7 @@ async fn 显式换号验票和继续均不能提前导出新账号() {
             .await
             .unwrap();
         verify(&bridge).await.unwrap();
-        assert!(bridge.export_raw_diagnostics().contains(PRIOR));
+        assert!(recorded(&bridge.export_raw_diagnostics(), PRIOR));
         bridge.end_local_session();
         scenario.other.store(true, Ordering::SeqCst);
         let login = bridge.begin_interactive_login(OTHER.into()).unwrap();
@@ -194,7 +212,7 @@ async fn 显式换号验票和继续均不能提前导出新账号() {
             crate::api::client::BridgeLoginReadiness::Partial
         );
         assert!(
-            !bridge.export_raw_diagnostics().contains(OTHER_RESPONSE),
+            !recorded(&bridge.export_raw_diagnostics(), OTHER_RESPONSE),
             "单路验票通过还未接纳账号"
         );
         if cancelled {
@@ -229,14 +247,14 @@ async fn 显式换号验票和继续均不能提前导出新账号() {
         }
         verify(&bridge).await.unwrap();
         assert!(
-            !bridge.export_raw_diagnostics().contains(OTHER_RESPONSE),
+            !recorded(&bridge.export_raw_diagnostics(), OTHER_RESPONSE),
             "宿主尚未接纳账号"
         );
         bridge
             .finish_interactive_login_diagnostics(&login, accepted)
             .await;
         let report = bridge.export_raw_diagnostics();
-        assert_eq!(report.contains(OTHER_RESPONSE), !cancelled && accepted);
+        assert_eq!(recorded(&report, OTHER_RESPONSE), !cancelled && accepted);
         assert!(!report.contains(OTHER));
     }
 }
@@ -245,7 +263,7 @@ async fn 显式换号验票和继续均不能提前导出新账号() {
 async fn 前置核验返回其他账号后重登只导出绑定账号的记录() {
     let (bridge, scenario, _root) = bridge();
     verify(&bridge).await.unwrap();
-    assert!(bridge.export_raw_diagnostics().contains(PRIOR));
+    assert!(recorded(&bridge.export_raw_diagnostics(), PRIOR));
     scenario.other.store(true, Ordering::SeqCst);
     assert_eq!(
         verify(&bridge).await.unwrap_err().code,
@@ -265,11 +283,11 @@ async fn 前置核验返回其他账号后重登只导出绑定账号的记录()
         .unwrap();
     let report = bridge.export_raw_diagnostics();
     assert!(
-        !report.contains(OTHER_RESPONSE),
+        !recorded(&report, OTHER_RESPONSE),
         "报告包含另一账号的验票响应"
     );
-    assert!(report.contains(PRIOR));
-    assert!(report.contains(RECOVERY));
+    assert!(recorded(&report, PRIOR));
+    assert!(recorded(&report, RECOVERY));
 }
 
 #[tokio::test]
@@ -292,8 +310,8 @@ async fn 受控密码恢复核验前不可导出且取消时保留原记录() {
             result = &mut login => panic!("预期等待验票：{result:?}"),
         }
         let report = bridge.export_raw_diagnostics();
-        assert!(report.contains(PRIOR));
-        assert!(!report.contains(RECOVERY), "身份未确认时泄露登录响应");
+        assert!(recorded(&report, PRIOR));
+        assert!(!recorded(&report, RECOVERY), "身份未确认时泄露登录响应");
         if cancelled {
             control.cancel();
             assert_eq!(
@@ -305,8 +323,8 @@ async fn 受控密码恢复核验前不可导出且取消时保留原记录() {
             login.await.unwrap();
         }
         let report = bridge.export_raw_diagnostics();
-        assert!(report.contains(PRIOR));
-        assert_eq!(report.contains(RECOVERY), !cancelled);
+        assert!(recorded(&report, PRIOR));
+        assert_eq!(recorded(&report, RECOVERY), !cancelled);
     }
 }
 
@@ -330,7 +348,7 @@ async fn 共享绑定无法核对或已被另一消费者替换时导出为空()
         .await
         .unwrap();
     verify(&bridge).await.unwrap();
-    assert!(bridge.export_raw_diagnostics().contains(PRIOR));
+    assert!(recorded(&bridge.export_raw_diagnostics(), PRIOR));
     scenario.recovery.store(true, Ordering::SeqCst);
     scenario.pause_validation.store(true, Ordering::SeqCst);
     let bridge = Arc::new(bridge);
@@ -364,15 +382,15 @@ async fn 共享绑定无法核对或已被另一消费者替换时导出为空()
     scenario.validation_released.notified().await;
     assert!(!login.is_finished());
     let report = bridge.export_raw_diagnostics();
-    assert!(!report.contains(PRIOR), "材料事务进行中无法确认当前绑定");
-    assert!(!report.contains(RECOVERY));
+    assert!(!recorded(&report, PRIOR), "材料事务进行中无法确认当前绑定");
+    assert!(!recorded(&report, RECOVERY));
     std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
     lock.unlock().unwrap();
-    assert!(!bridge.export_raw_diagnostics().contains(PRIOR));
+    assert!(!recorded(&bridge.export_raw_diagnostics(), PRIOR));
     assert!(login.await.unwrap().is_err());
     let report = bridge.export_raw_diagnostics();
-    assert!(!report.contains(PRIOR));
-    assert!(!report.contains(RECOVERY));
+    assert!(!recorded(&report, PRIOR));
+    assert!(!recorded(&report, RECOVERY));
 }
 
 #[tokio::test]
@@ -396,5 +414,7 @@ async fn 首次恢复持久会话时核验结果必须匹配本机绑定账号�
 
     let profile = verify(&bridge).await.unwrap().profile;
     assert_eq!(profile.school_id.as_deref(), Some(OTHER));
-    assert!(!bridge.export_raw_diagnostics().contains(OTHER));
+    let report = bridge.export_raw_diagnostics();
+    assert!(!recorded(&report, OTHER_RESPONSE));
+    assert!(!report.contains(OTHER));
 }

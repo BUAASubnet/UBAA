@@ -296,7 +296,7 @@ void _registerInitialWriteTests() {
           await tester.pumpAndSettle();
           await openFeature(tester, FeatureId.signin);
           await tester.pumpAndSettle();
-          await tester.tap(find.widgetWithText(FilledButton, '上课'));
+          await tester.tap(find.byTooltip('上课二维码'));
           await tester.pumpAndSettle();
           expect(prepareCalls, 0);
           expect(commitCalls, 0);
@@ -345,7 +345,7 @@ void _registerInitialWriteTests() {
           await tester.pumpAndSettle();
           await openFeature(tester, FeatureId.signin);
           await tester.pumpAndSettle();
-          await tester.tap(find.widgetWithText(FilledButton, '上课'));
+          await tester.tap(find.byTooltip('上课二维码'));
           await tester.pumpAndSettle();
           expect(find.byType(SigninQrSheet), findsWidgets);
           expect(reads, [('qr-target', Duration.zero)]);

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/navigation.dart';
+import '../../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('图书馆沿旧版显示楼馆楼层并使用typed ID进入分区', (tester) async {
@@ -13,9 +14,8 @@ void main() {
     final queries = <FeatureQuery>[];
     await tester.pumpWidget(
       MaterialApp(
-        home: UbaaMainShell(
+        home: ShellFixture(
           initialDestination: UiDestination.campus,
-          user: const UserSummary(username: 'synthetic'),
           snapshots: {
             for (final id in FeatureId.values)
               id: FeatureSnapshot(
@@ -48,16 +48,10 @@ void main() {
                     : const [],
               ),
           },
-          routePolicy: RoutePolicy.auto,
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
           onFeatureQuery: (_, query) async {
             queries.add(query);
           },
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
-        ),
+        ).build(),
       ),
     );
     await tester.pumpAndSettle();

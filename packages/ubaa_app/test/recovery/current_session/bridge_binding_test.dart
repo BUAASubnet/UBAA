@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
@@ -37,8 +38,121 @@ void main() {
 
       expect(api.retainSessions, [retainSession]);
       expect(client.expectedUsername, 'fixture-user');
+      expect(client.ticketAccounts, ['fixture-user']);
+      expect(client.validTicketKeys, [true]);
     });
   }
+
+  test('平台缓存密钥不可用时仍可绑定共享账号', () async {
+    final materials = syntheticMaterials(_NoCacheKeyMaterials());
+    await materials.probe();
+    final accounts = SecureLocalAccountStore(materials);
+    await accounts.retain('fixture-user', retainSession: true);
+    final client = _Client();
+    final backend = BridgeBackend(client);
+    addTearDown(backend.dispose);
+
+    await backend.bindSharedAccount(
+      await accounts.bindSnapshot((await accounts.capture())!),
+    );
+
+    expect(client.expectedUsername, 'fixture-user');
+    expect(client.ticketAccounts, [null]);
+    expect(client.validTicketKeys, [false]);
+  });
+
+  test('共享绑定失效后不向 Bridge 交付迟到的缓存密钥', () async {
+    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final binding = await accounts.bindSnapshot((await accounts.capture())!);
+    final pause = AsyncPause();
+    final client = _Client()..bindPause = pause;
+    final backend = BridgeBackend(client);
+    addTearDown(backend.dispose);
+
+    final bind = backend.bindSharedAccount(binding);
+    final failed = expectLater(bind, throwsA(isA<LocalAccountConflict>()));
+    await pause.reached;
+    await accounts.retain('fixture-other', retainSession: true);
+    pause.release();
+
+    await failed;
+    expect(client.ticketAccounts, isEmpty);
+  });
+
+  test('显式释放清理旧归属，迟到的撤销无法清理新账号', () async {
+    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final client = _Client();
+    final backend = BridgeBackend(client);
+    addTearDown(backend.dispose);
+    final initial = (await accounts.capture())!;
+    await backend.bindSharedAccount(await accounts.bindSnapshot(initial));
+    final revoked = await accounts.revokeBinding(initial);
+
+    await backend.releaseSharedAccount(revoked);
+    expect(client.revokedScopes, 1);
+
+    await accounts.retain('fixture-other', retainSession: true);
+    await backend.bindSharedAccount(
+      await accounts.bindSnapshot((await accounts.capture())!),
+    );
+    await expectLater(
+      backend.releaseSharedAccount(revoked),
+      throwsA(isA<LocalAccountConflict>()),
+    );
+    expect(client.revokedScopes, 1);
+    expect(client.ticketAccounts, ['fixture-user', 'fixture-other']);
+  });
+
+  test('显式登录以当前控制器持有的账号代次发起撤销', () async {
+    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final backend = _ReleasingBackend();
+    final controller = AppController(
+      backend: backend,
+      localAccountStore: accounts,
+    )..internalSharedAccountSnapshot = await accounts.capture();
+    addTearDown(controller.dispose);
+
+    final replacement = await accounts.retain(
+      'fixture-other',
+      retainSession: true,
+    );
+    await expectLater(
+      controller.internalRevokeAccountForLogin(() => true),
+      throwsA(isA<LocalAccountConflict>()),
+    );
+    final current = (await accounts.read())!;
+    expect(current.generation, replacement.generation);
+    expect(current.canRestore, isTrue);
+    expect(backend.revokedScopes, isEmpty);
+  });
+
+  test('过期的共享退出保留当前账号日程和应用服务状态', () async {
+    final accounts = await savedAccounts() as SecureLocalAccountStore;
+    final revoked = await accounts.revokeBinding((await accounts.capture())!);
+    await accounts.retain('fixture-other', retainSession: true);
+    final current = await accounts.bindSnapshot((await accounts.capture())!);
+    final context = BridgeContext(_Client())..sharedAccount = current;
+    final agenda = AgendaService(_AgendaStore());
+    await agenda.openAccount(current.account.id);
+    final lifecycle = BridgeBackendLifecycle(
+      context,
+      agenda: () => agenda,
+      appService: null,
+    );
+    addTearDown(lifecycle.dispose);
+    var cleared = false;
+
+    await expectLater(
+      lifecycle.logoutSharedAccount(
+        revoked,
+        clearCache: true,
+        clearAppServiceAccount: () => cleared = true,
+      ),
+      throwsA(isA<LocalAccountConflict>()),
+    );
+    expect(agenda.accountId, current.account.id);
+    expect(cleared, isFalse);
+  });
 
   test('共享重绑到期后，显式重建等待工厂时拒绝旧日程重开', () async {
     const limit = Duration(seconds: 10);
@@ -132,6 +246,9 @@ class _NativeSharedAccount implements BridgeSharedAccount {
 class _Client implements BridgeClient {
   String? expectedUsername;
   AsyncPause? bindPause;
+  final ticketAccounts = <String?>[];
+  final validTicketKeys = <bool>[];
+  int revokedScopes = 0;
   @override
   int contractVersion() => currentBridgeContractVersion;
 
@@ -145,10 +262,41 @@ class _Client implements BridgeClient {
   }
 
   @override
+  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) async {
+    ticketAccounts.add(accountId);
+    validTicketKeys.add(key?.length == 32);
+  }
+
+  @override
+  Future<void> releaseRevokedSharedAccountForLogin({
+    required BridgeSharedAccount scope,
+  }) async {
+    revokedScopes++;
+  }
+
+  @override
   Future<void> dispose() async {}
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _NoCacheKeyMaterials extends MemoryMaterials {
+  @override
+  Future<String?> read(String key) {
+    if (key.contains('.cache-key.')) throw const SecureMaterialException();
+    return super.read(key);
+  }
+}
+
+class _ReleasingBackend extends FakeRecoveryBackend
+    implements SharedAccountReleaseBackend {
+  final revokedScopes = <SharedAccountBinding>[];
+
+  @override
+  Future<void> releaseSharedAccount(SharedAccountBinding revoked) async {
+    revokedScopes.add(revoked);
+  }
 }
 
 class _AgendaBackend extends FakeRecoveryBackend

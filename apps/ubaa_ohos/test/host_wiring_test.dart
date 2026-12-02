@@ -53,9 +53,9 @@ void main() {
     expect(host.photoPicker, same(capabilities.photoPicker));
     expect(host.permissionGateway, same(capabilities.permissionGateway));
     expect(host.locationProvider, same(capabilities.locationProvider));
-    expect(host.galleryImageSaver, same(capabilities.galleryImageSaver));
-    expect(host.galleryImageSaver.isAvailable, isTrue);
-    expect(host.videoPlayback, same(capabilities.videoPlayback));
-    expect(host.videoPlayback, isA<OhosVideoPlaybackCapability>());
+    expect(host.media.galleryImageSaver, same(capabilities.galleryImageSaver));
+    expect(host.media.galleryImageSaver.isAvailable, isTrue);
+    expect(host.media.videoPlayback, same(capabilities.videoPlayback));
+    expect(host.media.videoPlayback, isA<OhosVideoPlaybackCapability>());
   });
 }

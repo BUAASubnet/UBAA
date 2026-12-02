@@ -3,27 +3,36 @@ use std::path::{Path, PathBuf};
 
 use ubaa_core::facade::{RawDiagnostics, UbaaClient};
 
+#[derive(Clone)]
+pub(crate) struct DiagnosticsPath(PathBuf);
+
+impl AsRef<Path> for DiagnosticsPath {
+    fn as_ref(&self) -> &Path {
+        &self.0
+    }
+}
+
 pub(crate) struct DiagnosticsExport {
-    path: PathBuf,
+    path: DiagnosticsPath,
     recorder: RawDiagnostics,
 }
 
 impl DiagnosticsExport {
-    pub(crate) fn start(path: Option<PathBuf>, client: &UbaaClient) -> Option<Self> {
+    pub(crate) fn start(path: Option<DiagnosticsPath>, client: &UbaaClient) -> Option<Self> {
         path.map(|path| {
             let recorder = client.raw_diagnostics();
-            recorder.enable();
+            recorder.enable_local_maintainer_capture();
             Self { path, recorder }
         })
     }
 
     pub(crate) fn finish(self) -> io::Result<()> {
-        write_file(&self.path, &self.recorder.export_json())
+        write_file(self.path.as_ref(), &self.recorder.export_json())
     }
 }
 
 #[cfg(unix)]
-pub(crate) fn prepare_path(repo: &Path, requested: &Path) -> io::Result<PathBuf> {
+pub(crate) fn prepare_path(repo: &Path, requested: &Path) -> io::Result<DiagnosticsPath> {
     use std::fs::{self, DirBuilder};
     use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
     use std::path::Component;
@@ -38,13 +47,17 @@ pub(crate) fn prepare_path(repo: &Path, requested: &Path) -> io::Result<PathBuf>
     let repo = repo.canonicalize()?;
     let path = repo.join(requested);
     let relative = path.strip_prefix(&repo).map_err(|_| invalid())?;
-    let filename = relative
-        .strip_prefix(".ubaa_local")
-        .map_err(|_| invalid())?
-        .file_name()
+    let parent = relative
+        .parent()
+        .filter(|parent| {
+            parent
+                .strip_prefix(".ubaa_local")
+                .is_ok_and(|task| !task.as_os_str().is_empty())
+        })
         .ok_or_else(invalid)?;
+    let filename = relative.file_name().ok_or_else(invalid)?;
     let mut directory = repo;
-    for part in relative.parent().ok_or_else(invalid)? {
+    for part in parent {
         directory.push(part);
         let metadata = match fs::symlink_metadata(&directory) {
             Ok(metadata) => metadata,
@@ -60,7 +73,7 @@ pub(crate) fn prepare_path(repo: &Path, requested: &Path) -> io::Result<PathBuf>
     }
     let file = directory.join(filename);
     match fs::symlink_metadata(&file) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(file),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(DiagnosticsPath(file)),
         Err(error) => Err(error),
         Ok(_) => Err(io::Error::from(io::ErrorKind::AlreadyExists)),
     }
@@ -82,7 +95,7 @@ fn write_file(path: &Path, json: &str) -> io::Result<()> {
 }
 
 #[cfg(not(unix))]
-pub(crate) fn prepare_path(_repo: &Path, _requested: &Path) -> io::Result<PathBuf> {
+pub(crate) fn prepare_path(_repo: &Path, _requested: &Path) -> io::Result<DiagnosticsPath> {
     Err(io::Error::from(io::ErrorKind::Unsupported))
 }
 

@@ -28,6 +28,7 @@ impl UbaaClient {
             probe: Arc::clone(&self.probe),
             direct_runtime: self.direct_runtime.fork_parallel_readonly(),
             webvpn_runtime: self.webvpn_runtime.fork_parallel_readonly(),
+            ibuaa: std::sync::Arc::default(),
             direct_auth: AuthWorkflow::default(),
             webvpn_auth: AuthWorkflow::default(),
             sessions: self.sessions.clone(),

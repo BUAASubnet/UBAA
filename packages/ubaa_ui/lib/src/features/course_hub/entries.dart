@@ -7,17 +7,22 @@ class CourseHubEntries extends InheritedWidget {
     required this.snapshot,
     required this.open,
     required this.term,
+    this.source,
+    this.ensureLoaded,
     required super.child,
   });
   final CourseHubSnapshot snapshot;
   final ValueChanged<String> open;
   final String? term;
+  final ValueListenable<CourseHubSnapshot>? source;
+  final VoidCallback? ensureLoaded;
   static Widget wrap(
     ValueListenable<CourseHubSnapshot>? source,
     String? term,
     Widget child,
-    ValueChanged<String> open,
-  ) {
+    ValueChanged<String> open, {
+    VoidCallback? ensureLoaded,
+  }) {
     if (source == null) return child;
     return ValueListenableBuilder(
       valueListenable: source,
@@ -25,6 +30,8 @@ class CourseHubEntries extends InheritedWidget {
       builder: (_, snapshot, child) => CourseHubEntries(
         snapshot: snapshot,
         term: term,
+        source: source,
+        ensureLoaded: ensureLoaded,
         open: (key) {
           if (source.value.termCode == snapshot.termCode) open(key);
         },
@@ -35,6 +42,13 @@ class CourseHubEntries extends InheritedWidget {
 
   static CourseHubEntries? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<CourseHubEntries>();
+
+  VoidCallback? course(String? key) {
+    if (key == null || key.isEmpty) return null;
+    final matched = snapshot.courses.any((item) => item.key == key);
+    return matched ? () => open(key) : null;
+  }
+
   VoidCallback? schedule(String code, String? weekTerm) {
     if (snapshot.termCode == null || (weekTerm ?? term) != snapshot.termCode)
       return null;
@@ -69,5 +83,9 @@ class CourseHubEntries extends InheritedWidget {
 
   @override
   bool updateShouldNotify(CourseHubEntries old) =>
-      old.snapshot != snapshot || old.term != term || old.open != open;
+      old.snapshot != snapshot ||
+      old.term != term ||
+      old.open != open ||
+      old.source != source ||
+      old.ensureLoaded != ensureLoaded;
 }

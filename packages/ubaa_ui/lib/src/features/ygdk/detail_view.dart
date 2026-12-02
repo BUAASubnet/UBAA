@@ -81,13 +81,6 @@ class _YgdkDetailViewState extends FeatureDetailViewState {
       _page.onSubmit == null ? null : _page.access.capturePhoto;
 
   @override
-  bool get showsToolbar =>
-      !widget.isLanding && widget.query?.view == FeatureQueryView.ygdkRecords;
-
-  @override
-  String get searchHint => '搜索打卡记录';
-
-  @override
   void didUpdateWidget(covariant FeatureDetailView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.readCacheEpoch != widget.readCacheEpoch) _draft.clear();

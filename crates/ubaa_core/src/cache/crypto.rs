@@ -38,6 +38,10 @@ impl Crypto {
     pub fn seal<T: Serialize>(&self, value: &T, aad: &[u8]) -> CacheResult<Vec<u8>> {
         let bytes =
             Zeroizing::new(serde_json::to_vec(value).map_err(|_| CacheError::InvalidInput)?);
+        self.seal_bytes(&bytes, aad)
+    }
+
+    pub(crate) fn seal_bytes(&self, bytes: &[u8], aad: &[u8]) -> CacheResult<Vec<u8>> {
         let mut nonce = [0; 12];
         SysRng
             .try_fill_bytes(&mut nonce)
@@ -45,18 +49,18 @@ impl Crypto {
         let cipher =
             Aes256Gcm::new_from_slice(self.key.0.as_ref()).map_err(|_| CacheError::Unavailable)?;
         let encrypted = cipher
-            .encrypt(&Nonce::from(nonce), Payload { msg: &bytes, aad })
+            .encrypt(&Nonce::from(nonce), Payload { msg: bytes, aad })
             .map_err(|_| CacheError::Unavailable)?;
         let mut result = nonce.to_vec();
         result.extend(encrypted);
         Ok(result)
     }
     pub fn open<T: DeserializeOwned>(&self, bytes: &[u8], aad: &[u8]) -> CacheResult<T> {
-        let decrypted = self.open_json(bytes, aad)?;
+        let decrypted = self.open_bytes(bytes, aad)?;
         serde_json::from_slice(&decrypted).map_err(|_| CacheError::Corrupt)
     }
 
-    pub(super) fn open_json(&self, bytes: &[u8], aad: &[u8]) -> CacheResult<Zeroizing<Vec<u8>>> {
+    pub(crate) fn open_bytes(&self, bytes: &[u8], aad: &[u8]) -> CacheResult<Zeroizing<Vec<u8>>> {
         if bytes.len() < 28 {
             return Err(CacheError::Corrupt);
         }

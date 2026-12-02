@@ -485,7 +485,7 @@ Future<void> mount(
       theme: UbaaTheme.light(),
       home: HomeShellHarness(
         project: project ?? homeTodoFixture,
-        child: UbaaMainShell(
+        fixture: ShellFixture(
           user: UserSummary(username: username),
           initialDestination: tab,
           agenda: AgendaAccess(service: service, term: ''),
@@ -500,15 +500,10 @@ Future<void> mount(
                 details: [FeatureDetail(title: '合成${id.title}')],
               ),
           },
-          routePolicy: RoutePolicy.auto,
           activeRoutes: const [ConnectionMode.direct],
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
           onFeatureQuery: (_, query) async {
             queries?.add(query);
           },
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
           onRoutePolicyChanged: onRoutePolicyChanged ?? (_) {},
         ),
       ),

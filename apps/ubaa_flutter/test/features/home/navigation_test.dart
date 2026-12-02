@@ -88,8 +88,8 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await ensureHomeTodo(tester, find.widgetWithText(FilledButton, '上课'));
-    await tester.tap(find.widgetWithText(FilledButton, '上课'));
+    await ensureHomeTodo(tester, find.byTooltip('上课二维码'));
+    await tester.tap(find.byTooltip('上课二维码'));
     await tester.pumpAndSettle();
     final qrPrompt = find.text('打开智慧教室扫码上课');
     expect(qrPrompt, findsOneWidget);

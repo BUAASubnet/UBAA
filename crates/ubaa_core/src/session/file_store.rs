@@ -11,13 +11,13 @@ use crate::error::Result;
 
 use super::business_cache::{BusinessSessionCache, Invalidation, revoke_disk};
 use super::file_safety::{
-    create_temporary_file, open_existing_session_file, prevent_symlink_following,
-    restrict_directory, restrict_file_creation, restrict_open_file, session_error, sync_directory,
-    validate_directory, validate_open_regular_file, validate_regular_file,
+    open_existing_session_file, prevent_symlink_following, restrict_directory,
+    restrict_file_creation, restrict_open_file, session_error, sync_directory, validate_directory,
+    validate_open_regular_file, validate_regular_file,
 };
 #[cfg(any(test, feature = "test-contract"))]
 use super::ports::SessionStore;
-use super::storage::{SessionFileLock, TemporaryFile};
+use super::storage::SessionFileLock;
 use super::types::{
     DualSessionMutation, DualSessionSnapshot, RouteSessionSnapshot, SessionSnapshot,
     VersionedDualSession,
@@ -147,6 +147,7 @@ impl FileSessionStore {
     /// # Errors
     ///
     /// schema 无效或无法安全锁定、编码、写入会话文件时返回错误。
+    #[cfg(any(test, feature = "test-contract"))]
     pub fn compare_exchange_dual(
         &self,
         expected_revision: u64,
@@ -279,27 +280,7 @@ impl FileSessionStore {
     }
 
     fn save_unlocked(&self, body: &[u8]) -> Result<()> {
-        validate_regular_file(&self.path, "session path is not a regular file")?;
-        let parent = self
-            .path
-            .parent()
-            .ok_or_else(|| session_error("session path has no parent directory"))?;
-        let (temporary, mut file) = create_temporary_file(parent, "session.json")?;
-        let mut cleanup = TemporaryFile::new(temporary);
-        restrict_open_file(&file, "could not restrict session file")?;
-        file.write_all(body)
-            .map_err(|_| session_error("could not write session"))?;
-        file.flush()
-            .map_err(|_| session_error("could not flush session"))?;
-        file.sync_all()
-            .map_err(|_| session_error("could not sync session"))?;
-        drop(file);
-
-        validate_regular_file(&self.path, "session path is not a regular file")?;
-        fs::rename(cleanup.path(), &self.path)
-            .map_err(|_| session_error("could not replace session"))?;
-        cleanup.persisted();
-        sync_directory(parent)
+        super::file_safety::replace_private_file(self.directory(), "session.json", body)
     }
 
     fn clear_unlocked(&self) -> Result<()> {

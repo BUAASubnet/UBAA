@@ -89,85 +89,57 @@ class CourseHubCoursePage extends StatelessWidget {
     );
     return DefaultTabController(
       length: 4,
-      // 课头随内容向上滚走，页签栏吸在顶部，手机上留出更多空间给列表。
-      child: NestedScrollView(
-        headerSliverBuilder: (context, _) => [
-          SliverToBoxAdapter(
+      // 固定课头和页签栏，避免 NestedScrollView 协调多个保活页签的滚动控制器引起卡顿。
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Padding(
+            padding: UbaaTheme.pageInsets(context, top: 4, bottom: 8),
+            child: _CourseHeader(course: course, now: now),
+          ),
+          ColoredBox(
+            color: Theme.of(context).scaffoldBackgroundColor,
             child: Padding(
-              padding: UbaaTheme.pageInsets(context, top: 4, bottom: 8),
-              child: _CourseHeader(course: course, now: now),
+              padding: UbaaTheme.pageInsets(context, top: 0, bottom: 0),
+              child: tabs,
             ),
           ),
-          SliverPersistentHeader(
-            pinned: true,
-            delegate: _PinnedTabs(
-              tabs: tabs,
-              padding: UbaaTheme.pageInsets(context, top: 0, bottom: 0),
-              color: Theme.of(context).scaffoldBackgroundColor,
+          Expanded(
+            child: TabBarView(
+              children: [
+                _AssignmentsTab(
+                  snapshot: snapshot,
+                  course: course,
+                  now: now,
+                  onOpen: onOpenAssignment,
+                  onRetry: onRefresh,
+                ),
+                hasSpoc && classroomAccess != null
+                    ? CourseClassroomTab(
+                        access: classroomAccess!,
+                        courses: course.spocCourses,
+                        courseName: course.name,
+                      )
+                    : const _NoSpoc(what: '课堂'),
+                hasSpoc && filesAccess?.canBrowseCourses == true
+                    ? CourseFilesTab(
+                        access: filesAccess!,
+                        courses: course.spocCourses,
+                        courseName: course.name,
+                      )
+                    : const _NoSpoc(what: '课件'),
+                _InfoTab(
+                  snapshot: snapshot,
+                  course: course,
+                  onSetJudgeLink: onSetJudgeLink,
+                ),
+              ],
             ),
           ),
         ],
-        body: TabBarView(
-          children: [
-            _AssignmentsTab(
-              snapshot: snapshot,
-              course: course,
-              now: now,
-              onOpen: onOpenAssignment,
-              onRetry: onRefresh,
-            ),
-            hasSpoc && classroomAccess != null
-                ? CourseClassroomTab(
-                    access: classroomAccess!,
-                    courses: course.spocCourses,
-                    courseName: course.name,
-                  )
-                : const _NoSpoc(what: '课堂'),
-            hasSpoc && filesAccess?.canBrowseCourses == true
-                ? CourseFilesTab(
-                    access: filesAccess!,
-                    courses: course.spocCourses,
-                    courseName: course.name,
-                  )
-                : const _NoSpoc(what: '课件'),
-            _InfoTab(
-              snapshot: snapshot,
-              course: course,
-              onSetJudgeLink: onSetJudgeLink,
-            ),
-          ],
-        ),
       ),
     );
   }
-}
-
-/// 吸顶的页签栏：底色与页面一致，滚动内容不会从页签下面透出来。
-class _PinnedTabs extends SliverPersistentHeaderDelegate {
-  const _PinnedTabs({
-    required this.tabs,
-    required this.padding,
-    required this.color,
-  });
-  final TabBar tabs;
-  final EdgeInsets padding;
-  final Color color;
-
-  @override
-  double get minExtent => tabs.preferredSize.height;
-  @override
-  double get maxExtent => tabs.preferredSize.height;
-
-  @override
-  Widget build(BuildContext context, double shrinkOffset, bool overlaps) =>
-      ColoredBox(
-        color: color,
-        child: Padding(padding: padding, child: tabs),
-      );
-
-  @override
-  bool shouldRebuild(_PinnedTabs old) =>
-      old.tabs != tabs || old.padding != padding || old.color != color;
 }
 
 class _CourseHeader extends StatelessWidget {
@@ -245,8 +217,8 @@ class _CourseHeader extends StatelessWidget {
   }
 }
 
-/// 作业页签：待交按来源分组排前，已截止未交与其他两组折叠在后。
-class _AssignmentsTab extends StatelessWidget {
+/// 作业页签：待交按来源分组排前，已截止未交与其他两组折叠在后，按需懒构建卡片。
+class _AssignmentsTab extends StatefulWidget {
   const _AssignmentsTab({
     required this.snapshot,
     required this.course,
@@ -261,14 +233,20 @@ class _AssignmentsTab extends StatelessWidget {
   final Future<void> Function()? onRetry;
 
   @override
+  State<_AssignmentsTab> createState() => _AssignmentsTabState();
+}
+
+class _AssignmentsTabState extends State<_AssignmentsTab> {
+  var _overdueOpen = false, _otherOpen = false;
+
+  @override
   Widget build(BuildContext context) {
-    final items = [...course.assignments]
-      ..sort((a, b) => courseHubByDue(a.detail, b.detail));
+    final items = sortCourseHubByDue(widget.course.assignments);
     final pending = <FeatureId, List<CourseHubAssignment>>{};
     final overdue = <CourseHubAssignment>[];
     final other = <CourseHubAssignment>[];
     for (final item in items) {
-      switch (courseHubBucket(item.detail, now)) {
+      switch (courseHubBucket(item.detail, widget.now)) {
         case CourseHubBucket.pending:
           pending.putIfAbsent(item.feature, () => []).add(item);
         case CourseHubBucket.overdue:
@@ -278,75 +256,88 @@ class _AssignmentsTab extends StatelessWidget {
       }
     }
     final missing = [
-      if (!_complete(snapshot, CourseHubSource.spocCourses)) 'SPOC 课程',
-      if (!_complete(snapshot, CourseHubSource.spocAssignments)) 'SPOC 作业',
-      if (!_complete(snapshot, CourseHubSource.judgeAssignments)) '希冀作业',
+      if (!_complete(widget.snapshot, CourseHubSource.spocCourses)) 'SPOC 课程',
+      if (!_complete(widget.snapshot, CourseHubSource.spocAssignments))
+        'SPOC 作业',
+      if (!_complete(widget.snapshot, CourseHubSource.judgeAssignments)) '希冀作业',
     ];
     final wide = MediaQuery.sizeOf(context).width >= 740;
+    final rows = _buildRows(pending, overdue, other, missing, wide);
+    return ListView.builder(
+      key: const ValueKey('course-hub-assignments'),
+      padding: UbaaTheme.pageInsets(context, top: 12, bottom: 24),
+      itemCount: rows.length,
+      itemBuilder: (context, index) => rows[index](context),
+    );
+  }
+
+  List<WidgetBuilder> _buildRows(
+    Map<FeatureId, List<CourseHubAssignment>> pending,
+    List<CourseHubAssignment> overdue,
+    List<CourseHubAssignment> other,
+    List<String> missing,
+    bool wide,
+  ) {
     Widget card(CourseHubAssignment a) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: AssignmentCard(
         detail: a.detail,
         wide: wide,
-        onNavigate: (target) async => onOpen(target),
+        onNavigate: (target) async => widget.onOpen(target),
       ),
     );
-    return ListView(
-      key: const ValueKey('course-hub-assignments'),
-      padding: UbaaTheme.pageInsets(context, top: 12, bottom: 24),
-      children: [
-        if (missing.isNotEmpty) ...[
-          UiInlineRetry(
+    final doneTitle =
+        other.every((a) {
+          final p = a.detail.presentation;
+          return (p is SpocAssignmentPresentation &&
+                  p.status == AssignmentSubmissionStatus.submitted) ||
+              (p is JudgeAssignmentPresentation &&
+                  p.status == AssignmentSubmissionStatus.submitted);
+        })
+        ? '已提交'
+        : '已提交与其他';
+    return [
+      if (missing.isNotEmpty)
+        (_) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: UiInlineRetry(
             message: '${missing.join('、')}未加载完整',
-            onRetry: onRetry == null ? null : () => onRetry!(),
+            onRetry: widget.onRetry == null ? null : () => widget.onRetry!(),
           ),
-          const SizedBox(height: 12),
+        ),
+      for (final source in const [FeatureId.spoc, FeatureId.judge])
+        if (pending[source] case final list?) ...[
+          (_) => _GroupLabel(
+            source == FeatureId.spoc ? 'SPOC 作业' : '希冀作业',
+            count: list.length,
+          ),
+          for (final item in list) (_) => card(item),
         ],
-        for (final source in const [FeatureId.spoc, FeatureId.judge])
-          if (pending[source] case final list?) ...[
-            _GroupLabel(
-              source == FeatureId.spoc ? 'SPOC 作业' : '希冀作业',
-              count: list.length,
-            ),
-            ...list.map(card),
-          ],
-        if (pending.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 12),
-            child: Text(
-              missing.isEmpty ? '没有待交作业' : '已加载的作业里没有待交项',
-              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        if (overdue.isNotEmpty)
-          _Collapsed(
-            key: const ValueKey('course-hub-overdue'),
-            title: '已截止未交',
-            count: overdue.length,
-            children: overdue.map(card).toList(),
-          ),
-        if (other.isNotEmpty)
-          _Collapsed(
-            key: const ValueKey('course-hub-done'),
-            title:
-                other.every(
-                  (a) => switch (a.detail.presentation) {
-                    SpocAssignmentPresentation p =>
-                      p.status == AssignmentSubmissionStatus.submitted,
-                    JudgeAssignmentPresentation p =>
-                      p.status == AssignmentSubmissionStatus.submitted,
-                    _ => false,
-                  },
-                )
-                ? '已提交'
-                : '已提交与其他',
-            count: other.length,
-            children: other.map(card).toList(),
-          ),
+      if (pending.isEmpty)
+        (_) => CourseHubEmptyPending(partial: missing.isNotEmpty),
+      if (overdue.isNotEmpty) ...[
+        (_) => CourseHubCollapseHeader(
+          key: const ValueKey('course-hub-overdue'),
+          title: '已截止未交',
+          count: overdue.length,
+          expanded: _overdueOpen,
+          onTap: () => setState(() => _overdueOpen = !_overdueOpen),
+        ),
+        if (_overdueOpen)
+          for (final item in overdue) (_) => card(item),
       ],
-    );
+      if (other.isNotEmpty) ...[
+        (_) => CourseHubCollapseHeader(
+          key: const ValueKey('course-hub-done'),
+          title: doneTitle,
+          count: other.length,
+          expanded: _otherOpen,
+          onTap: () => setState(() => _otherOpen = !_otherOpen),
+        ),
+        if (_otherOpen)
+          for (final item in other) (_) => card(item),
+      ],
+    ];
   }
 }
 
@@ -370,30 +361,6 @@ class _GroupLabel extends StatelessWidget {
         fontWeight: FontWeight.w500,
         color: Theme.of(context).colorScheme.onSurfaceVariant,
       ),
-    ),
-  );
-}
-
-/// 折叠分组：标题行显示数量，展开后列出卡片。
-class _Collapsed extends StatelessWidget {
-  const _Collapsed({
-    super.key,
-    required this.title,
-    required this.count,
-    required this.children,
-  });
-  final String title;
-  final int count;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => Theme(
-    data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-    child: ExpansionTile(
-      tilePadding: EdgeInsets.zero,
-      childrenPadding: EdgeInsets.zero,
-      title: Text('$title（$count）'),
-      children: children,
     ),
   );
 }

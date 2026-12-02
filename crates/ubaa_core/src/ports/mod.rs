@@ -158,7 +158,7 @@ pub trait HttpTransport: Send + Sync {
     async fn execute_with_fast_connect(&self, request: HttpRequest) -> Result<HttpResponse> {
         self.execute(request).await
     }
-    /// 独立对象授权请求，只发送一次并以有界缓冲读取文件区间。
+    /// 上传只发送一次，并以有界缓冲读取文件区间。
     async fn upload(
         &self,
         _request: HttpRequest,
@@ -166,6 +166,15 @@ pub trait HttpTransport: Send + Sync {
         _observer: std::sync::Arc<dyn HttpTransferObserver>,
     ) -> Result<HttpResponse> {
         Err(object_transfer::unavailable())
+    }
+    /// 上传到签名对象地址，录制时只保留地址的主机。
+    async fn upload_signed_object(
+        &self,
+        request: HttpRequest,
+        body: Option<HttpFileRange>,
+        observer: std::sync::Arc<dyn HttpTransferObserver>,
+    ) -> Result<HttpResponse> {
+        self.upload(request, body, observer).await
     }
     /// 下载成功正文直接写入调用者持有的临时文件，不跨出 Core。
     async fn download(
@@ -192,6 +201,20 @@ pub(crate) fn same_url(left: &str, right: &str) -> bool {
         (Ok(left), Ok(right)) => left == right,
         _ => false,
     }
+}
+
+/// 签名扫码的两个端点使用一次性材料，传输不得重发或录制。
+fn is_single_use_signin_request(raw: &str) -> bool {
+    let target = raw.split(['?', '#']).next().unwrap_or_default();
+    if !target.ends_with("/get_sign_secret.action") && !target.ends_with("/stu_scan_sign.action") {
+        return false;
+    }
+    crate::connection::from_webvpn_url(target).is_ok_and(|direct| {
+        matches!(
+            direct.as_str(),
+            crate::upstream::SIGNIN_SECRET_URL | crate::upstream::SIGNIN_SCAN_URL
+        )
+    })
 }
 
 #[cfg(test)]

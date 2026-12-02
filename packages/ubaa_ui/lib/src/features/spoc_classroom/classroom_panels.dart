@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -113,7 +115,8 @@ class _Stamp extends StatelessWidget {
     final theme = Theme.of(context);
     return Text(
       mediaClock(Duration(milliseconds: ms)),
-      style: theme.textTheme.labelMedium?.copyWith(
+      style: theme.textTheme.bodySmall?.copyWith(
+        fontSize: 13.5,
         color: active
             ? theme.colorScheme.primary
             : theme.colorScheme.onSurfaceVariant,
@@ -125,7 +128,7 @@ class _Stamp extends StatelessWidget {
 
 // ───────────────────────────── 章节 ─────────────────────────────
 
-class ClassroomChaptersPanel extends StatelessWidget {
+class ClassroomChaptersPanel extends StatefulWidget {
   const ClassroomChaptersPanel({
     super.key,
     required this.load,
@@ -137,34 +140,78 @@ class ClassroomChaptersPanel extends StatelessWidget {
   final void Function(Duration) onSeek;
 
   @override
+  State<ClassroomChaptersPanel> createState() => _ClassroomChaptersPanelState();
+}
+
+class _ClassroomChaptersPanelState extends State<ClassroomChaptersPanel> {
+  final _activeIndex = ValueNotifier<int?>(null);
+
+  @override
+  void initState() {
+    super.initState();
+    widget.position.addListener(_syncActive);
+    widget.load.state.addListener(_syncActive);
+    _syncActive();
+  }
+
+  @override
+  void didUpdateWidget(ClassroomChaptersPanel old) {
+    super.didUpdateWidget(old);
+    if (old.position != widget.position) {
+      old.position.removeListener(_syncActive);
+      widget.position.addListener(_syncActive);
+    }
+    if (old.load != widget.load) {
+      old.load.state.removeListener(_syncActive);
+      widget.load.state.addListener(_syncActive);
+    }
+    _syncActive();
+  }
+
+  @override
+  void dispose() {
+    widget.position.removeListener(_syncActive);
+    widget.load.state.removeListener(_syncActive);
+    _activeIndex.dispose();
+    super.dispose();
+  }
+
+  void _syncActive() {
+    final chapters = widget.load.state.value.data?.chapters ?? const [];
+    final ms = widget.position.value.inMilliseconds;
+    int? found;
+    for (var i = 0; i < chapters.length; i++) {
+      final c = chapters[i];
+      final next = i + 1 < chapters.length ? chapters[i + 1].startMs : null;
+      if (ms >= c.startMs && (next == null ? ms < c.endMs : ms < next)) {
+        found = i;
+        break;
+      }
+    }
+    if (found != _activeIndex.value) _activeIndex.value = found;
+  }
+
+  @override
   Widget build(BuildContext context) => _LoadView<ClassroomSummary>(
-    load: load,
+    load: widget.load,
     failureTitle: '章节读取失败',
     builder: (context, summary) {
       final chapters = summary.chapters;
       if (chapters.isEmpty) return _empty('本节没有章节', '学校还没有为这节课生成章节');
-      return ValueListenableBuilder<Duration>(
-        valueListenable: position,
-        builder: (context, now, _) {
-          final ms = now.inMilliseconds;
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
-            itemCount: chapters.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 8),
-            itemBuilder: (context, i) {
-              final c = chapters[i];
-              final next = i + 1 < chapters.length
-                  ? chapters[i + 1].startMs
-                  : null;
-              final active =
-                  ms >= c.startMs && (next == null ? ms < c.endMs : ms < next);
-              return _ChapterTile(
-                chapter: c,
-                index: i + 1,
-                active: active,
-                onTap: () => onSeek(Duration(milliseconds: c.startMs)),
-              );
-            },
+      return ListView.separated(
+        padding: const EdgeInsets.fromLTRB(12, 12, 12, 24),
+        itemCount: chapters.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (context, i) {
+          final c = chapters[i];
+          return ValueListenableBuilder<int?>(
+            valueListenable: _activeIndex,
+            builder: (context, active, _) => _ChapterTile(
+              chapter: c,
+              index: i + 1,
+              active: active == i,
+              onTap: () => widget.onSeek(Duration(milliseconds: c.startMs)),
+            ),
           );
         },
       );
@@ -226,7 +273,8 @@ class _ChapterTileState extends State<_ChapterTile> {
                         _Stamp(c.startMs, active: widget.active),
                         Text(
                           ' – ${mediaClock(Duration(milliseconds: c.endMs))}',
-                          style: theme.textTheme.labelMedium?.copyWith(
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            fontSize: 13.5,
                             color: colors.onSurfaceVariant,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
@@ -238,8 +286,9 @@ class _ChapterTileState extends State<_ChapterTile> {
                       c.headline.trim().isEmpty
                           ? '第 ${widget.index} 章'
                           : c.headline.trim(),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w500,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
                     if (hasSummary) ...[
@@ -248,7 +297,8 @@ class _ChapterTileState extends State<_ChapterTile> {
                         c.summary.trim(),
                         maxLines: _expanded ? null : 2,
                         overflow: _expanded ? null : TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          fontSize: 14,
                           color: colors.onSurfaceVariant,
                           height: 1.5,
                         ),
@@ -293,20 +343,34 @@ class ClassroomTranscriptPanel extends StatefulWidget {
       _ClassroomTranscriptPanelState();
 }
 
-class _ClassroomTranscriptPanelState extends State<ClassroomTranscriptPanel> {
+class _ClassroomTranscriptPanelState extends State<ClassroomTranscriptPanel>
+    with AutomaticKeepAliveClientMixin {
   final _search = TextEditingController();
   final _scroll = ScrollController();
-  final _keys = <int, GlobalKey>{};
-  var _follow = true;
+  final _follow = ValueNotifier<bool>(true);
+  final _current = ValueNotifier<int?>(null);
+  final _mountedRows = <int, BuildContext>{};
   var _query = '';
   var _hit = 0;
-  int? _current;
   var _programmatic = false;
+  int _revealToken = 0;
+  List<ClassroomTranscriptSegment>? _hitSource;
+  String _hitQuery = '';
+  List<int> _cachedHits = const [];
+  Set<int> _cachedHitSet = const {};
+  List<ClassroomTranscriptSegment>? _offsetSource;
+  double _offsetWidth = 0;
+  List<double> _offsets = const [];
+
+  @override
+  bool get wantKeepAlive => true;
 
   @override
   void initState() {
     super.initState();
     widget.position.addListener(_onPosition);
+    widget.load.state.addListener(_onLoad);
+    _current.value = _indexAt(widget.position.value.inMilliseconds);
   }
 
   @override
@@ -316,18 +380,28 @@ class _ClassroomTranscriptPanelState extends State<ClassroomTranscriptPanel> {
       old.position.removeListener(_onPosition);
       widget.position.addListener(_onPosition);
     }
+    if (old.load != widget.load) {
+      old.load.state.removeListener(_onLoad);
+      widget.load.state.addListener(_onLoad);
+    }
+    _onPosition();
   }
 
   @override
   void dispose() {
     widget.position.removeListener(_onPosition);
+    widget.load.state.removeListener(_onLoad);
     _search.dispose();
     _scroll.dispose();
+    _follow.dispose();
+    _current.dispose();
     super.dispose();
   }
 
   List<ClassroomTranscriptSegment> get _segments =>
       widget.load.state.value.data?.segments ?? const [];
+
+  void _onLoad() => _onPosition();
 
   int? _indexAt(int ms) {
     final segments = _segments;
@@ -347,32 +421,124 @@ class _ClassroomTranscriptPanelState extends State<ClassroomTranscriptPanel> {
 
   void _onPosition() {
     final index = _indexAt(widget.position.value.inMilliseconds);
-    if (index == _current) return;
-    setState(() => _current = index);
-    if (_follow && _query.isEmpty && index != null) _reveal(index);
+    if (index == _current.value) return;
+    _current.value = index;
+    if (_follow.value && _query.isEmpty && index != null) _reveal(index);
+  }
+
+  void _ensureOffsets(List<ClassroomTranscriptSegment> segments, double width) {
+    final quantized = (width / 16).round() * 16.0;
+    if (identical(_offsetSource, segments) &&
+        (_offsetWidth - quantized).abs() < 1) {
+      return;
+    }
+    _offsetSource = segments;
+    _offsetWidth = quantized;
+    final charsPerLine = math.max(10, ((width - 92) / 15).floor());
+    var y = 4.0;
+    final next = List<double>.filled(segments.length, 0);
+    for (var i = 0; i < segments.length; i++) {
+      next[i] = y;
+      final lines = math.max(
+        1,
+        (segments[i].text.length / charsPerLine).ceil(),
+      );
+      y += 12.0 + lines * 24.0;
+    }
+    _offsets = next;
   }
 
   void _reveal(int index) {
+    final token = ++_revealToken;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final ctx = _keys[index]?.currentContext;
-      if (ctx == null || !mounted) return;
-      _programmatic = true;
-      Scrollable.ensureVisible(
-        ctx,
-        alignment: .3,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOut,
-      ).whenComplete(() => _programmatic = false);
+      _revealStep(index, token, remaining: 5);
     });
   }
 
-  List<int> _hits() {
-    if (_query.isEmpty) return const [];
+  void _revealStep(int index, int token, {required int remaining}) {
+    if (!mounted || token != _revealToken || !_scroll.hasClients) return;
+    final ctx = _mountedRows[index];
+    if (ctx != null && ctx.mounted) {
+      _programmatic = true;
+      Scrollable.ensureVisible(
+        ctx,
+        alignment: 0.25,
+        duration: remaining == 5
+            ? const Duration(milliseconds: 250)
+            : const Duration(milliseconds: 120),
+        curve: Curves.easeOut,
+      ).whenComplete(() => _programmatic = false);
+      return;
+    }
+    if (remaining <= 0) return;
+    final segments = _segments;
+    if (index < 0 || index >= segments.length) return;
+    final pos = _scroll.position;
+    final target = _estimateTarget(index, segments, pos, first: remaining == 5);
+    final clamped = target.clamp(0.0, pos.maxScrollExtent).toDouble();
+    _programmatic = true;
+    _scroll.jumpTo(clamped);
+    _programmatic = false;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _revealStep(index, token, remaining: remaining - 1);
+    });
+  }
+
+  double _estimateTarget(
+    int index,
+    List<ClassroomTranscriptSegment> segments,
+    ScrollPosition pos, {
+    required bool first,
+  }) {
+    final valid = _mountedRows.entries
+        .where(
+          (e) => e.value.mounted && e.value.findRenderObject() is RenderBox,
+        )
+        .toList();
+    if (!first && valid.length >= 2) {
+      valid.sort((a, b) => a.key.compareTo(b.key));
+      final firstEntry = valid.first;
+      final lastEntry = valid.last;
+      final listBox =
+          pos.context.storageContext.findRenderObject() as RenderBox?;
+      final firstBox = firstEntry.value.findRenderObject()! as RenderBox;
+      final lastBox = lastEntry.value.findRenderObject()! as RenderBox;
+      if (listBox != null && firstBox.hasSize && lastBox.hasSize) {
+        final firstDy = firstBox
+            .localToGlobal(Offset.zero, ancestor: listBox)
+            .dy;
+        final lastDy = lastBox.localToGlobal(Offset.zero, ancestor: listBox).dy;
+        final span = lastEntry.key - firstEntry.key;
+        if (span > 0) {
+          final avg = ((lastDy - firstDy) / span).clamp(24.0, 200.0);
+          return (pos.pixels + firstDy) +
+              (index - firstEntry.key) * avg -
+              pos.viewportDimension * 0.25;
+        }
+      }
+    }
+    _ensureOffsets(segments, _offsetWidth > 0 ? _offsetWidth : 360);
+    return index < _offsets.length
+        ? _offsets[index] - pos.viewportDimension * 0.25
+        : pos.pixels;
+  }
+
+  void _ensureHits(List<ClassroomTranscriptSegment> segments) {
+    if (identical(_hitSource, segments) && _hitQuery == _query) return;
+    _hitSource = segments;
+    _hitQuery = _query;
+    if (_query.isEmpty) {
+      _cachedHits = const [];
+      _cachedHitSet = const {};
+      return;
+    }
     final q = _query.toLowerCase();
-    return [
-      for (var i = 0; i < _segments.length; i++)
-        if (_segments[i].text.toLowerCase().contains(q)) i,
+    final hits = [
+      for (var i = 0; i < segments.length; i++)
+        if (segments[i].text.toLowerCase().contains(q)) i,
     ];
+    _cachedHits = hits;
+    _cachedHitSet = hits.toSet();
   }
 
   void _jumpHit(List<int> hits, int delta) {
@@ -383,147 +549,203 @@ class _ClassroomTranscriptPanelState extends State<ClassroomTranscriptPanel> {
   }
 
   @override
-  Widget build(BuildContext context) => _LoadView<ClassroomTranscript>(
-    load: widget.load,
-    failureTitle: '逐字稿读取失败',
-    builder: (context, transcript) {
-      if (transcript.segments.isEmpty) {
-        return _empty('本节没有逐字稿', '学校还没有为这节课生成语音转写');
-      }
-      final theme = Theme.of(context);
-      final colors = theme.colorScheme;
-      final hits = _hits();
-      final hitSet = hits.toSet();
-      return Column(
-        children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
-            child: TextField(
-              controller: _search,
-              textInputAction: TextInputAction.search,
-              decoration: InputDecoration(
-                isDense: true,
-                prefixIcon: const Icon(Icons.search, size: 20),
-                hintText: '搜索逐字稿',
-                suffixIcon: _query.isEmpty
-                    ? null
-                    : Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Text(
-                            hits.isEmpty ? '无结果' : '${_hit + 1}/${hits.length}',
-                            style: theme.textTheme.labelMedium?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: '上一个',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: hits.isEmpty
-                                ? null
-                                : () => _jumpHit(hits, -1),
-                            icon: const Icon(Icons.keyboard_arrow_up, size: 20),
-                          ),
-                          IconButton(
-                            tooltip: '下一个',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: hits.isEmpty
-                                ? null
-                                : () => _jumpHit(hits, 1),
-                            icon: const Icon(
-                              Icons.keyboard_arrow_down,
-                              size: 20,
-                            ),
-                          ),
-                          IconButton(
-                            tooltip: '清除',
-                            visualDensity: VisualDensity.compact,
-                            onPressed: () {
-                              _search.clear();
-                              setState(() {
-                                _query = '';
-                                _hit = 0;
-                              });
-                              if (_follow && _current != null) {
-                                _reveal(_current!);
-                              }
-                            },
-                            icon: const Icon(Icons.close, size: 18),
-                          ),
-                        ],
+  Widget build(BuildContext context) {
+    super.build(context);
+    return _LoadView<ClassroomTranscript>(
+      load: widget.load,
+      failureTitle: '逐字稿读取失败',
+      builder: (context, transcript) {
+        if (transcript.segments.isEmpty) {
+          return _empty('本节没有逐字稿', '学校还没有为这节课生成语音转写');
+        }
+        _ensureHits(transcript.segments);
+        return Column(
+          children: [
+            _searchField(context, _cachedHits),
+            Expanded(child: _transcriptBody(transcript.segments)),
+          ],
+        );
+      },
+    );
+  }
+
+  Widget _searchField(BuildContext context, List<int> hits) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 12, 4),
+      child: TextField(
+        controller: _search,
+        textInputAction: TextInputAction.search,
+        decoration: InputDecoration(
+          isDense: true,
+          prefixIcon: const Icon(Icons.search, size: 20),
+          hintText: '搜索逐字稿',
+          suffixIcon: _query.isEmpty
+              ? null
+              : Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      hits.isEmpty ? '无结果' : '${_hit + 1}/${hits.length}',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        fontSize: 13,
+                        color: colors.onSurfaceVariant,
                       ),
-              ),
-              onChanged: (value) {
-                setState(() {
-                  _query = value.trim();
-                  _hit = 0;
-                });
-                final next = _hits();
-                if (next.isNotEmpty) _reveal(next.first);
-              },
-            ),
-          ),
-          Expanded(
-            child: Stack(
-              children: [
-                NotificationListener<UserScrollNotification>(
-                  onNotification: (n) {
-                    if (!_programmatic && _follow && _query.isEmpty) {
-                      setState(() => _follow = false);
-                    }
-                    return false;
-                  },
-                  child: SingleChildScrollView(
-                    controller: _scroll,
-                    padding: const EdgeInsets.fromLTRB(8, 4, 8, 72),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        for (var i = 0; i < transcript.segments.length; i++)
-                          _SegmentRow(
-                            key: _keys.putIfAbsent(i, GlobalKey.new),
-                            segment: transcript.segments[i],
-                            active: i == _current,
-                            query: hitSet.contains(i) ? _query : '',
-                            focused: hits.isNotEmpty && hits[_hit] == i,
-                            onTap: () {
-                              setState(() => _follow = true);
-                              widget.onSeek(
-                                Duration(
-                                  milliseconds: transcript.segments[i].beginMs,
-                                ),
-                              );
-                            },
-                          ),
-                      ],
+                    ),
+                    IconButton(
+                      tooltip: '上一个',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: hits.isEmpty ? null : () => _jumpHit(hits, -1),
+                      icon: const Icon(Icons.keyboard_arrow_up, size: 20),
+                    ),
+                    IconButton(
+                      tooltip: '下一个',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: hits.isEmpty ? null : () => _jumpHit(hits, 1),
+                      icon: const Icon(Icons.keyboard_arrow_down, size: 20),
+                    ),
+                    IconButton(
+                      tooltip: '清除',
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () {
+                        _search.clear();
+                        setState(() {
+                          _query = '';
+                          _hit = 0;
+                        });
+                        if (_follow.value && _current.value != null) {
+                          _reveal(_current.value!);
+                        }
+                      },
+                      icon: const Icon(Icons.close, size: 18),
+                    ),
+                  ],
+                ),
+        ),
+        onChanged: (value) {
+          setState(() {
+            _query = value.trim();
+            _hit = 0;
+          });
+          _ensureHits(_segments);
+          if (_cachedHits.isNotEmpty) _reveal(_cachedHits.first);
+        },
+      ),
+    );
+  }
+
+  Widget _transcriptBody(List<ClassroomTranscriptSegment> segments) =>
+      LayoutBuilder(
+        builder: (context, box) {
+          _ensureOffsets(segments, box.maxWidth);
+          return Stack(
+            children: [
+              NotificationListener<UserScrollNotification>(
+                onNotification: (_) {
+                  if (!_programmatic && _follow.value && _query.isEmpty) {
+                    _follow.value = false;
+                  }
+                  return false;
+                },
+                child: ListView.builder(
+                  controller: _scroll,
+                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 72),
+                  itemCount: segments.length,
+                  itemBuilder: (context, i) => _RowAnchor(
+                    index: i,
+                    mountedRows: _mountedRows,
+                    child: ValueListenableBuilder<int?>(
+                      valueListenable: _current,
+                      builder: (context, activeIndex, _) => _SegmentRow(
+                        segment: segments[i],
+                        active: i == activeIndex,
+                        query: _cachedHitSet.contains(i) ? _query : '',
+                        focused:
+                            _cachedHits.isNotEmpty && _cachedHits[_hit] == i,
+                        onTap: () {
+                          _follow.value = true;
+                          widget.onSeek(
+                            Duration(milliseconds: segments[i].beginMs),
+                          );
+                        },
+                      ),
                     ),
                   ),
                 ),
-                if (!_follow && _query.isEmpty)
-                  Positioned(
-                    right: 12,
-                    bottom: 12,
-                    child: FilledButton.tonalIcon(
-                      onPressed: () {
-                        setState(() => _follow = true);
-                        if (_current != null) _reveal(_current!);
-                      },
-                      icon: const Icon(Icons.my_location, size: 18),
-                      label: const Text('回到当前'),
-                    ),
+              ),
+              if (_query.isEmpty)
+                Positioned(
+                  right: 12,
+                  bottom: 12,
+                  child: ValueListenableBuilder<bool>(
+                    valueListenable: _follow,
+                    builder: (_, follow, _) => follow
+                        ? const SizedBox.shrink()
+                        : FilledButton.tonalIcon(
+                            onPressed: () {
+                              _follow.value = true;
+                              if (_current.value != null) {
+                                _reveal(_current.value!);
+                              }
+                            },
+                            icon: const Icon(Icons.my_location, size: 18),
+                            label: const Text('回到当前'),
+                          ),
                   ),
-              ],
-            ),
-          ),
-        ],
+                ),
+            ],
+          );
+        },
       );
-    },
-  );
+}
+
+class _RowAnchor extends StatefulWidget {
+  const _RowAnchor({
+    required this.index,
+    required this.mountedRows,
+    required this.child,
+  });
+
+  final int index;
+  final Map<int, BuildContext> mountedRows;
+  final Widget child;
+
+  @override
+  State<_RowAnchor> createState() => _RowAnchorState();
+}
+
+class _RowAnchorState extends State<_RowAnchor> {
+  @override
+  void initState() {
+    super.initState();
+    widget.mountedRows[widget.index] = context;
+  }
+
+  @override
+  void didUpdateWidget(_RowAnchor old) {
+    super.didUpdateWidget(old);
+    if (old.index != widget.index &&
+        identical(old.mountedRows[old.index], context)) {
+      old.mountedRows.remove(old.index);
+    }
+    widget.mountedRows[widget.index] = context;
+  }
+
+  @override
+  void dispose() {
+    if (identical(widget.mountedRows[widget.index], context)) {
+      widget.mountedRows.remove(widget.index);
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _SegmentRow extends StatelessWidget {
   const _SegmentRow({
-    super.key,
     required this.segment,
     required this.active,
     required this.query,
@@ -540,22 +762,25 @@ class _SegmentRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final base = theme.textTheme.bodyMedium?.copyWith(
-      height: 1.55,
+      fontSize: 15,
+      height: 1.6,
       color: active
           ? colors.onSurface
           : colors.onSurface.withValues(alpha: .82),
       fontWeight: active ? FontWeight.w500 : null,
     );
-    return Material(
-      color: active
-          ? colors.primaryContainer.withValues(alpha: .45)
-          : focused
-          ? UbaaTheme.warning(colors).withValues(alpha: .12)
-          : Colors.transparent,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        onTap: onTap,
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: active
+              ? colors.primaryContainer.withValues(alpha: .45)
+              : focused
+              ? UbaaTheme.warning(colors).withValues(alpha: .12)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(8),
+        ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
           child: Row(
@@ -564,7 +789,7 @@ class _SegmentRow extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.only(top: 2),
                 child: SizedBox(
-                  width: 48,
+                  width: 56,
                   child: _Stamp(segment.beginMs, active: active),
                 ),
               ),
@@ -641,7 +866,10 @@ class ClassroomSummaryPanel extends StatelessWidget {
             const SizedBox(height: 6),
             SelectableText(
               text,
-              style: theme.textTheme.bodyMedium?.copyWith(height: 1.6),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 15,
+                height: 1.6,
+              ),
             ),
             const SizedBox(height: 20),
           ],
@@ -668,6 +896,8 @@ class ClassroomSummaryPanel extends StatelessWidget {
                   title: Text(
                     q.question,
                     style: theme.textTheme.bodyMedium?.copyWith(
+                      fontSize: 15,
+                      height: 1.5,
                       fontWeight: FontWeight.w500,
                     ),
                   ),
@@ -675,6 +905,7 @@ class ClassroomSummaryPanel extends StatelessWidget {
                     SelectableText(
                       q.answer,
                       style: theme.textTheme.bodyMedium?.copyWith(
+                        fontSize: 15,
                         height: 1.6,
                         color: colors.onSurfaceVariant,
                       ),

@@ -24,15 +24,15 @@ fn posts(fixture: &Fixture) -> usize {
 async fn 完整诊断从本次登录重新采集() {
     const ACCOUNT_A: &str = "synthetic-diagnostics-account-a";
     const ACCOUNT_B: &str = "synthetic-diagnostics-account-b";
-    const OLD_RESPONSE: &str = "synthetic-prior-login-response";
-    const NEW_RESPONSE: &str = "synthetic-current-login-response";
+    const OLD_RESPONSE: &str = "https://sso.buaa.edu.cn/login";
+    const NEW_RESPONSE: &str = "https://sso.buaa.edu.cn/logout";
 
     for (logout, next_account) in [(true, ACCOUNT_B), (false, ACCOUNT_B), (false, ACCOUNT_A)] {
         let mut fixture = Fixture::new(RoutePolicy::Direct);
         let diagnostics = fixture.client.raw_diagnostics();
         diagnostics.enable();
         login_for_diagnostics(&mut fixture, ACCOUNT_A, OLD_RESPONSE).await;
-        assert!(diagnostics.export_json().contains(OLD_RESPONSE));
+        assert!(recorded(&diagnostics.export_json(), OLD_RESPONSE));
         let signed_out = if logout {
             fixture.client.logout().await.unwrap();
             Some(serde_json::from_str::<serde_json::Value>(&diagnostics.export_json()).unwrap())
@@ -41,8 +41,11 @@ async fn 完整诊断从本次登录重新采集() {
         };
         login_for_diagnostics(&mut fixture, next_account, NEW_RESPONSE).await;
         let report = diagnostics.export_json();
-        assert!(report.contains(NEW_RESPONSE));
-        assert!(!report.contains(OLD_RESPONSE), "诊断仍包含上一轮登录的响应");
+        assert!(recorded(&report, NEW_RESPONSE));
+        assert!(
+            !recorded(&report, OLD_RESPONSE),
+            "诊断仍包含上一轮登录的响应"
+        );
         if let Some(signed_out) = signed_out {
             assert_eq!(signed_out["records"], serde_json::json!([]));
         }
@@ -51,13 +54,13 @@ async fn 完整诊断从本次登录重新采集() {
 
 #[tokio::test]
 async fn 取消或拒绝接纳后同一会话验票恢复诊断采集() {
-    const STAGED: &str = "synthetic-unaccepted-login-response";
+    const STAGED: &str = "https://sso.buaa.edu.cn/captcha";
     for cancel in [true, false] {
         let mut fixture = Fixture::new(RoutePolicy::Direct);
         {
             let mut scenario = fixture.direct.state.lock().unwrap();
             scenario.page = PLAIN_PAGE.into();
-            scenario.post_body = STAGED.into();
+            scenario.post_content_location = Some(STAGED);
         }
         let diagnostics = fixture.client.raw_diagnostics();
         diagnostics.enable();
@@ -80,7 +83,7 @@ async fn 取消或拒绝接纳后同一会话验票恢复诊断采集() {
             .client
             .continue_interactive_login_for_host(&login, ConnectionMode::Direct, false)
             .unwrap();
-        assert!(!diagnostics.export_json().contains(STAGED));
+        assert!(!recorded(&diagnostics.export_json(), STAGED));
 
         if cancel {
             fixture.client.interactive_login_cancellation().cancel();
@@ -100,16 +103,25 @@ async fn 取消或拒绝接纳后同一会话验票恢复诊断采集() {
             report.contains("serviceValidate"),
             "正常验票应恢复采集，取消={cancel}"
         );
-        assert!(!report.contains(STAGED), "拒绝接纳的登录暂存不得进入诊断");
+        assert!(!recorded(&report, STAGED), "拒绝接纳的登录暂存不得进入诊断");
     }
 }
 
-async fn login_for_diagnostics(fixture: &mut Fixture, account: &str, response: &str) {
+fn recorded(report: &str, target: &str) -> bool {
+    let report: serde_json::Value = serde_json::from_str(report).unwrap();
+    report["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|record| record["response"]["headers"]["Content-Location"][0] == target)
+}
+
+async fn login_for_diagnostics(fixture: &mut Fixture, account: &str, response: &'static str) {
     {
         let mut state = fixture.direct.state.lock().unwrap();
         state.page = PLAIN_PAGE.into();
         state.username = account.into();
-        state.post_body = response.into();
+        state.post_content_location = Some(response);
     }
     let login = fixture
         .client
@@ -138,8 +150,8 @@ async fn login_for_diagnostics(fixture: &mut Fixture, account: &str, response: &
     );
 }
 
-const PRIOR_RECOVERY_RESPONSE: &str = "synthetic-before-bound-recovery";
-const RECOVERY_RESPONSE: &str = "synthetic-bound-recovery-response";
+const PRIOR_RECOVERY_RESPONSE: &str = "https://sso.buaa.edu.cn/login";
+const RECOVERY_RESPONSE: &str = "https://sso.buaa.edu.cn/logout";
 
 #[tokio::test]
 async fn 静默恢复成功或失败都保留恢复前的诊断() {
@@ -151,7 +163,7 @@ async fn 静默恢复成功或失败都保留恢复前的诊断() {
         if failed {
             refuse(&fixture.direct);
         } else {
-            fixture.direct.state.lock().unwrap().post_body = RECOVERY_RESPONSE.into();
+            fixture.direct.state.lock().unwrap().post_content_location = Some(RECOVERY_RESPONSE);
         }
         let credentials = input();
         let control = RequiredRecoveryControl::new(std::time::Duration::from_secs(10)).unwrap();
@@ -169,10 +181,10 @@ async fn 静默恢复成功或失败都保留恢复前的诊断() {
         assert_eq!(result.is_err(), failed);
         let report = diagnostics.export_json();
         if !failed {
-            assert!(report.contains(RECOVERY_RESPONSE));
+            assert!(recorded(&report, RECOVERY_RESPONSE));
         }
         assert!(
-            report.contains(PRIOR_RECOVERY_RESPONSE),
+            recorded(&report, PRIOR_RECOVERY_RESPONSE),
             "静默恢复清掉了故障现场"
         );
     }
@@ -193,7 +205,7 @@ async fn 静默恢复核验出不同身份时只丢弃恢复期间的诊断() {
             let mut state = transport.state.lock().unwrap();
             state.page = PLAIN_PAGE.into();
             state.username = "synthetic-mismatched-recovery-account".into();
-            state.post_body = RECOVERY_RESPONSE.into();
+            state.post_content_location = Some(RECOVERY_RESPONSE);
         }
         let credentials = input();
         let control = RequiredRecoveryControl::new(std::time::Duration::from_secs(10)).unwrap();
@@ -219,8 +231,8 @@ async fn 静默恢复核验出不同身份时只丢弃恢复期间的诊断() {
             ),
         }
         let report = diagnostics.export_json();
-        assert!(report.contains(PRIOR_RECOVERY_RESPONSE));
-        assert!(!report.contains(RECOVERY_RESPONSE));
+        assert!(recorded(&report, PRIOR_RECOVERY_RESPONSE));
+        assert!(!recorded(&report, RECOVERY_RESPONSE));
         assert!(!report.contains("synthetic-mismatched-recovery-account"));
     }
 }

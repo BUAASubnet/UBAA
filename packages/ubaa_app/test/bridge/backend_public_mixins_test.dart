@@ -2,6 +2,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 
+import '../support/bridge/fixtures.dart' show currentBridgeContractVersion;
+
 void main() {
   test('包入口的两个 Bridge mixin 保留公开生命周期接口', () async {
     final client = _Client();
@@ -31,7 +33,7 @@ class _Client implements BridgeClient {
   bool disposed = false;
 
   @override
-  int contractVersion() => 91;
+  int contractVersion() => currentBridgeContractVersion;
 
   @override
   String exportRawDiagnostics() => '{"enabled":true,"records":[]}';

@@ -7,6 +7,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart' show mapCoreErrorJson;
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/app/account/campus_account_loader.dart';
+import '../support/home_shell_harness.dart';
 
 class _FakeCampusService implements CampusAccountService {
   int calls = 0;
@@ -83,7 +84,7 @@ Widget _app(
   WriteCancellationRunner? onCancelWrite,
   WriteState writeState = const WriteState.idle(),
 }) => MaterialApp(
-  home: UbaaMainShell(
+  home: ShellFixture(
     user: UserSummary(username: account, displayName: '测试同学'),
     campusAccountService: service,
     homeClock: now,
@@ -100,12 +101,7 @@ Widget _app(
         feature: FeatureSnapshot(feature: feature),
     },
     routePolicy: routePolicy,
-    onRefresh: () async {},
-    onRetryFeature: (_) async {},
-    onLogout: () async {},
-    onLogoutAndClearAccount: () async {},
-    onRoutePolicyChanged: (_) {},
-  ),
+  ).build(),
 );
 
 Future<void> _openMe(WidgetTester tester) async {

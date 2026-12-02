@@ -4,6 +4,8 @@ import 'package:file_selector/file_selector.dart' as selector;
 import 'package:path_provider/path_provider.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import 'file_channel_failure.dart';
+
 abstract interface class BhpanFileSaver {
   Future<BhpanDownloadDestination?> select(
     String name,
@@ -85,17 +87,11 @@ final class _PreviewDestination implements BhpanDownloadDestination {
       if (!isCurrent()) throw _previewSessionChanged;
     } on UiError {
       rethrow;
-    } on PlatformException catch (error) {
+    } on Object catch (error) {
       throw UiError(
-        code: error.code == 'unsupported'
+        code: fileCapabilityUnavailable(error)
             ? UbaaErrorCode.unsupported
             : UbaaErrorCode.invalidInput,
-        title: '文件预览失败',
-        message: '无法打开系统预览，请稍后重试',
-      );
-    } on Object {
-      throw const UiError(
-        code: UbaaErrorCode.invalidInput,
         title: '文件预览失败',
         message: '无法打开系统预览，请稍后重试',
       );
@@ -134,44 +130,54 @@ final class SystemBhpanFileSaver implements BhpanFileSaver {
     try {
       final os = operatingSystem ?? Platform.operatingSystem;
       if (os == 'android' || os == 'ios' || os == 'ohos') {
-        final selection = await channel.invokeMethod<String>('select', {
-          'name': name,
-          'kind': 'binary',
-        });
+        final selection = await withAgendaFileCapability(
+          channel.invokeMethod<String>('select', {
+            'name': name,
+            'kind': 'binary',
+          }),
+        );
         if (selection == null) return null;
         if (!current()) {
-          await channel.invokeMethod<void>('discard', {'selection': selection});
+          await withAgendaFileCapability(
+            channel.invokeMethod<void>('discard', {'selection': selection}),
+          );
           return null;
         }
-        Directory? folder;
+        final Directory folder;
         try {
           folder = stagingDirectory == null
               ? await (await getTemporaryDirectory()).createTemp('ubaa-bhpan-')
               : await stagingDirectory!();
-          if (!current()) {
-            await channel.invokeMethod<void>('discard', {
-              'selection': selection,
-            });
-            await folder.delete(recursive: true);
-            return null;
-          }
-          return _NativeDestination(
-            '${folder.path}/download',
-            folder,
-            selection,
-            os == 'ohos',
-          );
         } on Object {
-          await channel.invokeMethod<void>('discard', {'selection': selection});
-          if (folder != null) await folder.delete(recursive: true);
+          await withAgendaFileCapability(
+            channel.invokeMethod<void>('discard', {'selection': selection}),
+          );
           rethrow;
         }
+        if (!current()) {
+          try {
+            await withAgendaFileCapability(
+              channel.invokeMethod<void>('discard', {'selection': selection}),
+            );
+          } finally {
+            await folder.delete(recursive: true);
+          }
+          return null;
+        }
+        return _NativeDestination(
+          '${folder.path}/download',
+          folder,
+          selection,
+          os == 'ohos',
+        );
       }
       final path = selectLocation == null
           ? (await selector.getSaveLocation(suggestedName: name))?.path
           : await selectLocation!(name);
       if (path == null || !current()) return null;
       return _DesktopDestination(path);
+    } on UiError {
+      rethrow;
     } on Object {
       throw const UiError(
         code: UbaaErrorCode.unsupported,
@@ -220,10 +226,12 @@ final class _NativeDestination implements BhpanDownloadDestination {
       if (ohos) {
         await _deliverOhos(current);
       } else {
-        await SystemBhpanFileSaver.channel.invokeMethod<void>('writeFile', {
-          'selection': selection,
-          'path': path,
-        });
+        await withAgendaFileCapability(
+          SystemBhpanFileSaver.channel.invokeMethod<void>('writeFile', {
+            'selection': selection,
+            'path': path,
+          }),
+        );
       }
     } on UiError {
       rethrow;
@@ -250,9 +258,10 @@ final class _NativeDestination implements BhpanDownloadDestination {
   }
 
   Future<void> _deliverOhos(bool Function() current) async {
-    final target = await SystemBhpanFileSaver.channel.invokeMethod<String>(
-      'resolveFile',
-      {'selection': selection},
+    final target = await withAgendaFileCapability(
+      SystemBhpanFileSaver.channel.invokeMethod<String>('resolveFile', {
+        'selection': selection,
+      }),
     );
     if (target == null)
       throw PlatformException(code: 'unsupported_destination');
@@ -301,9 +310,11 @@ final class _NativeDestination implements BhpanDownloadDestination {
     try {
       if (!consumed) {
         consumed = true;
-        await SystemBhpanFileSaver.channel.invokeMethod<void>('discard', {
-          'selection': selection,
-        });
+        await withAgendaFileCapability(
+          SystemBhpanFileSaver.channel.invokeMethod<void>('discard', {
+            'selection': selection,
+          }),
+        );
       }
     } finally {
       if (await folder.exists()) await folder.delete(recursive: true);

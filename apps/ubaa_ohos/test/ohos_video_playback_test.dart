@@ -49,6 +49,28 @@ void main() {
     expect(playback.buildView(), isA<SizedBox>());
   });
 
+  testWidgets('画面仍挂载时释放原生控制器，解绑后只清理 Flutter 状态', (tester) async {
+    final driver = _Controller(url);
+    final playback = await OhosVideoPlaybackCapability(
+      createController: (_) => driver,
+    ).open(url);
+    await tester.pumpWidget(playback.buildView());
+    expect(find.byType(VideoPlayer), findsOneWidget);
+
+    await playback.stopStreaming();
+    await playback.stopStreaming();
+    expect(driver.disposals, 1);
+    expect(find.byType(VideoPlayer), findsOneWidget);
+    void listener() {}
+    playback.state.addListener(listener);
+    playback.state.removeListener(listener);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await playback.dispose();
+    expect(tester.takeException(), isNull);
+    expect(driver.disposals, 1);
+  });
+
   test('初始化失败时释放 video_player 且不暴露异常正文', () async {
     final driver = _Controller(url, failOpen: true);
     await expectLater(

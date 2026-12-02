@@ -3,20 +3,19 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/navigation.dart';
-import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_ui/src/features/signin/detail_view.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+
+import '../../support/host_harness.dart';
 
 void main() {
   testWidgets('生产宿主将每日课程二维码能力接到每日课程专属页', (tester) async {
     final backend = _Backend();
     final saver = _GallerySaver();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         galleryImageSaver: saver,
         credentialVault: MemoryCredentialVault(),

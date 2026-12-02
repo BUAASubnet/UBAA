@@ -23,6 +23,8 @@ fn draft() -> BridgeAgendaDraft {
             end: Some(t("2026-03-24T09:00:00+08:00")),
             all_day: false,
             due: None,
+            course_key: Some("code:CS101".into()),
+            course_name: Some("计算机科学导论".into()),
         },
         rrule: Some("FREQ=DAILY;COUNT=3".into()),
         exdates: vec![],
@@ -52,6 +54,8 @@ async fn open() -> (ubaa_test_support::TestTempDir, BridgeAgendaStore) {
 async fn typed_roundtrip_moved_occurrence_overlay_and_logout() {
     let (root, h) = open().await;
     let item = h.create(draft(), now()).await.unwrap();
+    assert_eq!(item.content.course_key.as_deref(), Some("code:CS101"));
+    assert_eq!(item.content.course_name.as_deref(), Some("计算机科学导论"));
     assert_eq!(h.get(item.id.clone()).await.unwrap(), Some(item.clone()));
     let mut moved = item.content.clone();
     moved.start = Some(t("2026-03-28T08:00:00+08:00"));

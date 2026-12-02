@@ -7,10 +7,11 @@ pub(super) fn apply(
     refresh: &mut JudgeRefresh,
     step: &read::Step,
     now: i64,
-) -> Result<(), OfflineReadError> {
+) -> Result<bool, OfflineReadError> {
     refresh.oldest_source_at = refresh.oldest_source_at.min(step.source_at);
-    apply_content(refresh, step, now)?;
-    history::apply(refresh, step, now)
+    let detail_in_summary = apply_content(refresh, step, now)?;
+    history::apply(refresh, step, now)?;
+    Ok(detail_in_summary)
 }
 pub(super) fn finish(
     refresh: &mut JudgeRefresh,
@@ -94,12 +95,7 @@ pub(super) fn summary(
     let mut summaries: Vec<_> = refresh
         .summaries
         .values()
-        .filter(|item| {
-            refresh.semester.map_or_else(
-                || refresh.options.include_expired || !policy::historical_summary(item, now),
-                |semester| semester.contains(item),
-            )
-        })
+        .filter(|item| in_summary(refresh, item, now))
         .cloned()
         .collect();
     summaries.sort_by(|a, b| {
@@ -126,17 +122,26 @@ pub(super) fn summary(
     (summaries, summary_fetched_at, summary_has_cached)
 }
 
+fn in_summary(refresh: &JudgeRefresh, item: &super::JudgeAssignmentSummary, now: i64) -> bool {
+    refresh.semester.map_or_else(
+        || refresh.options.include_expired || !policy::historical_summary(item, now),
+        |semester| semester.contains(item),
+    )
+}
+
 fn apply_content(
     refresh: &mut JudgeRefresh,
     step: &read::Step,
     now: i64,
-) -> Result<(), OfflineReadError> {
+) -> Result<bool, OfflineReadError> {
     let batch = &step.batch;
+    let mut detail_in_summary = true;
     match batch.kind {
         JudgeScanKind::Assignments => {
             if !batch.assignments.is_empty() {
                 super::semester::select_assignments(refresh);
             }
+            super::parallel::collect_index_details(refresh)?;
             prioritize(refresh, now);
             if let Some(course_id) = &batch.course_id {
                 refresh.summaries.retain(|(course, assignment), _| {
@@ -156,6 +161,8 @@ fn apply_content(
         }
         JudgeScanKind::Detail => {
             if let Some(detail) = &batch.detail {
+                let summary = crate::features::judge::to_summary(detail);
+                detail_in_summary = in_summary(refresh, &summary, now);
                 let key = (detail.course_id.clone(), detail.assignment_id.clone());
                 refresh.source_times.insert(key.clone(), step.source_at);
                 if step.reused {
@@ -165,7 +172,7 @@ fn apply_content(
                 }
                 refresh.summaries.insert(
                     (detail.course_id.clone(), detail.assignment_id.clone()),
-                    crate::features::judge::to_summary(detail),
+                    summary,
                 );
                 if !step.reused {
                     save_child(
@@ -209,7 +216,7 @@ fn apply_content(
         }
         JudgeScanKind::Finished => {}
     }
-    Ok(())
+    Ok(detail_in_summary)
 }
 
 fn prioritize(refresh: &mut JudgeRefresh, now: i64) {

@@ -14,7 +14,7 @@
 | 领域页 | 领域列表、详情和预约步骤保持可返回；按宽度调整表格、卡片与详情排列。 |
 | 设置与资料 | 设置内管理路线、外观、缓存和诊断；侧栏或对应入口打开资料与关于页。 |
 
-导航分组以 [destination.dart](../../packages/ubaa_ui/lib/src/app/destination.dart) 为实现入口。
+导航分组和功能归属见[功能界面登记表](../../packages/ubaa_ui/lib/src/shared/feature_catalog.dart)。
 
 ## 学习页与课程主页
 

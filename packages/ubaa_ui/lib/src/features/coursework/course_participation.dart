@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/src/write_callbacks.dart';
+import '../signin/access.dart';
 import '../../shared/dialogs/sheet.dart';
 import '../../shared/text.dart' show uiHiddenAcademicField;
 import '../../shared/when.dart' show uiCampusNow, uiShortRange;
@@ -26,38 +26,22 @@ class CourseParticipationContent extends StatelessWidget {
     required this.feature,
     required this.details,
     required this.evaluationRow,
-    this.onFetchSigninQr,
-    this.onSaveSigninQr,
-    this.onCheckSigninStatus,
+    this.signinAccess = const SigninDetailAccess(),
   });
   final FeatureId feature;
   final List<FeatureDetail> details;
   final Widget Function(FeatureDetail) evaluationRow;
-  final SigninCourseQrFetcher? onFetchSigninQr;
-  final SigninQrImageSaver? onSaveSigninQr;
-  final SigninStatusChecker? onCheckSigninStatus;
+  final SigninDetailAccess signinAccess;
   @override
   Widget build(BuildContext context) => feature == FeatureId.evaluation
       ? _EvaluationList(details: details, row: evaluationRow)
-      : _SigninList(
-          details: details,
-          onFetchSigninQr: onFetchSigninQr,
-          onSaveSigninQr: onSaveSigninQr,
-          onCheckSigninStatus: onCheckSigninStatus,
-        );
+      : _SigninList(details: details, signinAccess: signinAccess);
 }
 
 class _SigninList extends StatefulWidget {
-  const _SigninList({
-    required this.details,
-    required this.onFetchSigninQr,
-    required this.onSaveSigninQr,
-    required this.onCheckSigninStatus,
-  });
+  const _SigninList({required this.details, required this.signinAccess});
   final List<FeatureDetail> details;
-  final SigninCourseQrFetcher? onFetchSigninQr;
-  final SigninQrImageSaver? onSaveSigninQr;
-  final SigninStatusChecker? onCheckSigninStatus;
+  final SigninDetailAccess signinAccess;
   @override
   State<_SigninList> createState() => _SigninListState();
 }
@@ -111,9 +95,7 @@ class _SigninListState extends State<_SigninList> {
       itemBuilder: (context, index) => _SigninCourseCard(
         detail: ordered[index].$2,
         now: now,
-        onFetchSigninQr: widget.onFetchSigninQr,
-        onSaveSigninQr: widget.onSaveSigninQr,
-        onCheckSigninStatus: widget.onCheckSigninStatus,
+        signinAccess: widget.signinAccess,
       ),
     );
   }
@@ -123,15 +105,11 @@ class _SigninCourseCard extends StatelessWidget {
   const _SigninCourseCard({
     required this.detail,
     required this.now,
-    required this.onFetchSigninQr,
-    required this.onSaveSigninQr,
-    required this.onCheckSigninStatus,
+    required this.signinAccess,
   });
   final FeatureDetail detail;
   final DateTime now;
-  final SigninCourseQrFetcher? onFetchSigninQr;
-  final SigninQrImageSaver? onSaveSigninQr;
-  final SigninStatusChecker? onCheckSigninStatus;
+  final SigninDetailAccess signinAccess;
 
   @override
   Widget build(BuildContext context) {
@@ -140,25 +118,23 @@ class _SigninCourseCard extends StatelessWidget {
     final phase = signinPhase(p, now);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final fetchQr = onFetchSigninQr;
-    void openQr() {
-      final currentPhase = signinPhase(p, uiCampusNow());
-      if (fetchQr == null || !currentPhase.canOpenQr) return;
-      final check = currentPhase.isCompleted ? null : onCheckSigninStatus;
-      showSigninQrSheet(
-        context,
-        courseTitle: detail.title,
-        fetch: (offset) => fetchQr(scheduleId, offset),
-        save: onSaveSigninQr,
-        closeWhenSigned: check == null ? null : () => check(scheduleId),
-      );
-    }
+    final fetchQr = signinAccess.fetchQr;
+    final scan = signinAccess.scan;
 
     final trailing = switch (phase) {
       SigninPhase.ended => const UiTag('未签到'),
       _ when phase.isCompleted || p.signStatus == 0 => SigninQrButton(
+        key: ValueKey((p.courseId, scheduleId)),
         phase: phase,
-        onOpen: fetchQr == null ? null : openQr,
+        onScan: scan == null
+            ? null
+            : (confirmMismatch) async {
+                if (signinPhase(p, uiCampusNow()) != SigninPhase.open) {
+                  return false;
+                }
+                return scan(scheduleId, confirmMismatch);
+              },
+        onOpen: fetchQr == null ? null : () => _openQr(context, p, scheduleId),
       ),
       _ => null,
     };
@@ -228,6 +204,24 @@ class _SigninCourseCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  void _openQr(
+    BuildContext context,
+    SigninPresentation presentation,
+    String scheduleId,
+  ) {
+    final fetchQr = signinAccess.fetchQr;
+    final phase = signinPhase(presentation, uiCampusNow());
+    if (fetchQr == null || !phase.canOpenQr) return;
+    final check = phase.isCompleted ? null : signinAccess.checkStatus;
+    showSigninQrSheet(
+      context,
+      courseTitle: detail.title,
+      fetch: (offset) => fetchQr(scheduleId, offset),
+      save: signinAccess.saveQr,
+      closeWhenSigned: check == null ? null : () => check(scheduleId),
     );
   }
 

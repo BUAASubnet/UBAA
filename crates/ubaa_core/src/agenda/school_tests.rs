@@ -66,6 +66,27 @@ fn home_fixture_preserves_mixed_order_navigation_and_exact_times() {
     assert_eq!(rows[1].status_label, "状态待更新");
 }
 #[test]
+fn spoc_subtitle_keeps_only_course_name_without_teachers() {
+    let (mut records, ctx) = fixture();
+    if let CachePayload::SpocAssignments(v) = &mut records[1].payload {
+        v.assignments[0].teacher_name = Some("教师甲,教师乙,教师丙".into());
+    }
+    let spoc_row = home(&records, &ctx)
+        .into_iter()
+        .find(|v| v.key.source == "spoc")
+        .unwrap();
+    assert_eq!(spoc_row.subtitle, "合成课");
+
+    if let CachePayload::SpocAssignments(v) = &mut records[1].payload {
+        v.assignments[0].course_name = "   ".into();
+    }
+    let fallback_row = home(&records, &ctx)
+        .into_iter()
+        .find(|v| v.key.source == "spoc")
+        .unwrap();
+    assert_eq!(fallback_row.subtitle, "SPOC 作业");
+}
+#[test]
 fn urgency_is_strictly_future_and_at_most_48_hours() {
     let now = t("2026-10-25T12:00:00+08:00");
     for (seconds, soon) in [

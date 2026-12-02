@@ -120,8 +120,8 @@ pub use crate::domain::{
     LibBookCancelPreflight, LibBookCancelRequest, LibBookCancelResult, LibBookDaySchedule,
     LibBookLibrary, LibBookReservePreflight, LibBookReserveRequest, LibBookReserveResult,
     LibBookSeat, LibBookStorey, LibBookTimeSlot, LoginInput, LoginOutcome, LoginReadiness,
-    ReadonlyFeature, RouteLoginResult, RouteLoginState, RoutePolicy, SafeError, SecretValue,
-    SectionTime, SigninActionResult, SigninClass, SigninQr, SpocAssignmentDetail,
+    ReadonlyFeature, RouteLoginResult, RouteLoginState, RoutePolicy, SafeError, ScannedSigninQr,
+    SecretValue, SectionTime, SigninActionResult, SigninClass, SigninQr, SpocAssignmentDetail,
     SpocAssignmentSummary, SpocAssignments, SpocAssignmentsDiagnostics, SpocAttachment, SpocCourse,
     SpocCourseFile, SpocDownloadReceipt, SpocDownloadTarget, SpocSubmissionStatus,
     SpocSubmitAction, SpocSubmitReceipt, SpocSubmitSummary, SpocSubmittedFile, Term, TodayClass,
@@ -201,3 +201,5 @@ pub use crate::agenda::{
 pub use crate::agenda::{AgendaSyncItemDeletion, AgendaSyncOverlayDeletion};
 
 pub use crate::agenda::{AgendaSyncAction, AgendaSyncReport, AgendaSyncStatus};
+
+pub use write::PreparedSigninScan;

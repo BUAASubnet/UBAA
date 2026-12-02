@@ -3,7 +3,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../common/section.dart'
     show UiEntryCard, UiEntryList, UiSectionHeader;
-import '../../shared/feature_icons.dart' show uiFeatureIcon;
+import '../../shared/feature_catalog.dart' show uiFeatureIcon;
 import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../shared/refresh.dart' show PullToRefresh;
 import '../../shared/when.dart' show uiCampusNow;
@@ -31,7 +31,18 @@ class CourseHubLanding extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hub = snapshot;
+    final theme = Theme.of(context);
     final now = uiCampusNow();
+    final linked = [
+      for (final course in hub.courses)
+        if (course.scheduleLinked && course.nextClass != null) course,
+      for (final course in hub.courses)
+        if (course.scheduleLinked && course.nextClass == null) course,
+    ];
+    final unlinked = [
+      for (final course in hub.courses)
+        if (!course.scheduleLinked) course,
+    ];
     return PullToRefresh(
       onRefresh: onRefresh,
       child: ListView(
@@ -47,26 +58,27 @@ class CourseHubLanding extends StatelessWidget {
             pending: _pendingTotal(hub, now),
           ),
           const SizedBox(height: 20),
-          UiSectionHeader(title: '本学期课程', subtitle: hub.termName),
+          _coursesHeader(hub, theme),
           ..._warnings(context, hub),
           if (hub.courses.isEmpty && _loading(hub))
             const LoadingPlaceholder(compact: true)
           else if (hub.courses.isEmpty)
             const _EmptyCourses()
-          else
-            UiEntryList(
-              // 课程行自己画分隔，固定单列分组，宽屏也不拆成无边框的网格。
-              maxColumns: 1,
-              children: [
-                for (final course in _ordered(hub.courses))
-                  _CourseRow(
-                    course: course,
-                    now: now,
-                    complete: _assignmentsComplete(hub),
-                    onTap: () => onOpenCourse(course.key),
-                  ),
-              ],
-            ),
+          else ...[
+            if (linked.isNotEmpty) _courseList(linked, now),
+            if (unlinked.isNotEmpty)
+              Theme(
+                data: theme.copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  key: const PageStorageKey('course-hub-other-courses'),
+                  tilePadding: const EdgeInsets.symmetric(horizontal: 16),
+                  childrenPadding: EdgeInsets.zero,
+                  title: Text('其他课程（${unlinked.length}）'),
+                  subtitle: const Text('仅来自教学平台，尚未关联课表'),
+                  children: [_courseList(unlinked, now)],
+                ),
+              ),
+          ],
           const SizedBox(height: 24),
           const UiSectionHeader(title: '学业'),
           UiEntryList(
@@ -103,16 +115,40 @@ class CourseHubLanding extends StatelessWidget {
     );
   }
 
-  /// 还在上的课按每周顺序排在前面，已结课的其次，没有排课的放最后；
-  /// 各段内保持课程中心给出的顺序，整周稳定。
-  static List<CourseHubCourse> _ordered(List<CourseHubCourse> courses) => [
-    for (final c in courses)
-      if (c.nextClass != null) c,
-    for (final c in courses)
-      if (c.nextClass == null && c.scheduleLinked) c,
-    for (final c in courses)
-      if (!c.scheduleLinked) c,
-  ];
+  Widget _coursesHeader(CourseHubSnapshot hub, ThemeData theme) {
+    final judgeUpdating =
+        hub.courses.isNotEmpty &&
+        hub.sources[CourseHubSource.judgeAssignments]?.state ==
+            CourseHubSourceState.loading;
+    return UiSectionHeader(
+      title: '本学期课程',
+      subtitle: hub.termName,
+      trailing: judgeUpdating
+          ? Semantics(
+              liveRegion: true,
+              child: Text(
+                '正在更新希冀作业',
+                style: theme.textTheme.labelMedium?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            )
+          : null,
+    );
+  }
+
+  Widget _courseList(List<CourseHubCourse> courses, DateTime now) =>
+      UiEntryList(
+        maxColumns: 1,
+        children: [
+          for (final course in courses)
+            _CourseRow(
+              course: course,
+              now: now,
+              onTap: () => onOpenCourse(course.key),
+            ),
+        ],
+      );
 
   /// 还没读到任何来源（启动时）或仍在读取时显示占位，不先说“没有课程”。
   static bool _loading(CourseHubSnapshot hub) =>
@@ -284,12 +320,10 @@ class _CourseRow extends StatelessWidget {
   const _CourseRow({
     required this.course,
     required this.now,
-    required this.complete,
     required this.onTap,
   });
   final CourseHubCourse course;
   final DateTime now;
-  final bool complete;
   final VoidCallback onTap;
 
   @override
@@ -305,12 +339,7 @@ class _CourseRow extends StatelessWidget {
         : course.scheduleLinked
         ? '本学期没有后续排课'
         : '未关联课表';
-    // 来源不全时数量只是已知部分，写成“已知 N 项”，不让 0 冒充“没有作业”。
-    final badge = pending == 0
-        ? null
-        : complete
-        ? '$pending 项待交'
-        : '已知 $pending 项待交';
+    final badge = pending == 0 ? null : '$pending 项待交';
     final accent = course.scheduleLinked
         ? ScheduleCourseColors.accent(course.name, theme.brightness)
         : scheme.outlineVariant;

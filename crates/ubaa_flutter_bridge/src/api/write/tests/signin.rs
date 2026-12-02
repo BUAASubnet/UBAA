@@ -1,5 +1,6 @@
 use super::*;
 use crate::api::write::BridgeSigninPerformRequest;
+use ubaa_core::facade::testing::HttpRequest;
 
 const USER_ID: &str = "user-safe";
 const SCHEDULE_ID: &str = "schedule-safe";
@@ -349,4 +350,63 @@ fn shanghai_date() -> String {
     let month = mp + if mp < 10 { 3 } else { -9 };
     let year = year + i64::from(month <= 2);
     format!("{year:04}{month:02}{day:02}")
+}
+
+const QR_CONTENT: &str =
+    "app/course/stu_scan_sign.action?courseSchedId=class-fixture&timestamp=1796083200000";
+const QR_PNG: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../fixtures/signin/scan-qr.png"
+));
+
+#[tokio::test]
+async fn 本地解码与解析投影签到目标并返回稳定输入错误() {
+    let decoded = BridgeClient::decode_qr_image(QR_PNG.to_vec())
+        .await
+        .unwrap();
+    assert_eq!(decoded, QR_CONTENT);
+    let qr = BridgeClient::parse_signin_scan_qr(decoded).unwrap();
+    assert_eq!(qr.course_id, "class-fixture");
+    assert_eq!(qr.timestamp, "1796083200000");
+
+    let image_error = BridgeClient::decode_qr_image(vec![0; 16])
+        .await
+        .unwrap_err();
+    assert_eq!(image_error.code, BridgeErrorCode::InvalidInput);
+    let qr_error = BridgeClient::parse_signin_scan_qr("无效签到码".into()).unwrap_err();
+    assert_eq!(qr_error.code, BridgeErrorCode::InvalidInput);
+}
+
+#[tokio::test]
+async fn 扫码签到保留所需路线认证错误与销毁状态() {
+    let root = test_root("signin-scan");
+    let store = seed_sessions(&root, true, false);
+    let client = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
+    let direct = MockTransport::new([]);
+    let webvpn = MockTransport::new([]);
+    install_core(
+        &client,
+        store,
+        "[route]\ndefault = \"direct\"\n",
+        direct.clone(),
+        webvpn.clone(),
+    )
+    .await;
+
+    let error = client.prepare_signin_scan().await.unwrap_err();
+    assert_eq!(error.code, BridgeErrorCode::AuthenticationRequired);
+    assert_eq!(error.resolved_route, Some(BridgeConnectionMode::Direct));
+
+    let write_lock = client.inner.lock().await;
+    let mut pending = std::pin::pin!(client.prepare_signin_scan());
+    assert!(futures_util::poll!(&mut pending).is_pending());
+    let mut dispose = std::pin::pin!(client.dispose());
+    assert!(futures_util::poll!(&mut dispose).is_pending());
+    drop(write_lock);
+    let error = pending.await.unwrap_err();
+    assert_eq!(error.code, BridgeErrorCode::ClientDisposed);
+    dispose.await.unwrap();
+    assert_eq!(direct.requests().unwrap(), [] as [HttpRequest; 0]);
+    assert_eq!(webvpn.requests().unwrap(), [] as [HttpRequest; 0]);
+    let _ = std::fs::remove_dir_all(root);
 }

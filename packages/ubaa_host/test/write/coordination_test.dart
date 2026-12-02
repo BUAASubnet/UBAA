@@ -3,7 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host/fakes.dart'
@@ -12,17 +11,12 @@ import '../support/host/fakes.dart'
         fixtureHostYgdkIntent,
         fixtureSafeHostPhoto;
 import '../support/host/recording_backend.dart' show FixtureRecordingBackend;
-import 'package:ubaa_test_support/privacy.dart';
+import '../support/host_harness.dart';
 
 void _registerWriteCoordinationTests() {
   testWidgets('共享宿主通过同一协调器发布确认状态并消费一次', (tester) async {
     final backend = FixtureRecordingBackend()..signedIn = true;
-    await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
-        backend: backend,
-      ),
-    );
+    await tester.pumpWidget(buildTestHost(backend: backend));
     await tester.pumpAndSettle();
     var shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     expect(shell.writeState.phase, WritePhase.idle);
@@ -58,8 +52,7 @@ void _registerWriteCoordinationTests() {
     final backend = FixtureRecordingBackend()..signedIn = true;
     final location = _DeferredHostLocation();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         locationProvider: location,
         permissionGateway: MemoryPermissionGateway(
@@ -98,8 +91,7 @@ void _registerWriteCoordinationTests() {
     final backend = _PhotoLogoutBackend();
     final picker = _DeferredHostPhotoPicker();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         photoPicker: picker,
         permissionGateway: MemoryPermissionGateway(

@@ -9,6 +9,13 @@ typedef SigninCourseQrFetcher =
 /// 按排课标识读取最新签到状态，已签到返回 true；读取失败抛错。
 typedef SigninStatusChecker = Future<bool> Function(String courseId);
 
+/// 发起扫码签到。确认课程不匹配由界面完成，取消返回 false。
+typedef SigninScanRunner =
+    Future<bool> Function(
+      String actionTarget,
+      Future<bool> Function() confirmMismatch,
+    );
+
 /// 把领域准备函数交给应用层唯一写入协调器。
 typedef WritePreparationRunner =
     Future<WriteIntent?> Function(

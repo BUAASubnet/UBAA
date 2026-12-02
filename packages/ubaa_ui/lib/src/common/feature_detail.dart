@@ -12,7 +12,12 @@ import 'filters/feature_filters.dart'
 import '../theme.dart' show UbaaTheme;
 import '../features/coursework/coursework_overview.dart'
     show CourseworkOverview;
-import '../shared/feature_icons.dart' show uiFeatureIcon;
+import '../shared/feature_catalog.dart'
+    show
+        UiFeatureListActions,
+        UiFeatureToolbar,
+        uiFeatureIcon,
+        uiFeatureRegistration;
 import 'state_panel.dart';
 
 bool uiReadableCachedContent(FeatureSnapshot snapshot) =>
@@ -110,25 +115,22 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
 
   /// 只有可浏览的结果列表提供搜索；菜单、详情、预约流程和课表沿各自入口操作。
   @protected
-  bool get showsToolbar {
-    if (widget.isLanding) {
-      return false;
-    }
-    final view = widget.query?.view ?? FeatureQueryView.summary;
-    return switch (widget.feature) {
-      FeatureId.schedule => false,
-      FeatureId.exam ||
-      FeatureId.grades ||
-      FeatureId.evaluation ||
-      FeatureId.signin => _activeFilterControls != null,
-      FeatureId.bykc => false,
-      FeatureId.spoc || FeatureId.judge => false,
-      FeatureId.classroom => view == FeatureQueryView.summary,
-      FeatureId.libbook => false,
-      FeatureId.cgyy => false,
-      FeatureId.ygdk => false,
-    };
-  }
+  bool get showsToolbar =>
+      !widget.isLanding &&
+      (_listActions != null ||
+          (_toolbarRegistration.statusViews.isNotEmpty &&
+              _activeFilterControls != null));
+
+  @protected
+  bool get hasListFilters =>
+      _listActions == UiFeatureListActions.searchAndFilter;
+
+  UiFeatureListActions? get _listActions =>
+      _toolbarRegistration.listActions[widget.query?.view ??
+          FeatureQueryView.summary];
+
+  UiFeatureToolbar get _toolbarRegistration =>
+      uiFeatureRegistration(widget.feature).toolbar;
 
   /// 读取失败或功能本身没有条目时不提供搜索与筛选；条件导致的空结果保留入口。
   bool get _hasNothingToFilter {
@@ -152,20 +154,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
   }
 
   @protected
-  String get searchHint => switch (widget.feature) {
-    FeatureId.exam => '搜索课程或考场',
-    FeatureId.grades => '搜索课程名称',
-    FeatureId.classroom => '搜索教学楼或教室',
-    FeatureId.bykc => '搜索课程',
-    FeatureId.evaluation => '搜索课程或教师',
-    FeatureId.signin => '搜索课程',
-    FeatureId.schedule ||
-    FeatureId.spoc ||
-    FeatureId.judge ||
-    FeatureId.libbook ||
-    FeatureId.ygdk ||
-    FeatureId.cgyy => '搜索课程',
-  };
+  String get searchHint => _toolbarRegistration.searchHint;
 
   @protected
   String get searchText => _searchController.text;

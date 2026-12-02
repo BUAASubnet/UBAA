@@ -736,8 +736,8 @@ async fn 业务会话_日志与普通诊断隐藏令牌且完整诊断不收集�
     assert!(prior == fixture.contents(), "告警后旁车内容保持不变");
     assert!(full_report.contains("/Clockin/getList"));
     assert!(
-        full_report.contains(YGDK_OLD),
-        "完整诊断仍保留 HTTP 响应正文"
+        !full_report.contains(YGDK_OLD),
+        "完整诊断遮蔽 HTTP 响应正文里的旧令牌"
     );
     assert!(!full_report.contains(SPOC_OLD) && !full_report.contains(super::SIDE_CAR));
 }

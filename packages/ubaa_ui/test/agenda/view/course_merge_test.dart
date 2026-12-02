@@ -5,7 +5,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/agenda/calendar_values.dart';
 import 'package:ubaa_ui/src/features/agenda/view.dart';
 import 'package:ubaa_ui/src/features/coursework/signin_qr_sheet.dart';
-import 'package:ubaa_ui/ubaa_ui.dart' show UbaaTheme;
+import 'package:ubaa_ui/ubaa_ui.dart' show SigninDetailAccess, UbaaTheme;
 import '../flow_test.dart' show app, opened;
 import '../support.dart';
 import 'view_modes_test.dart' show at;
@@ -51,7 +51,7 @@ AgendaEntry _school(
 }
 
 void main() {
-  testWidgets('日程上课按钮随窗口启用并直接打开对应二维码', (tester) async {
+  testWidgets('日程两个按钮随窗口启用并分别打开二维码和扫码', (tester) async {
     final backend = MemoryAgenda();
     backend.school.addAll([
       _school(
@@ -70,7 +70,11 @@ void main() {
       ).school!,
     ]);
     final service = await opened(backend);
-    final reads = <String>[];
+    final reads = <String>[], scans = <String>[];
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 760);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
     var instant = DateTime.utc(2026, 11, 5, 0, 49);
     await tester.pumpWidget(
       MaterialApp(
@@ -102,10 +106,16 @@ void main() {
                 ),
               ],
             ),
-            onFetchSigninQr: (target, _) async {
-              reads.add(target);
-              return '合成二维码';
-            },
+            signinAccess: SigninDetailAccess(
+              scan: (target, _) async {
+                scans.add(target);
+                return false;
+              },
+              fetchQr: (target, _) async {
+                reads.add(target);
+                return '合成二维码';
+              },
+            ),
           ),
         ),
       ),
@@ -114,12 +124,21 @@ void main() {
     final button = find.widgetWithText(FilledButton, '上课');
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
     expect(find.text('上课前 10 分钟开放'), findsOneWidget);
+    final qr = find.byTooltip('上课二维码');
+    expect(qr, findsNothing);
     instant = DateTime.utc(2026, 11, 5, 0, 50);
     await tester.pump(const Duration(minutes: 1));
+    expect(tester.takeException(), isNull);
+    expect(tester.getCenter(qr).dx, lessThan(tester.getCenter(button).dx));
     await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(scans, ['qr-target']);
+    expect(reads, isEmpty);
+    await tester.tap(qr);
     await tester.pumpAndSettle();
     expect(find.byType(SigninQrSheet), findsOneWidget);
     expect(reads, ['qr-target']);
+    expect(scans, hasLength(1));
   });
 
   testWidgets('日程已签到课程在窗口内提供二维码，面板不轮询', (tester) async {
@@ -167,25 +186,28 @@ void main() {
                 ),
               ],
             ),
-            onFetchSigninQr: (target, _) async {
-              reads.add(target);
-              return '合成二维码';
-            },
-            onCheckSigninStatus: (_) async {
-              checks++;
-              return true;
-            },
+            signinAccess: SigninDetailAccess(
+              fetchQr: (target, _) async {
+                reads.add(target);
+                return '合成二维码';
+              },
+              checkStatus: (_) async {
+                checks++;
+                return true;
+              },
+            ),
           ),
         ),
       ),
     );
     await tester.pumpAndSettle();
-    final button = find.widgetWithText(FilledButton, '二维码');
+    final button = find.byTooltip('上课二维码');
     expect(find.text('已签到'), findsOneWidget);
     expect(button, findsNothing);
     instant = DateTime.utc(2026, 11, 5, 0, 50);
     await tester.pump(const Duration(minutes: 1));
     expect(find.text('已签到'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '上课'), findsNothing);
     await tester.tap(button);
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 3));

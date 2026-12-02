@@ -20,17 +20,10 @@ void main() {
       MaterialApp(
         theme: UbaaTheme.light(),
         home: HomeShellHarness(
-          child: UbaaMainShell(
+          fixture: ShellFixture(
             user: const UserSummary(username: username),
             initialDestination: UiDestination.agenda,
             agenda: AgendaAccess(service: service, term: ''),
-            snapshots: const {},
-            routePolicy: RoutePolicy.auto,
-            onRefresh: () async {},
-            onRetryFeature: (_) async {},
-            onLogout: () async {},
-            onLogoutAndClearAccount: () async {},
-            onRoutePolicyChanged: (_) {},
           ),
         ),
       ),

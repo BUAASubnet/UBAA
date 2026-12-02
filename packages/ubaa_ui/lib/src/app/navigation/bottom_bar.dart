@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../shared/tab_navigation.dart' show CompactNavigationBar;
-import '../destination.dart';
+import '../../shared/feature_catalog.dart' show UiDestination;
 
 /// 窄屏底部导航：放四个分类和“我的”；设置、关于与退出收在“我的”页。
 Widget uiShellBottomBar(

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('同一Shell更换账号清除已访问页面的搜索和已生效筛选', (tester) async {
@@ -115,7 +116,7 @@ Future<void> _mount(
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.light(),
-      home: UbaaMainShell(
+      home: ShellFixture(
         user: UserSummary(username: username),
         initialDestination: UiDestination.study,
         snapshots: <FeatureId, FeatureSnapshot>{
@@ -146,14 +147,10 @@ Future<void> _mount(
               ],
             ),
         },
-        routePolicy: RoutePolicy.auto,
         onRefresh: () async => fail('状态连续性操作不得全局刷新'),
         onRetryFeature: (_) async => fail('已应用查询不得回退默认刷新'),
         onFeatureQuery: (_, query) async => queries.add(query),
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
-      ),
+      ).build(),
     ),
   );
   await tester.pumpAndSettle();

@@ -18,7 +18,11 @@ abstract interface class ClassroomPlayback<Surface, ObservableState> {
   Future<void> pause();
   Future<void> seekTo(Duration position);
   Future<void> setRate(double rate);
+  Future<void> setVolume(double volume);
   Surface buildView();
+
+  /// 画面仍挂载时停止媒体数据流。随后仍须调用 [dispose] 清理界面状态。
+  Future<void> stopStreaming();
   Future<void> dispose();
 }
 
@@ -31,6 +35,7 @@ final class VideoPlaybackState {
     this.isPlaying = false,
     this.isBuffering = false,
     this.rate = 1,
+    this.volume = 1,
     this.aspectRatio,
     this.error,
     this.isCompleted = false,
@@ -42,6 +47,7 @@ final class VideoPlaybackState {
   final bool isPlaying;
   final bool isBuffering;
   final double rate;
+  final double volume;
   final double? aspectRatio;
   final String? error;
   final bool isCompleted;

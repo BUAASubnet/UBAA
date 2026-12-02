@@ -10,7 +10,37 @@ use super::{ClientRuntime, now_seconds_at, session_conflict};
 
 const SESSION_ACTIVITY_SAVE_INTERVAL_SECS: i64 = 60;
 
+pub(crate) struct AuthCookieRollback<'a> {
+    pub(crate) runtime: &'a mut ClientRuntime,
+    original: Option<crate::session::CookieJar>,
+    generation: uuid::Uuid,
+}
+
+impl AuthCookieRollback<'_> {
+    pub(crate) fn commit(mut self) {
+        self.original = None;
+    }
+}
+
+impl Drop for AuthCookieRollback<'_> {
+    fn drop(&mut self) {
+        if self.runtime.authentication_generation() == self.generation
+            && let Some(original) = self.original.take()
+        {
+            self.runtime.jar = original;
+        }
+    }
+}
+
 impl ClientRuntime {
+    pub(crate) fn begin_auth_cookie_rollback(&mut self) -> AuthCookieRollback<'_> {
+        AuthCookieRollback {
+            original: Some(self.jar.clone()),
+            generation: self.authentication_generation(),
+            runtime: self,
+        }
+    }
+
     pub(crate) fn refresh_authentication(
         &mut self,
         clear_workflow: &mut (dyn FnMut() + Send),

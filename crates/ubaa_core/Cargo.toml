@@ -10,6 +10,7 @@ version.workspace = true
 [features]
 default = []
 test-contract = []
+local-maintainer-diagnostics = []
 
 [dependencies]
 async-trait.workspace = true
@@ -35,11 +36,12 @@ md-5.workspace = true
 crc32fast = "=1.5.5"
 regex = "1.13.1"
 rand.workspace = true
+rqrr.workspace = true
 reqwest = { workspace = true, features = ["stream"] }
 rsa.workspace = true
 scraper.workspace = true
 serde.workspace = true
-serde_json = { workspace = true, features = ["arbitrary_precision"] }
+serde_json = { workspace = true, features = ["arbitrary_precision", "raw_value"] }
 sha1.workspace = true
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time", "fs", "io-util"] }
 toml.workspace = true
@@ -49,7 +51,7 @@ rusqlite.workspace = true
 aes-gcm.workspace = true
 hmac.workspace = true
 sha2.workspace = true
-zeroize.workspace = true
+zeroize = { workspace = true, features = ["serde"] }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.191"
@@ -95,6 +97,11 @@ required-features = ["test-contract"]
 [[test]]
 name = "libbook"
 path = "tests/libbook.rs"
+required-features = ["test-contract"]
+
+[[test]]
+name = "ibuaa_auth"
+path = "tests/ibuaa_auth.rs"
 required-features = ["test-contract"]
 
 [[test]]

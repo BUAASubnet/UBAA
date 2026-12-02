@@ -15,7 +15,10 @@ import '../coursework/spoc_classroom_access.dart'
 import 'classroom_format.dart';
 import 'classroom_panels.dart';
 import 'player_controls.dart';
+import 'player_gestures.dart' show ClassroomPlayerGestures;
 import 'slide_strip.dart';
+
+part 'player_view.dart';
 
 // 两路回放共用同一时间轴：2026-11-26 用真实回放校准，PPT 路比教师路只晚约 2–3 秒，
 // PPT 截图时间戳对应 PPT 路自身位置。上游 `time_offset`（PPT 路 -120）不是播放位置的平移量，
@@ -53,7 +56,9 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
   final _attachedPlaybackViews = Map<ClassroomPlayer, int>.identity();
   final _retiringPlaybacks = Set<ClassroomPlayer>.identity();
   Future<Object?>? _releasingPlayback;
-  double _rate = 1;
+  final _rate = ValueNotifier<double>(1);
+  final _brightness = ValueNotifier<double>(1);
+  bool? _terminalWasPlaying;
   final _teacherPosition = ValueNotifier(Duration.zero);
   ClassroomLoad<ClassroomTranscript>? _transcript;
   ClassroomLoad<ClassroomSummary>? _summary;
@@ -82,6 +87,8 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
       _playbackView.dispose();
     });
     _teacherPosition.dispose();
+    _rate.dispose();
+    _brightness.dispose();
     _transcript?.dispose();
     _summary?.dispose();
     _slides?.dispose();
@@ -111,12 +118,17 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     try {
       await playback.pause();
     } on Object catch (error) {
-      if (!mounted ||
-          generation != _openGeneration ||
-          !identical(playback, _playback ?? _pendingPlayback?.playback)) {
-        return;
+      if (mounted &&
+          generation == _openGeneration &&
+          identical(playback, _playback ?? _pendingPlayback?.playback)) {
+        _failPlayback(error);
       }
-      _failPlayback(error);
+      if (!_retiringPlaybacks.contains(playback)) return;
+      try {
+        await playback.stopStreaming();
+      } on VideoPlaybackException {
+        // 页面保留暂停失败的提示，释放流程会收尾。
+      }
     }
   }
 
@@ -266,6 +278,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     bool isCurrent() => mounted && generation == _openGeneration;
     final binding = WidgetsBinding.instance;
     _source = source;
+    _terminalWasPlaying = null;
     final release = _detachPlayback(
       opening: _unsupportedReason(source) == null,
     );
@@ -289,7 +302,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
         return;
       }
       _pendingPlayback = (playback: playback, generation: generation);
-      if (_rate != 1 && !_isLive) await playback.setRate(_rate);
+      if (_rate.value != 1 && !_isLive) await playback.setRate(_rate.value);
       if (!isCurrent()) return;
       if (play && !_isBackground(binding.lifecycleState)) {
         await playback.play();
@@ -299,14 +312,15 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
         }
       }
       if (!isCurrent()) return;
+      final state = playback.state.value;
+      if (state.error case final error?) {
+        _failTerminalPlayback(state, error);
+        return;
+      }
       playback.state.addListener(_onPlaybackState);
       _pendingPlayback = null;
       setState(() {
-        _playbackView.value = (
-          playback: playback,
-          opening: false,
-          error: playback.state.value.error,
-        );
+        _playbackView.value = (playback: playback, opening: false, error: null);
       });
     } on Object catch (error) {
       if (!isCurrent()) return;
@@ -319,35 +333,86 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
     if (!mounted || playback == null) return;
     final state = playback.state.value;
     _teacherPosition.value = _toTeacher(state.position);
-    if (state.error != _playbackView.value.error) {
-      setState(() {
-        _playbackView.value = (
-          playback: playback,
-          opening: false,
-          error: state.error,
-        );
-      });
-    }
+    if (state.error case final error?) _failTerminalPlayback(state, error);
+  }
+
+  void _failTerminalPlayback(VideoPlaybackState state, String error) {
+    _terminalWasPlaying = state.isPlaying;
+    _failPlayback(error);
   }
 
   Future<void> _switch(ClassroomPlaybackSource next) async {
     if (next == _source) return;
-    final playing = _playback?.state.value.isPlaying ?? true;
+    final playing =
+        _playback?.state.value.isPlaying ?? _terminalWasPlaying ?? true;
     final teacherPos = _teacherPosition.value;
     await _open(next, startAt: _fromTeacher(teacherPos, next), play: playing);
   }
+
+  bool _isCurrentPlayback(ClassroomPlayer playback, int generation) =>
+      mounted &&
+      generation == _openGeneration &&
+      identical(playback, _playback);
+
+  Future<void> _runCommand(
+    ClassroomPlayer playback,
+    Future<void> Function(int generation) command,
+  ) async {
+    final generation = _openGeneration;
+    if (!_isCurrentPlayback(playback, generation)) return;
+    try {
+      await command(generation);
+    } on VideoPlaybackException catch (error) {
+      if (!_isCurrentPlayback(playback, generation)) return;
+      UbaaFeedback.show(context, error.message, kind: UbaaFeedbackKind.error);
+    }
+  }
+
+  Future<void> _play(ClassroomPlayer playback, {Duration? startAt}) =>
+      _runCommand(playback, (generation) async {
+        if (startAt != null) await playback.seekTo(startAt);
+        final binding = WidgetsBinding.instance;
+        if (!_isCurrentPlayback(playback, generation) ||
+            _isBackground(binding.lifecycleState)) {
+          return;
+        }
+        await playback.play();
+        if (_isCurrentPlayback(playback, generation) &&
+            _isBackground(binding.lifecycleState)) {
+          await _pauseInBackground(playback, generation);
+        }
+      });
+
+  Future<void> _togglePlay(ClassroomPlayer playback) =>
+      playback.state.value.isPlaying
+      ? _runCommand(playback, (_) => playback.pause())
+      : _play(playback);
+
+  Future<void> _seek(ClassroomPlayer playback, Duration position) =>
+      _runCommand(playback, (_) => playback.seekTo(position));
 
   /// 资料面板给出的是教师时间轴位置。
   void _seekTeacher(Duration teacherPos) {
     final playback = _playback, source = _source;
     if (playback == null || source == null || _isLive) return;
-    unawaited(playback.seekTo(_fromTeacher(teacherPos, source)));
-    unawaited(playback.play());
+    unawaited(_play(playback, startAt: _fromTeacher(teacherPos, source)));
   }
 
-  Future<void> _setRate(double rate) async {
-    setState(() => _rate = rate);
-    await _playback?.setRate(rate);
+  Future<void> _setRate(ClassroomPlayer playback, double rate) =>
+      _runCommand(playback, (generation) async {
+        await playback.setRate(rate);
+        if (_isCurrentPlayback(playback, generation)) {
+          _rate.value = rate;
+          setState(() {});
+        }
+      });
+
+  Future<void> _setTemporaryRate(ClassroomPlayer playback, double? rate) =>
+      _runCommand(playback, (_) => playback.setRate(rate ?? _rate.value));
+
+  void _setVolume(ClassroomPlayer playback, double volume) {
+    if (_playback != playback) return;
+    unawaited(playback.setVolume(volume).catchError((_) {}));
   }
 
   Future<void> _openExternally() async {
@@ -372,7 +437,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
         opaque: true,
         pageBuilder: (_, _, _) => _FullscreenPlayer(
           content: ListenableBuilder(
-            listenable: _playbackView,
+            listenable: Listenable.merge([_playbackView, _rate]),
             builder: (viewContext, _) => mounted
                 ? _videoContent(fullscreen: true)
                 : Center(
@@ -394,17 +459,28 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
       ClassroomPlayerControls(
         playback: playback,
         live: _isLive,
-        rate: _rate,
+        rate: _rate.value,
         rates: _capability?.supportedRates ?? const [1],
-        sources: _session?.sources ?? const [],
-        current: _source,
-        onSwitch: _switch,
-        onRate: _setRate,
+        sourceControl: (
+          sources: _session?.sources ?? const [],
+          current: _source,
+          onSwitch: _switch,
+        ),
+        onRate: (rate) => _setRate(playback, rate),
+        onPlay: (position) => _play(playback, startAt: position),
+        onToggle: () => _togglePlay(playback),
+        onSeek: (position) => _seek(playback, position),
         onExternal: _openExternally,
         fullscreen: fullscreen,
         onFullscreen: fullscreen
             ? () => Navigator.of(context, rootNavigator: true).maybePop()
             : _fullscreen,
+        gestures: ClassroomPlayerGestures(
+          brightness: _brightness,
+          onBrightness: (value) => _brightness.value = value,
+          onVolume: (value) => _setVolume(playback, value),
+          onTemporaryRate: (rate) => _setTemporaryRate(playback, rate),
+        ),
       );
 
   @override
@@ -431,7 +507,8 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
               _subtitle(),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodySmall?.copyWith(
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: 13.5,
                 color: theme.colorScheme.onSurfaceVariant,
               ),
             ),
@@ -559,6 +636,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
       final controls = _controlsFor(playback, fullscreen: fullscreen);
       return _PlaybackView(
         playback: playback,
+        brightness: _brightness,
         controls: fullscreen ? SafeArea(child: controls) : controls,
         onAttach: _attachPlaybackView,
         onDetach: _detachPlaybackView,
@@ -599,7 +677,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
             onInvoke: (_) {
               final p = _playback;
               if (p == null) return null;
-              p.state.value.isPlaying ? p.pause() : p.play();
+              unawaited(_togglePlay(p));
               return null;
             },
           ),
@@ -609,7 +687,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
               if (p == null || _isLive) return null;
               final next =
                   p.state.value.position + Duration(seconds: intent.seconds);
-              p.seekTo(next.isNegative ? Duration.zero : next);
+              unawaited(_seek(p, next.isNegative ? Duration.zero : next));
               return null;
             },
           ),
@@ -657,14 +735,14 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
             ?uiNonBlank(widget.session.room),
             ?uiNonBlank(widget.session.lecturer),
           ].join(' · '),
-          style: theme.textTheme.bodySmall?.copyWith(
+          style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
         const SizedBox(height: 12),
         Text(
           '直播结束后，回放、逐字稿和摘要一般会在课后陆续生成。',
-          style: theme.textTheme.bodySmall?.copyWith(
+          style: theme.textTheme.bodyMedium?.copyWith(
             color: theme.colorScheme.onSurfaceVariant,
           ),
         ),
@@ -728,115 +806,6 @@ class _SeekByIntent extends Intent {
 }
 
 /// 登记画面和控件对播放器句柄的引用，画面按视频自身宽高比显示。
-class _PlaybackView extends StatefulWidget {
-  _PlaybackView({
-    required this.playback,
-    required this.controls,
-    required this.onAttach,
-    required this.onDetach,
-  }) : super(key: ObjectKey(playback));
-  final ClassroomPlayer playback;
-  final Widget controls;
-  final ValueChanged<ClassroomPlayer> onAttach, onDetach;
-
-  @override
-  State<_PlaybackView> createState() => _PlaybackViewState();
-}
-
-class _PlaybackViewState extends State<_PlaybackView> {
-  @override
-  void initState() {
-    super.initState();
-    widget.onAttach(widget.playback);
-  }
-
-  @override
-  void dispose() {
-    widget.onDetach(widget.playback);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      Center(
-        child: ValueListenableBuilder<VideoPlaybackState>(
-          valueListenable: widget.playback.state,
-          builder: (context, state, _) => AspectRatio(
-            aspectRatio: switch (state.aspectRatio) {
-              final r? when r > 0 => r,
-              _ => 16 / 9,
-            },
-            child: widget.playback.buildView(),
-          ),
-        ),
-      ),
-      widget.controls,
-    ],
-  );
-}
-
-class _VideoMessage extends StatelessWidget {
-  const _VideoMessage({
-    required this.icon,
-    required this.title,
-    required this.detail,
-    required this.primary,
-    this.alternatives = const [],
-  });
-  final IconData icon;
-  final String title, detail;
-  final (String, VoidCallback) primary;
-  final List<(String, VoidCallback)> alternatives;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: Colors.white70, size: 36),
-            const SizedBox(height: 8),
-            Text(
-              title,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.titleSmall?.copyWith(color: Colors.white),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              detail,
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodySmall?.copyWith(color: Colors.white70),
-            ),
-            const SizedBox(height: 12),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              alignment: WrapAlignment.center,
-              children: [
-                FilledButton(onPressed: primary.$2, child: Text(primary.$1)),
-                for (final (label, action) in alternatives)
-                  OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.white,
-                      side: const BorderSide(color: Colors.white54),
-                    ),
-                    onPressed: action,
-                    child: Text(label),
-                  ),
-              ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// 全屏：黑底，移动端横屏沉浸，退出时恢复方向与系统栏。
 class _FullscreenPlayer extends StatefulWidget {
   const _FullscreenPlayer({required this.content});

@@ -8,6 +8,7 @@ import '../../contracts/backend.dart';
 import '../../contracts/lifecycle.dart';
 import '../../contracts/recovery.dart';
 import '../../contracts/session_recovery.dart';
+import '../../bridge/auth/ibuaa_ticket.dart';
 import '../../bridge/auth/required_session.dart';
 import '../../bridge/contract_version.dart';
 import '../session_recovery.dart';
@@ -294,6 +295,7 @@ final class CommandRuntime {
         accounts,
         consumer,
         environment.materials,
+        snapshot,
       );
     }
     if (requirements.auth == BridgeCommandAuth.status &&
@@ -380,15 +382,27 @@ final class CommandRuntime {
     SecureLocalAccountStore accounts,
     SharedAccountConsumer consumer,
     SecureMaterialStore materials,
+    LocalAccountSnapshot? snapshot,
   ) async {
     final client = await _wait(backend.ensureClient());
     await _wait(client.releaseSharedAccountForLogin());
-    var snapshot = await _wait(
-      materials.coordinate(() async {
-        await accounts.signOut();
-        return accounts.capture();
-      }),
-    );
+    if (snapshot?.state.account != null) {
+      final revoked = await _wait(accounts.revokeBinding(snapshot!));
+      await _wait(backend.releaseSharedAccount(revoked));
+      snapshot = revoked.snapshot;
+    } else {
+      snapshot = await _wait(
+        materials.coordinate(() async {
+          final current = await accounts.capture();
+          if (snapshot == null
+              ? current != null
+              : !await accounts.validate(snapshot!, requireRestore: false))
+            throw const LocalAccountConflict();
+          await accounts.signOut();
+          return accounts.capture();
+        }),
+      );
+    }
     final attempt = await _wait(client.executeCommand(command: command));
     try {
       final identity = await _wait(client.takeCommandLoginIdentity());
@@ -719,6 +733,7 @@ final class _CommandBackend
     implements
         ControlledRequiredTargetSessionBackend,
         SharedAccountBackend,
+        SharedAccountReleaseBackend,
         BackendLifecycle {
   _CommandBackend(this.directory, this.open);
   final String directory;
@@ -754,15 +769,36 @@ final class _CommandBackend
           InitializationFailure.bridgeIncompatible,
         );
       }
-      if (native case final scope?) {
-        await client.bindSharedAccount(
-          scope: scope,
-          expectedDiagnosticsUsername: binding?.account.username,
-        );
+      try {
+        if ((native, binding) case (final scope?, final account?)) {
+          await _bindClient(client, scope, account);
+        }
+        _checkOpen();
+      } on Object {
+        await client.dispose();
+        rethrow;
       }
       _client = client;
     }
     return _client!;
+  }
+
+  void _checkOpen() {
+    if (closed) throw const RecoveryInterrupted(RecoveryStopReason.closed);
+  }
+
+  Future<void> _bindClient(
+    BridgeClient client,
+    BridgeSharedAccount scope,
+    SharedAccountBinding value,
+  ) async {
+    await value.validate();
+    _checkOpen();
+    await client.bindSharedAccount(
+      scope: scope,
+      expectedDiagnosticsUsername: value.account.username,
+    );
+    await bridgeBindIbuaaTicketKey(client, value, checkOpen: _checkOpen);
   }
 
   @override
@@ -775,15 +811,24 @@ final class _CommandBackend
     );
     if (closed) throw const RecoveryInterrupted(RecoveryStopReason.closed);
     if (_client case final client?) {
-      await client.bindSharedAccount(
-        scope: captured,
-        expectedDiagnosticsUsername: value.account.username,
-      );
+      await _bindClient(client, captured, value);
     }
     await value.validate();
     if (binding?.generation != value.generation) appServiceAccount = null;
     native = captured;
     binding = value;
+  }
+
+  @override
+  Future<void> releaseSharedAccount(SharedAccountBinding revoked) async {
+    final previous = binding;
+    await bridgeReleaseRevokedAccount(await ensureClient(), revoked);
+    if (identical(binding, previous)) {
+      binding = null;
+      native?.dispose();
+      native = null;
+      appServiceAccount = null;
+    }
   }
 
   Future<BridgeAgendaStore> openAgenda() async {

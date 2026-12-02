@@ -5,6 +5,11 @@ use super::{
 use crate::domain::bhpan::transfer::BhpanTransfer;
 use crate::ports::{HttpFileRange, HttpTransferObserver};
 
+enum UploadEndpoint {
+    FixedRoute,
+    SignedObject,
+}
+
 struct Observer {
     operation: Option<crate::facade::operation_control::OperationCheck>,
     transfer: BhpanTransfer,
@@ -61,7 +66,13 @@ impl ClientRuntime {
             }
         }
         let response = self
-            .object_upload(request, Some(body), transfer, || Ok(()))
+            .upload(
+                UploadEndpoint::FixedRoute,
+                request,
+                Some(body),
+                transfer,
+                || Ok(()),
+            )
             .await?;
         if gateway {
             self.jar.store_response(&response, &url, now)?;
@@ -88,6 +99,23 @@ impl ClientRuntime {
     where
         F: FnOnce() -> Result<()>,
     {
+        self.upload(
+            UploadEndpoint::SignedObject,
+            request,
+            body,
+            transfer,
+            pre_send,
+        )
+        .await
+    }
+    async fn upload(
+        &mut self,
+        endpoint: UploadEndpoint,
+        request: HttpRequest,
+        body: Option<HttpFileRange>,
+        transfer: &BhpanTransfer,
+        pre_send: impl FnOnce() -> Result<()>,
+    ) -> Result<HttpResponse> {
         self.ensure_primary_client()?;
         self.ensure_session_revision()?;
         transfer.ensure_active()?;
@@ -108,7 +136,12 @@ impl ClientRuntime {
         }
         let expected = body.as_ref().map(|range| range.length);
         let before = transfer.progress().bytes;
-        let pending = self.transport.upload(request, body, observer);
+        let pending = match endpoint {
+            UploadEndpoint::FixedRoute => self.transport.upload(request, body, observer),
+            UploadEndpoint::SignedObject => {
+                self.transport.upload_signed_object(request, body, observer)
+            }
+        };
         drop(permit);
         let result = tokio::select! {biased;_ = transfer.cancelled()=>return Err(write_outcome_unknown()),response=self.capture_transport(pending)=>response};
         let response = result.map_err(super::unknown_after_send)?;

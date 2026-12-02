@@ -230,6 +230,8 @@ fn local(agenda: &AgendaStore) {
             end: None,
             all_day: false,
             due: Some(t("2026-03-24T12:25:00+08:00")),
+            course_key: None,
+            course_name: None,
         },
         t("2026-03-23T00:00:00+08:00"),
     );
@@ -619,6 +621,8 @@ fn date_range_keeps_intersecting_periods_and_excludes_deadline_at_end() {
             end: None,
             all_day: false,
             due: None,
+            course_key: None,
+            course_name: None,
         },
         q.now,
     );

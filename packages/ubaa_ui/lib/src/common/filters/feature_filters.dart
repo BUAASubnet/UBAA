@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'filter_section.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../shared/dialogs/sheet.dart' show showUiSheet;
+import '../../shared/feature_catalog.dart' show uiFeatureRegistration;
 import '../../shared/feedback.dart';
 import '../../features/academic/terms.dart' show AcademicTermDialog;
 import '../../features/bykc/display.dart'
@@ -13,34 +14,11 @@ import '../../features/coursework/assignment_filters.dart'
 /// 列表可调的用户条件；视图切换和协议参数由页面导航负责，不进入筛选。
 enum FeatureFilterKind { status, bykc, assignments }
 
-/// 服务端已提供的派生视图，以名称展示，点选后立即重新读取。
-const _statusViews = <FeatureId, List<(FeatureQueryView, String)>>{
-  FeatureId.exam: [
-    (FeatureQueryView.summary, '全部'),
-    (FeatureQueryView.examArranged, '已安排'),
-    (FeatureQueryView.examNotArranged, '未安排'),
-  ],
-  FeatureId.grades: [
-    (FeatureQueryView.summary, '全部'),
-    (FeatureQueryView.gradesScored, '已出成绩'),
-    (FeatureQueryView.gradesMissing, '待出成绩'),
-  ],
-  FeatureId.evaluation: [
-    (FeatureQueryView.summary, '全部'),
-    (FeatureQueryView.evaluationPending, '待评课程'),
-  ],
-  FeatureId.signin: [
-    (FeatureQueryView.summary, '全部'),
-    (FeatureQueryView.signinPending, '未上课'),
-    (FeatureQueryView.signinCompleted, '已上课'),
-  ],
-};
-
 FeatureFilterKind? uiFeatureFilterKind(FeatureId feature, FeatureQuery? query) {
   final view = query?.view ?? FeatureQueryView.summary;
-  final views = _statusViews[feature];
-  if (views == null || !views.any((item) => item.$1 == view)) return null;
-  return FeatureFilterKind.status;
+  return uiFeatureRegistration(feature).toolbar.statusViews.containsKey(view)
+      ? FeatureFilterKind.status
+      : null;
 }
 
 /// 与默认状态不同的条件数量；用于入口角标，避免条件生效却无从察觉。
@@ -174,7 +152,9 @@ class FeatureFilterControls extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         _section(context, '状态', [
-          for (final (view, label) in _statusViews[feature]!)
+          for (final MapEntry(key: view, value: label) in uiFeatureRegistration(
+            feature,
+          ).toolbar.statusViews.entries)
             ChoiceChip(
               label: Text(label),
               selected: current == view,

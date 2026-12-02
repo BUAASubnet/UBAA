@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('默认子页保留首次错误，不因打开菜单项而自动重试', (tester) async {
@@ -203,17 +204,13 @@ class _HarnessState extends State<_Harness> {
     details: const [FeatureDetail(title: '合成预载结果')],
   );
   @override
-  Widget build(BuildContext context) => UbaaMainShell(
-    user: const UserSummary(username: 'synthetic'),
+  Widget build(BuildContext context) => ShellFixture(
     readCacheEpoch: epoch,
     initialDestination: UiDestination.forFeature(widget.feature),
     snapshots: {
       for (final id in FeatureId.values)
         id: id == widget.feature ? snapshot : FeatureSnapshot(feature: id),
     },
-    routePolicy: RoutePolicy.auto,
-    onRefresh: () async {},
-    onRetryFeature: (_) async {},
     onFeatureQuery: (_, query) async {
       queries.add(query);
       final read = FeatureReadContext(
@@ -249,8 +246,5 @@ class _HarnessState extends State<_Harness> {
         ),
       );
     },
-    onLogout: () async {},
-    onLogoutAndClearAccount: () async {},
-    onRoutePolicyChanged: (_) {},
-  );
+  ).build();
 }

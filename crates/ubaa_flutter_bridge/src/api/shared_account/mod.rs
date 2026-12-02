@@ -1,7 +1,7 @@
 //! 平台安全索引捕获的撤销版本，不含凭据或学校身份。
 use super::{
     agenda::BridgeAgendaStore,
-    client::{BridgeClient, BridgeError},
+    client::{BridgeClient, BridgeError, catch_panic, disposed_error},
     offline::BridgeOfflineCache,
 };
 use std::path::Path;
@@ -38,6 +38,72 @@ impl BridgeSharedAccount {
     }
 }
 impl BridgeClient {
+    /// 为当前账号绑定平台安全存储提供的密钥。两个参数均为空时解除绑定。
+    ///
+    /// # Errors
+    /// 账号与密钥未成对提供、账号为空、密钥长度非法、共享归属失效或客户端已关闭时拒绝。
+    pub async fn bind_ibuaa_ticket_key(
+        &self,
+        account_id: Option<String>,
+        key: Option<Vec<u8>>,
+    ) -> Result<(), BridgeError> {
+        use std::sync::atomic::Ordering::SeqCst;
+
+        let key = key
+            .map(|mut key| {
+                let bytes = <[u8; 32]>::try_from(key.as_slice());
+                key.fill(0);
+                bytes.map(core::CacheKey::new)
+            })
+            .transpose();
+        if self.is_disposed.load(SeqCst) {
+            return Err(disposed_error());
+        }
+        let invalid = || super::offline::cache_error(core::CacheError::InvalidInput);
+        let key = key.map_err(|_| invalid())?;
+        if account_id.is_some() != key.is_some()
+            || account_id.as_ref().is_some_and(|id| id.trim().is_empty())
+        {
+            return Err(invalid());
+        }
+        catch_panic(async {
+            let mut inner = self.inner.lock().await;
+            if self.is_disposed.load(SeqCst) {
+                return Err(disposed_error());
+            }
+            inner
+                .as_mut()
+                .ok_or_else(disposed_error)?
+                .bind_ibuaa_ticket_key(account_id, key)
+                .map_err(|error| BridgeError::from_core(error, None))
+        })
+        .await
+    }
+
+    /// 清理当前账号的本机原生票据、会话与密钥绑定。
+    ///
+    /// # Errors
+    /// 共享归属失效、本地清理失败或客户端已关闭时返回稳定错误。
+    pub async fn clear_ibuaa_ticket(&self) -> Result<(), BridgeError> {
+        use std::sync::atomic::Ordering::SeqCst;
+
+        if self.is_disposed.load(SeqCst) {
+            return Err(disposed_error());
+        }
+        catch_panic(async {
+            let mut inner = self.inner.lock().await;
+            if self.is_disposed.load(SeqCst) {
+                return Err(disposed_error());
+            }
+            inner
+                .as_mut()
+                .ok_or_else(disposed_error)?
+                .clear_ibuaa_ticket()
+                .map_err(|error| BridgeError::from_core(error, None))
+        })
+        .await
+    }
+
     /// 仅在此退出调用内使用条件撤销票据，结束后恢复旧归属，不能继承为普通写资格。
     ///
     /// # Errors
@@ -47,14 +113,22 @@ impl BridgeClient {
         scope: &BridgeSharedAccount,
     ) -> Result<(), BridgeError> {
         use futures_util::FutureExt;
-        self.end_local_session();
         if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(super::client::disposed_error());
         }
+        scope
+            .guard
+            .with_current(|| self.end_local_session())
+            .map_err(|error| BridgeError::from_core(error, None))?;
         let mut inner = self.inner.lock().await;
         if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(super::client::disposed_error());
         }
+        // 等待客户端期间，共享归属可能已换到另一个账号。
+        scope
+            .guard
+            .check()
+            .map_err(|error| BridgeError::from_core(error, None))?;
         self.inner.clear_readers().await;
         self.write_intents.lock().await.clear();
         let client = inner.as_mut().ok_or_else(super::client::disposed_error)?;
@@ -70,11 +144,29 @@ impl BridgeClient {
         }
     }
 
-    /// 仅供显式登录开始使用，先丢弃旧写意图与派生读取。
+    /// 为显式登录解除本进程的共享归属，清理旧写意图与派生读取。
     ///
     /// # Errors
-    /// 身份版本已撤销、输入非法或本地存储不可用时返回稳定错误。
+    /// 客户端已关闭或更新门控生效时返回稳定错误。
     pub async fn release_shared_account_for_login(&self) -> Result<(), BridgeError> {
+        self.release_shared_account(None).await
+    }
+
+    /// 凭当前撤销票据删除旧账号的本机原生票据，再解除共享归属。
+    ///
+    /// # Errors
+    /// 撤销票据过时、客户端已关闭或本机清理失败时返回稳定错误。
+    pub async fn release_revoked_shared_account_for_login(
+        &self,
+        scope: &BridgeSharedAccount,
+    ) -> Result<(), BridgeError> {
+        self.release_shared_account(Some(scope)).await
+    }
+
+    async fn release_shared_account(
+        &self,
+        scope: Option<&BridgeSharedAccount>,
+    ) -> Result<(), BridgeError> {
         if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(super::client::disposed_error());
         }
@@ -83,16 +175,30 @@ impl BridgeClient {
             return Err(super::client::disposed_error());
         }
         let client = inner.as_mut().ok_or_else(super::client::disposed_error)?;
-        client
-            .check_school_requests()
-            .map_err(|error| BridgeError::from_core(error, None))?;
+        if let Some(scope) = scope {
+            scope
+                .guard
+                .check()
+                .map_err(|error| BridgeError::from_core(error, None))?;
+            let previous = client.shared_account_guard();
+            client.bind_shared_account(Some(scope.guard.clone()));
+            let restore = LogoutRestore { client, previous };
+            restore
+                .client
+                .clear_ibuaa_ticket()
+                .map_err(|error| BridgeError::from_core(error, None))?;
+        } else {
+            client
+                .check_school_requests()
+                .map_err(|error| BridgeError::from_core(error, None))?;
+        }
         client.bind_shared_account(None);
         self.inner.clear_readers().await;
         self.write_intents.lock().await.clear();
         Ok(())
     }
 
-    /// 绑定本机版本。已知的账号名只用于比对原始诊断的归属。
+    /// 绑定本机版本。账号名用于比对原始诊断归属和首次接纳同账号的原生会话。
     ///
     /// # Errors
     /// 身份版本已撤销、输入非法或本地存储不可用时返回稳定错误。

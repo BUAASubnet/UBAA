@@ -31,6 +31,15 @@ pub struct SigninQr {
     pub timestamp: i64,
 }
 
+/// 扫码结果中的课程安排与毫秒时间戳。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ScannedSigninQr {
+    /// 供宿主与当前课程比对的排课标识。
+    pub course_id: String,
+    /// 二维码中的十进制毫秒时间戳。
+    pub timestamp: String,
+}
+
 /// 课堂签到写操作结果。
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

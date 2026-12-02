@@ -61,6 +61,30 @@ void main() {
     expect(playback.buildView(), isA<SizedBox>());
   });
 
+  for (final stopFails in [false, true]) {
+    testWidgets('画面挂载时卸载媒体，停止命令${stopFails ? '失败时立即释放原生实例' : '成功时等卸载后释放'}', (
+      tester,
+    ) async {
+      final driver = _Player(failStop: stopFails);
+      final playback = await _open(driver);
+      await tester.pumpWidget(playback.buildView());
+
+      await tester.runAsync(() async {
+        await playback.stopStreaming();
+        await playback.stopStreaming();
+      });
+      expect(driver.stops, 1);
+      expect(driver.disposals, stopFails ? 1 : 0);
+      void listener() {}
+      playback.state.addListener(listener);
+      playback.state.removeListener(listener);
+
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(playback.dispose);
+      expect(driver.disposals, 1);
+    });
+  }
+
   for (final caFile in ['/test/cacert.pem', null]) {
     test('打开媒体前校验 TLS，CA 路径为 $caFile', () async {
       final native = _NativePlayer();
@@ -252,11 +276,12 @@ final class _NativePlayer extends Fake implements NativePlayer {
 }
 
 final class _Player extends PlatformPlayer {
-  _Player({this.failOpen = false})
+  _Player({this.failOpen = false, this.failStop = false})
     : super(configuration: const PlayerConfiguration());
 
-  final bool failOpen;
+  final bool failOpen, failStop;
   Media? media;
+  int stops = 0;
   int disposals = 0;
 
   void emitPosition(Duration position) => positionController.add(position);
@@ -267,6 +292,13 @@ final class _Player extends PlatformPlayer {
     expect(play, isFalse);
     if (failOpen) throw StateError('原生错误正文');
     media = playable as Media;
+  }
+
+  @override
+  Future<void> stop() async {
+    stops++;
+    if (failStop) throw StateError('合成停止失败');
+    media = null;
   }
 
   @override

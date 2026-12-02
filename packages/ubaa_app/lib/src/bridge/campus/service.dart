@@ -43,7 +43,6 @@ class BridgeCampusAccountService implements CampusAccountService {
 
   @override
   Future<CampusAccountSnapshot> cached() async {
-    final observe = _context.onAcademicIdentity;
     try {
       await bridgeAwaitOfflineScope(_context);
     } on Object {
@@ -75,7 +74,7 @@ class BridgeCampusAccountService implements CampusAccountService {
     if (_context.cache.account?.id != account.id) {
       return const CampusAccountSnapshot();
     }
-    _notifyIdentity(profile?.data.profile, observe);
+    _notifyIdentity(profile?.data.profile, _context);
     return CampusAccountSnapshot(
       identity: profile?.data.profile == null
           ? null
@@ -91,21 +90,20 @@ class BridgeCampusAccountService implements CampusAccountService {
 
   static void _notifyIdentity(
     BridgePortalProfile? profile,
-    void Function(bool?)? observe,
+    BridgeContext context,
   ) {
     final graduate = switch (profile?.identity) {
       '本科生' => false,
       '研究生' || '硕士研究生' || '博士研究生' => true,
       _ => null,
     };
-    if (graduate != null) observe?.call(graduate);
+    if (graduate != null) context.recordAcademicIdentity(graduate);
   }
 
   @override
   Future<PortalIdentity> identity() => _call(() async {
-    final observe = _context.onAcademicIdentity;
     PortalIdentity project(BridgePortalProfile value) {
-      _notifyIdentity(value, observe);
+      _notifyIdentity(value, _context);
       return _identity(value);
     }
 

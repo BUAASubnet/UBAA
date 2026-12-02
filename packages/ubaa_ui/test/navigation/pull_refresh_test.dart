@@ -6,6 +6,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
 import 'package:ubaa_ui/src/shared/refresh.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
@@ -141,7 +142,7 @@ Future<void> mount(
   await tester.pumpWidget(
     MaterialApp(
       theme: ThemeData(platform: platform),
-      home: UbaaMainShell(
+      home: ShellFixture(
         initialDestination: UiDestination.forFeature(feature),
         user: const UserSummary(username: 'synthetic-refresh'),
         snapshots: {
@@ -162,16 +163,11 @@ Future<void> mount(
                   : null,
             ),
         },
-        routePolicy: RoutePolicy.auto,
-        onRefresh: () async {},
         onRetryFeature: (id) {
           expect(id, feature);
           return refresh();
         },
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
-      ),
+      ).build(),
     ),
   );
   await tester.pumpAndSettle();

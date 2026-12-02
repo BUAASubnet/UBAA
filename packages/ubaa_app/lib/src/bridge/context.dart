@@ -11,6 +11,13 @@ class BridgeContext {
   BridgeSharedAccount? nativeAccount;
   bool closed = false;
   void Function(bool?)? onAcademicIdentity;
+  ({String? accountId, bool graduate})? academicIdentity;
+
+  void recordAcademicIdentity(bool value) {
+    academicIdentity = (accountId: cache.account?.id, graduate: value);
+    onAcademicIdentity?.call(value);
+  }
+
   final cache = BridgeCacheState();
   final authentication = BridgeAuthenticationState();
 }

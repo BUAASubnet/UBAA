@@ -18,8 +18,8 @@ impl UbaaClient {
             self.probe.invalidate();
         }
         self.invalidate_read_recovery_batch();
-        let resolution = self.resolve_operation(super::types::Operation::ConnectionRecovery)?;
-        self.recover_resolved_session(resolution).await
+        let resolved = self.resolve_operation(super::types::Operation::ConnectionRecovery);
+        self.recover_session_for_resolution(resolved).await
     }
 
     /// 在当前恢复控制范围内重新检测网络并核验所需连接。
@@ -50,8 +50,8 @@ impl UbaaClient {
     /// # Errors
     /// 未支持路线或认证失败时保留原错误。
     pub async fn recover_bhpan_session(&mut self) -> RoutedResult<AuthStatus> {
-        let resolution = self.resolve_operation(super::types::Operation::Bhpan)?;
-        self.recover_resolved_session(resolution).await
+        let resolved = self.resolve_operation(super::types::Operation::Bhpan);
+        self.recover_session_for_resolution(resolved).await
     }
     /// 在单次控制范围内校验任务所需路线。
     ///
@@ -86,8 +86,8 @@ impl UbaaClient {
     /// # Errors
     /// 路线不可用或会话过期时保留原错误。
     pub async fn recover_user_session(&mut self) -> RoutedResult<AuthStatus> {
-        let resolution = self.resolve_recovery_operation(super::types::Operation::User)?;
-        self.recover_resolved_session(resolution).await
+        let resolved = self.resolve_recovery_operation(super::types::Operation::User);
+        self.recover_session_for_resolution(resolved).await
     }
 
     async fn recover_operation_session_controlled(
@@ -115,12 +115,14 @@ impl UbaaClient {
             error,
             resolution: known_resolution,
         })?;
-        let resolution = resolved?;
+        let Some(resolution) = known_resolution else {
+            return Err(resolved.expect_err("缺少解析路线时必须保留原错误"));
+        };
         let mut scope = InstalledRecovery::new(self, resolution.mode, control.clone());
         let result = tokio::select! {
             biased;
             error = control.interrupted() => Err(super::RoutedError { error, resolution: Some(resolution) }),
-            result = scope.client.recover_resolved_session(resolution) => result,
+            result = scope.client.recover_session_for_resolution(resolved) => result,
         };
         let result = control
             .check()

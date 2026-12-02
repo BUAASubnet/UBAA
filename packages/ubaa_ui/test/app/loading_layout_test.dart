@@ -6,10 +6,10 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/common/feature_detail.dart';
 import 'package:ubaa_ui/src/features/grades/flow.dart';
 import 'package:ubaa_ui/src/shared/loading.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   for (final (label, metadata) in [
@@ -236,13 +236,11 @@ void main() {
       bool connecting = false,
     }) => tester.pumpWidget(
       MaterialApp(
-        home: UbaaMainShell(
-          user: const UserSummary(username: 'synthetic'),
+        home: ShellFixture(
           snapshots: {
             for (final f in FeatureId.values)
               f: FeatureSnapshot(feature: f, status: FeatureLoadStatus.empty),
           },
-          routePolicy: RoutePolicy.auto,
           connectionStatus: status,
           connecting: connecting,
           onCompleteLogin: login
@@ -250,12 +248,7 @@ void main() {
                   logins++;
                 }
               : null,
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
-        ),
+        ).build(),
       ),
     );
     await mount(null, connecting: true, login: true);

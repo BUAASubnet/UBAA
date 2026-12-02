@@ -1,12 +1,15 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../coursework/spoc_classroom_access.dart' show ClassroomPlayer;
 import 'classroom_format.dart' show mediaClock, playbackSourceLabel;
+import 'player_gestures.dart';
 
-/// 平台无关的播放控件：叠在画面上，播放中 3 秒无操作自动淡出，点画面切换显示。
+/// 平台无关的播放控件：叠在画面上，播放中 3 秒无操作自动淡出，点画面切换显示，
+/// 并支持滑动调节进度/亮度/音量及右侧长按倍速播放。
 class ClassroomPlayerControls extends StatefulWidget {
   const ClassroomPlayerControls({
     super.key,
@@ -14,23 +17,26 @@ class ClassroomPlayerControls extends StatefulWidget {
     required this.live,
     required this.rate,
     required this.rates,
-    required this.sources,
-    required this.current,
-    required this.onSwitch,
+    required this.sourceControl,
     required this.onRate,
+    required this.onPlay,
+    required this.onToggle,
+    required this.onSeek,
     required this.onExternal,
     required this.fullscreen,
     required this.onFullscreen,
+    this.gestures,
   });
   final ClassroomPlayer playback;
   final bool live, fullscreen;
   final double rate;
   final List<double> rates;
-  final List<ClassroomPlaybackSource> sources;
-  final ClassroomPlaybackSource? current;
-  final void Function(ClassroomPlaybackSource) onSwitch;
+  final ClassroomSourceControl sourceControl;
   final void Function(double) onRate;
-  final VoidCallback onExternal, onFullscreen;
+  final void Function(Duration?) onPlay;
+  final void Function(Duration) onSeek;
+  final VoidCallback onToggle, onExternal, onFullscreen;
+  final ClassroomPlayerGestures? gestures;
 
   @override
   State<ClassroomPlayerControls> createState() =>
@@ -41,7 +47,9 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
   var _visible = true;
   Timer? _hide;
   double? _dragMs;
-
+  double? _gestureSeekMs, _gestureStartMs;
+  PlayerDragKind? _verticalKind;
+  double? _verticalValue, _boostRate;
   bool _wasPlaying = false;
 
   @override
@@ -56,6 +64,10 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
   void didUpdateWidget(ClassroomPlayerControls old) {
     super.didUpdateWidget(old);
     if (old.playback != widget.playback) {
+      if (_boostRate != null) {
+        _boostRate = null;
+        old.gestures?.onTemporaryRate(null);
+      }
       old.playback.state.removeListener(_onState);
       widget.playback.state.addListener(_onState);
       _wasPlaying = widget.playback.state.value.isPlaying;
@@ -64,6 +76,7 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
 
   @override
   void dispose() {
+    if (_boostRate != null) widget.gestures?.onTemporaryRate(null);
     widget.playback.state.removeListener(_onState);
     _hide?.cancel();
     super.dispose();
@@ -82,7 +95,9 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
     _hide = Timer(const Duration(seconds: 3), () {
       if (!mounted) return;
       final state = widget.playback.state.value;
-      if (state.isPlaying && _dragMs == null) setState(() => _visible = false);
+      if (state.isPlaying && _dragMs == null && _gestureSeekMs == null) {
+        setState(() => _visible = false);
+      }
     });
   }
 
@@ -95,106 +110,241 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
     }
   }
 
+  void _startSeek(DragStartDetails _, VideoPlaybackState state) {
+    _hide?.cancel();
+    final ms = state.position.inMilliseconds
+        .toDouble()
+        .clamp(0.0, state.duration.inMilliseconds.toDouble())
+        .toDouble();
+    setState(() {
+      _gestureStartMs = ms;
+      _gestureSeekMs = ms;
+    });
+  }
+
+  void _updateSeek(DragUpdateDetails d, double width, VideoPlaybackState s) {
+    final base = _gestureSeekMs;
+    if (base == null || width <= 0) return;
+    final durationMs = s.duration.inMilliseconds.toDouble();
+    if (durationMs <= 0) return;
+    final span = math.min(durationMs, 90000.0);
+    final next = (base + (d.delta.dx / width) * span)
+        .clamp(0.0, durationMs)
+        .toDouble();
+    setState(() => _gestureSeekMs = next);
+  }
+
+  void _endSeek() {
+    final target = _gestureSeekMs;
+    setState(() {
+      _gestureSeekMs = null;
+      _gestureStartMs = null;
+    });
+    if (target != null) widget.onSeek(Duration(milliseconds: target.round()));
+    _bump();
+  }
+
+  void _cancelSeek() {
+    setState(() {
+      _gestureSeekMs = null;
+      _gestureStartMs = null;
+    });
+    _bump();
+  }
+
+  void _startVertical(DragStartDetails d, double w, VideoPlaybackState s) {
+    final gestures = widget.gestures;
+    if (gestures == null || w <= 0) return;
+    final kind = d.localPosition.dx < w / 2
+        ? PlayerDragKind.brightness
+        : PlayerDragKind.volume;
+    final initial = kind == PlayerDragKind.brightness
+        ? gestures.brightness.value
+        : s.volume;
+    setState(() {
+      _verticalKind = kind;
+      _verticalValue = initial.clamp(0.0, 1.0).toDouble();
+    });
+  }
+
+  void _updateVertical(DragUpdateDetails d, double h) {
+    final gestures = widget.gestures, kind = _verticalKind;
+    final current = _verticalValue;
+    if (gestures == null || kind == null || current == null || h <= 0) return;
+    final next = (current - d.delta.dy / (h * 0.7)).clamp(0.0, 1.0).toDouble();
+    setState(() => _verticalValue = next);
+    if (kind == PlayerDragKind.brightness) {
+      gestures.onBrightness(next);
+    } else {
+      gestures.onVolume(next);
+    }
+  }
+
+  void _endVertical() {
+    if (_verticalKind == null && _verticalValue == null) return;
+    setState(() {
+      _verticalKind = null;
+      _verticalValue = null;
+    });
+  }
+
+  void _startBoost(LongPressStartDetails d, double width) {
+    final gestures = widget.gestures;
+    if (gestures == null || d.localPosition.dx < width / 2) return;
+    final target = computeBoostRate(widget.rate, widget.rates);
+    if ((target - widget.rate).abs() < 0.001) return;
+    setState(() => _boostRate = target);
+    gestures.onTemporaryRate(target);
+  }
+
+  void _endBoost() {
+    if (_boostRate == null) return;
+    setState(() => _boostRate = null);
+    widget.gestures?.onTemporaryRate(null);
+  }
+
   static String _rateLabel(double r) =>
       '${r == r.roundToDouble() ? r.toStringAsFixed(1) : r.toString()}×';
 
   @override
-  Widget build(BuildContext context) =>
-      ValueListenableBuilder<VideoPlaybackState>(
-        valueListenable: widget.playback.state,
-        builder: (context, state, _) {
-          final showAll = _visible || !state.isPlaying;
-          return MouseRegion(
-            onHover: (_) => _bump(),
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              // 不注册双击：双击识别会让控件内所有按钮延迟约 300 毫秒才响应。
-              onTap: _toggleVisible,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  if (state.isBuffering)
-                    const Center(
-                      child: SizedBox(
-                        width: 36,
-                        height: 36,
-                        child: CircularProgressIndicator(
-                          color: Colors.white70,
-                          strokeWidth: 3,
-                        ),
-                      ),
-                    ),
-                  IgnorePointer(
-                    ignoring: !showAll,
-                    child: AnimatedOpacity(
-                      opacity: showAll ? 1 : 0,
-                      duration: const Duration(milliseconds: 200),
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          const DecoratedBox(
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                stops: [0, .25, .6, 1],
-                                colors: [
-                                  Color(0x66000000),
-                                  Color(0x00000000),
-                                  Color(0x00000000),
-                                  Color(0x99000000),
-                                ],
-                              ),
-                            ),
-                          ),
-                          if (!state.isPlaying && !state.isBuffering)
-                            Center(
-                              child: IconButton.filled(
-                                tooltip: '播放',
-                                iconSize: 40,
-                                style: IconButton.styleFrom(
-                                  backgroundColor: Colors.black45,
-                                  foregroundColor: Colors.white,
-                                ),
-                                onPressed: () {
-                                  if (state.isCompleted) {
-                                    widget.playback.seekTo(Duration.zero);
-                                  }
-                                  widget.playback.play();
-                                  _bump();
-                                },
-                                icon: Icon(
-                                  state.isCompleted
-                                      ? Icons.replay
-                                      : Icons.play_arrow_rounded,
-                                ),
-                              ),
-                            ),
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            top: 0,
-                            child: _topBar(context),
-                          ),
-                          Positioned(
-                            left: 0,
-                            right: 0,
-                            bottom: 0,
-                            child: _bottomBar(context, state),
-                          ),
-                        ],
-                      ),
-                    ),
+  Widget build(
+    BuildContext context,
+  ) => ValueListenableBuilder<VideoPlaybackState>(
+    valueListenable: widget.playback.state,
+    builder: (context, state, _) {
+      final showAll = _visible || !state.isPlaying;
+      final allowSeek = !widget.live && state.duration > Duration.zero;
+      final hasGestures = widget.gestures != null;
+      final allowBoost = hasGestures && !widget.live && widget.rates.length > 1;
+      return MouseRegion(
+        onHover: (_) => _bump(),
+        child: LayoutBuilder(
+          builder: (context, box) => Stack(
+            fit: StackFit.expand,
+            children: [
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  // 不注册双击：双击识别会让控件内所有按钮延迟约 300 毫秒才响应。
+                  onTap: _toggleVisible,
+                  onHorizontalDragStart: allowSeek
+                      ? (d) => _startSeek(d, state)
+                      : null,
+                  onHorizontalDragUpdate: allowSeek
+                      ? (d) => _updateSeek(d, box.maxWidth, state)
+                      : null,
+                  onHorizontalDragEnd: allowSeek ? (_) => _endSeek() : null,
+                  onHorizontalDragCancel: allowSeek ? _cancelSeek : null,
+                  onVerticalDragStart: hasGestures
+                      ? (d) => _startVertical(d, box.maxWidth, state)
+                      : null,
+                  onVerticalDragUpdate: hasGestures
+                      ? (d) => _updateVertical(d, box.maxHeight)
+                      : null,
+                  onVerticalDragEnd: hasGestures ? (_) => _endVertical() : null,
+                  onVerticalDragCancel: hasGestures ? _endVertical : null,
+                  onLongPressStart: allowBoost
+                      ? (d) => _startBoost(d, box.maxWidth)
+                      : null,
+                  onLongPressEnd: allowBoost ? (_) => _endBoost() : null,
+                  onLongPressCancel: allowBoost ? _endBoost : null,
+                ),
+              ),
+              if (state.isBuffering) _bufferingIndicator(),
+              _overlayControls(context, state, showAll),
+              if (_boostRate case final boost?)
+                PlayerBoostHud(label: _rateLabel(boost)),
+              if (_gestureSeekMs case final targetMs?
+                  when state.duration > Duration.zero)
+                PlayerSeekHud(
+                  target: Duration(milliseconds: targetMs.round()),
+                  duration: state.duration,
+                  delta: Duration(
+                    milliseconds: (targetMs - (_gestureStartMs ?? targetMs))
+                        .round(),
                   ),
-                ],
+                )
+              else if (_verticalKind case final kind?)
+                if (_verticalValue case final value?)
+                  PlayerMeterHud(kind: kind, value: value),
+            ],
+          ),
+        ),
+      );
+    },
+  );
+
+  Widget _bufferingIndicator() => const Center(
+    child: IgnorePointer(
+      child: SizedBox(
+        width: 36,
+        height: 36,
+        child: CircularProgressIndicator(color: Colors.white70, strokeWidth: 3),
+      ),
+    ),
+  );
+
+  Widget _overlayControls(
+    BuildContext context,
+    VideoPlaybackState state,
+    bool showAll,
+  ) => IgnorePointer(
+    ignoring: !showAll,
+    child: AnimatedOpacity(
+      opacity: showAll ? 1 : 0,
+      duration: const Duration(milliseconds: 200),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          const IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  stops: [0, .25, .6, 1],
+                  colors: [
+                    Color(0x66000000),
+                    Color(0x00000000),
+                    Color(0x00000000),
+                    Color(0x99000000),
+                  ],
+                ),
               ),
             ),
-          );
-        },
-      );
+          ),
+          if (!state.isPlaying && !state.isBuffering)
+            Center(
+              child: IconButton.filled(
+                tooltip: '播放',
+                iconSize: 40,
+                style: IconButton.styleFrom(
+                  backgroundColor: Colors.black45,
+                  foregroundColor: Colors.white,
+                ),
+                onPressed: () {
+                  widget.onPlay(state.isCompleted ? Duration.zero : null);
+                  _bump();
+                },
+                icon: Icon(
+                  state.isCompleted ? Icons.replay : Icons.play_arrow_rounded,
+                ),
+              ),
+            ),
+          Positioned(left: 0, right: 0, top: 0, child: _topBar(context)),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: _bottomBar(context, state),
+          ),
+        ],
+      ),
+    ),
+  );
 
   Widget _topBar(BuildContext context) {
-    final switchable = widget.sources.length > 1;
+    final switchable = widget.sourceControl.sources.length > 1;
     return Padding(
       padding: const EdgeInsets.fromLTRB(8, 6, 4, 0),
       child: Row(
@@ -203,11 +353,11 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
           const Spacer(),
           if (switchable)
             _SourceSwitch(
-              sources: widget.sources,
-              current: widget.current,
+              sources: widget.sourceControl.sources,
+              current: widget.sourceControl.current,
               label: playbackSourceLabel,
               onSwitch: (s) {
-                widget.onSwitch(s);
+                widget.sourceControl.onSwitch(s);
                 _bump();
               },
             ),
@@ -215,14 +365,15 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
             tooltip: '更多',
             iconColor: Colors.white,
             onOpened: _hide?.cancel,
+            onCanceled: _bump,
             onSelected: (value) {
               if (value == 'external') widget.onExternal();
+              _bump();
             },
             itemBuilder: (_) => const [
               PopupMenuItem(
                 value: 'external',
                 child: ListTile(
-                  dense: true,
                   contentPadding: EdgeInsets.zero,
                   leading: Icon(Icons.open_in_new),
                   title: Text('用外部播放器打开'),
@@ -237,12 +388,14 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
 
   Widget _bottomBar(BuildContext context, VideoPlaybackState state) {
     final theme = Theme.of(context);
-    final text = theme.textTheme.labelMedium?.copyWith(
+    final text = theme.textTheme.bodyMedium?.copyWith(
+      fontSize: 13.5,
       color: Colors.white,
       fontFeatures: const [FontFeature.tabularFigures()],
     );
     final durationMs = state.duration.inMilliseconds.toDouble();
-    final positionMs = (_dragMs ?? state.position.inMilliseconds.toDouble())
+    final activeMs = _gestureSeekMs ?? _dragMs;
+    final positionMs = (activeMs ?? state.position.inMilliseconds.toDouble())
         .clamp(0, durationMs > 0 ? durationMs : 0)
         .toDouble();
     final bufferedMs = state.buffered.inMilliseconds
@@ -255,41 +408,14 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
         mainAxisSize: MainAxisSize.min,
         children: [
           if (!widget.live && durationMs > 0)
-            SliderTheme(
-              data: SliderTheme.of(context).copyWith(
-                trackHeight: 3,
-                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
-                overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
-                activeTrackColor: theme.colorScheme.primary,
-                inactiveTrackColor: Colors.white24,
-                secondaryActiveTrackColor: Colors.white54,
-                thumbColor: Colors.white,
-              ),
-              child: Slider(
-                value: positionMs,
-                secondaryTrackValue: bufferedMs,
-                max: durationMs,
-                onChangeStart: (v) {
-                  _hide?.cancel();
-                  setState(() => _dragMs = v);
-                },
-                onChanged: (v) => setState(() => _dragMs = v),
-                onChangeEnd: (v) {
-                  widget.playback.seekTo(Duration(milliseconds: v.round()));
-                  setState(() => _dragMs = null);
-                  _bump();
-                },
-              ),
-            ),
+            _slider(context, durationMs, positionMs, bufferedMs),
           Row(
             children: [
               IconButton(
                 tooltip: state.isPlaying ? '暂停' : '播放',
                 color: Colors.white,
                 onPressed: () {
-                  state.isPlaying
-                      ? widget.playback.pause()
-                      : widget.playback.play();
+                  widget.onToggle();
                   _bump();
                 },
                 icon: Icon(
@@ -305,29 +431,7 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
                 ),
               const Spacer(),
               if (!widget.live && widget.rates.length > 1)
-                PopupMenuButton<double>(
-                  tooltip: '倍速',
-                  onOpened: _hide?.cancel,
-                  initialValue: widget.rate,
-                  onSelected: (r) {
-                    widget.onRate(r);
-                    _bump();
-                  },
-                  itemBuilder: (_) => [
-                    for (final r in widget.rates)
-                      PopupMenuItem(value: r, child: Text(_rateLabel(r))),
-                  ],
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    child: Text(
-                      widget.rate == 1 ? '倍速' : _rateLabel(widget.rate),
-                      style: text,
-                    ),
-                  ),
-                ),
+                _ratePicker(context, text),
               IconButton(
                 tooltip: widget.fullscreen ? '退出全屏' : '全屏',
                 color: Colors.white,
@@ -339,6 +443,86 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
             ],
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _slider(
+    BuildContext context,
+    double durationMs,
+    double positionMs,
+    double bufferedMs,
+  ) => SliderTheme(
+    data: SliderTheme.of(context).copyWith(
+      trackHeight: 3,
+      thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 6),
+      overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
+      activeTrackColor: Theme.of(context).colorScheme.primary,
+      inactiveTrackColor: Colors.white24,
+      secondaryActiveTrackColor: Colors.white54,
+      thumbColor: Colors.white,
+    ),
+    child: Slider(
+      value: positionMs,
+      secondaryTrackValue: bufferedMs,
+      max: durationMs,
+      onChangeStart: (v) {
+        _hide?.cancel();
+        setState(() => _dragMs = v);
+      },
+      onChanged: (v) => setState(() => _dragMs = v),
+      onChangeEnd: (v) {
+        widget.onSeek(Duration(milliseconds: v.round()));
+        setState(() => _dragMs = null);
+        _bump();
+      },
+    ),
+  );
+
+  Widget _ratePicker(BuildContext context, TextStyle? text) {
+    final scheme = Theme.of(context).colorScheme;
+    return PopupMenuButton<double>(
+      tooltip: '倍速',
+      onOpened: _hide?.cancel,
+      onCanceled: _bump,
+      initialValue: widget.rate,
+      onSelected: (r) {
+        widget.onRate(r);
+        _bump();
+      },
+      itemBuilder: (_) => [
+        for (final r in widget.rates)
+          PopupMenuItem(
+            value: r,
+            child: Row(
+              children: [
+                Icon(
+                  Icons.check,
+                  size: 18,
+                  color: (r - widget.rate).abs() < 0.001
+                      ? scheme.primary
+                      : Colors.transparent,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  _rateLabel(r),
+                  style: (r - widget.rate).abs() < 0.001
+                      ? TextStyle(
+                          color: scheme.primary,
+                          fontWeight: FontWeight.w600,
+                        )
+                      : null,
+                ),
+              ],
+            ),
+          ),
+      ],
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        child: Text(
+          widget.rate == 1 ? '倍速' : _rateLabel(widget.rate),
+          style: text,
+        ),
       ),
     );
   }
@@ -357,13 +541,13 @@ class _LivePill extends StatelessWidget {
     child: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        const Icon(Icons.sensors, size: 14, color: Colors.white),
+        const Icon(Icons.sensors, size: 15, color: Colors.white),
         const SizedBox(width: 4),
         Text(
           '直播中',
           style: Theme.of(
             context,
-          ).textTheme.labelMedium?.copyWith(color: Colors.white),
+          ).textTheme.labelLarge?.copyWith(fontSize: 13, color: Colors.white),
         ),
       ],
     ),
@@ -385,7 +569,7 @@ class _SourceSwitch extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final text = Theme.of(context).textTheme.labelMedium;
+    final text = Theme.of(context).textTheme.labelLarge?.copyWith(fontSize: 13);
     return Container(
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(

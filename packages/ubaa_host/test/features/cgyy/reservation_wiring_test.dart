@@ -1,13 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/lock_display.dart';
 import 'package:ubaa_test_support/navigation.dart';
-import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_ui/src/features/cgyy/detail_view.dart';
 import 'package:ubaa_ui/src/features/cgyy/reservation_flow.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+
+import '../../support/host_harness.dart';
 
 void main() {
   testWidgets('生产宿主将研讨室能力接到研讨室专属页', (tester) async {
@@ -15,8 +15,7 @@ void main() {
     const account = 'synthetic-account';
     await defaults.write(account, const CgyyReservationDefaults(theme: '上次主题'));
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: SyntheticLockBackend(),
         cgyyDefaultsStore: defaults,
         initialDestination: UiDestination.campus,

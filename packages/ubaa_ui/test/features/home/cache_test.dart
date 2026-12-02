@@ -4,7 +4,6 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/navigation.dart';
 
 void main() {
@@ -114,9 +113,8 @@ Future<void> mount(
                   ),
                 )
               : null,
-          child: UbaaMainShell(
+          fixture: ShellFixture(
             homeClock: clock,
-            user: const UserSummary(username: 'synthetic'),
             snapshots: {
               for (final id in FeatureId.values)
                 id: FeatureSnapshot(feature: id),
@@ -223,13 +221,7 @@ Future<void> mount(
                       ],
               ).toSnapshot(),
             },
-            routePolicy: RoutePolicy.auto,
             activeRoutes: const [],
-            onRefresh: () async {},
-            onRetryFeature: (_) async {},
-            onLogout: () async {},
-            onLogoutAndClearAccount: () async {},
-            onRoutePolicyChanged: (_) {},
           ),
         ),
       ),

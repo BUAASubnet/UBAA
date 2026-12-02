@@ -19,7 +19,8 @@ extension AgendaSignin on AgendaViewState {
     if (widget.visible &&
         _tickerEnabled &&
         widget.now == null &&
-        widget.onFetchSigninQr != null) {
+        (widget.signinAccess.fetchQr != null ||
+            widget.signinAccess.scan != null)) {
       _signinTick ??= Timer.periodic(
         const Duration(minutes: 1),
         (_) => update(() {}),
@@ -62,28 +63,48 @@ extension AgendaSignin on AgendaViewState {
     return switch (signinPhase(course, current)) {
       SigninPhase.ended => const UiTag('未签到'),
       final phase => SigninQrButton(
+        key: ValueKey(school.key),
         phase: phase,
-        onOpen: widget.onFetchSigninQr == null
+        onScan: widget.signinAccess.scan == null
+            ? null
+            : (confirmMismatch) => _scanSignin(school, confirmMismatch),
+        onOpen: widget.signinAccess.fetchQr == null
             ? null
             : () => _openSigninQr(school),
       ),
     };
   }
 
+  Future<bool> _scanSignin(
+    SchoolAgendaItem school,
+    Future<bool> Function() confirmMismatch,
+  ) async {
+    final current = now;
+    final course = _onlineSignin(school.navigation, current);
+    final scan = widget.signinAccess.scan;
+    if (!widget.visible ||
+        course == null ||
+        scan == null ||
+        signinPhase(course, current) != SigninPhase.open) {
+      return false;
+    }
+    return scan(course.actionTarget!.trim(), confirmMismatch);
+  }
+
   Future<void> _openSigninQr(SchoolAgendaItem school) async {
     final current = now;
     final course = _onlineSignin(school.navigation, current);
-    final fetch = widget.onFetchSigninQr;
+    final fetch = widget.signinAccess.fetchQr;
     if (!widget.visible || course == null || fetch == null) return;
     final phase = signinPhase(course, current);
     if (!phase.canOpenQr) return;
     final target = course.actionTarget!.trim();
-    final check = phase.isCompleted ? null : widget.onCheckSigninStatus;
+    final check = phase.isCompleted ? null : widget.signinAccess.checkStatus;
     await showSigninQrSheet(
       context,
       courseTitle: school.title,
       fetch: (offset) => fetch(target, offset),
-      save: widget.onSaveSigninQr,
+      save: widget.signinAccess.saveQr,
       closeWhenSigned: check == null ? null : () => check(target),
     );
   }

@@ -27,6 +27,8 @@ final class AgendaContent {
     this.location,
     this.notes,
     this.color,
+    this.courseKey,
+    this.courseName,
     this.start,
     this.end,
     required this.allDay,
@@ -37,6 +39,8 @@ final class AgendaContent {
   final String? location;
   final String? notes;
   final String? color;
+  final String? courseKey;
+  final String? courseName;
   final AgendaTime? start;
   final AgendaTime? end;
   final bool allDay;

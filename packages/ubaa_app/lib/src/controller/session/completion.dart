@@ -3,6 +3,7 @@ import 'package:meta/meta.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_app/src/contracts/backend.dart';
+import 'package:ubaa_app/src/contracts/lifecycle.dart';
 import '../state/read_scope.dart';
 import '../state/state.dart';
 import '../state/types.dart';
@@ -107,8 +108,12 @@ mixin ControllerAuthenticationCompletion on ControllerState {
       internalResetFeatureSnapshots(advanceLifecycle: false);
       internalNotify();
       // 已核实新身份，立即关闭旧日程，避免安全存储等待期间交付旧结果。
+      final accounts = internalLocalAccountStore;
+      final sharedRevocationHandled =
+          accounts is SecureLocalAccountStore &&
+          scope.backend is SharedAccountReleaseBackend;
       await Future.wait<void>([
-        internalLocalAccountStore?.signOut() ?? Future<void>.value(),
+        if (!sharedRevocationHandled && accounts != null) accounts.signOut(),
         internalCloseOfflineAccount(),
       ]);
       if (!current()) return;

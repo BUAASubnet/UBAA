@@ -9,13 +9,7 @@ extension BykcDetails on _BykcDetailListState {
     final theme = Theme.of(context);
     final select = detail.action<BykcSelectAction>();
     final deselect = detail.action<BykcDeselectAction>();
-    final listCourse = widget.access.listCourse?.id == course.id
-        ? widget.access.listCourse
-        : null;
-    final displayedFull =
-        uiBykcDisplayStatus(course) == BykcCourseStatus.full ||
-        listCourse != null &&
-            uiBykcDisplayStatus(listCourse) == BykcCourseStatus.full;
+    final status = uiBykcDisplayStatus(course);
     final canSelect =
         select?.eligibility == ActionEligibility.allowed &&
         select!.courseId > 0;
@@ -25,8 +19,8 @@ extension BykcDetails on _BykcDetailListState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _courseHeading(theme, course, displayedFull),
-        ..._courseInformation(course, listCourse),
+        _courseHeading(theme, course, status),
+        ..._courseInformation(course),
         if (course.selected == true &&
             detail.actions.isNotEmpty &&
             detail.readNavigation != null &&
@@ -75,7 +69,7 @@ extension BykcDetails on _BykcDetailListState {
                 ),
             ],
           ),
-          if (!canSelect && !canDeselect && displayedFull)
+          if (!canSelect && !canDeselect && status == BykcCourseStatus.full)
             const Padding(
               padding: EdgeInsets.only(top: 8),
               child: Text('该课程人数已满，当前不可选择。'),
@@ -88,7 +82,7 @@ extension BykcDetails on _BykcDetailListState {
   Widget _courseHeading(
     ThemeData theme,
     BykcCoursePresentation course,
-    bool displayedFull,
+    BykcCourseStatus status,
   ) => Card(
     color: theme.colorScheme.primaryContainer,
     child: Padding(
@@ -104,30 +98,18 @@ extension BykcDetails on _BykcDetailListState {
             ),
           ),
           const SizedBox(height: 8),
-          BykcStatusChip(
-            displayedFull && course.selected != true
-                ? BykcCourseStatus.full
-                : uiBykcDisplayStatus(course),
-          ),
+          BykcStatusChip(status),
         ],
       ),
     ),
   );
 
-  List<Widget> _courseInformation(
-    BykcCoursePresentation course,
-    BykcCoursePresentation? listCourse,
-  ) => [
+  List<Widget> _courseInformation(BykcCoursePresentation course) => [
     const SizedBox(height: 12),
     BykcSection('基本信息', [
       BykcInfoLine('教师', course.courseTeacher),
       BykcInfoLine('地点', course.coursePosition),
-      BykcInfoLine(
-        '已报名',
-        (course.courseCurrentCount ?? listCourse?.courseCurrentCount)
-            ?.toString(),
-      ),
-      BykcInfoLine('人数上限', course.courseMaxCount?.toString()),
+      ...bykcCourseCountLines(course),
       BykcInfoLine('类别', course.categoryDisplayName),
       ...uiBykcContactFields(course.supplement),
     ]),

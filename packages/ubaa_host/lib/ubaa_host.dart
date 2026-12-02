@@ -2,4 +2,4 @@
 library;
 
 export 'src/ubaa_app_host.dart'
-    show UbaaAppHost, UbaaBootSplash, bootstrapUbaaHost;
+    show UbaaAppHost, UbaaBootSplash, UbaaHostMedia, bootstrapUbaaHost;

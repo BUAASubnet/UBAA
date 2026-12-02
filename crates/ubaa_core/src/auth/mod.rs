@@ -19,6 +19,7 @@ pub(crate) mod automatic;
 mod captcha;
 pub(crate) mod captcha_image;
 mod gateway;
+pub(crate) mod ibuaa;
 pub(crate) mod interactive;
 pub(crate) mod sso_identity;
 
@@ -226,15 +227,29 @@ impl AuthWorkflow {
     }
 
     async fn validate_status(&mut self, runtime: &mut ClientRuntime) -> Result<UserProfile> {
+        self.validate_status_for(runtime, None)
+            .await
+            .map(|status| status.user)
+    }
+
+    async fn validate_status_for(
+        &mut self,
+        runtime: &mut ClientRuntime,
+        ibuaa_account: Option<&str>,
+    ) -> Result<crate::domain::AuthStatus> {
         gateway::activate(runtime)
             .await
             .map_err(|error| error.with_auth_stage(crate::error::AuthStage::Redirect))?;
         let mut clear_workflow = || self.state.clear();
-        let status = sso_identity::validate_login(runtime, &mut clear_workflow)
-            .await
-            .map_err(|error| error.with_auth_stage(crate::error::AuthStage::IdentityValidation))?;
+        let status = match ibuaa_account {
+            Some(account) => {
+                sso_identity::validate_ibuaa_login(runtime, &mut clear_workflow, account).await
+            }
+            None => sso_identity::validate_login(runtime, &mut clear_workflow).await,
+        }
+        .map_err(|error| error.with_auth_stage(crate::error::AuthStage::IdentityValidation))?;
         runtime.clear_feature_state();
-        Ok(status.user)
+        Ok(status)
     }
 }
 

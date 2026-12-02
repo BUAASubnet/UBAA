@@ -7,6 +7,7 @@ import 'package:ubaa_ui/src/common/read_navigator.dart'
 import 'package:ubaa_ui/src/features/course_hub/entries.dart';
 import 'package:ubaa_ui/src/features/course_hub/study_landing.dart';
 import 'package:ubaa_ui/src/features/schedule/detail.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   const query = FeatureQuery(
@@ -119,19 +120,12 @@ void main() {
     addTearDown(hub.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        home: UbaaMainShell(
-          user: const UserSummary(username: 'synthetic'),
+        home: ShellFixture(
           initialDestination: UiDestination.study,
           courseHub: hub,
           routePolicy: RoutePolicy.direct,
           activeRoutes: const [ConnectionMode.direct],
-          snapshots: const {},
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
-          onRoutePolicyChanged: (_) {},
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-        ),
+        ).build(),
       ),
     );
     await tester.pumpAndSettle();
@@ -139,6 +133,8 @@ void main() {
       of: find.byType(CourseHubLanding),
       matching: find.byType(Scrollable),
     );
+    await tester.tap(find.text('其他课程（24）'));
+    await tester.pumpAndSettle();
     final course = find.byKey(const ValueKey('course-hub-course-course-17'));
     await tester.scrollUntilVisible(course, 300, scrollable: scrollable);
     await tester.pumpAndSettle();
@@ -231,6 +227,7 @@ void main() {
       await tester.pump();
       expect(needs, 1);
       await back();
+      await tap('其他课程（1）');
       for (final label in ['合成课程', '作业']) {
         await tap(label);
         await tap('合成练习');
@@ -269,8 +266,7 @@ Future<void> _mountCourseHub(
   addTearDown(hub.dispose);
   await tester.pumpWidget(
     MaterialApp(
-      home: UbaaMainShell(
-        user: const UserSummary(username: 'synthetic'),
+      home: ShellFixture(
         initialDestination: UiDestination.study,
         courseHub: hub,
         onNeedCourseHub: onNeedCourseHub,
@@ -280,13 +276,8 @@ Future<void> _mountCourseHub(
           for (final feature in FeatureId.values)
             feature: FeatureSnapshot(feature: feature),
         },
-        onRefresh: () async {},
-        onRetryFeature: (_) async {},
-        onRoutePolicyChanged: (_) {},
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
         onFeatureQuery: onFeatureQuery,
-      ),
+      ).build(),
     ),
   );
   await tester.pumpAndSettle();

@@ -17,7 +17,7 @@ use ubaa_core::facade::{
 };
 
 /// FRB 合同版本。
-pub const BRIDGE_CONTRACT_VERSION: u32 = 91;
+pub const BRIDGE_CONTRACT_VERSION: u32 = 95;
 
 /// Core 与 bridge 共用的机器错误码。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -401,7 +401,7 @@ impl BridgeClient {
         }
     }
 
-    /// 用户主动分享完整诊断时读取原始响应；不得用于遥测或普通错误展示。
+    /// 用户主动分享完整诊断时读取默认遮蔽的 HTTP 记录，不用于遥测或普通错误展示。
     #[flutter_rust_bridge::frb(sync)]
     #[must_use]
     pub fn export_raw_diagnostics(&self) -> String {

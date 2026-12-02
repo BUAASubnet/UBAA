@@ -7,6 +7,7 @@ import 'package:ubaa_ui/src/app/home.dart';
 import 'package:ubaa_ui/src/common/read_navigator.dart';
 import 'package:ubaa_ui/src/features/health_cloud/view.dart';
 import 'package:ubaa_ui/src/shared/refresh.dart';
+import '../../support/home_shell_harness.dart';
 
 Future<void> mount(
   WidgetTester tester,
@@ -18,23 +19,17 @@ Future<void> mount(
 }) async {
   await tester.pumpWidget(
     MaterialApp(
-      home: UbaaMainShell(
+      home: ShellFixture(
         user: UserSummary(username: account),
         snapshots: {
           for (final f in FeatureId.values)
             f: FeatureSnapshot(feature: f, status: FeatureLoadStatus.empty),
         },
-        routePolicy: RoutePolicy.auto,
-        onRefresh: () async {},
-        onRetryFeature: (_) async {},
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
         onLoadRecentFeatures: load,
         onSaveRecentFeatures: save,
         onFeatureOpened: onOpened,
         healthCloudRead: healthCloudRead,
-      ),
+      ).build(),
     ),
   );
   await tester.pumpAndSettle();
@@ -167,22 +162,16 @@ void main() {
       MaterialApp(
         home: ValueListenableBuilder<UserSummary>(
           valueListenable: profile,
-          builder: (_, user, _) => UbaaMainShell(
+          builder: (_, user, _) => ShellFixture(
             user: user,
             snapshots: {
               for (final f in FeatureId.values) f: FeatureSnapshot(feature: f),
             },
-            routePolicy: RoutePolicy.auto,
-            onRefresh: () async {},
-            onRetryFeature: (_) async {},
-            onLogout: () async {},
-            onLogoutAndClearAccount: () async {},
-            onRoutePolicyChanged: (_) {},
             onLoadRecentFeatures: () async {
               reads++;
               return [FeatureId.grades, FeatureId.exam];
             },
-          ),
+          ).build(),
         ),
       ),
     );

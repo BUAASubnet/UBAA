@@ -3,7 +3,7 @@
 pub(crate) mod business_cache;
 mod cookies;
 mod coordinator;
-mod file_safety;
+pub(crate) mod file_safety;
 mod file_store;
 mod ports;
 mod storage;

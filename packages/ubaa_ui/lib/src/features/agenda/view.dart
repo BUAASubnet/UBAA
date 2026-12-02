@@ -28,11 +28,10 @@ import '../../shared/layout/page_transition.dart' show UiPageTransition;
 import '../../shared/sync_status.dart' show UiSyncStatus;
 import '../../common/state_panel.dart';
 import '../../common/tag.dart';
-import '../../write_callbacks.dart'
-    show SigninCourseQrFetcher, SigninStatusChecker;
+import '../signin/access.dart';
 import '../coursework/signin_qr_button.dart';
-import '../coursework/signin_qr_sheet.dart'
-    show SigninQrImageSaver, showSigninQrSheet;
+import '../coursework/signin_qr_sheet.dart' show showSigninQrSheet;
+import '../course_hub/entries.dart';
 import '../../theme.dart';
 part 'details.dart';
 part 'export.dart';
@@ -63,9 +62,7 @@ class AgendaView extends StatefulWidget {
     this.now,
     this.agendaClock,
     this.signinSnapshot,
-    this.onFetchSigninQr,
-    this.onSaveSigninQr,
-    this.onCheckSigninStatus,
+    this.signinAccess = const SigninDetailAccess(),
     this.failure,
     this.onRefreshSchool,
     this.prepareSync,
@@ -95,9 +92,7 @@ class AgendaView extends StatefulWidget {
   final DateTime? now;
   final Clock? agendaClock;
   final FeatureSnapshot? signinSnapshot;
-  final SigninCourseQrFetcher? onFetchSigninQr;
-  final SigninQrImageSaver? onSaveSigninQr;
-  final SigninStatusChecker? onCheckSigninStatus;
+  final SigninDetailAccess signinAccess;
   final AgendaFailure? failure;
   final Future<void> Function()? onRefreshSchool;
   final AgendaSyncPrepare? prepareSync;
@@ -445,6 +440,8 @@ class AgendaViewState extends State<AgendaView> {
     if (busy || !available) return;
     final token = editorGeneration.value;
     final initialService = service;
+    final entries = CourseHubEntries.of(context);
+    entries?.ensureLoaded?.call();
     bool editingCurrent() =>
         mounted &&
         token == editorGeneration.value &&
@@ -462,6 +459,7 @@ class AgendaViewState extends State<AgendaView> {
           occurrence: occurrence,
           scope: scope,
           now: now,
+          courseHub: entries?.source,
           findConflicts: (content) async {
             final start = agendaValue(content.start),
                 end = agendaValue(content.end);
@@ -475,12 +473,14 @@ class AgendaViewState extends State<AgendaView> {
                   hidden: true,
                 ),
               );
-              if (current(queryToken))
+              if (current(queryToken)) {
                 return agendaContentConflicts(content, value.entries);
+              }
             } on Object {
               if (current(queryToken)) rethrow;
             }
-            throw const AgendaException(AgendaFailure.superseded);
+            // 已确认查询作用域变化，保留草稿并结束本次保存。
+            return null;
           },
         ),
       ),
@@ -504,7 +504,7 @@ class AgendaViewState extends State<AgendaView> {
     if (filter != '全部' &&
         !(filter == '作业' ? source.contains('作业') : filter == source))
       return false;
-    return '${agendaTitle(e)} ${e.note ?? ''} ${e.school?.subtitle ?? ''}'
+    return '${agendaTitle(e)} ${e.note ?? ''} ${e.local?.content.courseName ?? ''} ${e.school?.subtitle ?? ''}'
         .toLowerCase()
         .contains(search.toLowerCase());
   }

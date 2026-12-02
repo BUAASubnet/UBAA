@@ -42,7 +42,11 @@ abstract class ControllerOperations extends ChangeNotifier {
     bool background = false,
   });
 
-  Future<void> refreshHome({Iterable<FeatureId>? only});
+  /// 学习页可在希冀首批交付后结束下拉，其余指定来源仍等待完整结果。
+  Future<void> refreshHome({
+    Iterable<FeatureId>? only,
+    bool judgeFirstBatch = false,
+  });
 
   /// 对支持 [FeatureQueryBackend] 的生产实现执行单领域筛选读取。
   Future<void> refreshFeatureQuery(FeatureId feature, FeatureQuery query);
@@ -116,6 +120,7 @@ abstract class ControllerOperations extends ChangeNotifier {
     Iterable<FeatureId>? only,
     bool writeReadback = false,
     bool firstBatch = false,
+    bool judgeFirstBatch = false,
   });
   @internal
   Future<void> internalWaitHomeSchoolCache();
@@ -162,6 +167,7 @@ abstract class ControllerOperations extends ChangeNotifier {
     FeatureId feature,
     FeatureQuery? query, {
     bool firstBatch = false,
+    bool allowActiveFirstBatch = false,
   });
   @internal
   Future<FeatureResult> internalScheduleAuxiliaryRead(
@@ -435,6 +441,8 @@ abstract class ControllerOperations extends ChangeNotifier {
 
   @internal
   Future<void> internalCloseOfflineAccount({bool remove = false});
+  @internal
+  Future<void> internalRevokeAccountForLogin(bool Function() current);
   @internal
   Future<void> internalRejectMismatchedAccount();
   @internal

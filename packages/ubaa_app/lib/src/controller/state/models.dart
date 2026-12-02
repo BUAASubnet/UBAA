@@ -68,6 +68,26 @@ const controllerHomeDefaultFeatures = <FeatureId>[
   FeatureId.exam,
 ];
 
+/// 希冀提升核验强度时，刷新选项可以变化，展示目标仍由其余查询参数决定。
+bool controllerSameJudgeRefreshTarget(
+  FeatureQuery? previous,
+  FeatureQuery? next,
+) =>
+    previous != null &&
+    next != null &&
+    !previous.refreshActiveDetails &&
+    !previous.fullRefresh &&
+    (next.refreshActiveDetails || next.fullRefresh) &&
+    previous
+        .copyWith(refreshIndices: false)
+        .hasSameParameters(
+          next.copyWith(
+            fullRefresh: false,
+            refreshIndices: false,
+            refreshActiveDetails: false,
+          ),
+        );
+
 final class ProgressiveScope {
   ProgressiveScope(
     this.feature,
@@ -83,8 +103,6 @@ final class ProgressiveScope {
   FeatureReadTask? task;
   bool preparing = false;
   bool refreshActiveDetails = false;
-  bool completed = false;
-  Future<void>? strongerRefresh;
   bool writeReadback = false;
   ConnectionMode? route;
   bool restartRequested = false;

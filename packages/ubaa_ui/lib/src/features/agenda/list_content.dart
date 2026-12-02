@@ -297,6 +297,15 @@ class AgendaEntryTile extends StatelessWidget {
 
   final Widget? signinAction;
 
+  String _entryMeta(String? location) {
+    final course = entry.local?.content.courseName?.trim();
+    return [
+      if (course != null && course.isNotEmpty) course,
+      if (location?.isNotEmpty == true) location!,
+      agendaSource(entry),
+    ].join(' · ');
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -330,10 +339,7 @@ class AgendaEntryTile extends StatelessWidget {
       ),
       _ => ('—', null),
     };
-    final meta = [
-      if (location?.isNotEmpty == true) location!,
-      agendaSource(entry),
-    ].join(' · ');
+    final meta = _entryMeta(location);
     return Opacity(
       opacity: ended ? .55 : 1,
       child: Padding(

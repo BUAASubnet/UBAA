@@ -139,6 +139,8 @@ mixin ControllerInteractiveAuthentication on ControllerState {
     }
     final generation = internalInteractiveGeneration;
     final credentialRevision = internalLoginCredentialRevision;
+    bool current() =>
+        internalIsCurrentInteractive(backend, generation, credentialRevision);
     final activity = internalBeginOperationTransition(
       ControllerActivityKind.authentication,
     );
@@ -150,13 +152,8 @@ mixin ControllerInteractiveAuthentication on ControllerState {
         if (backend case final RawDiagnosticsLifecycle diagnostics) {
           diagnostics.endLocalSession();
         }
-        await internalLocalAccountStore?.signOut();
-        if (!internalIsCurrentInteractive(
-          backend,
-          generation,
-          credentialRevision,
-        ))
-          return;
+        await internalRevokeAccountForLogin(current);
+        if (!current()) return;
       }
       final result = beginning
           ? await backend.beginInteractiveLogin(internalInteractiveInput(form))
@@ -171,11 +168,7 @@ mixin ControllerInteractiveAuthentication on ControllerState {
                     route.route: route.answer.trim(),
               },
             );
-      if (!internalIsCurrentInteractive(
-        backend,
-        generation,
-        credentialRevision,
-      )) {
+      if (!current()) {
         result.releaseFrames();
         return;
       }
@@ -245,12 +238,7 @@ mixin ControllerInteractiveAuthentication on ControllerState {
       }
       internalSetInteractivePhase(AppPhase.login);
     } on Object catch (error, stackTrace) {
-      if (!internalIsCurrentInteractive(
-        backend,
-        generation,
-        credentialRevision,
-      ))
-        return;
+      if (!current()) return;
       final failure =
           recordedFailure ??
           internalRecordFailure(

@@ -3,11 +3,11 @@ import 'package:ubaa_ui/src/features/coursework/assignment_view.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/demo_backend.dart';
-import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+
+import '../../support/host_harness.dart';
 
 void main() {
   testWidgets('宿主使用 SPOC 课程列表的精确标识打开课堂目录', (tester) async {
@@ -21,8 +21,7 @@ void main() {
     final playback = MemoryVideoPlaybackCapability();
     final saver = _Saver();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         credentialVault: MemoryCredentialVault(),
         videoPlayback: playback,
@@ -95,8 +94,7 @@ void main() {
         ),
       );
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
+        buildTestHost(
           backend: backend,
           credentialVault: MemoryCredentialVault(),
           bhpanFilePicker: const _Picker(),

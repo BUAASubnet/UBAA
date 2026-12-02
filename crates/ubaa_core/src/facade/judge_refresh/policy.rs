@@ -1,5 +1,5 @@
 //! 客户端刷新期限不代表上游支持增量或内容版本号。
-use super::JudgeRefreshOptions;
+use super::{JudgeDetailRefresh, JudgeRefreshOptions};
 use crate::{
     cache::{CachePayload, CacheRecord},
     domain::{Assignment, JudgeAssignmentDetail, JudgeSubmissionStatus},
@@ -27,6 +27,13 @@ pub(super) fn historical(detail: &JudgeAssignmentDetail, now: i64) -> bool {
         && timestamp(detail.due_time.as_deref())
             .is_some_and(|value| value < now.saturating_sub(14 * 86400))
 }
+pub(in crate::facade) fn is_settled(detail: &JudgeAssignmentDetail, now: i64) -> bool {
+    detail.submission_status == JudgeSubmissionStatus::Submitted
+        && timestamp(detail.due_time.as_deref()).is_some_and(|due| due < now.saturating_sub(86400))
+}
+pub(in crate::facade) fn past_fallback_deadline(detail: &JudgeAssignmentDetail, now: i64) -> bool {
+    timestamp(detail.due_time.as_deref()).is_some_and(|due| due < now.saturating_sub(30 * 86400))
+}
 pub(in crate::facade) fn historical_summary(
     summary: &crate::domain::JudgeAssignmentSummary,
     now: i64,
@@ -41,6 +48,15 @@ pub(in crate::facade) fn historical_summary(
         now,
     )
 }
+pub(in crate::facade) fn matches_assignment(
+    detail: &JudgeAssignmentDetail,
+    assignment: &Assignment,
+) -> bool {
+    detail.course_id == assignment.course_id
+        && detail.assignment_id == assignment.assignment_id
+        && detail.course_name == assignment.course_name
+        && detail.title == assignment.title
+}
 pub(super) fn reusable(
     record: &CacheRecord,
     assignment: &Assignment,
@@ -52,31 +68,25 @@ pub(super) fn reusable(
         return false;
     };
     // 列表只证明这些字段；截止、评分和提交状态来自详情，按下方期限复查。
-    let fingerprint = (
-        assignment.course_id.as_str(),
-        assignment.assignment_id.as_str(),
-        assignment.course_name.as_str(),
-        assignment.title.as_str(),
-    );
-    let cached_fingerprint = (
-        detail.course_id.as_str(),
-        detail.assignment_id.as_str(),
-        detail.course_name.as_str(),
-        detail.title.as_str(),
-    );
     if options.full_refresh
-        || (options.detail_refresh == super::JudgeDetailRefresh::RefreshActive
-            && (semester_scoped || !historical(detail, now)))
         || options.current_assignment.as_ref().is_some_and(|key| {
             key.course_id == assignment.course_id && key.assignment_id == assignment.assignment_id
         })
-        || fingerprint != cached_fingerprint
+        || !matches_assignment(detail, assignment)
+    {
+        return false;
+    }
+    let historical = historical(detail, now);
+    let settled = is_settled(detail, now);
+    if options.detail_refresh == JudgeDetailRefresh::RefreshActive
+        && ((semester_scoped && !settled)
+            || (!semester_scoped && !historical && !past_fallback_deadline(detail, now)))
     {
         return false;
     }
     record.is_fresh(
         now,
-        if historical(detail, now) {
+        if historical || settled {
             7 * 86400
         } else if timestamp(detail.due_time.as_deref()).is_none_or(|due| now.abs_diff(due) <= 86400)
         {
@@ -128,6 +138,158 @@ pub(super) fn prioritize_courses(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{
+        cache::{CacheCompleteness, CacheQuery, CacheScope},
+        domain::{ConnectionMode, JudgeAssignmentKey},
+    };
+
+    fn record_for(
+        status: JudgeSubmissionStatus,
+        due_time: Option<&str>,
+        age: i64,
+    ) -> (CacheRecord, Assignment, i64) {
+        let now = timestamp(Some("2026-09-22 12:00:00")).unwrap();
+        let at = now - age;
+        let assignment = Assignment {
+            course_id: "12".into(),
+            assignment_id: "101".into(),
+            course_name: "示例课程".into(),
+            title: "示例作业".into(),
+        };
+        let record = CacheRecord {
+            scope: CacheScope {
+                route: ConnectionMode::Direct,
+                query: CacheQuery::JudgeDetail {
+                    course_id: assignment.course_id.clone(),
+                    assignment_id: assignment.assignment_id.clone(),
+                },
+            },
+            payload: CachePayload::JudgeDetail(Box::new(JudgeAssignmentDetail {
+                course_id: assignment.course_id.clone(),
+                assignment_id: assignment.assignment_id.clone(),
+                course_name: assignment.course_name.clone(),
+                title: assignment.title.clone(),
+                start_time: Some("2026-09-01 00:00:00".into()),
+                due_time: due_time.map(str::to_owned),
+                submission_status: status,
+                ..Default::default()
+            })),
+            fetched_at: at,
+            last_attempt_at: at,
+            last_verified_at: at,
+            last_attempt_succeeded: true,
+            revision: 1,
+            completeness: CacheCompleteness::Complete,
+        };
+        (record, assignment, now)
+    }
+
+    #[test]
+    fn 本学期已完结详情在主动和自动刷新时复用七天() {
+        for (age, expected) in [
+            (6 * 3600 + 1, true),
+            (7 * 86400, true),
+            (7 * 86400 + 1, false),
+        ] {
+            let (record, assignment, now) = record_for(
+                JudgeSubmissionStatus::Submitted,
+                Some("2026-09-21 11:59:59"),
+                age,
+            );
+            for detail_refresh in [
+                JudgeDetailRefresh::ReuseFresh,
+                JudgeDetailRefresh::RefreshActive,
+            ] {
+                let options = JudgeRefreshOptions {
+                    detail_refresh,
+                    ..Default::default()
+                };
+                assert_eq!(
+                    reusable(&record, &assignment, &options, true, now),
+                    expected,
+                    "缓存已有 {age} 秒"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn 本学期主动刷新立即复查未完结详情() {
+        use JudgeSubmissionStatus::{Partial, Submitted, Unknown, Unsubmitted};
+        let options = JudgeRefreshOptions {
+            detail_refresh: JudgeDetailRefresh::RefreshActive,
+            ..Default::default()
+        };
+        for (status, due) in [
+            (Unsubmitted, Some("2026-09-20 12:00:00")),
+            (Partial, Some("2026-09-20 12:00:00")),
+            (Unknown, Some("2026-09-20 12:00:00")),
+            (Submitted, Some("2026-09-23 12:00:00")),
+            (Submitted, Some("2026-09-21 12:00:00")),
+            (Submitted, Some("2026-09-21 12:00:01")),
+            (Submitted, Some("2026-02-30 12:00:00")),
+            (Submitted, None),
+        ] {
+            let (record, assignment, now) = record_for(status, due, 60);
+            assert!(
+                !reusable(&record, &assignment, &options, true, now),
+                "{status:?} {due:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn 缺校历时早于三十天的旧作业仅按原有效期复查() {
+        let options = JudgeRefreshOptions {
+            detail_refresh: JudgeDetailRefresh::RefreshActive,
+            ..Default::default()
+        };
+        for (due, age, expected) in [
+            ("2026-08-23 11:59:59", 6 * 3600, true),
+            ("2026-08-23 11:59:59", 6 * 3600 + 1, false),
+            ("2026-08-23 12:00:00", 60, false),
+        ] {
+            let (record, assignment, now) =
+                record_for(JudgeSubmissionStatus::Unsubmitted, Some(due), age);
+            assert_eq!(
+                reusable(&record, &assignment, &options, false, now),
+                expected
+            );
+        }
+    }
+
+    #[test]
+    fn 完结详情遇到全量刷新_显式查看或指纹变化时重新读取() {
+        let (record, mut assignment, now) = record_for(
+            JudgeSubmissionStatus::Submitted,
+            Some("2026-09-20 12:00:00"),
+            60,
+        );
+        for options in [
+            JudgeRefreshOptions {
+                full_refresh: true,
+                ..Default::default()
+            },
+            JudgeRefreshOptions {
+                current_assignment: Some(JudgeAssignmentKey {
+                    course_id: assignment.course_id.clone(),
+                    assignment_id: assignment.assignment_id.clone(),
+                }),
+                ..Default::default()
+            },
+        ] {
+            assert!(!reusable(&record, &assignment, &options, true, now));
+        }
+        assignment.course_name.push_str("（新名称）");
+        assert!(!reusable(
+            &record,
+            &assignment,
+            &JudgeRefreshOptions::default(),
+            true,
+            now
+        ));
+    }
+
     #[test]
     fn old_start_alone_never_hides_long_running_unknown_or_unfinished_work() {
         let now = timestamp(Some("2026-09-22 12:00:00")).unwrap();

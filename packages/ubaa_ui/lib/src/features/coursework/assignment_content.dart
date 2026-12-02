@@ -14,6 +14,8 @@ import '../../write_callbacks.dart'
     show SpocSubmitFilePicker, SpocSubmitStarter;
 import 'spoc_files_access.dart' show SpocFilesAccess;
 
+final _commaSplit = RegExp(r'\s*[,，]\s*');
+
 bool uiSupportsAssignmentContent(
   FeatureId feature,
   List<FeatureDetail> details,
@@ -255,8 +257,8 @@ class AssignmentCard extends StatelessWidget {
       AssignmentSubmissionStatus.unknown => uiNonBlank(status),
     };
     final deadline = uiParseCampusTime(due);
-    final hint = deadline == null ? null : uiDeadlineHint(deadline);
     final now = uiCampusNow();
+    final hint = deadline == null ? null : uiDeadlineHint(deadline, now: now);
     final pending = state != AssignmentSubmissionStatus.submitted;
     // 已过截止仍未提交用错误色；三天内到期用警示橙色。
     final overdue = deadline != null && pending && !deadline.isAfter(now);
@@ -275,31 +277,16 @@ class AssignmentCard extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: scheme.onSurfaceVariant,
     );
-    final meta = switch (p) {
-      SpocAssignmentPresentation p => [
-        if (uiNonBlank(p.teacherName) case final t?)
-          t.replaceAll(RegExp(r'\s*[,，]\s*'), '、'),
-        if (uiNonBlank(p.score) case final s?) '分值 $s',
-      ],
-      JudgeAssignmentPresentation p => [
-        if (p.totalProblems > 0) '已交 ${p.submittedCount}/${p.totalProblems} 题',
-        // 满分为 0 的题集没有计分意义，不显示“得分 0/0”。
-        if (_scored(p.maxScore))
-          if (uiNonBlank(p.myScore) case final s?)
-            '得分 $s${uiNonBlank(p.maxScore) == null ? '' : '/${p.maxScore}'}'
-          else if (uiNonBlank(p.maxScore) case final m?)
-            '满分 $m',
-      ],
-      _ => const <String>[],
-    };
+    final meta = _cardMeta(p);
     return Card.outlined(
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
         side: BorderSide(color: scheme.outlineVariant),
       ),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.none,
       child: InkWell(
+        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
         onTap: canOpen ? () => onNavigate!(target) : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -341,7 +328,7 @@ class AssignmentCard extends StatelessWidget {
                     TextSpan(
                       text: uiNonBlank(due) == null
                           ? '截止时间未提供'
-                          : '截止 ${uiShortDateTime(due!)}',
+                          : '截止 ${uiShortDateTime(due!, now: now, parsed: deadline)}',
                     ),
                     if (hint != null)
                       TextSpan(
@@ -372,6 +359,27 @@ class AssignmentCard extends StatelessWidget {
       ),
     );
   }
+}
+
+List<String> _cardMeta(FeaturePresentation? p) {
+  return p is SpocAssignmentPresentation
+      ? [
+          if (uiNonBlank(p.teacherName) case final t?)
+            t.replaceAll(_commaSplit, '、'),
+          if (uiNonBlank(p.score) case final s?) '分值 $s',
+        ]
+      : p is JudgeAssignmentPresentation
+      ? [
+          if (p.totalProblems > 0)
+            '已交 ${p.submittedCount}/${p.totalProblems} 题',
+          // 满分为 0 的题集没有计分意义，不显示“得分 0/0”。
+          if (_scored(p.maxScore))
+            if (uiNonBlank(p.myScore) case final s?)
+              '得分 $s${uiNonBlank(p.maxScore) == null ? '' : '/${p.maxScore}'}'
+            else if (uiNonBlank(p.maxScore) case final m?)
+              '满分 $m',
+        ]
+      : const <String>[];
 }
 
 class _AssignmentDetail extends StatelessWidget {

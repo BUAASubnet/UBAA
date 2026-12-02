@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import '../../shared/feature_catalog.dart' show uiFeatureRegistration;
 import '../../shared/layout/connection_status.dart';
 import '../../theme.dart';
 
@@ -65,7 +66,7 @@ AppBar uiShellHeader(
         builder: (context, slots, _) =>
             slots[feature] ?? const SizedBox.shrink(),
       ),
-    if (feature == FeatureId.schedule)
+    if (feature != null && uiFeatureRegistration(feature).toolbar.selectTerm)
       // 文字按钮比日历图标更不易被误认为“选日期”。
       Tooltip(
         message: '选择学期',

@@ -5,11 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/async_pause.dart';
-import 'package:ubaa_test_support/privacy.dart';
+
+import '../../support/host_harness.dart';
 
 void main() {
   for (final clearAccount in [false, true]) {
@@ -316,8 +316,7 @@ void main() {
       ..clearGate = Completer<void>();
     var factories = 0;
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backendFactory: () {
           factories++;
           return _BykcBackend(session: state);
@@ -418,8 +417,7 @@ Widget _host(
   BykcCourseFilterStore? store,
   CredentialVault? vault,
   GradeScoreStore? grades,
-}) => UbaaAppHost(
-  preferenceValues: acceptedPrivacyPreferences(),
+}) => buildTestHost(
   backend: backend,
   initialDestination: UiDestination.study,
   credentialVault: vault ?? MemoryCredentialVault(),

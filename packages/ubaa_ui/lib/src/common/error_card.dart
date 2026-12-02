@@ -270,7 +270,7 @@ Future<void> uiShowDiagnosticsDialog(
                       ),
                       const SizedBox(height: 4),
                       Text(
-                        '完整诊断包含学校返回的原始内容，可能有你的姓名、学号、课表等个人信息和登录凭据。'
+                        '完整诊断默认遮蔽地址、响应头和正文，只保留排查所需的字段和结构。报告仍包含操作时间、连接方式和错误信息。'
                         '只私下发给你信任的维护者，不要发到群聊、论坛或 GitHub Issues 等公开场所。',
                         style: theme.textTheme.bodyMedium?.copyWith(
                           color: colors.onErrorContainer,
@@ -346,8 +346,10 @@ class _ReportExportButtonState extends State<_ReportExportButton> {
       } else {
         message = await widget.export(report);
       }
-    } on Object {
-      message = '诊断未能导出，请重试';
+    } on Object catch (error) {
+      message = error is UiError && error.code == UbaaErrorCode.unsupported
+          ? error.message
+          : '诊断未能导出，请重试';
     } finally {
       if (mounted) setState(() => _busy = false);
     }

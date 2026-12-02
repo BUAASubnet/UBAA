@@ -17,6 +17,36 @@ mixin ControllerLocalData on ControllerState {
 }
 
 mixin ControllerLogout on ControllerState {
+  @override
+  @internal
+  Future<void> internalRevokeAccountForLogin(bool Function() current) async {
+    final accounts = internalLocalAccountStore;
+    final backend = internalBackend;
+    if (accounts is SecureLocalAccountStore &&
+        backend is SharedAccountReleaseBackend) {
+      final snapshot =
+          internalSharedAccountSnapshot ?? await accounts.capture();
+      if (!current()) return;
+      if (snapshot?.state.account != null) {
+        final SharedAccountBinding revoked;
+        try {
+          revoked = await accounts.revokeBinding(snapshot!);
+        } on LocalAccountConflict {
+          if (current() && identical(internalSharedAccountSnapshot, snapshot)) {
+            internalSharedAccountSnapshot = null;
+          }
+          rethrow;
+        }
+        if (current()) internalSharedAccountSnapshot = revoked.snapshot;
+        await (backend as SharedAccountReleaseBackend).releaseSharedAccount(
+          revoked,
+        );
+        return;
+      }
+    }
+    if (current()) await accounts?.signOut();
+  }
+
   @internal
   Future<void> internalLogoutController({
     required bool clearSavedCredential,

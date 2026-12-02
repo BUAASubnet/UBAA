@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:file_selector/file_selector.dart' as selector;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import 'file_channel_failure.dart';
+
 abstract interface class BhpanFilePicker {
   Future<BhpanLocalFile?> pick();
 }
@@ -16,8 +18,8 @@ final class SystemBhpanFilePicker implements BhpanFilePicker {
     try {
       if ((operatingSystem ?? Platform.operatingSystem) == 'ohos') {
         const channel = MethodChannel('cn.edu.buaa.ubaa/agenda-file');
-        final selected = await channel.invokeMapMethod<String, Object>(
-          'pickFile',
+        final selected = await withAgendaFileCapability(
+          channel.invokeMapMethod<String, Object>('pickFile'),
         );
         if (selected == null) return null;
         final path = selected['path'] as String,
@@ -29,7 +31,9 @@ final class SystemBhpanFilePicker implements BhpanFilePicker {
           release: () async {
             if (!released) {
               released = true;
-              await channel.invokeMethod<void>('releaseFile', {'path': path});
+              await withAgendaFileCapability(
+                channel.invokeMethod<void>('releaseFile', {'path': path}),
+              );
             }
           },
         );
@@ -37,6 +41,8 @@ final class SystemBhpanFilePicker implements BhpanFilePicker {
       final file = await selector.openFile();
       if (file == null) return null;
       return BhpanLocalFile(path: file.path, name: file.name);
+    } on UiError {
+      rethrow;
     } on Object {
       throw const UiError(
         code: UbaaErrorCode.unsupported,

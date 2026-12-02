@@ -1,11 +1,9 @@
-import 'home_shell_harness.dart';
-import 'package:ubaa_ui/src/features/agenda/format.dart' show AgendaAccess;
-import 'package:ubaa_ui/src/features/coursework/signin_qr_sheet.dart'
-    show SigninQrImageSaver;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+
+import 'home_shell_harness.dart';
 
 /// 测试只组合真实应用协调器，不复制生产写入状态机。
 Widget coordinatedShell({
@@ -28,6 +26,7 @@ Widget coordinatedShell({
   SigninCourseQrFetcher? onFetchSigninQr,
   SigninQrImageSaver? onSaveSigninQr,
   SigninStatusChecker? onCheckSigninStatus,
+  SigninScanRunner? onScanSignin,
   CgyyCancelPreparer? onPrepareCgyyCancelWrite,
   LibbookReservePreparer? onPrepareLibbookReserve,
   LibbookCancelPreparer? onPrepareLibbookCancelWrite,
@@ -52,7 +51,7 @@ Widget coordinatedShell({
   onVerifyCgyyReceipt: onVerifyCgyyReceipt,
   onVerifyCgyyCancellation: onVerifyCgyyCancellation,
   onRefreshEvaluationAfterWrite: onRefreshEvaluationAfterWrite,
-  shell: UbaaMainShell(
+  shell: ShellFixture(
     user: user,
     snapshots: snapshots,
     routePolicy: routePolicy,
@@ -87,6 +86,7 @@ Widget coordinatedShell({
       fetchQr: onFetchSigninQr,
       saveQr: onSaveSigninQr,
       checkStatus: onCheckSigninStatus,
+      scan: onScanSignin,
     ),
     libbookAccess: LibbookDetailAccess(
       prepareReserve: onPrepareLibbookReserve,
@@ -124,7 +124,7 @@ class _WriteHarness extends StatefulWidget {
   final CgyyReceiptVerifier? onVerifyCgyyReceipt;
   final CgyyCancellationVerifier? onVerifyCgyyCancellation;
   final EvaluationSubmissionRefresher? onRefreshEvaluationAfterWrite;
-  final UbaaMainShell shell;
+  final ShellFixture shell;
 
   @override
   State<_WriteHarness> createState() => _WriteHarnessState();
@@ -165,43 +165,20 @@ class _WriteHarnessState extends State<_WriteHarness> {
   Widget build(BuildContext context) => AnimatedBuilder(
     animation: _coordinator,
     builder: (context, _) {
-      final shell = widget.shell;
       return HomeShellHarness(
         loadSupplement: widget.loadSupplement,
-        child: UbaaMainShell(
-          user: shell.user,
-          snapshots: shell.snapshots,
-          routePolicy: shell.routePolicy,
-          appService: shell.appService,
-          appNotices: shell.appNotices,
-          onRefresh: shell.onRefresh,
-          onRetryFeature: shell.onRetryFeature,
-          onLogout: shell.onLogout,
-          onLogoutAndClearAccount: shell.onLogoutAndClearAccount,
-          onRoutePolicyChanged: shell.onRoutePolicyChanged,
-          initialDestination: shell.initialDestination,
-          agenda: shell.agenda,
-          activeRoutes: shell.activeRoutes,
-          writeState: _coordinator.state,
-          onRunWritePrepare: (prepare, {required expectedOperation}) {
+        fixture: widget.shell,
+        write: (
+          state: _coordinator.state,
+          prepare: (prepare, {required expectedOperation}) {
             widget.onWritePrepareAttempt?.call(expectedOperation);
             return _coordinator.prepareForUi(
               prepare,
               expectedOperation: expectedOperation,
             );
           },
-          onCancelWrite: _coordinator.cancelForUi,
-          onConfirmWrite: _coordinator.confirmForUi,
-          onFeatureQuery: shell.onFeatureQuery,
-          onPrepareBykcWrite: shell.onPrepareBykcWrite,
-          onPrepareBykcSignWrite: shell.onPrepareBykcSignWrite,
-          signinAccess: shell.signinAccess,
-          cgyyAccess: shell.cgyyAccess,
-          libbookAccess: shell.libbookAccess,
-          evaluationAccess: shell.evaluationAccess,
-          ygdkAccess: shell.ygdkAccess,
-          onDiscardWriteIntent: shell.onDiscardWriteIntent,
-          onCommitWrite: shell.onCommitWrite,
+          cancel: _coordinator.cancelForUi,
+          confirm: _coordinator.confirmForUi,
         ),
       );
     },

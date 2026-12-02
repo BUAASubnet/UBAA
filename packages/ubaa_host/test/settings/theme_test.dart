@@ -10,11 +10,12 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/privacy.dart';
 
+import '../support/host_harness.dart';
+
 void main() {
   testWidgets('宿主所有系统控件使用中文而非仅手写菜单提示', (tester) async {
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: _CountingBackend(),
         credentialVault: MemoryCredentialVault(),
       ),
@@ -42,8 +43,7 @@ void main() {
     final vault = MemoryCredentialVault();
     Future<void> mount() async {
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
+        buildTestHost(
           key: const ValueKey<String>('same-host'),
           nativeThemeSync: NativeThemeSync(enabled: true),
           backend: backend,
@@ -99,7 +99,7 @@ void main() {
     _setSize(tester);
     final preferences = acceptedPrivacyPreferences();
     await tester.pumpWidget(
-      UbaaAppHost(
+      buildTestHost(
         key: const ValueKey<String>('first-run'),
         preferenceValues: preferences,
         backend: _CountingBackend(),
@@ -115,7 +115,7 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();
     await tester.pumpWidget(
-      UbaaAppHost(
+      buildTestHost(
         key: const ValueKey<String>('second-run'),
         preferenceValues: preferences,
         backend: _CountingBackend(),
@@ -149,7 +149,7 @@ void main() {
       addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
       final preferences = _DelayedThemePreferences();
       await tester.pumpWidget(
-        UbaaAppHost(
+        buildTestHost(
           backend: _CountingBackend(),
           credentialVault: MemoryCredentialVault(),
           preferenceValues: preferences,
@@ -172,7 +172,7 @@ void main() {
     final preferences = acceptedPrivacyPreferences();
     Future<void> mount(String key) async {
       await tester.pumpWidget(
-        UbaaAppHost(
+        buildTestHost(
           key: ValueKey<String>(key),
           preferenceValues: preferences,
           backend: _CountingBackend(),

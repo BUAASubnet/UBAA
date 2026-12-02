@@ -49,6 +49,40 @@ pub(super) async fn validate_login(
     validate(runtime, clear_workflow, true).await
 }
 
+pub(super) async fn validate_ibuaa_login(
+    runtime: &mut ClientRuntime,
+    clear_workflow: &mut (dyn FnMut() + Send),
+    account: &str,
+) -> Result<AuthStatus> {
+    let user = identity(runtime).await?;
+    super::ibuaa::check_scope(runtime)?;
+    let matches = |expected: &str| {
+        [user.school_id.as_deref(), user.username.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(|id| id.eq_ignore_ascii_case(expected))
+    };
+    if !matches(account)
+        || runtime
+            .account_name()
+            .is_some_and(|previous| !matches(previous))
+    {
+        return Err(
+            UbaaError::authentication_required("i 北航桥接身份与登录账号不匹配")
+                .with_auth_reason(AuthReason::IdentityMismatch),
+        );
+    }
+    let (authenticated_at, last_activity) = runtime.refresh_authentication_for_login(
+        clear_workflow,
+        user.school_id.as_deref().or(user.username.as_deref()),
+    )?;
+    Ok(AuthStatus {
+        user,
+        authenticated_at,
+        last_activity,
+    })
+}
+
 async fn validate(
     runtime: &mut ClientRuntime,
     clear_workflow: &mut (dyn FnMut() + Send),
@@ -90,7 +124,7 @@ async fn validate(
     })
 }
 
-async fn identity(runtime: &mut ClientRuntime) -> Result<UserProfile> {
+pub(crate) async fn identity(runtime: &mut ClientRuntime) -> Result<UserProfile> {
     let login = runtime.url(crate::features::schedule::AAS_LOGIN_URL)?;
     let response = runtime.request(HttpRequest::get(&login)).await?;
     if response.final_url != login {

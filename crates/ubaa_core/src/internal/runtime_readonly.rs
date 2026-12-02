@@ -17,7 +17,7 @@ pub(super) struct ReadonlyOwner {
     business_cache_stamp: Option<BusinessCacheStamp>,
     business_seeds: Box<BusinessSeeds>,
     ygdk_login_revision: Option<u64>,
-    #[cfg(test)]
+    #[cfg(all(test, feature = "test-contract"))]
     invalidate_hook: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 impl ReadonlyOwner {
@@ -25,7 +25,7 @@ impl ReadonlyOwner {
         if let Some(state) = self.state.upgrade()
             && state.lifecycle_generation() == self.generation
         {
-            #[cfg(test)]
+            #[cfg(all(test, feature = "test-contract"))]
             if let Some(hook) = &self.invalidate_hook {
                 hook();
             }
@@ -54,7 +54,7 @@ impl ClientRuntime {
             business_cache_stamp: None,
             business_seeds: Box::default(),
             ygdk_login_revision: None,
-            #[cfg(test)]
+            #[cfg(all(test, feature = "test-contract"))]
             invalidate_hook: None,
         });
         // Token 可能依赖业务 Cookie；两者一起留在同组，主写客户端独立激活。
@@ -63,7 +63,7 @@ impl ClientRuntime {
         child
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "test-contract"))]
     pub(crate) fn set_readonly_invalidate_hook(&mut self, hook: Arc<dyn Fn() + Send + Sync>) {
         self.readonly_generation.as_mut().unwrap().invalidate_hook = Some(hook);
     }

@@ -51,21 +51,26 @@ void main() {
     expect(controller.diagnostics.records, hasLength(1));
   });
 
-  test('主动导出保留原始响应，普通报告和遥测不读取原文', () {
+  test('完整诊断保留遮蔽标记和正文形状，普通摘要保持原格式', () {
     final backend = _RawBackend();
     final telemetry = MockTelemetryClient();
     final controller = AppController(backend: backend, telemetry: telemetry);
     addTearDown(controller.dispose);
-    expect(controller.exportDiagnostics(), isNot(contains('fixture-secret')));
+    Map<String, Object?> summary() =>
+        jsonDecode(controller.exportDiagnostics()) as Map<String, Object?>;
+    expect(summary()['schema_version'], 3);
+    expect(summary(), isNot(contains('raw_http')));
     expect(backend.exports, 0);
     final full = jsonDecode(controller.exportFullDiagnostics()) as Map;
-    expect(full['schema_version'], 4);
-    expect(
-      full['raw_http']['records'][0]['response']['body'],
-      'fixture-secret',
-    );
+    expect(full['schema_version'], 5);
+    expect(full['contains_sensitive_data'], true);
+    expect(full['raw_http']['redacted'], true);
+    expect(full['raw_http']['redaction_scope'], 'allowlisted_fields');
+    final body = full['raw_http']['records'][0]['response']['body'] as String;
+    expect(jsonDecode(body), {'sessionId': '[已隐藏:字符串:17-64:其他]'});
     expect(backend.exports, 1);
-    expect(controller.exportDiagnostics(), isNot(contains('fixture-secret')));
+    expect(summary(), isNot(contains('raw_http')));
+    expect(backend.exports, 1);
     expect(telemetry.records, isEmpty);
   });
 
@@ -349,6 +354,16 @@ class _RawBackend extends DemoBackend implements RawDiagnosticsBackend {
   @override
   String exportRawDiagnostics() {
     exports++;
-    return '{"records":[{"response":{"body":"fixture-secret"}}]}';
+    return jsonEncode({
+      'redacted': true,
+      'redaction_scope': 'allowlisted_fields',
+      'records': [
+        {
+          'response': {
+            'body': jsonEncode({'sessionId': '[已隐藏:字符串:17-64:其他]'}),
+          },
+        },
+      ],
+    });
   }
 }

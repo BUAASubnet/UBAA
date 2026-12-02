@@ -36,6 +36,8 @@ class BridgeAgendaContent {
   final BridgeAgendaTime? end;
   final bool allDay;
   final BridgeAgendaTime? due;
+  final String? courseKey;
+  final String? courseName;
 
   const BridgeAgendaContent({
     required this.kind,
@@ -47,6 +49,8 @@ class BridgeAgendaContent {
     this.end,
     required this.allDay,
     this.due,
+    this.courseKey,
+    this.courseName,
   });
 
   @override
@@ -59,7 +63,9 @@ class BridgeAgendaContent {
       start.hashCode ^
       end.hashCode ^
       allDay.hashCode ^
-      due.hashCode;
+      due.hashCode ^
+      courseKey.hashCode ^
+      courseName.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -74,7 +80,9 @@ class BridgeAgendaContent {
           start == other.start &&
           end == other.end &&
           allDay == other.allDay &&
-          due == other.due;
+          due == other.due &&
+          courseKey == other.courseKey &&
+          courseName == other.courseName;
 }
 
 class BridgeAgendaDraft {

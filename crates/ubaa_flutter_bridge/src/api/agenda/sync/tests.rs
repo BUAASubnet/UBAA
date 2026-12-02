@@ -83,6 +83,8 @@ async fn gui与命令未登录时保留日程并返回认证错误() {
                     end: None,
                     all_day: false,
                     due: None,
+                    course_key: None,
+                    course_name: None,
                 },
                 rrule: None,
                 exdates: vec![],

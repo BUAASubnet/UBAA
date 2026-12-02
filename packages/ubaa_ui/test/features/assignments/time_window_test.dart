@@ -7,6 +7,7 @@ import 'package:ubaa_ui/src/features/coursework/signin_qr_sheet.dart';
 import 'package:ubaa_ui/src/features/coursework/assignment_content.dart';
 import 'package:ubaa_ui/src/common/tag.dart';
 import 'package:ubaa_ui/src/theme.dart';
+import 'package:ubaa_ui/ubaa_ui.dart' show SigninDetailAccess, SigninScanRunner;
 
 void main() {
   test('签到窗口包含课前十分钟和下课整点，缺少有效时间或目标时不可用', () {
@@ -75,6 +76,7 @@ void main() {
           await tester.pumpWidget(
             _signinCard(
               signed: phase == SigninPhase.completed,
+              scan: (_, _) async => false,
               fetch: (scheduleId, offset) async {
                 reads.add((scheduleId, offset));
                 return '合成二维码';
@@ -86,6 +88,8 @@ void main() {
             ),
           );
           final button = find.widgetWithText(FilledButton, '上课');
+          final qr = find.byTooltip('上课二维码');
+          expect(qr, phase == SigninPhase.open ? findsOneWidget : findsNothing);
           if (phase == SigninPhase.completed || phase == SigninPhase.ended) {
             expect(button, findsNothing);
           } else {
@@ -108,7 +112,7 @@ void main() {
           if (phase == SigninPhase.ended)
             expect(find.text('未签到'), findsOneWidget);
           if (phase == SigninPhase.open) {
-            await tester.tap(button);
+            await tester.tap(qr);
             await tester.pumpAndSettle();
             expect(find.byType(SigninQrSheet), findsWidgets);
             expect(reads, [('课次', Duration.zero)]);
@@ -133,7 +137,7 @@ void main() {
   );
 
   testWidgets(
-    '缺少二维码读取回调时上课不可点',
+    '缺少扫码回调时上课不可点',
     (tester) =>
         withClock(Clock.fixed(DateTime.utc(2026, 10, 28, 0, 10)), () async {
           await tester.pumpWidget(_signinCard());
@@ -170,8 +174,8 @@ void main() {
                 },
               ),
             );
-            final button = find.widgetWithText(FilledButton, '上课');
-            expect(tester.widget<FilledButton>(button).enabled, isTrue);
+            final button = find.byTooltip('上课二维码');
+            expect(button, findsOneWidget);
             await tester.tap(button);
             await tester.pumpAndSettle();
             expect(reads, 1);
@@ -236,6 +240,7 @@ Widget _signinCard({
   String end = '09:40',
   Future<String> Function(String, Duration)? fetch,
   Future<bool> Function(String)? check,
+  SigninScanRunner? scan,
 }) => MaterialApp(
   home: Scaffold(
     body: CourseParticipationContent(
@@ -259,8 +264,11 @@ Widget _signinCard({
         ),
       ],
       evaluationRow: (_) => const SizedBox(),
-      onFetchSigninQr: fetch,
-      onCheckSigninStatus: check,
+      signinAccess: SigninDetailAccess(
+        fetchQr: fetch,
+        checkStatus: check,
+        scan: scan,
+      ),
     ),
   ),
 );

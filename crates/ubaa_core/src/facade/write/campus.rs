@@ -2,8 +2,8 @@
 
 use crate::connection::RouteResolution;
 use crate::domain::{
-    BykcActionResult, BykcSignRequest, ConnectionMode, ReadonlyFeature, SigninActionResult,
-    YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkSubmitPreflight,
+    BykcActionResult, BykcSignRequest, ConnectionMode, ReadonlyFeature, ScannedSigninQr,
+    SigninActionResult, YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkSubmitPreflight,
 };
 
 use super::super::client::UbaaClient;
@@ -11,6 +11,24 @@ use super::super::routing::{invalid_input, routed_error};
 use super::super::types::{Operation, RoutedError, RoutedResult};
 
 impl UbaaClient {
+    /// 本地解码 PNG 或 JPEG 图片中的二维码内容。
+    ///
+    /// # Errors
+    ///
+    /// 图片损坏、超过解码预算或没有可读二维码时返回输入错误。
+    pub fn decode_qr_image(bytes: &[u8]) -> crate::error::Result<String> {
+        crate::features::signin::decode_qr_image(bytes)
+    }
+
+    /// 本地解析扫码结果，返回可供宿主确认的排课标识和时间戳。
+    ///
+    /// # Errors
+    ///
+    /// 地址或必要参数无效时返回输入错误。
+    pub fn parse_signin_scan_qr(raw: &str) -> crate::error::Result<ScannedSigninQr> {
+        crate::features::signin::parse_scan_qr(raw)
+    }
+
     /// 选择一门博雅课程。
     ///
     /// # Errors

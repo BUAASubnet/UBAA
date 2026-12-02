@@ -170,15 +170,16 @@ final class RecoveryScope {
   }
 
   /// 被拒凭据只撤销提交时的快照；旧失败不能取得新快照再撤销许可。
-  Future<void> revokeRejectedCredentials() async {
+  Future<SharedAccountBinding?> revokeRejectedCredentials() async {
     final persistent = _persistent;
     if (persistent != null) {
       try {
-        await persistent.accounts.revokeIfCurrent(persistent.snapshot);
+        return await persistent.accounts.revokeBinding(persistent.snapshot);
       } on LocalAccountConflict {
         throw const RecoveryInterrupted(RecoveryStopReason.superseded);
       }
     }
+    return null;
   }
 
   Future<SharedAccountBinding?> sharedBinding() async {

@@ -38,7 +38,6 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
               assignmentId: p.assignmentId,
               title: detail.title,
               courseName: p.courseName,
-              teacher: p.teacherName,
               start: p.startTime,
               due: p.dueTime,
               status: _submission(p.status),

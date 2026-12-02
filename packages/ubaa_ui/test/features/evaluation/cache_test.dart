@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/navigation.dart';
+import '../../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('评教部分缓存不显示零待评结论，恢复期间仍保留只读课程', (tester) async {
@@ -22,9 +23,8 @@ void main() {
 }
 
 Widget _page(FeatureLoadStatus status) => MaterialApp(
-  home: UbaaMainShell(
+  home: ShellFixture(
     initialDestination: UiDestination.study,
-    user: const UserSummary(username: 'synthetic'),
     snapshots: {
       for (final feature in FeatureId.values)
         feature: FeatureSnapshot(
@@ -62,10 +62,5 @@ Widget _page(FeatureLoadStatus status) => MaterialApp(
         ),
     },
     routePolicy: RoutePolicy.direct,
-    onRefresh: () async {},
-    onRetryFeature: (_) async {},
-    onLogout: () async {},
-    onLogoutAndClearAccount: () async {},
-    onRoutePolicyChanged: (_) {},
-  ),
+  ).build(),
 );

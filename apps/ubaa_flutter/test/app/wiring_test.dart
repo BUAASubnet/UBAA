@@ -52,8 +52,8 @@ void main() {
     expect(host.photoPicker, same(capabilities.photoPicker));
     expect(host.permissionGateway, same(capabilities.permissionGateway));
     expect(host.locationProvider, same(capabilities.locationProvider));
-    expect(host.videoPlayback, same(capabilities.videoPlayback));
-    expect(host.videoPlayback, isA<MediaKitVideoPlaybackCapability>());
+    expect(host.media.videoPlayback, same(capabilities.videoPlayback));
+    expect(host.media.videoPlayback, isA<MediaKitVideoPlaybackCapability>());
   });
 
   test('安全材料不可用时不把本地账号仓库接入宿主', () async {

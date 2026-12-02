@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('已有内容从待更新到刷新和真实失败，只在失败后提供重试', (tester) async {
@@ -188,7 +189,7 @@ Future<void> _mount(
       ),
       home: ValueListenableBuilder<FeatureSnapshot>(
         valueListenable: state,
-        builder: (context, value, _) => UbaaMainShell(
+        builder: (context, value, _) => ShellFixture(
           user: const UserSummary(username: 'fixture-student'),
           initialDestination: initialDestination,
           snapshots: {
@@ -202,17 +203,13 @@ Future<void> _mount(
                       details: const [FeatureDetail(title: '合成条目')],
                     ),
           },
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async => fail('本地状态操作不得全量刷新'),
           onRetryFeature: (_) async => fail('本地状态操作不得默认刷新'),
           onFeatureQuery: (_, query) async {
             if (queries == null) fail('刷新展示状态不得自行查询');
             queries.add(query);
           },
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
-        ),
+        ).build(),
       ),
     ),
   );

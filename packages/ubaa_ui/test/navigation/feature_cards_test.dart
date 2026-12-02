@@ -4,6 +4,7 @@ import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+import '../support/home_shell_harness.dart';
 
 final _featureGroups = {
   for (final destination in [UiDestination.study, UiDestination.campus])
@@ -108,8 +109,7 @@ Future<List<FeatureId>> _showGroup(
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.dark(),
-      home: UbaaMainShell(
-        user: const UserSummary(username: 'synthetic'),
+      home: ShellFixture(
         initialDestination: tab,
         snapshots: {
           for (final feature in FeatureId.values)
@@ -122,14 +122,10 @@ Future<List<FeatureId>> _showGroup(
             ),
         },
         routePolicy: RoutePolicy.direct,
-        onRefresh: () async {},
         onRetryFeature: (feature) async => reads.add(feature),
         onFeatureQuery: (feature, _) async => reads.add(feature),
         onCommitWrite: (_) async => fail('功能卡片只能导航，不能提交写入'),
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
-      ),
+      ).build(),
     ),
   );
   await tester.pumpAndSettle();

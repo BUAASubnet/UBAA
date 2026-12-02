@@ -6,6 +6,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import 'bhpan_download.dart';
+import 'file_channel_failure.dart';
 
 const _printExtensions = [
   'jpg',
@@ -69,23 +70,29 @@ const _saveError = UiError(
 );
 
 final class SystemCloudPrintFiles {
-  const SystemCloudPrintFiles();
+  const SystemCloudPrintFiles({this.operatingSystem});
+
+  final String? operatingSystem;
+  String get _os => operatingSystem ?? Platform.operatingSystem;
 
   Future<List<PrintSource>> pick() async {
     try {
-      if (Platform.isAndroid || Platform.operatingSystem == 'ohos') {
-        final files = await _fileChannel
-            .invokeListMethod<Map<Object?, Object?>>('pickFiles', {
-              'extensions': _printExtensions,
-            });
+      if (_os == 'android' || _os == 'ohos') {
+        final files = await withAgendaFileCapability(
+          _fileChannel.invokeListMethod<Map<Object?, Object?>>('pickFiles', {
+            'extensions': _printExtensions,
+          }),
+        );
         return [
           for (final file in files ?? const [])
             PrintSource(
               path: file['path']! as String,
               name: file['name']! as String,
-              release: () => _fileChannel.invokeMethod<void>('releaseFile', {
-                'path': file['path'],
-              }),
+              release: () => withAgendaFileCapability(
+                _fileChannel.invokeMethod<void>('releaseFile', {
+                  'path': file['path'],
+                }),
+              ),
             ),
         ];
       }
@@ -128,6 +135,8 @@ final class SystemCloudPrintFiles {
         );
       }
       throw _pickError;
+    } on UiError {
+      rethrow;
     } on Object {
       throw _pickError;
     }
@@ -142,9 +151,11 @@ final class SystemCloudPrintFiles {
   Future<PrintDownloadFolder?> pickFolder(bool Function() current) async {
     if (!current()) return null;
     try {
-      final os = Platform.operatingSystem;
+      final os = _os;
       if (os == 'android' || os == 'ios') {
-        final token = await _fileChannel.invokeMethod<String>('selectFolder');
+        final token = await withAgendaFileCapability(
+          _fileChannel.invokeMethod<String>('selectFolder'),
+        );
         if (token == null) return null;
         final folder = _NativePrintFolder(token);
         if (current()) return folder;
@@ -152,10 +163,14 @@ final class SystemCloudPrintFiles {
         return null;
       }
       final path = os == 'ohos'
-          ? await _fileChannel.invokeMethod<String>('pickFolder')
+          ? await withAgendaFileCapability(
+              _fileChannel.invokeMethod<String>('pickFolder'),
+            )
           : await selector.getDirectoryPath();
       if (path == null || !current()) return null;
       return LocalPrintDownloadFolder(Directory(path));
+    } on UiError {
+      rethrow;
     } on Object {
       throw const UiError(
         code: UbaaErrorCode.unsupported,
@@ -165,7 +180,7 @@ final class SystemCloudPrintFiles {
     }
   }
 
-  bool get canRenderPdf => Platform.isAndroid || Platform.isWindows;
+  bool get canRenderPdf => _os == 'android' || _os == 'windows';
 
   Future<PrintPdfPage> renderPdf(
     Uint8List bytes,
@@ -181,9 +196,11 @@ final class SystemCloudPrintFiles {
       final file = File.fromUri(staging.uri.resolve('document.pdf'));
       await file.writeAsBytes(bytes, flush: true);
       if (!current()) throw _changed;
-      final result = await _fileChannel.invokeMapMethod<String, Object>(
-        'renderScanPdf',
-        {'path': file.path, 'page': page},
+      final result = await withAgendaFileCapability(
+        _fileChannel.invokeMapMethod<String, Object>('renderScanPdf', {
+          'path': file.path,
+          'page': page,
+        }),
       );
       if (!current()) throw _changed;
       return (
@@ -201,13 +218,12 @@ final class SystemCloudPrintFiles {
     }
   }
 
-  bool get canPreviewPdf => Platform.isIOS;
+  bool get canPreviewPdf => _os == 'ios';
 
   Future<void> previewPdf(Uint8List bytes, bool Function() current) async {
-    final destination = await const SystemBhpanFilePreviewer().select(
-      '扫描文档.pdf',
-      current,
-    );
+    final destination = await SystemBhpanFilePreviewer(
+      operatingSystem: operatingSystem,
+    ).select('扫描文档.pdf', current);
     if (destination == null) return;
     try {
       await File(destination.path).writeAsBytes(bytes, flush: true);
@@ -302,9 +318,12 @@ final class _NativePrintFolder implements PrintDownloadFolder {
       final file = File.fromUri(staging.uri.resolve('document'));
       await file.writeAsBytes(bytes, flush: true);
       if (!current()) throw _changed;
-      final savedName = await _fileChannel.invokeMethod<String>(
-        'writeFolderFile',
-        {'selection': token, 'name': _safeName(name), 'path': file.path},
+      final savedName = await withAgendaFileCapability(
+        _fileChannel.invokeMethod<String>('writeFolderFile', {
+          'selection': token,
+          'name': _safeName(name),
+          'path': file.path,
+        }),
       );
       if (savedName == null) throw _saveError;
       return savedName;
@@ -318,6 +337,7 @@ final class _NativePrintFolder implements PrintDownloadFolder {
   }
 
   @override
-  Future<void> close() =>
-      _fileChannel.invokeMethod<void>('discardFolder', {'selection': token});
+  Future<void> close() => withAgendaFileCapability(
+    _fileChannel.invokeMethod<void>('discardFolder', {'selection': token}),
+  );
 }

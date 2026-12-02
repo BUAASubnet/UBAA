@@ -1,10 +1,9 @@
-//! 用户主动导出的原始学校响应，仅保存在当前客户端的内存中。
+//! 用户主动导出的学校请求诊断，仅保存在当前客户端的内存中。
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use async_trait::async_trait;
-use base64::Engine;
 use serde_json::{Value, json};
 
 use super::{HttpFileRange, HttpRequest, HttpResponse, HttpTransferObserver, HttpTransport};
@@ -13,18 +12,55 @@ use crate::{
     error::Result,
     facade::SharedAccountGuard,
 };
-mod redact;
+use projection::AddressProjection;
+#[cfg(feature = "local-maintainer-diagnostics")]
+mod local;
+mod projection;
+
+#[derive(Clone, Copy, Default)]
+enum CaptureMode {
+    #[default]
+    Allowlisted,
+    #[cfg(feature = "local-maintainer-diagnostics")]
+    LocalMaintainer,
+}
+
+impl CaptureMode {
+    fn url(self, raw: &str, address: AddressProjection) -> String {
+        match self {
+            Self::Allowlisted => projection::url(raw, address),
+            #[cfg(feature = "local-maintainer-diagnostics")]
+            Self::LocalMaintainer => raw.to_owned(),
+        }
+    }
+
+    fn response(self, raw: &HttpResponse, capture: &str, address: AddressProjection) -> Value {
+        match self {
+            Self::Allowlisted => projection::response(raw, capture, address),
+            #[cfg(feature = "local-maintainer-diagnostics")]
+            Self::LocalMaintainer => local::response(raw, capture),
+        }
+    }
+
+    const fn redaction(self) -> (bool, &'static str) {
+        match self {
+            Self::Allowlisted => (true, "allowlisted_fields"),
+            #[cfg(feature = "local-maintainer-diagnostics")]
+            Self::LocalMaintainer => (false, "none_local_maintainer"),
+        }
+    }
+}
 
 const MAX_BYTES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 256;
 
-/// 原始响应的本机内存缓冲；不实现 Debug，避免日志输出响应数据。
+/// 请求诊断的本机内存缓冲。
 #[derive(Clone, Default)]
 pub struct RawDiagnostics(Arc<Mutex<Journal>>);
 
 #[derive(Default)]
 struct Journal {
-    enabled: bool,
+    mode: Option<CaptureMode>,
     state: SessionState,
     awaiting_account_acceptance: bool,
     started_ms: u64,
@@ -73,6 +109,7 @@ struct CaptureId {
     generation: u64,
     attempt: Option<u64>,
     sequence: u64,
+    mode: CaptureMode,
 }
 
 #[derive(Clone, Copy)]
@@ -190,8 +227,8 @@ impl Journal {
 
     fn next(&self, state: SessionState) -> Self {
         Self {
-            enabled: self.enabled,
-            started_ms: if self.enabled && state == SessionState::Open {
+            mode: self.mode,
+            started_ms: if self.mode.is_some() && state == SessionState::Open {
                 now_ms()
             } else {
                 0
@@ -214,14 +251,24 @@ impl RawDiagnostics {
 
     /// 宿主装配时启用采集。不会发送请求或读取已有会话文件。
     pub fn enable(&self) {
+        self.enable_mode(CaptureMode::Allowlisted);
+    }
+
+    /// 首次启用时选用维护者本机的原文模式。导出仅用于本机排查。
+    #[cfg(feature = "local-maintainer-diagnostics")]
+    pub fn enable_local_maintainer_capture(&self) {
+        self.enable_mode(CaptureMode::LocalMaintainer);
+    }
+
+    fn enable_mode(&self, mode: CaptureMode) {
         let mut journal = self.lock();
-        if !journal.enabled && journal.state != SessionState::Closed {
+        if journal.mode.is_none() && journal.state != SessionState::Closed {
             journal.started_ms = now_ms();
-            journal.enabled = true;
+            journal.mode = Some(mode);
         }
     }
 
-    /// 只在用户主动导出时调用，内容可能包含个人数据和认证凭据。
+    /// 只在用户主动导出时调用。
     #[must_use]
     pub fn export_json(&self) -> String {
         let binding = self.lock().binding.clone();
@@ -254,9 +301,10 @@ impl RawDiagnostics {
             })
             .filter_map(|record| serde_json::from_str(&record.text).ok())
             .collect();
+        let (redacted, scope) = journal.mode.unwrap_or_default().redaction();
         json!({
             "capture_scope": "client_lifetime",
-            "enabled": journal.enabled && journal.state == SessionState::Open,
+            "enabled": journal.mode.is_some() && journal.state == SessionState::Open,
             "started_at_unix_ms": journal.started_ms,
             "exported_at_unix_ms": now_ms(),
             "max_records": MAX_RECORDS,
@@ -265,8 +313,8 @@ impl RawDiagnostics {
             "started_requests": journal.sequence,
             "completed_requests": journal.completed,
             "unfinished_requests": journal.sequence.saturating_sub(journal.completed),
-            "redacted": false,
-            "redaction_scope": "selected_fields",
+            "redacted": redacted,
+            "redaction_scope": scope,
             "records": records,
         })
         .to_string()
@@ -418,7 +466,8 @@ impl RawDiagnostics {
                     return None;
                 }
                 let mut journal = self.lock();
-                if !journal.enabled || !journal.accepts(scope.generation) {
+                let mode = journal.mode?;
+                if !journal.accepts(scope.generation) {
                     return None;
                 }
                 journal.sequence += 1;
@@ -426,6 +475,7 @@ impl RawDiagnostics {
                     generation: scope.generation,
                     attempt: scope.attempt,
                     sequence: journal.sequence,
+                    mode,
                 })
             })
             .ok()
@@ -504,20 +554,14 @@ impl<T: HttpTransport> RecordingTransport<T> {
         &self,
         method: super::HttpMethod,
         url: String,
-        streamed: bool,
+        address: AddressProjection,
         pending: F,
     ) -> Result<HttpResponse>
     where
         F: std::future::Future<Output = Result<HttpResponse>> + Send,
     {
-        self.capture_response(method, url, async move {
-            let response = pending.await?;
-            let capture = if streamed && response.status == 200 {
-                "delivered_to_file"
-            } else {
-                "complete"
-            };
-            Ok((response, capture))
+        self.capture_response(method, url, address, async move {
+            Ok((pending.await?, "complete"))
         })
         .await
     }
@@ -526,8 +570,13 @@ impl<T: HttpTransport> RecordingTransport<T> {
         &self,
         method: super::HttpMethod,
         url: String,
+        address: AddressProjection,
         pending: impl std::future::Future<Output = Result<(HttpResponse, &'static str)>> + Send,
     ) -> Result<HttpResponse> {
+        // 签到授权码和签名材料即使在维护者原文模式中也不能进入缓冲。
+        if address == AddressProjection::Route && super::is_single_use_signin_request(&url) {
+            return pending.await.map(|(response, _)| response);
+        }
         let id = self.diagnostics.begin();
         let started = now_ms();
         let timer = Instant::now();
@@ -535,34 +584,12 @@ impl<T: HttpTransport> RecordingTransport<T> {
         if let Some(id) = id {
             let mut record = json!({
                 "request_id": id.sequence, "route": self.route,
-                "method": method, "url": redact::url(&url),
+                "method": method, "url": id.mode.url(&url, address),
                 "started_at_unix_ms": started, "elapsed_ms": timer.elapsed().as_millis(),
             });
             match &result {
                 Ok((response, capture)) => {
-                    let masked = redact::body(&url, &response.body);
-                    let capture = if masked.is_some() {
-                        "redacted"
-                    } else {
-                        *capture
-                    };
-                    let (encoding, body) = if let Some(text) = masked {
-                        ("utf8", text)
-                    } else {
-                        match std::str::from_utf8(&response.body) {
-                            Ok(text) => ("utf8", text.to_owned()),
-                            Err(_) => (
-                                "base64",
-                                base64::engine::general_purpose::STANDARD.encode(&response.body),
-                            ),
-                        }
-                    };
-                    record["response"] = json!({
-                        "status": response.status, "url": redact::url(&response.final_url),
-                        "headers": redact::headers(&url, response), "body": body, "body_encoding": encoding,
-                        "body_bytes": response.body.len(),
-                        "body_capture": capture,
-                    });
+                    record["response"] = id.mode.response(response, capture, address);
                 }
                 Err(error) => {
                     record["transport_error"] =
@@ -573,6 +600,22 @@ impl<T: HttpTransport> RecordingTransport<T> {
         }
         result.map(|(response, _)| response)
     }
+
+    async fn capture_upload(
+        &self,
+        request: HttpRequest,
+        body: Option<HttpFileRange>,
+        observer: Arc<dyn HttpTransferObserver>,
+        address: AddressProjection,
+    ) -> Result<HttpResponse> {
+        self.capture(
+            request.method,
+            request.url.clone(),
+            address,
+            self.inner.upload(request, body, observer),
+        )
+        .await
+    }
 }
 
 #[async_trait]
@@ -582,17 +625,22 @@ impl<T: HttpTransport> HttpTransport for RecordingTransport<T> {
         request: HttpRequest,
         sink: &mut super::StreamSink,
     ) -> Result<HttpResponse> {
-        self.capture_response(request.method, request.url.clone(), async {
-            let response = self.inner.download_stream(request, sink).await?;
-            Ok((response, sink.capture_kind()))
-        })
+        self.capture_response(
+            request.method,
+            request.url.clone(),
+            AddressProjection::Route,
+            async {
+                let response = self.inner.download_stream(request, sink).await?;
+                Ok((response, sink.capture_kind()))
+            },
+        )
         .await
     }
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
         self.capture(
             request.method,
             request.url.clone(),
-            false,
+            AddressProjection::Route,
             self.inner.execute(request),
         )
         .await
@@ -601,7 +649,7 @@ impl<T: HttpTransport> HttpTransport for RecordingTransport<T> {
         self.capture(
             request.method,
             request.url.clone(),
-            false,
+            AddressProjection::Route,
             self.inner.execute_with_fast_connect(request),
         )
         .await
@@ -612,13 +660,17 @@ impl<T: HttpTransport> HttpTransport for RecordingTransport<T> {
         body: Option<HttpFileRange>,
         observer: Arc<dyn HttpTransferObserver>,
     ) -> Result<HttpResponse> {
-        self.capture(
-            request.method,
-            request.url.clone(),
-            false,
-            self.inner.upload(request, body, observer),
-        )
-        .await
+        self.capture_upload(request, body, observer, AddressProjection::Route)
+            .await
+    }
+    async fn upload_signed_object(
+        &self,
+        request: HttpRequest,
+        body: Option<HttpFileRange>,
+        observer: Arc<dyn HttpTransferObserver>,
+    ) -> Result<HttpResponse> {
+        self.capture_upload(request, body, observer, AddressProjection::Object)
+            .await
     }
     async fn download(
         &self,
@@ -626,11 +678,19 @@ impl<T: HttpTransport> HttpTransport for RecordingTransport<T> {
         destination: std::fs::File,
         observer: Arc<dyn HttpTransferObserver>,
     ) -> Result<HttpResponse> {
-        self.capture(
+        self.capture_response(
             request.method,
             request.url.clone(),
-            true,
-            self.inner.download(request, destination, observer),
+            AddressProjection::Object,
+            async {
+                let response = self.inner.download(request, destination, observer).await?;
+                let capture = if response.status == 200 {
+                    "delivered_to_file"
+                } else {
+                    "complete"
+                };
+                Ok((response, capture))
+            },
         )
         .await
     }

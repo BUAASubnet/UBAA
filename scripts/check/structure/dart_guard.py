@@ -22,6 +22,20 @@ CONFIG = REPO / '.dart_tool/package_config.json'
 SCRIPT = Path(__file__).with_name('dart_ast.dart')
 LIMITS = {'A3': 100, 'B1': 7, 'B2': 15, 'B2-params': 0}
 DISPATCH = 'C1-Dart-dispatch'
+# 集中接线，避免生产签名变化时逐个修改测试场景。
+TEST_CONSTRUCTORS = {
+    'UbaaMainShell': ('package:ubaa_ui/src/app/shell.dart',
+                      'packages/ubaa_ui/test/support/home_shell_harness.dart'),
+    'UbaaAppHost': ('package:ubaa_host/src/ubaa_app_host.dart',
+                     'packages/ubaa_host/test/support/host_harness.dart'),
+}
+TEST_ROOTS = ('packages/ubaa_ui/test/', 'packages/ubaa_host/test/')
+
+
+def test_constructors(path):
+    if not path.startswith(TEST_ROOTS):
+        return {}
+    return {name: uri for name, (uri, harness) in TEST_CONSTRUCTORS.items() if path != harness}
 
 
 def package_config(snapshot, packages, temp):
@@ -49,19 +63,21 @@ def package_config(snapshot, packages, temp):
 
 def measure(root, snapshot):
     if not snapshot:
-        return {rule: {} for rule in (*LIMITS, DISPATCH)}
+        return {**{rule: {} for rule in (*LIMITS, DISPATCH)}, 'testConstructors': []}
     packages = {name: lib.parent.relative_to(root).as_posix()
                 for name, lib in SourceClosure(root, contents=snapshot).packages.items()}
     owners = {path: name for name, path in packages.items() if name != 'ubaa_test_support'}
     with tempfile.TemporaryDirectory(prefix='ubaa-dart-structure-') as directory:
         temp = Path(directory).resolve()
-        owned, targets = [], {}
+        owned, targets, tests = [], {}, {}
         for path, contents in snapshot.items():
             if not path.endswith('.dart'):
                 continue
             absolute = temp / path
             absolute.parent.mkdir(parents=True, exist_ok=True)
             absolute.write_bytes(contents)
+            if constructors := test_constructors(path):
+                tests[str(absolute)] = {'path': path, 'constructors': constructors}
             parts = path.split('/')
             package = owners.get('/'.join(parts[:2]))
             if package is None or len(parts) < 4 or parts[2] not in {'lib', 'bin'}:
@@ -73,7 +89,9 @@ def measure(root, snapshot):
         config_path.parent.mkdir()
         config_path.write_text(json.dumps(package_config(snapshot, packages, temp)))
         request = temp / 'structure.json'
-        request.write_text(json.dumps({'root': str(temp), 'owned': owned, 'targets': targets}))
+        request.write_text(json.dumps(
+            {'root': str(temp), 'owned': owned, 'targets': targets, 'tests': tests},
+        ))
         result = subprocess.run(
             ['just', 'dart', f'--packages={CONFIG}', str(SCRIPT), str(request)],
             cwd=REPO, stdout=subprocess.PIPE, check=True,
@@ -135,7 +153,16 @@ def main(reference=None):
         return prior
 
     prior_dispatches = previous()[DISPATCH]
-    errors = list(added_fallbacks(prior_dispatches, worktree[DISPATCH], 'worktree'))
+    errors = list(worktree['testConstructors'])
+    staged = index['testConstructors']
+    if staged and staged != worktree['testConstructors']:
+        # 暂存前允许 index 保留 HEAD 里的调用，工作区必须已完成迁移。
+        head = comparison_ref(root, None)
+        head_contents = dart_snapshot(root, reference=head) if head else {}
+        head_result = index if head_contents == index_contents else measure(root, head_contents)
+        inherited = set(head_result['testConstructors'])
+        errors.extend(f'index {error}' for error in staged if error not in inherited)
+    errors.extend(added_fallbacks(prior_dispatches, worktree[DISPATCH], 'worktree'))
     if index[DISPATCH] != worktree[DISPATCH]:
         errors.extend(added_fallbacks(prior_dispatches, index[DISPATCH], 'index'))
     for rule, limit in LIMITS.items():
@@ -144,7 +171,7 @@ def main(reference=None):
                                        lambda: previous()[rule]))
     if errors:
         raise ValueError('\n'.join(errors))
-    print('Dart A3、B1、B2、C1 检查通过')
+    print('Dart A3、B1、B2、C1 与测试装配检查通过')
 
 
 if __name__ == '__main__':

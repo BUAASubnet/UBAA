@@ -181,11 +181,17 @@ HomeTodo formatHomeTodo(
     final label = dueTime != null
         ? '${_relativeHomeTime(dueTime, now)} 截止'
         : _homeRange(startTime, endTime, now);
+    final courseName = local.content.courseName?.trim();
+    final location = local.content.location?.trim();
+    final subtitleParts = [
+      if (courseName != null && courseName.isNotEmpty) courseName,
+      if (location != null && location.isNotEmpty) location,
+    ];
     return HomeTodo(
       id: 'local:${local.itemId}:${local.recurrenceId}',
       feature: FeatureId.schedule,
       title: local.content.title,
-      subtitle: local.content.location ?? '我的日程',
+      subtitle: subtitleParts.isEmpty ? '我的日程' : subtitleParts.join(' · '),
       statusLabel: '我的日程',
       timeLabel: label,
       sortTime: startTime ?? dueTime ?? now,

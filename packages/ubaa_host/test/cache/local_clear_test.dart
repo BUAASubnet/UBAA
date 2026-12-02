@@ -4,12 +4,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
 import 'package:ubaa_test_support/backend_rebuild.dart' as base;
-import 'package:ubaa_test_support/privacy.dart';
+
+import '../support/host_harness.dart';
 
 const _settings = YgdkReminderSettings(
   enabled: false,
@@ -44,8 +44,7 @@ void main() {
       await recents.write(key, [FeatureId.exam]);
     }
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         localAccountStore: accounts,
         credentialVault: vault,

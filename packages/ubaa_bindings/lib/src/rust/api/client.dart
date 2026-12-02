@@ -46,6 +46,7 @@ import 'sensitive.dart';
 import 'shared_account.dart';
 import 'write.dart';
 import 'write/cache.dart';
+import 'write/signin.dart';
 import 'write/spoc.dart';
 
 // These functions are ignored because they are not marked as `pub`: `catch_panic`, `disposed_error`, `from_core`, `from_core`, `from_routed`, `local_diagnostic`, `local`, `map_login_outcome`, `map_preparation`, `map_profile`, `map_route_login`, `map_route`, `map_safe_error`, `panic_error`, `with_diagnostic`
@@ -285,7 +286,13 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required String name,
   });
 
-  /// 绑定本机版本。已知的账号名只用于比对原始诊断的归属。
+  /// 为当前账号绑定平台安全存储提供的密钥。两个参数均为空时解除绑定。
+  ///
+  /// # Errors
+  /// 账号与密钥未成对提供、账号为空、密钥长度非法、共享归属失效或客户端已关闭时拒绝。
+  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key});
+
+  /// 绑定本机版本。账号名用于比对原始诊断归属和首次接纳同账号的原生会话。
   ///
   /// # Errors
   /// 身份版本已撤销、输入非法或本地存储不可用时返回稳定错误。
@@ -493,6 +500,12 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 清除设置中的业务会话缓存和派生读组。
   Future<void> clearBusinessSessionCache();
 
+  /// 清理当前账号的本机原生票据、会话与密钥绑定。
+  ///
+  /// # Errors
+  /// 共享归属失效、本地清理失败或客户端已关闭时返回稳定错误。
+  Future<void> clearIbuaaTicket();
+
   Future<List<BridgeError?>> cloudPrintDelete({
     required bool scans,
     required List<String> ids,
@@ -524,6 +537,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 身份凭证已消费或不属于当前认证代次时返回错误。
   Future<String> commandLoginUsername({
     required BridgeCommandLoginIdentity identity,
+  });
+
+  /// 提交宿主已确认的签到二维码，消费准备时固定账号与路线的材料。
+  ///
+  /// # Errors
+  /// 输入、客户端、会话或路线异常时返回稳定错误，发送后无法确认结果时返回结果未知。
+  Future<BridgeSigninActionResult> commitSigninScan({
+    required BridgeSigninScanPreparation preparation,
+    required String qrContent,
   });
 
   Future<BridgeWriteCommitResult> commitWrite({required String intentId});
@@ -572,6 +594,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgePinnedLibraryLoans> currentLibraryLoansOnRoute({
     required BridgeConnectionMode route,
   });
+
+  /// 在本地从图片解码二维码文本。
+  ///
+  /// # Errors
+  /// 图片无效、超出大小限制或无法识别二维码时返回输入错误。
+  static Future<String> decodeQrImage({required List<int> bytes}) => RustLib
+      .instance
+      .api
+      .crateApiClientBridgeClientDecodeQrImage(bytes: bytes);
 
   /// 放弃一个尚未提交的写入意图。
   ///
@@ -644,7 +675,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeSharedAccount scope,
   });
 
-  /// 用户主动分享完整诊断时读取原始响应；不得用于遥测或普通错误展示。
+  /// 用户主动分享完整诊断时读取默认遮蔽的 HTTP 记录，不用于遥测或普通错误展示。
   String exportRawDiagnostics();
 
   Future<BridgeFinanceRefresh> financeCached({
@@ -982,6 +1013,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
     appService: appService,
   );
 
+  /// 解析签到二维码供宿主对照当前课程。
+  ///
+  /// # Errors
+  /// 二维码地址或签到参数不合法时返回输入错误。
+  static BridgeScannedSigninQr parseSigninScanQr({required String raw}) =>
+      RustLib.instance.api.crateApiClientBridgeClientParseSigninScanQr(
+        raw: raw,
+      );
+
   /// 在线读取门户身份与学院，不写业务缓存。
   Future<BridgePortalProfileResult> portalProfile();
 
@@ -1041,6 +1081,11 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeSigninPerformRequest request,
   });
 
+  /// 打开扫码界面前完成授权并准备本次签名材料。
+  /// # Errors
+  /// 客户端、路线、会话或签名材料不可用时不返回句柄。
+  Future<BridgeSigninScanPreparation> prepareSigninScan();
+
   Future<BridgeWriteIntent> prepareSpocSubmitAssignment({
     required BridgeSpocSubmitAction action,
     required String path,
@@ -1085,10 +1130,18 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeConnectionMode route,
   });
 
-  /// 仅供显式登录开始使用，先丢弃旧写意图与派生读取。
+  /// 凭当前撤销票据删除旧账号的本机原生票据，再解除共享归属。
   ///
   /// # Errors
-  /// 身份版本已撤销、输入非法或本地存储不可用时返回稳定错误。
+  /// 撤销票据过时、客户端已关闭或本机清理失败时返回稳定错误。
+  Future<void> releaseRevokedSharedAccountForLogin({
+    required BridgeSharedAccount scope,
+  });
+
+  /// 为显式登录解除本进程的共享归属，清理旧写意图与派生读取。
+  ///
+  /// # Errors
+  /// 客户端已关闭或更新门控生效时返回稳定错误。
   Future<void> releaseSharedAccountForLogin();
 
   /// 接续自动会话恢复留下的人工验证码，不重发自动登录或重开共享账号。

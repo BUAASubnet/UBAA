@@ -22,7 +22,9 @@ just flutter-ohos --version
 
 ## 检查选择与完成条件
 
-先运行有意义的聚焦检查，再审阅并执行按改动选择的检查计划。基线传入开始工作时的提交，这样即使工作树已干净，已提交的改动也会被纳入：
+本地只运行开发所需的聚焦测试，并在提交前检查敏感信息、审阅差异。代码验收由远端 CI 承担，本地不强制执行按改动检查或完整验收，具体规则见 [AGENTS.md](../../AGENTS.md#验收)。
+
+以下入口用于按需查看检查范围或复现 CI。基线传入开始工作时的提交，这样即使工作树已干净，已提交的改动也会被纳入：
 
 ```bash
 just check-plan base=<阶段开始提交>
@@ -31,9 +33,9 @@ just check-changed base=<阶段开始提交>
 
 - `just check-changed` 默认覆盖暂存、未暂存、未跟踪、移动与删除；显式基线还覆盖分支上的提交。它调用 `scripts/check/changed_checks.py`，自动选择 L1 或 L1+。
 - 手写源码或自有 Dart 包的 pubspec 改动会选中 `just structure-source-check`。手写 Dart 源码、Pub 清单或 Dart AST 检查器改动还会选中 `just structure-dart-check`。手写 Rust 源码、Cargo 工作区配置或 Rust 结构检查器改动会选中 `just structure-rust-check`。脚本或完整验收已包含的检查只执行一次。
-- 需要完整确定性验收时显式使用 `mode=full`。仓库没有 `mode=push`。
+- `mode=full` 用于完整确定性验收，本地仅在维护者明确要求时运行。仓库没有 `mode=push`。
 
-| 改动 | 提交前执行范围 |
+| 改动 | 按需运行 `check-changed` 时的选择范围 |
 |---|---|
 | 根目录或已知工程目录中的 Markdown、文档图片 | L1：敏感扫描、差异空白、文档断链与静态 Cargo 命令锁定扫描。文档站及其 npm 配置另运行站点构建 |
 | 普通脚本、justfile、workflow | L1：敏感扫描、差异空白、`just script-check scoped` 和 Cargo 命令锁定扫描。按路径追加专项检查 |
@@ -47,8 +49,8 @@ just check-changed base=<阶段开始提交>
 
 认证与会话、缓存持久化、写入、Bridge/FFI、凭据和签名等路径由选择器判定为 L1+。L1+ 在相关 Rust 检查上增加 `check-risk`，并按改动选中 Flutter 消费者和原生专项。依赖配置或无法识别的路径可能触发完整验收。
 
-- 路径选择不能判断所有语义。其他目录中出现安全、协议、并发、存储或跨语言影响时，显式选择 `mode=full`。
-- 未知路径或无法解析的本地依赖也执行完整验收。
+- 路径选择不能判断所有语义。发现具体覆盖缺口时补充相应测试，并由远端 CI 验收；不因安全、协议、并发、存储或跨语言分类自动运行本地完整验收。
+- 按需运行选择器时，未知路径或无法解析的本地依赖会选中完整验收；本地是否执行仍遵循维护者明确要求的规则。
 - OHOS 改动另外提示 `just ohos-check` 和对应设备验证。
 
 FRB 生成检查的触发条件：
@@ -57,9 +59,9 @@ FRB 生成检查的触发条件：
 - Core 的认证、缓存等内部变化执行完整相关测试，未改变生成输入时不额外重生成。
 - 未知影响和显式 `mode=full` 保留生成检查，使用 `CARGO_INCREMENTAL=0 CARGO_BUILD_JOBS=1`。
 
-提交前用同一基线审阅检查计划，确保覆盖已经提交的改动。全量 Flutter、原生集成和生成检查由同一候选提交的 CI 承担时，分别记录本地与远端结果。
+按需复现检查时使用同一基线，确保覆盖已经提交的改动。全量 Flutter、原生集成和生成检查由远端 CI 按候选提交执行，分别记录本地聚焦测试与远端结果。
 
-修改门禁或测试框架时，提交前执行脚本级自测与新增失败反例，再验证实际受影响的入口。完整确定性清单保留为显式模式及 PR/CI 的最终验收要求：
+修改门禁或测试框架时，本地运行受影响的脚本级测试和新增失败反例。完整确定性清单交给远端工作流；维护者明确要求本地运行时使用：
 
 ```bash
 just check-changed base=<阶段开始提交> mode=full
@@ -68,7 +70,7 @@ just check-changed base=<阶段开始提交> mode=full
 该入口依次运行敏感扫描、差异空白、应用服务内容检查、应用服务检查、一次 `check-strict`、全部 Flutter 包、原生集成和一次 FRB 生成检查。文档站受影响时再构建站点。
 
 - `check-strict` 已包含布局、脚本合同、版本及文档检查，不再另跑普通 `check`、`script-check` 或默认 `check-changed`。
-- 空工作树也可显式执行 `mode=full`。
+- 维护者明确要求时，空工作树也可执行 `mode=full`。
 - `check` 是 L1 的 Rust 部分，`check-risk` 是 L1+ 的 Rust 部分；`check-strict` 供 CI 和完整验收使用。
 - PR/CI 保留完整相关检查，发布验收继续执行完整清单与平台专项。
 
@@ -101,7 +103,7 @@ just check-changed base=<阶段开始提交> mode=full
 | `just check-risk` | 追加 Core 测试边界合同和选定 crate 的高风险检查 |
 | `just check-strict` | 严格 ShellCheck、全套脚本检查和 Rust workspace 完整验收 |
 | `just flutter-check` | 对根 Pub workspace 的八个成员执行一次锁定 pub get、一次 format 检查和一次多目录 analyze，再逐包 test（`UBAA_FLUTTER_TEST_JOBS` 可设并行包数，默认 1：8 核本机并行反而更慢）；golden 使用 macOS 基准 |
-| `just flutter-codegen-check` | 锁定 FRB codegen 2.13.0 重生成，只写 FRB 生成路径并格式化生成 Rust 文件，检查 index、工作区及未跟踪生成文件；禁用 Web 输出 |
+| `just flutter-codegen-check` | 锁定 FRB codegen 2.13.0 重生成，只写 FRB 生成路径并格式化生成 Rust 文件，默认以 HEAD 检查 index、工作区及未跟踪生成文件。验收尚未提交的候选时，设置 `UBAA_FRB_BASELINE=worktree` 比较重生成前后的文件。禁用 Web 输出 |
 | `git diff --check` | 检查当前差异中的空白错误；提交前另查 `git diff --cached --check`，验收提交范围时传入基线 |
 
 `script-check` 与 `check-strict` 共用 `_script-contracts`，执行脚本自测、原生清单、源码布局和依赖图、合同版本和差异空白检查。两者也通过 `_script-specialized` 执行维护与 live launcher 合同、隐私政策、文档断链、工具版本、产品版本和 Cargo 命令锁定检查。`script-check scoped` 由按改动检查分开选择专项。`check-strict` 还执行 Dart AST 与 Rust 结构检查、Cargo metadata、fmt、Clippy、Core 合同、其余 workspace 测试、构建和 Rustdoc。

@@ -3,10 +3,12 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 
 import '../backend.dart' show BackendException;
+import 'auth/ibuaa_ticket.dart';
 import 'auth/session.dart' show bridgeDispose;
 import 'auth/shared_logout.dart';
 import 'cache/lifecycle.dart' show bridgeOfflineSerial;
 import 'context.dart';
+import 'support/mapping.dart' show bridgeMapError;
 
 /// 协调共享账号切换与后端关闭时日程、本机缓存和 Core 句柄的释放顺序。
 final class BridgeBackendLifecycle {
@@ -46,7 +48,21 @@ final class BridgeBackendLifecycle {
     await closing;
     check();
     _context.cache.generation++;
-    await _context.cache.tail;
+    await bridgeOfflineSerial(
+      _context,
+      () => _bindAccount(binding, client, check),
+    );
+    if (reopen && agenda.accountGeneration == agendaGeneration)
+      await agenda.openAccount(binding.account.id);
+  }
+
+  Future<void> _bindAccount(
+    SharedAccountBinding binding,
+    BridgeClient Function() client,
+    void Function() check,
+  ) async {
+    check();
+    await binding.validate();
     check();
     final native = await BridgeSharedAccount.capture(
       directory: binding.directory,
@@ -56,11 +72,13 @@ final class BridgeBackendLifecycle {
     var adopted = false;
     try {
       check();
-      await client().bindSharedAccount(
+      final bridge = client();
+      await bridge.bindSharedAccount(
         scope: native,
         expectedDiagnosticsUsername: binding.account.username,
       );
       check();
+      await bridgeBindIbuaaTicketKey(bridge, binding, checkOpen: check);
       await binding.validate();
       check();
       final oldCache = _context.cache.handle;
@@ -85,22 +103,46 @@ final class BridgeBackendLifecycle {
       adopted = true;
       oldCache?.dispose();
       oldNative?.dispose();
-      if (reopen && agenda.accountGeneration == agendaGeneration)
-        await agenda.openAccount(binding.account.id);
     } finally {
       if (!adopted) native.dispose();
     }
   }
 
+  Future<void> releaseSharedAccount(SharedAccountBinding revoked) =>
+      bridgeOfflineSerial(_context, () async {
+        try {
+          await bridgeReleaseRevokedAccount(_context.client, revoked);
+        } on BridgeError catch (error, stack) {
+          Error.throwWithStackTrace(bridgeMapError(error), stack);
+        }
+        _context.sharedAccount = null;
+        _context.nativeAccount?.dispose();
+        _context.nativeAccount = null;
+        _context.cache.generation++;
+        _context.cache.targetAccountId = null;
+        final cache = _context.cache.handle;
+        _context.cache.handle = null;
+        _context.cache.account = null;
+        try {
+          await cache?.close();
+        } finally {
+          cache?.dispose();
+        }
+      });
+
   Future<void> logoutSharedAccount(
     SharedAccountBinding revoked, {
     required bool clearCache,
     required void Function() clearAppServiceAccount,
-  }) async {
-    clearAppServiceAccount();
-    await _agenda().close();
-    return bridgeSharedLogout(_context, revoked, clearCache: clearCache);
-  }
+  }) => bridgeSharedLogout(
+    _context,
+    revoked,
+    clearCache: clearCache,
+    closeLocalAccount: () {
+      clearAppServiceAccount();
+      return _agenda().close();
+    },
+  );
 
   String exportRawDiagnostics() => _context.closed
       ? '{"enabled":false,"unavailable_reason":"backend_closed","records":[]}'

@@ -29,14 +29,13 @@ class CourseHubAssignmentsPage extends StatefulWidget {
 
 class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
   String? _course; // null = 全部课程
+  var _overdueOpen = false, _otherOpen = false;
 
   @override
   Widget build(BuildContext context) {
     final hub = widget.snapshot;
     final now = uiCampusNow();
-    final theme = Theme.of(context);
-    final all = [...hub.allAssignments]
-      ..sort((a, b) => courseHubByDue(a.detail, b.detail));
+    final all = sortCourseHubByDue(hub.allAssignments);
     // 课程名优先用课程中心里的名字，对不上的沿用作业自带的课程名。
     String courseOf(CourseHubAssignment a) =>
         a.courseName ??
@@ -68,17 +67,39 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
           other.add(a);
       }
     }
-    bool complete(CourseHubSource source) =>
-        switch (hub.sources[source]?.state) {
-          CourseHubSourceState.ready ||
-          CourseHubSourceState.notApplicable => true,
-          _ => false,
-        };
+    final wide = MediaQuery.sizeOf(context).width >= 740;
+    final rows = _buildRows(courses, courseOf, pending, overdue, other, wide);
+    return PullToRefresh(
+      onRefresh: widget.onRefresh ?? () async {},
+      child: ListView.builder(
+        key: const ValueKey('course-hub-all-assignments'),
+        padding: UbaaTheme.pageInsets(context, top: 8, bottom: 24),
+        itemCount: rows.length,
+        itemBuilder: (context, index) => rows[index](context),
+      ),
+    );
+  }
+
+  List<WidgetBuilder> _buildRows(
+    List<String> courses,
+    String Function(CourseHubAssignment) courseOf,
+    List<CourseHubAssignment> pending,
+    List<CourseHubAssignment> overdue,
+    List<CourseHubAssignment> other,
+    bool wide,
+  ) {
+    final hub = widget.snapshot;
+    final theme = Theme.of(context);
+    bool complete(CourseHubSource source) {
+      final state = hub.sources[source]?.state;
+      return state == CourseHubSourceState.ready ||
+          state == CourseHubSourceState.notApplicable;
+    }
+
     final missing = [
       if (!complete(CourseHubSource.spocAssignments)) 'SPOC 作业',
       if (!complete(CourseHubSource.judgeAssignments)) '希冀作业',
     ];
-    final wide = MediaQuery.sizeOf(context).width >= 740;
     Widget item(CourseHubAssignment a) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
@@ -103,87 +124,58 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
         ],
       ),
     );
-    return PullToRefresh(
-      onRefresh: widget.onRefresh ?? () async {},
-      child: ListView(
-        key: const ValueKey('course-hub-all-assignments'),
-        padding: UbaaTheme.pageInsets(context, top: 8, bottom: 24),
-        children: [
-          if (courses.length > 1)
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  for (final name in [null, ...courses])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: ChoiceChip(
-                        label: Text(name ?? '全部课程'),
-                        selected: _course == name,
-                        onSelected: (_) => setState(() => _course = name),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          const SizedBox(height: 12),
-          if (missing.isNotEmpty) ...[
-            UiInlineRetry(
-              message: '${missing.join('、')}未加载完整',
-              onRetry: widget.onRefresh == null
-                  ? null
-                  : () => widget.onRefresh!(),
-            ),
-            const SizedBox(height: 12),
-          ],
-          ...pending.map(item),
-          if (pending.isEmpty)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              child: Text(
-                missing.isEmpty ? '没有待交作业' : '已加载的作业里没有待交项',
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: theme.colorScheme.onSurfaceVariant,
+    return [
+      if (courses.length > 1)
+        (_) => SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: Row(
+            children: [
+              for (final name in [null, ...courses])
+                Padding(
+                  padding: const EdgeInsets.only(right: 8),
+                  child: ChoiceChip(
+                    label: Text(name ?? '全部课程'),
+                    selected: _course == name,
+                    onSelected: (_) => setState(() => _course = name),
+                  ),
                 ),
-              ),
-            ),
-          if (overdue.isNotEmpty)
-            _Collapsed(
-              title: '已截止未交',
-              count: overdue.length,
-              children: overdue.map(item).toList(),
-            ),
-          if (other.isNotEmpty)
-            _Collapsed(
-              title: '已提交与其他',
-              count: other.length,
-              children: other.map(item).toList(),
-            ),
-        ],
-      ),
-    );
+            ],
+          ),
+        ),
+      (_) => const SizedBox(height: 12),
+      if (missing.isNotEmpty)
+        (_) => Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: UiInlineRetry(
+            message: '${missing.join('、')}未加载完整',
+            onRetry: widget.onRefresh == null
+                ? null
+                : () => widget.onRefresh!(),
+          ),
+        ),
+      for (final a in pending) (_) => item(a),
+      if (pending.isEmpty)
+        (_) => CourseHubEmptyPending(partial: missing.isNotEmpty),
+      if (overdue.isNotEmpty) ...[
+        (_) => CourseHubCollapseHeader(
+          title: '已截止未交',
+          count: overdue.length,
+          expanded: _overdueOpen,
+          onTap: () => setState(() => _overdueOpen = !_overdueOpen),
+        ),
+        if (_overdueOpen)
+          for (final a in overdue) (_) => item(a),
+      ],
+      if (other.isNotEmpty) ...[
+        (_) => CourseHubCollapseHeader(
+          title: '已提交与其他',
+          count: other.length,
+          expanded: _otherOpen,
+          onTap: () => setState(() => _otherOpen = !_otherOpen),
+        ),
+        if (_otherOpen)
+          for (final a in other) (_) => item(a),
+      ],
+    ];
   }
-}
-
-class _Collapsed extends StatelessWidget {
-  const _Collapsed({
-    required this.title,
-    required this.count,
-    required this.children,
-  });
-  final String title;
-  final int count;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => Theme(
-    data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-    child: ExpansionTile(
-      tilePadding: EdgeInsets.zero,
-      childrenPadding: EdgeInsets.zero,
-      title: Text('$title（$count）'),
-      children: children,
-    ),
-  );
 }

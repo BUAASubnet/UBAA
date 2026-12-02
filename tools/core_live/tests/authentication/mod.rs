@@ -186,7 +186,7 @@ async fn exercise(
 
 #[cfg(unix)]
 #[tokio::test]
-async fn 诊断按需导出并复用课堂脱敏规则() {
+async fn 本机诊断只有显式启用且账号已核验时写入原文() {
     use std::os::unix::fs::PermissionsExt as _;
     use std::path::PathBuf;
 
@@ -248,17 +248,19 @@ async fn 诊断按需导出并复用课堂脱敏规则() {
             login_fails,
             "验票前失败的响应不属于已确认的账号"
         );
-        for secret in [
+        assert!(text.contains(r#""redaction_scope":"none_local_maintainer""#));
+        assert!(text.contains(r#""redacted":false"#));
+        for marker in [
             "fixture-media-secret",
             "fixture-token-secret",
             "fixture-cookie-secret",
         ] {
-            assert!(!text.contains(secret));
+            assert_eq!(text.contains(marker), !login_fails);
         }
         if !login_fails {
-            assert!(text.contains(r#""body_capture":"redacted""#));
-            assert!(text.contains(r#""aUtHoRiZaTiOn":["[已隐藏]"]"#));
-            assert!(text.contains("_token=[已隐藏]"));
+            assert!(text.contains(r#""body_capture":"complete""#));
+            assert!(text.contains(r#""aUtHoRiZaTiOn":["Bearer fixture-token-secret"]"#));
+            assert!(text.contains("_token=fixture-cookie-secret"));
         }
     }
 }

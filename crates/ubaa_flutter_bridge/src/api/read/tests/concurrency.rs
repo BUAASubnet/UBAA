@@ -10,7 +10,7 @@ use ubaa_test_support::{
     SessionSnapshot, SessionStore,
 };
 
-const VERIFIED_RESPONSE: &str = "synthetic-confirmed-verification";
+const VERIFIED_RESPONSE: &str = "https://sso.buaa.edu.cn/serviceValidate";
 
 struct NoProbe;
 impl GatewayProbe for NoProbe {
@@ -63,7 +63,7 @@ impl HttpTransport for Transport {
             return Ok(ticket);
         }
         let body = if request.url.contains("/serviceValidate?") {
-            r#"{"user":"fixture-user","attributes":{"employeeNumber":["fixture-user"]},"fixtureMarker":"synthetic-confirmed-verification"}"#
+            r#"{"user":"fixture-user","attributes":{"employeeNumber":["fixture-user"]}}"#
         } else if request.url.ends_with("/logout") {
             if let Some(started) = &self.logout_started {
                 started.notify_one();
@@ -153,6 +153,14 @@ async fn 瞬时核验失败仅在材料未变时保留路线采集() {
         let report = bridge.export_raw_diagnostics();
         assert!(report.contains(VERIFIED_RESPONSE));
         assert!(!report.contains("fixture-user"));
+        let decoded: serde_json::Value = serde_json::from_str(&report).unwrap();
+        assert!(
+            decoded["records"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|r| r["response"]["status"] != 503)
+        );
         assert!(!report.contains("synthetic-verification-failure"));
         assert_eq!(report.contains("teachingSchedule/detail.do"), failure != 2);
     }

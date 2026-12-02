@@ -4,6 +4,7 @@ import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 
 import 'ohos_video_playback.dart';
+import 'ohos_qr_scanner.dart';
 
 /// 保留 HarmonyOS 宿主的既有公开名称。
 typedef UbaaOhosApp = UbaaAppHost;
@@ -24,10 +25,11 @@ Future<void> bootstrapUbaaOhosApp({
       ensureInitialized ?? WidgetsFlutterBinding.ensureInitialized,
   initializeSdk: initializeRust ?? RustLib.init,
   debugHello: debugHello ?? bridgeHello,
-  createCapabilities:
-      createCapabilities ??
-      () => createDefaultPlatformCapabilities(
+  createCapabilities: (_) =>
+      createCapabilities?.call() ??
+      createDefaultPlatformCapabilities(
         videoPlayback: const OhosVideoPlaybackCapability(),
+        qrScanner: const OhosQrScanner(),
       ),
   runApplication: runApplication ?? runApp,
 );

@@ -681,6 +681,10 @@ impl BridgeClient {
                 let client = inner.as_mut().ok_or_else(|| disposed_error())?;
                 *write_unpoisoned(&command.close) = Some(client.close_control());
                 if let Some(logout) = logout {
+                    logout
+                        .guard
+                        .check()
+                        .map_err(|error| BridgeError::from_core(error, None))?;
                     let previous = client.shared_account_guard();
                     client.bind_shared_account(Some(logout.guard.clone()));
                     let restore = super::shared_account::LogoutRestore { client, previous };

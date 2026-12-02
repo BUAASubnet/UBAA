@@ -1,14 +1,13 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/navigation.dart';
-import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_ui/src/features/ygdk/detail_view.dart';
 import 'package:ubaa_ui/src/features/ygdk/home_flow.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/host/fakes.dart' show fixtureSafeHostPhoto;
 import '../../support/host/recording_backend.dart';
+import '../../support/host_harness.dart';
 
 void main() {
   testWidgets('生产宿主将阳光打卡能力接到阳光打卡专属页', (tester) async {
@@ -23,8 +22,7 @@ void main() {
       },
     );
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         reminderStore: reminders,
         photoPicker: const _PhotoPicker(),

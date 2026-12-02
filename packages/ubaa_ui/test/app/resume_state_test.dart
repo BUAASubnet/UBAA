@@ -19,10 +19,9 @@ Widget app({
   String account = 'fixture',
   int agendaEpoch = 0,
 }) {
-  final shell = UbaaMainShell(
+  final shell = ShellFixture(
     user: null,
     cacheAccountId: account,
-    snapshots: const {},
     routePolicy: policy,
     activeRoutes: [route],
     agendaSchoolRoute: route,
@@ -32,15 +31,11 @@ Widget app({
     onFeatureOpened: onFeatureOpened,
     connecting: connecting,
     initialDestination: destination,
-    onRefresh: () async {},
-    onRetryFeature: (_) async {},
-    onLogout: () async {},
-    onLogoutAndClearAccount: () async {},
     onRoutePolicyChanged: (_) async {},
   );
   return MaterialApp(
     theme: UbaaTheme.light(),
-    home: print == null ? shell : HomeShellHarness(child: shell),
+    home: print == null ? shell.build() : HomeShellHarness(fixture: shell),
   );
 }
 

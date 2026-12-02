@@ -173,22 +173,12 @@ impl UbaaClient {
         resolution: &mut RouteResolution,
         result: &Result<T>,
     ) -> Result<Option<String>> {
-        if resolution.policy != RoutePolicy::Auto
-            || resolution.mode != ConnectionMode::Direct
-            || result.as_ref().is_err_and(|error| {
-                error.is_network_changed()
-                    || (!error.retryable && !error.is_campus_network_required())
-                    || !matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
-            })
-        {
-            return Ok(None);
-        }
-        let Some(domain) = self
-            .direct_runtime
-            .network_failure_domain
-            .clone()
-            .filter(|domain| domains::allowed(domain))
-        else {
+        let Some(domain) = read_fallback_domain(
+            *resolution,
+            result,
+            self.direct_runtime.network_failure_domain.as_deref(),
+        )
+        .map(str::to_owned) else {
             return Ok(None);
         };
         if resolution.diagnostic.network == crate::connection::NetworkState::Campus {
@@ -550,6 +540,24 @@ impl UbaaClient {
         self.direct_auth.clear();
         self.webvpn_auth.clear();
     }
+}
+
+pub(super) fn read_fallback_domain<'a, T>(
+    resolution: RouteResolution,
+    result: &Result<T>,
+    failure_domain: Option<&'a str>,
+) -> Option<&'a str> {
+    if resolution.policy != RoutePolicy::Auto
+        || resolution.mode != ConnectionMode::Direct
+        || result.as_ref().is_err_and(|error| {
+            error.is_network_changed()
+                || (!error.retryable && !error.is_campus_network_required())
+                || !matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
+        })
+    {
+        return None;
+    }
+    failure_domain.filter(|domain| domains::allowed(domain))
 }
 
 fn should_clear_invalidated_route<T>(result: &Result<T>) -> bool {
