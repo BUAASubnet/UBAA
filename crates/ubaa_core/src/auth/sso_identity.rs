@@ -124,7 +124,7 @@ async fn validate(
     })
 }
 
-async fn identity(runtime: &mut ClientRuntime) -> Result<UserProfile> {
+pub(crate) async fn identity(runtime: &mut ClientRuntime) -> Result<UserProfile> {
     let login = runtime.url(crate::features::schedule::AAS_LOGIN_URL)?;
     let response = runtime.request(HttpRequest::get(&login)).await?;
     if response.final_url != login {

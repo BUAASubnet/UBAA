@@ -1,9 +1,18 @@
-//! 历史课程只有限期复查状态，且必须与原索引修订完全匹配。
+//! 课程索引按完整扫描记录限期复用，且必须与原索引修订完全匹配。
 use super::{
     CacheCompleteness, CacheError, CachePayload, CacheQuery, CacheReadTicket, CacheScope,
     JudgeRefresh, JudgeScanKind, OfflineReadError, policy, read, remember_save,
 };
 use crate::cache::{CacheRecord, JudgeCourseReview};
+
+fn index_ttl(all_items_historical: bool) -> i64 {
+    if all_items_historical {
+        24 * 3600
+    } else {
+        30 * 60
+    }
+}
+
 pub(super) struct CourseProgress {
     course_id: String,
     ticket: CacheReadTicket,
@@ -46,6 +55,7 @@ pub(super) fn prepare(refresh: &mut JudgeRefresh, course_id: &str) -> Result<(),
         ticket,
         index_revision: 0,
         index_checked_at: 0,
+        // 完整扫描的空课程沿用全历史课程的复查期限。
         all_historical: true,
     });
     Ok(())
@@ -95,14 +105,7 @@ pub(super) fn cached_index(
         Ok(index.filter(|record| {
             record.revision == metadata.index_revision
                 && record.last_verified_at == metadata.index_checked_at
-                && record.is_fresh(
-                    now,
-                    if metadata.all_items_historical {
-                        86400
-                    } else {
-                        300
-                    },
-                )
+                && record.is_fresh(now, index_ttl(metadata.all_items_historical))
         }))
     });
     match result {
@@ -161,7 +164,7 @@ pub(super) fn apply(
                         index_checked_at: progress.index_checked_at,
                         next_index_check_at: progress
                             .index_checked_at
-                            .saturating_add(if progress.all_historical { 86400 } else { 300 }),
+                            .saturating_add(index_ttl(progress.all_historical)),
                         all_items_historical: progress.all_historical,
                         summaries: progress.summaries,
                     }),

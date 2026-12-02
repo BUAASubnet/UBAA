@@ -57,6 +57,15 @@ impl UbaaClient {
                 cache_error: cache.deactivate().err(),
             });
         }
+        Self::prepare_resolved_cached_refresh(cache, resolution, query)
+    }
+
+    /// 调用方已持有指定路线并核验缓存身份。
+    pub(in crate::facade) fn prepare_resolved_cached_refresh(
+        cache: &OfflineCache,
+        resolution: RouteResolution,
+        query: CacheQuery,
+    ) -> Result<CacheRefresh<'_>, OfflineReadError> {
         let scope = CacheScope {
             route: resolution.mode,
             query,

@@ -157,6 +157,169 @@ fn 连续缓存详情合并发布且保留首批索引() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
+#[tokio::test]
+async fn 交错缓存跳过后凑满四路预取并在一批交付() {
+    use ubaa_core::facade::OfflineRepository;
+
+    let (root, mut client, cache, transport) = setup("judge-interleaved-detail-wave");
+    transport.assignment_count.store(8, Ordering::SeqCst);
+    transport.detail_delay_ms.store(10, Ordering::SeqCst);
+    let mut repository = OfflineRepository::open(
+        &root,
+        "0123456789abcdef0123456789abcdef",
+        CacheKey::new([9; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap();
+    for n in [2, 4, 6] {
+        save_detail(&mut repository, n);
+    }
+
+    let mut plan = client
+        .begin_judge_refresh(&cache, JudgeRefreshOptions::default())
+        .await
+        .unwrap();
+    let index = client.next_judge_refresh(&mut plan).await.unwrap();
+    assert_eq!(index.batch.kind, JudgeScanKind::Assignments);
+    assert_eq!(index.batch.assignments.len(), 8);
+    assert_eq!(detail_request_count(&transport), 0);
+
+    let details = client.next_judge_refresh(&mut plan).await.unwrap();
+    assert_eq!(details.batch.kind, JudgeScanKind::Detail);
+    assert_eq!(detail_request_count(&transport), 4);
+    assert_eq!(transport.max_active_details.load(Ordering::SeqCst), 4);
+    assert_eq!(transport.active_details.load(Ordering::SeqCst), 0);
+    assert_eq!(details.summaries.len(), 7);
+    for n in 1..=7 {
+        let id = (100 + n).to_string();
+        let summary = details
+            .summaries
+            .iter()
+            .find(|item| item.assignment_id == id)
+            .unwrap();
+        assert_eq!(summary.my_score.as_deref() == Some("7"), n % 2 == 0);
+        assert!(
+            cache
+                .read_judge_detail(ConnectionMode::Direct, "12".into(), id)
+                .unwrap()
+                .is_some()
+        );
+    }
+    assert!(!details.batch.finished);
+    let next = client.next_judge_refresh(&mut plan).await.unwrap();
+    assert_eq!(next.batch.detail.unwrap().assignment_id, "108");
+    assert_eq!(detail_request_count(&transport), 5);
+
+    drop((plan, client, cache, repository));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+fn save_detail(repository: &mut ubaa_core::facade::OfflineRepository, n: u32) {
+    use ubaa_core::facade::{
+        CacheCompleteness, CachePayload, CacheQuery, CacheScope, JudgeAssignmentDetail,
+    };
+    let assignment_id = (100 + n).to_string();
+    let ticket = repository
+        .begin_read(CacheScope {
+            route: ConnectionMode::Direct,
+            query: CacheQuery::JudgeDetail {
+                course_id: "12".into(),
+                assignment_id: assignment_id.clone(),
+            },
+        })
+        .unwrap();
+    repository
+        .publish(
+            &ticket,
+            CachePayload::JudgeDetail(Box::new(JudgeAssignmentDetail {
+                course_id: "12".into(),
+                course_name: "Course A".into(),
+                assignment_id,
+                title: format!("Task A{n}"),
+                my_score: Some("7".into()),
+                ..Default::default()
+            })),
+            chrono::Utc::now().timestamp(),
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
+}
+
+#[tokio::test]
+async fn 摘要排除的详情仍逐条交付以移除索引占位() {
+    let (root, mut client, cache, transport) = setup("judge-filtered-detail-wave");
+    transport.historical_details.store(true, Ordering::SeqCst);
+    let mut plan = client
+        .begin_judge_refresh(&cache, JudgeRefreshOptions::default())
+        .await
+        .unwrap();
+    let index = client.next_judge_refresh(&mut plan).await.unwrap();
+    assert_eq!(index.batch.assignments.len(), 2);
+    for id in ["101", "102"] {
+        let details = client.next_judge_refresh(&mut plan).await.unwrap();
+        assert_eq!(details.summaries, Vec::new());
+        assert_eq!(details.batch.detail.unwrap().assignment_id, id);
+        assert_eq!(detail_request_count(&transport), 2);
+    }
+    drop((plan, client, cache));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 合并遇到预取错误时保留旧课程并丢弃余下预取() {
+    let (root, mut client, cache, transport) = setup("judge-failed-detail-wave");
+    transport.assignment_count.store(4, Ordering::SeqCst);
+    let mut warm = client
+        .begin_judge_refresh(&cache, JudgeRefreshOptions::default())
+        .await
+        .unwrap();
+    let original = loop {
+        let result = client.next_judge_refresh(&mut warm).await.unwrap();
+        if result.batch.finished {
+            assert!(result.batch.complete);
+            break result.summaries;
+        }
+    };
+    let prior = cache
+        .read_judge_detail(ConnectionMode::Direct, "12".into(), "103".into())
+        .unwrap()
+        .unwrap();
+    let before = detail_request_count(&transport);
+    transport
+        .fail_prefetched_detail
+        .store(102, Ordering::SeqCst);
+    let mut plan = client
+        .begin_judge_refresh(
+            &cache,
+            JudgeRefreshOptions {
+                full_refresh: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let index = client.next_judge_refresh(&mut plan).await.unwrap();
+    assert_eq!(index.batch.kind, JudgeScanKind::Assignments);
+    let failed = client.next_judge_refresh(&mut plan).await.unwrap();
+    assert_eq!(failed.batch.kind, JudgeScanKind::CourseFailure);
+    assert_eq!(failed.batch.course_id.as_deref(), Some("12"));
+    assert_eq!(failed.summaries, original);
+    assert_eq!(detail_request_count(&transport) - before, 4);
+    let discarded = cache
+        .read_judge_detail(ConnectionMode::Direct, "12".into(), "103".into())
+        .unwrap()
+        .unwrap();
+    assert_eq!(discarded.payload, prior.payload);
+    assert_eq!(discarded.fetched_at, prior.fetched_at);
+    assert!(!discarded.last_attempt_succeeded);
+    let next = client.next_judge_refresh(&mut plan).await.unwrap();
+    assert_eq!(next.batch.kind, JudgeScanKind::Assignments);
+    assert_eq!(next.batch.course_id.as_deref(), Some("13"));
+
+    drop((plan, warm, client, cache));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn 已知未完成课程优先且显式课程优先级最高() {
     use ubaa_core::facade::{
@@ -231,7 +394,7 @@ fn 已知未完成课程优先且显式课程优先级最高() {
 #[test]
 fn 大课程并发上限为四且取消拒绝剩余预取() {
     let (root, mut client, cache, transport) = setup("judge-wave-limit");
-    transport.assignment_count.store(8, Ordering::SeqCst);
+    let repository = cache_middle_of_long_course(&root, &transport);
     transport.detail_delay_ms.store(10, Ordering::SeqCst);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -244,7 +407,8 @@ fn 大课程并发上限为四且取消拒绝剩余预取() {
                 .unwrap();
             client.next_judge_refresh(&mut plan).await.unwrap();
             let first = client.next_judge_refresh(&mut plan).await.unwrap();
-            assert_eq!(first.batch.detail.unwrap().assignment_id, "101");
+            assert_eq!(first.summaries.len(), 16, "达到批次上限后归还控制权");
+            assert_eq!(first.batch.detail.unwrap().assignment_id, "116");
             assert_eq!(transport.max_active_details.load(Ordering::SeqCst), 4);
             assert_eq!(detail_request_count(&transport), 4);
             assert_eq!(transport.active_details.load(Ordering::SeqCst), 0);
@@ -254,14 +418,32 @@ fn 大课程并发上限为四且取消拒绝剩余预取() {
             assert_eq!(transport.requests.lock().unwrap().len(), before);
             assert!(
                 cache
-                    .read_judge_detail(ConnectionMode::Direct, "12".into(), "102".into())
+                    .read_judge_detail(ConnectionMode::Direct, "12".into(), "117".into())
                     .unwrap()
                     .is_none(),
                 "取消后未交付的预取不得持久发布"
             );
         });
-    drop((client, cache));
+    drop((client, cache, repository));
     std::fs::remove_dir_all(root).unwrap();
+}
+
+fn cache_middle_of_long_course(
+    root: &std::path::Path,
+    transport: &ScanTransport,
+) -> ubaa_core::facade::OfflineRepository {
+    transport.assignment_count.store(20, Ordering::SeqCst);
+    let mut repository = ubaa_core::facade::OfflineRepository::open(
+        root,
+        "0123456789abcdef0123456789abcdef",
+        CacheKey::new([9; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap();
+    for n in 2..=16 {
+        save_detail(&mut repository, n);
+    }
+    repository
 }
 
 #[test]
@@ -340,12 +522,8 @@ fn 渐进读取首批和完整耗时基准() {
 
 #[test]
 fn 较新详情覆盖预取后其余作业仍按二元键交付() {
-    use ubaa_core::facade::{
-        CacheCompleteness, CachePayload, CacheQuery, CacheScope, JudgeAssignmentDetail,
-        OfflineRepository,
-    };
     let (root, mut client, cache, transport) = setup("judge-prefetch-replaced");
-    transport.assignment_count.store(8, Ordering::SeqCst);
+    let mut repository = cache_middle_of_long_course(&root, &transport);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -356,49 +534,26 @@ fn 较新详情覆盖预取后其余作业仍按二元键交付() {
                 .await
                 .unwrap();
             client.next_judge_refresh(&mut plan).await.unwrap();
-            client.next_judge_refresh(&mut plan).await.unwrap();
+            let first = client.next_judge_refresh(&mut plan).await.unwrap();
+            assert_eq!(first.summaries.len(), 16);
             assert_eq!(detail_request_count(&transport), 4);
-            let mut repository = OfflineRepository::open(
-                &root,
-                "0123456789abcdef0123456789abcdef",
-                CacheKey::new([9; 32]),
-                CacheLimits::default(),
-            )
-            .unwrap();
-            let ticket = repository
-                .begin_read(CacheScope {
-                    route: ConnectionMode::Direct,
-                    query: CacheQuery::JudgeDetail {
-                        course_id: "12".into(),
-                        assignment_id: "102".into(),
-                    },
-                })
-                .unwrap();
-            repository
-                .publish(
-                    &ticket,
-                    CachePayload::JudgeDetail(Box::new(JudgeAssignmentDetail {
-                        course_id: "12".into(),
-                        course_name: "Course A".into(),
-                        assignment_id: "102".into(),
-                        title: "Task A2".into(),
-                        my_score: Some("7".into()),
-                        ..Default::default()
-                    })),
-                    chrono::Utc::now().timestamp(),
-                    CacheCompleteness::Complete,
-                )
-                .unwrap();
+            assert!(
+                cache
+                    .read_judge_detail(ConnectionMode::Direct, "12".into(), "117".into())
+                    .unwrap()
+                    .is_none()
+            );
+            save_detail(&mut repository, 17);
             loop {
                 let result = client.next_judge_refresh(&mut plan).await.unwrap();
                 if result.batch.finished {
                     assert!(result.batch.complete);
-                    assert_eq!(result.summaries.len(), 9);
+                    assert_eq!(result.summaries.len(), 21);
                     assert_eq!(
                         result
                             .summaries
                             .iter()
-                            .find(|item| item.assignment_id == "102")
+                            .find(|item| item.assignment_id == "117")
                             .unwrap()
                             .my_score
                             .as_deref(),
@@ -417,7 +572,7 @@ fn 较新详情覆盖预取后其余作业仍按二元键交付() {
                 }
             }
         });
-    drop((client, cache));
+    drop((client, cache, repository));
     std::fs::remove_dir_all(root).unwrap();
 }
 

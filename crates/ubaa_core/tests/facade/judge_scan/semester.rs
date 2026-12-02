@@ -1,8 +1,91 @@
 use super::*;
+use ubaa_core::facade::testing::sso_fixture_response;
 use ubaa_core::facade::{
-    CacheCompleteness, CachePayload, CacheQuery, CacheScope, JudgeDetailRefresh,
-    JudgeRefreshOptions, OfflineRepository, Term, Week,
+    AcademicQuery, CacheCompleteness, CacheError, CachePayload, CacheQuery, CacheScope,
+    JudgeDetailRefresh, JudgeRefreshOptions, JudgeSubmissionStatus, OfflineReadError,
+    OfflineRepository, Term, Week,
 };
+
+#[derive(Clone, Default)]
+pub(super) enum CalendarResponse {
+    #[default]
+    NoSelection,
+    Ready,
+    Unauthorized,
+    NetworkFailure,
+    Ambiguous,
+    ClearCache(OfflineCache),
+    Cancel(Arc<std::sync::atomic::AtomicBool>),
+}
+
+impl ScanTransport {
+    pub(super) fn calendar_response(
+        &self,
+        request: &HttpRequest,
+        url: &url::Url,
+    ) -> Result<HttpResponse> {
+        let mode = self.calendar.lock().unwrap().clone();
+        let response = |status, body| sso_fixture_response(status, request.url.clone(), body);
+        if url.path().ends_with("schoolCalendars.do") {
+            let fixture = include_bytes!("../../../../../fixtures/readonly/schedule-terms.json");
+            let body = match mode {
+                CalendarResponse::NoSelection => br#"{"code":"0","datas":[]}"#.to_vec(),
+                CalendarResponse::Ambiguous => {
+                    let mut body: serde_json::Value = serde_json::from_slice(fixture).unwrap();
+                    let mut second = body["datas"][0].clone();
+                    second["itemCode"] = "2025-2026-2".into();
+                    body["datas"].as_array_mut().unwrap().push(second);
+                    serde_json::to_vec(&body).unwrap()
+                }
+                CalendarResponse::Cancel(cancelled) => {
+                    cancelled.store(true, Ordering::SeqCst);
+                    fixture.to_vec()
+                }
+                CalendarResponse::Ready
+                | CalendarResponse::Unauthorized
+                | CalendarResponse::NetworkFailure
+                | CalendarResponse::ClearCache(_) => fixture.to_vec(),
+            };
+            return Ok(response(200, body));
+        }
+        assert_eq!(url.query(), Some("termCode=2025-2026-1"));
+        match mode {
+            CalendarResponse::Unauthorized => return Ok(response(401, Vec::new())),
+            CalendarResponse::NetworkFailure => {
+                return Err(ubaa_core::facade::UbaaError::new(
+                    ErrorCode::NetworkError,
+                    ubaa_core::facade::ErrorKind::Network,
+                    true,
+                    "合成校历网络故障",
+                ));
+            }
+            CalendarResponse::ClearCache(cache) => {
+                cache.clear().unwrap();
+            }
+            CalendarResponse::Ready => {}
+            CalendarResponse::NoSelection
+            | CalendarResponse::Ambiguous
+            | CalendarResponse::Cancel(_) => {
+                panic!("没有唯一选中的学期")
+            }
+        }
+        let now = chrono::Utc::now();
+        let fixture = include_str!("../../../../../fixtures/readonly/schedule-weeks.json")
+            .replace(
+                "2026-02-23",
+                &(now - chrono::Duration::days(3))
+                    .format("%Y-%m-%d")
+                    .to_string(),
+            )
+            .replace(
+                "2026-03-01",
+                &(now + chrono::Duration::days(3))
+                    .format("%Y-%m-%d")
+                    .to_string(),
+            );
+        Ok(response(200, fixture.into_bytes()))
+    }
+}
 
 fn seed_calendar(repository: &mut OfflineRepository, expired: bool) {
     let now = chrono::Utc::now() - chrono::Duration::days(if expired { 60 } else { 0 });
@@ -70,14 +153,264 @@ async fn run(
         )
         .await
         .unwrap();
+    assert_eq!(plan.resolution().mode, ConnectionMode::Direct);
     loop {
         let result = client.next_judge_refresh(&mut plan).await.unwrap();
+        assert_eq!(result.resolution.mode, ConnectionMode::Direct);
         assert_eq!(result.save_error, None);
         if result.batch.finished {
             assert!(result.batch.complete);
             return result.summaries;
         }
     }
+}
+
+fn calendar_requests(transport: &ScanTransport) -> Vec<&'static str> {
+    transport
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .filter_map(|request| {
+            if request.url.contains("schoolCalendars.do") {
+                Some("Terms")
+            } else if request.url.contains("getTermWeeks.do") {
+                Some("Weeks")
+            } else {
+                None
+            }
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn 索引附带的往期详情被筛除后仍按键交付预取结果() {
+    let (root, mut client, cache, transport) = setup("judge-filtered-index-detail");
+    transport.assignment_count.store(3, Ordering::SeqCst);
+    transport.historical_details.store(true, Ordering::SeqCst);
+    transport.semester_details.store(true, Ordering::SeqCst);
+    run(&mut client, &cache, true).await;
+
+    *transport.calendar.lock().unwrap() = CalendarResponse::Ready;
+    transport.embedded_detail.store(true, Ordering::SeqCst);
+    transport.historical_details.store(false, Ordering::SeqCst);
+    transport.assignment_count.store(5, Ordering::SeqCst);
+    let before = detail_request_count(&transport);
+    let mut plan = client
+        .begin_judge_refresh(
+            &cache,
+            JudgeRefreshOptions {
+                refresh_indices: true,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+    let index = client.next_judge_refresh(&mut plan).await.unwrap();
+    assert_eq!(index.batch.kind, JudgeScanKind::Assignments);
+    assert_eq!(index.batch.course_id.as_deref(), Some("12"));
+    assert_eq!(index.batch.assignments.len(), 3);
+    let details = client.next_judge_refresh(&mut plan).await.unwrap();
+    assert_eq!(detail_request_count(&transport) - before, 2);
+    assert_eq!(details.save_error, None);
+    for id in ["104", "105"] {
+        assert!(
+            details
+                .summaries
+                .iter()
+                .any(|item| item.assignment_id == id)
+        );
+        assert!(
+            cache
+                .read_judge_detail(ConnectionMode::Direct, "12".into(), id.into())
+                .unwrap()
+                .is_some()
+        );
+    }
+
+    drop((plan, client, cache));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 冷启动静默补齐校历后跳过已确认往期课() {
+    let (root, mut client, cache, transport) = setup("judge-calendar-autofill");
+    transport.historical_details.store(true, Ordering::SeqCst);
+    run(&mut client, &cache, true).await;
+    assert_eq!(calendar_requests(&transport), Vec::<&str>::new());
+    assert!(
+        cache
+            .read_academic(ConnectionMode::Direct, &AcademicQuery::Terms)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        cache
+            .read(
+                &CacheScope {
+                    route: ConnectionMode::Direct,
+                    query: CacheQuery::JudgeCourseReview {
+                        course_id: "12".into()
+                    },
+                },
+                chrono::Utc::now().timestamp()
+            )
+            .unwrap()
+            .is_some()
+    );
+    transport.historical_details.store(false, Ordering::SeqCst);
+    transport.semester_details.store(true, Ordering::SeqCst);
+    *transport.calendar.lock().unwrap() = CalendarResponse::Ready;
+    transport.requests.lock().unwrap().clear();
+
+    assert_eq!(run(&mut client, &cache, false).await, Vec::new());
+    assert_eq!(calendar_requests(&transport), ["Terms", "Weeks"]);
+    assert!(
+        cache
+            .read_academic(
+                ConnectionMode::Direct,
+                &AcademicQuery::Weeks {
+                    term: "2025-2026-1".into(),
+                }
+            )
+            .unwrap()
+            .is_some()
+    );
+    assert!(!transport.requests.lock().unwrap().iter().any(|request| {
+        request.url.ends_with("courseID=12") || request.url.ends_with("courseID=13")
+    }));
+    assert_eq!(detail_request_count(&transport), 0);
+    drop((client, cache));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 校历补齐失败或选中学期不唯一时沿用本地兜底() {
+    for (label, response, expected) in [
+        (
+            "network",
+            CalendarResponse::NetworkFailure,
+            &["Terms", "Weeks"][..],
+        ),
+        (
+            "unauthorized",
+            CalendarResponse::Unauthorized,
+            &["Terms", "Weeks"][..],
+        ),
+        ("ambiguous", CalendarResponse::Ambiguous, &["Terms"][..]),
+    ] {
+        let (root, mut client, cache, transport) = setup(&format!("judge-calendar-{label}"));
+        transport.semester_details.store(true, Ordering::SeqCst);
+        run(&mut client, &cache, true).await;
+        let when = chrono::Utc::now();
+        let query = CacheScope {
+            route: ConnectionMode::Direct,
+            query: CacheQuery::JudgeDetail {
+                course_id: "12".into(),
+                assignment_id: "101".into(),
+            },
+        };
+        let mut record = cache.read(&query, when.timestamp()).unwrap().unwrap();
+        let CachePayload::JudgeDetail(detail) = &mut record.payload else {
+            panic!()
+        };
+        detail.submission_status = JudgeSubmissionStatus::Unsubmitted;
+        detail.start_time = Some(
+            (when - chrono::Duration::days(60))
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string(),
+        );
+        detail.due_time = Some(
+            (when - chrono::Duration::days(45))
+                .format("%Y-%m-%d %H:%M:%S")
+                .to_string(),
+        );
+        let mut repository = OfflineRepository::open(
+            &root,
+            "0123456789abcdef0123456789abcdef",
+            CacheKey::new([9; 32]),
+            CacheLimits::default(),
+        )
+        .unwrap();
+        let ticket = repository.begin_read(query).unwrap();
+        repository
+            .publish(
+                &ticket,
+                record.payload,
+                when.timestamp(),
+                CacheCompleteness::Complete,
+            )
+            .unwrap();
+        *transport.calendar.lock().unwrap() = response;
+        transport.requests.lock().unwrap().clear();
+
+        let summaries = run(&mut client, &cache, false).await;
+        assert_eq!(summaries.len(), 3, "{label}");
+        assert_eq!(calendar_requests(&transport), expected, "{label}");
+        let requests = transport.requests.lock().unwrap();
+        assert!(
+            !requests.iter().any(|r| r.url.ends_with("assignID=101")),
+            "{label}"
+        );
+        assert!(
+            requests.iter().any(|r| r.url.ends_with("assignID=102")),
+            "{label}"
+        );
+        drop(requests);
+        drop((repository, client, cache));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn 补校历期间清除缓存仍使希冀刷新失效() {
+    let (root, mut client, cache, transport) = setup("judge-calendar-clear-cache");
+    *transport.calendar.lock().unwrap() = CalendarResponse::ClearCache(cache.clone());
+    let result = client
+        .begin_judge_refresh(&cache, JudgeRefreshOptions::default())
+        .await;
+    assert!(matches!(
+        result,
+        Err(OfflineReadError::Cache(CacheError::Superseded))
+    ));
+    assert_eq!(calendar_requests(&transport), ["Terms", "Weeks"]);
+    assert_eq!(detail_request_count(&transport), 0);
+    drop((client, cache));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 补校历期间取消后不读取教学周也不发布学期() {
+    let (root, mut client, cache, transport) = setup("judge-calendar-cancel");
+    let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    *transport.calendar.lock().unwrap() = CalendarResponse::Cancel(cancelled.clone());
+    let result = ubaa_core::facade::with_operation_control(
+        move || {
+            if cancelled.load(Ordering::SeqCst) {
+                return Err(ubaa_core::facade::UbaaError::new(
+                    ErrorCode::InvalidInput,
+                    ubaa_core::facade::ErrorKind::Input,
+                    false,
+                    "合成取消信号",
+                ));
+            }
+            Ok(())
+        },
+        client.begin_judge_refresh(&cache, JudgeRefreshOptions::default()),
+    )
+    .await;
+    assert!(
+        matches!(result, Err(OfflineReadError::Read(error)) if error.error.code == ErrorCode::InvalidInput)
+    );
+    assert_eq!(calendar_requests(&transport), ["Terms"]);
+    assert!(
+        cache
+            .read_academic(ConnectionMode::Direct, &AcademicQuery::Terms)
+            .unwrap()
+            .is_none()
+    );
+    drop((client, cache));
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[test]

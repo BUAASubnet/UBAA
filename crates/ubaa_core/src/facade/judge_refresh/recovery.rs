@@ -62,11 +62,15 @@ impl UbaaClient {
             return finish_shared(refresh, Some(record), false);
         }
         let cancellation = refresh.scan.cancellation();
-        let mut replacement = self
-            .begin_judge_refresh_with_ticket(&cache, refresh.options.clone(), Some(ticket))
+        let replacement = self
+            .begin_judge_refresh_with_ticket(
+                &cache,
+                refresh.options.clone(),
+                Some(ticket),
+                Some(cancellation),
+            )
             .await?;
         self.validate_judge_owner(&refresh.scan)?;
-        replacement.scan.cancellation = cancellation;
         *refresh = replacement;
         loop {
             let batch = self.advance_judge_refresh(refresh).await?;

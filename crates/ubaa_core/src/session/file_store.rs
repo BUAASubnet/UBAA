@@ -147,6 +147,7 @@ impl FileSessionStore {
     /// # Errors
     ///
     /// schema 无效或无法安全锁定、编码、写入会话文件时返回错误。
+    #[cfg(any(test, feature = "test-contract"))]
     pub fn compare_exchange_dual(
         &self,
         expected_revision: u64,

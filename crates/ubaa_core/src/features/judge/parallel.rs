@@ -38,6 +38,16 @@ impl PreparedDetail {
             && self.key.1 == assignment.assignment_id
     }
 
+    pub(crate) fn requires_network(
+        &self,
+        may_fallback: impl FnOnce(&Result<JudgeAssignmentDetail>, Option<&str>) -> bool,
+    ) -> bool {
+        self.result
+            .as_ref()
+            .is_err_and(|error| error.code == crate::error::ErrorCode::AuthenticationRequired)
+            || may_fallback(&self.result, self.failure_domain.as_deref())
+    }
+
     pub(crate) async fn finish(
         self,
         runtime: &mut ClientRuntime,

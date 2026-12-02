@@ -12,28 +12,12 @@ impl UbaaClient {
             let network = self.network_control();
             let runtime = self.runtime_for(plan.resolution.mode);
             let state = runtime.feature_state();
-            let force = plan.options.full_refresh
-                || plan.options.detail_refresh == crate::facade::JudgeDetailRefresh::RefreshActive
-                || plan.options.keys.is_some();
             let assignments: Vec<_> = plan
                 .cursor
                 .pending_assignments()
                 .iter()
                 .take(4)
-                .take_while(|a| {
-                    !plan.cursor.has_prepared(a)
-                        && (force
-                            || state
-                                .judge
-                                .detail(
-                                    state.judge.generation(),
-                                    &a.course_id,
-                                    &a.assignment_id,
-                                    std::time::Instant::now(),
-                                    std::time::Duration::from_mins(2),
-                                )
-                                .is_none())
-                })
+                .take_while(|a| !plan.cursor.has_prepared(a) && !plan.reusable_detail(&state, a))
                 .cloned()
                 .collect();
             if assignments.len() >= 2 {

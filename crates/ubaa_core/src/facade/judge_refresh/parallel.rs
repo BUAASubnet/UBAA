@@ -11,6 +11,17 @@ pub(super) struct DetailReads {
     pub(super) pending: VecDeque<(CacheReadTicket, PreparedDetail)>,
 }
 impl DetailReads {
+    pub(super) fn position(&self, query: &CacheQuery) -> Option<usize> {
+        self.pending
+            .iter()
+            .position(|(ticket, _)| &ticket.scope().query == query)
+    }
+
+    fn take(&mut self, query: &CacheQuery) -> Option<(CacheReadTicket, PreparedDetail)> {
+        self.position(query)
+            .and_then(|index| self.pending.remove(index))
+    }
+
     pub(super) fn forget(&mut self, query: &CacheQuery) {
         self.pending
             .retain(|(ticket, _)| &ticket.scope().query != query);
@@ -40,13 +51,8 @@ impl UbaaClient {
             course_id: assignment.course_id.clone(),
             assignment_id: assignment.assignment_id.clone(),
         };
-        if let Some(index) = refresh
-            .parallel
-            .pending
-            .iter()
-            .position(|(ticket, _)| ticket.scope().query == query)
-        {
-            return Ok(refresh.parallel.pending.remove(index));
+        if let Some(prepared) = refresh.parallel.take(&query) {
+            return Ok(Some(prepared));
         }
         if refresh.options.current_assignment.is_some() {
             return Ok(None);
@@ -87,8 +93,37 @@ impl UbaaClient {
             .parallel
             .pending
             .extend(tickets.into_iter().zip(results));
-        Ok(refresh.parallel.pending.pop_front())
+        Ok(refresh.parallel.take(&query))
     }
+}
+
+pub(super) fn collect_index_details(refresh: &mut JudgeRefresh) -> Result<(), OfflineReadError> {
+    for prepared in refresh.scan.cursor.drain_prepared() {
+        let route = refresh.scan.resolution.mode;
+        if !refresh
+            .scan
+            .cursor
+            .pending_assignments()
+            .iter()
+            .any(|assignment| prepared.matches(route, assignment))
+        {
+            continue;
+        }
+        let scope = CacheScope {
+            route,
+            query: CacheQuery::JudgeDetail {
+                course_id: prepared.key.0.clone(),
+                assignment_id: prepared.key.1.clone(),
+            },
+        };
+        let ticket = refresh
+            .scan
+            .cache
+            .repository(|repo| repo.begin_read_guarded(scope, &refresh.scan.ticket))
+            .map_err(OfflineReadError::Cache)?;
+        refresh.parallel.pending.push_back((ticket, prepared));
+    }
+    Ok(())
 }
 
 fn pending_requests(
@@ -96,7 +131,7 @@ fn pending_requests(
 ) -> Result<Vec<(crate::domain::Assignment, CacheScope)>, OfflineReadError> {
     let now = chrono::Utc::now().timestamp();
     let mut assignments = Vec::new();
-    for assignment in refresh.scan.cursor.pending_assignments().iter().take(4) {
+    for assignment in refresh.scan.cursor.pending_assignments() {
         if refresh.scan.cursor.has_prepared(assignment) {
             break;
         }
@@ -107,15 +142,10 @@ fn pending_requests(
                 assignment_id: assignment.assignment_id.clone(),
             },
         };
-        if refresh
-            .parallel
-            .pending
-            .iter()
-            .any(|(ticket, _)| ticket.scope().query == scope.query)
-        {
+        if refresh.parallel.position(&scope.query).is_some() {
             break;
         }
-        // 首项已经过缓存判定，后续遇到可复用项便结束本组。
+        // 首项已经过缓存判定，后续可复用项留给游标按顺序消费。
         if !assignments.is_empty() {
             match refresh.scan.cache.read(&scope, now) {
                 Ok(Some(record))
@@ -128,13 +158,16 @@ fn pending_requests(
                             now,
                         ) =>
                 {
-                    break;
+                    continue;
                 }
                 Err(error) => remember_save(&mut refresh.save_error, Err::<(), _>(error))?,
                 _ => {}
             }
         }
         assignments.push((assignment.clone(), scope));
+        if assignments.len() == 4 {
+            break;
+        }
     }
     Ok(assignments)
 }

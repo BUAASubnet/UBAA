@@ -1,12 +1,12 @@
 //! 无持久缓存时也按完整选课步骤让位，不借用第二个会话或复制Cookie。
 use super::{
-    Arc, AtomicBool, Course, JudgeScanBatch, JudgeScanCancellation, JudgeScanCursor, JudgeScanKind,
-    OfflineReadError, Ordering, ReadonlyFeature, RouteFeatureState, RouteResolution, UbaaClient,
-    Weak, scan,
+    Arc, Assignment, AtomicBool, Course, JudgeScanBatch, JudgeScanCancellation, JudgeScanCursor,
+    JudgeScanKind, OfflineReadError, Ordering, ReadonlyFeature, RouteFeatureState, RouteResolution,
+    UbaaClient, Weak, scan,
 };
 use crate::facade::{
-    CacheError, ErrorCode, ErrorKind, JudgeAssignmentKey, JudgeAssignmentSummary, RoutedError,
-    UbaaError,
+    CacheError, ErrorCode, ErrorKind, JudgeAssignmentKey, JudgeAssignmentSummary,
+    JudgeDetailRefresh, RoutedError, UbaaError, judge_refresh::policy,
 };
 use std::collections::{BTreeMap, HashSet};
 
@@ -14,8 +14,8 @@ use std::collections::{BTreeMap, HashSet};
 pub struct JudgeOnlineOptions {
     pub include_expired: bool,
     pub refresh_indices: bool,
-    /// 无持久历史依据时，主动核验所有详情。
-    pub detail_refresh: crate::facade::JudgeDetailRefresh,
+    /// 主动核验详情，允许复用短期内存中已完结或截止超过 30 天的作业。
+    pub detail_refresh: JudgeDetailRefresh,
     pub full_refresh: bool,
     /// 本机账号仍存在而密钥不可用时也必须核对身份；不发送给学校。
     pub expected_identity: Option<String>,
@@ -52,6 +52,27 @@ impl JudgeOnlineScan {
     pub fn cancellation(&self) -> JudgeScanCancellation {
         self.cancellation.clone()
     }
+    fn reusable_detail(&self, state: &RouteFeatureState, assignment: &Assignment) -> bool {
+        !self.options.full_refresh
+            && self.options.keys.is_none()
+            && state
+                .judge
+                .detail(
+                    self.generation,
+                    &assignment.course_id,
+                    &assignment.assignment_id,
+                    std::time::Instant::now(),
+                    std::time::Duration::from_mins(2),
+                )
+                .is_some_and(|detail| {
+                    policy::matches_assignment(&detail, assignment)
+                        && (self.options.detail_refresh != JudgeDetailRefresh::RefreshActive || {
+                            let now = chrono::Utc::now().timestamp();
+                            policy::is_settled(&detail, now)
+                                || policy::past_fallback_deadline(&detail, now)
+                        })
+                })
+    }
     fn progress(&self, mut batch: JudgeScanBatch) -> JudgeOnlineProgress {
         batch.finished = self.cursor.finished();
         batch.failed_courses = self.cursor.failed_courses();
@@ -63,7 +84,7 @@ impl JudgeOnlineScan {
             .filter(|item| {
                 self.options.include_expired
                     || self.options.keys.is_some()
-                    || !crate::facade::judge_refresh::policy::historical_summary(item, now)
+                    || !policy::historical_summary(item, now)
             })
             .cloned()
             .collect();
@@ -199,17 +220,27 @@ impl UbaaClient {
         };
         batch.course_id = Some(course.course_id.clone());
         let prepared = self.prepare_online_judge_details(plan).await?;
+        let refresh_active = plan.options.detail_refresh == JudgeDetailRefresh::RefreshActive;
+        let force_fresh = plan.options.full_refresh
+            || plan.options.keys.is_some()
+            || match plan.cursor.current_assignment() {
+                Some(assignment) if refresh_active => {
+                    prepared.is_some()
+                        || !plan.reusable_detail(
+                            &self.runtime_for(plan.resolution.mode).feature_state(),
+                            assignment,
+                        )
+                }
+                Some(_) => false,
+                None => refresh_active || plan.options.refresh_indices,
+            };
         let (resolution, read, activated) = self
             .read_judge_batch(
                 plan.resolution,
                 &course,
                 plan.cursor.current_assignment(),
                 plan.activated,
-                plan.options.full_refresh
-                    || plan.options.detail_refresh
-                        == crate::facade::JudgeDetailRefresh::RefreshActive
-                    || plan.options.keys.is_some()
-                    || (plan.options.refresh_indices && plan.cursor.current_assignment().is_none()),
+                force_fresh,
                 prepared,
             )
             .await;

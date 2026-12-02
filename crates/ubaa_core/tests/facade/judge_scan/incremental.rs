@@ -1,6 +1,7 @@
 use super::*;
 use ubaa_core::facade::{
-    CacheCompleteness, CachePayload, CacheQuery, CacheScope, JudgeRefreshOptions, OfflineRepository,
+    CacheCompleteness, CachePayload, CacheQuery, CacheScope, JudgeAssignmentKey, JudgeRefreshBatch,
+    JudgeRefreshOptions, OfflineRepository,
 };
 
 async fn refresh(client: &mut UbaaClient, cache: &OfflineCache) -> i64 {
@@ -22,6 +23,146 @@ async fn refresh(client: &mut UbaaClient, cache: &OfflineCache) -> i64 {
             return batch.summary_fetched_at;
         }
     }
+}
+
+async fn course_a_index(
+    client: &mut UbaaClient,
+    cache: &OfflineCache,
+    options: JudgeRefreshOptions,
+) -> JudgeRefreshBatch {
+    let mut plan = client.begin_judge_refresh(cache, options).await.unwrap();
+    let mut index = None;
+    loop {
+        let batch = client.next_judge_refresh(&mut plan).await.unwrap();
+        assert_eq!(batch.save_error, None);
+        let finished = batch.batch.finished;
+        if finished {
+            assert!(batch.batch.complete);
+        }
+        if batch.batch.kind == JudgeScanKind::Assignments
+            && batch.batch.course_id.as_deref() == Some("12")
+        {
+            index = Some(batch);
+        }
+        if finished {
+            return index.unwrap();
+        }
+    }
+}
+
+fn age_course_a_index(cache: &OfflineCache, repo: &mut OfflineRepository, age: i64, ttl: i64) {
+    let now = chrono::Utc::now().timestamp();
+    let at = now - age;
+    let index_scope = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::JudgeAssignments {
+            course_id: "12".into(),
+        },
+    };
+    let index = cache.read(&index_scope, now).unwrap().unwrap();
+    let ticket = repo.begin_read(index_scope.clone()).unwrap();
+    repo.publish(&ticket, index.payload, at, CacheCompleteness::Complete)
+        .unwrap();
+    let index = cache.read(&index_scope, now).unwrap().unwrap();
+    let review_scope = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::JudgeCourseReview {
+            course_id: "12".into(),
+        },
+    };
+    let mut review = cache.read(&review_scope, now).unwrap().unwrap();
+    let CachePayload::JudgeCourseReview(metadata) = &mut review.payload else {
+        panic!("需要完整课程复查记录");
+    };
+    metadata.index_revision = index.revision;
+    metadata.index_checked_at = at;
+    metadata.next_index_check_at = at + ttl;
+    let ticket = repo.begin_read(review_scope).unwrap();
+    repo.publish(&ticket, review.payload, at, CacheCompleteness::Complete)
+        .unwrap();
+}
+
+async fn verify_automatic_index_review(empty: bool, ttl: i64) {
+    let (root, mut client, cache, transport) = setup(&format!("judge-index-ttl-{empty}"));
+    transport.empty_course.store(empty, Ordering::SeqCst);
+    let initial = course_a_index(&mut client, &cache, JudgeRefreshOptions::default()).await;
+    assert!(!initial.reused);
+    assert_eq!(initial.batch.assignments.is_empty(), empty);
+    let review = cache
+        .read(
+            &CacheScope {
+                route: ConnectionMode::Direct,
+                query: CacheQuery::JudgeCourseReview {
+                    course_id: "12".into(),
+                },
+            },
+            chrono::Utc::now().timestamp(),
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(review.completeness, CacheCompleteness::Complete);
+    let CachePayload::JudgeCourseReview(metadata) = review.payload else {
+        panic!("需要完整课程复查记录");
+    };
+    assert_eq!(metadata.all_items_historical, empty);
+    assert_eq!(metadata.summaries.is_empty(), empty);
+
+    let mut repo = OfflineRepository::open(
+        &root,
+        "0123456789abcdef0123456789abcdef",
+        CacheKey::new([9; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap();
+    age_course_a_index(&cache, &mut repo, ttl - 60, ttl);
+    let fresh = course_a_index(&mut client, &cache, JudgeRefreshOptions::default()).await;
+    assert!(fresh.reused, "索引在复查期限内可复用");
+    assert_eq!(fresh.batch.assignments, initial.batch.assignments);
+    assert_eq!(
+        metadata.next_index_check_at - metadata.index_checked_at,
+        ttl
+    );
+
+    age_course_a_index(&cache, &mut repo, ttl + 60, ttl);
+    let expired = course_a_index(&mut client, &cache, JudgeRefreshOptions::default()).await;
+    assert!(!expired.reused, "到达复查期限后须读取新索引");
+
+    for options in [
+        JudgeRefreshOptions {
+            refresh_indices: true,
+            ..Default::default()
+        },
+        JudgeRefreshOptions {
+            full_refresh: true,
+            ..Default::default()
+        },
+        JudgeRefreshOptions {
+            preferred_course: Some("12".into()),
+            ..Default::default()
+        },
+        JudgeRefreshOptions {
+            current_assignment: Some(JudgeAssignmentKey {
+                course_id: "12".into(),
+                assignment_id: "101".into(),
+            }),
+            ..Default::default()
+        },
+    ] {
+        let forced = course_a_index(&mut client, &cache, options).await;
+        assert!(!forced.reused, "显式刷新仍重新读取索引");
+    }
+    drop((repo, client, cache));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 在读课程索引自动复用三十分钟() {
+    verify_automatic_index_review(false, 30 * 60).await;
+}
+
+#[tokio::test]
+async fn 空课程完整保存并自动复用一天() {
+    verify_automatic_index_review(true, 24 * 3600).await;
 }
 
 // 直接回填取得时间，模拟正常刷新间隔，不等待墙钟或延长请求期限。
@@ -363,6 +504,7 @@ fn 主动刷新保留有效历史详情但发现历史课程的新作业() {
 #[test]
 fn 同课程优先核验未提交作业而不是已提交作业() {
     let (root, mut client, cache, transport) = setup("judge-active-order");
+    transport.semester_details.store(true, Ordering::SeqCst);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -451,8 +593,9 @@ fn 同课程优先核验未提交作业而不是已提交作业() {
 }
 
 #[test]
-fn 无持久缓存的主动刷新也绕过内存详情缓存() {
+fn 无持久缓存的主动刷新仍绕过活跃详情的内存缓存() {
     let (root, mut client, cache, transport) = setup("judge-active-online");
+    transport.semester_details.store(true, Ordering::SeqCst);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
