@@ -41,6 +41,8 @@ pub struct BridgeAgendaContent {
     pub end: Option<BridgeAgendaTime>,
     pub all_day: bool,
     pub due: Option<BridgeAgendaTime>,
+    pub course_key: Option<String>,
+    pub course_name: Option<String>,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaDraft {

@@ -182,6 +182,46 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     );
   }
 
+  Widget _buildAgendaTab() => _courseEntries(
+    widget.agenda.term,
+    AgendaView(
+      signedIn: widget.user != null || widget.cacheAccountId != null,
+      service: widget.agenda.service,
+      prepareSync: widget.agenda.prepareSync,
+      syncScopeKey: widget.routePolicy,
+      failure: widget.agenda.failure,
+      scopeKey: (widget.cacheAccountId, widget.routePolicy),
+      projectionKey: (
+        widget.readCacheEpoch,
+        widget.businessCacheEpoch,
+        widget.agendaEpoch,
+      ),
+      route: agendaRoute(
+        widget.routePolicy,
+        widget.activeRoutes,
+        schoolRoute: widget.agendaSchoolRoute,
+      ),
+      term: widget.agenda.term,
+      todoRequest: _agendaTodoRequest,
+      initialDate: _takeAgendaDate(),
+      dateRequest: _widgetDateRequest,
+      visible:
+          _selectedIndex == UiDestination.agenda.index &&
+          _openedFeature == null,
+      agendaClock: widget.homeClock,
+      signinSnapshot: widget.snapshots[FeatureId.signin],
+      signinAccess: widget.signinAccess,
+      reminder:
+          _effectiveReminder ?? const YgdkReminderSettings(enabled: false),
+      onOpenSchool: _openHomeNavigation,
+      onRefreshSchool: () => _joinRefresh('home-core', widget.onRefresh),
+      onImportSchedule: _importAgendaSchedule,
+      onEnsureSchedule: widget.connecting ? null : widget.agenda.ensureSchedule,
+      onChanged: widget.agenda.onChanged,
+      onSaveFile: widget.agenda.saveFile,
+    ),
+  );
+
   Widget _buildTabPage(BuildContext context, int index) => switch (index) {
     0 => HomeView(
       onVisibilityChanged: widget.onHomeVisibilityChanged,
@@ -243,42 +283,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       onRefresh: () =>
           _joinRefresh('home', widget.onRefreshHome ?? widget.onRefresh),
     ),
-    2 => AgendaView(
-      signedIn: widget.user != null || widget.cacheAccountId != null,
-      service: widget.agenda.service,
-      prepareSync: widget.agenda.prepareSync,
-      syncScopeKey: widget.routePolicy,
-      failure: widget.agenda.failure,
-      scopeKey: (widget.cacheAccountId, widget.routePolicy),
-      projectionKey: (
-        widget.readCacheEpoch,
-        widget.businessCacheEpoch,
-        widget.agendaEpoch,
-      ),
-      route: agendaRoute(
-        widget.routePolicy,
-        widget.activeRoutes,
-        schoolRoute: widget.agendaSchoolRoute,
-      ),
-      term: widget.agenda.term,
-      todoRequest: _agendaTodoRequest,
-      initialDate: _takeAgendaDate(),
-      dateRequest: _widgetDateRequest,
-      visible:
-          _selectedIndex == UiDestination.agenda.index &&
-          _openedFeature == null,
-      agendaClock: widget.homeClock,
-      signinSnapshot: widget.snapshots[FeatureId.signin],
-      signinAccess: widget.signinAccess,
-      reminder:
-          _effectiveReminder ?? const YgdkReminderSettings(enabled: false),
-      onOpenSchool: _openHomeNavigation,
-      onRefreshSchool: () => _joinRefresh('home-core', widget.onRefresh),
-      onImportSchedule: _importAgendaSchedule,
-      onEnsureSchedule: widget.connecting ? null : widget.agenda.ensureSchedule,
-      onChanged: widget.agenda.onChanged,
-      onSaveFile: widget.agenda.saveFile,
-    ),
+    2 => _buildAgendaTab(),
     1 => _buildStudyRoot(),
     3 => FeatureGridView(
       onOpenCloudPrint: widget.cloudPrintService == null

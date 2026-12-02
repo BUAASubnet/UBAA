@@ -20,6 +20,8 @@ fn event() -> crate::domain::agenda::AgendaItem {
             end: Some(t("2026-11-05T10:00:00+08:00")),
             all_day: false,
             due: None,
+            course_key: None,
+            course_name: None,
         },
         t("2026-11-05T00:00:00+08:00"),
     )

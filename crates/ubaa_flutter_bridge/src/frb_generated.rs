@@ -23585,6 +23585,8 @@ impl SseDecode for crate::api::agenda::models::BridgeAgendaContent {
         let mut var_allDay = <bool>::sse_decode(deserializer);
         let mut var_due =
             <Option<crate::api::agenda::models::BridgeAgendaTime>>::sse_decode(deserializer);
+        let mut var_courseKey = <Option<String>>::sse_decode(deserializer);
+        let mut var_courseName = <Option<String>>::sse_decode(deserializer);
         return crate::api::agenda::models::BridgeAgendaContent {
             kind: var_kind,
             title: var_title,
@@ -23595,6 +23597,8 @@ impl SseDecode for crate::api::agenda::models::BridgeAgendaContent {
             end: var_end,
             all_day: var_allDay,
             due: var_due,
+            course_key: var_courseKey,
+            course_name: var_courseName,
         };
     }
 }
@@ -37173,6 +37177,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::agenda::models::BridgeAgendaC
             self.end.into_into_dart().into_dart(),
             self.all_day.into_into_dart().into_dart(),
             self.due.into_into_dart().into_dart(),
+            self.course_key.into_into_dart().into_dart(),
+            self.course_name.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -48560,6 +48566,8 @@ impl SseEncode for crate::api::agenda::models::BridgeAgendaContent {
         <Option<crate::api::agenda::models::BridgeAgendaTime>>::sse_encode(self.end, serializer);
         <bool>::sse_encode(self.all_day, serializer);
         <Option<crate::api::agenda::models::BridgeAgendaTime>>::sse_encode(self.due, serializer);
+        <Option<String>>::sse_encode(self.course_key, serializer);
+        <Option<String>>::sse_encode(self.course_name, serializer);
     }
 }
 

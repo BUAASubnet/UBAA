@@ -19156,8 +19156,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BridgeAgendaContent dco_decode_bridge_agenda_content(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 11)
+      throw Exception('unexpected arr length: expect 11 but see ${arr.length}');
     return BridgeAgendaContent(
       kind: dco_decode_bridge_agenda_kind(arr[0]),
       title: dco_decode_String(arr[1]),
@@ -19168,6 +19168,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       end: dco_decode_opt_box_autoadd_bridge_agenda_time(arr[6]),
       allDay: dco_decode_bool(arr[7]),
       due: dco_decode_opt_box_autoadd_bridge_agenda_time(arr[8]),
+      courseKey: dco_decode_opt_String(arr[9]),
+      courseName: dco_decode_opt_String(arr[10]),
     );
   }
 
@@ -29458,6 +29460,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     var var_end = sse_decode_opt_box_autoadd_bridge_agenda_time(deserializer);
     var var_allDay = sse_decode_bool(deserializer);
     var var_due = sse_decode_opt_box_autoadd_bridge_agenda_time(deserializer);
+    var var_courseKey = sse_decode_opt_String(deserializer);
+    var var_courseName = sse_decode_opt_String(deserializer);
     return BridgeAgendaContent(
       kind: var_kind,
       title: var_title,
@@ -29468,6 +29472,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       end: var_end,
       allDay: var_allDay,
       due: var_due,
+      courseKey: var_courseKey,
+      courseName: var_courseName,
     );
   }
 
@@ -42100,6 +42106,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_bridge_agenda_time(self.end, serializer);
     sse_encode_bool(self.allDay, serializer);
     sse_encode_opt_box_autoadd_bridge_agenda_time(self.due, serializer);
+    sse_encode_opt_String(self.courseKey, serializer);
+    sse_encode_opt_String(self.courseName, serializer);
   }
 
   @protected

@@ -1,6 +1,6 @@
 import 'package:clock/clock.dart' show clock;
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'format.dart';
 import '../../shared/dialogs/form_page.dart';
@@ -17,6 +17,7 @@ class AgendaEditor extends StatefulWidget {
     required this.now,
     required this.boundary,
     this.findConflicts,
+    this.courseHub,
   });
   final AgendaService service;
   final bool Function() isCurrent;
@@ -26,6 +27,7 @@ class AgendaEditor extends StatefulWidget {
   final DateTime now;
   final Widget Function(Widget) boundary;
   final Future<List<AgendaEntry>?> Function(AgendaContent)? findConflicts;
+  final ValueListenable<CourseHubSnapshot>? courseHub;
   @override
   State<AgendaEditor> createState() => _AgendaEditorState();
 }
@@ -39,6 +41,7 @@ class _AgendaEditorState extends State<AgendaEditor> {
   late bool _allDay, _undated;
   String _repeat = '不重复';
   String _color = '#5B6FCB';
+  String? _courseKey, _courseName;
   TeachingWeekPattern _pattern = TeachingWeekPattern.every;
   int _weekday = 1;
   bool _busy = false;
@@ -61,6 +64,10 @@ class _AgendaEditorState extends State<AgendaEditor> {
         original!.kind == AgendaKind.task &&
         original!.due == null;
     _color = original?.color ?? _color;
+    final key = original?.courseKey?.trim();
+    final name = original?.courseName?.trim();
+    _courseKey = key == null || key.isEmpty ? null : key;
+    _courseName = name == null || name.isEmpty ? null : name;
     if (widget.item?.rrule != null) _repeat = '自定义';
   }
 
@@ -396,6 +403,8 @@ class _AgendaEditorState extends State<AgendaEditor> {
       location: field('location', '').text.trim(),
       notes: field('notes', '').text.trim(),
       color: _color,
+      courseKey: _courseKey,
+      courseName: _courseName,
       allDay: _kind == AgendaKind.event && _allDay,
       start: start == null ? null : agendaTime(start),
       end: end == null ? null : agendaTime(end),
@@ -481,6 +490,61 @@ class _AgendaEditorState extends State<AgendaEditor> {
     }
   }
 
+  Widget _courseField() {
+    final source = widget.courseHub;
+    if (source == null) return _buildCourseDropdown(const []);
+    return ValueListenableBuilder<CourseHubSnapshot>(
+      valueListenable: source,
+      builder: (_, snapshot, _) => _buildCourseDropdown(snapshot.courses),
+    );
+  }
+
+  Widget _buildCourseDropdown(List<CourseHubCourse> courses) {
+    final seen = <String>{};
+    final items = <DropdownMenuItem<String?>>[
+      const DropdownMenuItem<String?>(value: null, child: Text('不关联课程')),
+    ];
+    for (final course in courses) {
+      if (!seen.add(course.key)) continue;
+      items.add(
+        DropdownMenuItem<String?>(
+          value: course.key,
+          child: Text(course.name, overflow: TextOverflow.ellipsis),
+        ),
+      );
+    }
+    if (_courseKey != null && !seen.contains(_courseKey)) {
+      items.add(
+        DropdownMenuItem<String?>(
+          value: _courseKey,
+          child: Text(
+            _courseName ?? _courseKey!,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: DropdownButtonFormField<String?>(
+        key: const ValueKey('agenda-editor-course'),
+        initialValue: _courseKey,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: '关联课程'),
+        items: items,
+        onChanged: _busy
+            ? null
+            : (value) => setState(() {
+                _courseKey = value;
+                _courseName = value == null
+                    ? null
+                    : (courses.where((c) => c.key == value).firstOrNull?.name ??
+                          _courseName);
+              }),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final now = widget.now;
@@ -488,7 +552,6 @@ class _AgendaEditorState extends State<AgendaEditor> {
     final single =
         widget.item?.rrule != null &&
         widget.scope == AgendaEditScope.thisOccurrence;
-    final theme = Theme.of(context);
     final title = widget.item == null ? '新建事项' : '编辑事项';
     final fields = <Widget>[
       SegmentedButton<AgendaKind>(
@@ -606,6 +669,7 @@ class _AgendaEditorState extends State<AgendaEditor> {
         ],
         if (_repeat != '不重复') text('skips', '跳过日期 / 假期（逗号分隔）', initialSkips),
       ],
+      if (widget.courseHub != null || _courseKey != null) _courseField(),
       text('location', '地点', content?.location ?? ''),
       text('notes', '备注', content?.notes ?? '', lines: 5, minLines: 2),
       section([colorPicker()]),
@@ -614,7 +678,7 @@ class _AgendaEditorState extends State<AgendaEditor> {
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(
             _error!,
-            style: TextStyle(color: theme.colorScheme.error),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         ),
     ];

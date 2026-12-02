@@ -432,3 +432,49 @@ fn entered_transaction_commits_or_rolls_back_before_deactivation() {
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[test]
+fn course_link_roundtrips_through_store_and_deserializes_legacy_json() {
+    let legacy_json = r#"{
+        "kind":"task",
+        "title":"旧版待办",
+        "location":null,
+        "notes":null,
+        "color":null,
+        "start":null,
+        "end":null,
+        "all_day":false,
+        "due":null
+    }"#;
+    let decoded: AgendaContent = serde_json::from_str(legacy_json).unwrap();
+    assert_eq!(decoded.course_key, None);
+    assert_eq!(decoded.course_name, None);
+
+    let root = root();
+    let store = open(&root);
+    let item = AgendaItem::new(
+        AgendaContent {
+            kind: AgendaKind::Task,
+            title: "课程作业待办".into(),
+            location: None,
+            notes: None,
+            color: None,
+            start: None,
+            end: None,
+            all_day: false,
+            due: Some(t("2026-03-26T23:59:00+08:00")),
+            course_key: Some("code:CS101".into()),
+            course_name: Some("计算机科学导论".into()),
+        },
+        t("2026-03-24T00:00:00+08:00"),
+    );
+    store.create(item.clone()).unwrap();
+    let loaded = store.get(item.id).unwrap().unwrap();
+    assert_eq!(loaded.content.course_key.as_deref(), Some("code:CS101"));
+    assert_eq!(
+        loaded.content.course_name.as_deref(),
+        Some("计算机科学导论")
+    );
+    drop(store);
+    std::fs::remove_dir_all(root).unwrap();
+}

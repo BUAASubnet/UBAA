@@ -214,6 +214,8 @@ struct Draft {
     #[serde(default)]
     all_day: bool,
     due: Option<String>,
+    course_key: Option<String>,
+    course_name: Option<String>,
     rrule: Option<String>,
     exdates: Option<Vec<String>>,
 }
@@ -229,6 +231,8 @@ impl Draft {
             end: self.end.as_deref().map(time).transpose()?,
             all_day: self.all_day,
             due: self.due.as_deref().map(time).transpose()?,
+            course_key: self.course_key.clone(),
+            course_name: self.course_name.clone(),
         })
     }
 }

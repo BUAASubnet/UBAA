@@ -81,6 +81,8 @@ impl TryFrom<BridgeAgendaContent> for core::AgendaContent {
             end: time(v.end)?,
             due: time(v.due)?,
             all_day: v.all_day,
+            course_key: v.course_key,
+            course_name: v.course_name,
         })
     }
 }
@@ -99,6 +101,8 @@ impl From<core::AgendaContent> for BridgeAgendaContent {
             end: v.end.map(Into::into),
             due: v.due.map(Into::into),
             all_day: v.all_day,
+            course_key: v.course_key,
+            course_name: v.course_name,
         }
     }
 }

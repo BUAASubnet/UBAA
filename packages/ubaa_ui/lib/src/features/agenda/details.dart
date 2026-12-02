@@ -153,6 +153,9 @@ extension AgendaDetails on AgendaViewState {
       run();
     }
 
+    final openCourse = CourseHubEntries.of(
+      context,
+    )?.course(entry.local?.content.courseKey);
     return AgendaDetailContent(
       key: ValueKey('${agendaEntryKey(entry)}:${entry.note}'),
       entry: entry,
@@ -170,6 +173,7 @@ extension AgendaDetails on AgendaViewState {
       onOpenSchool: () => action(
         () => widget.onOpenSchool(agendaNavigation(entry.school!.navigation)),
       ),
+      onOpenCourse: openCourse == null ? null : () => action(openCourse),
     );
   }
 

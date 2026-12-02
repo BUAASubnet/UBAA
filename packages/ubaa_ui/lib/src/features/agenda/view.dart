@@ -31,6 +31,7 @@ import '../../common/tag.dart';
 import '../signin/access.dart';
 import '../coursework/signin_qr_button.dart';
 import '../coursework/signin_qr_sheet.dart' show showSigninQrSheet;
+import '../course_hub/entries.dart';
 import '../../theme.dart';
 part 'details.dart';
 part 'export.dart';
@@ -439,6 +440,8 @@ class AgendaViewState extends State<AgendaView> {
     if (busy || !available) return;
     final token = editorGeneration.value;
     final initialService = service;
+    final entries = CourseHubEntries.of(context);
+    entries?.ensureLoaded?.call();
     bool editingCurrent() =>
         mounted &&
         token == editorGeneration.value &&
@@ -456,6 +459,7 @@ class AgendaViewState extends State<AgendaView> {
           occurrence: occurrence,
           scope: scope,
           now: now,
+          courseHub: entries?.source,
           findConflicts: (content) async {
             final start = agendaValue(content.start),
                 end = agendaValue(content.end);
@@ -500,7 +504,7 @@ class AgendaViewState extends State<AgendaView> {
     if (filter != '全部' &&
         !(filter == '作业' ? source.contains('作业') : filter == source))
       return false;
-    return '${agendaTitle(e)} ${e.note ?? ''} ${e.school?.subtitle ?? ''}'
+    return '${agendaTitle(e)} ${e.note ?? ''} ${e.local?.content.courseName ?? ''} ${e.school?.subtitle ?? ''}'
         .toLowerCase()
         .contains(search.toLowerCase());
   }

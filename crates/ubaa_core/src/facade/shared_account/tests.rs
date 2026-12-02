@@ -41,6 +41,8 @@ fn item() -> AgendaItem {
             end: None,
             all_day: false,
             due: None,
+            course_key: None,
+            course_name: None,
         },
         AgendaTime::new("2026-11-02T10:00:00+08:00".parse().unwrap()),
     )

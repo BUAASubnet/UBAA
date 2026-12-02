@@ -136,13 +136,15 @@
         "final String recurrenceId"
       ],
       "class BridgeAgendaContent": [
-        "const new ({required this.kind, required this.title, this.location, this.notes, this.color, this.start, this.end, required this.allDay, this.due})",
+        "const new ({required this.kind, required this.title, this.location, this.notes, this.color, this.start, this.end, required this.allDay, this.due, this.courseKey, this.courseName})",
         "final BridgeAgendaKind kind",
         "final BridgeAgendaTime? due",
         "final BridgeAgendaTime? end",
         "final BridgeAgendaTime? start",
         "final String title",
         "final String? color",
+        "final String? courseKey",
+        "final String? courseName",
         "final String? location",
         "final String? notes",
         "final bool allDay"
@@ -3951,5 +3953,5 @@
       ]
     }
   },
-  "version": 93
+  "version": 94
 }
