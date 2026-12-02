@@ -29,28 +29,6 @@ impl UbaaClient {
         crate::features::signin::parse_scan_qr(raw)
     }
 
-    /// 使用当前签到路线签名并提交一次扫码签到。
-    ///
-    /// # Errors
-    ///
-    /// 二维码、路线或认证不可用时在提交前返回错误。提交后无法判定结果时返回
-    /// `OutcomeUnknown`，调用方应只读核对今日状态。
-    pub async fn perform_signin_scan(
-        &mut self,
-        qr_content: &str,
-    ) -> RoutedResult<SigninActionResult> {
-        let qr = Self::parse_signin_scan_qr(qr_content).map_err(|error| RoutedError {
-            error,
-            resolution: None,
-        })?;
-        let resolution = self.resolve_write_route(ReadonlyFeature::Signin, None)?;
-        let ibuaa = self.ibuaa.clone();
-        let runtime = self.runtime_for(resolution.mode);
-        runtime.begin_non_idempotent_operation();
-        let result = crate::features::signin::perform_scan_signin(runtime, &ibuaa, &qr).await;
-        self.finish_routed_write(resolution, result)
-    }
-
     /// 选择一门博雅课程。
     ///
     /// # Errors

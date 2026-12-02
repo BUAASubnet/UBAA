@@ -1082,7 +1082,8 @@
         "Future<BridgeRoutedYgdkRecords> ygdkRecords ({required int page, required int size})",
         "Future<BridgeScheduleImportProgress> nextScheduleImport ({required BridgeScheduleImportTask task})",
         "Future<BridgeScheduleImportTask> beginScheduleImport ({required BridgeOfflineCache cache, required String term})",
-        "Future<BridgeSigninActionResult> performSigninScan ({required String qrContent})",
+        "Future<BridgeSigninActionResult> commitSigninScan ({required BridgeSigninScanPreparation preparation, required String qrContent})",
+        "Future<BridgeSigninScanPreparation> prepareSigninScan ()",
         "Future<BridgeSpocDetailScan> beginSpocDetailOnline ({String? expectedIdentity, required String assignmentId})",
         "Future<BridgeSpocDetailScan> beginSpocDetailScan ({required BridgeOfflineCache cache, required String assignmentId})",
         "Future<BridgeSpocDetailScanBatch> nextSpocDetailScan ({required BridgeSpocDetailScan task})",
@@ -3921,6 +3922,9 @@
       ]
     },
     "write/signin.dart": {
+      "abstract class BridgeSigninScanPreparation implements RustOpaqueInterface": [
+        "void cancel ()"
+      ],
       "class BridgeScannedSigninQr": [
         "const new ({required this.courseId, required this.timestamp})",
         "final String courseId",
@@ -3953,5 +3957,5 @@
       ]
     }
   },
-  "version": 94
+  "version": 95
 }

@@ -35,11 +35,10 @@ struct ScanSecret {
     sign_secret: Zeroizing<String>,
 }
 
-pub(crate) async fn perform_scan_signin(
+pub(crate) async fn prepare_scan_signin(
     runtime: &mut ClientRuntime,
     ibuaa: &IbuaaCoordinator,
-    qr: &ScannedSigninQr,
-) -> Result<SigninActionResult> {
+) -> Result<PreparedScan> {
     runtime.ensure_primary_client()?;
     crate::features::require_session(runtime)?;
     let code = fetch_oauth_code(runtime, ibuaa).await?;
@@ -60,8 +59,37 @@ pub(crate) async fn perform_scan_signin(
         secret
     };
 
-    let request = signed_scan_request(runtime, &credential, qr, &secret)?;
-    drop(secret);
+    let nonce = Zeroizing::new(
+        rand::rng()
+            .sample_iter(Alphanumeric)
+            .take(8)
+            .map(char::from)
+            .collect::<String>(),
+    );
+    let signature = scan_signature(&secret.sign_secret, &secret.taskid, &nonce);
+    Ok(PreparedScan {
+        credential,
+        taskid: secret.taskid,
+        nonce,
+        signature,
+    })
+}
+
+pub(crate) struct PreparedScan {
+    credential: SigninCredential,
+    taskid: Zeroizing<String>,
+    nonce: Zeroizing<String>,
+    signature: Zeroizing<String>,
+}
+
+pub(crate) async fn commit_scan_signin(
+    runtime: &mut ClientRuntime,
+    prepared: PreparedScan,
+    qr: &ScannedSigninQr,
+) -> Result<SigninActionResult> {
+    runtime.ensure_primary_client()?;
+    crate::features::require_session(runtime)?;
+    let request = signed_scan_request(runtime, &prepared, qr)?;
     let response = runtime.request_non_idempotent(request).await?;
     let final_url = Zeroizing::new(response.final_url);
     let body = Zeroizing::new(response.body);
@@ -136,27 +164,18 @@ fn extract_code(callback: &Url) -> Result<Zeroizing<String>> {
 
 fn signed_scan_request(
     runtime: &ClientRuntime,
-    credential: &SigninCredential,
+    prepared: &PreparedScan,
     qr: &ScannedSigninQr,
-    secret: &ScanSecret,
 ) -> Result<HttpRequest> {
-    let nonce = Zeroizing::new(
-        rand::rng()
-            .sample_iter(Alphanumeric)
-            .take(8)
-            .map(char::from)
-            .collect::<String>(),
-    );
-    let signature = scan_signature(&secret.sign_secret, &secret.taskid, &nonce);
     let mut url = Url::parse(&runtime.url(SIGNIN_SCAN_URL)?).map_err(|_| invalid_url())?;
     url.query_pairs_mut()
         .append_pair("courseSchedId", &qr.course_id)
         .append_pair("timestamp", &qr.timestamp)
-        .append_pair("id", &credential.user_id)
-        .append_pair("taskid", &secret.taskid)
-        .append_pair("nonce", &nonce)
-        .append_pair("signature", &signature);
-    Ok(session_post(url, credential))
+        .append_pair("id", &prepared.credential.user_id)
+        .append_pair("taskid", &prepared.taskid)
+        .append_pair("nonce", &prepared.nonce)
+        .append_pair("signature", &prepared.signature);
+    Ok(session_post(url, &prepared.credential))
 }
 
 pub(super) fn scan_signature(secret: &str, taskid: &str, nonce: &str) -> Zeroizing<String> {

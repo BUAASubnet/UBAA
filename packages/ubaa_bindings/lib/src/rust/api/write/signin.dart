@@ -6,7 +6,13 @@
 import '../../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `fmt`, `fmt`, `fmt`
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeSigninScanPreparation>>
+abstract class BridgeSigninScanPreparation implements RustOpaqueInterface {
+  /// 取消或关闭扫码时立即释放材料。
+  void cancel();
+}
 
 /// 已解析的二维码课程安排与毫秒时间戳。
 class BridgeScannedSigninQr {

@@ -10,6 +10,12 @@ abstract interface class SigninScanBackend {
   /// 仅在本机检查输入。
   ScannedSigninQr parseSigninScanQr(String raw);
 
-  /// 向当前账号提交一次，返回学校是否接受本次签到。
-  Future<bool> performSigninScan(String qrContent);
+  /// 在打开扫码界面前准备当前账号和路线的签名材料。
+  Future<SigninScanPreparation> prepareSigninScan();
+}
+
+/// 单次扫码准备句柄，宿主不能读取签名材料。
+abstract interface class SigninScanPreparation {
+  Future<bool> submit(String qrContent);
+  void cancel();
 }

@@ -12,10 +12,12 @@ extension AppControllerSigninScan on AppController {
     if (_signinScanInFlight) return false;
     final scope = internalCaptureSessionScope();
     final route = internalRoutePolicyGeneration;
+    int? preparedNetwork;
     bool current() =>
         scope.isCurrent &&
         internalPhase == AppPhase.home &&
-        route == internalRoutePolicyGeneration;
+        route == internalRoutePolicyGeneration &&
+        (preparedNetwork == null || preparedNetwork == internalNetworkRevision);
     if (!current()) return false;
     final backend = scope.backend;
     if (backend is! SigninScanBackend) {
@@ -25,7 +27,25 @@ extension AppControllerSigninScan on AppController {
     if (target.isEmpty) throw _signinScanError(UbaaErrorCode.invalidInput);
     final writer = backend as SigninScanBackend;
     _signinScanInFlight = true;
+    SigninScanPreparation? preparation;
+    void cancelIfStale() {
+      if (!current()) {
+        preparation?.cancel();
+      }
+    }
+
+    addListener(cancelIfStale);
     try {
+      if (!await _ensureSigninScanSession(current)) return false;
+
+      preparedNetwork = internalNetworkRevision;
+      try {
+        preparation = await writer.prepareSigninScan();
+      } on BackendException catch (error) {
+        if (!current()) return false;
+        throw UbaaErrorMapper.fromException(error);
+      }
+      if (!current()) return false;
       final String? raw;
       try {
         raw = await scan();
@@ -51,7 +71,7 @@ extension AppControllerSigninScan on AppController {
         () => internalWriteCoordinator.runConfirmedBatch(() async {
           if (!current()) return false;
           try {
-            if (!await writer.performSigninScan(qrContent)) {
+            if (!await preparation!.submit(qrContent)) {
               throw const BackendException(UbaaErrorCode.businessRejected);
             }
           } on BackendException catch (error) {
@@ -72,8 +92,30 @@ extension AppControllerSigninScan on AppController {
       }
       return current();
     } finally {
+      removeListener(cancelIfStale);
+      preparation?.cancel();
       _signinScanInFlight = false;
     }
+  }
+
+  /// 恢复过程只核验签到所需路线，不持有写入占用或提交签到。
+  Future<bool> _ensureSigninScanSession(bool Function() current) async {
+    try {
+      await internalAwaitNetworkReady();
+      if (!current()) return false;
+      await internalScheduleReadAuthentication(
+        FeatureId.signin,
+        ReadPriority.urgent,
+        current,
+        force: true,
+      );
+    } on ReadCancelled {
+      return false;
+    } on BackendException catch (error) {
+      if (!current()) return false;
+      throw UbaaErrorMapper.fromException(error);
+    }
+    return current();
   }
 }
 
@@ -83,8 +125,8 @@ UiError _signinScanError(UbaaErrorCode code) =>
 const _signinScanErrors = {
   UbaaErrorCode.authenticationRequired: UiError(
     code: UbaaErrorCode.authenticationRequired,
-    title: '扫码需要原生登录',
-    message: '扫码签到需要 i 北航原生登录会话。仍可使用左侧二维码按钮。',
+    title: '签到需要重新认证',
+    message: '签到所需的登录会话不可用，请重新登录后再扫码。仍可使用左侧二维码按钮。',
   ),
   UbaaErrorCode.outcomeUnknown: UiError(
     code: UbaaErrorCode.outcomeUnknown,

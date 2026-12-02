@@ -6,7 +6,7 @@ mod qr;
 #[path = "signin/scan.rs"]
 mod scan;
 pub(crate) use qr::{decode_qr_image, parse_scan_qr};
-pub(crate) use scan::perform_scan_signin;
+pub(crate) use scan::{PreparedScan, commit_scan_signin, prepare_scan_signin};
 
 #[cfg(test)]
 #[path = "signin/scan_tests.rs"]

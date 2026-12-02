@@ -201,3 +201,5 @@ pub use crate::agenda::{
 pub use crate::agenda::{AgendaSyncItemDeletion, AgendaSyncOverlayDeletion};
 
 pub use crate::agenda::{AgendaSyncAction, AgendaSyncReport, AgendaSyncStatus};
+
+pub use write::PreparedSigninScan;

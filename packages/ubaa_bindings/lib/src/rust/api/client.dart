@@ -539,6 +539,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeCommandLoginIdentity identity,
   });
 
+  /// 提交宿主已确认的签到二维码，消费准备时固定账号与路线的材料。
+  ///
+  /// # Errors
+  /// 输入、客户端、会话或路线异常时返回稳定错误，发送后无法确认结果时返回结果未知。
+  Future<BridgeSigninActionResult> commitSigninScan({
+    required BridgeSigninScanPreparation preparation,
+    required String qrContent,
+  });
+
   Future<BridgeWriteCommitResult> commitWrite({required String intentId});
 
   /// 复用原意图消费、实时资格与单次发送；释放原客户端锁前完成关联本地失效。
@@ -1013,14 +1022,6 @@ abstract class BridgeClient implements RustOpaqueInterface {
         raw: raw,
       );
 
-  /// 提交宿主已确认的签到二维码，使用当前账号与 Core 解析的路线。
-  ///
-  /// # Errors
-  /// 输入、客户端、会话或路线异常时返回稳定错误，发送后无法确认结果时返回结果未知。
-  Future<BridgeSigninActionResult> performSigninScan({
-    required String qrContent,
-  });
-
   /// 在线读取门户身份与学院，不写业务缓存。
   Future<BridgePortalProfileResult> portalProfile();
 
@@ -1079,6 +1080,11 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeWriteIntent> prepareSigninPerform({
     required BridgeSigninPerformRequest request,
   });
+
+  /// 打开扫码界面前完成授权并准备本次签名材料。
+  /// # Errors
+  /// 客户端、路线、会话或签名材料不可用时不返回句柄。
+  Future<BridgeSigninScanPreparation> prepareSigninScan();
 
   Future<BridgeWriteIntent> prepareSpocSubmitAssignment({
     required BridgeSpocSubmitAction action,

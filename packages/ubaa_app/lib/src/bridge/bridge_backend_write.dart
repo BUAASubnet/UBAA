@@ -68,14 +68,12 @@ mixin BridgeBackendWrite {
     }
   }
 
-  Future<bool> performSigninScan(String qrContent) async {
+  Future<SigninScanPreparation> prepareSigninScan() async {
     try {
-      final result = await _context.client.performSigninScan(
-        qrContent: qrContent,
-      );
-      return result.success;
+      final preparation = await _context.client.prepareSigninScan();
+      return _BridgeSigninScanPreparation(_context.client, preparation);
     } on BridgeError catch (error) {
-      throw BackendException(bridgeTypedErrorCode(error.code));
+      throw bridgeMapError(error);
     }
   }
 
@@ -136,4 +134,26 @@ mixin BridgeBackendWrite {
 
   Future<void> discardWriteIntent(String intentId) =>
       bridgeDiscardWriteIntent(_context, intentId);
+}
+
+final class _BridgeSigninScanPreparation implements SigninScanPreparation {
+  _BridgeSigninScanPreparation(this.client, this.preparation);
+  final BridgeClient client;
+  final BridgeSigninScanPreparation preparation;
+
+  @override
+  Future<bool> submit(String qrContent) async {
+    try {
+      final result = await client.commitSigninScan(
+        preparation: preparation,
+        qrContent: qrContent,
+      );
+      return result.success;
+    } on BridgeError catch (error) {
+      throw bridgeMapError(error);
+    }
+  }
+
+  @override
+  void cancel() => preparation.cancel();
 }

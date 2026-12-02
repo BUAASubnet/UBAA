@@ -139,6 +139,9 @@ final class _Backend
   }
 
   @override
+  Future<SigninScanPreparation> prepareSigninScan() async =>
+      _PreparedScan(this);
+
   Future<bool> performSigninScan(String qrContent) async {
     submitted.add(qrContent);
     return true;
@@ -166,4 +169,13 @@ final class _Backend
       ),
     ],
   );
+}
+
+final class _PreparedScan implements SigninScanPreparation {
+  _PreparedScan(this.backend);
+  final _Backend backend;
+  @override
+  Future<bool> submit(String content) => backend.performSigninScan(content);
+  @override
+  void cancel() {}
 }

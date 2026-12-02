@@ -1,11 +1,14 @@
 //! 扫码签到的本地解析与单次写入。
 
-use std::{panic::AssertUnwindSafe, sync::atomic::Ordering};
+use std::{
+    panic::AssertUnwindSafe,
+    sync::{Mutex, atomic::Ordering},
+};
 
 use futures_util::FutureExt;
-use ubaa_core::facade::{UbaaClient, UbaaError};
+use ubaa_core::facade::{PreparedSigninScan, UbaaClient, UbaaError};
 
-use crate::api::client::{BridgeClient, BridgeError, disposed_error, panic_error};
+use crate::api::client::{BridgeClient, BridgeError, catch_panic, disposed_error, panic_error};
 
 /// 已解析的二维码课程安排与毫秒时间戳。
 #[derive(Clone, Debug)]
@@ -20,6 +23,24 @@ pub struct BridgeSigninActionResult {
     pub code: i32,
     pub success: bool,
     pub message: String,
+}
+
+/// 本次扫码的单次准备句柄，签名材料不跨越 FFI。
+#[flutter_rust_bridge::frb(opaque)]
+#[derive(Debug)]
+pub struct BridgeSigninScanPreparation {
+    inner: Mutex<Option<PreparedSigninScan>>,
+}
+
+impl BridgeSigninScanPreparation {
+    /// 取消或关闭扫码时立即释放材料。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn cancel(&self) {
+        self.inner
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take();
+    }
 }
 
 impl BridgeClient {
@@ -48,12 +69,37 @@ impl BridgeClient {
         })
     }
 
-    /// 提交宿主已确认的签到二维码，使用当前账号与 Core 解析的路线。
+    /// 打开扫码界面前完成授权并准备本次签名材料。
+    /// # Errors
+    /// 客户端、路线、会话或签名材料不可用时不返回句柄。
+    pub async fn prepare_signin_scan(&self) -> Result<BridgeSigninScanPreparation, BridgeError> {
+        catch_panic(async {
+            let mut guard = self.inner.lock().await;
+            if self.is_disposed.load(Ordering::SeqCst) {
+                return Err(disposed_error());
+            }
+            let client = guard.as_mut().ok_or_else(disposed_error)?;
+            let prepared = client
+                .prepare_signin_scan()
+                .await
+                .map_err(BridgeError::from_routed)?;
+            if self.is_disposed.load(Ordering::SeqCst) {
+                return Err(disposed_error());
+            }
+            Ok(BridgeSigninScanPreparation {
+                inner: Mutex::new(Some(prepared.data)),
+            })
+        })
+        .await
+    }
+
+    /// 提交宿主已确认的签到二维码，消费准备时固定账号与路线的材料。
     ///
     /// # Errors
     /// 输入、客户端、会话或路线异常时返回稳定错误，发送后无法确认结果时返回结果未知。
-    pub async fn perform_signin_scan(
+    pub async fn commit_signin_scan(
         &self,
+        preparation: &BridgeSigninScanPreparation,
         qr_content: String,
     ) -> Result<BridgeSigninActionResult, BridgeError> {
         let mut observation = None;
@@ -63,9 +109,20 @@ impl BridgeClient {
                 return Err(disposed_error());
             }
             let client = guard.as_mut().ok_or_else(disposed_error)?;
+            let prepared = preparation
+                .inner
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+                .ok_or_else(|| {
+                    BridgeError::from_core(
+                        UbaaError::invalid_input("扫码准备已取消或已经使用"),
+                        None,
+                    )
+                })?;
             observation = Some(client.observe_write_boundary());
             let result = client
-                .perform_signin_scan(&qr_content)
+                .commit_signin_scan(prepared, &qr_content)
                 .await
                 .map_err(BridgeError::from_routed)?;
             Ok(BridgeSigninActionResult {

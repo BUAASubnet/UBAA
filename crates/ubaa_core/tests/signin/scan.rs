@@ -24,11 +24,53 @@ const SECRET_PATH: &str = "/app/course/get_sign_secret.action";
 const SUBMIT_PATH: &str = "/app/course/stu_scan_sign.action";
 
 #[tokio::test]
+async fn 准备只获取签名材料且扫码提交不再授权取密钥() {
+    let case = Case::new(
+        ConnectionMode::WebVpn,
+        true,
+        [],
+        Submit::Business(r#"{"STATUS":0}"#),
+    )
+    .await;
+    let mut client = case.client;
+    let prepared = client.prepare_signin_scan().await.unwrap().data;
+    assert_eq!(
+        case.state.lock().unwrap().events,
+        ["131", "login", "secret"]
+    );
+    let result = client.commit_signin_scan(prepared, QR).await.unwrap();
+    assert!(result.data.success);
+    assert_eq!(result.resolution.mode, ConnectionMode::WebVpn);
+    assert_eq!(
+        case.state.lock().unwrap().events,
+        ["131", "login", "secret", "submit"]
+    );
+}
+
+#[tokio::test]
+async fn 准备后切换路线或退出账号均不得提交() {
+    for logout in [false, true] {
+        let case = Case::new(ConnectionMode::Direct, true, [], Submit::Malformed).await;
+        let mut client = case.client;
+        let prepared = client.prepare_signin_scan().await.unwrap().data;
+        if logout {
+            client.logout().await.unwrap();
+        } else {
+            client
+                .set_default_route_policy(RoutePolicy::WebVpn)
+                .unwrap();
+        }
+        assert!(client.commit_signin_scan(prepared, QR).await.is_err());
+        assert!(!case.state.lock().unwrap().events.contains(&"submit"));
+    }
+}
+
+#[tokio::test]
 async fn 两条路线使用原生授权和业务会话签名提交() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let case = Case::new(route, true, [], Submit::Business(r#"{"STATUS":"success"}"#)).await;
         let mut client = case.client;
-        let result = client.perform_signin_scan(QR).await.unwrap();
+        let result = submit_prepared(&mut client).await.unwrap();
         assert!(result.data.success);
         assert_eq!(result.resolution.mode, route);
         assert_eq!(
@@ -53,7 +95,7 @@ async fn 原生会话过期后只用同账号票据续期并重试一次授权()
         native.reject_authorizations(rejections);
         let before = native.commands().len();
         let mut client = case.client;
-        let result = client.perform_signin_scan(QR).await;
+        let result = submit_prepared(&mut client).await;
         assert_eq!(&native.commands()[before..], [131, 3004, 10, 2251, 131]);
         if expected_success {
             assert!(result.unwrap().data.success);
@@ -92,7 +134,7 @@ async fn 重开客户端验票后可用同账号的加密票据扫码() {
         .await
         .unwrap();
     assert_eq!(case.fixture.native.commands().len(), before);
-    assert!(client.perform_signin_scan(QR).await.unwrap().data.success);
+    assert!(submit_prepared(&mut client).await.unwrap().data.success);
     assert_eq!(
         &case.fixture.native.commands()[before..],
         [3004, 10, 2251, 131]
@@ -116,7 +158,7 @@ async fn 业务会话过期只刷新一次且重新申请授权码() {
         )
         .await;
         let mut client = case.client;
-        let result = client.perform_signin_scan(QR).await;
+        let result = submit_prepared(&mut client).await;
         let state = case.state.lock().unwrap();
         let mut expected = vec!["131", "login", "secret", "login", "131", "secret"];
         if expected_success {
@@ -139,7 +181,7 @@ async fn 未知签名材料业务状态不触发会话刷新() {
     )
     .await;
     let mut client = case.client;
-    let error = client.perform_signin_scan(QR).await.unwrap_err().error;
+    let error = submit_prepared(&mut client).await.unwrap_err().error;
     assert_ne!(error.code, ErrorCode::OutcomeUnknown);
     assert_eq!(
         case.state.lock().unwrap().events,
@@ -151,7 +193,7 @@ async fn 未知签名材料业务状态不触发会话刷新() {
 async fn 普通统一认证回退后缺少原生会话时阻止提交() {
     let case = Case::new(ConnectionMode::Direct, false, [], Submit::Malformed).await;
     let mut client = case.client;
-    let error = client.perform_signin_scan(QR).await.unwrap_err().error;
+    let error = submit_prepared(&mut client).await.unwrap_err().error;
     assert_eq!(error.code, ErrorCode::AuthenticationRequired);
     assert!(error.message.contains("北航"));
     assert_eq!(case.state.lock().unwrap().events.as_slice(), &[] as &[&str]);
@@ -169,7 +211,7 @@ async fn 拒绝非预期授权回调和空授权码() {
         let case = Case::new(ConnectionMode::Direct, true, [], Submit::Malformed).await;
         case.fixture.native.replace_callback(callback);
         let mut client = case.client;
-        let error = client.perform_signin_scan(QR).await.unwrap_err().error;
+        let error = submit_prepared(&mut client).await.unwrap_err().error;
         assert_ne!(error.code, ErrorCode::OutcomeUnknown);
         assert!(
             !case
@@ -196,7 +238,7 @@ async fn 发送后异常结果未知且不会重放() {
     ] {
         let case = Case::new(ConnectionMode::Direct, true, [], submit).await;
         let mut client = case.client;
-        let error = client.perform_signin_scan(QR).await.unwrap_err().error;
+        let error = submit_prepared(&mut client).await.unwrap_err().error;
         assert_eq!(
             (error.code, error.retryable),
             (ErrorCode::OutcomeUnknown, false)
@@ -216,7 +258,7 @@ async fn 明确业务失败返回稳定结果() {
     ] {
         let case = Case::new(ConnectionMode::Direct, true, [], Submit::Business(response)).await;
         let mut client = case.client;
-        let result = client.perform_signin_scan(QR).await.unwrap().data;
+        let result = submit_prepared(&mut client).await.unwrap().data;
         assert!(!result.success);
         assert!(!result.message.contains("synthetic-upstream-message"));
         assert_eq!(
@@ -231,7 +273,7 @@ async fn 签名材料和原始扫码文本不会进入诊断导出() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let case = Case::new(route, true, [], Submit::Echo).await;
         let mut client = case.client;
-        assert!(client.perform_signin_scan(QR).await.unwrap().data.success);
+        assert!(submit_prepared(&mut client).await.unwrap().data.success);
         let report = client.raw_diagnostics().export_json();
         assert!(
             report.contains("serviceValidate"),
@@ -312,14 +354,22 @@ impl Case {
             ConnectionMode::Direct => RoutePolicy::Direct,
             ConnectionMode::WebVpn => RoutePolicy::WebVpn,
         };
-        let mut client = fixture.client_with_transport(
-            policy,
-            ScanTransport {
-                sso: fixture.sso.clone(),
-                state: state.clone(),
-                route,
-            },
-        );
+        let mut config = ubaa_core::facade::testing::RouteConfig::default();
+        config.default = policy;
+        config.save(&fixture.root).unwrap();
+        let transport = ScanTransport {
+            sso: fixture.sso.clone(),
+            state: state.clone(),
+            route,
+        };
+        let mut client = ubaa_core::facade::testing::with_routing_in_config_directory(
+            transport.clone(),
+            transport,
+            &fixture.root,
+            OffCampus,
+        )
+        .unwrap()
+        .with_ibuaa_transport(fixture.native.clone());
         let diagnostics = client.raw_diagnostics();
         #[cfg(feature = "local-maintainer-diagnostics")]
         diagnostics.enable_local_maintainer_capture();
@@ -487,4 +537,18 @@ fn query(url: &Url) -> BTreeMap<String, String> {
     let fields: BTreeMap<_, _> = url.query_pairs().into_owned().collect();
     assert_eq!(fields.len(), url.query_pairs().count());
     fields
+}
+
+struct OffCampus;
+impl ubaa_core::facade::testing::GatewayProbe for OffCampus {
+    fn probe(&self, _: std::time::Duration) -> ubaa_core::facade::NetworkState {
+        ubaa_core::facade::NetworkState::OffCampus
+    }
+}
+
+async fn submit_prepared(
+    client: &mut ubaa_core::facade::UbaaClient,
+) -> ubaa_core::facade::RoutedResult<ubaa_core::facade::SigninActionResult> {
+    let prepared = client.prepare_signin_scan().await?.data;
+    client.commit_signin_scan(prepared, QR).await
 }

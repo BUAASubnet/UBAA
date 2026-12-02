@@ -68,7 +68,7 @@ void main() {
     expect(qr.courseId, '排课甲');
     expect(qr.timestamp, '1700000000000');
 
-    expect(await backend.performSigninScan(raw), isFalse);
+    expect(await (await backend.prepareSigninScan()).submit(raw), isFalse);
     expect(client.writes, [raw]);
   });
 
@@ -76,7 +76,7 @@ void main() {
     final client = _SigninScanClient()..fails = true;
     final SigninScanBackend backend = BridgeBackend(client);
     await expectLater(
-      backend.performSigninScan('脱敏扫码样本'),
+      (await backend.prepareSigninScan()).submit('脱敏扫码样本'),
       throwsA(
         isA<BackendException>()
             .having((error) => error.code, '错误类型', UbaaErrorCode.outcomeUnknown)
@@ -146,11 +146,16 @@ final class _SigninScanApi implements RustLibApi {
 final class _SigninScanClient extends FixtureContractVersionClient {
   _SigninScanClient() : super(currentBridgeContractVersion);
 
+  @override
+  Future<BridgeSigninScanPreparation> prepareSigninScan() async =>
+      _Preparation();
+
   final writes = <String>[];
   bool fails = false;
 
   @override
-  Future<BridgeSigninActionResult> performSigninScan({
+  Future<BridgeSigninActionResult> commitSigninScan({
+    required BridgeSigninScanPreparation preparation,
     required String qrContent,
   }) async {
     writes.add(qrContent);
@@ -168,4 +173,11 @@ final class _SigninScanClient extends FixtureContractVersionClient {
       message: qrContent,
     );
   }
+}
+
+final class _Preparation implements BridgeSigninScanPreparation {
+  @override
+  void cancel() {}
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

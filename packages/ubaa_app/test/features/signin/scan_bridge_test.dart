@@ -1,0 +1,38 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+void main() {
+  test('扫码认证错误保留实际路线与验证码要求', () async {
+    final backend = BridgeBackend(_Client());
+    await expectLater(
+      backend.prepareSigninScan(),
+      throwsA(
+        isA<BackendException>()
+            .having((e) => e.code, '认证错误', UbaaErrorCode.authenticationRequired)
+            .having((e) => e.resolvedRoute, '实际路线', ConnectionMode.webvpn)
+            .having((e) => e.captchaRequired, '验证码要求', isTrue),
+      ),
+    );
+  });
+}
+
+class _Client implements BridgeClient {
+  @override
+  int contractVersion() => 95;
+
+  @override
+  Future<BridgeSigninScanPreparation> prepareSigninScan() async {
+    throw const BridgeError(
+      code: BridgeErrorCode.captchaRequired,
+      message: '合成验证码要求',
+      kind: BridgeErrorKind.authentication,
+      retryable: false,
+      resolvedRoute: BridgeConnectionMode.webVpn,
+    );
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}

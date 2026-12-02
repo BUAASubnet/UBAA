@@ -393,15 +393,12 @@ async fn 扫码签到保留所需路线认证错误与销毁状态() {
     )
     .await;
 
-    let error = client
-        .perform_signin_scan(QR_CONTENT.into())
-        .await
-        .unwrap_err();
+    let error = client.prepare_signin_scan().await.unwrap_err();
     assert_eq!(error.code, BridgeErrorCode::AuthenticationRequired);
     assert_eq!(error.resolved_route, Some(BridgeConnectionMode::Direct));
 
     let write_lock = client.inner.lock().await;
-    let mut pending = std::pin::pin!(client.perform_signin_scan(QR_CONTENT.into()));
+    let mut pending = std::pin::pin!(client.prepare_signin_scan());
     assert!(futures_util::poll!(&mut pending).is_pending());
     let mut dispose = std::pin::pin!(client.dispose());
     assert!(futures_util::poll!(&mut dispose).is_pending());
