@@ -123,7 +123,7 @@ void main() {
     expect(find.text('合成教学第4周'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 
-  testWidgets('周次未返回时退出不推进页面查询，回来后复用登录更新的周课表', (tester) async {
+  testWidgets('周次未返回时退出不在后台继续读课表，回来后才能推进', (tester) async {
     final gate = Completer<void>();
     final backend = ScheduleNavigationBackend()..weekGate = gate;
     await mount(tester, backend);
@@ -136,6 +136,7 @@ void main() {
     await tester.pump();
     gate.complete();
     await tester.pumpAndSettle();
+    // 页面退出后不推进查询；登录更新仍可填充共享周课表。
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     expect(
       shell.snapshots[FeatureId.schedule]?.readContext?.query?.view,

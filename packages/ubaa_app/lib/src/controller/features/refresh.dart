@@ -287,16 +287,7 @@ mixin ControllerRefresh on ControllerState {
         return;
     }
     if (weeklySchedule && seed?.evidence?.complete == true) {
-      internalSnapshots[feature] = seed!.copyWith(
-        status: seed.details.isEmpty
-            ? FeatureLoadStatus.empty
-            : FeatureLoadStatus.success,
-        readContext: FeatureReadContext(
-          query: query,
-          requestRevision: generation,
-        ),
-      );
-      internalNotify();
+      _publishCachedWeek(seed!, query, generation);
       return;
     }
     internalBeginBusinessAttempt(feature, query, generation);
@@ -328,6 +319,23 @@ mixin ControllerRefresh on ControllerState {
       cachedResult: cachedGrades,
       ygdkGeneration: ygdkGeneration,
     );
+  }
+
+  void _publishCachedWeek(
+    FeatureSnapshot seed,
+    FeatureQuery query,
+    int generation,
+  ) {
+    internalSnapshots[FeatureId.schedule] = seed.copyWith(
+      status: seed.details.isEmpty
+          ? FeatureLoadStatus.empty
+          : FeatureLoadStatus.success,
+      readContext: FeatureReadContext(
+        query: query,
+        requestRevision: generation,
+      ),
+    );
+    internalNotify();
   }
 
   // 请求已被替换，或已采用共享周课表时，无需继续读取。
