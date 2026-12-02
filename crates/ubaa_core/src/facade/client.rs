@@ -15,7 +15,12 @@ use crate::runtime::ClientRuntime;
 use crate::session::business_cache::Invalidation;
 use crate::session::{DualSessionCoordinator, FileSessionStore};
 
+mod account_scope;
 mod ibuaa;
+
+#[cfg(test)]
+#[path = "client/account_scope_tests.rs"]
+mod account_scope_tests;
 
 #[cfg(test)]
 #[path = "client/paging_tests.rs"]
@@ -101,6 +106,7 @@ impl UbaaClient {
             _ => false,
         };
         if !same || guard.is_none() {
+            self.reset_campus_preference();
             let adopting_account = username
                 .as_deref()
                 .filter(|_| self.direct_runtime.shared_account.is_none() && guard.is_some());
@@ -140,6 +146,9 @@ impl UbaaClient {
         reopened.direct_runtime.consumer_closed = self.direct_runtime.consumer_closed.clone();
         reopened.webvpn_runtime.consumer_closed = self.webvpn_runtime.consumer_closed.clone();
         reopened.bind_shared_account(self.shared_account_guard());
+        let preference = &self.direct_runtime.campus_preference;
+        reopened.direct_runtime.campus_preference = Arc::clone(preference);
+        reopened.webvpn_runtime.campus_preference = Arc::clone(preference);
         reopened.ibuaa.clone_from(&self.ibuaa);
         if let Some(service) = &self.direct_runtime.app_service {
             reopened.bind_app_service(service.clone());
@@ -361,6 +370,8 @@ impl UbaaClient {
         };
         client.direct_runtime.diagnostics = diagnostics.clone();
         client.webvpn_runtime.diagnostics = diagnostics;
+        client.webvpn_runtime.campus_preference =
+            Arc::clone(&client.direct_runtime.campus_preference);
         client.direct_runtime.business_sessions = Some(Arc::clone(&client.business_sessions));
         client.webvpn_runtime.business_sessions = Some(Arc::clone(&client.business_sessions));
         Ok(client)

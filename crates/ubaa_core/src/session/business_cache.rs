@@ -5,7 +5,7 @@ mod writer;
 pub(crate) use cookies::reusable_cookie_scope;
 
 use super::{FileSessionStore, StoredCookie};
-use crate::domain::ConnectionMode;
+use crate::domain::{CampusArea, ConnectionMode};
 use crate::error::Result;
 use crate::internal::route_state::{
     RouteFeatureState, SpocCredential, StudentKind, YgdkCredential,
@@ -24,15 +24,17 @@ pub(crate) enum BusinessScope {
     Identity,
     Spoc,
     Ygdk,
+    Campus,
 }
 
 impl BusinessScope {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Byxt,
         Self::Portal,
         Self::Identity,
         Self::Spoc,
         Self::Ygdk,
+        Self::Campus,
     ];
 
     fn is_expired(self, saved_at: i64, now: i64) -> bool {
@@ -41,7 +43,7 @@ impl BusinessScope {
         }
         let ttl = match self {
             Self::Byxt | Self::Portal => return false,
-            Self::Identity => 7 * 24 * 60 * 60,
+            Self::Identity | Self::Campus => 7 * 24 * 60 * 60,
             Self::Spoc => 3 * 60 * 60,
             Self::Ygdk => 12 * 60 * 60,
         };
@@ -52,7 +54,7 @@ impl BusinessScope {
         let host = match self {
             Self::Byxt => "byxt.buaa.edu.cn",
             Self::Portal => "it.buaa.edu.cn",
-            Self::Identity | Self::Spoc | Self::Ygdk => return false,
+            Self::Identity | Self::Spoc | Self::Ygdk | Self::Campus => return false,
         };
         reusable_cookie_scope(route, cookie) == Some(host)
     }
@@ -65,6 +67,7 @@ pub(crate) enum BusinessMaterial {
     Identity(StudentKind),
     Spoc(SpocCredential),
     Ygdk(YgdkCredential),
+    Campus(CampusArea),
 }
 
 impl BusinessMaterial {
@@ -79,6 +82,7 @@ impl BusinessMaterial {
             (Self::Identity(left), Self::Identity(right)) => left == right,
             (Self::Spoc(left), Self::Spoc(right)) => left == right,
             (Self::Ygdk(left), Self::Ygdk(right)) => left == right,
+            (Self::Campus(left), Self::Campus(right)) => left == right,
             _ => false,
         }
     }
@@ -93,7 +97,8 @@ impl BusinessMaterial {
             }
             (BusinessScope::Identity, Self::Identity(_))
             | (BusinessScope::Spoc, Self::Spoc(_))
-            | (BusinessScope::Ygdk, Self::Ygdk(_)) => {}
+            | (BusinessScope::Ygdk, Self::Ygdk(_))
+            | (BusinessScope::Campus, Self::Campus(_)) => {}
             _ => return None,
         }
         Some(self)

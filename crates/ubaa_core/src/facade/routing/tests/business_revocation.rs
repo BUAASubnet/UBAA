@@ -1,6 +1,7 @@
 use super::*;
 use crate::config::RouteConfig;
 use crate::connection::SystemGatewayProbe;
+use crate::domain::CampusArea;
 use crate::internal::route_state::StudentKind;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::session::FileSessionStore;
@@ -50,20 +51,24 @@ fn 修复三_过期读组不撤销其他读组材料() {
     parent.direct_runtime.clear_feature_state();
     let mut current = parent.fork_parallel_readonly().unwrap();
     let route = ConnectionMode::Direct;
-    current
-        .runtime_for(route)
-        .feature_state()
-        .seed_academic_identity(Some(StudentKind::Graduate));
+    let current_features = current.runtime_for(route).feature_state();
+    current_features.seed_academic_identity(Some(StudentKind::Graduate));
+    current_features.seed_detected_campus(Some(CampusArea::Hangzhou));
     current.persist_business_session(route);
+    let scope = parent.account_scope();
+    assert_eq!(scope.academic, Some(StudentKind::Graduate));
+    assert_eq!(scope.detected_campus, Some(CampusArea::Hangzhou));
     let error = stale.guard_latest_session_ownership().unwrap_err();
     assert_eq!(error.code, ErrorCode::AuthenticationRequired);
     let mut fresh = parent.fork_parallel_readonly().unwrap();
+    let fresh_features = fresh.runtime_for(route).feature_state();
     assert_eq!(
-        fresh
-            .runtime_for(route)
-            .feature_state()
-            .cached_academic_identity(),
+        fresh_features.cached_academic_identity(),
         Some(StudentKind::Graduate)
+    );
+    assert_eq!(
+        fresh_features.cached_detected_campus(),
+        Some(CampusArea::Hangzhou)
     );
     drop((stale, current, fresh, parent));
     std::fs::remove_dir_all(path).unwrap();

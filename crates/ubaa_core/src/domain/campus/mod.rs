@@ -1,5 +1,8 @@
 //! 门户资料、账户指标与网费流量的只读投影。
 
+mod account_scope;
+pub use account_scope::{AccountScope, CampusArea, CampusPreference, StudentKind, detect_campus};
+
 use serde::{Deserialize, Serialize};
 
 use crate::error::UbaaError;

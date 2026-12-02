@@ -345,6 +345,7 @@ fn business_material(
             .map(BusinessMaterial::Identity),
         BusinessScope::Spoc => state.spoc.credential().map(BusinessMaterial::Spoc),
         BusinessScope::Ygdk => state.ygdk.credential().map(BusinessMaterial::Ygdk),
+        BusinessScope::Campus => state.cached_detected_campus().map(BusinessMaterial::Campus),
     }
 }
 
@@ -366,6 +367,10 @@ fn apply_business_seed(
             state.seed_academic_identity(Some(*kind));
         }
         (BusinessScope::Identity, None) => state.seed_academic_identity(None),
+        (BusinessScope::Campus, Some(BusinessMaterial::Campus(area))) => {
+            state.seed_detected_campus(Some(*area));
+        }
+        (BusinessScope::Campus, None) => state.seed_detected_campus(None),
         (BusinessScope::Spoc, Some(BusinessMaterial::Spoc(credential))) => {
             return state
                 .spoc

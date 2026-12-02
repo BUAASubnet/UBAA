@@ -1,7 +1,8 @@
 //! 门户身份资料及五项独立指标。
 use super::{Service, activate, json, now, parser, persist, record};
-use crate::domain::{CampusAmount, CampusMetric, CampusMetrics, PortalProfile};
+use crate::domain::{CampusAmount, CampusMetric, CampusMetrics, PortalProfile, detect_campus};
 use crate::error::{ErrorCode, ErrorKind, Result};
+use crate::features::academic::parse_student_kind;
 use crate::runtime::ClientRuntime;
 use crate::session::business_cache::BusinessScope;
 use serde_json::Value;
@@ -37,8 +38,23 @@ async fn authenticated_info(runtime: &mut ClientRuntime) -> Result<Value> {
     } else {
         first?
     };
-    parser::envelope(&payload)?;
+    if let Some(info) = parser::envelope(&payload)?
+        .get("info")
+        .filter(|value| value.is_object())
+    {
+        seed_account_scope_from_info(runtime, info);
+    }
     Ok(payload)
+}
+
+fn seed_account_scope_from_info(runtime: &ClientRuntime, info: &Value) {
+    let state = runtime.feature_state();
+    if let Some(kind) = info["identity"].as_str().and_then(parse_student_kind) {
+        state.seed_academic_identity(Some(kind));
+    }
+    let department = info["depart"].as_str();
+    let school_id = info["xgh"].as_str().or_else(|| runtime.account_name());
+    state.seed_detected_campus(detect_campus(department, school_id));
 }
 
 pub(crate) async fn get_profile(runtime: &mut ClientRuntime) -> Result<PortalProfile> {

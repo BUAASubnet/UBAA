@@ -131,6 +131,9 @@ impl UbaaClient {
         self.guard_latest_session_ownership()?;
         self.runtime_for(route).check_school_requests()?;
         let expected = input.username.trim().to_owned();
+        if matches!(kind, RequiredLoginKind::Explicit(_)) {
+            self.reset_campus_preference_for_login(&expected);
+        }
         let ibuaa = self.ibuaa.clone();
         let (runtime, auth) = self.route_parts_for(route);
         let attempt = runtime.begin_diagnostic_verification(generation);
@@ -230,6 +233,7 @@ impl UbaaClient {
         let generation = self.begin_explicit_login_diagnostics(login)?;
         self.guard_latest_session_ownership()?;
         self.check_school_requests()?;
+        self.reset_campus_preference_for_login(&input.username);
         if login.is_some() {
             self.clear_interactive_state();
         } else {
@@ -324,6 +328,7 @@ impl UbaaClient {
             }
             self.ibuaa.clear_now()
         };
+        self.reset_campus_preference();
         self.cloud_print = None;
         self.clear_interactive_context();
         self.direct_auth

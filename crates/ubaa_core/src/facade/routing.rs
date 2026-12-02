@@ -532,6 +532,9 @@ impl UbaaClient {
     }
 
     pub(super) fn clear_runtime_memory(&mut self) {
+        if self.direct_runtime.ensure_primary_client().is_ok() {
+            self.reset_campus_preference();
+        }
         *self.bhpan = super::bhpan::state::BhpanState::default();
         self.cloud_print = None;
         self.clear_interactive_context();

@@ -1,6 +1,7 @@
 //! 路线专属功能状态的聚合入口.
 
-use serde::{Deserialize, Serialize};
+use crate::domain::CampusArea;
+pub(crate) use crate::domain::StudentKind;
 
 mod ihome;
 pub(crate) use ihome::IhomeState;
@@ -20,19 +21,13 @@ pub(crate) use credentials::{
     SigninCredential, SigninState, SpocCredential, SpocState, YgdkCredential, YgdkState,
 };
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub(crate) enum StudentKind {
-    Undergraduate,
-    Graduate,
-}
-
 /// 仅由一条路线/一个客户端的运行时和读取工作线程共享的状态。
 #[derive(Debug, Default)]
 pub(crate) struct RouteFeatureState {
     lifecycle_generation: std::sync::Mutex<u64>,
     pub(crate) academic_identity: std::sync::Mutex<Option<(u64, StudentKind)>>,
     pub(crate) academic_identity_read: tokio::sync::Mutex<()>,
+    pub(crate) detected_campus: std::sync::Mutex<Option<(u64, CampusArea)>>,
     pub(crate) bykc: BykcState,
     pub(crate) cgyy: CgyyState,
     pub(crate) libbook: LibBookState,
@@ -65,6 +60,22 @@ impl RouteFeatureState {
             .unwrap_or_else(std::sync::PoisonError::into_inner) =
             kind.map(|kind| (*generation, kind));
     }
+    pub(crate) fn cached_detected_campus(&self) -> Option<CampusArea> {
+        let generation = self.lifecycle_lock();
+        self.detected_campus
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .filter(|(stored, _)| *stored == *generation)
+            .map(|(_, area)| area)
+    }
+    pub(crate) fn seed_detected_campus(&self, area: Option<CampusArea>) {
+        let generation = self.lifecycle_lock();
+        *self
+            .detected_campus
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            area.map(|area| (*generation, area));
+    }
     pub(crate) fn clear(&self) {
         self.clear_locked(&mut self.lifecycle_lock());
     }
@@ -87,6 +98,10 @@ impl RouteFeatureState {
             .academic_identity
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *self
+            .detected_campus
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         self.bykc.clear();
         self.cgyy.clear();
         self.libbook.clear();
@@ -106,12 +121,27 @@ mod tests {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use crate::domain::{Assignment, Course, JudgeAssignmentDetail, JudgeSubmissionStatus};
+    use crate::domain::{
+        Assignment, CampusArea, Course, JudgeAssignmentDetail, JudgeSubmissionStatus,
+    };
 
     use super::{
         AssignmentList, BykcCredential, BykcState, JudgeState, RouteFeatureState, SigninCredential,
         SigninState, StoreCredentialHook, YgdkCredential, YgdkState,
     };
+
+    #[test]
+    fn 校区检测结果在清理后重新绑定路线代次() {
+        let state = RouteFeatureState::default();
+        let generation = state.lifecycle_generation();
+        state.seed_detected_campus(Some(CampusArea::Hangzhou));
+        assert_eq!(state.cached_detected_campus(), Some(CampusArea::Hangzhou));
+        state.clear();
+        assert_eq!(state.cached_detected_campus(), None);
+        state.seed_detected_campus(Some(CampusArea::Beijing));
+        state.clear_if_generation(generation);
+        assert_eq!(state.cached_detected_campus(), Some(CampusArea::Beijing));
+    }
 
     #[test]
     fn 聚合路线状态调试输出不泄露业务令牌() {
