@@ -20,6 +20,7 @@ import 'models.dart'
         BusinessRetry,
         CurrentSessionGrant,
         GuardedLockDisplaySession,
+        HomeSupplementCache,
         ProfileRequest,
         ProgressiveScope,
         RecoveryRequest,
@@ -400,6 +401,49 @@ abstract class ControllerState extends ControllerOperations {
 
   @internal
   int internalScheduleImportEpoch = -1;
+
+  @internal
+  DateTime? internalScheduleRefreshAttemptedAt;
+
+  @internal
+  int internalScheduleRevision = 0;
+
+  @internal
+  HomeSupplementCache? get internalCurrentHomeCache =>
+      internalReadCaches.currentHome(
+        internalBackend,
+        internalLifecycleEpoch,
+        internalReadCacheEpoch,
+      );
+
+  @internal
+  void internalInvalidateHomeSchedule({
+    ({WeekPresentation week, FeatureResult schedule})? liveWeek,
+  }) {
+    final home = internalCurrentHomeCache;
+    home?.days.clear();
+    home?.liveWeek = liveWeek;
+    internalScheduleRevision++;
+  }
+
+  @internal
+  Future<FeatureResult?> internalReadLiveScheduleWeek(
+    FeatureQuery query,
+  ) async {
+    final home = internalCurrentHomeCache;
+    if (home == null) return null;
+    bool matches(WeekPresentation week) =>
+        week.responseTerm == query.term && week.number == query.week;
+    final live = home.liveWeek;
+    if (live != null && matches(live.week)) return live.schedule;
+    if (canSaveScheduleSemester) return null;
+    final entry = home.entries[HomeSupplement.currentWeek];
+    final week = entry?.result?.details.singleOrNull?.presentation;
+    if (week is! WeekPresentation || !matches(week)) return null;
+    await entry?.schoolCacheCompletion;
+    final updated = internalCurrentHomeCache?.liveWeek;
+    return updated != null && matches(updated.week) ? updated.schedule : null;
+  }
 
   Map<String, ScheduleImportState> get scheduleImports =>
       Map.unmodifiable(internalScheduleImports);

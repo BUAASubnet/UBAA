@@ -1,5 +1,11 @@
 part of 'sources.dart';
 
+FeatureResult? _liveHomeScheduleDay(ControllerState owner, DateTime day) {
+  final live = owner.internalCurrentHomeCache?.liveWeek;
+  if (live == null || homeWeekOn([live.week], day) == null) return null;
+  return homeProjectScheduleDay(live.schedule, live.week, day);
+}
+
 Future<FeatureResult?> _cachedHomeCalendar(
   ControllerState owner,
   DateTime day, {

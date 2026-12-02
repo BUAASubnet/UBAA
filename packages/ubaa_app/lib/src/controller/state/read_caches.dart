@@ -114,7 +114,11 @@ final class ControllerReadCaches {
   Future<void>? get homeSchoolCacheCompletion =>
       _home?.entries[HomeSupplement.currentWeek]?.schoolCacheCompletion;
 
-  HomeSupplementCache homeFor(UbaaBackend backend, int lifecycle, int epoch) {
+  HomeSupplementCache? currentHome(
+    UbaaBackend backend,
+    int lifecycle,
+    int epoch,
+  ) {
     final existing = _home;
     if (existing != null &&
         identical(existing.backend, backend) &&
@@ -122,8 +126,12 @@ final class ControllerReadCaches {
         existing.epoch == epoch) {
       return existing;
     }
-    return _home = HomeSupplementCache(backend, lifecycle, epoch);
+    return null;
   }
+
+  HomeSupplementCache homeFor(UbaaBackend backend, int lifecycle, int epoch) =>
+      currentHome(backend, lifecycle, epoch) ??
+      (_home = HomeSupplementCache(backend, lifecycle, epoch));
 
   GradesReadCache? get currentGrades {
     final cache = _grades;

@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart' show UiDestination;
+import 'package:ubaa_ui/ubaa_ui.dart' show UbaaMainShell, UiDestination;
 
 import '../../support/schedule/navigation/backend.dart';
 
@@ -131,11 +131,20 @@ void main() {
       backend.selections.any((q) => q.view == FeatureQueryView.scheduleWeeks),
       isTrue,
     );
+    expect(backend.scheduleReads, isEmpty);
     await tester.tap(find.byTooltip('返回'));
     await tester.pump();
     gate.complete();
     await tester.pumpAndSettle();
-    expect(backend.scheduleReads, isEmpty);
+    // 页面退出后不推进查询；登录更新仍可填充共享周课表。
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    expect(
+      shell.snapshots[FeatureId.schedule]?.readContext?.query?.view,
+      isNot(FeatureQueryView.scheduleWeek),
+    );
+    expect(backend.scheduleReads.map((q) => (q.term, q.week)), [
+      ('2026-2027-1', 4),
+    ]);
     await tap(tester, find.byKey(const ValueKey('course-hub-quick-schedule')));
     expect(backend.scheduleReads, hasLength(1));
     expect(find.text('7日'), findsOneWidget);

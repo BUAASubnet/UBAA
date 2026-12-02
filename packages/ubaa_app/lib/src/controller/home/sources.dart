@@ -6,12 +6,13 @@ extension _HomeSources on HomeCoordinator {
     Set<(int, String)> checked,
   ) async {
     while (!_disposed && generation == _generation && _active) {
-      final schedule = _scheduleState();
-      if (!schedule.remote) return;
-      final date = schedule.date;
-      if (checked.contains((_epoch, date)) && _dayAttempts.contains(date))
-        return;
       final epoch = _epoch;
+      final date = _scheduleDates()
+          .where(
+            (d) => !checked.contains((epoch, d)) || !_dayAttempts.contains(d),
+          )
+          .firstOrNull;
+      if (date == null) return;
       final pending = _dayTasks[date];
       final error = pending != null
           ? await pending
@@ -29,25 +30,33 @@ extension _HomeSources on HomeCoordinator {
   Future<void> _restoreVisibleDay() async {
     final read = readCachedDay;
     if (read == null || !_active || !_readDays || _blocked) return;
-    final schedule = _scheduleState();
-    if (!schedule.remote) return;
-    final date = schedule.date;
-    await _cachedDayTasks.putIfAbsent(date, () async {
-      final generation = _generation;
-      final result = await read(date);
-      if (_disposed ||
-          generation != _generation ||
-          result == null ||
-          result.overview is! HomeScheduleOverview ||
-          (result.overview! as HomeScheduleOverview).date != date)
-        return;
-      final previous = _days[date];
-      if (previous?.updatedAt != null || previous?.evidence != null) return;
-      _days[date] = _snapshot(FeatureId.schedule, result, previous);
-      _schedule();
-    });
-    // 午夜后先补今日，今日已结束时继续补实际展示的明日。
-    if (!_disposed && _scheduleState().date != date) await _restoreVisibleDay();
+    for (final date in _scheduleDates().toList()) {
+      await _cachedDayTasks.putIfAbsent(date, () async {
+        final generation = _generation, revision = _scheduleRevision;
+        final result = await read(date);
+        if (_disposed ||
+            generation != _generation ||
+            revision != _scheduleRevision ||
+            result == null ||
+            result.overview is! HomeScheduleOverview ||
+            (result.overview! as HomeScheduleOverview).date != date) {
+          return;
+        }
+        final previous = _days[date];
+        final lastRead = previous?.evidence?.fetchedAt ?? previous?.updatedAt;
+        final fetchedAt = result.evidence?.fetchedAt;
+        if (lastRead != null &&
+            (!_weeklySchedule || (fetchedAt?.isBefore(lastRead) ?? false))) {
+          return;
+        }
+        _days[date] = _snapshot(FeatureId.schedule, result, previous);
+        _schedule();
+      });
+    }
+    // 补上今日后可能发现需要展示明日。
+    if (_scheduleDates().any((date) => !_cachedDayTasks.containsKey(date))) {
+      await _restoreVisibleDay();
+    }
   }
 
   Map<FeatureId, FeatureSnapshot> _sources() {
@@ -62,7 +71,9 @@ extension _HomeSources on HomeCoordinator {
         FeatureId.bykc,
         FeatureId.cgyy,
       ])
-        f: _snapshots[f] ?? FeatureSnapshot(feature: f),
+        f: f == FeatureId.schedule && _weeklySchedule
+            ? _scheduleState().snapshot
+            : _snapshots[f] ?? FeatureSnapshot(feature: f),
     };
     for (final (source, feature, view) in [
       (
@@ -160,7 +171,9 @@ extension _HomeSources on HomeCoordinator {
     final today =
         _snapshots[FeatureId.schedule] ??
         const FeatureSnapshot(feature: FeatureId.schedule);
-    final matches = (today.evidence?.scopeDate ?? _observedToday) == date;
+    final matches =
+        !_weeklySchedule &&
+        (today.evidence?.scopeDate ?? _observedToday) == date;
     final current = matches ? today : _days[date];
     final courses =
         current?.details
@@ -192,9 +205,19 @@ extension _HomeSources on HomeCoordinator {
     );
   }
 
+  Iterable<String> _scheduleDates() sync* {
+    final schedule = _scheduleState();
+    // 已展示明日也需核对今日，新增的实验课可能让首页切回今日。
+    if (_weeklySchedule && schedule.tomorrow) {
+      yield homeDateKey(homeCampusTime(_now));
+    }
+    if (schedule.remote) yield schedule.date;
+  }
+
   Future<UiError?> _loadDay(String date, {bool force = false}) {
     if (_dayTasks[date] case final pending?) return pending;
     final generation = _generation, epoch = _epoch;
+    final revision = _scheduleRevision;
     final done = Completer<UiError?>();
     _dayTasks[date] = done.future;
     _dayAttempts.add(date);
@@ -204,7 +227,7 @@ extension _HomeSources on HomeCoordinator {
       try {
         var result = await loadDay(date, force);
         if (_disposed || generation != _generation) return;
-        if (epoch != _epoch) {
+        if (epoch != _epoch || revision != _scheduleRevision) {
           _dayAttempts.remove(date);
           return;
         }
@@ -224,6 +247,10 @@ extension _HomeSources on HomeCoordinator {
         _days[date] = _snapshot(FeatureId.schedule, result, _days[date]);
       } on Object catch (error) {
         if (!_disposed && generation == _generation) {
+          if (epoch != _epoch || revision != _scheduleRevision) {
+            _dayAttempts.remove(date);
+            return;
+          }
           final failure = _failure(error);
           outcome = failure.error;
           _days[date] = _snapshot(FeatureId.schedule, failure, _days[date]);

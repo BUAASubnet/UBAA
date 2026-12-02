@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'package:clock/clock.dart';
 import 'package:meta/meta.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import '../../contracts/query.dart';
+import '../read_scheduler.dart';
 import '../state/state.dart';
 import '../state/types.dart';
 import 'coordinator.dart';
@@ -9,6 +12,26 @@ mixin ControllerHomePresentation on ControllerState {
   bool _homeAttached = false;
   bool _homeVisible = true;
   bool get homeVisible => _homeVisible;
+
+  @override
+  @internal
+  bool get internalUsesWeeklyHomeSchedule =>
+      _homeAttached && internalBackend is FeatureQueryBackend;
+
+  bool get _scheduleRefreshDue {
+    if (!internalUsesWeeklyHomeSchedule ||
+        !internalNetworkOnline ||
+        internalClearingBusinessCache ||
+        internalPhase != AppPhase.home ||
+        (internalUsesLocalRecovery &&
+            internalSessionRecoveryStatus != SessionRecoveryStatus.ready) ||
+        !internalCanRunScheduledRead(ReadPriority.background)) {
+      return false;
+    }
+    final last = internalScheduleRefreshAttemptedAt;
+    return last == null ||
+        clock.now().difference(last) > const Duration(hours: 4);
+  }
 
   /// GUI 组合根订阅首页时启用编排，命令与独立查询不隐式读取补充来源。
   void attachHomePresentation({bool visible = true}) {
@@ -28,6 +51,11 @@ mixin ControllerHomePresentation on ControllerState {
         internalRefreshHome(only: [feature], firstBatch: true),
     readCachedWeek: internalReadCachedHomeWeek,
     readCachedDay: internalReadCachedHomeDay,
+    readScheduleSource: () => (
+      weekly: internalUsesWeeklyHomeSchedule,
+      revision: internalScheduleRevision,
+    ),
+    scheduleRefreshDue: () => _scheduleRefreshDue,
     changed: internalNotify,
     reportUserRejection: internalReportSchoolRejection,
     scheduleBackground: (action) =>
@@ -73,6 +101,8 @@ mixin ControllerHomePresentation on ControllerState {
                   internalLocalAccount != null)),
       online:
           _homeVisible &&
+          internalAppForeground &&
+          internalNetworkOnline &&
           internalPhase == AppPhase.home &&
           (!internalUsesLocalRecovery ||
               internalSessionRecoveryStatus == SessionRecoveryStatus.ready),

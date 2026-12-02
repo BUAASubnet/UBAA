@@ -19,6 +19,7 @@ import 'types.dart' show AppPhase, SessionRecoveryStatus;
 
 abstract class ControllerOperations extends ChangeNotifier {
   void internalSyncHome();
+  bool get internalUsesWeeklyHomeSchedule;
   void internalDisposeHome();
   Future<void> internalFlushHomeProjection();
   Future<FeatureResult?> internalReadCachedHomeWeek(DateTime now);

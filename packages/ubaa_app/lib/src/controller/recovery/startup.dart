@@ -372,6 +372,11 @@ mixin ControllerOfflineStartup on ControllerState {
       )) {
         applyRouteSettings?.call();
         internalUser = profile;
+        if (request.replacedRoute != null ||
+            (request.replacedAllRoutes &&
+                internalBackend is! RequiredSessionBackend)) {
+          internalScheduleRefreshAttemptedAt = null;
+        }
         internalInvalidateReadPlansAfterLogin(request);
       }
       request.recoveredSessionPublished = result is ControllerRecoveredSession;

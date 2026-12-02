@@ -20,6 +20,13 @@ import '../state/state.dart' show AsyncOperationScope, ControllerState;
 import '../state/types.dart' show AppPhase, SessionRecoveryStatus;
 
 mixin ControllerRefresh on ControllerState {
+  Iterable<FeatureId> get _homeRefreshFeatures {
+    if (!internalUsesWeeklyHomeSchedule) return controllerHomeDefaultFeatures;
+    return controllerHomeDefaultFeatures.where(
+      (feature) => feature != FeatureId.schedule,
+    );
+  }
+
   @internal
   Future<void> internalRefreshHome({
     Iterable<FeatureId>? only,
@@ -44,7 +51,7 @@ mixin ControllerRefresh on ControllerState {
 
     final joining = <Future<void>>[];
     final features = <FeatureId>[];
-    for (final feature in (only ?? controllerHomeDefaultFeatures).toSet()) {
+    for (final feature in (only ?? _homeRefreshFeatures).toSet()) {
       final pending = writeReadback
           ? null
           : internalPendingFeatureRead(feature, null);
@@ -237,10 +244,10 @@ mixin ControllerRefresh on ControllerState {
       internalWriteRefreshes[feature]?.pageQuerySuperseded = true;
     }
     internalCancelSegmentedReadScopes(feature);
+    final switchingQuery =
+        internalSnapshots[feature]!.readContext?.hasSameQuery(query) != true;
     // 换学期/视图可复用完整集合；同查询表示明确刷新，继续执行原读取。
-    final cachedGrades =
-        feature == FeatureId.grades &&
-            internalSnapshots[feature]!.readContext?.hasSameQuery(query) != true
+    final cachedGrades = feature == FeatureId.grades && switchingQuery
         ? internalCachedGradeQuery(query)
         : null;
     final generation = internalNextFeatureGeneration(feature);
@@ -250,6 +257,11 @@ mixin ControllerRefresh on ControllerState {
         query.week != null &&
         (query.view == FeatureQueryView.scheduleWeek ||
             query.view == FeatureQueryView.summary);
+    if (!writeReadback && weeklySchedule && switchingQuery) {
+      final lifecycle = internalLifecycleEpoch;
+      final shared = await internalReadLiveScheduleWeek(query);
+      if (_completeSharedWeek(query, generation, lifecycle, shared)) return;
+    }
     // 切周先读取完整缓存；其他查询用限时预读保留刷新期间的内容。
     final previous = internalSnapshots[feature]!;
     FeatureSnapshot? seed =
@@ -262,7 +274,7 @@ mixin ControllerRefresh on ControllerState {
         cachedGrades == null &&
         internalBackend is OfflineQueryBackend &&
         internalLocalAccount != null &&
-        previous.readContext?.hasSameQuery(query) != true) {
+        switchingQuery) {
       final lifecycle = internalLifecycleEpoch;
       seed = await internalPeekCachedQuery(
         feature,
@@ -275,16 +287,7 @@ mixin ControllerRefresh on ControllerState {
         return;
     }
     if (weeklySchedule && seed?.evidence?.complete == true) {
-      internalSnapshots[feature] = seed!.copyWith(
-        status: seed.details.isEmpty
-            ? FeatureLoadStatus.empty
-            : FeatureLoadStatus.success,
-        readContext: FeatureReadContext(
-          query: query,
-          requestRevision: generation,
-        ),
-      );
-      internalNotify();
+      _publishCachedWeek(seed!, query, generation);
       return;
     }
     internalBeginBusinessAttempt(feature, query, generation);
@@ -316,6 +319,49 @@ mixin ControllerRefresh on ControllerState {
       cachedResult: cachedGrades,
       ygdkGeneration: ygdkGeneration,
     );
+  }
+
+  void _publishCachedWeek(
+    FeatureSnapshot seed,
+    FeatureQuery query,
+    int generation,
+  ) {
+    internalSnapshots[FeatureId.schedule] = seed.copyWith(
+      status: seed.details.isEmpty
+          ? FeatureLoadStatus.empty
+          : FeatureLoadStatus.success,
+      readContext: FeatureReadContext(
+        query: query,
+        requestRevision: generation,
+      ),
+    );
+    internalNotify();
+  }
+
+  // 请求已被替换，或已采用共享周课表时，无需继续读取。
+  bool _completeSharedWeek(
+    FeatureQuery query,
+    int generation,
+    int lifecycle,
+    FeatureResult? shared,
+  ) {
+    const feature = FeatureId.schedule;
+    if (!internalIsFeatureLoadCurrent(feature, generation, lifecycle, null)) {
+      return true;
+    }
+    if (shared == null) return false;
+    internalApplyFeatureResultIfCurrent(
+      feature,
+      shared,
+      generation,
+      lifecycle,
+      readContext: FeatureReadContext(
+        query: query,
+        requestRevision: generation,
+      ),
+    );
+    internalNotify();
+    return true;
   }
 
   @internal
@@ -615,9 +661,7 @@ mixin ControllerRefresh on ControllerState {
         internalNotify();
         return;
       }
-      if (feature == FeatureId.grades) {
-        internalRememberGradeResult(result, query, fresh: cachedResult == null);
-      }
+      _updateReadCaches(feature, query, result, fresh: cachedResult == null);
       await internalRecordFeature(
         feature,
         success:
@@ -691,6 +735,37 @@ mixin ControllerRefresh on ControllerState {
       );
     }
     internalNotify();
+  }
+
+  void _updateReadCaches(
+    FeatureId feature,
+    FeatureQuery? query,
+    FeatureResult result, {
+    required bool fresh,
+  }) {
+    if (feature == FeatureId.grades) {
+      internalRememberGradeResult(result, query, fresh: fresh);
+      return;
+    }
+    if (feature != FeatureId.schedule ||
+        query == null ||
+        query.week == null ||
+        query.term == null ||
+        result.error != null ||
+        result.evidence?.complete == false ||
+        result.evidence?.origin == DataOrigin.persisted) {
+      return;
+    }
+    final live = internalCurrentHomeCache?.liveWeek;
+    if (result.evidence?.savedForOffline == true) {
+      internalInvalidateHomeSchedule();
+    } else if (live != null &&
+        live.week.responseTerm == query.term &&
+        live.week.number == query.week) {
+      internalInvalidateHomeSchedule(
+        liveWeek: (week: live.week, schedule: result),
+      );
+    }
   }
 
   void _finishFeatureLoad(

@@ -167,6 +167,7 @@ final class HomeSupplementCache {
   final int lifecycle, epoch;
   final entries = <HomeSupplement, HomeSupplementEntry>{};
   final days = <String, HomeSupplementEntry>{};
+  ({WeekPresentation week, FeatureResult schedule})? liveWeek;
 }
 
 final class HomeSupplementEntry {

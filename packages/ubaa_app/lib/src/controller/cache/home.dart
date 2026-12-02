@@ -58,18 +58,18 @@ mixin ControllerOfflineCache on ControllerState {
             .confirmAppServiceAccount();
       }
       for (final projection in projections) {
+        final feature = projection.feature;
+        final view = projection.readContext.query?.view;
         final supplement =
-            (projection.feature == FeatureId.bykc &&
-                projection.readContext.query?.view ==
-                    FeatureQueryView.bykcChosenCourses) ||
-            (projection.feature == FeatureId.cgyy &&
-                projection.readContext.query?.view ==
-                    FeatureQueryView.cgyyOrders);
+            (feature == FeatureId.bykc &&
+                view == FeatureQueryView.bykcChosenCourses) ||
+            (feature == FeatureId.cgyy && view == FeatureQueryView.cgyyOrders);
         if (projection.accountId != account.id ||
-            (!controllerHomeDefaultFeatures.contains(projection.feature) &&
-                !supplement))
+            (feature == FeatureId.schedule && internalUsesWeeklyHomeSchedule) ||
+            (!controllerHomeDefaultFeatures.contains(feature) && !supplement)) {
           continue;
-        final previous = internalHomeDefaults[projection.feature]!;
+        }
+        final previous = internalHomeDefaults[feature]!;
         // 磁盘慢于网络时不能倒退；当前查询面板不接收首页默认查询的数据。
         if ((previous.evidence != null &&
                 previous.evidence!.origin != DataOrigin.persisted) ||
@@ -81,15 +81,15 @@ mixin ControllerOfflineCache on ControllerState {
               ? projection.readContext
               : previous.readContext,
         );
-        internalHomeDefaults[projection.feature] = snapshot;
+        internalHomeDefaults[feature] = snapshot;
         if (supplement) continue;
-        final visible = internalSnapshots[projection.feature]!;
+        final visible = internalSnapshots[feature]!;
         if (visible.readContext?.query == null &&
             (visible.evidence == null ||
                 visible.evidence!.origin == DataOrigin.persisted) &&
             visible.status != FeatureLoadStatus.success &&
             visible.status != FeatureLoadStatus.empty) {
-          internalSnapshots[projection.feature] = snapshot.copyWith(
+          internalSnapshots[feature] = snapshot.copyWith(
             readContext: visible.readContext,
           );
         }

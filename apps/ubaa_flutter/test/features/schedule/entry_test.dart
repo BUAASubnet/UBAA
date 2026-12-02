@@ -85,7 +85,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('合成课程1'), findsOneWidget);
     expect(find.text('合成教学第4周'), findsOneWidget);
-    // 首页后台日程缓存与课表入口读取同一周，索引不进入可见查询。
+    // 首页与课表入口共用同一次周课表读取，索引不进入可见查询。
     expect(
       backend.calls,
       containsAllInOrder([
@@ -95,7 +95,6 @@ void main() {
       ]),
     );
     expect(backend.scheduleReads.map((q) => (q.term, q.week)), [
-      ('2026-2027-1', 4),
       ('2026-2027-1', 4),
     ]);
     final before = backend.calls.length;
@@ -155,7 +154,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('合成课程1'), findsOneWidget);
     expect(backend.scheduleReads.map((q) => (q.term, q.week)), [
-      ('2026-2027-1', 4),
       ('2026-2027-1', 4),
     ]);
   });
