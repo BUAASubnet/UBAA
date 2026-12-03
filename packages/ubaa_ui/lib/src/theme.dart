@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'shared/monday_first_localizations.dart';
@@ -164,10 +165,28 @@ class UbaaTheme {
     return EdgeInsets.fromLTRB(gutter, top ?? gutter, gutter, bottom ?? gutter);
   }
 
+  static final Map<(Brightness, UbaaAccent, String?, TargetPlatform), ThemeData>
+  _themeCache = {};
+
   static ThemeData light({UbaaAccent accent = UbaaAccent.blue}) =>
-      _build(Brightness.light, accent);
+      _cached(Brightness.light, accent);
   static ThemeData dark({UbaaAccent accent = UbaaAccent.blue}) =>
-      _build(Brightness.dark, accent);
+      _cached(Brightness.dark, accent);
+
+  static ThemeData _cached(Brightness brightness, UbaaAccent accent) =>
+      _themeCache.putIfAbsent((
+        brightness,
+        accent,
+        debugFontFamily,
+        defaultTargetPlatform,
+      ), () => _build(brightness, accent));
+
+  /// 供测试验证未命中缓存时结构相等性依然成立。
+  @visibleForTesting
+  static ThemeData buildUncachedForTest(
+    Brightness brightness, {
+    UbaaAccent accent = UbaaAccent.blue,
+  }) => _build(brightness, accent);
 
   static ThemeData _build(Brightness brightness, UbaaAccent accent) {
     final dark = brightness == Brightness.dark;
@@ -341,16 +360,9 @@ class UbaaTheme {
         indicatorColor: colors.secondaryContainer,
         indicatorShape: const StadiumBorder(),
         elevation: 0,
-        labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => TextStyle(
-            fontSize: 12,
-            fontWeight: states.contains(WidgetState.selected)
-                ? FontWeight.w500
-                : FontWeight.w400,
-            color: states.contains(WidgetState.selected)
-                ? colors.onSurface
-                : colors.onSurfaceVariant,
-          ),
+        labelTextStyle: _NavigationBarLabelStyle(
+          selected: colors.onSurface,
+          unselected: colors.onSurfaceVariant,
         ),
       );
 
@@ -365,6 +377,54 @@ class UbaaTheme {
   );
 }
 
+final class _NavigationBarLabelStyle
+    implements WidgetStateProperty<TextStyle?> {
+  const _NavigationBarLabelStyle({
+    required this.selected,
+    required this.unselected,
+  });
+
+  final Color selected;
+  final Color unselected;
+
+  @override
+  TextStyle? resolve(Set<WidgetState> states) => TextStyle(
+    fontSize: 12,
+    fontWeight: states.contains(WidgetState.selected)
+        ? FontWeight.w500
+        : FontWeight.w400,
+    color: states.contains(WidgetState.selected) ? selected : unselected,
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _NavigationBarLabelStyle &&
+          other.selected == selected &&
+          other.unselected == unselected;
+
+  @override
+  int get hashCode => Object.hash(selected, unselected);
+}
+
+final class _AppleSwitchTrackColor implements WidgetStateProperty<Color?> {
+  const _AppleSwitchTrackColor(this.primary);
+
+  final Color primary;
+
+  @override
+  Color? resolve(Set<WidgetState> states) =>
+      states.contains(WidgetState.selected) ? primary : null;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _AppleSwitchTrackColor && other.primary == primary;
+
+  @override
+  int get hashCode => primary.hashCode;
+}
+
 /// Apple 平台的自适应开关默认是系统绿色且忽略 [SwitchThemeData]；改为主色，
 /// 与 macOS 跟随强调色的原生开关一致。
 class _AppleSwitchAdaptation extends Adaptation<SwitchThemeData> {
@@ -374,10 +434,16 @@ class _AppleSwitchAdaptation extends Adaptation<SwitchThemeData> {
   SwitchThemeData adapt(ThemeData theme, SwitchThemeData defaultValue) =>
       switch (theme.platform) {
         TargetPlatform.iOS || TargetPlatform.macOS => SwitchThemeData(
-          trackColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.selected) ? primary : null,
-          ),
+          trackColor: _AppleSwitchTrackColor(primary),
         ),
         _ => defaultValue,
       };
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _AppleSwitchAdaptation && other.primary == primary;
+
+  @override
+  int get hashCode => primary.hashCode;
 }
