@@ -8,7 +8,9 @@ import '../../shared/dialogs/form_page.dart';
 
 export 'package:ubaa_domain/ubaa_domain.dart' show bhpanNeverExpires;
 
-final _denyWhitespaceFormatter = FilteringTextInputFormatter.deny(RegExp(r'\s'));
+final _denyWhitespaceFormatter = FilteringTextInputFormatter.deny(
+  RegExp(r'\s'),
+);
 
 /// 创建或修改分享的全屏表单，返回用户确认的设置。
 Future<BhpanShareSettings?> bhpanShareDialog(

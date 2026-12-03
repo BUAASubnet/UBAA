@@ -4,10 +4,10 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/runtime.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
-import '../../../ubaa_platform/test/support/shared_account_worker.dart'
+import '../../../../ubaa_platform/test/support/shared_account_worker.dart'
     show syntheticWindowsMaterials;
-import '../runtime/shared_recovery_probe.dart' as probe;
-import '../runtime/session_recovery_probe.dart' show saved, failure;
+import '../../runtime/shared_recovery_probe.dart' as probe;
+import '../../runtime/session_recovery_probe.dart' show saved, failure;
 
 void main() {
   test('成功交付后立即复用返回 scope，同功能新消费者独立完成', () async {

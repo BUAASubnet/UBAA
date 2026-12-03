@@ -121,9 +121,7 @@ void main() {
     expect(find.byTooltip('关闭筛选'), findsOneWidget);
     expect(find.byKey(_searchField), findsOneWidget);
 
-    await Navigator.of(
-      tester.element(find.byType(UiSheetBody)),
-    ).maybePop();
+    await Navigator.of(tester.element(find.byType(UiSheetBody))).maybePop();
     await tester.pumpAndSettle();
 
     expect(find.byType(UiSheetBody), findsNothing);

@@ -49,7 +49,11 @@ void main() {
 
     final horizontal = find.byType(SingleChildScrollView).last;
     expect(
-      tester.widget<SingleChildScrollView>(horizontal).controller!.position.maxScrollExtent,
+      tester
+          .widget<SingleChildScrollView>(horizontal)
+          .controller!
+          .position
+          .maxScrollExtent,
       greaterThan(0),
     );
     await tester.drag(horizontal, const Offset(-80, 0));
@@ -61,10 +65,7 @@ void main() {
 
     expect(tester.widget<Positioned>(pinnedFinder).left, 0);
     expect(
-      find.ancestor(
-        of: find.text('A101'),
-        matching: find.byType(Transform),
-      ),
+      find.ancestor(of: find.text('A101'), matching: find.byType(Transform)),
       findsWidgets,
     );
   });

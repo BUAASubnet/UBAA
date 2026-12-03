@@ -458,6 +458,8 @@ const _genericReasons = <String>{
   'mapping_status',
   'mapping_username_shape',
   'msa_token_missing',
+  'native_reauth_rejected',
+  'native_session_unavailable',
   'negative_integer',
   'network_revision_changed',
   'nian_type_invalid',

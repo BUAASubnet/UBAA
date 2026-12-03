@@ -587,7 +587,10 @@ class AgendaEntryTile extends StatelessWidget {
   ) => Padding(
     padding: const EdgeInsets.only(right: 4),
     child: signinAction != null
-        ? Padding(padding: const EdgeInsets.only(right: 8), child: signinAction!)
+        ? Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: signinAction!,
+          )
         : checkable
         ? Checkbox(
             value: entry.completed,

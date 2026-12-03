@@ -199,9 +199,7 @@ class AgendaMonthGrid extends StatelessWidget {
                             entry,
                             timed: constraints.maxWidth >= 120,
                           ),
-                          conflict: conflictIndex
-                              .forEntry(entry)
-                              .isNotEmpty,
+                          conflict: conflictIndex.forEntry(entry).isNotEmpty,
                           onTap: () => onOpen(entry),
                         ),
                       ),

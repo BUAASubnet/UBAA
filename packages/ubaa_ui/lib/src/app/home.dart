@@ -389,10 +389,15 @@ class HomeViewState extends State<HomeView> {
               : null,
         ),
         AnimatedSwitcher(
-          duration: const Duration(milliseconds: 200),
+          duration: widget.state.projected
+              ? const Duration(milliseconds: 200)
+              : Duration.zero,
           layoutBuilder: (currentChild, previousChildren) => Stack(
             alignment: Alignment.topCenter,
-            children: [...previousChildren, ?currentChild],
+            children: [
+              if (widget.state.projected) ...previousChildren,
+              ?currentChild,
+            ],
           ),
           child: _buildTodoBody(
             campusNow: campusNow,

@@ -2,8 +2,8 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
-import '../runtime/shared_recovery_probe.dart' as probe;
-import '../runtime/session_recovery_probe.dart' show profile;
+import '../../runtime/shared_recovery_probe.dart' as probe;
+import '../../runtime/session_recovery_probe.dart' show profile;
 
 void main() {
   for (final entry in probe.cases.entries) {

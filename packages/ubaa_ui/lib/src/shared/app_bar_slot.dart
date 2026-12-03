@@ -4,11 +4,7 @@ import 'package:ubaa_domain/ubaa_domain.dart' show FeatureId;
 /// 页面放到顶栏右上角的低频控件（例如校区切换）。
 /// 按功能分别登记，外壳只显示当前打开功能的控件。
 class UiAppBarSlot extends InheritedWidget {
-  const UiAppBarSlot({
-    required this.slot,
-    this.isAlive,
-    required super.child,
-  });
+  const UiAppBarSlot({required this.slot, this.isAlive, required super.child});
   final ValueNotifier<Map<FeatureId, Widget>> slot;
   final bool Function()? isAlive;
 

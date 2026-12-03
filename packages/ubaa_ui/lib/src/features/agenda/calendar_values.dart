@@ -139,9 +139,7 @@ final class AgendaCourseConflictIndex {
     if (buckets.isEmpty) return const [];
     final startDay = agendaDay(start);
     final endDay = agendaDay(
-      end.isAfter(start)
-          ? end.subtract(const Duration(microseconds: 1))
-          : end,
+      end.isAfter(start) ? end.subtract(const Duration(microseconds: 1)) : end,
     );
     if (startDay == endDay) {
       final list = buckets[startDay];

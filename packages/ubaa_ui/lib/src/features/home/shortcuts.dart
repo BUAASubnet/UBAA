@@ -52,17 +52,18 @@ class HomeShortcutItem {
 }
 
 /// 按学生类别返回固定的默认 4 项首页快捷入口编号。
-List<String> defaultHomeShortcutIds(AccountScope scope) => const [
-  FeatureId.schedule,
-  FeatureId.bykc,
-  FeatureId.classroom,
-  FeatureId.grades,
-  FeatureId.exam,
-]
-    .where((f) => featureAudience(f).matches(scope))
-    .take(4)
-    .map((f) => f.name)
-    .toList(growable: false);
+List<String> defaultHomeShortcutIds(AccountScope scope) =>
+    const [
+          FeatureId.schedule,
+          FeatureId.bykc,
+          FeatureId.classroom,
+          FeatureId.grades,
+          FeatureId.exam,
+        ]
+        .where((f) => featureAudience(f).matches(scope))
+        .take(4)
+        .map((f) => f.name)
+        .toList(growable: false);
 
 /// 构建当前账号在首页快捷入口中可选择的全量功能与校园服务列表。
 List<HomeShortcutItem> buildHomeShortcutOptions({

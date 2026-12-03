@@ -293,9 +293,7 @@ void main() {
     ]);
   });
 
-  testWidgets('首页支持从全量功能与校园服务中自定义最多 4 个快捷入口，保存与恢复默认均持久化', (
-    tester,
-  ) async {
+  testWidgets('首页支持从全量功能与校园服务中自定义最多 4 个快捷入口，保存与恢复默认均持久化', (tester) async {
     final saved = <(String, String)>[];
     final opened = <String>[];
     await mount(

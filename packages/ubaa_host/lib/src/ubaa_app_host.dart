@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
-import 'package:flutter/foundation.dart' show kReleaseMode, mapEquals;
+import 'package:flutter/foundation.dart' show kReleaseMode;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/app_service_host.dart';
 import 'package:ubaa_app/ubaa_app.dart';
@@ -12,7 +12,10 @@ import 'package:ubaa_platform/ubaa_platform.dart'
     show openExternalUrl;
 import 'package:ubaa_ui/ubaa_ui.dart';
 
+import 'callback_cache.dart';
 import 'crash_handlers.dart';
+import 'local_data.dart';
+import 'phase_home.dart';
 import 'startup_feedback.dart';
 
 export 'startup_feedback.dart' show UbaaBootSplash;
@@ -22,7 +25,6 @@ part 'callbacks.dart';
 part 'lifecycle.dart';
 part 'startup.dart';
 part 'session.dart';
-part 'local_data.dart';
 part 'schedule_widgets.dart';
 part 'spoc_files.dart';
 

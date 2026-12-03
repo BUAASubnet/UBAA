@@ -484,11 +484,7 @@ class _MetricTile extends StatelessWidget {
         ),
       ),
       if (onTap != null)
-        Icon(
-          Icons.chevron_right,
-          size: 16,
-          color: scheme.onSurfaceVariant,
-        ),
+        Icon(Icons.chevron_right, size: 16, color: scheme.onSurfaceVariant),
     ],
   );
 }

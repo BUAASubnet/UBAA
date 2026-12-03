@@ -51,13 +51,8 @@ extension LibbookReservationContent on LibbookReservationFlowState {
             mainAxisSpacing: 6,
           ),
           itemCount: seats.length,
-          itemBuilder: (context, index) => _seatCard(
-            context,
-            theme,
-            colors,
-            seats[index],
-            duplicateIds,
-          ),
+          itemBuilder: (context, index) =>
+              _seatCard(context, theme, colors, seats[index], duplicateIds),
         ),
       ),
     ];

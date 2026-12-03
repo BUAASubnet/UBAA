@@ -47,21 +47,29 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         );
   bool get _usesSyntheticBackend =>
       widget.backend != null || widget.backendFactory != null;
-  LocalDataOwnerScope? _campusPreferenceOwner;
-  Future<void> Function(CampusPreference)? _campusPreferenceChanged;
-  CampusPreference? _savedCampusChoice;
-  int _campusPreferenceRevision = 0;
-  bool _campusRestoreRequired = true;
   late ThemePreferenceStore _themeStore;
   String? _placeOwner;
   Map<String, String> _placePreferences = {};
   final _pendingPlaceEdits = <String, ({String value, int revision})>{};
   int _placeEditRevision = 0;
-  String? _preferenceOwner;
-  final _preferenceAliases = <String>{};
-  Future<void> _preferenceMigration = Future.value();
   int _preferenceRevision = 0;
   void _preferencesChanged() => setState(() => _preferenceRevision++);
+  late final HostLocalData _localData = HostLocalData(
+    controller: () => _controller,
+    stores: HostLocalDataStores(
+      campusPreferenceStore: _campusPreferenceStore,
+      placeStore: _placeStore,
+      recentFeatureStore: _recentFeatureStore,
+      bykcFilterStore: _bykcFilterStore,
+      reminderStore: _reminderStore,
+      cgyyDefaultsStore: _cgyyDefaultsStore,
+      gradeScoreStore: _gradeScoreStore,
+    ),
+    isMounted: () => mounted,
+    restorePlaces: _restorePlaces,
+    preferencesChanged: _preferencesChanged,
+    revokeScheduleWidgets: _revokeScheduleWidgets,
+  );
   int _themeRevision = 0;
   ThemeMode _themeMode = ThemeMode.system;
   int _accentRevision = 0;
@@ -106,7 +114,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     if (_disposed || _readyController == null) return;
     final next = AccountScopeControls(
       scope: _controller.accountScope,
-      onCampusPreferenceChanged: _campusPreferenceChanged,
+      onCampusPreferenceChanged: _localData.campusPreferenceChanged,
     );
     if (_accountScopeControls.value != next) {
       _accountScopeControls.value = next;
@@ -156,18 +164,18 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _placeOwner = null;
       _placePreferences = {};
       _pendingPlaceEdits.clear();
-      _unbindCampusPreference();
+      _localData.unbindCampusPreference();
       _syncAccountScopeControls();
       return;
     }
     _inHomePhase = true;
     _syncHomeFrameCallback();
     final owner = _controller.localDataOwnerScope;
-    final previousMigration = _preferenceMigration;
-    _migratePreferences(owner);
-    _syncCampusPreference(
+    final previousMigration = _localData.preferenceMigration;
+    _localData.migratePreferences(owner);
+    _localData.syncCampusPreference(
       owner,
-      migrating: previousMigration != _preferenceMigration,
+      migrating: previousMigration != _localData.preferenceMigration,
     );
     _syncAccountScopeControls();
     if (_placeOwner == owner.accountKey) return;
@@ -203,7 +211,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _placePreferences = {..._placePreferences, key: value};
       _pendingPlaceEdits[key] = (value: value, revision: ++_placeEditRevision);
       // 迁移和保存共用存储队列，保存只提交显式选择。
-      await _preferenceMigration;
+      await _localData.preferenceMigration;
       owner.checkCurrent();
       final edits = Map.of(_pendingPlaceEdits);
       if (edits.isEmpty) return;
@@ -232,7 +240,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   final _accountScopeControls = ValueNotifier<AccountScopeControls>(
     const AccountScopeControls(scope: AccountScope.initial),
   );
-  late final _HostCallbackCache _callbackCache = _HostCallbackCache();
+  late final HostCallbackCache _callbackCache = HostCallbackCache();
   late final Future<bool> Function() _openFeedbackCallback = () =>
       (widget.appInformation ?? SystemAppInformation()).open(AppLink.feedback);
   late final Future<String?> Function(String) _exportReportCallback =

@@ -78,47 +78,44 @@ void main() {
     expect(identical(a, b), isTrue);
   });
 
-  testWidgets('AgendaEntryTile 与 AgendaEntryChip 不使用 Opacity(saveLayer) 与 IntrinsicHeight', (
-    tester,
-  ) async {
-    final endedEntry = _schoolEntry(
-      1,
-      feature: AgendaFeature.cgyy,
-      day: 5,
-      startHour: 8,
-      endHour: 9,
-      title: '已结束研讨室',
-    );
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Column(
-            children: [
-              AgendaEntryTile(
-                entry: endedEntry,
-                now: DateTime.utc(2026, 11, 5, 12),
-                onOpen: () {},
-                onComplete: (_) {},
-              ),
-              AgendaEntryChip(
-                entry: endedEntry,
-                label: '全天标签',
-                onTap: () {},
-              ),
-            ],
+  testWidgets(
+    'AgendaEntryTile 与 AgendaEntryChip 不使用 Opacity(saveLayer) 与 IntrinsicHeight',
+    (tester) async {
+      final endedEntry = _schoolEntry(
+        1,
+        feature: AgendaFeature.cgyy,
+        day: 5,
+        startHour: 8,
+        endHour: 9,
+        title: '已结束研讨室',
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Column(
+              children: [
+                AgendaEntryTile(
+                  entry: endedEntry,
+                  now: DateTime.utc(2026, 11, 5, 12),
+                  onOpen: () {},
+                  onComplete: (_) {},
+                ),
+                AgendaEntryChip(entry: endedEntry, label: '全天标签', onTap: () {}),
+              ],
+            ),
           ),
         ),
-      ),
-    );
-    expect(
-      find.descendant(
-        of: find.byType(AgendaEntryTile),
-        matching: find.byType(Opacity),
-      ),
-      findsNothing,
-    );
-    expect(find.byType(IntrinsicHeight), findsNothing);
-  });
+      );
+      expect(
+        find.descendant(
+          of: find.byType(AgendaEntryTile),
+          matching: find.byType(Opacity),
+        ),
+        findsNothing,
+      );
+      expect(find.byType(IntrinsicHeight), findsNothing);
+    },
+  );
 
   testWidgets('AgendaWeekContent 与 AgendaMonthGrid 预计算课程冲突不产生 O(M*N) 扫描', (
     tester,

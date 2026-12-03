@@ -264,12 +264,8 @@ class _YgdkHomeFlowState extends State<YgdkHomeFlow> {
     ],
     if (loading && visible.isEmpty && _page == null)
       const LoadingPlaceholder(compact: true),
-    if (!loading &&
-        (_page?.errorCode != null || widget.snapshot.error != null))
-      UiInlineRetry(
-        message: '打卡记录读取失败',
-        onRetry: () => _load(widget.query),
-      )
+    if (!loading && (_page?.errorCode != null || widget.snapshot.error != null))
+      UiInlineRetry(message: '打卡记录读取失败', onRetry: () => _load(widget.query))
     else if (_page == null && !loading)
       TextButton(
         onPressed: () => _load(widget.query),

@@ -120,6 +120,7 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
     }
     return _balancedTitleCache[key] = result;
   }
+
   @override
   void dispose() {
     horizontal.dispose();
@@ -226,11 +227,7 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
                           style: placeStyle,
                         ),
                       if (conflict && constraints.maxHeight - usedTitle >= 12)
-                        Icon(
-                          Icons.event_busy_outlined,
-                          size: 12,
-                          color: fg,
-                        ),
+                        Icon(Icons.event_busy_outlined, size: 12, color: fg),
                     ],
                   );
                 },

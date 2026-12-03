@@ -7,7 +7,7 @@ import 'package:ubaa_ui/src/common/read_navigator.dart'
 import 'package:ubaa_ui/src/features/course_hub/entries.dart';
 import 'package:ubaa_ui/src/features/course_hub/study_landing.dart';
 import 'package:ubaa_ui/src/features/schedule/detail.dart';
-import '../support/home_shell_harness.dart';
+import '../../support/home_shell_harness.dart';
 
 void main() {
   const query = FeatureQuery(

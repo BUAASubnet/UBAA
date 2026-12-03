@@ -23,11 +23,7 @@ import '../features/cloud_print/access.dart';
 import '../features/agenda/view.dart';
 import '../features/agenda/format.dart' show AgendaAccess;
 import '../shared/tab_navigation.dart' show TabPager, currentTabPager;
-import '../features/ihome/view.dart' show IhomeService;
-import '../features/health_cloud/view.dart'
-    show ReadHealthCloud, healthCloudTitle;
-import '../features/finance/view.dart' show FinanceService;
-import '../features/library_loans/view.dart' show LibraryLoansReader;
+import '../features/health_cloud/view.dart' show healthCloudTitle;
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import '../shared/app_bar_slot.dart' show UiAppBarSlot;
@@ -82,6 +78,8 @@ import '../common/read_navigator.dart'
 import 'account/campus_account_loader.dart';
 import 'account/account_scope.dart' show AccountScopeScope;
 import 'bykc_preferences.dart';
+import 'preferences/places.dart';
+import 'preferences/recent_features.dart';
 
 part 'shell_write.dart';
 part 'shell_navigation.dart';
@@ -90,8 +88,6 @@ part 'shell_reminders.dart';
 part 'shell_feature_pages.dart';
 
 part 'shell_sync.dart';
-part 'preferences/recent_features.dart';
-part 'preferences/places.dart';
 
 /// 主界面容器：窄屏使用底部导航，桌面宽屏使用侧边导航。
 class UbaaMainShell extends StatefulWidget {
@@ -343,6 +339,45 @@ class _UbaaMainShellState extends WidgetNavigationState {
     setState(() => _recentFeatures = value);
   }
 
+  Future<void> _loadRecentFeatures() {
+    final generation = _accountGeneration;
+    final revision = _recentRevision;
+    return loadShellRecentFeatures(
+      load: widget.onLoadRecentFeatures,
+      save: widget.onSaveRecentFeatures,
+      isCurrent: () =>
+          mounted &&
+          generation == _accountGeneration &&
+          revision == _recentRevision,
+      currentFeatures: () => _recentFeatures,
+      apply: _setRecentFeatures,
+    );
+  }
+
+  void _recordFeatureVisit(FeatureId feature) => recordShellFeatureVisit(
+    feature: feature,
+    currentFeatures: _recentFeatures,
+    apply: _setRecentFeatures,
+    save: widget.onSaveRecentFeatures,
+  );
+
+  void _updatePlaces(UbaaMainShell oldWidget, bool accountChanged) =>
+      syncShellPlaces(
+        _places,
+        widget.placePreferences,
+        reset:
+            accountChanged ||
+            oldWidget.placePreferences != widget.placePreferences,
+      );
+
+  void _savePlace(String key, String value) =>
+      saveShellPlace(_places, widget.onSavePlacePreference, key, value);
+
+  void _saveHomeShortcuts(String value) {
+    if (!mounted) return;
+    setState(() => _savePlace(UiPlaceKeys.homeShortcuts, value));
+  }
+
   YgdkReminderSettings? _reminderSettings;
   final _ygdkSchedule = YgdkScheduleCheck();
   bool? _publishedReminderEnabled;
@@ -357,7 +392,9 @@ class _UbaaMainShellState extends WidgetNavigationState {
     return _bykcPrefs.load(
       reader: widget.onLoadBykcFilters,
       isCurrentAccount: () => mounted && generation == _accountGeneration,
-      notify: () => setState(() {}),
+      notify: () {
+        if (mounted) setState(() {});
+      },
     );
   }
 
@@ -367,7 +404,9 @@ class _UbaaMainShellState extends WidgetNavigationState {
       next: value,
       writer: widget.onSaveBykcFilters,
       isCurrentAccount: () => mounted && generation == _accountGeneration,
-      notify: () => setState(() {}),
+      notify: () {
+        if (mounted) setState(() {});
+      },
     );
   }
 

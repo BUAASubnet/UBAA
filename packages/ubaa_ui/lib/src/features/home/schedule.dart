@@ -170,7 +170,9 @@ class _CourseCard extends StatelessWidget {
         ended ? color.withValues(alpha: color.a * .6) : color;
     final primaryText = dim(colors.onSurface);
     final muted = dim(colors.onSurfaceVariant);
-    final timeWidth = MediaQuery.textScalerOf(context).scale(76).clamp(76.0, 128.0);
+    final timeWidth = MediaQuery.textScalerOf(
+      context,
+    ).scale(76).clamp(76.0, 128.0);
     return Card(
       child: InkWell(
         onTap: onTap,
@@ -204,7 +206,11 @@ class _CourseCard extends StatelessWidget {
                           const SizedBox(height: 4),
                           Row(
                             children: [
-                              Icon(Icons.place_outlined, size: 16, color: muted),
+                              Icon(
+                                Icons.place_outlined,
+                                size: 16,
+                                color: muted,
+                              ),
                               const SizedBox(width: 4),
                               Flexible(
                                 child: Text(
@@ -258,38 +264,37 @@ class _CourseCard extends StatelessWidget {
     List<String> times,
     Color primaryText,
     Color muted,
-  ) =>
-      Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            if (times.isNotEmpty)
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  times.first,
-                  maxLines: 1,
-                  style: theme.textTheme.titleMedium?.copyWith(
-                    color: primaryText,
-                    fontWeight: FontWeight.w500,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
+  ) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 14),
+    child: Column(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        if (times.isNotEmpty)
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              times.first,
+              maxLines: 1,
+              style: theme.textTheme.titleMedium?.copyWith(
+                color: primaryText,
+                fontWeight: FontWeight.w500,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
-            if (times.length > 1)
-              FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Text(
-                  times.last,
-                  maxLines: 1,
-                  style: theme.textTheme.bodySmall?.copyWith(
-                    color: muted,
-                    fontFeatures: const [FontFeature.tabularFigures()],
-                  ),
-                ),
+            ),
+          ),
+        if (times.length > 1)
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              times.last,
+              maxLines: 1,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: muted,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
-          ],
-        ),
-      );
+            ),
+          ),
+      ],
+    ),
+  );
 }

@@ -48,7 +48,8 @@ extension UbaaShellSync on _UbaaMainShellState {
     visiblePage: _visiblePage,
     snapshots: widget.snapshots,
     showHome: feature == null && _utilityPage == null && _selectedIndex == 0,
-    showCampus: feature == null && _onMeTab && widget.campusAccountService != null,
+    showCampus:
+        feature == null && _onMeTab && widget.campusAccountService != null,
     campus: _campusOverview,
     refresh: refresh,
   );

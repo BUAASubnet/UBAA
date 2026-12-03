@@ -13,7 +13,9 @@ class HomeTodoGridScope extends InheritedWidget {
   final bool stretch;
 
   static bool stretchOf(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<HomeTodoGridScope>()?.stretch ??
+      context
+          .dependOnInheritedWidgetOfExactType<HomeTodoGridScope>()
+          ?.stretch ??
       true;
 
   @override

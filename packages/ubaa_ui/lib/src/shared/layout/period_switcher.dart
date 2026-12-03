@@ -25,7 +25,9 @@ class UiPeriodSwitcher extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.65)),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(alpha: 0.65),
+        ),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),

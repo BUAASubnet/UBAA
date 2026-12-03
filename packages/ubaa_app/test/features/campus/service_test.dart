@@ -6,6 +6,8 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart' show LocalAccount;
 
+import '../../support/bridge/fixtures.dart' show currentBridgeContractVersion;
+
 void main() {
   test('v96 投影 Core 账号范围，偏好写回 Core 并映射错误', () async {
     final client = _ScopeClient();
@@ -233,7 +235,7 @@ class _ScopeClient extends _Client {
   BridgeStudentKind? academic = BridgeStudentKind.graduate;
 
   @override
-  int contractVersion() => 96;
+  int contractVersion() => currentBridgeContractVersion;
 
   @override
   Future<BridgeAccountScope> accountScope() async {

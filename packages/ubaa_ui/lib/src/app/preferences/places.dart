@@ -1,24 +1,24 @@
-part of '../shell.dart';
+import 'dart:async';
+import '../../shared/place_memory.dart' show UiPlaceKeys;
 
-extension _ShellPlaces on _UbaaMainShellState {
-  void _updatePlaces(UbaaMainShell oldWidget, bool accountChanged) {
-    if (accountChanged ||
-        oldWidget.placePreferences != widget.placePreferences) {
-      _places
-        ..clear()
-        ..addAll(widget.placePreferences);
-    }
-  }
+void syncShellPlaces(
+  Map<String, String> places,
+  Map<String, String> nextPlaces, {
+  required bool reset,
+}) {
+  if (!reset) return;
+  places
+    ..clear()
+    ..addAll(nextPlaces);
+}
 
-  void _savePlace(String key, String value) {
-    if (!UiPlaceKeys.all.contains(key)) return;
-    _places[key] = value;
-    final save = widget.onSavePlacePreference;
-    if (save != null) unawaited(save(key, value).catchError((Object _) {}));
-  }
-
-  void _saveHomeShortcuts(String value) {
-    if (!mounted) return;
-    setState(() => _savePlace(UiPlaceKeys.homeShortcuts, value));
-  }
+void saveShellPlace(
+  Map<String, String> places,
+  Future<void> Function(String key, String value)? onSave,
+  String key,
+  String value,
+) {
+  if (!UiPlaceKeys.all.contains(key)) return;
+  places[key] = value;
+  if (onSave != null) unawaited(onSave(key, value).catchError((Object _) {}));
 }

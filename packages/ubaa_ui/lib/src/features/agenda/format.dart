@@ -125,6 +125,7 @@ String agendaTeacherLabel(String raw) => raw
     .map((name) => name.trim())
     .where((name) => name.isNotEmpty)
     .map(
-      (name) => name.replaceAllMapped(_teacherBracketPattern, (m) => '（${m[1]}）'),
+      (name) =>
+          name.replaceAllMapped(_teacherBracketPattern, (m) => '（${m[1]}）'),
     )
     .join('、');

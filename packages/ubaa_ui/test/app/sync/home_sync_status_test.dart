@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/shared/sync_status.dart';
-import '../support/home_shell_harness.dart';
+import '../../support/home_shell_harness.dart';
 
 void main() {
   test('完整混合来源不提示异常，渐进读取先展示进度', () {

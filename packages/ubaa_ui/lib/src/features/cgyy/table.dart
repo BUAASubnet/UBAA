@@ -95,12 +95,13 @@ final class _CgyyDayIndex {
   _CgyySlotLookup? slotFor(
     CgyySpacePresentation space,
     CgyyTimePresentation time,
-  ) => _slots[(
-    spaceId: space.spaceId,
-    venueSiteId: space.venueSiteId,
-    venueSpaceGroupId: space.venueSpaceGroupId,
-    timeId: time.id,
-  )];
+  ) =>
+      _slots[(
+        spaceId: space.spaceId,
+        venueSiteId: space.venueSiteId,
+        venueSpaceGroupId: space.venueSpaceGroupId,
+        timeId: time.id,
+      )];
 
   String? slotKey(CgyySpacePresentation space, CgyyTimePresentation time) {
     final lookup = slotFor(space, time);
@@ -177,7 +178,9 @@ extension CgyyReservationTable on CgyyReservationFlowState {
         foregroundColor: colors.onPrimaryContainer,
         disabledForegroundColor: colors.onSurfaceVariant,
       ),
-      selectedTextStyle: textTheme.labelLarge?.copyWith(color: colors.onPrimary),
+      selectedTextStyle: textTheme.labelLarge?.copyWith(
+        color: colors.onPrimary,
+      ),
       unavailableTextStyle: textTheme.bodyMedium?.copyWith(
         color: colors.onSurfaceVariant,
       ),

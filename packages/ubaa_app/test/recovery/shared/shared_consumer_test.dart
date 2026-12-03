@@ -2,8 +2,8 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/runtime.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
-import '../runtime/shared_recovery_probe.dart' as fixture;
-import '../runtime/session_recovery_probe.dart' as pure;
+import '../../runtime/shared_recovery_probe.dart' as fixture;
+import '../../runtime/session_recovery_probe.dart' as pure;
 
 class _Backend implements BackendLifecycle, SharedAccountBackend {
   final disposeGate = Completer<void>();

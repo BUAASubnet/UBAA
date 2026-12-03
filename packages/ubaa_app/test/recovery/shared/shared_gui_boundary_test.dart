@@ -6,8 +6,8 @@ import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_app/runtime.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
-import '../runtime/shared_recovery_probe.dart' as probe;
-import '../runtime/session_recovery_probe.dart' show profile, saved, expired;
+import '../../runtime/shared_recovery_probe.dart' as probe;
+import '../../runtime/session_recovery_probe.dart' show profile, saved, expired;
 
 class _Backend extends support.FakeRecoveryBackend
     implements RequiredSessionBackend {

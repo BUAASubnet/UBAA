@@ -1,34 +1,88 @@
-part of 'ubaa_app_host.dart';
+import 'dart:async';
+import 'package:flutter/foundation.dart' show VoidCallback;
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/ubaa_platform.dart';
 
-extension _UbaaAppHostLocalData on _UbaaAppHostState {
-  void _unbindCampusPreference() {
+class HostLocalDataStores {
+  const HostLocalDataStores({
+    required this.campusPreferenceStore,
+    required this.placeStore,
+    required this.recentFeatureStore,
+    required this.bykcFilterStore,
+    required this.reminderStore,
+    required this.cgyyDefaultsStore,
+    required this.gradeScoreStore,
+  });
+
+  final CampusPreferenceStore campusPreferenceStore;
+  final PlacePreferenceStore placeStore;
+  final RecentFeatureStore recentFeatureStore;
+  final BykcCourseFilterStore bykcFilterStore;
+  final YgdkReminderStore reminderStore;
+  final CgyyReservationDefaultsStore cgyyDefaultsStore;
+  final GradeScoreStore gradeScoreStore;
+}
+
+class HostLocalData {
+  HostLocalData({
+    required AppController Function() controller,
+    required HostLocalDataStores stores,
+    required bool Function() isMounted,
+    required Future<void> Function(LocalDataOwnerScope) restorePlaces,
+    required VoidCallback preferencesChanged,
+    required Future<void> Function() revokeScheduleWidgets,
+  }) : _controller = controller,
+       _stores = stores,
+       _isMounted = isMounted,
+       _restorePlaces = restorePlaces,
+       _preferencesChanged = preferencesChanged,
+       _revokeScheduleWidgets = revokeScheduleWidgets;
+
+  final AppController Function() _controller;
+  final HostLocalDataStores _stores;
+  final bool Function() _isMounted;
+  final Future<void> Function(LocalDataOwnerScope) _restorePlaces;
+  final VoidCallback _preferencesChanged;
+  final Future<void> Function() _revokeScheduleWidgets;
+
+  LocalDataOwnerScope? _campusPreferenceOwner;
+  Future<void> Function(CampusPreference)? campusPreferenceChanged;
+  CampusPreference? _savedCampusChoice;
+  int _campusPreferenceRevision = 0;
+  bool _campusRestoreRequired = true;
+  String? _preferenceOwner;
+  final _preferenceAliases = <String>{};
+  Future<void> preferenceMigration = Future.value();
+
+  void unbindCampusPreference() {
     if (_campusPreferenceOwner == null) return;
     _campusPreferenceOwner = null;
-    _campusPreferenceChanged = null;
+    campusPreferenceChanged = null;
     _savedCampusChoice = null;
     _campusRestoreRequired = true;
     _campusPreferenceRevision++;
   }
 
-  void _syncCampusPreference(
+  void syncCampusPreference(
     LocalDataOwnerScope owner, {
     required bool migrating,
   }) {
     if (_campusPreferenceOwner?.accountKey != owner.accountKey) {
-      _unbindCampusPreference();
+      unbindCampusPreference();
     } else if (_campusPreferenceOwner case final previous?) {
       try {
         previous.checkCurrent();
       } on BackendException {
-        _unbindCampusPreference();
+        unbindCampusPreference();
       }
     }
     if (owner.accountKey.isEmpty) return;
     if (_campusPreferenceOwner == null) {
       _campusPreferenceOwner = owner;
-      _campusPreferenceChanged = (value) => _setCampusPreference(owner, value);
+      campusPreferenceChanged = (value) => _setCampusPreference(owner, value);
     }
-    if (_controller.isRebuildingBackend) {
+    if (_controller().isRebuildingBackend) {
       _campusRestoreRequired = true;
       return;
     }
@@ -41,13 +95,14 @@ extension _UbaaAppHostLocalData on _UbaaAppHostState {
   Future<void> _restoreCampusPreference(LocalDataOwnerScope owner) async {
     final revision = _campusPreferenceRevision;
     try {
-      await _preferenceMigration;
+      await preferenceMigration;
       owner.checkCurrent();
-      final value = await _campusPreferenceStore.read(owner.accountKey);
+      final value = await _stores.campusPreferenceStore.read(owner.accountKey);
       owner.checkCurrent();
+      final controller = _controller();
       if (revision == _campusPreferenceRevision &&
-          !_controller.isRebuildingBackend) {
-        await _controller.setCampusPreference(value);
+          !controller.isRebuildingBackend) {
+        await controller.setCampusPreference(value);
       }
     } on Object {
       // 偏好损坏或账号已离开时，继续使用当前校区状态。
@@ -62,22 +117,23 @@ extension _UbaaAppHostLocalData on _UbaaAppHostState {
       owner.checkCurrent();
       final revision = ++_campusPreferenceRevision;
       // 保存与别名迁移按调用顺序执行，自动识别也可以覆盖旧别名。
-      final write = _preferenceMigration.then((_) async {
+      final write = preferenceMigration.then((_) async {
         owner.checkCurrent();
         if (revision != _campusPreferenceRevision) return;
-        await _campusPreferenceStore.write(owner.accountKey, value);
+        await _stores.campusPreferenceStore.write(owner.accountKey, value);
         owner.checkCurrent();
         _savedCampusChoice = value;
       });
-      _preferenceMigration = write.then<void>(
+      preferenceMigration = write.then<void>(
         (_) {},
         onError: (Object _, StackTrace _) {},
       );
       await write;
       owner.checkCurrent();
+      final controller = _controller();
       if (revision == _campusPreferenceRevision &&
-          !_controller.isRebuildingBackend) {
-        await _controller.setCampusPreference(value);
+          !controller.isRebuildingBackend) {
+        await controller.setCampusPreference(value);
       }
     } on BackendException catch (error) {
       throw UbaaErrorMapper.fromException(error);
@@ -90,30 +146,33 @@ extension _UbaaAppHostLocalData on _UbaaAppHostState {
     }
   }
 
-  void _migratePreferences(LocalDataOwnerScope owner) {
+  void migratePreferences(LocalDataOwnerScope owner) {
     if (_preferenceOwner != owner.accountKey) {
       _preferenceOwner = owner.accountKey;
       _preferenceAliases.clear();
     }
     for (final alias in owner.identities) {
       if (alias == owner.accountKey || !_preferenceAliases.add(alias)) continue;
-      _preferenceMigration = _preferenceMigration.then((_) async {
+      preferenceMigration = preferenceMigration.then((_) async {
         var retry = false;
         try {
           owner.checkCurrent();
           var changed = false;
           try {
-            changed = await _placeStore.migrateAccount(alias, owner.accountKey);
+            changed = await _stores.placeStore.migrateAccount(
+              alias,
+              owner.accountKey,
+            );
           } finally {
             // 规范键的合并值可能已写入，即使旧键清理失败也要重读。
             owner.checkCurrent();
-            if (mounted) await _restorePlaces(owner);
+            if (_isMounted()) await _restorePlaces(owner);
           }
           for (final store in <Object>[
-            _recentFeatureStore,
-            _bykcFilterStore,
-            _reminderStore,
-            _cgyyDefaultsStore,
+            _stores.recentFeatureStore,
+            _stores.bykcFilterStore,
+            _stores.reminderStore,
+            _stores.cgyyDefaultsStore,
           ]) {
             owner.checkCurrent();
             if (store is AccountPreferenceMigration) {
@@ -123,13 +182,13 @@ extension _UbaaAppHostLocalData on _UbaaAppHostState {
             }
           }
           owner.checkCurrent();
-          if (mounted && changed) _preferencesChanged();
+          if (_isMounted() && changed) _preferencesChanged();
         } on Object {
           retry = true;
         }
         try {
           owner.checkCurrent();
-          final campusStore = _campusPreferenceStore;
+          final campusStore = _stores.campusPreferenceStore;
           if (_savedCampusChoice == CampusPreference.auto) {
             await campusStore.clearAccount(alias);
           } else if (campusStore is AccountPreferenceMigration) {
@@ -148,51 +207,51 @@ extension _UbaaAppHostLocalData on _UbaaAppHostState {
     }
   }
 
-  Future<List<FeatureId>> _readRecentFeatures(LocalDataOwnerScope owner) async {
-    await _preferenceMigration;
+  Future<List<FeatureId>> readRecentFeatures(LocalDataOwnerScope owner) async {
+    await preferenceMigration;
     owner.checkCurrent();
-    final value = await _recentFeatureStore.read(owner.accountKey);
+    final value = await _stores.recentFeatureStore.read(owner.accountKey);
     owner.checkCurrent();
     return value;
   }
 
-  Future<void> _saveRecentFeatures(
+  Future<void> saveRecentFeatures(
     LocalDataOwnerScope owner,
     List<FeatureId> value,
   ) async {
-    await _preferenceMigration;
+    await preferenceMigration;
     owner.checkCurrent();
-    await _recentFeatureStore.write(owner.accountKey, value);
+    await _stores.recentFeatureStore.write(owner.accountKey, value);
     owner.checkCurrent();
   }
 
-  Future<void> _logoutLocalOwner(LocalDataOwnerScope owner) async {
+  Future<void> logoutLocalOwner(LocalDataOwnerScope owner) async {
     owner.checkCurrent();
-    await Future.wait([_controller.logout(), _revokeScheduleWidgets()]);
+    await Future.wait([_controller().logout(), _revokeScheduleWidgets()]);
   }
 
-  Future<BykcCourseFilters?> _readBykcFilters(LocalDataOwnerScope owner) async {
-    await _preferenceMigration;
+  Future<BykcCourseFilters?> readBykcFilters(LocalDataOwnerScope owner) async {
+    await preferenceMigration;
     owner.checkCurrent();
-    final value = await _bykcFilterStore.read(owner.accountKey);
+    final value = await _stores.bykcFilterStore.read(owner.accountKey);
     owner.checkCurrent();
     return value;
   }
 
-  Future<void> _saveBykcFilters(
+  Future<void> saveBykcFilters(
     LocalDataOwnerScope owner,
     BykcCourseFilters value,
   ) async {
-    await _preferenceMigration;
+    await preferenceMigration;
     try {
       owner.checkCurrent();
     } on BackendException {
       throw UbaaErrorMapper.fromCode(UbaaErrorCode.operationConflict);
     }
     if (value.isDefault) {
-      await _bykcFilterStore.clearAccount(owner.accountKey);
+      await _stores.bykcFilterStore.clearAccount(owner.accountKey);
     } else {
-      await _bykcFilterStore.write(owner.accountKey, value);
+      await _stores.bykcFilterStore.write(owner.accountKey, value);
     }
     try {
       owner.checkCurrent();
@@ -201,7 +260,7 @@ extension _UbaaAppHostLocalData on _UbaaAppHostState {
     }
   }
 
-  Future<void> _logoutAndClearLocalData(LocalDataOwnerScope owner) async {
+  Future<void> logoutAndClearLocalData(LocalDataOwnerScope owner) async {
     owner.checkCurrent();
     await Future.wait([
       _clearAccountLocalData(owner),
@@ -212,19 +271,19 @@ extension _UbaaAppHostLocalData on _UbaaAppHostState {
   Future<void> _clearAccountLocalData(LocalDataOwnerScope owner) async {
     owner.checkCurrent();
     try {
-      await _controller.logout(
+      await _controller().logout(
         clearSavedCredential: true,
         clearLocalData: () async {
           (Object, StackTrace)? failure;
           for (final identity in owner.identities) {
             for (final clear in [
-              _gradeScoreStore.clearAccount,
-              _reminderStore.clear,
-              _bykcFilterStore.clearAccount,
-              _cgyyDefaultsStore.clearAccount,
-              _recentFeatureStore.clearAccount,
-              _placeStore.clearAccount,
-              _campusPreferenceStore.clearAccount,
+              _stores.gradeScoreStore.clearAccount,
+              _stores.reminderStore.clear,
+              _stores.bykcFilterStore.clearAccount,
+              _stores.cgyyDefaultsStore.clearAccount,
+              _stores.recentFeatureStore.clearAccount,
+              _stores.placeStore.clearAccount,
+              _stores.campusPreferenceStore.clearAccount,
             ]) {
               try {
                 await clear(identity);

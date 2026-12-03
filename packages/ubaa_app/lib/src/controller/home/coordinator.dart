@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:clock/clock.dart' as system_clock;
 import 'package:flutter/foundation.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'equality.dart';
 
 part 'projection.dart';
 part 'sources.dart';
@@ -127,7 +128,7 @@ final class HomeCoordinator {
     final nextContentScope = contentScope ?? owner;
     final newContentScope = nextContentScope != _contentScope;
     final newEpoch = epoch != _epoch;
-    final contentChanged = !_sameHomeInputs(_snapshots, snapshots);
+    final contentChanged = !sameHomeInputs(_snapshots, snapshots);
     final signinChanged =
         snapshots[FeatureId.signin] != _snapshots[FeatureId.signin];
     final agendaChanged = agenda != _agenda;
@@ -221,7 +222,7 @@ final class HomeCoordinator {
   Map<FeatureId, FeatureSnapshot> _copyHomeSnapshots(
     Map<FeatureId, FeatureSnapshot> snapshots,
   ) => {
-    for (final feature in _homeRelevantFeatures)
+    for (final feature in homeRelevantFeatures)
       if (snapshots[feature] case final snapshot?) feature: snapshot,
   };
 
@@ -353,7 +354,7 @@ final class HomeCoordinator {
   void _publish() {
     if (_disposed) return;
     final next = _compose();
-    if (_sameHomeState(_state, next)) return;
+    if (sameHomeState(_state, next)) return;
     _state = next;
     changed();
   }
@@ -451,72 +452,3 @@ final class HomeCoordinator {
     _projectionRetry?.cancel();
   }
 }
-
-const _homeRelevantFeatures = <FeatureId>[
-  FeatureId.schedule,
-  FeatureId.signin,
-  FeatureId.spoc,
-  FeatureId.judge,
-  FeatureId.ygdk,
-  FeatureId.exam,
-  FeatureId.bykc,
-  FeatureId.cgyy,
-];
-
-bool _sameHomeInputs(
-  Map<FeatureId, FeatureSnapshot> current,
-  Map<FeatureId, FeatureSnapshot> next,
-) {
-  for (final feature in _homeRelevantFeatures) {
-    if (current[feature] != next[feature]) return false;
-  }
-  return true;
-}
-
-bool _sameHomeState(HomeState a, HomeState b) {
-  if (a.offline != b.offline ||
-      a.projected != b.projected ||
-      a.busy != b.busy ||
-      a.refining != b.refining ||
-      a.projectionFailure != b.projectionFailure ||
-      a.updatedAt != b.updatedAt ||
-      !identical(a.week, b.week) ||
-      a.schedule.date != b.schedule.date ||
-      a.schedule.tomorrow != b.schedule.tomorrow ||
-      a.schedule.remote != b.schedule.remote ||
-      !_sameSnapshot(a.schedule.snapshot, b.schedule.snapshot) ||
-      a.now.year != b.now.year ||
-      a.now.month != b.now.month ||
-      a.now.day != b.now.day ||
-      a.now.hour != b.now.hour ||
-      a.now.minute != b.now.minute) {
-    return false;
-  }
-  if (a.sources.length != b.sources.length) return false;
-  for (final entry in a.sources.entries) {
-    final other = b.sources[entry.key];
-    if (other == null || !_sameSnapshot(entry.value, other)) return false;
-  }
-  return _sameTodos(a.todos, b.todos);
-}
-
-bool _sameReadContext(FeatureReadContext? a, FeatureReadContext? b) {
-  if (identical(a, b)) return true;
-  if (a == null || b == null) return false;
-  return a.requestRevision == b.requestRevision && a.hasSameQuery(b.query);
-}
-
-bool _sameSnapshot(FeatureSnapshot a, FeatureSnapshot b) =>
-    identical(a, b) ||
-    (a.feature == b.feature &&
-        a.status == b.status &&
-        a.summary == b.summary &&
-        a.overview == b.overview &&
-        listEquals(a.details, b.details) &&
-        a.error == b.error &&
-        a.resolvedRoute == b.resolvedRoute &&
-        a.pagination == b.pagination &&
-        a.updatedAt == b.updatedAt &&
-        _sameReadContext(a.readContext, b.readContext) &&
-        a.evidence == b.evidence &&
-        a.refining == b.refining);
