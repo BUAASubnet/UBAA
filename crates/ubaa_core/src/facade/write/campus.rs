@@ -208,7 +208,7 @@ impl UbaaClient {
         self.signin_perform_resolved(course_id, resolution).await
     }
 
-    #[allow(deprecated)]
+    #[allow(deprecated, reason = "保留旧版直接签到兼容入口")]
     async fn signin_perform_resolved(
         &mut self,
         course_id: &str,

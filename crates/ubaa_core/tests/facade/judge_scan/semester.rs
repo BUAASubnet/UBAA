@@ -298,7 +298,7 @@ async fn 跨路校历核验遇到401仍降级并作废首页身份复用() {
         .await
         .unwrap();
     assert_eq!(validation_count(&transport), 2);
-    drop((client, cache));
+    drop((client, cache, transport));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -520,7 +520,7 @@ async fn 冷启动静默补齐校历后跳过已确认往期课() {
         request.url.ends_with("courseID=12") || request.url.ends_with("courseID=13")
     }));
     assert_eq!(detail_request_count(&transport), 0);
-    drop((client, cache));
+    drop((client, cache, transport));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -615,7 +615,7 @@ async fn 补校历期间清除缓存仍使希冀刷新失效() {
     ));
     assert_eq!(calendar_requests(&transport), ["Terms", "Weeks"]);
     assert_eq!(detail_request_count(&transport), 0);
-    drop((client, cache));
+    drop((client, cache, transport));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -649,7 +649,7 @@ async fn 补校历期间取消后不读取教学周也不发布学期() {
             .unwrap()
             .is_none()
     );
-    drop((client, cache));
+    drop((client, cache, transport));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -755,7 +755,7 @@ fn verify_scope(mixed: bool, expired: bool) {
                 "显式历史读取仍覆盖全部项目"
             );
         });
-    drop((client, cache));
+    drop((client, cache, transport));
     std::fs::remove_dir_all(root).unwrap();
 }
 

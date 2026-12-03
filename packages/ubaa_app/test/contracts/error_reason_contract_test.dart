@@ -368,7 +368,6 @@ const _genericReasons = <String>{
   'authority_check_failed',
   'bearer_session_required',
   'body',
-  'body_incomplete',
   'broken_pipe',
   'builder',
   'business_code_invalid',

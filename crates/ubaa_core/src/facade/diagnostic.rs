@@ -453,7 +453,7 @@ impl RouteClient {
     /// # Errors
     ///
     /// 会话所有权校验、网络写请求或上游响应处理失败时返回错误。
-    #[allow(deprecated)]
+    #[allow(deprecated, reason = "保留旧版直接签到兼容入口")]
     pub async fn signin_perform(
         &mut self,
         course_id: &str,
