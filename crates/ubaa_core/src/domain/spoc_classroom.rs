@@ -139,3 +139,92 @@ pub struct ClassroomSlidePdfReceipt {
     pub page_count: u32,
     pub byte_len: u64,
 }
+
+/// 课堂 PPT 下载、清洗与打包 PDF 的当前阶段。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClassroomSlideExportPhase {
+    Preparing,
+    Downloading,
+    Analyzing,
+    GeneratingPdf,
+    WritingPdf,
+    Completed,
+    Failed,
+}
+
+/// 课堂 PPT 导出实时进度快照。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ClassroomSlideExportProgress {
+    pub phase: ClassroomSlideExportPhase,
+    pub completed: u32,
+    pub total: u32,
+}
+
+/// 课堂 PPT 导出过程中的线程安全进度与取消控制柄。
+#[derive(Clone, Debug)]
+pub struct ClassroomSlideExportControl {
+    progress: std::sync::Arc<std::sync::Mutex<ClassroomSlideExportProgress>>,
+    cancelled: std::sync::Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Default for ClassroomSlideExportControl {
+    fn default() -> Self {
+        Self {
+            progress: std::sync::Arc::new(std::sync::Mutex::new(ClassroomSlideExportProgress {
+                phase: ClassroomSlideExportPhase::Preparing,
+                completed: 0,
+                total: 0,
+            })),
+            cancelled: std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        }
+    }
+}
+
+impl ClassroomSlideExportControl {
+    /// 创建处于初始准备阶段的导出控制柄。
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// 读取当前导出阶段与完成数量。
+    #[must_use]
+    pub fn progress(&self) -> ClassroomSlideExportProgress {
+        *self
+            .progress
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// 请求中止正在进行的 PPT 下载、分析或 PDF 生成。
+    pub fn cancel(&self) {
+        self.cancelled
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    /// 检查是否已请求取消。
+    #[must_use]
+    pub fn is_cancelled(&self) -> bool {
+        self.cancelled.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    pub(crate) fn set_stage(&self, phase: ClassroomSlideExportPhase, completed: u32, total: u32) {
+        let mut guard = self
+            .progress
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.phase = phase;
+        guard.completed = completed.min(total);
+        guard.total = total;
+    }
+
+    pub(crate) fn increment_completed(&self) {
+        let mut guard = self
+            .progress
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.completed < guard.total {
+            guard.completed = guard.completed.saturating_add(1);
+        }
+    }
+}

@@ -25,8 +25,9 @@ class ClassroomSlideExportPage extends StatefulWidget {
   final String courseTitle, sessionTitle;
   final List<ClassroomSlide> slides;
   final Future<ClassroomSlideExportSession> Function(
-    List<ClassroomSlide> slides,
-  )
+    List<ClassroomSlide> slides, {
+    void Function(ClassroomSlideExportProgress progress)? onProgress,
+  })
   prepareExport;
 
   @override
@@ -41,6 +42,8 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
   static const _cardBorderInset = 2.0;
 
   ClassroomSlideExportSession? _session;
+  ClassroomSlideExportProgress? _prepareProgress;
+  ClassroomSlideExportProgress? _exportProgress;
   Object? _error;
   bool _loading = true;
   bool _exporting = false;
@@ -77,23 +80,38 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
       _loading = true;
       _error = null;
       _session = null;
+      _prepareProgress = null;
+      _exportProgress = null;
       _previewCache.clear();
     });
     if (previous != null) unawaited(previous.dispose());
     try {
-      final session = await widget.prepareExport(widget.slides);
+      final session = await widget.prepareExport(
+        widget.slides,
+        onProgress: (progress) {
+          if (_disposed ||
+              !mounted ||
+              gen != _generation ||
+              progress == _prepareProgress) {
+            return;
+          }
+          setState(() => _prepareProgress = progress);
+        },
+      );
       if (_disposed || gen != _generation) {
         await session.dispose();
         return;
       }
       setState(() {
         _session = session;
+        _prepareProgress = null;
         _loading = false;
       });
     } on Object catch (error) {
       if (_disposed || gen != _generation) return;
       setState(() {
         _error = error;
+        _prepareProgress = null;
         _loading = false;
       });
     }
@@ -170,11 +188,18 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
         if (_isSelected(item)) item.index,
     ];
     if (indices.isEmpty) return;
-    setState(() => _exporting = true);
+    setState(() {
+      _exporting = true;
+      _exportProgress = null;
+    });
     try {
       final receipt = await session.exportPdf(
         indices,
         suggestedFileName: '${widget.courseTitle}_${widget.sessionTitle}_PPT',
+        onProgress: (progress) {
+          if (_disposed || !mounted || progress == _exportProgress) return;
+          setState(() => _exportProgress = progress);
+        },
       );
       if (!mounted) return;
       if (receipt == null) {
@@ -191,7 +216,12 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
     } on Object catch (error) {
       if (mounted) UbaaFeedback.showError(context, '导出 PDF 失败，请稍后重试', error);
     } finally {
-      if (mounted) setState(() => _exporting = false);
+      if (mounted) {
+        setState(() {
+          _exporting = false;
+          _exportProgress = null;
+        });
+      }
     }
   }
 
@@ -244,13 +274,7 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
   }
 
   Widget _body(BuildContext context, ClassroomSlideExportSession? session) {
-    if (_loading) {
-      return UiStatePanel(
-        icon: Icons.downloading_outlined,
-        title: '正在下载并分析 ${widget.slides.length} 张 PPT',
-        detail: '自动识别扫码签到、黑屏与连续重复页，通常需要几秒钟',
-      );
-    }
+    if (_loading) return _loadingBody(context);
     if (_error != null) {
       final error = _error;
       return Center(
@@ -285,6 +309,81 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
           _partialWarning(context, session.failedCount),
         Expanded(child: _grid(context, session)),
       ],
+    );
+  }
+
+  String _prepareTitle(ClassroomSlideExportProgress? progress) {
+    final phase = progress?.phase;
+    if (phase == null) return '正在准备 ${widget.slides.length} 张 PPT';
+    return switch (phase) {
+      ClassroomSlideExportPhase.downloading when progress!.total > 0 =>
+        '正在下载 PPT（${progress.completed} / ${progress.total}）',
+      ClassroomSlideExportPhase.analyzing when progress!.total > 0 =>
+        '正在智能分析 PPT（${progress.completed} / ${progress.total}）',
+      ClassroomSlideExportPhase.preparing ||
+      ClassroomSlideExportPhase.downloading ||
+      ClassroomSlideExportPhase.analyzing ||
+      ClassroomSlideExportPhase.generatingPdf ||
+      ClassroomSlideExportPhase.writingPdf ||
+      ClassroomSlideExportPhase.completed ||
+      ClassroomSlideExportPhase.failed => '正在准备 ${widget.slides.length} 张 PPT',
+    };
+  }
+
+  Widget _loadingBody(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final progress = _prepareProgress;
+    final phase = progress?.phase;
+    final isDeterminate =
+        progress != null &&
+        progress.total > 0 &&
+        (phase == ClassroomSlideExportPhase.downloading ||
+            phase == ClassroomSlideExportPhase.analyzing);
+    final fraction = isDeterminate ? progress.fraction : null;
+    final title = _prepareTitle(progress);
+    return Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 360),
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.downloading_outlined, size: 42, color: colors.primary),
+              const SizedBox(height: 16),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleMedium,
+              ),
+              const SizedBox(height: 16),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(value: fraction, minHeight: 6),
+              ),
+              if (fraction != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  '${(fraction * 100).round()}%',
+                  style: theme.textTheme.labelMedium?.copyWith(
+                    color: colors.primary,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Text(
+                '自动识别扫码签到、黑屏与连续重复页',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -550,10 +649,7 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
                   value: _SlideAction.excludeAfter,
                   child: Text('排除此页及之后'),
                 ),
-                PopupMenuItem(
-                  value: _SlideAction.inspect,
-                  child: Text('查看大图'),
-                ),
+                PopupMenuItem(value: _SlideAction.inspect, child: Text('查看大图')),
               ],
             ),
           ],
@@ -562,9 +658,41 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
     );
   }
 
+  String _exportStatusText(
+    int selectedCount,
+    int totalAvailable,
+    ClassroomSlideExportProgress? exportProgress,
+  ) {
+    if (!_exporting) return '已选 $selectedCount / $totalAvailable 页';
+    final phase = exportProgress?.phase;
+    if (phase == null) return '正在准备导出（$selectedCount 页）...';
+    return switch (phase) {
+      ClassroomSlideExportPhase.writingPdf => '正在写入 PDF 文件...',
+      ClassroomSlideExportPhase.generatingPdf when exportProgress!.total > 0 =>
+        '正在生成 PDF（${exportProgress.completed} / ${exportProgress.total} 页）',
+      ClassroomSlideExportPhase.preparing ||
+      ClassroomSlideExportPhase.downloading ||
+      ClassroomSlideExportPhase.analyzing ||
+      ClassroomSlideExportPhase.generatingPdf ||
+      ClassroomSlideExportPhase.completed ||
+      ClassroomSlideExportPhase.failed => '正在准备导出（$selectedCount 页）...',
+    };
+  }
+
   Widget _bottomBar(BuildContext context, ClassroomSlideExportSession session) {
     final totalAvailable = session.items.where((e) => e.isAvailable).length;
     final selectedCount = session.items.where(_isSelected).length;
+    final exportProgress = _exportProgress;
+    final exportFraction =
+        _exporting &&
+            exportProgress?.phase == ClassroomSlideExportPhase.generatingPdf
+        ? exportProgress?.fraction
+        : null;
+    final statusText = _exportStatusText(
+      selectedCount,
+      totalAvailable,
+      exportProgress,
+    );
     return SafeArea(
       top: false,
       child: DecoratedBox(
@@ -576,29 +704,38 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
             ),
           ),
         ),
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  '已选 $selectedCount / $totalAvailable 页',
-                  style: Theme.of(context).textTheme.titleSmall,
-                ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (_exporting)
+              LinearProgressIndicator(value: exportFraction, minHeight: 3),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      statusText,
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                  ),
+                  FilledButton.icon(
+                    onPressed: selectedCount == 0 || _exporting
+                        ? null
+                        : _exportPdf,
+                    icon: _exporting
+                        ? const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : const Icon(Icons.picture_as_pdf_outlined),
+                    label: Text(_exporting ? '正在生成...' : '导出 PDF'),
+                  ),
+                ],
               ),
-              FilledButton.icon(
-                onPressed: selectedCount == 0 || _exporting ? null : _exportPdf,
-                icon: _exporting
-                    ? const SizedBox(
-                        width: 16,
-                        height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.picture_as_pdf_outlined),
-                label: Text(_exporting ? '正在生成...' : '导出 PDF'),
-              ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );

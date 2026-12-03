@@ -192,8 +192,11 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       openExternal: (url) =>
           openExternally(url, opener: widget.openExternalUrl),
       playback: playback,
-      exportSlides: (slides) =>
-          prepareClassroomSlideExport(slides: slides, saver: saver),
+      exportSlides: (slides, {onProgress}) => prepareClassroomSlideExport(
+        slides: slides,
+        saver: saver,
+        onProgress: onProgress,
+      ),
     );
     _callbackCache.spocClassroom = (key: key, value: value);
     return value;

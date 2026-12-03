@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -64,13 +65,26 @@ final class _FakeExportSession implements ClassroomSlideExportSession {
   Future<Uint8List?> readPreviewBytes(int index) async =>
       items[index].isAvailable ? _samplePng : null;
 
+  void Function(ClassroomSlideExportProgress progress)? lastOnProgress;
+  Future<ClassroomSlidePdfReceipt?> Function(
+    List<int> selectedIndices,
+    String suggestedFileName,
+    void Function(ClassroomSlideExportProgress progress)? onProgress,
+  )?
+  onExportPdf;
+
   @override
   Future<ClassroomSlidePdfReceipt?> exportPdf(
     List<int> selectedIndices, {
     required String suggestedFileName,
+    void Function(ClassroomSlideExportProgress progress)? onProgress,
   }) async {
     lastExportedIndices = selectedIndices;
     lastSuggestedFileName = suggestedFileName;
+    lastOnProgress = onProgress;
+    if (onExportPdf case final custom?) {
+      return custom(selectedIndices, suggestedFileName, onProgress);
+    }
     if (nextExportError case final error?) throw error;
     return nextReceipt;
   }
@@ -92,7 +106,7 @@ void main() {
       ClassroomPlayerPage(
         access: fixture.access(
           playback: capability,
-          exportSlides: (slides) async {
+          exportSlides: (slides, {onProgress}) async {
             requestedSlides = slides;
             return session;
           },
@@ -118,7 +132,7 @@ void main() {
         key: const ValueKey('live'),
         access: fixture.access(
           playback: capability,
-          exportSlides: (_) async => _FakeExportSession(const []),
+          exportSlides: (_, {onProgress}) async => _FakeExportSession(const []),
         ),
         courseId: fixture.data.courseId,
         courseTitle: fixture.data.title,
@@ -150,7 +164,7 @@ void main() {
               thumbUrl: 'https://example.invalid/0.jpg',
             ),
           ],
-          prepareExport: (_) async => session,
+          prepareExport: (_, {onProgress}) async => session,
         ),
       ),
     );
@@ -212,7 +226,7 @@ void main() {
               thumbUrl: 'https://example.invalid/0.jpg',
             ),
           ],
-          prepareExport: (_) async {
+          prepareExport: (_, {onProgress}) async {
             attempts++;
             if (attempts == 1) {
               throw const UiError(
@@ -266,7 +280,7 @@ void main() {
                 thumbUrl: 'https://example.invalid/1.jpg',
               ),
             ],
-            prepareExport: (_) async => session,
+            prepareExport: (_, {onProgress}) async => session,
           ),
         ),
       );
@@ -306,5 +320,153 @@ void main() {
 
     await mount(width: 360, height: 800, textScale: 2.0);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('准备阶段展示下载与智能分析进度条和百分比', (tester) async {
+    final session = _FakeExportSession([_item(0), _item(1)]);
+    final completer = Completer<ClassroomSlideExportSession>();
+    void Function(ClassroomSlideExportProgress)? emitProgress;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ClassroomSlideExportPage(
+          courseTitle: '编译技术',
+          sessionTitle: '第1讲',
+          slides: const [
+            ClassroomSlide(
+              offsetMs: 0,
+              imageUrl: 'https://example.invalid/0.jpg',
+              thumbUrl: 'https://example.invalid/0.jpg',
+            ),
+          ],
+          prepareExport: (_, {onProgress}) {
+            emitProgress = onProgress;
+            return completer.future;
+          },
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      isNull,
+    );
+
+    emitProgress?.call(
+      const ClassroomSlideExportProgress(
+        phase: ClassroomSlideExportPhase.downloading,
+        completed: 3,
+        total: 10,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('正在下载 PPT（3 / 10）'), findsOneWidget);
+    expect(find.text('30%'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      closeTo(0.3, 0.001),
+    );
+
+    emitProgress?.call(
+      const ClassroomSlideExportProgress(
+        phase: ClassroomSlideExportPhase.analyzing,
+        completed: 5,
+        total: 10,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('正在智能分析 PPT（5 / 10）'), findsOneWidget);
+    expect(find.text('50%'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      closeTo(0.5, 0.001),
+    );
+
+    completer.complete(session);
+    await tester.pumpAndSettle();
+    expect(find.text('已选 2 / 2 页'), findsOneWidget);
+  });
+
+  testWidgets('导出 PDF 阶段在底部栏展示生成页数与写入文件进度条', (tester) async {
+    final session = _FakeExportSession([_item(0), _item(1)]);
+    final pdfCompleter = Completer<ClassroomSlidePdfReceipt?>();
+    void Function(ClassroomSlideExportProgress)? emitPdfProgress;
+    session.onExportPdf = (_, _, onProgress) {
+      emitPdfProgress = onProgress;
+      return pdfCompleter.future;
+    };
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ClassroomSlideExportPage(
+          courseTitle: '编译技术',
+          sessionTitle: '第1讲',
+          slides: const [
+            ClassroomSlide(
+              offsetMs: 0,
+              imageUrl: 'https://example.invalid/0.jpg',
+              thumbUrl: 'https://example.invalid/0.jpg',
+            ),
+          ],
+          prepareExport: (_, {onProgress}) async => session,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('导出 PDF'));
+    await tester.pump();
+
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    emitPdfProgress?.call(
+      const ClassroomSlideExportProgress(
+        phase: ClassroomSlideExportPhase.generatingPdf,
+        completed: 2,
+        total: 4,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('正在生成 PDF（2 / 4 页）'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      closeTo(0.5, 0.001),
+    );
+
+    emitPdfProgress?.call(
+      const ClassroomSlideExportProgress(
+        phase: ClassroomSlideExportPhase.writingPdf,
+        completed: 4,
+        total: 4,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('正在写入 PDF 文件...'), findsOneWidget);
+    expect(
+      tester
+          .widget<LinearProgressIndicator>(find.byType(LinearProgressIndicator))
+          .value,
+      isNull,
+    );
+
+    pdfCompleter.complete(
+      const ClassroomSlidePdfReceipt(pageCount: 2, byteLen: 4096),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('已导出 2 页 PDF'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
   });
 }

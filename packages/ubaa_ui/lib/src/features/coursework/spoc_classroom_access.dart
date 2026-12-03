@@ -22,7 +22,8 @@ final class SpocClassroomAccess {
   final Future<void> Function(Uri url) openExternal;
   final ClassroomPlayerCapability? playback;
   final Future<ClassroomSlideExportSession> Function(
-    List<ClassroomSlide> slides,
-  )?
+    List<ClassroomSlide> slides, {
+    void Function(ClassroomSlideExportProgress progress)? onProgress,
+  })?
   exportSlides;
 }

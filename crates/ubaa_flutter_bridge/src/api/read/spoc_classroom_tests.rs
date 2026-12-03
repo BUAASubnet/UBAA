@@ -262,13 +262,11 @@ async fn classroom_slide_export_projects_plan_and_rejects_empty_inputs() {
     });
     assert_eq!((receipt.page_count, receipt.byte_len), (3, 2048));
 
-    let prep_err = crate::api::client::BridgeClient::prepare_classroom_slide_export(
-        vec![],
-        "/tmp".into(),
-    )
-    .await
-    .err()
-    .unwrap();
+    let prep_err =
+        crate::api::client::BridgeClient::prepare_classroom_slide_export(vec![], "/tmp".into())
+            .await
+            .err()
+            .unwrap();
     assert_eq!(prep_err.code, BridgeErrorCode::InvalidInput);
 
     let pdf_err = crate::api::client::BridgeClient::export_classroom_slides_pdf(
@@ -279,4 +277,23 @@ async fn classroom_slide_export_projects_plan_and_rejects_empty_inputs() {
     .err()
     .unwrap();
     assert_eq!(pdf_err.code, BridgeErrorCode::InvalidInput);
+
+    let handle = BridgeClassroomSlideExportProgressHandle::new();
+    let initial = handle.progress();
+    assert_eq!(initial.phase, BridgeClassroomSlideExportPhase::Preparing);
+    assert_eq!((initial.completed, initial.total), (0, 0));
+    handle.cancel();
+    let cancelled = crate::api::client::BridgeClient::prepare_classroom_slide_export_with_progress(
+        vec!["https://resource.msa.buaa.edu.cn/a.jpg".into()],
+        "/tmp".into(),
+        &handle,
+    )
+    .await
+    .err()
+    .unwrap();
+    assert_eq!(cancelled.code, BridgeErrorCode::InvalidInput);
+    assert_eq!(
+        handle.progress().phase,
+        BridgeClassroomSlideExportPhase::Failed
+    );
 }

@@ -197,6 +197,44 @@ final class ClassroomSlidePdfReceipt {
   final int pageCount, byteLen;
 }
 
+/// 课堂 PPT 下载、清洗与生成 PDF 的实时阶段。
+enum ClassroomSlideExportPhase {
+  preparing,
+  downloading,
+  analyzing,
+  generatingPdf,
+  writingPdf,
+  completed,
+  failed,
+}
+
+/// 课堂 PPT 导出实时进度快照。
+final class ClassroomSlideExportProgress {
+  const ClassroomSlideExportProgress({
+    required this.phase,
+    required this.completed,
+    required this.total,
+  });
+
+  final ClassroomSlideExportPhase phase;
+  final int completed;
+  final int total;
+
+  double? get fraction =>
+      total > 0 ? (completed / total).clamp(0.0, 1.0).toDouble() : null;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClassroomSlideExportProgress &&
+          phase == other.phase &&
+          completed == other.completed &&
+          total == other.total;
+
+  @override
+  int get hashCode => Object.hash(phase, completed, total);
+}
+
 abstract interface class ClassroomSlideExportSession {
   List<ClassroomSlideExportItem> get items;
   int get failedCount;
@@ -204,6 +242,7 @@ abstract interface class ClassroomSlideExportSession {
   Future<ClassroomSlidePdfReceipt?> exportPdf(
     List<int> selectedIndices, {
     required String suggestedFileName,
+    void Function(ClassroomSlideExportProgress progress)? onProgress,
   });
   Future<void> dispose();
 }

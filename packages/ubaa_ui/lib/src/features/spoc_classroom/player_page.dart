@@ -574,7 +574,10 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
 
   Widget _exportAction(
     ClassroomLoad<ClassroomSlides> load,
-    Future<ClassroomSlideExportSession> Function(List<ClassroomSlide>)
+    Future<ClassroomSlideExportSession> Function(
+      List<ClassroomSlide>, {
+      void Function(ClassroomSlideExportProgress progress)? onProgress,
+    })
     prepareExport,
   ) => ValueListenableBuilder(
     valueListenable: load.state,

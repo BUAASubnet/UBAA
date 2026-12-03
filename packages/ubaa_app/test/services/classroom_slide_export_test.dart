@@ -184,6 +184,148 @@ void main() {
     expect(failSaver.destination!.delivered, isFalse);
     await session.dispose();
   });
+
+  test('准备与 PDF 导出阶段实时透传并去重进度且释放控制柄', () async {
+    var current = const BridgeClassroomSlideExportProgress(
+      phase: BridgeClassroomSlideExportPhase.preparing,
+      completed: 0,
+      total: 0,
+    );
+    var disposed = false;
+    final tracked = <ClassroomSlideExportProgress>[];
+
+    await trackClassroomSlideExportProgress<void>(
+      onProgress: tracked.add,
+      readProgress: () => current,
+      disposeHandle: () => disposed = true,
+      pollInterval: const Duration(milliseconds: 5),
+      action: () async {
+        current = const BridgeClassroomSlideExportProgress(
+          phase: BridgeClassroomSlideExportPhase.downloading,
+          completed: 1,
+          total: 2,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 12));
+        current = const BridgeClassroomSlideExportProgress(
+          phase: BridgeClassroomSlideExportPhase.downloading,
+          completed: 1,
+          total: 2,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 12));
+        current = const BridgeClassroomSlideExportProgress(
+          phase: BridgeClassroomSlideExportPhase.completed,
+          completed: 2,
+          total: 2,
+        );
+      },
+    );
+
+    expect(disposed, isTrue);
+    expect(tracked.first.phase, ClassroomSlideExportPhase.preparing);
+    expect(
+      tracked.last,
+      const ClassroomSlideExportProgress(
+        phase: ClassroomSlideExportPhase.completed,
+        completed: 2,
+        total: 2,
+      ),
+    );
+    expect(
+      tracked.where(
+        (p) =>
+            p.phase == ClassroomSlideExportPhase.downloading &&
+            p.completed == 1,
+      ),
+      hasLength(1),
+    );
+
+    final stagingDir = await Directory.systemTemp.createTemp(
+      'ubaa-slide-export-progress-',
+    );
+    final file0 = File('${stagingDir.path}/0000.jpg')
+      ..writeAsBytesSync(const [1, 2, 3]);
+    final saver = _MemorySaver('${stagingDir.path}/out.pdf');
+    final prepareEvents = <ClassroomSlideExportProgress>[];
+    final pdfEvents = <ClassroomSlideExportProgress>[];
+
+    final session = await prepareClassroomSlideExport(
+      slides: [slides.first],
+      saver: saver,
+      createStagingDir: () async => stagingDir,
+      onProgress: prepareEvents.add,
+      progressHooks: (
+        prepare: ({required urls, required workDir, onProgress}) async {
+          onProgress?.call(
+            const ClassroomSlideExportProgress(
+              phase: ClassroomSlideExportPhase.downloading,
+              completed: 1,
+              total: 1,
+            ),
+          );
+          onProgress?.call(
+            const ClassroomSlideExportProgress(
+              phase: ClassroomSlideExportPhase.analyzing,
+              completed: 1,
+              total: 1,
+            ),
+          );
+          return BridgeClassroomSlideExportPlan(
+            failedCount: 0,
+            items: [
+              BridgeClassroomSlideExportItem(
+                index: 0,
+                localPath: file0.path,
+                width: 1280,
+                height: 720,
+                byteLen: BigInt.from(3),
+                isIclassSignin: false,
+                hasOtherQr: false,
+                isDarkBlank: false,
+                duplicateOfNext: false,
+              ),
+            ],
+          );
+        },
+        exportPdf:
+            ({required imagePaths, required destPath, onProgress}) async {
+              onProgress?.call(
+                const ClassroomSlideExportProgress(
+                  phase: ClassroomSlideExportPhase.generatingPdf,
+                  completed: 1,
+                  total: 1,
+                ),
+              );
+              onProgress?.call(
+                const ClassroomSlideExportProgress(
+                  phase: ClassroomSlideExportPhase.writingPdf,
+                  completed: 1,
+                  total: 1,
+                ),
+              );
+              return BridgeClassroomSlidePdfReceipt(
+                pageCount: 1,
+                byteLen: BigInt.from(64),
+              );
+            },
+      ),
+    );
+
+    expect(prepareEvents.map((e) => e.phase), [
+      ClassroomSlideExportPhase.downloading,
+      ClassroomSlideExportPhase.analyzing,
+    ]);
+
+    await session.exportPdf(
+      const [0],
+      suggestedFileName: '进度测试',
+      onProgress: pdfEvents.add,
+    );
+    expect(pdfEvents.map((e) => e.phase), [
+      ClassroomSlideExportPhase.generatingPdf,
+      ClassroomSlideExportPhase.writingPdf,
+    ]);
+    await session.dispose();
+  });
 }
 
 final class _MemorySaver implements BhpanFileSaver {

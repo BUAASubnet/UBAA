@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart'
@@ -8,10 +10,20 @@ import 'package:ubaa_platform/ubaa_platform.dart'
 
 import '../bridge/support/mapping.dart' show bridgeMapError;
 
+typedef ClassroomSlideProgressCallback =
+    void Function(ClassroomSlideExportProgress progress);
+
 typedef ClassroomSlidePrepareCall =
     Future<BridgeClassroomSlideExportPlan> Function({
       required List<String> urls,
       required String workDir,
+    });
+
+typedef ClassroomSlidePrepareWithProgressCall =
+    Future<BridgeClassroomSlideExportPlan> Function({
+      required List<String> urls,
+      required String workDir,
+      ClassroomSlideProgressCallback? onProgress,
     });
 
 typedef ClassroomSlideExportPdfCall =
@@ -20,13 +32,27 @@ typedef ClassroomSlideExportPdfCall =
       required String destPath,
     });
 
+typedef ClassroomSlideExportPdfWithProgressCall =
+    Future<BridgeClassroomSlidePdfReceipt> Function({
+      required List<String> imagePaths,
+      required String destPath,
+      ClassroomSlideProgressCallback? onProgress,
+    });
+
+typedef ClassroomSlideExportProgressHooks = ({
+  ClassroomSlidePrepareWithProgressCall? prepare,
+  ClassroomSlideExportPdfWithProgressCall? exportPdf,
+});
+
 /// 并发拉取回放 PPT 原图并在本地完成清洗分析，返回可重复导出与自动清理的会话。
 Future<ClassroomSlideExportSession> prepareClassroomSlideExport({
   required List<ClassroomSlide> slides,
   required BhpanFileSaver saver,
+  ClassroomSlideProgressCallback? onProgress,
   ClassroomSlidePrepareCall? prepare,
   ClassroomSlideExportPdfCall? exportPdf,
   Future<Directory> Function()? createStagingDir,
+  @visibleForTesting ClassroomSlideExportProgressHooks? progressHooks,
 }) async {
   if (slides.isEmpty) {
     throw const UiError(
@@ -37,13 +63,29 @@ Future<ClassroomSlideExportSession> prepareClassroomSlideExport({
   }
   final stagingDir =
       await (createStagingDir ?? createClassroomSlideStagingDir)();
-  final prepareFn = prepare ?? BridgeClient.prepareClassroomSlideExport;
+  final urls = [for (final slide in slides) slide.imageUrl];
+  final prepareWithProgress = progressHooks?.prepare;
   final BridgeClassroomSlideExportPlan plan;
   try {
-    plan = await prepareFn(
-      urls: [for (final slide in slides) slide.imageUrl],
-      workDir: stagingDir.path,
-    );
+    if (prepareWithProgress != null) {
+      plan = await prepareWithProgress(
+        urls: urls,
+        workDir: stagingDir.path,
+        onProgress: onProgress,
+      );
+    } else if (prepare != null) {
+      plan = await prepare(urls: urls, workDir: stagingDir.path);
+    } else {
+      plan = await _runBridgeWithProgress(
+        onProgress: onProgress,
+        action: (handle) =>
+            BridgeClient.prepareClassroomSlideExportWithProgress(
+              urls: urls,
+              workDir: stagingDir.path,
+              progress: handle,
+            ),
+      );
+    }
   } on BridgeError catch (error, stack) {
     await _deleteDirSafely(stagingDir);
     Error.throwWithStackTrace(bridgeMapError(error), stack);
@@ -52,13 +94,31 @@ Future<ClassroomSlideExportSession> prepareClassroomSlideExport({
     rethrow;
   }
 
+  final items = _buildExportItems(slides, plan);
+  final localPaths = <int, String>{
+    for (final item in items)
+      if (item.isAvailable) item.index: plan.items[item.index].localPath!,
+  };
+  return _BridgeClassroomSlideExportSession(
+    stagingDir: stagingDir,
+    items: List.unmodifiable(items),
+    failedCount: plan.failedCount,
+    localPaths: localPaths,
+    saver: saver,
+    exportPdfFn: exportPdf,
+    exportPdfWithProgressFn: progressHooks?.exportPdf,
+  );
+}
+
+List<ClassroomSlideExportItem> _buildExportItems(
+  List<ClassroomSlide> slides,
+  BridgeClassroomSlideExportPlan plan,
+) {
   final items = <ClassroomSlideExportItem>[];
-  final localPaths = <int, String>{};
   for (var i = 0; i < slides.length; i++) {
     final slide = slides[i];
     final analyzed = i < plan.items.length ? plan.items[i] : null;
     final path = analyzed?.localPath;
-    if (path != null) localPaths[i] = path;
     items.add(
       ClassroomSlideExportItem(
         index: i,
@@ -76,15 +136,75 @@ Future<ClassroomSlideExportSession> prepareClassroomSlideExport({
       ),
     );
   }
-  return _BridgeClassroomSlideExportSession(
-    stagingDir: stagingDir,
-    items: List.unmodifiable(items),
-    failedCount: plan.failedCount,
-    localPaths: localPaths,
-    saver: saver,
-    exportPdfFn: exportPdf ?? BridgeClient.exportClassroomSlidesPdf,
+  return items;
+}
+
+Future<T> _runBridgeWithProgress<T>({
+  required ClassroomSlideProgressCallback? onProgress,
+  required Future<T> Function(BridgeClassroomSlideExportProgressHandle handle)
+  action,
+}) {
+  final handle = BridgeClassroomSlideExportProgressHandle();
+  if (onProgress == null) {
+    return action(handle).whenComplete(handle.dispose);
+  }
+  return trackClassroomSlideExportProgress(
+    onProgress: onProgress,
+    readProgress: handle.progress,
+    disposeHandle: handle.dispose,
+    action: () => action(handle),
   );
 }
+
+/// 周期读取底层同步进度并去重上报，结束后补发最终状态并释放控制柄。
+@visibleForTesting
+Future<T> trackClassroomSlideExportProgress<T>({
+  required ClassroomSlideProgressCallback onProgress,
+  required BridgeClassroomSlideExportProgress Function() readProgress,
+  required void Function() disposeHandle,
+  required Future<T> Function() action,
+  Duration pollInterval = const Duration(milliseconds: 80),
+}) async {
+  ClassroomSlideExportProgress? last;
+  void emit() {
+    final mapped = _mapProgress(readProgress());
+    if (mapped == last) return;
+    last = mapped;
+    onProgress(mapped);
+  }
+
+  emit();
+  final timer = Timer.periodic(pollInterval, (_) => emit());
+  try {
+    return await action();
+  } finally {
+    timer.cancel();
+    emit();
+    disposeHandle();
+  }
+}
+
+ClassroomSlideExportProgress _mapProgress(
+  BridgeClassroomSlideExportProgress raw,
+) => ClassroomSlideExportProgress(
+  phase: switch (raw.phase) {
+    BridgeClassroomSlideExportPhase.preparing =>
+      ClassroomSlideExportPhase.preparing,
+    BridgeClassroomSlideExportPhase.downloading =>
+      ClassroomSlideExportPhase.downloading,
+    BridgeClassroomSlideExportPhase.analyzing =>
+      ClassroomSlideExportPhase.analyzing,
+    BridgeClassroomSlideExportPhase.generatingPdf =>
+      ClassroomSlideExportPhase.generatingPdf,
+    BridgeClassroomSlideExportPhase.writingPdf =>
+      ClassroomSlideExportPhase.writingPdf,
+    BridgeClassroomSlideExportPhase.completed =>
+      ClassroomSlideExportPhase.completed,
+    BridgeClassroomSlideExportPhase.failed => ClassroomSlideExportPhase.failed,
+  },
+  completed: raw.completed,
+  total: raw.total,
+);
 
 final class _BridgeClassroomSlideExportSession
     implements ClassroomSlideExportSession {
@@ -95,6 +215,7 @@ final class _BridgeClassroomSlideExportSession
     required this.localPaths,
     required this.saver,
     required this.exportPdfFn,
+    required this.exportPdfWithProgressFn,
   });
 
   final Directory stagingDir;
@@ -104,7 +225,8 @@ final class _BridgeClassroomSlideExportSession
   final int failedCount;
   final Map<int, String> localPaths;
   final BhpanFileSaver saver;
-  final ClassroomSlideExportPdfCall exportPdfFn;
+  final ClassroomSlideExportPdfCall? exportPdfFn;
+  final ClassroomSlideExportPdfWithProgressCall? exportPdfWithProgressFn;
   bool _disposed = false;
 
   @override
@@ -121,6 +243,7 @@ final class _BridgeClassroomSlideExportSession
   Future<ClassroomSlidePdfReceipt?> exportPdf(
     List<int> selectedIndices, {
     required String suggestedFileName,
+    ClassroomSlideProgressCallback? onProgress,
   }) async {
     if (_disposed) return null;
     final imagePaths = <String>[
@@ -139,10 +262,28 @@ final class _BridgeClassroomSlideExportSession
     if (destination == null) return null;
 
     try {
-      final receipt = await exportPdfFn(
-        imagePaths: imagePaths,
-        destPath: destination.path,
-      );
+      final BridgeClassroomSlidePdfReceipt receipt;
+      if (exportPdfWithProgressFn != null) {
+        receipt = await exportPdfWithProgressFn!(
+          imagePaths: imagePaths,
+          destPath: destination.path,
+          onProgress: onProgress,
+        );
+      } else if (exportPdfFn != null) {
+        receipt = await exportPdfFn!(
+          imagePaths: imagePaths,
+          destPath: destination.path,
+        );
+      } else {
+        receipt = await _runBridgeWithProgress(
+          onProgress: onProgress,
+          action: (handle) => BridgeClient.exportClassroomSlidesPdfWithProgress(
+            imagePaths: imagePaths,
+            destPath: destination.path,
+            progress: handle,
+          ),
+        );
+      }
       await destination.deliver(() => !_disposed);
       return ClassroomSlidePdfReceipt(
         pageCount: receipt.pageCount,

@@ -18,7 +18,8 @@ use lopdf::{Document, Object, Stream, dictionary};
 use url::Url;
 
 use crate::domain::spoc_classroom::{
-    ClassroomSlideExportItem, ClassroomSlideExportPlan, ClassroomSlidePdfReceipt,
+    ClassroomSlideExportControl, ClassroomSlideExportItem, ClassroomSlideExportPhase,
+    ClassroomSlideExportPlan, ClassroomSlidePdfReceipt,
 };
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::features::signin::parse_scan_qr;
@@ -38,8 +39,6 @@ const DARK_MEAN_THRESHOLD: f64 = 24.0;
 const MAX_TEMP_ATTEMPTS: usize = 128;
 
 static NEXT_TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
-
-type SlideDownloadResult = std::result::Result<(Vec<u8>, &'static str), ()>;
 
 #[derive(Clone, Copy)]
 struct AnalyzedMetrics {
@@ -194,25 +193,42 @@ pub(crate) async fn prepare_export(
     urls: &[String],
     work_dir: &Path,
 ) -> Result<ClassroomSlideExportPlan> {
-    if urls.is_empty() || urls.len() > MAX_SLIDES {
-        return Err(UbaaError::invalid_input(
-            "课堂 PPT 页数超出可导出范围（1–1000 页）",
-        ));
+    prepare_export_with_progress(urls, work_dir, None).await
+}
+
+fn check_export_cancelled(progress: Option<&ClassroomSlideExportControl>) -> Result<()> {
+    if progress.is_some_and(ClassroomSlideExportControl::is_cancelled) {
+        return Err(UbaaError::invalid_input("已取消导出 PPT"));
     }
-    validate_non_symlink_dir(work_dir, "PPT 导出暂存目录无效或为符号链接")?;
-    let parsed_urls: Vec<Url> = urls
-        .iter()
-        .map(|raw| validate_slide_image_url(raw))
-        .collect::<Result<Vec<_>>>()?;
+    Ok(())
+}
 
-    let client = build_slide_http_client()?;
-    let items_input: Vec<(u32, Url)> = parsed_urls
-        .into_iter()
-        .enumerate()
-        .map(|(i, url)| (u32::try_from(i).unwrap_or(u32::MAX), url))
-        .collect();
+fn mark_export_failed(progress: Option<&ClassroomSlideExportControl>) {
+    if let Some(ctrl) = progress {
+        let current = ctrl.progress();
+        ctrl.set_stage(
+            ClassroomSlideExportPhase::Failed,
+            current.completed,
+            current.total,
+        );
+    }
+}
 
-    let downloaded: Vec<(u32, SlideDownloadResult)> = stream::iter(items_input)
+async fn download_slides_with_progress(
+    client: reqwest::Client,
+    items_input: Vec<(u32, Url)>,
+    progress: Option<&ClassroomSlideExportControl>,
+) -> Result<Vec<Option<(Vec<u8>, &'static str)>>> {
+    let count = items_input.len();
+    if let Some(ctrl) = progress {
+        ctrl.set_stage(
+            ClassroomSlideExportPhase::Downloading,
+            0,
+            u32::try_from(count).unwrap_or(u32::MAX),
+        );
+    }
+    let mut ordered_results: Vec<Option<(Vec<u8>, &'static str)>> = vec![None; count];
+    let mut downloads = stream::iter(items_input)
         .map(|(idx, url)| {
             let client = client.clone();
             async move {
@@ -220,21 +236,30 @@ pub(crate) async fn prepare_export(
                 (idx, result)
             }
         })
-        .buffer_unordered(DOWNLOAD_CONCURRENCY)
-        .collect()
-        .await;
+        .buffer_unordered(DOWNLOAD_CONCURRENCY);
 
-    let mut total_bytes = 0_usize;
-    let mut ready = Vec::new();
-    let mut ordered_results: Vec<Option<(Vec<u8>, &'static str)>> = vec![None; urls.len()];
-    for (idx, result) in downloaded {
+    while let Some((idx, result)) = downloads.next().await {
+        check_export_cancelled(progress)?;
+        if let Some(ctrl) = progress {
+            ctrl.increment_completed();
+        }
         let pos = usize::try_from(idx).unwrap_or(usize::MAX);
         if let Some(slot) = ordered_results.get_mut(pos) {
             *slot = result.ok();
         }
     }
+    Ok(ordered_results)
+}
 
+async fn write_downloaded_slides(
+    ordered_results: Vec<Option<(Vec<u8>, &'static str)>>,
+    work_dir: &Path,
+    progress: Option<&ClassroomSlideExportControl>,
+) -> Result<Vec<DownloadedItem>> {
+    let mut total_bytes = 0_usize;
+    let mut ready = Vec::new();
     for (idx, maybe_image) in ordered_results.into_iter().enumerate() {
+        check_export_cancelled(progress)?;
         let Some((bytes, ext)) = maybe_image else {
             continue;
         };
@@ -253,6 +278,47 @@ pub(crate) async fn prepare_export(
             bytes,
         });
     }
+    Ok(ready)
+}
+
+pub(crate) async fn prepare_export_with_progress(
+    urls: &[String],
+    work_dir: &Path,
+    progress: Option<&ClassroomSlideExportControl>,
+) -> Result<ClassroomSlideExportPlan> {
+    let result = prepare_export_inner(urls, work_dir, progress).await;
+    if result.is_err() {
+        mark_export_failed(progress);
+    }
+    result
+}
+
+async fn prepare_export_inner(
+    urls: &[String],
+    work_dir: &Path,
+    progress: Option<&ClassroomSlideExportControl>,
+) -> Result<ClassroomSlideExportPlan> {
+    check_export_cancelled(progress)?;
+    if urls.is_empty() || urls.len() > MAX_SLIDES {
+        return Err(UbaaError::invalid_input(
+            "课堂 PPT 页数超出可导出范围（1–1000 页）",
+        ));
+    }
+    validate_non_symlink_dir(work_dir, "PPT 导出暂存目录无效或为符号链接")?;
+    let parsed_urls: Vec<Url> = urls
+        .iter()
+        .map(|raw| validate_slide_image_url(raw))
+        .collect::<Result<Vec<_>>>()?;
+
+    let client = build_slide_http_client()?;
+    let items_input: Vec<(u32, Url)> = parsed_urls
+        .into_iter()
+        .enumerate()
+        .map(|(i, url)| (u32::try_from(i).unwrap_or(u32::MAX), url))
+        .collect();
+
+    let ordered_results = download_slides_with_progress(client, items_input, progress).await?;
+    let ready = write_downloaded_slides(ordered_results, work_dir, progress).await?;
 
     if ready.is_empty() {
         return Err(UbaaError::new(
@@ -264,16 +330,24 @@ pub(crate) async fn prepare_export(
     }
 
     let total_count = urls.len();
-    tokio::task::spawn_blocking(move || analyze_ready_slides(total_count, &ready))
-        .await
-        .map_err(|_| {
-            UbaaError::new(
-                ErrorCode::InternalError,
-                ErrorKind::Internal,
-                false,
-                "PPT 清洗分析任务被中断",
-            )
-        })
+    let progress_owned = progress.cloned();
+    tokio::task::spawn_blocking(move || {
+        check_export_cancelled(progress_owned.as_ref())?;
+        Ok(analyze_ready_slides_with_progress(
+            total_count,
+            &ready,
+            progress_owned.as_ref(),
+        ))
+    })
+    .await
+    .map_err(|_| {
+        UbaaError::new(
+            ErrorCode::InternalError,
+            ErrorKind::Internal,
+            false,
+            "PPT 清洗分析任务被中断",
+        )
+    })?
 }
 
 fn decode_image_luma(bytes: &[u8]) -> Option<GrayImage> {
@@ -375,7 +449,15 @@ fn compute_dhash(gray: &GrayImage) -> u64 {
     hash
 }
 
-fn analyze_ready_slides(total_count: usize, ready: &[DownloadedItem]) -> ClassroomSlideExportPlan {
+fn analyze_ready_slides_with_progress(
+    total_count: usize,
+    ready: &[DownloadedItem],
+    progress: Option<&ClassroomSlideExportControl>,
+) -> ClassroomSlideExportPlan {
+    let analyze_total = u32::try_from(ready.len()).unwrap_or(u32::MAX);
+    if let Some(ctrl) = progress {
+        ctrl.set_stage(ClassroomSlideExportPhase::Analyzing, 0, analyze_total);
+    }
     let worker_count = ready.len().clamp(1, ANALYZE_THREADS);
     let chunk_size = ready.len().div_ceil(worker_count);
     let metrics_by_slot: Vec<Vec<(usize, Option<AnalyzedMetrics>)>> = std::thread::scope(|scope| {
@@ -387,7 +469,11 @@ fn analyze_ready_slides(total_count: usize, ready: &[DownloadedItem]) -> Classro
                     .enumerate()
                     .map(|(offset, item)| {
                         let global_idx = chunk_idx * chunk_size + offset;
-                        (global_idx, analyze_single_image(&item.bytes))
+                        let metrics = analyze_single_image(&item.bytes);
+                        if let Some(ctrl) = progress {
+                            ctrl.increment_completed();
+                        }
+                        (global_idx, metrics)
                     })
                     .collect::<Vec<_>>()
             }));
@@ -452,6 +538,14 @@ fn analyze_ready_slides(total_count: usize, ready: &[DownloadedItem]) -> Classro
     )
     .unwrap_or(u32::MAX);
 
+    if let Some(ctrl) = progress {
+        ctrl.set_stage(
+            ClassroomSlideExportPhase::Completed,
+            analyze_total,
+            analyze_total,
+        );
+    }
+
     ClassroomSlideExportPlan {
         items,
         failed_count,
@@ -485,29 +579,60 @@ pub(crate) async fn export_pdf(
     image_paths: &[PathBuf],
     dest_path: &Path,
 ) -> Result<ClassroomSlidePdfReceipt> {
+    export_pdf_with_progress(image_paths, dest_path, None).await
+}
+
+pub(crate) async fn export_pdf_with_progress(
+    image_paths: &[PathBuf],
+    dest_path: &Path,
+    progress: Option<&ClassroomSlideExportControl>,
+) -> Result<ClassroomSlidePdfReceipt> {
+    if let Err(err) = check_export_cancelled(progress) {
+        mark_export_failed(progress);
+        return Err(err);
+    }
     if image_paths.is_empty() || image_paths.len() > MAX_SLIDES {
+        mark_export_failed(progress);
         return Err(UbaaError::invalid_input(
             "请至少选择 1 页（最多 1000 页）PPT 再导出",
         ));
     }
     let paths: Vec<PathBuf> = image_paths.to_vec();
     let destination = dest_path.to_path_buf();
-    tokio::task::spawn_blocking(move || build_and_write_pdf(&paths, &destination))
-        .await
-        .map_err(|_| {
-            UbaaError::new(
-                ErrorCode::InternalError,
-                ErrorKind::Internal,
-                false,
-                "PDF 打包任务被中断",
-            )
-        })?
+    let progress_owned = progress.cloned();
+    tokio::task::spawn_blocking(move || {
+        build_and_write_pdf_with_progress(&paths, &destination, progress_owned.as_ref())
+    })
+    .await
+    .map_err(|_| {
+        mark_export_failed(progress);
+        UbaaError::new(
+            ErrorCode::InternalError,
+            ErrorKind::Internal,
+            false,
+            "PDF 打包任务被中断",
+        )
+    })?
 }
 
-fn build_and_write_pdf(
+fn build_and_write_pdf_with_progress(
     image_paths: &[PathBuf],
     dest_path: &Path,
+    progress: Option<&ClassroomSlideExportControl>,
 ) -> Result<ClassroomSlidePdfReceipt> {
+    let result = build_and_write_pdf_inner(image_paths, dest_path, progress);
+    if result.is_err() {
+        mark_export_failed(progress);
+    }
+    result
+}
+
+fn build_and_write_pdf_inner(
+    image_paths: &[PathBuf],
+    dest_path: &Path,
+    progress: Option<&ClassroomSlideExportControl>,
+) -> Result<ClassroomSlidePdfReceipt> {
+    check_export_cancelled(progress)?;
     let parent = dest_path
         .parent()
         .filter(|dir| !dir.as_os_str().is_empty())
@@ -522,11 +647,17 @@ fn build_and_write_pdf(
         validate_non_symlink_existing_file(dest_path, "目标 PDF 路径不能是符号链接或目录")?;
     }
 
+    let total_pages = u32::try_from(image_paths.len()).unwrap_or(u32::MAX);
+    if let Some(ctrl) = progress {
+        ctrl.set_stage(ClassroomSlideExportPhase::GeneratingPdf, 0, total_pages);
+    }
+
     let mut doc = Document::with_version("1.5");
     let root_pages_id = doc.new_object_id();
     let mut kids = Vec::with_capacity(image_paths.len());
 
     for path in image_paths {
+        check_export_cancelled(progress)?;
         validate_non_symlink_existing_file(path, "选中的 PPT 图片不存在或为符号链接")?;
         let bytes =
             fs::read(path).map_err(|_| UbaaError::invalid_input("无法读取选中的 PPT 图片"))?;
@@ -535,6 +666,9 @@ fn build_and_write_pdf(
         }
         let page_id = append_image_page(&mut doc, root_pages_id, &bytes)?;
         kids.push(page_id.into());
+        if let Some(ctrl) = progress {
+            ctrl.increment_completed();
+        }
     }
 
     let total_pages_i64 =
@@ -547,7 +681,18 @@ fn build_and_write_pdf(
     let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => root_pages_id });
     doc.trailer.set("Root", catalog);
 
+    check_export_cancelled(progress)?;
+    if let Some(ctrl) = progress {
+        ctrl.set_stage(
+            ClassroomSlideExportPhase::WritingPdf,
+            page_count,
+            page_count,
+        );
+    }
     let byte_len = write_pdf_atomic(parent, file_name, dest_path, doc)?;
+    if let Some(ctrl) = progress {
+        ctrl.set_stage(ClassroomSlideExportPhase::Completed, page_count, page_count);
+    }
     Ok(ClassroomSlidePdfReceipt {
         page_count,
         byte_len,
@@ -960,7 +1105,7 @@ mod tests {
             ready.push(DownloadedItem { index, path, bytes });
         }
 
-        let plan = analyze_ready_slides(8, &ready);
+        let plan = analyze_ready_slides_with_progress(8, &ready, None);
         assert_eq!(plan.items.len(), 8);
         assert_eq!(plan.failed_count, 1);
         assert!(plan.items[7].local_path.is_none());
@@ -999,7 +1144,8 @@ mod tests {
         .unwrap();
 
         let dest = dir.path().join("slides.pdf");
-        let receipt = build_and_write_pdf(&[jpg_path.clone(), png_path], &dest).unwrap();
+        let receipt =
+            build_and_write_pdf_with_progress(&[jpg_path.clone(), png_path], &dest, None).unwrap();
         assert_eq!(receipt.page_count, 2);
         assert!(receipt.byte_len > 0);
 
@@ -1020,8 +1166,86 @@ mod tests {
         {
             let link = dir.path().join("link.jpg");
             std::os::unix::fs::symlink(&jpg_path, &link).unwrap();
-            let err = build_and_write_pdf(&[PathBuf::from(&link)], &dest).unwrap_err();
+            let err = build_and_write_pdf_with_progress(&[PathBuf::from(&link)], &dest, None)
+                .unwrap_err();
             assert_eq!(err.code, ErrorCode::InvalidInput);
         }
+    }
+
+    #[test]
+    fn tracks_analyze_and_pdf_progress_and_respects_cancellation() {
+        let dir = test_temp_dir("slides-progress").unwrap();
+        let slide0 = patterned_slide(0);
+        let slide1 = patterned_slide(2);
+        let p0 = dir.path().join("0000.jpg");
+        let p1 = dir.path().join("0001.jpg");
+        fs::write(&p0, &slide0).unwrap();
+        fs::write(&p1, &slide1).unwrap();
+        let ready = vec![
+            DownloadedItem {
+                index: 0,
+                path: p0.clone(),
+                bytes: slide0,
+            },
+            DownloadedItem {
+                index: 1,
+                path: p1.clone(),
+                bytes: slide1,
+            },
+        ];
+
+        let analyze_ctrl = ClassroomSlideExportControl::new();
+        let plan = analyze_ready_slides_with_progress(2, &ready, Some(&analyze_ctrl));
+        assert_eq!(plan.failed_count, 0);
+        assert_eq!(
+            analyze_ctrl.progress(),
+            crate::domain::spoc_classroom::ClassroomSlideExportProgress {
+                phase: ClassroomSlideExportPhase::Completed,
+                completed: 2,
+                total: 2,
+            }
+        );
+
+        let pdf_ctrl = ClassroomSlideExportControl::new();
+        let dest = dir.path().join("out.pdf");
+        let receipt =
+            build_and_write_pdf_with_progress(&[p0.clone(), p1.clone()], &dest, Some(&pdf_ctrl))
+                .unwrap();
+        assert_eq!(receipt.page_count, 2);
+        assert_eq!(
+            pdf_ctrl.progress(),
+            crate::domain::spoc_classroom::ClassroomSlideExportProgress {
+                phase: ClassroomSlideExportPhase::Completed,
+                completed: 2,
+                total: 2,
+            }
+        );
+
+        pdf_ctrl.cancel();
+        let cancelled_err =
+            build_and_write_pdf_with_progress(&[p0, p1], &dest, Some(&pdf_ctrl)).unwrap_err();
+        assert_eq!(cancelled_err.code, ErrorCode::InvalidInput);
+        assert_eq!(pdf_ctrl.progress().phase, ClassroomSlideExportPhase::Failed);
+
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let prepare_ctrl = ClassroomSlideExportControl::new();
+        prepare_ctrl.cancel();
+        let work_dir = dir.path().join("work");
+        fs::create_dir_all(&work_dir).unwrap();
+        let err = rt
+            .block_on(prepare_export_with_progress(
+                &["https://resource.msa.buaa.edu.cn/a.jpg".to_owned()],
+                &work_dir,
+                Some(&prepare_ctrl),
+            ))
+            .unwrap_err();
+        assert_eq!(err.code, ErrorCode::InvalidInput);
+        assert_eq!(
+            prepare_ctrl.progress().phase,
+            ClassroomSlideExportPhase::Failed
+        );
     }
 }
