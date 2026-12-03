@@ -6,7 +6,10 @@ extension _UbaaAppHostSession on _UbaaAppHostState {
     VoidCallback? onAuthenticated,
   }) {
     final presentedError = _controller.error;
-    if (presentedError != null) {
+    if (presentedError == null) {
+      _lastPresentedLoginError = null;
+    } else if (!identical(presentedError, _lastPresentedLoginError)) {
+      _lastPresentedLoginError = presentedError;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!_disposed && identical(_controller.error, presentedError)) {
           _controller.recordPresentedError(presentedError);

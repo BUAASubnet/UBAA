@@ -90,7 +90,7 @@ void main() {
     expect(find.text('登录失败'), findsNothing);
     expect(backend.loginCalls, 1);
     expect(vault.saveAttempts, 1);
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('刷新'));
     await tester.pumpAndSettle();
@@ -137,7 +137,7 @@ void main() {
     expect(find.text('已登录，但账号密码未能保存，下次需要重新输入。'), findsOneWidget);
     expect(backend.loginCalls, 1);
     expect(vault.saveAttempts, 1);
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('刷新'));
     await tester.pumpAndSettle();

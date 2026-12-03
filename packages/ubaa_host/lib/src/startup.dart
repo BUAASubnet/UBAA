@@ -50,19 +50,13 @@ extension _BackendStartup on _UbaaAppHostState {
     }
   }
 
-  Widget _buildStartup() => switch (_startupFailure) {
-    null => UbaaBootSplash(themeMode: _themeMode, accent: _accent),
-    (:final error, :final stage) => startupApplication(
-      themeMode: _themeMode,
-      accent: _accent,
-      reportExporter: widget.diagnosticReportExporter,
-      openLink: (widget.appInformation ?? SystemAppInformation()).open,
-      home: StartupFailure(
-        error: error,
-        diagnostics: _diagnostics,
-        stage: stage,
-        onRetry: () => unawaited(_openBackend()),
-      ),
+  Widget _buildStartupHome() => switch (_startupFailure) {
+    null => const UbaaSplashView(),
+    (:final error, :final stage) => StartupFailure(
+      error: error,
+      diagnostics: _diagnostics,
+      stage: stage,
+      onRetry: () => unawaited(_openBackend()),
     ),
   };
 }
