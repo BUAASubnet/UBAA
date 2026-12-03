@@ -1,6 +1,7 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:flutter/material.dart';
 import '../../shared/feedback.dart';
+import '../../shared/sync_status.dart' show uiFormatSyncTime, uiOldestUpdate;
 
 export 'package:ubaa_domain/ubaa_domain.dart' show agendaRoute;
 
@@ -23,7 +24,14 @@ String? homeSyncNotice(HomeState? home) {
     return null;
   if (evidence.any((e) => !e.complete)) return '部分数据未更新完整';
   if (snapshots.any((s) => s.status == FeatureLoadStatus.stale)) {
-    return '部分数据使用缓存';
+    final time =
+        uiOldestUpdate([
+          for (final s in snapshots)
+            if (s.status == FeatureLoadStatus.stale)
+              s.evidence?.fetchedAt ?? s.updatedAt,
+        ]) ??
+        home.updatedAt;
+    return time == null ? null : '更新于 ${uiFormatSyncTime(time, now: home.now)}';
   }
   return null;
 }

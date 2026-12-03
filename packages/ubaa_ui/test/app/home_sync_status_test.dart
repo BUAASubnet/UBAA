@@ -138,7 +138,9 @@ void main() {
       await tester.tap(find.text('关闭'));
       await tester.pumpAndSettle();
       await mount(abandoned: true);
-      await tester.tap(statusText('部分数据使用缓存'));
+      final staleLabel = '更新于 ${uiFormatSyncTime(old, now: now)}';
+      expect(statusText('部分数据使用缓存'), findsNothing);
+      await tester.tap(statusText(staleLabel));
       await tester.pumpAndSettle();
       expect(find.text('${FeatureId.exam.title}：显示上次数据'), findsOneWidget);
       expect(find.text('${FeatureId.schedule.title}：尚未更新'), findsOneWidget);
@@ -262,7 +264,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('部分数据使用缓存'));
+      expect(find.text('部分数据使用缓存'), findsNothing);
+      await tester.tap(find.text('更新于 ${uiFormatSyncTime(now, now: now)}'));
       await tester.pumpAndSettle();
       expect(find.text('${FeatureId.schedule.title}：更新完成'), findsOneWidget);
       expect(find.text('${FeatureId.exam.title}：显示上次数据'), findsOneWidget);

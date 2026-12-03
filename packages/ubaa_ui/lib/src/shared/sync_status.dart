@@ -113,17 +113,7 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
     super.dispose();
   }
 
-  static String _format(DateTime time) {
-    final local = time.toLocal();
-    final now = clock.now().toLocal();
-    String two(int v) => v.toString().padLeft(2, '0');
-    final label = '${two(local.hour)}:${two(local.minute)}';
-    final sameDay =
-        local.year == now.year &&
-        local.month == now.month &&
-        local.day == now.day;
-    return sameDay ? label : '${local.month}月${local.day}日 $label';
-  }
+  static String _format(DateTime time) => uiFormatSyncTime(time);
 
   @override
   Widget build(BuildContext context) {
@@ -145,7 +135,7 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
       );
     } else if (widget.notice case final notice?) {
       label = Tooltip(
-        message: updatedAt == null
+        message: updatedAt == null || notice.startsWith('更新于 ')
             ? notice
             : '$notice\n最近取得数据：${_format(updatedAt)}',
         child: GestureDetector(
@@ -155,10 +145,13 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
       );
     } else if (updatedAt != null &&
         clock.now().difference(updatedAt) >= _staleAfter) {
-      label = Text(
-        '更新于 ${_format(updatedAt)}',
-        key: ValueKey(updatedAt),
-        style: style,
+      label = GestureDetector(
+        onTap: widget.onShowDetails,
+        child: Text(
+          '更新于 ${_format(updatedAt)}',
+          key: ValueKey(updatedAt),
+          style: style,
+        ),
       );
     } else {
       label = const SizedBox.shrink(key: ValueKey('sync-none'));
@@ -184,6 +177,19 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
       ],
     );
   }
+}
+
+/// 格式化同步时间标签：当天显示 `HH:mm`，跨天显示 `M月D日 HH:mm`。
+String uiFormatSyncTime(DateTime time, {DateTime? now}) {
+  final local = time.toLocal();
+  final ref = (now ?? clock.now()).toLocal();
+  String two(int v) => v.toString().padLeft(2, '0');
+  final label = '${two(local.hour)}:${two(local.minute)}';
+  final sameDay =
+      local.year == ref.year &&
+      local.month == ref.month &&
+      local.day == ref.day;
+  return sameDay ? label : '${local.month}月${local.day}日 $label';
 }
 
 /// 多个独立来源共同展示时，取最早的有效更新时间。
