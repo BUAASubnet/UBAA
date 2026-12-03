@@ -140,6 +140,39 @@ void main() {
     );
     expect(await materials.read('account-index.v1'), '{invalid');
   });
+
+  test('绑定后高频 read/validate 命中进程内缓存，写操作后仍保持一致', () async {
+    final transport = _CountingTransport();
+    final materials = SecureMaterialStore(
+      coordinator: _syntheticCoordinator(),
+      transport: transport,
+    );
+    await materials.probe();
+    final accounts = SecureLocalAccountStore(materials);
+    await accounts.retain('fixture-user', retainSession: true);
+    final snapshot = (await accounts.capture())!;
+    await accounts.bindSnapshot(snapshot);
+
+    transport.indexReads = 0;
+    for (var i = 0; i < 10; i++) {
+      expect((await accounts.read())?.account?.id, snapshot.state.account!.id);
+      expect(await accounts.validate(snapshot), isTrue);
+    }
+    expect(transport.indexReads, 0);
+
+    await accounts.signOut();
+    expect(await accounts.validate(snapshot), isFalse);
+    expect((await accounts.read())?.canRestore, isFalse);
+  });
+}
+
+class _CountingTransport extends _MemoryTransport {
+  int indexReads = 0;
+  @override
+  Future<String?> read(String key) async {
+    if (key.endsWith('account-index.v1')) indexReads++;
+    return super.read(key);
+  }
 }
 
 class _MemoryTransport implements SecureMaterialTransport {

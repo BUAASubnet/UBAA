@@ -127,7 +127,10 @@ final class RecoveryScope {
       return _validateCurrentBinding(binding);
     final persistent = _persistent;
     if (persistent != null &&
-        !await persistent.accounts.validate(persistent.snapshot)) {
+        !await persistent.accounts.validate(
+          persistent.snapshot,
+          authoritative: true,
+        )) {
       throw const RecoveryInterrupted(RecoveryStopReason.superseded);
     }
   }
@@ -137,7 +140,10 @@ final class RecoveryScope {
       return _validateCurrentBinding(binding);
     if (!isCurrent ||
         (_persistent != null &&
-            !await _persistent.accounts.validate(_persistent.snapshot))) {
+            !await _persistent.accounts.validate(
+              _persistent.snapshot,
+              authoritative: true,
+            ))) {
       throw const RecoveryInterrupted(RecoveryStopReason.superseded);
     }
     if (!isCurrent)
