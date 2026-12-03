@@ -269,11 +269,15 @@ pub(super) async fn prepare_captcha_once(
     if challenge.token.is_empty() {
         return Err(error("验证码挑战令牌缺失"));
     }
-    let original = decode_captcha_image(&challenge.original_image_base64)?;
-    let jigsaw = decode_captcha_image(&challenge.jigsaw_image_base64)?;
-    let offset = solve_captcha_offset(&original, &jigsaw)?;
-    let (point_json, verification) =
-        build_captcha_solution(&challenge.secret_key, &challenge.token, offset)?;
+    let token_for_solve = challenge.token.clone();
+    let (point_json, verification) = tokio::task::spawn_blocking(move || {
+        let original = decode_captcha_image(&challenge.original_image_base64)?;
+        let jigsaw = decode_captcha_image(&challenge.jigsaw_image_base64)?;
+        let offset = solve_captcha_offset(&original, &jigsaw)?;
+        build_captcha_solution(&challenge.secret_key, &token_for_solve, offset)
+    })
+    .await
+    .map_err(|_| error("验证码计算任务失败"))??;
     request.captcha_point_json = point_json;
     request.captcha_token = challenge.token;
     request.captcha_verification = verification;

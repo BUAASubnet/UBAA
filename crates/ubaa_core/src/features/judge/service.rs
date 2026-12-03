@@ -46,7 +46,10 @@ pub(super) async fn get_courses_cached(
     url.query_pairs_mut().append_pair("courseID", "0");
     runtime.judge_selected_course = None;
     let response = get_html(runtime, runtime.url(url.as_str())?, None).await?;
-    let courses = parse_courses(&crate::features::body(&response));
+    let html = crate::features::body(&response);
+    let courses = tokio::task::spawn_blocking(move || parse_courses(&html))
+        .await
+        .map_err(|_| crate::error::UbaaError::upstream_changed("希冀课程解析任务未完成"))?;
     state
         .judge
         .store_courses(generation, courses.clone(), Instant::now());
@@ -101,7 +104,11 @@ pub(super) async fn get_assignment_page_cached(
     select_course(runtime, &course.course_id).await?;
     let index_url = runtime.url(&format!("{BASE_URL}/assignment/index.jsp"))?;
     let response = get_html(runtime, index_url, Some(&course.course_id)).await?;
-    let page = parse_assignment_page(&crate::features::body(&response), course);
+    let html = crate::features::body(&response);
+    let course_owned = course.clone();
+    let page = tokio::task::spawn_blocking(move || parse_assignment_page(&html, &course_owned))
+        .await
+        .map_err(|_| crate::error::UbaaError::upstream_changed("希冀作业列表解析任务未完成"))?;
     state.judge.store_assignments(
         generation,
         &course.course_id,
@@ -154,13 +161,16 @@ pub(super) async fn get_detail_cached(
         Some(&assignment.course_id),
     )
     .await?;
-    let detail = parse_detail(
-        &crate::features::body(&response),
-        &assignment.course_id,
-        &assignment.course_name,
-        &assignment.assignment_id,
-        &assignment.title,
-    )?;
+    let html = crate::features::body(&response);
+    let course_id = assignment.course_id.clone();
+    let course_name = assignment.course_name.clone();
+    let assignment_id = assignment.assignment_id.clone();
+    let title = assignment.title.clone();
+    let detail = tokio::task::spawn_blocking(move || {
+        parse_detail(&html, &course_id, &course_name, &assignment_id, &title)
+    })
+    .await
+    .map_err(|_| crate::error::UbaaError::upstream_changed("希冀作业详情解析任务未完成"))??;
     state.judge.store_detail(
         generation,
         &assignment.course_id,
