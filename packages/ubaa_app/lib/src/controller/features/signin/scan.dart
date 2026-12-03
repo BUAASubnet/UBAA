@@ -116,14 +116,42 @@ extension AppControllerSigninScan on AppController {
         return await writer.prepareSigninScan();
       } on BackendException catch (error) {
         if (!current()) return null;
-        if (error.code != UbaaErrorCode.authenticationRequired ||
-            error.accountMismatch ||
-            !internalHasScheduledTargetRecovery) {
-          rethrow;
+        if (_isIbuaaNativeSessionUnavailable(error)) {
+          if (writer is! IbuaaReauthBackend) rethrow;
+          final reauthenticated = await _reauthenticateIbuaa(
+            writer as IbuaaReauthBackend,
+            current,
+          );
+          if (!current()) return null;
+          if (!reauthenticated) rethrow;
+          captureNetwork();
+          try {
+            return await writer.prepareSigninScan();
+          } on BackendException catch (retryError) {
+            if (!current()) return null;
+            if (_isIbuaaNativeSessionUnavailable(retryError) ||
+                retryError.code != UbaaErrorCode.authenticationRequired ||
+                retryError.accountMismatch ||
+                !internalHasScheduledTargetRecovery) {
+              rethrow;
+            }
+            internalRecordSessionExpired(
+              FeatureId.signin,
+              retryError.resolvedRoute,
+            );
+            internalFeatureRecoveryStates[FeatureId.signin] =
+                SessionRecoveryStatus.needsLogin;
+          }
+        } else {
+          if (error.code != UbaaErrorCode.authenticationRequired ||
+              error.accountMismatch ||
+              !internalHasScheduledTargetRecovery) {
+            rethrow;
+          }
+          internalRecordSessionExpired(FeatureId.signin, error.resolvedRoute);
+          internalFeatureRecoveryStates[FeatureId.signin] =
+              SessionRecoveryStatus.needsLogin;
         }
-        internalRecordSessionExpired(FeatureId.signin, error.resolvedRoute);
-        internalFeatureRecoveryStates[FeatureId.signin] =
-            SessionRecoveryStatus.needsLogin;
       }
       if (!await _ensureSigninScanSession(current, force: true)) return null;
       captureNetwork();
@@ -154,6 +182,42 @@ extension AppControllerSigninScan on AppController {
       if (!current()) return false;
       throw UbaaErrorMapper.fromException(error);
     }
+    return current();
+  }
+
+  bool _isIbuaaNativeSessionUnavailable(BackendException error) =>
+      error.code == UbaaErrorCode.authenticationRequired &&
+      !error.accountMismatch &&
+      error.diagnostic?.isIbuaaNativeSessionUnavailable == true;
+
+  Future<bool> _reauthenticateIbuaa(
+    IbuaaReauthBackend backend,
+    bool Function() current,
+  ) async {
+    if (internalCurrentSessionGrant != null) return false;
+    final epoch = internalLifecycleEpoch;
+    final credentialRevision = internalLoginCredentialRevision;
+    final store = internalLocalAccountStore;
+    final snapshot = internalSharedAccountSnapshot;
+    if (store is SecureLocalAccountStore) {
+      if (snapshot == null ||
+          !snapshot.state.canRestore ||
+          !await store.validate(snapshot, authoritative: true)) {
+        return false;
+      }
+      if (!current()) return false;
+    }
+    final input = await internalApprovedRecoveryInput(epoch);
+    if (!current() ||
+        input == null ||
+        credentialRevision != internalLoginCredentialRevision) {
+      return false;
+    }
+    if (store is SecureLocalAccountStore) {
+      if (!await store.validate(snapshot!, authoritative: true)) return false;
+      if (!current()) return false;
+    }
+    await backend.reauthenticateIbuaa(input);
     return current();
   }
 }

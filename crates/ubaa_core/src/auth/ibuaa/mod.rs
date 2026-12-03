@@ -2,6 +2,7 @@
 
 mod client;
 mod crypto;
+mod reauth;
 mod sso_bridge;
 mod ticket_store;
 mod wire;
@@ -147,8 +148,10 @@ impl IbuaaCoordinator {
     ) -> Result<Url> {
         runtime.ensure_primary_client()?;
         check_scope(runtime)?;
-        let authentication_required =
-            || UbaaError::authentication_required("扫码签到需要 i 北航原生会话，请重新登录后重试");
+        let authentication_required = || {
+            UbaaError::authentication_required("扫码签到需要 i 北航原生会话，请重新登录后重试")
+                .with_diagnostic("ibuaa_native", "native_session_unavailable")
+        };
         let current = runtime.account_name().ok_or_else(authentication_required)?;
         let account = {
             let state = self.state.lock().expect("i 北航会话锁");

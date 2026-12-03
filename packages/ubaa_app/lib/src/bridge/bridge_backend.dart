@@ -145,6 +145,7 @@ class BridgeBackend
         SigninQrBackend,
         SigninReadbackBackend,
         SigninScanBackend,
+        IbuaaReauthBackend,
         BykcReadbackBackend,
         LibbookReadbackBackend,
         CgyyCancellationReadbackBackend,

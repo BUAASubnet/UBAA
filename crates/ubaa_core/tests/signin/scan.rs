@@ -573,3 +573,185 @@ async fn submit_prepared(
     let prepared = client.prepare_signin_scan().await?.data;
     client.commit_signin_scan(prepared, QR).await
 }
+
+#[tokio::test]
+async fn 原生票据被拒时返回原生会话不可用诊断且仅重建原生会话即可继续扫码() {
+    let mut case = Case::new(
+        ConnectionMode::WebVpn,
+        true,
+        [],
+        Submit::Business(r#"{"STATUS":0}"#),
+    )
+    .await;
+    Fixture::bind(&mut case.client);
+    assert!(case.fixture.ticket().is_file());
+    let original_ticket = std::fs::read(case.fixture.ticket()).unwrap();
+    let session_json_before = std::fs::read(case.fixture.root.join("session.json")).unwrap();
+    let sso_requests_before = case.fixture.sso.requests().len();
+
+    case.fixture.native.hook(|_| {});
+    case.fixture.native.reject_authorizations(1);
+    case.fixture
+        .native
+        .reject_renewal(ErrorCode::BusinessRejected);
+    let before_prepare = case.fixture.native.commands().len();
+    let error = case.client.prepare_signin_scan().await.unwrap_err().error;
+    assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(error.diagnostic().stage.as_deref(), Some("ibuaa_native"));
+    assert_eq!(
+        error.diagnostic().reason.as_deref(),
+        Some("native_session_unavailable")
+    );
+    assert_eq!(
+        &case.fixture.native.commands()[before_prepare..],
+        [131, 3004]
+    );
+    assert_eq!(
+        std::fs::read(case.fixture.root.join("session.json")).unwrap(),
+        session_json_before
+    );
+    assert_eq!(case.fixture.sso.requests().len(), sso_requests_before);
+
+    let before_reauth = case.fixture.native.commands().len();
+    case.client
+        .reauthenticate_ibuaa(Fixture::input())
+        .await
+        .unwrap();
+    assert_eq!(
+        &case.fixture.native.commands()[before_reauth..],
+        [5006, 3004, 10, 2251]
+    );
+    assert_eq!(case.fixture.sso.requests().len(), sso_requests_before);
+    assert_eq!(
+        std::fs::read(case.fixture.root.join("session.json")).unwrap(),
+        session_json_before
+    );
+    let updated_ticket = std::fs::read(case.fixture.ticket()).unwrap();
+    assert_ne!(updated_ticket, original_ticket);
+
+    let before_retry = case.fixture.native.commands().len();
+    let result = submit_prepared(&mut case.client).await.unwrap();
+    assert!(result.data.success);
+    assert_eq!(&case.fixture.native.commands()[before_retry..], [131]);
+}
+
+#[tokio::test]
+async fn 原生重认证拒绝账号不匹配且_5006_被拒不报密码错误() {
+    let mut case = Case::new(
+        ConnectionMode::Direct,
+        true,
+        [],
+        Submit::Business(r#"{"STATUS":0}"#),
+    )
+    .await;
+    Fixture::bind(&mut case.client);
+    let original_ticket = std::fs::read(case.fixture.ticket()).unwrap();
+    let sso_requests_before = case.fixture.sso.requests().len();
+    let native_before = case.fixture.native.commands().len();
+
+    let mismatch = case
+        .client
+        .reauthenticate_ibuaa(ubaa_core::facade::LoginInput {
+            username: "other-account".into(),
+            password: ubaa_core::facade::SecretValue::new("synthetic-password"),
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(mismatch.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(
+        mismatch.diagnostic().reason.as_deref(),
+        Some("identity_mismatch")
+    );
+    assert!(
+        mismatch
+            .auth_diagnostic()
+            .and_then(|d| d.reason)
+            .is_some_and(|r| r.wire_name() == "identity_mismatch")
+    );
+    assert_eq!(case.fixture.native.commands().len(), native_before);
+    assert_eq!(
+        std::fs::read(case.fixture.ticket()).unwrap(),
+        original_ticket
+    );
+
+    case.fixture.native.hook(|_| {});
+    case.fixture.native.reject_password();
+    let rejected = case
+        .client
+        .reauthenticate_ibuaa(Fixture::input())
+        .await
+        .unwrap_err();
+    assert_eq!(rejected.code, ErrorCode::AuthenticationRequired);
+    assert_ne!(rejected.code, ErrorCode::InvalidCredentials);
+    assert_eq!(rejected.diagnostic().stage.as_deref(), Some("ibuaa_native"));
+    assert_eq!(
+        rejected.diagnostic().reason.as_deref(),
+        Some("native_reauth_rejected")
+    );
+    assert_eq!(&case.fixture.native.commands()[native_before..], [5006]);
+    assert_eq!(case.fixture.sso.requests().len(), sso_requests_before);
+    assert_eq!(
+        std::fs::read(case.fixture.ticket()).unwrap(),
+        original_ticket
+    );
+}
+
+#[tokio::test]
+async fn 仅_webvpn_有会话时也能执行原生重认证且未登录时拒绝() {
+    let fixture = Fixture::new();
+    let mut client = fixture.client_for(RoutePolicy::Auto);
+    let error = client
+        .reauthenticate_ibuaa(Fixture::input())
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(fixture.native.commands(), [] as [u64; 0]);
+
+    client
+        .login_required_route(ConnectionMode::WebVpn, Fixture::input())
+        .await
+        .unwrap();
+    let before = fixture.native.commands().len();
+    client.reauthenticate_ibuaa(Fixture::input()).await.unwrap();
+    assert_eq!(&fixture.native.commands()[before..], [5006, 3004, 10, 2251]);
+    assert_eq!(client.active_routes(), [ConnectionMode::WebVpn]);
+}
+
+#[tokio::test]
+async fn 原生重认证期间共享账号代次变化时拒绝覆盖票据() {
+    let mut case = Case::new(
+        ConnectionMode::Direct,
+        true,
+        [],
+        Submit::Business(r#"{"STATUS":0}"#),
+    )
+    .await;
+    std::fs::write(case.fixture.root.join("materials.lock"), "").unwrap();
+    std::fs::write(case.fixture.root.join("transaction.v1"), "UBAA1:C").unwrap();
+    std::fs::write(case.fixture.root.join("account-generation.v1"), "UBAA1:1").unwrap();
+    let guard = ubaa_core::facade::SharedAccountGuard::new(&case.fixture.root, 1).unwrap();
+    case.client.bind_shared_account_with_diagnostics(
+        Some(guard),
+        Some(super::ibuaa_fixture::ACCOUNT.into()),
+    );
+    Fixture::bind(&mut case.client);
+    let original_ticket = std::fs::read(case.fixture.ticket()).unwrap();
+
+    let root = case.fixture.root.to_path_buf();
+    case.fixture.native.hook(move |command| {
+        if command == 5006 {
+            std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+        }
+    });
+
+    let error = case
+        .client
+        .reauthenticate_ibuaa(Fixture::input())
+        .await
+        .unwrap_err();
+    assert!(error.is_shared_account_conflict());
+    assert_eq!(
+        std::fs::read(case.fixture.ticket()).unwrap(),
+        original_ticket
+    );
+}

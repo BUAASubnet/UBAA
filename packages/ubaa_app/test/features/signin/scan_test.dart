@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/materials.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
 
 import '../../support/controller/fakes.dart';
@@ -460,6 +461,219 @@ void main() {
     expect(backend.reads, 2);
     expect(_signStatus(controller.snapshots[FeatureId.signin]!), 1);
   });
+
+  test('原生会话失效时仅重建原生会话后重试扫码准备，不触发 CAS 恢复', () async {
+    final backend = _IbuaaRecoveryBackend(
+      prepareQueue: [_ibuaaNativeUnavailable()],
+    )..webvpnReady = true;
+    final (controller, _) = await _startRecovery(backend: backend);
+    await controller.recoverSession(
+      feature: FeatureId.signin,
+      refreshHomeAfter: false,
+    );
+    backend.recoveryTargets.clear();
+
+    expect(await _submit(controller), isTrue);
+    expect(backend.reauthInputs.map((i) => i.username), ['fixture-user']);
+    expect(backend.prepareAttempts, 2);
+    expect(backend.recoveryTargets, isEmpty);
+    expect(backend.loginRoutes, isEmpty);
+    expect(backend.invalidations, 0);
+    expect(backend.writes, [_scan]);
+  });
+
+  test('原生会话失效且未开启自动登录时不读取密码重认证，直接提示重新登录', () async {
+    final vault = _CountingCredentialVault(
+      initial: const Credential(
+        username: 'fixture-user',
+        password: 'synthetic',
+        autoLogin: false,
+      ),
+    );
+    final backend = _IbuaaRecoveryBackend(
+      prepareQueue: [_ibuaaNativeUnavailable()],
+    )..webvpnReady = true;
+    final (controller, _) = await _startRecoveryWithVault(
+      backend: backend,
+      vault: vault,
+    );
+    await controller.recoverSession(
+      feature: FeatureId.signin,
+      refreshHomeAfter: false,
+    );
+    final readsBefore = vault.reads;
+
+    await expectLater(
+      _submit(controller),
+      throwsA(_error(UbaaErrorCode.authenticationRequired, '登录')),
+    );
+    expect(backend.reauthInputs, isEmpty);
+    expect(backend.prepareAttempts, 1);
+    expect(backend.writes, isEmpty);
+    expect(vault.reads, readsBefore + 1);
+  });
+
+  test('不记住密码的本次会话原生失效时不读取已保存密码', () async {
+    final materials = syntheticMaterials(support.MemoryMaterials());
+    await materials.probe();
+    final accounts = SecureLocalAccountStore(materials);
+    final vault = _CountingCredentialVault(
+      initial: const Credential(
+        username: 'fixture-user',
+        password: 'synthetic',
+        autoLogin: true,
+      ),
+    );
+    final backend = _IbuaaRecoveryBackend(
+      prepareQueue: [_ibuaaNativeUnavailable()],
+    )..webvpnReady = true;
+    final controller = AppController(
+      backend: backend,
+      localAccountStore: accounts,
+      credentialVault: vault,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    controller.setUsername('fixture-user');
+    controller.setPassword('synthetic');
+    controller.setRememberPassword(false);
+    await controller.submitLogin();
+    expect(controller.internalCurrentSessionGrant, isNotNull);
+    final readsBefore = vault.reads;
+
+    await expectLater(
+      _submit(controller),
+      throwsA(_error(UbaaErrorCode.authenticationRequired, '登录')),
+    );
+    expect(vault.reads, readsBefore);
+    expect(backend.reauthInputs, isEmpty);
+    expect(backend.prepareAttempts, 1);
+    expect(backend.writes, isEmpty);
+  });
+
+  test('原生重认证后第二次准备仍报原生失效时不循环也不误走 CAS 恢复', () async {
+    final backend = _IbuaaRecoveryBackend(
+      prepareQueue: [_ibuaaNativeUnavailable(), _ibuaaNativeUnavailable()],
+    )..webvpnReady = true;
+    final (controller, _) = await _startRecovery(backend: backend);
+    await controller.recoverSession(
+      feature: FeatureId.signin,
+      refreshHomeAfter: false,
+    );
+    backend.recoveryTargets.clear();
+
+    await expectLater(
+      _submit(controller),
+      throwsA(_error(UbaaErrorCode.authenticationRequired, '登录')),
+    );
+    expect(backend.reauthInputs, hasLength(1));
+    expect(backend.prepareAttempts, 2);
+    expect(backend.recoveryTargets, isEmpty);
+    expect(backend.loginRoutes, isEmpty);
+    expect(backend.writes, isEmpty);
+  });
+
+  for (final error in [
+    const BackendException(UbaaErrorCode.networkError),
+    BackendException(
+      UbaaErrorCode.authenticationRequired,
+      diagnostic: ErrorDiagnostic.parse(
+        '{"source":"crates/ubaa_core/src/auth/ibuaa/reauth.rs:74","stage":"ibuaa_native","reason":"native_reauth_rejected"}',
+      ),
+    ),
+  ]) {
+    test('原生重认证本身失败 (${error.code.name}) 时透传错误且保留凭据', () async {
+      final vault = _CountingCredentialVault(
+        initial: const Credential(
+          username: 'fixture-user',
+          password: 'synthetic',
+          autoLogin: true,
+        ),
+      );
+      final backend = _IbuaaRecoveryBackend(
+        prepareQueue: [_ibuaaNativeUnavailable()],
+        reauthError: error,
+      )..webvpnReady = true;
+      final (controller, _) = await _startRecoveryWithVault(
+        backend: backend,
+        vault: vault,
+      );
+      await controller.recoverSession(
+        feature: FeatureId.signin,
+        refreshHomeAfter: false,
+      );
+
+      await expectLater(
+        _submit(controller),
+        throwsA(isA<UiError>().having((e) => e.code, '错误码', error.code)),
+      );
+      expect(backend.reauthInputs, hasLength(1));
+      expect(backend.prepareAttempts, 1);
+      expect(backend.writes, isEmpty);
+      expect((await vault.read())?.password, 'synthetic');
+    });
+  }
+
+  for (final action in ['logout', 'route']) {
+    test('原生重认证期间 ($action) 失效后不再重试准备或打开扫码', () async {
+      final started = Completer<void>();
+      final gate = Completer<void>();
+      final backend = _IbuaaRecoveryBackend(
+        prepareQueue: [_ibuaaNativeUnavailable()],
+        onReauth: (_) async {
+          started.complete();
+          await gate.future;
+        },
+      )..webvpnReady = true;
+      final (controller, _) = await _startRecovery(backend: backend);
+      await controller.recoverSession(
+        feature: FeatureId.signin,
+        refreshHomeAfter: false,
+      );
+
+      var scans = 0;
+      final pending = _submit(
+        controller,
+        scan: () async {
+          scans++;
+          return _scan;
+        },
+      );
+      await started.future;
+      if (action == 'logout') {
+        await controller.logout();
+      } else {
+        await controller.setRoutePolicy(RoutePolicy.webvpn);
+      }
+      gate.complete();
+      expect(await pending, isFalse);
+      expect(backend.prepareAttempts, 1);
+      expect(scans, 0);
+      expect(backend.writes, isEmpty);
+    });
+  }
+
+  test('双过期：原生重建成功后若第二次准备报非原生 CAS 失效，仍执行一次 CAS 恢复', () async {
+    final backend = _IbuaaRecoveryBackend(
+      prepareQueue: [_ibuaaNativeUnavailable()],
+      onReauth: (self) async {
+        self.webvpnReady = false;
+      },
+    )..webvpnReady = true;
+    final (controller, _) = await _startRecovery(backend: backend);
+    await controller.recoverSession(
+      feature: FeatureId.signin,
+      refreshHomeAfter: false,
+    );
+    backend.recoveryTargets.clear();
+
+    expect(await _submit(controller), isTrue);
+    expect(backend.reauthInputs, hasLength(1));
+    expect(backend.recoveryTargets, [FeatureId.signin]);
+    expect(backend.loginRoutes, [ConnectionMode.webvpn]);
+    expect(backend.prepareAttempts, 3);
+    expect(backend.writes, [_scan]);
+  });
 }
 
 Matcher _error(UbaaErrorCode code, String message) => isA<UiError>()
@@ -550,18 +764,26 @@ final class _ScanBackend extends FixtureSigninWriteBackend
 Future<(AppController, _RecoveryBackend)> _startRecovery({
   bool autoLogin = true,
   _RecoveryBackend? backend,
+}) => _startRecoveryWithVault(
+  backend: backend,
+  vault: MemoryCredentialVault(
+    initial: Credential(
+      username: 'fixture-user',
+      password: 'synthetic',
+      autoLogin: autoLogin,
+    ),
+  ),
+);
+
+Future<(AppController, _RecoveryBackend)> _startRecoveryWithVault({
+  _RecoveryBackend? backend,
+  required CredentialVault vault,
 }) async {
   backend ??= _RecoveryBackend();
   final controller = AppController(
     backend: backend,
     localAccountStore: await support.savedAccounts(),
-    credentialVault: MemoryCredentialVault(
-      initial: Credential(
-        username: 'fixture-user',
-        password: 'synthetic',
-        autoLogin: autoLogin,
-      ),
-    ),
+    credentialVault: vault,
   );
   addTearDown(controller.dispose);
   await controller.initialize();
@@ -662,6 +884,69 @@ final class _ScheduledRecoveryBackend extends _RecoveryBackend
   @override
   Future<void> invalidateHomeRecoveryBatch() async {
     invalidations++;
+  }
+}
+
+BackendException _ibuaaNativeUnavailable() => BackendException(
+  UbaaErrorCode.authenticationRequired,
+  resolvedRoute: ConnectionMode.webvpn,
+  diagnostic: ErrorDiagnostic.parse(
+    '{"source":"crates/ubaa_core/src/auth/ibuaa/mod.rs:151","stage":"ibuaa_native","reason":"native_session_unavailable"}',
+  ),
+);
+
+final class _CountingCredentialVault extends MemoryCredentialVault {
+  _CountingCredentialVault({super.initial});
+  int reads = 0;
+
+  @override
+  Future<Credential?> read() {
+    reads++;
+    return super.read();
+  }
+}
+
+final class _IbuaaRecoveryBackend extends _ScheduledRecoveryBackend
+    implements IbuaaReauthBackend {
+  _IbuaaRecoveryBackend({
+    List<BackendException> prepareQueue = const [],
+    this.reauthError,
+    this.onReauth,
+  }) : _prepareQueue = List<BackendException>.of(prepareQueue);
+
+  final List<BackendException> _prepareQueue;
+  final BackendException? reauthError;
+  final Future<void> Function(_IbuaaRecoveryBackend self)? onReauth;
+  final reauthInputs = <LoginInput>[];
+
+  @override
+  Future<_PreparedFake> prepareSigninScan() async {
+    prepareAttempts++;
+    if (_prepareQueue.isNotEmpty) {
+      throw _prepareQueue.removeAt(0);
+    }
+    if (!webvpnReady) {
+      throw const BackendException(
+        UbaaErrorCode.authenticationRequired,
+        resolvedRoute: ConnectionMode.webvpn,
+      );
+    }
+    return _ScanPrepareHelper.superPrepare(this);
+  }
+
+  @override
+  Future<void> reauthenticateIbuaa(LoginInput input) async {
+    reauthInputs.add(input);
+    await onReauth?.call(this);
+    if (reauthError case final error?) throw error;
+  }
+}
+
+abstract final class _ScanPrepareHelper {
+  static Future<_PreparedFake> superPrepare(_ScanBackend backend) async {
+    backend.preparations++;
+    if (backend.prepareError case final error?) throw error;
+    return _PreparedFake(backend);
   }
 }
 

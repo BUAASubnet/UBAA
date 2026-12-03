@@ -95,6 +95,10 @@ async fn 已销毁客户端拒绝绑定和清理票据() {
             .await
             .unwrap_err(),
         client.clear_ibuaa_ticket().await.unwrap_err(),
+        client
+            .reauthenticate_ibuaa("fixture-user".into(), "synthetic-password".into())
+            .await
+            .unwrap_err(),
     ] {
         assert_eq!(
             error.code,
@@ -102,6 +106,23 @@ async fn 已销毁客户端拒绝绑定和清理票据() {
         );
     }
     assert!(ticket.is_file());
+}
+
+#[tokio::test]
+async fn 原生重认证拒绝空用户名或空密码() {
+    let root = ubaa_test_support::test_temp_dir("ubaa_bridge_reauth_input").unwrap();
+    let client = BridgeClient::open(root.to_string_lossy().into()).unwrap();
+    for (username, password) in [("", "pw"), (" ", "pw"), ("user", "")] {
+        let error = client
+            .reauthenticate_ibuaa(username.into(), password.into())
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.code,
+            super::super::client::BridgeErrorCode::InvalidInput
+        );
+    }
+    client.dispose().await.unwrap();
 }
 
 #[tokio::test]
