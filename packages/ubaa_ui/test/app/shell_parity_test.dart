@@ -11,6 +11,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/app/home.dart' show HomeView;
 import 'package:ubaa_ui/src/features/agenda/view.dart';
+import 'package:ubaa_ui/src/shared/dialogs/sheet.dart' show UiSheetBody;
 
 void main() {
   for (final tab in [UiDestination.home, UiDestination.agenda]) {
@@ -451,9 +452,7 @@ void main() {
       find.byKey(const ValueKey<String>('feature-filter-button')),
     );
     await tester.pumpAndSettle();
-    final panel = find.byWidgetPredicate(
-      (widget) => widget is Material && widget.elevation == 8,
-    );
+    final panel = find.byType(UiSheetBody);
     expect(tester.getSize(panel).height, lessThan(400));
   });
 }

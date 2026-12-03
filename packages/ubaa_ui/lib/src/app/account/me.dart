@@ -3,7 +3,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/theme.dart';
 import '../../common/section.dart';
 import '../../shared/text.dart' show uiNonBlank;
-import '../../shared/layout/rail_identity.dart' show UiAppIcon;
+import '../../shared/layout/rail_identity.dart' show UiUserAvatar;
 
 /// “我的”：身份、校园账户与校园网流量。
 ///
@@ -116,26 +116,7 @@ class _IdentityHeader extends StatelessWidget {
           child: Row(
             children: [
               // 已登录显示姓氏头像；未登录时退回应用图标。
-              if (uiNonBlank(user?.preferredName) case final display?)
-                Container(
-                  width: 60,
-                  height: 60,
-                  alignment: Alignment.center,
-                  decoration: BoxDecoration(
-                    color: scheme.primary,
-                    shape: BoxShape.circle,
-                  ),
-                  child: Text(
-                    String.fromCharCode(display.runes.first).toUpperCase(),
-                    textScaler: TextScaler.noScaling,
-                    style: theme.textTheme.headlineSmall?.copyWith(
-                      color: scheme.onPrimary,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                )
-              else
-                const UiAppIcon(size: 60),
+              UiUserAvatar(user: user, size: 60),
               const SizedBox(width: 16),
               Expanded(
                 child: Column(
@@ -448,33 +429,12 @@ class _MetricTile extends StatelessWidget {
       child: InkWell(
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Row(
-                children: [
-                  Icon(icon, size: 18, color: scheme.primary),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: scheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                  if (onTap != null)
-                    Icon(
-                      Icons.chevron_right,
-                      size: 18,
-                      color: scheme.onSurfaceVariant,
-                    ),
-                ],
-              ),
+              _header(theme, scheme),
               SizedBox(height: large ? 12 : 10),
               // 数值行固定高度：数值、读取中、失败之间切换时卡片不跳动，
               // 并避免缩放文本在等高行内报告不一致的固有高度。
@@ -492,6 +452,33 @@ class _MetricTile extends StatelessWidget {
       ),
     );
   }
+
+  Widget _header(ThemeData theme, ColorScheme scheme) => Row(
+    children: [
+      Icon(icon, size: 18, color: scheme.primary),
+      const SizedBox(width: 4),
+      Expanded(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(
+            label,
+            maxLines: 1,
+            softWrap: false,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: scheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ),
+      if (onTap != null)
+        Icon(
+          Icons.chevron_right,
+          size: 16,
+          color: scheme.onSurfaceVariant,
+        ),
+    ],
+  );
 }
 
 class _NetworkPanel extends StatelessWidget {

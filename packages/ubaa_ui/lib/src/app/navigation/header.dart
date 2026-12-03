@@ -63,19 +63,23 @@ AppBar uiShellHeader(
     if (feature != null)
       ValueListenableBuilder<Map<FeatureId, Widget>>(
         valueListenable: slots,
-        builder: (context, slots, _) =>
-            slots[feature] ?? const SizedBox.shrink(),
-      ),
-    if (feature != null && uiFeatureRegistration(feature).toolbar.selectTerm)
-      // 文字按钮比日历图标更不易被误认为“选日期”。
-      Tooltip(
-        message: '选择学期',
-        child: TextButton.icon(
-          onPressed: selectTerm,
-          iconAlignment: IconAlignment.end,
-          icon: const Icon(Icons.arrow_drop_down),
-          label: const Text('学期'),
-        ),
+        builder: (context, slots, _) {
+          final slot = slots[feature];
+          if (slot != null) return slot;
+          if (uiFeatureRegistration(feature).toolbar.selectTerm) {
+            // 文字按钮比日历图标更不易被误认为“选日期”。
+            return Tooltip(
+              message: '选择学期',
+              child: TextButton.icon(
+                onPressed: selectTerm,
+                iconAlignment: IconAlignment.end,
+                icon: const Icon(Icons.arrow_drop_down),
+                label: const Text('学期'),
+              ),
+            );
+          }
+          return const SizedBox.shrink();
+        },
       ),
     syncStatus,
   ],

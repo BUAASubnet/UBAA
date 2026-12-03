@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_ui/src/app/home.dart' show FeatureGridView;
 import 'package:ubaa_ui/src/features/agenda/view.dart';
 import '../support/write_harness.dart';
 import '../support/navigation.dart';
@@ -206,4 +207,33 @@ void _registerLayoutMatrix() {
       }
     });
   }
+
+  testWidgets('校园分类中的自建入口卡片统一暴露按钮语义', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UbaaTheme.light(),
+          home: Scaffold(
+            body: FeatureGridView(
+              features: const [FeatureId.ygdk],
+              snapshots: const {},
+              onFeatureTap: (_) {},
+              onRetryFeature: (_) async {},
+              onOpenIhome: () {},
+              onOpenHealthCloud: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final label in ['iHome：校园诉求、回复与公告。点击查看详情', '健康云：查看体测成绩。点击查看详情']) {
+        final node = find.bySemanticsLabel(label);
+        expect(node, findsOneWidget, reason: label);
+        expect(tester.getSemantics(node).flagsCollection.isButton, isTrue);
+      }
+    } finally {
+      semantics.dispose();
+    }
+  });
 }

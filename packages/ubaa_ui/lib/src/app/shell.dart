@@ -640,6 +640,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
           // 保持内容父层级与 key 稳定，宽窄切换不销毁已访问页面。
           body: UiAppBarSlot(
             slot: _appBarSlot,
+            isAlive: () => mounted,
             child: UiBusyScope(
               busy: _pageBusy,
               child: UiPlaceMemory(

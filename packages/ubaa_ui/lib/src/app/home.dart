@@ -543,53 +543,67 @@ class FeatureGridView extends StatelessWidget {
     };
   }
 
+  Widget _entryItem({
+    required String title,
+    required IconData icon,
+    required String subtitle,
+    required VoidCallback onTap,
+    String? semanticsLabel,
+  }) => Semantics(
+    container: true,
+    button: true,
+    excludeSemantics: true,
+    onTap: onTap,
+    label: semanticsLabel ?? '$title：$subtitle。点击查看详情',
+    child: UiEntryCard(
+      title: title,
+      icon: icon,
+      subtitle: subtitle,
+      onTap: onTap,
+    ),
+  );
+
   Widget _grid() => UiEntryList(
     children: [
       if (onOpenIhome != null)
-        UiEntryCard(
+        _entryItem(
           title: 'iHome',
           icon: Icons.forum_outlined,
           subtitle: '校园诉求、回复与公告',
           onTap: onOpenIhome!,
         ),
       if (onOpenBhpan != null)
-        UiEntryCard(
+        _entryItem(
           title: '云盘',
           icon: Icons.cloud_outlined,
           subtitle: '文档库、文件管理、分享与回收站',
           onTap: onOpenBhpan!,
         ),
       if (onOpenCloudPrint != null)
-        UiEntryCard(
+        _entryItem(
           title: '图书馆云打印',
           icon: Icons.print_outlined,
           subtitle: '上传待打印文件、下载已扫描文档',
           onTap: onOpenCloudPrint!,
         ),
       if (onOpenFinance != null)
-        UiEntryCard(
+        _entryItem(
           title: '财务查询',
           icon: Icons.account_balance_wallet_outlined,
           subtitle: '酬金、助学金等收入发放记录',
           onTap: onOpenFinance!,
         ),
       for (final feature in features) ...[
-        Semantics(
-          container: true,
-          button: true,
-          excludeSemantics: true,
-          onTap: () => onFeatureTap(feature),
-          label:
+        _entryItem(
+          title: feature.title,
+          icon: uiFeatureIcon(feature),
+          subtitle: _live(feature) ?? feature.description,
+          semanticsLabel:
               '${feature.title}：${snapshots[feature]?.summary ?? feature.description}。点击查看详情',
-          child: UiEntryCard(
-            title: feature.title,
-            icon: uiFeatureIcon(feature),
-            subtitle: _live(feature) ?? feature.description,
-            onTap: () => onFeatureTap(feature),
-          ),
+          onTap: () => onFeatureTap(feature),
         ),
         if (feature == FeatureId.ygdk && onOpenHealthCloud != null)
-          UiEntryCard(
+          _entryItem(
             title: '健康云',
             subtitle: '查看体测成绩',
             icon: Icons.monitor_heart_outlined,

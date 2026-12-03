@@ -362,6 +362,37 @@ void main() {
     expect(find.widgetWithText(Card, '合成已选课'), findsOneWidget);
     expect(find.text('退选'), findsOneWidget);
   });
+
+  testWidgets('博雅课程名额进度条不向无障碍朗读暴露', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      await _open(tester, const [
+        FeatureDetail(
+          title: '带进度条博雅课',
+          presentation: BykcCoursePresentation(
+            id: 88,
+            status: BykcCourseStatus.available,
+            courseName: '带进度条博雅课',
+            courseCurrentCount: 12,
+            courseMaxCount: 30,
+          ),
+        ),
+      ]);
+      final indicator = find.byType(LinearProgressIndicator);
+      expect(indicator, findsOneWidget);
+      expect(
+        find.ancestor(
+          of: indicator,
+          matching: find.byWidgetPredicate(
+            (w) => w is ExcludeSemantics && w.excluding,
+          ),
+        ),
+        findsOneWidget,
+      );
+    } finally {
+      semantics.dispose();
+    }
+  });
 }
 
 Future<void> _open(

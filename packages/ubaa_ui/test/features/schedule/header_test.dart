@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/schedule/flow.dart';
+import 'package:ubaa_ui/src/shared/app_bar_slot.dart';
 
 void main() {
   testWidgets('同账号缓存课表与教学周的来源路线不同仍显示日期', (tester) async {
@@ -113,6 +114,85 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(harness.header?.headerDateLabels.first, '10-5');
+  });
+
+  testWidgets('学期列表返回后顶栏选择学期按钮展示当前学期名称', (tester) async {
+    final slots = ValueNotifier<Map<FeatureId, Widget>>({});
+    var query = const FeatureQuery(view: FeatureQueryView.scheduleTerms);
+    var snapshot = FeatureSnapshot(
+      feature: FeatureId.schedule,
+      status: FeatureLoadStatus.success,
+      readContext: FeatureReadContext(
+        query: const FeatureQuery(view: FeatureQueryView.scheduleTerms),
+        requestRevision: 1,
+      ),
+      details: const [
+        FeatureDetail(
+          title: '2026-2027-1',
+          presentation: TermPresentation(
+            code: 'term',
+            selected: true,
+            index: 0,
+          ),
+        ),
+      ],
+    );
+    late StateSetter update;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UiAppBarSlot(
+          slot: slots,
+          child: Scaffold(
+            appBar: AppBar(
+              actions: [
+                ValueListenableBuilder<Map<FeatureId, Widget>>(
+                  valueListenable: slots,
+                  builder: (_, map, _) =>
+                      map[FeatureId.schedule] ?? const SizedBox.shrink(),
+                ),
+              ],
+            ),
+            body: StatefulBuilder(
+              builder: (_, setState) {
+                update = setState;
+                return ScheduleFlow(
+                  query: query,
+                  visible: true,
+                  epoch: 0,
+                  snapshot: snapshot,
+                  loadTerms: (_) async => const FeatureResult.empty(),
+                  loadWeeks: (_, _) async =>
+                      FeatureResult.success(details: [_week(1)]),
+                  onQuery: (next) async {
+                    update(() {
+                      query = next;
+                      snapshot = FeatureSnapshot(
+                        feature: FeatureId.schedule,
+                        status: FeatureLoadStatus.success,
+                        readContext: FeatureReadContext(
+                          query: next,
+                          requestRevision: 2,
+                        ),
+                      );
+                    });
+                  },
+                  child: const Text('课表正文'),
+                );
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byTooltip('选择学期'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byTooltip('选择学期'),
+        matching: find.text('2026-2027-1'),
+      ),
+      findsOneWidget,
+    );
   });
 }
 

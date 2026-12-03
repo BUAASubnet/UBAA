@@ -57,10 +57,10 @@ void showHomeSyncDetails(BuildContext context, HomeState home) {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (final snapshot in [
-              ...home.sources.values,
-              home.schedule.snapshot,
-            ])
+            for (final snapshot in {
+              for (final s in home.sources.values) s.feature: s,
+              FeatureId.schedule: home.schedule.snapshot,
+            }.values)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Text('${snapshot.feature.title}：${status(snapshot)}'),

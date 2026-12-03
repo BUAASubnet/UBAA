@@ -222,4 +222,50 @@ void main() {
       expect(find.text('${FeatureId.ygdk.title}：部分数据未更新完整'), findsOneWidget);
     });
   });
+
+  testWidgets('首页来源已包含课表时更新详情不重复列出课表', (tester) async {
+    final now = DateTime.utc(2026, 11, 14, 12);
+    FeatureSnapshot online(FeatureId feature, FeatureLoadStatus status) =>
+        FeatureSnapshot(
+          feature: feature,
+          status: status,
+          evidence: DataEvidence(
+            accountId: 'test',
+            origin: DataOrigin.online,
+            fetchedAt: now,
+            complete: true,
+            savedForOffline: false,
+          ),
+        );
+    final sources = <FeatureId, FeatureSnapshot>{
+      FeatureId.schedule: online(FeatureId.schedule, FeatureLoadStatus.success),
+      FeatureId.exam: online(FeatureId.exam, FeatureLoadStatus.stale),
+    };
+    await withClock(Clock.fixed(now), () async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ShellFixture(
+            user: null,
+            snapshots: sources,
+            onRoutePolicyChanged: (_) async {},
+            homeState: HomeState(
+              now: now,
+              sources: sources,
+              schedule: HomeScheduleState(
+                date: '2026-11-14',
+                snapshot: online(FeatureId.schedule, FeatureLoadStatus.success),
+              ),
+              updatedAt: now,
+              projected: true,
+            ),
+          ).build(),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('部分数据使用缓存'));
+      await tester.pumpAndSettle();
+      expect(find.text('${FeatureId.schedule.title}：更新完成'), findsOneWidget);
+      expect(find.text('${FeatureId.exam.title}：显示上次数据'), findsOneWidget);
+    });
+  });
 }

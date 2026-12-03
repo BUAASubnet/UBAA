@@ -7,6 +7,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart' show mapCoreErrorJson;
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/app/account/campus_account_loader.dart';
+import 'package:ubaa_ui/src/shared/layout/rail_identity.dart' show UiAppIcon;
 import '../support/home_shell_harness.dart';
 
 class _FakeCampusService implements CampusAccountService {
@@ -635,5 +636,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('缓存身份'), findsNothing);
     expect(find.text('本科生'), findsOneWidget);
+  });
+
+  testWidgets('窄屏指标标签不换行且我的资料展示用户姓氏头像', (tester) async {
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view
+        ..resetPhysicalSize()
+        ..resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: ShellFixture(
+          user: const UserSummary(username: '22001001', displayName: '李测试'),
+          initialDestination: UiDestination.me,
+          campusAccountService: _FakeCampusService(),
+          readLibraryLoans: ({bool force = false}) async =>
+              throw UnimplementedError(),
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final bookLabel = find.text('待还图书');
+    expect(bookLabel, findsOneWidget);
+    expect(tester.getSize(bookLabel).height, lessThanOrEqualTo(24));
+
+    await tester.tap(find.text('李测试'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '我的资料'), findsOneWidget);
+    expect(find.byType(UiAppIcon), findsNothing);
+    expect(find.text('李'), findsOneWidget);
   });
 }

@@ -85,14 +85,16 @@ class BykcCourseCard extends StatelessWidget {
                               capacity != null &&
                               capacity > 0) ...[
                             const SizedBox(height: 6),
-                            LinearProgressIndicator(
-                              value: (count / capacity).clamp(0, 1),
-                              minHeight: 5,
-                              borderRadius: BorderRadius.circular(4),
-                              // 报满后改用提醒色，与“已满”按钮一致。
-                              color: count >= capacity
-                                  ? UbaaTheme.warning(theme.colorScheme)
-                                  : null,
+                            ExcludeSemantics(
+                              child: LinearProgressIndicator(
+                                value: (count / capacity).clamp(0, 1),
+                                minHeight: 5,
+                                borderRadius: BorderRadius.circular(4),
+                                // 报满后改用提醒色，与“已满”按钮一致。
+                                color: count >= capacity
+                                    ? UbaaTheme.warning(theme.colorScheme)
+                                    : null,
+                              ),
                             ),
                           ],
                         ],
