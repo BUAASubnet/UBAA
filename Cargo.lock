@@ -4194,6 +4194,7 @@ dependencies = [
  "futures-util",
  "hex",
  "jni",
+ "log",
  "rand",
  "rustls-platform-verifier",
  "serde_json",

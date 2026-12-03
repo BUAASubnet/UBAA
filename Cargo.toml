@@ -38,6 +38,7 @@ image = { version = "0.25.10", default-features = false, features = ["jpeg", "pn
 icalendar = { version = "=0.17.17", default-features = false }
 jni = "=0.22.4"
 jsonschema = { version = "0.61.2", default-features = false }
+log = "0.4.35"
 lopdf = { version = "0.47.0", default-features = false }
 md-5 = "0.11.0"
 rand = "0.10.3"
