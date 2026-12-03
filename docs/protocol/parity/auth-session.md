@@ -6,7 +6,7 @@
 
 ### 2026-12-01 i 北航原生登录与 SSO 桥接（优先通道与回退）
 
-2026-12-01 校外 Direct 和 WebVPN 真实账号只读验证覆盖脱敏客户端信息、密码登录、TGT 换取新 ST、多次原生授权、通用 SSO 桥接及身份核验。维护者确认该登录流程不会使官方桌面或手机客户端退出。Core 回归使用合成响应和票据。
+2026-12-01 校外 Direct 和 WebVPN 真实账号只读验证覆盖脱敏客户端信息、密码登录、TGT 换取新 ST、多次原生授权、通用 SSO 桥接及身份核验。后续由维护者确认：上游 i 北航原生会话为同端互斥（Windows 端之间互斥，新的 Windows 端登录会使旧 Windows 端原生会话及 TGT 失效；不影响官方手机端）。Core 回归使用合成响应和票据。
 
 | 对照项 | 证据与当前行为 |
 | --- | --- |
@@ -23,6 +23,24 @@
 任务所需路线缺少有效 CAS 会话时，持有有效恢复许可的 App 或命令可仅凭已绑定票据恢复。Core 尝试一次原生恢复，沿用该路线的 CAS 验票，并保留原流程的取消与终止规则。票据不可用时仍按既有保存凭据规则处理，票据恢复本身不发送 `5006`。
 
 本机会话过期恢复与账号材料接线使用合成测试验证。本次 Direct 和 WebVPN 真实验证均未获授权。复测需明确授权两条路线，在已建立原生会话及应用重启后分别观察续期、授权与 CAS 验票。
+
+### 2026-12-04 扫码签到前的 i 北航原生会话重建（不触碰 CAS）
+
+因上游为同端互斥，另一台 Windows 端登录后会使本机已持久化的 i 北航原生会话与 TGT 一起失效，而所在路线的 CAS 会话仍有效。此时扫码准备 `prepare_signin_scan` 执行 `131` 与 `3004` 续期会先后被拒，但仅校验 CAS 的 `recover_required_session` 会视为已就绪。为此新增受控入口 `reauthenticate_ibuaa` 仅重建原生会话，不修改已有 CAS 会话。
+
+| 对照项 | 证据与当前行为 |
+| --- | --- |
+| CAS/引导 URL 与 service | 不访问 `sso.buaa.edu.cn`、`d.buaa.edu.cn` 或 `uc.buaa.edu.cn`；原生入口沿用既有的 `https://qywx.buaa.edu.cn`。 |
+| 重定向与最终 URL | 不触发 `mc-wx` SSO 桥接与 `131` 授权回调；只校验直连企业配置与原生命令返回地址。 |
+| Cookie/Session/Token 作用域 | 仅更新进程内 `IbuaaCoordinator` 原生会话及绑定同账号的 `ibuaa_ticket.enc`。Direct/WebVPN 的 CAS Cookie、`session.json`、认证代次、读恢复批次与业务会话缓存均保持不变。 |
+| HTTP 方法与参数 | 直接复用意向登录路径的 `GET /wework_admin/client_corp_conf`（按需）与 `POST /cgi-bin/unkey` / `POST /cgi-bin/key`，依次执行 `5006 → 3004 → 10 → 2251`。不预先发送必然失败的 `3004`。 |
+| 请求头与正文编码 | 完全沿用[2026-12-01 原生登录对照](#2026-12-01-i-北航原生登录与-sso-桥接优先通道与回退)的 Protobuf 帧、`HeadHex`、`uin` 与 `cgi_name`。 |
+| 加密与签名常量 | 完全沿用既有企业 RSA-2048 公钥、AES-128-CBC、FNV-1a 及 `ibuaa_ticket.enc` 的 AES-256-GCM 封包常量。 |
+| DTO 与解析字段类型 | 请求与响应沿用既有 `5006`、`3004`、`10`、`2251` 定义；若本地或票据已记录旧 `user_id`，新 `5006` 返回不同 `user_id` 时按身份不匹配拒绝。 |
+| 缓存、并发、重试 | 在 `authorize_oauth_url` 因原生会话或 TGT 不可用/被拒而失败时，附加诊断 `stage="ibuaa_native", reason="native_session_unavailable"`。Core、Bridge 与 Dart 均受共享账号归属、生命周期代次、自动登录许可与非“不记住密码本次会话”门控约束；具备许可时仅重认证一次并重新准备扫码一次，不循环。不回退普通 SSO。 |
+| 错误、退出与产品语义 | 重认证前再次核对输入账号与当前已核实路线账号一致。`5006` 被原生服务拒绝时返回 `authentication_required`（`ibuaa_native / native_reauth_rejected`），不映射为 `invalid_credentials`，不删除已保存密码或原 `ibuaa_ticket.enc`。`3004` 拒绝仍按既有无密码恢复合同保留原票据，仅在 `5006` 重建成功后覆盖落盘。未开启自动登录或处于不记住密码本次会话时直接报错提示重新登录。 |
+
+本次仅完成 Core、Bridge 与 Dart 的本地确定性合成测试，Direct 与 WebVPN 两条路线的真实账号验证均未获授权且未执行。复测须获维护者明确授权后，在两台同端设备互踢使 TGT 失效但 CAS 仍有效的状态下分别验证 Direct 和 WebVPN 的重建与扫码准备。
 
 ### 退出后回填已保存的登录表单
 
