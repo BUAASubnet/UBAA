@@ -97,7 +97,8 @@ extension _HomeSources on HomeCoordinator {
             requestRevision: _epoch,
           ),
         );
-      if (_supplementTasks.containsKey(source)) {
+      if (_supplementTasks.containsKey(source) &&
+          sources[feature]!.status != FeatureLoadStatus.loading) {
         sources[feature] = sources[feature]!.copyWith(
           status: FeatureLoadStatus.loading,
         );
@@ -128,7 +129,7 @@ extension _HomeSources on HomeCoordinator {
     final done = Completer<UiError?>();
     _supplementTasks[source] = done.future;
     _supplementAttempts.add(source);
-    _publish();
+    if (!_inSchedule) _publish();
     unawaited(() async {
       UiError? outcome;
       try {
@@ -233,7 +234,9 @@ extension _HomeSources on HomeCoordinator {
       date: key,
       tomorrow: tomorrow,
       remote: remote,
-      snapshot: _dayTasks.containsKey(key)
+      snapshot:
+          _dayTasks.containsKey(key) &&
+              snapshot.status != FeatureLoadStatus.loading
           ? snapshot.copyWith(status: FeatureLoadStatus.loading)
           : snapshot,
     );
@@ -255,7 +258,7 @@ extension _HomeSources on HomeCoordinator {
     final done = Completer<UiError?>();
     _dayTasks[date] = done.future;
     _dayAttempts.add(date);
-    _publish();
+    if (!_inSchedule) _publish();
     unawaited(() async {
       UiError? outcome;
       try {

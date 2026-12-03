@@ -581,6 +581,7 @@ mixin ControllerRefresh on ControllerState {
           await internalRecoverSession(
             feature: feature,
             refreshHomeAfter: false,
+            checkRouteSettings: !internalTargetRecoveryOnly,
           );
           if (internalDisposed || lifecycleEpoch != internalLifecycleEpoch)
             return;
@@ -662,7 +663,11 @@ mixin ControllerRefresh on ControllerState {
           controllerRetainJudgePartial(feature, displayed, rawResult);
       completed = true;
       outcome = result.error;
-      if (scope.valid && result.error == null) internalAgendaEpoch++;
+      if (scope.valid &&
+          result.error == null &&
+          _affectsAgendaOrWidgets(feature, query)) {
+        internalAgendaEpoch++;
+      }
       if (query == null &&
           internalIsHomeDefaultCurrent(feature, generation, lifecycleEpoch)) {
         internalAcceptHomeDefault(
@@ -713,38 +718,20 @@ mixin ControllerRefresh on ControllerState {
         await internalRejectMismatchedAccount();
         return;
       }
-      final uiError = internalRecordFailure(
+      outcome = await _recordFeatureLoadError(
+        feature,
+        query,
         error,
-        DiagnosticOperation.read,
-        stackTrace: stackTrace,
-        feature: feature,
-        latency: DateTime.now().difference(started),
+        stackTrace,
+        generation: generation,
+        started: started,
+        state: (
+          feature: featureCurrent,
+          home: homeCurrent,
+          hadPreviousData: hadPreviousData,
+        ),
       );
       completed = true;
-      outcome = uiError;
-      if (homeCurrent)
-        internalAcceptHomeDefault(
-          feature,
-          FeatureResult.failure(uiError),
-          FeatureReadContext(requestRevision: generation),
-        );
-      if (featureCurrent)
-        internalSnapshots[feature] = internalSnapshots[feature]!.copyWith(
-          status:
-              (hadPreviousData || internalSnapshots[feature]!.evidence != null)
-              ? FeatureLoadStatus.stale
-              : FeatureLoadStatus.failure,
-          error: uiError,
-        );
-      if (featureCurrent && feature == FeatureId.grades) {
-        internalRememberGradeResult(FeatureResult.failure(uiError), query);
-      }
-      await internalRecordFeature(
-        feature,
-        error: uiError,
-        stackTrace: stackTrace,
-        latency: DateTime.now().difference(started),
-      );
     } finally {
       _finishFeatureLoad(
         scope,
@@ -756,6 +743,52 @@ mixin ControllerRefresh on ControllerState {
       );
     }
     internalNotify();
+  }
+
+  Future<UiError> _recordFeatureLoadError(
+    FeatureId feature,
+    FeatureQuery? query,
+    Object error,
+    StackTrace stackTrace, {
+    required int generation,
+    required DateTime started,
+    required ({bool feature, bool home, bool hadPreviousData}) state,
+  }) async {
+    final latency = DateTime.now().difference(started);
+    final uiError = internalRecordFailure(
+      error,
+      DiagnosticOperation.read,
+      stackTrace: stackTrace,
+      feature: feature,
+      latency: latency,
+    );
+    if (state.home) {
+      internalAcceptHomeDefault(
+        feature,
+        FeatureResult.failure(uiError),
+        FeatureReadContext(requestRevision: generation),
+      );
+    }
+    if (state.feature) {
+      internalSnapshots[feature] = internalSnapshots[feature]!.copyWith(
+        status:
+            (state.hadPreviousData ||
+                internalSnapshots[feature]!.evidence != null)
+            ? FeatureLoadStatus.stale
+            : FeatureLoadStatus.failure,
+        error: uiError,
+      );
+    }
+    if (state.feature && feature == FeatureId.grades) {
+      internalRememberGradeResult(FeatureResult.failure(uiError), query);
+    }
+    await internalRecordFeature(
+      feature,
+      error: uiError,
+      stackTrace: stackTrace,
+      latency: latency,
+    );
+    return uiError;
   }
 
   void _updateReadCaches(
@@ -979,6 +1012,28 @@ mixin ControllerRefresh on ControllerState {
     }
   }
 }
+
+bool _affectsAgendaOrWidgets(FeatureId feature, FeatureQuery? query) =>
+    switch (feature) {
+      FeatureId.grades ||
+      FeatureId.classroom ||
+      FeatureId.libbook ||
+      FeatureId.evaluation => false,
+      FeatureId.schedule =>
+        query == null || query.view != FeatureQueryView.scheduleTerms,
+      FeatureId.exam =>
+        query == null ||
+            query.view == FeatureQueryView.summary ||
+            query.view == FeatureQueryView.examArranged,
+      FeatureId.bykc =>
+        query == null || query.view == FeatureQueryView.bykcChosenCourses,
+      FeatureId.cgyy =>
+        query == null || query.view == FeatureQueryView.cgyyOrders,
+      FeatureId.spoc ||
+      FeatureId.judge ||
+      FeatureId.signin ||
+      FeatureId.ygdk => query == null || query.view == FeatureQueryView.summary,
+    };
 
 /// 没有可交付的完整结果时保留同一查询已经显示的只读内容。
 FeatureResult? _retainSupersededRead(

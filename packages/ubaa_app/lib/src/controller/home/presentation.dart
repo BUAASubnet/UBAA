@@ -56,7 +56,7 @@ mixin ControllerHomePresentation on ControllerState {
       revision: internalScheduleRevision,
     ),
     scheduleRefreshDue: () => _scheduleRefreshDue,
-    changed: internalNotify,
+    changed: internalNotifyWithoutHomeSync,
     reportUserRejection: internalReportSchoolRejection,
     scheduleBackground: (action) =>
         internalAutomaticSchoolAction(() => scheduleMicrotask(action)),
@@ -92,7 +92,7 @@ mixin ControllerHomePresentation on ControllerState {
         internalBusinessCacheEpoch,
         internalRoutePolicyGeneration,
       ),
-      snapshots: homeSnapshots,
+      snapshots: internalHomeDefaults,
       epoch: internalReadCacheEpoch,
       agenda: internalAgendaEpoch,
       active:

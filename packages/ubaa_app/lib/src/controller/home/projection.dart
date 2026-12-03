@@ -50,8 +50,11 @@ extension _HomeProjection on HomeCoordinator {
     } finally {
       _projecting = false;
       done.complete();
-      if (_dirtyProjection) _schedule();
-      _publish();
+      if (_dirtyProjection) {
+        _schedule();
+      } else {
+        _publish();
+      }
     }
   }
 
