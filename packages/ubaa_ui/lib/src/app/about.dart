@@ -5,8 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../common/app_links.dart' show uiShowAppLinkFailure;
 import '../shared/layout/rail_identity.dart' show UiAppIcon;
-import 'app_service/privacy.dart'
-    show bundledPrivacyPolicy, uiShowPrivacyPolicy;
+import 'app_service/privacy.dart' show uiShowPrivacyPolicy;
 
 class AboutView extends StatefulWidget {
   const AboutView({this.loadVersion, this.openLink});

@@ -259,6 +259,8 @@ void main() {
       await tester.ensureVisible(card);
       await tester.tap(card);
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('首页').last);
       await tester.pumpAndSettle();
     }

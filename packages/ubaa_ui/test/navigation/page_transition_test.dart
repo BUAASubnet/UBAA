@@ -121,6 +121,84 @@ void main() {
     expect(backs, 1);
     expect(tester.getCenter(find.text('详情正文')), original);
   });
+
+  testWidgets('UiPageTransition 使用 FadeTransition 避免全屏 Opacity saveLayer', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: UiPageTransition(
+            pageKey: 1,
+            order: 1,
+            child: Text('内容'),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(FadeTransition), findsWidgets);
+    expect(find.byType(Opacity), findsNothing);
+  });
+
+  testWidgets('UiSecondaryRouteLayer 协调进退场并在退出结束后释放二级子树', (tester) async {
+    Future<void> mount(Widget? secondary) => tester.pumpWidget(
+      MaterialApp(
+        home: UiSecondaryRouteLayer(
+          root: const Scaffold(body: Center(child: Text('底层页'))),
+          secondary: secondary,
+          secondaryKey: secondary == null ? null : 'detail',
+        ),
+      ),
+    );
+
+    await mount(null);
+    expect(find.text('底层页'), findsOneWidget);
+    expect(find.text('二级页'), findsNothing);
+
+    await mount(const Scaffold(body: Center(child: Text('二级页'))));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.getTopLeft(find.text('二级页')).dx, greaterThan(10));
+    expect(tester.getCenter(find.text('底层页')).dx, lessThan(400));
+
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(find.text('二级页')).dx, 400);
+
+    await mount(null);
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('二级页'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('二级页'), findsNothing);
+    expect(find.text('底层页'), findsOneWidget);
+  });
+
+  testWidgets('UiSecondaryRouteLayer 持久二级槽位退场后保留状态并停用展示', (tester) async {
+    var persistentActive = true;
+    const persistent = Scaffold(body: Center(child: TextField()));
+    Future<void> mount() => tester.pumpWidget(
+      MaterialApp(
+        home: UiSecondaryRouteLayer(
+          root: const Scaffold(body: Center(child: Text('底层页'))),
+          secondary: null,
+          secondaryKey: null,
+          persistentSecondary: persistent,
+          persistentActive: persistentActive,
+        ),
+      ),
+    );
+
+    await mount();
+    await tester.enterText(find.byType(TextField), '保留搜索词');
+    persistentActive = false;
+    await mount();
+    await tester.pumpAndSettle();
+    expect(find.text('保留搜索词'), findsNothing);
+    expect(find.text('保留搜索词', skipOffstage: false), findsOneWidget);
+
+    persistentActive = true;
+    await mount();
+    await tester.pumpAndSettle();
+    expect(find.text('保留搜索词'), findsOneWidget);
+  });
 }
 
 class _PaintCounter extends CustomPainter {

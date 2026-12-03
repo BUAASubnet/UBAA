@@ -107,69 +107,170 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     }
   }
 
-  Widget _buildTab(BuildContext context) => _utilityPage != null
-      ? _utilityPage == '图书馆云打印'
-            ? CloudPrintView(
-                key: ValueKey(_pageContentScope),
-                access: widget.cloudPrintService,
-                connecting: widget.connecting,
-              )
-            : _utilityPage == '云盘'
-            ? BhpanView(
-                key: ValueKey(_pageContentScope),
-                scopeKey: _pageContentScope,
-                connecting: widget.connecting,
-                backHandle: _bhpanBack,
-                access: BhpanAccess(
-                  service: widget.bhpanService,
-                  pickFile: widget.onPickBhpanFile,
-                  pickDownload: widget.onPickBhpanDownload,
-                  previewFile: widget.onPreviewBhpanFile,
-                  recordDeliveryFailure: widget.onBhpanDeliveryFailure,
-                  runWrite: _hasWriteCommands ? _runBhpanWrite : null,
-                ),
-              )
-            : _utilityPage == 'iHome'
-            ? IhomeView(
-                key: ValueKey(_pageContentScope),
-                scopeKey: _pageContentScope,
-                connecting: widget.connecting,
-                service: widget.ihomeService,
-              )
-            : _utilityPage == healthCloudTitle
-            ? HealthCloudView(read: widget.healthCloudRead)
-            : _utilityPage == '财务查询'
-            ? FinanceView(
-                key: ValueKey(_pageContentScope),
-                scopeKey: _pageContentScope,
-                connecting: widget.connecting,
-                service: widget.financeService,
-              )
-            : _utilityPage == '当前借阅' && widget.readLibraryLoans != null
-            ? LibraryLoansView(
-                key: ValueKey(_pageContentScope),
-                read: widget.readLibraryLoans!,
-                pending: widget.pendingLibraryLoans,
-                recheck: widget.onRecheckLibraryLoan,
-                renew:
-                    widget.onPrepareLibraryLoanRenewWrite == null ||
-                        !_hasWriteCommands
-                    ? null
-                    : _startLibraryLoanRenewWrite,
-              )
-            : _utilityPage == '关于'
+  Future<void> Function()? _currentRefreshAction() {
+    if (_openedFeature != null) return () => _refreshFeature(_openedFeature!);
+    if (_utilityPage == null &&
+        _hubPage != null &&
+        _selectedIndex == UiDestination.study.index) {
+      return widget.onRefreshCourseHub;
+    }
+    if (_utilityPage == null && _selectedIndex == 0) return _refreshHome;
+    if (_onMeTab && widget.campusAccountService != null) {
+      return _refreshCampusAccount;
+    }
+    if (_utilityPage == null && _selectedIndex == UiDestination.study.index) {
+      return widget.onRefreshCourseHub;
+    }
+    return null;
+  }
+
+  UiShellPaneSpec _buildRootSpec(bool wide) {
+    final wideAbout = wide && _utilityPage == '关于';
+    final rootTitle = wideAbout
+        ? '关于'
+        : (_selectedIndex == 0
+              ? '首页'
+              : _UbaaMainShellState._tabs[_selectedIndex].label);
+    return UiShellPaneSpec(
+      showHeader: wideAbout || _selectedIndex != UiDestination.agenda.index,
+      title: rootTitle,
+      refresh: wideAbout ? null : _currentRefreshAction(),
+      body: KeyedSubtree(
+        key: ValueKey<int>(_accountGeneration),
+        child: wideAbout
             ? AboutView(
                 loadVersion: widget.onLoadAppVersion,
                 openLink: widget.onOpenAppLink,
               )
-            : _buildProfile()
-      : _hubPage != null
-      ? _buildHubPage()
-      : _selectedIndex == UiDestination.settings.index
+            : _selectedIndex == UiDestination.settings.index
+            ? _buildProfile()
+            : wide
+            ? _buildTabPage(context, _selectedIndex)
+            : _buildTabPager(context),
+      ),
+    );
+  }
+
+  Widget _buildTwoLayerShell(
+    BuildContext context, {
+    required bool wide,
+    required bool touchRefresh,
+    required Widget? createButton,
+  }) {
+    if (_openedFeature case final feature?) {
+      _visitedFeatures.add(feature);
+      _lastOpenedFeature = feature;
+    }
+    final secondaryOpen =
+        _openedFeature != null ||
+        _hubPage != null ||
+        (_utilityPage != null && !(wide && _utilityPage == '关于'));
+    final ephemeralOpen = secondaryOpen && _openedFeature == null;
+    final persistentFeature = _openedFeature ?? _lastOpenedFeature;
+    final outerSwipeDepth = _openedFeature != null && persistentFeature != null
+        ? (_readDepths[persistentFeature] ?? 1)
+        : 1;
+    return UiShellLayers(
+      wide: wide,
+      secondaryOpen: secondaryOpen,
+      resetEpoch: _accountGeneration,
+      header: UiShellHeaderSpec(
+        visiblePage: _visiblePage,
+        slots: _appBarSlot,
+        goBack: _goBack,
+        selectTerm: () => _readPageKeys[FeatureId.schedule]?.currentState
+            ?.selectScheduleTerm(),
+        connectionStatus: widget.connectionStatus,
+        onReconnect: widget.onReconnect,
+        onCompleteLogin: widget.onCompleteLogin,
+        syncStatusBuilder: (feature, refresh) =>
+            _buildSyncStatus(refresh, feature: feature),
+        touchRefresh: touchRefresh,
+      ),
+      rail: homeRailScroll(context, _buildRailContent(context)),
+      root: _buildRootSpec(wide),
+      ephemeral: ephemeralOpen
+          ? UiShellPaneSpec(
+              title: _utilityPage ?? _hubTitle ?? '',
+              refresh:
+                  _utilityPage == null &&
+                      _hubPage != null &&
+                      _selectedIndex == UiDestination.study.index
+                  ? widget.onRefreshCourseHub
+                  : null,
+              body: KeyedSubtree(
+                key: ValueKey<Object>(
+                  (_accountGeneration, _utilityPage, _hubPage),
+                ),
+                child: _utilityPage != null
+                    ? _buildUtilityBody()
+                    : _buildHubPage(),
+              ),
+            )
+          : null,
+      ephemeralKey: ephemeralOpen ? (_utilityPage, _hubPage) : null,
+      featureStack: UiFeatureStackSpec(
+        accountGeneration: _accountGeneration,
+        openedFeature: _openedFeature,
+        persistentFeature: persistentFeature,
+        visitedFeatures: _visitedFeatures.toList(growable: false),
+        depthRevision: _depthRevision,
+        readDepths: _readDepths,
+        writeBusy: widget.writeState.intent != null,
+        goBack: _goBack,
+        onRefreshFeature: persistentFeature != null
+            ? () => _refreshFeature(persistentFeature)
+            : null,
+        buildFeaturePage: _buildFeaturePage,
+      ),
+      onEdgeSwipeBack:
+          touchRefresh &&
+              secondaryOpen &&
+              widget.writeState.intent == null &&
+              outerSwipeDepth <= 1
+          ? _goBack
+          : null,
+      createButton: createButton,
+      bottomBar: uiShellBottomBar(
+        context,
+        selectedIndex: _selectedIndex,
+        onSelectTab: _selectTab,
+      ),
+    );
+  }
+
+  Widget _buildUtilityBody() => _utilityPage == '设置' || _utilityPage == '我的资料'
       ? _buildProfile()
-      : MediaQuery.sizeOf(context).width >= 600
-      ? _buildTabPage(context, _selectedIndex)
-      : _buildTabPager(context);
+      : UiShellUtilityBody(
+          page: _utilityPage,
+          scopeKey: _pageContentScope,
+          connecting: widget.connecting,
+          bhpanBack: _bhpanBack,
+          bhpanAccess: BhpanAccess(
+            service: widget.bhpanService,
+            pickFile: widget.onPickBhpanFile,
+            pickDownload: widget.onPickBhpanDownload,
+            previewFile: widget.onPreviewBhpanFile,
+            recordDeliveryFailure: widget.onBhpanDeliveryFailure,
+            runWrite: _hasWriteCommands ? _runBhpanWrite : null,
+          ),
+          cloudPrintAccess: widget.cloudPrintService,
+          ihomeService: widget.ihomeService,
+          healthCloudRead: widget.healthCloudRead,
+          financeService: widget.financeService,
+          libraryLoans: UiLibraryLoansConfig(
+            read: widget.readLibraryLoans,
+            pending: widget.pendingLibraryLoans,
+            recheck: widget.onRecheckLibraryLoan,
+            renew:
+                widget.onPrepareLibraryLoanRenewWrite == null ||
+                    !_hasWriteCommands
+                ? null
+                : _startLibraryLoanRenewWrite,
+          ),
+          onLoadAppVersion: widget.onLoadAppVersion,
+          onOpenAppLink: widget.onOpenAppLink,
+        );
   Widget _buildTabPager(BuildContext context) {
     _tabPager = currentTabPager(_tabPager, _selectedIndex);
     return TabPager(
@@ -207,7 +308,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       dateRequest: _widgetDateRequest,
       visible:
           _selectedIndex == UiDestination.agenda.index &&
-          _openedFeature == null,
+          _openedFeature == null &&
+          _utilityPage == null &&
+          _hubPage == null,
       agendaClock: widget.homeClock,
       signinSnapshot: widget.snapshots[FeatureId.signin],
       signinAccess: widget.signinAccess,
@@ -246,6 +349,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       visible:
           _openedFeature == null &&
           _utilityPage == null &&
+          _hubPage == null &&
           _selectedIndex == 0 &&
           widget.writeState.intent == null,
       onTodoTap: _openHomeTodo,

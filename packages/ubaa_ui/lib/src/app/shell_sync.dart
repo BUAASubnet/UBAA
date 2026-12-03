@@ -34,18 +34,21 @@ extension UbaaShellSync on _UbaaMainShellState {
   Future<void> _refreshCampusAccount() =>
       widget.connecting ? Future.value() : _campusLoader.refresh();
 
-  Widget _buildSyncStatus(Future<void> Function()? refresh) => shellSyncStatus(
+  Widget _buildSyncStatus(
+    Future<void> Function()? refresh, {
+    FeatureId? feature,
+  }) => shellSyncStatus(
     context,
     pageBusy: _pageBusy,
     connecting: widget.connecting,
     pulling: _pulling != 0,
     home: widget.homeState,
-    featureId: _openedFeature,
+    featureId: feature,
     canSaveSemester: widget.scheduleAccess.onSave != null,
     visiblePage: _visiblePage,
     snapshots: widget.snapshots,
-    showHome: _utilityPage == null && _selectedIndex == 0,
-    showCampus: _onMeTab && widget.campusAccountService != null,
+    showHome: feature == null && _utilityPage == null && _selectedIndex == 0,
+    showCampus: feature == null && _onMeTab && widget.campusAccountService != null,
     campus: _campusOverview,
     refresh: refresh,
   );
