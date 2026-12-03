@@ -159,6 +159,7 @@ mixin ControllerOfflineStartup on ControllerState {
     FeatureId feature = FeatureId.schedule,
     bool refreshHomeAfter = true,
     bool forceConnectionCheck = false,
+    bool checkRouteSettings = true,
   }) {
     if (internalDisposed ||
         internalIsSigningOut ||
@@ -171,19 +172,25 @@ mixin ControllerOfflineStartup on ControllerState {
         active.feature == feature &&
         active.networkRevision == internalNetworkRevision &&
         !forceConnectionCheck &&
+        (!checkRouteSettings || active.checkRouteSettings) &&
         (active.refreshHomeAfter || !refreshHomeAfter)) {
       active.refreshHomeAfter |= refreshHomeAfter;
       active.interactive |= !refreshHomeAfter;
       return active.completion.future;
     }
-    final request = internalQueuedRecoveries.putIfAbsent(
-      feature,
-      () => RecoveryRequest(feature, internalLifecycleEpoch, refreshHomeAfter),
-    );
+    var created = false;
+    final request = internalQueuedRecoveries.putIfAbsent(feature, () {
+      created = true;
+      return RecoveryRequest(feature, internalLifecycleEpoch, refreshHomeAfter)
+        ..checkRouteSettings = checkRouteSettings || forceConnectionCheck;
+    });
     request.networkRevision = internalNetworkRevision;
     request.deadline = internalNetworkDeadline;
     request.refreshHomeAfter |= refreshHomeAfter;
     request.interactive |= !refreshHomeAfter;
+    if (!created) {
+      request.checkRouteSettings |= checkRouteSettings || forceConnectionCheck;
+    }
     internalStartNextRecovery();
     return request.completion.future;
   }
@@ -215,7 +222,9 @@ mixin ControllerOfflineStartup on ControllerState {
             .invalidateHomeRecoveryBatch();
         if (!current()) return null;
       }
-      if (internalBackend case final RouteSettingsBackend settings) {
+      if (request.checkRouteSettings &&
+          internalBackend is RouteSettingsBackend) {
+        final settings = internalBackend as RouteSettingsBackend;
         final settingsResult = await settings.routeSettings();
         if (!current()) return null;
         internalApplyRouteSettings(settingsResult);
@@ -250,10 +259,14 @@ mixin ControllerOfflineStartup on ControllerState {
           await internalRejectMismatchedAccount();
           return null;
         }
+        final routeReplaced =
+            request.replacedRoute != null || request.replacedAllRoutes;
         result = ControllerRecoveredSession(
           profile,
           requiredRecovery?.scope,
-          applyRouteSettings: await internalReadRouteSettings(),
+          applyRouteSettings: request.checkRouteSettings || routeReplaced
+              ? await internalReadRouteSettings()
+              : null,
           sharedBindingRebound: requiredRecovery?.sharedBindingRebound ?? false,
         );
       }
@@ -328,27 +341,32 @@ mixin ControllerOfflineStartup on ControllerState {
           }
           if (!current()) return null;
         }
-        result = ControllerRecoveryStopped(
-          error is CredentialVaultException ||
-                  error is SecureMaterialException ||
-                  (error is BackendException &&
-                      (error.code == UbaaErrorCode.authenticationRequired ||
-                          error.code == UbaaErrorCode.invalidCredentials ||
-                          error.code == UbaaErrorCode.upstreamChanged))
-              ? SessionRecoveryStatus.needsLogin
-              : SessionRecoveryStatus.unavailable,
-          error: internalRecordFailure(
-            error,
-            DiagnosticOperation.initialization,
-            stackTrace: stackTrace,
-          ),
-          transientFailure: controllerTemporaryRecoveryFailure(error),
-        );
+        result = _buildRecoveryFailure(error: error, stackTrace: stackTrace);
       }
       await _publishRecoveryResult(request, result);
       return result;
     }
   }
+
+  ControllerRecoveryStopped _buildRecoveryFailure({
+    required Object error,
+    required StackTrace stackTrace,
+  }) => ControllerRecoveryStopped(
+    error is CredentialVaultException ||
+            error is SecureMaterialException ||
+            (error is BackendException &&
+                (error.code == UbaaErrorCode.authenticationRequired ||
+                    error.code == UbaaErrorCode.invalidCredentials ||
+                    error.code == UbaaErrorCode.upstreamChanged))
+        ? SessionRecoveryStatus.needsLogin
+        : SessionRecoveryStatus.unavailable,
+    error: internalRecordFailure(
+      error,
+      DiagnosticOperation.initialization,
+      stackTrace: stackTrace,
+    ),
+    transientFailure: controllerTemporaryRecoveryFailure(error),
+  );
 
   Future<void> _publishRecoveryResult(
     RecoveryRequest request,
@@ -398,12 +416,19 @@ mixin ControllerOfflineStartup on ControllerState {
           case final ConfirmedAppServiceAccountBackend service) {
         service.confirmAppServiceAccount();
       }
-      await internalSyncAccountScope();
-      if (!current()) return;
-      unawaited(internalAutomaticSchoolAction(internalQueueProfileRefresh));
       // 共享身份重绑后使用新读取修订，避免合并到已撤销的旧任务。
       unawaited(internalLoadWriteReadbacks(force: sharedBindingRebound));
-      internalNotify();
+      final fullPublish =
+          !request.targetOnly ||
+          sharedBindingRebound ||
+          request.replacedRoute != null ||
+          request.replacedAllRoutes;
+      if (fullPublish) {
+        await internalSyncAccountScope();
+        if (!current()) return;
+        unawaited(internalAutomaticSchoolAction(internalQueueProfileRefresh));
+        internalNotify();
+      }
       for (final entry in request.queriesAfterRebuild.entries) {
         if (!current()) return;
         if (internalSnapshots[entry.key]!.readContext?.hasSameQuery(

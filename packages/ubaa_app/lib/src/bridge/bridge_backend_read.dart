@@ -138,10 +138,14 @@ mixin BridgeBackendRead {
   Future<void> openOfflineAccount(LocalAccount account, List<int> key) =>
       bridgeOpenOfflineAccount(_context, account, key);
   Future<OfflineHomeRead> readCachedHome(RoutePolicy policy) =>
-      bridgeWithOfflineRead(
-        _context,
-        () => bridgeReadCachedHome(_context, policy),
-      );
+      readCachedHomeForScheduleMode(policy, includeToday: true);
+  Future<OfflineHomeRead> readCachedHomeForScheduleMode(
+    RoutePolicy policy, {
+    required bool includeToday,
+  }) => bridgeWithOfflineRead(
+    _context,
+    () => bridgeReadCachedHome(_context, policy, includeToday: includeToday),
+  );
   Future<OfflineQueryRead> readCachedQuery(
     FeatureId feature,
     FeatureQuery query,

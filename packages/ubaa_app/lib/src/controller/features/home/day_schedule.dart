@@ -158,59 +158,15 @@ Future<FeatureResult> _homeCalendarRead(
     ConnectionMode.webvpn => RoutePolicy.webvpn,
     null => owner.internalLoginForm.routePolicy,
   };
-  Future<FeatureResult?> saved() async {
-    if (backend is! OfflineQueryBackend || account == null) return null;
-    try {
-      await owner.internalOfflineOpenFuture;
-      if (!current()) return null;
-      final read = await (backend as OfflineQueryBackend).readCachedQuery(
-        FeatureId.schedule,
-        query,
-        policy,
-      );
-      if (!current()) return null;
-      if (read.error != null)
-        owner.internalRecordFailure(
-          read.error!,
-          DiagnosticOperation.read,
-          feature: FeatureId.schedule,
-        );
-      final p = read.projection;
-      if (p == null ||
-          !p.complete ||
-          p.accountId != account.id ||
-          p.feature != FeatureId.schedule ||
-          !p.readContext.hasSameQuery(query) ||
-          (policy == RoutePolicy.direct && p.route != ConnectionMode.direct) ||
-          (policy == RoutePolicy.webvpn && p.route != ConnectionMode.webvpn))
-        return null;
-      final evidence = p.toSnapshot().evidence;
-      return p.details.isEmpty
-          ? FeatureResult.empty(
-              overview: p.overview,
-              evidence: evidence,
-              resolvedRoute: p.route,
-            )
-          : FeatureResult.success(
-              details: p.details,
-              overview: p.overview,
-              evidence: evidence,
-              resolvedRoute: p.route,
-            );
-    } on Object catch (error, stack) {
-      if (current())
-        owner.internalRecordFailure(
-          error,
-          DiagnosticOperation.read,
-          feature: FeatureId.schedule,
-          stackTrace: stack,
-        );
-      return null;
-    }
-  }
-
-  if (!force) {
-    final local = await saved();
+  if (!force && backend is OfflineQueryBackend && account != null) {
+    final local = await _readCachedHomeCalendarQuery(
+      owner,
+      backend as OfflineQueryBackend,
+      account,
+      policy,
+      query,
+      current,
+    );
     if (local != null) return local;
   }
   if (!current()) return owner.internalAcademicTermsConflict();
@@ -222,6 +178,7 @@ Future<FeatureResult> _homeCalendarRead(
     FeatureQueryView.scheduleWeeks => await owner.internalLoadAcademicWeeks(
       query.term!,
       forceRefresh: force,
+      priority: ReadPriority.home,
     ),
     _ => await owner.internalScheduleAuxiliaryRead(
       backend,

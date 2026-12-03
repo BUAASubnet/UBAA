@@ -165,6 +165,7 @@ class BridgeBackend
         ControlledRequiredTargetSessionBackend,
         HomeRecoveryBatchBackend,
         OfflineCacheBackend,
+        HomeCachedReadBackend,
         ProfileCacheBackend,
         CacheManagementBackend,
         CacheRecoveryBackend,

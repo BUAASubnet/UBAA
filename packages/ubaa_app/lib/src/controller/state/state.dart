@@ -487,6 +487,7 @@ abstract class ControllerState extends ControllerOperations {
   void internalClearScheduleCache() {
     _scheduleCacheScope = null;
     _scheduleCache.clear();
+    internalCurrentHomeCache?.cachedCalendarQueries.clear();
   }
 
   @internal
@@ -503,6 +504,7 @@ abstract class ControllerState extends ControllerOperations {
   }) {
     final home = internalCurrentHomeCache;
     home?.days.clear();
+    home?.cachedCalendarQueries.clear();
     home?.liveWeek = liveWeek;
     internalScheduleRevision++;
   }

@@ -148,6 +148,7 @@ mixin ControllerHomeSources on ControllerState {
         result = await internalLoadAcademicWeeks(
           term,
           forceRefresh: forceRefresh,
+          priority: ReadPriority.home,
         );
         if (result.error == null && result.evidence?.complete != false) {
           if (current()) {
@@ -170,22 +171,7 @@ mixin ControllerHomeSources on ControllerState {
               }
             }
           }
-          final weeks = result.details.where((d) {
-            final p = d.presentation;
-            if (p is! WeekPresentation || !p.current) return false;
-            final start = homeParseDate(p.startDate);
-            return start != null && homeWeekOn([p], start, term: term) != null;
-          }).toList();
-          result = weeks.length == 1
-              ? FeatureResult.success(
-                  details: List.unmodifiable(weeks),
-                  resolvedRoute: result.resolvedRoute,
-                  evidence: result.evidence,
-                )
-              : FeatureResult.empty(
-                  resolvedRoute: result.resolvedRoute,
-                  evidence: result.evidence,
-                );
+          result = _selectCurrentWeekResult(result, term);
         }
       } else {
         result = await internalScheduleAuxiliaryRead(
@@ -243,12 +229,14 @@ mixin ControllerHomeSources on ControllerState {
         }
         entry.completer.complete(stable);
         if (week is WeekPresentation && !canSaveScheduleSemester) {
-          entry.schoolCacheCompletion = _cacheHomeWeek(
-            this,
-            week,
-            stable.resolvedRoute,
-            forceRefresh,
-            current,
+          entry.schoolCacheCompletion = Future.microtask(
+            () => _cacheHomeWeek(
+              this,
+              week,
+              stable.resolvedRoute,
+              forceRefresh,
+              current,
+            ),
           );
         }
         internalAgendaEpoch++;
@@ -342,4 +330,23 @@ mixin ControllerHomeSources on ControllerState {
       readContext: context,
     );
   }
+}
+
+FeatureResult _selectCurrentWeekResult(FeatureResult result, String term) {
+  final weeks = result.details.where((d) {
+    final p = d.presentation;
+    if (p is! WeekPresentation || !p.current) return false;
+    final start = homeParseDate(p.startDate);
+    return start != null && homeWeekOn([p], start, term: term) != null;
+  }).toList();
+  return weeks.length == 1
+      ? FeatureResult.success(
+          details: List.unmodifiable(weeks),
+          resolvedRoute: result.resolvedRoute,
+          evidence: result.evidence,
+        )
+      : FeatureResult.empty(
+          resolvedRoute: result.resolvedRoute,
+          evidence: result.evidence,
+        );
 }
