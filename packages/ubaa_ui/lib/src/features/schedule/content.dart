@@ -318,40 +318,42 @@ class _ScheduleAxis extends StatelessWidget {
     top: 0,
     bottom: 0,
     width: width,
-    child: Column(
-      children: [
-        for (var section = 1; section <= periods; section++)
-          SizedBox(
-            height: rowHeight,
-            child: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    '$section',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
+    child: RepaintBoundary(
+      child: Column(
+        children: [
+          for (var section = 1; section <= periods; section++)
+            SizedBox(
+              height: rowHeight,
+              child: Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      '$section',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                  ),
-                  // 时间段：开始与结束上下排列。
-                  Text(
-                    section <= times.length
-                        ? '${times[section - 1].start ?? '--:--'}\n'
-                              '${times[section - 1].end ?? '--:--'}'
-                        : '--:--',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 10,
-                      height: 1.3,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    // 时间段：开始与结束上下排列。
+                    Text(
+                      section <= times.length
+                          ? '${times[section - 1].start ?? '--:--'}\n'
+                                '${times[section - 1].end ?? '--:--'}'
+                          : '--:--',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 10,
+                        height: 1.3,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     ),
   );
 }
@@ -379,8 +381,8 @@ class _ScheduleCell extends StatelessWidget {
       child: Material(
         color: background,
         borderRadius: BorderRadius.circular(6),
-        clipBehavior: Clip.antiAlias,
         child: InkWell(
+          borderRadius: BorderRadius.circular(6),
           onTap: () => multiple
               ? uiShowScheduleGroup(context, group.details)
               : uiShowScheduleDetails(context, detail),

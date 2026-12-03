@@ -258,10 +258,28 @@ mixin ControllerRefresh on ControllerState {
         query.week != null &&
         (query.view == FeatureQueryView.scheduleWeek ||
             query.view == FeatureQueryView.summary);
-    if (!writeReadback && weeklySchedule && switchingQuery) {
+    final scheduleWeeksQuery =
+        feature == FeatureId.schedule &&
+        query.view == FeatureQueryView.scheduleWeeks &&
+        query.term != null;
+    final scheduleTermsQuery =
+        feature == FeatureId.schedule &&
+        query.view == FeatureQueryView.scheduleTerms;
+    final cachedScheduleQuery = weeklySchedule || scheduleWeeksQuery;
+    if (!writeReadback && cachedScheduleQuery && switchingQuery) {
       final lifecycle = internalLifecycleEpoch;
-      final shared = await internalReadLiveScheduleWeek(query);
-      if (_completeSharedWeek(query, generation, lifecycle, shared)) return;
+      if (weeklySchedule) {
+        final shared = await internalReadLiveScheduleWeek(query);
+        if (_completeSharedWeek(query, generation, lifecycle, shared)) return;
+      }
+      final memory = internalReadScheduleCache(query);
+      if (memory != null && memory.evidence?.complete == true) {
+        _publishCachedWeek(memory, query, generation);
+        return;
+      }
+    }
+    if (cachedScheduleQuery && !switchingQuery) {
+      internalRemoveScheduleCache(query);
     }
     // 切周先读取完整缓存；其他查询用限时预读保留刷新期间的内容。
     final previous = internalSnapshots[feature]!;
@@ -280,14 +298,14 @@ mixin ControllerRefresh on ControllerState {
       seed = await internalPeekCachedQuery(
         feature,
         query,
-        waitForCache: weeklySchedule,
+        waitForCache: cachedScheduleQuery || scheduleTermsQuery,
       );
       if (internalDisposed ||
           lifecycle != internalLifecycleEpoch ||
           generation != internalFeatureRefreshGenerations[feature])
         return;
     }
-    if (weeklySchedule && seed?.evidence?.complete == true) {
+    if (cachedScheduleQuery && seed?.evidence?.complete == true) {
       _publishCachedWeek(seed!, query, generation);
       return;
     }
@@ -327,7 +345,7 @@ mixin ControllerRefresh on ControllerState {
     FeatureQuery query,
     int generation,
   ) {
-    internalSnapshots[FeatureId.schedule] = seed.copyWith(
+    final published = seed.copyWith(
       status: seed.details.isEmpty
           ? FeatureLoadStatus.empty
           : FeatureLoadStatus.success,
@@ -336,6 +354,8 @@ mixin ControllerRefresh on ControllerState {
         requestRevision: generation,
       ),
     );
+    internalSnapshots[FeatureId.schedule] = published;
+    internalWriteScheduleCache(query, published);
     internalNotify();
   }
 
@@ -750,10 +770,26 @@ mixin ControllerRefresh on ControllerState {
     }
     if (feature != FeatureId.schedule ||
         query == null ||
-        query.week == null ||
-        query.term == null ||
         result.error != null ||
-        result.evidence?.complete == false ||
+        result.evidence?.complete == false) {
+      return;
+    }
+    final cacheableScheduleQuery =
+        (query.term != null &&
+            query.week != null &&
+            (query.view == FeatureQueryView.scheduleWeek ||
+                query.view == FeatureQueryView.summary)) ||
+        (query.view == FeatureQueryView.scheduleWeeks && query.term != null);
+    if (cacheableScheduleQuery &&
+        result.evidence?.complete == true &&
+        result.evidence?.cacheFailure == null) {
+      final current = internalSnapshots[FeatureId.schedule];
+      if (current != null && current.readContext?.hasSameQuery(query) == true) {
+        internalWriteScheduleCache(query, current);
+      }
+    }
+    if (query.week == null ||
+        query.term == null ||
         result.evidence?.origin == DataOrigin.persisted) {
       return;
     }

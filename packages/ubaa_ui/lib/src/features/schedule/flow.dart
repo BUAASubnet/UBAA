@@ -164,8 +164,9 @@ class ScheduleFlowState extends State<ScheduleFlow> {
 
   void _recordTermTitles(List<FeatureDetail> details) {
     for (final d in details) {
-      if (d.presentation case TermPresentation(:final code)
-          when code.trim().isNotEmpty && d.title.trim().isNotEmpty) {
+      if (d.presentation case TermPresentation(
+        :final code,
+      ) when code.trim().isNotEmpty && d.title.trim().isNotEmpty) {
         _termTitles[code] = d.title.trim();
       }
     }
@@ -283,9 +284,7 @@ class ScheduleFlowState extends State<ScheduleFlow> {
         return;
       }
       _automatic = _ScheduleAutoStage.weeks;
-      _request(
-        FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
-      );
+      _request(FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term));
       return;
     }
     final term = widget.query!.term!;
@@ -299,8 +298,7 @@ class ScheduleFlowState extends State<ScheduleFlow> {
     if (number == null ||
         _weekCandidates(term)
                 .where(
-                  (d) =>
-                      (d.presentation! as WeekPresentation).number == number,
+                  (d) => (d.presentation! as WeekPresentation).number == number,
                 )
                 .length !=
             1) {
@@ -545,7 +543,13 @@ class ScheduleFlowState extends State<ScheduleFlow> {
             (widget.snapshot.status == FeatureLoadStatus.stale &&
                 widget.snapshot.error != null &&
                 !_hasSavedRead));
-    if (firstFrame || (_automatic != null && !failed)) {
+    final autoWeekReady =
+        _automatic == _ScheduleAutoStage.week &&
+        _sameQuery(_expected, widget.query) &&
+        (_settled ||
+            (widget.snapshot.status == FeatureLoadStatus.stale &&
+                _sameQuery(widget.snapshot.readContext?.query, widget.query)));
+    if (firstFrame || (_automatic != null && !failed && !autoWeekReady)) {
       return const RefreshViewport(child: LoadingPlaceholder());
     }
     final indexQuery = {

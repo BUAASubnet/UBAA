@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../features/schedule/flow.dart' show ScheduleFlowState;
+import '../shared/schedule_values.dart' show uiIsWeeklyScheduleQuery;
 import 'detail_paging.dart';
 import 'feature_detail.dart'
     show FeatureDetailViewState, uiReadableCachedContent;
@@ -256,6 +257,11 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
       for (final frame in _frames) {
         frame.bykcCatalog = null;
         if (identical(frame, _bykcWriteFrame)) continue;
+        if (frame.snapshot.feature == FeatureId.schedule &&
+            uiIsWeeklyScheduleQuery(frame.query) &&
+            frame.snapshot.evidence?.complete == true) {
+          continue;
+        }
         frame.feed.cancelPending();
         frame.snapshot = frame.snapshot.copyWith(
           status:
@@ -525,7 +531,11 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
         frame.feed.cancelPending();
         frame.snapshot = frame.feed.snapshot!;
       } else {
-        frame.resetFeed();
+        final switchingScheduleWeek =
+            frame.snapshot.feature == FeatureId.schedule &&
+            uiIsWeeklyScheduleQuery(previousQuery) &&
+            uiIsWeeklyScheduleQuery(query);
+        frame.resetFeed(preservePosition: switchingScheduleWeek);
       }
       frame.needsReload = false;
       if (frame.query == null || !query.hasSameParameters(frame.query!))

@@ -121,6 +121,7 @@ mixin ControllerScheduleImport on ControllerState {
         if (progress.finished) {
           if (progress.saved && scope.valid) {
             internalAgendaEpoch++;
+            internalClearScheduleCache();
             await _publishImportedWeek(term, scope, progress.route);
             if (scope.valid) {
               internalInvalidateHomeSchedule();

@@ -212,6 +212,119 @@ void main() {
     expect(find.text('合成已保存课程'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('首页刷新推进 readCacheEpoch 后重入已缓存周课表不触发重新加载', (tester) async {
+    final queries = <FeatureQuery>[];
+    var epoch = 0;
+    FeatureSnapshot snapshot = const FeatureSnapshot(
+      feature: FeatureId.schedule,
+    );
+    final evidence = DataEvidence(
+      accountId: 'synthetic',
+      origin: DataOrigin.persisted,
+      fetchedAt: DateTime.utc(2026, 9, 7),
+      complete: true,
+      savedForOffline: true,
+    );
+    List<FeatureDetail> details(FeatureQuery q) => switch (q.view) {
+      FeatureQueryView.scheduleTerms => const [
+        FeatureDetail(
+          title: '合成学期',
+          presentation: TermPresentation(
+            code: 'term',
+            selected: true,
+            index: 1,
+          ),
+        ),
+      ],
+      FeatureQueryView.scheduleWeeks => const [
+        FeatureDetail(
+          title: '第 4 周',
+          presentation: WeekPresentation(
+            requestTerm: 'term',
+            responseTerm: 'term',
+            number: 4,
+            current: true,
+            startDate: '2026-09-07',
+            endDate: '2026-09-13',
+          ),
+        ),
+      ],
+      _ => const [
+        FeatureDetail(
+          title: '合成已保存课程',
+          presentation: ScheduleCoursePresentation(
+            courseCode: 'c',
+            dayOfWeek: 1,
+            beginSection: 1,
+            endSection: 2,
+          ),
+        ),
+      ],
+    };
+    late StateSetter update;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: StatefulBuilder(
+          builder: (context, setState) {
+            update = setState;
+            return ShellFixture(
+              initialDestination: UiDestination.study,
+              readCacheEpoch: epoch,
+              snapshots: {
+                for (final feature in FeatureId.values)
+                  feature: feature == FeatureId.schedule
+                      ? snapshot
+                      : FeatureSnapshot(feature: feature),
+              },
+              routePolicy: RoutePolicy.direct,
+              scheduleAccess: ScheduleDetailAccess(
+                loadWeeks: (term, _) async => FeatureResult.success(
+                  details: details(
+                    FeatureQuery(
+                      view: FeatureQueryView.scheduleWeeks,
+                      term: term,
+                    ),
+                  ),
+                  resolvedRoute: ConnectionMode.direct,
+                  evidence: evidence,
+                ),
+              ),
+              onFeatureQuery: (_, query) async {
+                queries.add(query);
+                update(
+                  () => snapshot = FeatureSnapshot(
+                    feature: FeatureId.schedule,
+                    status: FeatureLoadStatus.success,
+                    details: details(query),
+                    readContext: FeatureReadContext(
+                      query: query,
+                      requestRevision: queries.length,
+                    ),
+                    resolvedRoute: ConnectionMode.direct,
+                    evidence: evidence,
+                  ),
+                );
+              },
+            ).build();
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await openFeature(tester, FeatureId.schedule);
+    expect(queries, hasLength(3));
+    expect(find.text('合成已保存课程'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    update(() => epoch++);
+    await tester.pumpAndSettle();
+
+    await openFeature(tester, FeatureId.schedule);
+    expect(queries, hasLength(3));
+    expect(find.text('合成已保存课程'), findsOneWidget);
+  });
 }
 
 FeatureResult _terms(Map<String, bool> selected) => FeatureResult.success(

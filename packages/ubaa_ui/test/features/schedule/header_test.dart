@@ -2,7 +2,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_ui/src/features/schedule/access.dart';
+import 'package:ubaa_ui/src/features/schedule/content.dart';
+import 'package:ubaa_ui/src/features/schedule/detail_view.dart';
 import 'package:ubaa_ui/src/features/schedule/flow.dart';
+import 'package:ubaa_ui/src/common/read_navigator.dart';
 import 'package:ubaa_ui/src/shared/app_bar_slot.dart';
 
 void main() {
@@ -193,6 +197,97 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('切换周次保留课表正文状态与滚动位置，不整树销毁重建', (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(420, 700);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    FeatureSnapshot weekSnapshot(int week, int revision) => FeatureSnapshot(
+      feature: FeatureId.schedule,
+      status: FeatureLoadStatus.success,
+      resolvedRoute: ConnectionMode.direct,
+      readContext: FeatureReadContext(
+        query: FeatureQuery(
+          view: FeatureQueryView.scheduleWeek,
+          term: 'term',
+          week: week,
+        ),
+        requestRevision: revision,
+      ),
+      details: [
+        FeatureDetail(
+          title: '第$week周课程',
+          presentation: const ScheduleCoursePresentation(
+            courseCode: 'CODE-1',
+            dayOfWeek: 1,
+            beginSection: 1,
+            endSection: 2,
+          ),
+        ),
+      ],
+    );
+
+    var revision = 1;
+    var snapshot = weekSnapshot(1, revision);
+    late StateSetter update;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: StatefulBuilder(
+            builder: (context, setState) {
+              update = setState;
+              return FeatureReadNavigator(
+                snapshot: snapshot,
+                cacheEpoch: 0,
+                onExit: () {},
+                onRetry: () async {},
+                onVisibleSnapshot: (_, _) {},
+                onQuery: (query) async {
+                  update(() {
+                    snapshot = weekSnapshot(query.week ?? 1, ++revision);
+                  });
+                },
+                pageBuilder: (page) => ScheduleDetailView.forPage(
+                  page,
+                  access: ScheduleDetailAccess(
+                    loadWeeks: (_, _) async => FeatureResult.success(
+                      details: [_week(1), _week(2)],
+                      resolvedRoute: ConnectionMode.direct,
+                    ),
+                  ),
+                  visible: true,
+                  readCacheEpoch: 0,
+                ),
+              );
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final beforeState = tester.state(find.byType(ScheduleContent));
+    final scrollable = find.descendant(
+      of: find.byKey(const ValueKey('schedule-grid-scroll')),
+      matching: find.byType(Scrollable),
+    );
+    tester.state<ScrollableState>(scrollable).position.jumpTo(120);
+    await tester.pump();
+    expect(tester.state<ScrollableState>(scrollable).position.pixels, 120);
+
+    await tester.tap(find.byTooltip('下一周'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('第2周课程'), findsOneWidget);
+    expect(
+      tester.state(find.byType(ScheduleContent)),
+      same(beforeState),
+      reason: '切周不应销毁重建 ScheduleContent',
+    );
+    expect(tester.state<ScrollableState>(scrollable).position.pixels, 120);
   });
 }
 
