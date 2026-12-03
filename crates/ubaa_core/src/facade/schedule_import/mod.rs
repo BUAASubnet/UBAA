@@ -291,6 +291,10 @@ impl UbaaClient {
         &mut self,
         plan: &mut ScheduleImport,
     ) -> Result<Routed<ScheduleImportBatch>, OfflineReadError> {
+        let _calendar_guard = match plan.stage {
+            Stage::Terms | Stage::Weeks => Some(plan.cache.lock_calendar_refresh().await),
+            Stage::Week => None,
+        };
         self.validate_schedule_import(plan)?;
         if let Some(data) = plan.check_ticket(true)? {
             return Ok(Routed {

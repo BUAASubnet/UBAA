@@ -88,6 +88,12 @@ impl UbaaClient {
         cache: &OfflineCache,
         query: AcademicQuery,
     ) -> Result<OfflineRefresh<CachePayload>, OfflineReadError> {
+        let _calendar_guard = if matches!(query, AcademicQuery::Terms | AcademicQuery::Weeks { .. })
+        {
+            Some(cache.lock_calendar_refresh().await)
+        } else {
+            None
+        };
         let mut refresh = self
             .prepare_cached_refresh(cache, query.feature(), query.cache_query())
             .await?;
@@ -120,6 +126,7 @@ impl UbaaClient {
                 Box::pin(query.read(self.runtime_for(resolution.mode))),
             )
             .await;
+        self.invalidate_recovery_on_error(&result);
         super::operation_control::check().map_err(|error| {
             OfflineReadError::Read(super::routing::routed_error(error, resolution))
         })?;
@@ -130,7 +137,7 @@ impl UbaaClient {
                 .map_err(|error| super::routing::routed_error(error, resolution)),
         )?;
         refresh
-            .finish(data, true, Clone::clone)
+            .finish_shared(data, true, Clone::clone, Ok)
             .map(|value| value.result)
     }
 }

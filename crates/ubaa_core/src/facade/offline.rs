@@ -39,6 +39,7 @@ pub(crate) fn begin_refresh(
 #[derive(Clone)]
 pub struct OfflineCache {
     repository: Arc<Mutex<Option<OfflineRepository>>>,
+    calendar_refresh_lock: Arc<tokio::sync::Mutex<()>>,
     expected_identity: Arc<str>,
     account_alias: Arc<str>,
     guard: Option<super::SharedAccountGuard>,
@@ -105,6 +106,7 @@ impl OfflineCache {
             repository: Arc::new(Mutex::new(Some(OfflineRepository::open(
                 root, account_id, key, limits,
             )?))),
+            calendar_refresh_lock: Arc::default(),
             expected_identity: Arc::from(expected_identity.trim()),
             account_alias: Arc::from(account_id.to_ascii_lowercase()),
             guard: None,
@@ -128,6 +130,7 @@ impl OfflineCache {
         Ok((
             recovery.repository.map(|repository| Self {
                 repository: Arc::new(Mutex::new(Some(repository))),
+                calendar_refresh_lock: Arc::default(),
                 expected_identity: Arc::from(expected_identity.trim()),
                 account_alias: Arc::from(account_id.to_ascii_lowercase()),
                 guard: None,
@@ -273,12 +276,17 @@ impl OfflineCache {
         Ok((
             Self {
                 repository: Arc::new(Mutex::new(Some(repository))),
+                calendar_refresh_lock: Arc::default(),
                 expected_identity: Arc::clone(&self.expected_identity),
                 account_alias: Arc::clone(&self.account_alias),
                 guard: self.guard.clone(),
             },
             report,
         ))
+    }
+    // 只串行化校历网络刷新。缓存读取、清理和关闭直接使用仓库锁。
+    pub(super) async fn lock_calendar_refresh(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        Arc::clone(&self.calendar_refresh_lock).lock_owned().await
     }
     pub(super) fn check_read_generation(&self) -> CacheResult<()> {
         // 只阻断已确认的退出/代次冲突；其他本地故障由begin报告，不剥夺在线读取。

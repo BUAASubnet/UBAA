@@ -14,7 +14,7 @@ impl BridgeClient {
     /// # Errors
     /// 已关闭客户端拒绝开始。
     pub async fn begin_read_recovery_batch(&self) -> Result<u32, BridgeError> {
-        let mut guard = self.inner.lock().await;
+        let mut guard = self.inner.lock_primary_shared().await;
         self.ensure_recovery_allowed().await?;
         Ok(guard
             .as_mut()
@@ -26,7 +26,7 @@ impl BridgeClient {
     /// # Errors
     /// 客户端关闭时返回已关闭错误。
     pub async fn end_read_recovery_batch(&self, batch: u32) -> Result<(), BridgeError> {
-        let mut guard = self.inner.lock().await;
+        let mut guard = self.inner.lock_primary_shared().await;
         guard
             .as_mut()
             .ok_or_else(|| disposed_error())?
@@ -38,7 +38,7 @@ impl BridgeClient {
     /// # Errors
     /// 客户端关闭时返回已关闭错误。
     pub async fn invalidate_read_recovery_batch(&self) -> Result<(), BridgeError> {
-        let mut guard = self.inner.lock().await;
+        let mut guard = self.inner.lock_primary_shared().await;
         guard
             .as_mut()
             .ok_or_else(|| disposed_error())?

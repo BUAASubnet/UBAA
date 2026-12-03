@@ -422,6 +422,7 @@ impl UbaaClient {
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
             let (runtime, auth) = self.route_parts_for(route);
             if let Err(error) = RouteExecution::new(runtime, auth).guard_session_ownership() {
+                self.invalidate_read_recovery_batch();
                 if self.clear_on_session_conflict().is_ok() && primary {
                     if error.is_shared_account_conflict() {
                         self.clear_runtime_memory();
@@ -509,6 +510,7 @@ impl UbaaClient {
         if !RouteExecution::new(runtime, auth).cleanup_sent_write(&result) {
             return self.finish_routed(resolution, result);
         }
+        self.invalidate_recovery_on_error(&result);
         let _ = self.guard_latest_session_ownership();
         result
             .map(|data| Routed { data, resolution })
@@ -516,8 +518,11 @@ impl UbaaClient {
     }
 
     fn cleanup_route_result<T>(&mut self, route: ConnectionMode, result: &Result<T>) -> Result<()> {
+        self.invalidate_recovery_on_error(result);
         let (runtime, auth) = self.route_parts_for(route);
-        RouteExecution::new(runtime, auth).cleanup_result(result)
+        let cleanup = RouteExecution::new(runtime, auth).cleanup_result(result);
+        self.invalidate_recovery_on_error(&cleanup);
+        cleanup
     }
 
     pub(super) fn clear_all_memory(&mut self) {
@@ -532,6 +537,7 @@ impl UbaaClient {
     }
 
     pub(super) fn clear_runtime_memory(&mut self) {
+        self.invalidate_read_recovery_batch();
         if self.direct_runtime.ensure_primary_client().is_ok() {
             self.reset_campus_preference();
         }

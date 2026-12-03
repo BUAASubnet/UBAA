@@ -32,6 +32,15 @@ pub struct BridgeSigninScanPreparation {
     inner: Mutex<Option<PreparedSigninScan>>,
 }
 
+#[cfg(test)]
+impl BridgeSigninScanPreparation {
+    pub(super) fn cancelled_for_test() -> Self {
+        Self {
+            inner: Mutex::new(None),
+        }
+    }
+}
+
 impl BridgeSigninScanPreparation {
     /// 取消或关闭扫码时立即释放材料。
     #[flutter_rust_bridge::frb(sync)]
@@ -74,7 +83,7 @@ impl BridgeClient {
     /// 客户端、路线、会话或签名材料不可用时不返回句柄。
     pub async fn prepare_signin_scan(&self) -> Result<BridgeSigninScanPreparation, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self.inner.lock_primary_shared().await;
             if self.is_disposed.load(Ordering::SeqCst) {
                 return Err(disposed_error());
             }
@@ -104,7 +113,7 @@ impl BridgeClient {
     ) -> Result<BridgeSigninActionResult, BridgeError> {
         let mut observation = None;
         let result = AssertUnwindSafe(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self.inner.lock_primary_shared().await;
             if self.is_disposed.load(Ordering::SeqCst) {
                 return Err(disposed_error());
             }

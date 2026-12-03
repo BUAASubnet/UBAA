@@ -186,6 +186,18 @@ impl ClientRuntime {
     }
 
     pub(crate) fn persist_business_session(&mut self) {
+        if let Some(owner) = &self.readonly_generation
+            && let Some(credential) = self.feature_state.signin.credential()
+            && owner.current()
+            && self.check_operation_controls().is_ok()
+            && self
+                .shared_account
+                .as_ref()
+                .is_none_or(|scope| scope.check().is_ok())
+            && let Some(parent) = owner.state.upgrade()
+        {
+            parent.seed_signin_if_generation(owner.generation, credential);
+        }
         let mode = self.mode();
         let (Some(cache), Some(owner)) = (&self.business_sessions, &self.readonly_generation)
         else {

@@ -410,3 +410,49 @@ async fn 扫码签到保留所需路线认证错误与销毁状态() {
     assert_eq!(webvpn.requests().unwrap(), [] as [HttpRequest; 0]);
     let _ = std::fs::remove_dir_all(root);
 }
+
+#[tokio::test]
+async fn 扫码准备和提交在读取组持锁时仍可推进() {
+    use crate::api::read_pool::ReadGroup;
+
+    let root = test_root("signin-scan-read-groups");
+    let store = seed_sessions(&root, true, false);
+    let client = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
+    install_core(
+        &client,
+        store,
+        "[route]\ndefault = \"direct\"\n",
+        MockTransport::new([]),
+        MockTransport::new([]),
+    )
+    .await;
+    let cancelled = super::super::signin::BridgeSigninScanPreparation::cancelled_for_test();
+    for group in [
+        ReadGroup::Academic,
+        ReadGroup::Signin,
+        ReadGroup::Spoc,
+        ReadGroup::Judge,
+        ReadGroup::Ygdk,
+        ReadGroup::Bykc,
+        ReadGroup::Cgyy,
+        ReadGroup::Profile,
+        ReadGroup::Exam,
+    ] {
+        let reader = client.inner.read(Some(group)).await.unwrap();
+        let mut prepare = std::pin::pin!(client.prepare_signin_scan());
+        let std::task::Poll::Ready(result) = futures_util::poll!(&mut prepare) else {
+            panic!("扫码准备等待了读取组");
+        };
+        assert_eq!(
+            result.unwrap_err().code,
+            BridgeErrorCode::AuthenticationRequired
+        );
+        let mut commit = std::pin::pin!(client.commit_signin_scan(&cancelled, QR_CONTENT.into()));
+        let std::task::Poll::Ready(result) = futures_util::poll!(&mut commit) else {
+            panic!("扫码提交等待了读取组");
+        };
+        assert_eq!(result.unwrap_err().code, BridgeErrorCode::InvalidInput);
+        drop(reader);
+    }
+    let _ = std::fs::remove_dir_all(root);
+}

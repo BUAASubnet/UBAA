@@ -422,6 +422,7 @@ impl UbaaClient {
             )
         })?;
         replacement.save(config_dir)?;
+        self.invalidate_read_recovery_batch();
         self.route_generation = generation;
         *self.bhpan = super::bhpan::state::BhpanState::default();
         self.cloud_print = None;

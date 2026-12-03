@@ -106,7 +106,15 @@ impl UbaaClient {
         scan: &JudgeScan,
         now: i64,
     ) -> Result<Option<Semester>, OfflineReadError> {
+        let _calendar_guard = scan.cache.lock_calendar_refresh().await;
         self.validate_judge_calendar_scan(scan)?;
+        match load(&scan.cache, scan.resolution.mode, now) {
+            Ok(Some(semester)) => return Ok(Some(semester)),
+            Err(error @ (CacheError::Inactive | CacheError::Superseded)) => {
+                return Err(OfflineReadError::Cache(error));
+            }
+            _ => {}
+        }
         let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Schedule));
         self.validate_judge_calendar_scan(scan)?;
         let Ok(resolution) = resolution else {
@@ -127,6 +135,7 @@ impl UbaaClient {
                         )),
                     )
                     .await;
+                self.invalidate_recovery_on_error(&result);
                 self.validate_judge_calendar_scan(scan)?;
                 match result {
                     Ok(user) => user,

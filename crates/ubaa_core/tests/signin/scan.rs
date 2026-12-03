@@ -48,6 +48,23 @@ async fn 准备只获取签名材料且扫码提交不再授权取密钥() {
 }
 
 #[tokio::test]
+async fn 今日签到读取向主客户端共享内存凭据() {
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let case = Case::new(route, true, [], Submit::Malformed).await;
+        let mut client = case.client;
+        let mut worker = client.fork_parallel_readonly().unwrap();
+        worker.signin_today().await.unwrap();
+        worker.persist_business_session(route);
+
+        client.prepare_signin_scan().await.unwrap();
+        assert_eq!(
+            case.state.lock().unwrap().events,
+            ["login", "today", "131", "secret"]
+        );
+    }
+}
+
+#[tokio::test]
 async fn 准备后切换路线或退出账号均不得提交() {
     for logout in [false, true] {
         let case = Case::new(ConnectionMode::Direct, true, [], Submit::Malformed).await;
@@ -435,6 +452,10 @@ impl<T: HttpTransport> HttpTransport for ScanTransport<T> {
                 }})
                 .to_string()
                 .into_bytes();
+            }
+            "/app/course/get_stu_course_sched.action" => {
+                state.events.push("today");
+                response.body = br#"{"STATUS":0,"result":[]}"#.to_vec();
             }
             SECRET_PATH => {
                 assert_signed_request(&request, &url, state.logins);

@@ -1,4 +1,9 @@
 use super::*;
+use std::{
+    future::Future,
+    pin::Pin,
+    task::{Context, Poll, Waker},
+};
 use ubaa_core::facade::testing::sso_fixture_response;
 use ubaa_core::facade::{
     AcademicQuery, CacheCompleteness, CacheError, CachePayload, CacheQuery, CacheScope,
@@ -181,6 +186,222 @@ fn calendar_requests(transport: &ScanTransport) -> Vec<&'static str> {
             }
         })
         .collect()
+}
+
+fn pause_calendar_request(
+    transport: &ScanTransport,
+    path: &'static str,
+) -> Arc<tokio::sync::Notify> {
+    let resume = Arc::new(tokio::sync::Notify::new());
+    *transport.calendar_pause.lock().unwrap() = Some((path, resume.clone()));
+    resume
+}
+
+fn poll_once<F: Future>(future: Pin<&mut F>) -> Poll<F::Output> {
+    future.poll(&mut Context::from_waker(Waker::noop()))
+}
+
+fn validation_count(transport: &ScanTransport) -> usize {
+    transport
+        .requests
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|request| request.url.contains("/serviceValidate?"))
+        .count()
+}
+
+#[tokio::test]
+async fn 静默校历遇到401仍降级并作废首页身份复用() {
+    for (response, expected) in [
+        (CalendarResponse::Ready, 1),
+        (CalendarResponse::Unauthorized, 2),
+    ] {
+        let (root, mut client, cache, transport) = setup("judge-calendar-auth-expiry");
+        client.begin_read_recovery_batch();
+        client
+            .recover_required_session(ReadonlyFeature::Schedule)
+            .await
+            .unwrap();
+        assert_eq!(validation_count(&transport), 1);
+        *transport.calendar.lock().unwrap() = response;
+        let mut worker = client.fork_parallel_readonly().unwrap();
+        worker
+            .begin_judge_refresh(&cache, JudgeRefreshOptions::default())
+            .await
+            .unwrap();
+        assert_eq!(calendar_requests(&transport), ["Terms", "Weeks"]);
+        assert_eq!(validation_count(&transport), 1);
+
+        client
+            .recover_required_session(ReadonlyFeature::Schedule)
+            .await
+            .unwrap();
+        assert_eq!(validation_count(&transport), expected);
+        drop((client, cache));
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[tokio::test]
+async fn 跨路校历核验遇到401仍降级并作废首页身份复用() {
+    let (root, client, cache, transport) = setup("judge-calendar-cross-route-auth-expiry");
+    drop(client);
+    let store = FileSessionStore::new(&root).unwrap();
+    let slot = RouteSessionSnapshot {
+        cookies: Vec::new(),
+        authenticated_at: 1000,
+        last_activity: 1001,
+    };
+    store
+        .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+        .unwrap();
+    let alternate = Arc::new(AtomicUsize::new(0));
+    let mut client = UbaaClient::with_routing(
+        transport.clone(),
+        TaggedTransport {
+            calls: alternate.clone(),
+            status: 401,
+        },
+        store,
+        RouteConfig::parse(
+            "[route]\ndefault = \"direct\"\n[route.features]\nschedule = \"webvpn\"\n",
+        )
+        .unwrap(),
+        NeverProbe,
+    )
+    .unwrap();
+    client.begin_read_recovery_batch();
+    client
+        .begin_judge_refresh(&cache, JudgeRefreshOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(alternate.load(Ordering::SeqCst), 1);
+    assert!(calendar_requests(&transport).is_empty());
+    assert_eq!(validation_count(&transport), 1);
+
+    client
+        .recover_required_session(ReadonlyFeature::Judge)
+        .await
+        .unwrap();
+    assert_eq!(validation_count(&transport), 2);
+    drop((client, cache));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 教务刷新教学周完成后希冀直接复用校历() {
+    let (root, mut client, cache, transport) = setup("judge-calendar-academic");
+    *transport.calendar.lock().unwrap() = CalendarResponse::Ready;
+    client
+        .refresh_cached_academic(&cache, AcademicQuery::Terms)
+        .await
+        .unwrap();
+    transport.requests.lock().unwrap().clear();
+    let mut judge_worker = client.fork_parallel_readonly().unwrap();
+    let resume = pause_calendar_request(&transport, "getTermWeeks.do");
+    let mut academic = Box::pin(client.refresh_cached_academic(
+        &cache,
+        AcademicQuery::Weeks {
+            term: "2025-2026-1".into(),
+        },
+    ));
+    assert!(poll_once(academic.as_mut()).is_pending());
+    assert_eq!(calendar_requests(&transport), ["Weeks"]);
+
+    let mut judge =
+        Box::pin(judge_worker.begin_judge_refresh(&cache, JudgeRefreshOptions::default()));
+    let first_poll = poll_once(judge.as_mut());
+    assert_eq!(calendar_requests(&transport), ["Weeks"]);
+    assert!(first_poll.is_pending());
+
+    resume.notify_one();
+    assert_eq!(academic.await.unwrap().save_error, None);
+    judge.await.unwrap();
+    assert_eq!(calendar_requests(&transport), ["Weeks"]);
+    drop((client, judge_worker, cache));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 导入学期与教学周的步骤等待同一校历刷新() {
+    let (root, mut client, cache, transport) = setup("judge-calendar-import");
+    *transport.calendar.lock().unwrap() = CalendarResponse::Ready;
+    let mut academic_worker = client.fork_parallel_readonly().unwrap();
+    let mut importer = client.fork_parallel_readonly().unwrap();
+    let mut plan = importer
+        .begin_schedule_import(&cache, "2025-2026-1")
+        .await
+        .unwrap();
+    for (query, path, request) in [
+        (AcademicQuery::Terms, "schoolCalendars.do", "Terms"),
+        (
+            AcademicQuery::Weeks {
+                term: "2025-2026-1".into(),
+            },
+            "getTermWeeks.do",
+            "Weeks",
+        ),
+    ] {
+        transport.requests.lock().unwrap().clear();
+        let resume = pause_calendar_request(&transport, path);
+        let mut academic = Box::pin(academic_worker.refresh_cached_academic(&cache, query));
+        assert!(poll_once(academic.as_mut()).is_pending());
+        assert_eq!(calendar_requests(&transport), [request]);
+
+        let mut import = Box::pin(importer.next_schedule_import(&mut plan));
+        if let Poll::Ready(result) = poll_once(import.as_mut()) {
+            result.unwrap();
+            panic!("导入{request}步骤未等待进行中的教务请求");
+        }
+        assert_eq!(calendar_requests(&transport), [request]);
+
+        resume.notify_one();
+        assert_eq!(academic.await.unwrap().save_error, None);
+        assert_eq!(import.await.unwrap().data.save_error, None);
+        assert_eq!(calendar_requests(&transport), [request, request]);
+    }
+    drop((client, academic_worker, importer, plan, cache));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 希冀补校历可在独立仓库竞争后保存教学周() {
+    let (root, mut client, cache, transport) = setup("judge-calendar-shared-repository");
+    *transport.calendar.lock().unwrap() = CalendarResponse::Ready;
+    let mut other = OfflineRepository::open(
+        &root,
+        "0123456789abcdef0123456789abcdef",
+        CacheKey::new([9; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap();
+    let resume = pause_calendar_request(&transport, "getTermWeeks.do");
+    let mut judge = Box::pin(client.begin_judge_refresh(&cache, JudgeRefreshOptions::default()));
+    assert!(poll_once(judge.as_mut()).is_pending());
+    assert_eq!(calendar_requests(&transport), ["Terms", "Weeks"]);
+
+    let query = AcademicQuery::Weeks {
+        term: "2025-2026-1".into(),
+    };
+    let pending = other
+        .begin_read(CacheScope {
+            route: ConnectionMode::Direct,
+            query: query.cache_query(),
+        })
+        .unwrap();
+    resume.notify_one();
+    judge.await.unwrap();
+    assert_eq!(other.validate_read(&pending), Err(CacheError::Superseded));
+    assert!(
+        cache
+            .read_academic(ConnectionMode::Direct, &query)
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(calendar_requests(&transport), ["Terms", "Weeks"]);
+    drop((other, client, cache));
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]

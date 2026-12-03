@@ -354,6 +354,10 @@ impl ClientRuntime {
         Ok(())
     }
 
+    pub(crate) const fn current_session_revision(&self) -> u64 {
+        self.session_revision
+    }
+
     /// 会话为空时同步最新修订，允许随后开始新的登录流程。
     pub(crate) fn sync_empty_session_revision(&mut self) -> Result<()> {
         if !self.has_local_session() {

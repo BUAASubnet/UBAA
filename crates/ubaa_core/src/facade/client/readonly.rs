@@ -6,9 +6,10 @@ use crate::session::business_cache::Invalidation;
 use std::sync::Arc;
 
 impl UbaaClient {
-    /// 派生只读实例；调用方必须保证其请求与主客户端认证及写入互斥。
+    /// 派生只读实例；调用方须让主会话变更和其他学校写入独占客户端。
     ///
-    /// 复用连接池并绑定主路线代次，业务状态独立，登录凭据与学校写入被拒绝。
+    /// 签到扫码准备及提交可以与只读实例并行。只读实例复用连接池、绑定主路线代次，
+    /// 并独立维护业务状态。只读实例拒绝登录凭据与学校写入。
     ///
     /// # Errors
     /// 主客户端会话已失效时拒绝派生。
@@ -18,7 +19,7 @@ impl UbaaClient {
         Ok(Self {
             raw_diagnostics: self.raw_diagnostics.clone(),
             network: self.network.clone(),
-            read_recovery_batch: crate::facade::required_recovery::ReadRecoveryBatch::default(),
+            read_recovery_batch: self.read_recovery_batch.clone(),
             domain_routes: Arc::clone(&self.domain_routes),
             verified_login: None,
             verified_login_generations: None,

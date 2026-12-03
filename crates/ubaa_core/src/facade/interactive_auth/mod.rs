@@ -68,6 +68,7 @@ impl UbaaClient {
             .raw_diagnostics
             .begin_interactive(previous_generation, || login.is_active());
         self.guard_latest_session_ownership()?;
+        self.invalidate_read_recovery_batch();
         self.reset_campus_preference_for_login(login.username());
         // 这里只清旧上下文，不能撤销刚刚同步登记的当前意图。
         self.interactive.context = None;
@@ -126,6 +127,7 @@ impl UbaaClient {
             .context
             .take()
             .ok_or_else(invalid_interaction)?;
+        self.invalidate_read_recovery_batch();
         let mut frames = [None, None];
         for index in 0..2 {
             self.ensure_interactive_active(login)?;

@@ -10,6 +10,7 @@ use crate::features::user;
 use crate::session::DualSessionCoordinator;
 
 use super::client::UbaaClient;
+use super::routing::routed_error;
 use super::types::{Operation, RoutedError, RoutedResult};
 
 pub(super) enum RequiredLoginKind<'a> {
@@ -41,7 +42,12 @@ impl UbaaClient {
                 error,
                 resolution: Some(resolution),
             }) if error.code == ErrorCode::AuthenticationRequired => {
-                self.finish_session_recovery(resolution, Err(error)).await
+                self.finish_session_recovery(
+                    resolution,
+                    Err(error),
+                    self.read_recovery_batch.active_epoch(),
+                )
+                .await
             }
             Err(error) => Err(error),
         }
@@ -51,17 +57,34 @@ impl UbaaClient {
         &mut self,
         resolution: super::RouteResolution,
     ) -> RoutedResult<AuthStatus> {
-        if let Some(status) = self.cached_recovery_status(resolution.mode) {
+        let route = resolution.mode;
+        if let Some(status) = self.cached_recovery_status(route) {
             return self.finish_routed(resolution, Ok(status));
         }
-        let result = self.auth_status_route(resolution.mode).await;
-        self.finish_session_recovery(resolution, result).await
+        let route_probe = match self.read_recovery_batch.route_probe_lock(route) {
+            Some(lock) => Some(lock.lock_owned().await),
+            None => None,
+        };
+        let batch_epoch = if route_probe.is_some() {
+            self.guard_latest_session_ownership()
+                .map_err(|error| routed_error(error, resolution))?;
+            if let Some(status) = self.cached_recovery_status(route) {
+                return self.finish_routed(resolution, Ok(status));
+            }
+            self.read_recovery_batch.active_epoch()
+        } else {
+            None
+        };
+        let result = self.auth_status_route(route).await;
+        self.finish_session_recovery(resolution, result, batch_epoch)
+            .await
     }
 
     async fn finish_session_recovery(
         &mut self,
         resolution: super::RouteResolution,
         result: Result<AuthStatus>,
+        batch_epoch: Option<u64>,
     ) -> RoutedResult<AuthStatus> {
         let result = match result {
             Err(error)
@@ -80,10 +103,13 @@ impl UbaaClient {
             }
             result => result,
         };
-        if let Ok(status) = &result {
-            self.remember_recovery_status(resolution.mode, status);
+        let recovered = self.finish_routed(resolution, result)?;
+        if let Some(epoch) = batch_epoch {
+            self.guard_latest_session_ownership()
+                .map_err(|error| routed_error(error, resolution))?;
+            self.remember_recovery_status(resolution.mode, epoch, &recovered.data);
         }
-        self.finish_routed(resolution, result)
+        Ok(recovered)
     }
 
     /// 登录校验结果指定的所需路线，不附带另一条路线的认证。
@@ -130,6 +156,7 @@ impl UbaaClient {
         self.verified_login = None;
         self.guard_latest_session_ownership()?;
         self.runtime_for(route).check_school_requests()?;
+        self.invalidate_read_recovery_batch();
         let expected = input.username.trim().to_owned();
         if matches!(kind, RequiredLoginKind::Explicit(_)) {
             self.reset_campus_preference_for_login(&expected);
@@ -233,6 +260,7 @@ impl UbaaClient {
         let generation = self.begin_explicit_login_diagnostics(login)?;
         self.guard_latest_session_ownership()?;
         self.check_school_requests()?;
+        self.invalidate_read_recovery_batch();
         self.reset_campus_preference_for_login(&input.username);
         if login.is_some() {
             self.clear_interactive_state();
@@ -311,6 +339,7 @@ impl UbaaClient {
         self.direct_runtime.ensure_primary_client()?;
         self.raw_diagnostics.end_local_session();
         self.guard_latest_session_ownership()?;
+        self.invalidate_read_recovery_batch();
         let ticket_result = {
             let _permit = self
                 .shared_account_guard()
@@ -462,8 +491,15 @@ impl UbaaClient {
 
     pub(super) async fn auth_status_route(&mut self, route: ConnectionMode) -> Result<AuthStatus> {
         let (runtime, auth) = self.route_parts_for(route);
+        let generation = runtime.authentication_generation();
         let mut clear_workflow = || auth.clear();
-        user::auth_status(runtime, &mut clear_workflow).await
+        let result = user::auth_status(runtime, &mut clear_workflow).await;
+        if runtime.authentication_generation() == generation {
+            self.invalidate_recovery_on_error(&result);
+        } else {
+            self.invalidate_read_recovery_batch();
+        }
+        result
     }
 
     pub(super) fn clear_on_session_conflict(&mut self) -> Result<()> {

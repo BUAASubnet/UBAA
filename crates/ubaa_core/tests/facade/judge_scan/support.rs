@@ -28,6 +28,7 @@ pub(super) struct ScanTransport {
     pub(super) rename_assignment: Arc<std::sync::atomic::AtomicBool>,
     pub(super) auth_pause: Arc<Mutex<Option<Arc<tokio::sync::Barrier>>>>,
     pub(super) calendar: Arc<Mutex<super::semester::CalendarResponse>>,
+    pub(super) calendar_pause: Arc<Mutex<Option<(&'static str, Arc<tokio::sync::Notify>)>>>,
 }
 #[async_trait]
 impl HttpTransport for ScanTransport {
@@ -80,6 +81,20 @@ impl HttpTransport for ScanTransport {
             parsed.path().rsplit('/').next(),
             Some("schoolCalendars.do" | "getTermWeeks.do")
         ) {
+            let pause = {
+                let mut pause = self.calendar_pause.lock().unwrap();
+                if pause
+                    .as_ref()
+                    .is_some_and(|(path, _)| parsed.path().ends_with(path))
+                {
+                    pause.take().map(|(_, resume)| resume)
+                } else {
+                    None
+                }
+            };
+            if let Some(resume) = pause {
+                resume.notified().await;
+            }
             self.calendar_response(&request, &parsed)?
         } else if request.url.contains("teachingSchedule/detail.do") {
             sso_fixture_response(

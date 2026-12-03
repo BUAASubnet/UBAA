@@ -1,4 +1,4 @@
-//! 不同业务共享读取许可，认证和写入使用同一把写锁。
+//! 读取组与扫码共享屏障，认证和其他写入独占屏障。
 use super::client::{BridgeError, disposed_error};
 use std::ops::{Deref, DerefMut};
 use tokio::sync::{
@@ -71,6 +71,17 @@ impl ClientPool {
             client: self.primary.lock().await,
             _read: None,
             _write: Some(barrier),
+            _permit: None,
+            _group: None,
+        }
+    }
+
+    pub(crate) async fn lock_primary_shared(&self) -> ClientGuard<'_> {
+        let barrier = self.barrier.read().await;
+        ClientGuard {
+            client: self.primary.lock().await,
+            _read: Some(barrier),
+            _write: None,
             _permit: None,
             _group: None,
         }

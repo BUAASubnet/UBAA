@@ -12,6 +12,34 @@ use ubaa_test_support::{
 
 const VERIFIED_RESPONSE: &str = "https://sso.buaa.edu.cn/serviceValidate";
 
+#[tokio::test]
+async fn 只读在途时仍可开始作废和结束首页恢复批次() {
+    use crate::api::read_pool::ReadGroup;
+    use futures_util::FutureExt;
+
+    let root = ubaa_test_support::test_temp_dir("ubaa_recovery_batch_concurrency").unwrap();
+    let bridge = BridgeClient::open(root.to_string_lossy().into()).unwrap();
+    let worker = bridge.inner.read(Some(ReadGroup::Academic)).await.unwrap();
+    let batch = bridge
+        .begin_read_recovery_batch()
+        .now_or_never()
+        .expect("开始恢复批次不应等待读组")
+        .unwrap();
+    bridge
+        .invalidate_read_recovery_batch()
+        .now_or_never()
+        .expect("作废恢复批次不应等待读组")
+        .unwrap();
+    bridge
+        .end_read_recovery_batch(batch)
+        .now_or_never()
+        .expect("结束恢复批次不应等待读组")
+        .unwrap();
+    drop(worker);
+    bridge.dispose().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 struct NoProbe;
 impl GatewayProbe for NoProbe {
     fn probe(&self, _: std::time::Duration) -> NetworkState {
