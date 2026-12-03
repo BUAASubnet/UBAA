@@ -971,3 +971,42 @@ fn edited_recurrence_holidays_are_atomic_and_preserve_other_occurrences() {
     drop(store);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn agenda_open_loads_once_and_caches_reads_until_write_or_external_change() {
+    let root = root();
+    let store = AgendaStore::open(&root, ACCOUNT).unwrap();
+    let item = event();
+    let id = item.id;
+    store.create(item).unwrap();
+    drop(store);
+
+    let before_open = super::sqlite::sqlite_load_count();
+    let store = AgendaStore::open(&root, ACCOUNT).unwrap();
+    assert_eq!(
+        super::sqlite::sqlite_load_count() - before_open,
+        1,
+        "reopening agenda store must load SQLite rows at most once"
+    );
+
+    let before_reads = super::sqlite::sqlite_load_count();
+    assert!(store.get(id).unwrap().is_some());
+    assert_eq!(store.unsynced_count().unwrap(), 1);
+    assert_eq!(store.query(d("2026-01-31"), d("2026-02-02")).unwrap().len(), 1);
+    assert_eq!(
+        super::sqlite::sqlite_load_count() - before_reads,
+        0,
+        "repeated reads must hit in-memory AgendaData cache"
+    );
+
+    // An external connection modifying SQLite must invalidate the cache via PRAGMA data_version.
+    let other = AgendaStore::open(&root, ACCOUNT).unwrap();
+    let mut second = event();
+    second.id = uuid::Uuid::new_v4();
+    other.create(second.clone()).unwrap();
+    assert!(store.get(second.id).unwrap().is_some());
+    assert_eq!(store.unsynced_count().unwrap(), 2);
+
+    drop((other, store));
+    std::fs::remove_dir_all(root).unwrap();
+}

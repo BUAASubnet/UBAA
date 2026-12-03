@@ -32,8 +32,14 @@ impl AgendaData {
         Ok(())
     }
 }
+struct CachedAgenda {
+    data_version: i64,
+    data: AgendaData,
+}
+
 struct Repository {
     db: Connection,
+    cached: Option<CachedAgenda>,
 }
 /// 与学校客户端独立的账号句柄。宿主须按已核实账号打开，退出时 deactivate，重新登录后 activate。
 #[derive(Clone)]
@@ -49,9 +55,16 @@ impl AgendaStore {
     /// 路径、格式、版本或 `SQLite` 失败均返回稳定本地错误，不删除原库。
     pub fn open(root: &Path, account: &str) -> CacheResult<Self> {
         let account = account.to_ascii_lowercase();
-        let db = super::sqlite::open(root, &account)?;
+        let (db, data) = super::sqlite::open(root, &account)?;
+        let cached = match data {
+            Some(data) => {
+                let data_version: i64 = db.pragma_query_value(None, "data_version", |r| r.get(0))?;
+                Some(CachedAgenda { data_version, data })
+            }
+            None => None,
+        };
         Ok(Self {
-            repository: Arc::new(Mutex::new(Repository { db })),
+            repository: Arc::new(Mutex::new(Repository { db, cached })),
             account_alias: Arc::from(account),
             guard: None,
         })
@@ -104,23 +117,53 @@ impl AgendaStore {
             .repository
             .lock()
             .map_err(|_| CacheError::Unavailable)?;
-        let Repository { db } = &mut *repository;
-        let tx = db.transaction_with_behavior(if write {
-            TransactionBehavior::Immediate
-        } else {
-            TransactionBehavior::Deferred
-        })?;
-        let mut data = super::sqlite::load(&tx, &self.account_alias)?;
-        let before = write.then(|| data.clone());
+        let Repository { db, cached } = &mut *repository;
+        if !write {
+            let data_version: i64 = db.pragma_query_value(None, "data_version", |r| r.get(0))?;
+            if !cached
+                .as_ref()
+                .is_some_and(|entry| entry.data_version == data_version)
+            {
+                let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
+                let data = super::sqlite::load(&tx, &self.account_alias)?;
+                tx.commit()?;
+                *cached = Some(CachedAgenda { data_version, data });
+            }
+            let entry = cached.as_mut().expect("已填充日程缓存");
+            if require_active && !entry.data.active {
+                return Err(CacheError::Inactive);
+            }
+            return f(&mut entry.data);
+        }
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let data_version: i64 = tx.pragma_query_value(None, "data_version", |r| r.get(0))?;
+        let mut data = match cached.take().filter(|entry| entry.data_version == data_version) {
+            Some(entry) => entry.data,
+            None => super::sqlite::load(&tx, &self.account_alias)?,
+        };
         if require_active && !data.active {
+            *cached = Some(CachedAgenda { data_version, data });
             return Err(CacheError::Inactive);
         }
-        let result = f(&mut data)?;
-        if let Some(before) = before {
-            super::sync::track_local_changes(&before, &mut data)?;
-            super::sqlite::save(&tx, &before, &data)?;
-        }
+        let before = data.clone();
+        let result = match f(&mut data) {
+            Ok(result) => result,
+            Err(error) => {
+                *cached = Some(CachedAgenda {
+                    data_version,
+                    data: before,
+                });
+                return Err(error);
+            }
+        };
+        super::sync::track_local_changes(&before, &mut data)?;
+        super::sqlite::save(&tx, &before, &data)?;
         tx.commit()?;
+        let committed_version: i64 = db.pragma_query_value(None, "data_version", |r| r.get(0))?;
+        *cached = Some(CachedAgenda {
+            data_version: committed_version,
+            data,
+        });
         Ok(result)
     }
     /// 保存新事项；已有 UUID（包括删除标记）不可覆盖。
