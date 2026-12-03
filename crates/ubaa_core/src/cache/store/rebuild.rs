@@ -53,13 +53,15 @@ impl OfflineRepository {
                     limits,
                     generation,
                     shared_reads: super::shared_read::LocalReaders::default(),
+                    pending_accessed: std::collections::HashMap::new(),
                 };
                 let report = repo.clear_for_reopen()?;
-                let crypto = repo.crypto;
-                drop(repo.db);
+                let crypto = repo.crypto.clone();
+                let account = repo.account.clone();
+                drop(repo);
                 Ok(Self::finish_recovery(
                     root,
-                    &repo.account,
+                    &account,
                     crypto,
                     limits,
                     report,
@@ -113,6 +115,7 @@ impl OfflineRepository {
                 limits,
                 generation,
                 shared_reads: super::shared_read::LocalReaders::default(),
+                pending_accessed: std::collections::HashMap::new(),
             })
         })();
         match ready {

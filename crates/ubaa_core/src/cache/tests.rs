@@ -964,3 +964,63 @@ fn campus_snapshots_round_trip_and_reject_mismatched_payloads() {
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn read_hit_does_not_write_database_or_fsync_while_preserving_lru_retention() {
+    let root = root();
+    let limits = CacheLimits {
+        soft_bytes: 1_200,
+        hard_bytes: 1_800,
+    };
+    let mut repo =
+        OfflineRepository::open(&root, ACCOUNT, CacheKey::new([7; 32]), limits).unwrap();
+    let scope_a = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::ScheduleToday {
+            date: "2026-04-01".into(),
+        },
+    };
+    let scope_b = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::ScheduleToday {
+            date: "2026-04-02".into(),
+        },
+    };
+    let scope_c = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::ScheduleToday {
+            date: "2026-04-03".into(),
+        },
+    };
+    let big = |name: &str| {
+        CachePayload::Today(vec![TodayClass {
+            biz_name: format!("{name}-{}", "x".repeat(420)),
+            ..Default::default()
+        }])
+    };
+    let t_a = repo.begin_read(scope_a.clone()).unwrap();
+    repo.publish(&t_a, big("A"), 10, CacheCompleteness::Complete)
+        .unwrap();
+    let t_b = repo.begin_read(scope_b.clone()).unwrap();
+    repo.publish(&t_b, big("B"), 20, CacheCompleteness::Complete)
+        .unwrap();
+
+    // 纯读取命中不应执行 SQLite 写事务（total_changes 不增加）。
+    let changes_before_read = repo.db.total_changes();
+    assert!(repo.read(&scope_a, 100).unwrap().is_some());
+    assert_eq!(
+        repo.db.total_changes(),
+        changes_before_read,
+        "pure cache read hit must not perform SQLite writes"
+    );
+
+    // 写入触发容量淘汰时，刚被读取的 A（accessed=100）应比更早写的 B（accessed=20）更晚被淘汰。
+    let t_c = repo.begin_read(scope_c.clone()).unwrap();
+    repo.publish(&t_c, big("C"), 110, CacheCompleteness::Complete)
+        .unwrap();
+    assert!(repo.read(&scope_a, 120).unwrap().is_some(), "A should be retained over B");
+    assert!(repo.read(&scope_b, 120).unwrap().is_none(), "B should be evicted before A");
+
+    drop(repo);
+    std::fs::remove_dir_all(root).unwrap();
+}

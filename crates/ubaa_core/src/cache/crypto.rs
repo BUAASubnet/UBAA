@@ -8,6 +8,11 @@ use hmac::{Hmac, Mac};
 use rand::{TryRng, rngs::SysRng};
 use serde::{Serialize, de::DeserializeOwned};
 use sha2::Sha256;
+#[cfg(test)]
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 use zeroize::Zeroizing;
 
 /// 平台安全存储交付的独立 256 位数据密钥；不支持格式化或序列化。
@@ -19,19 +24,37 @@ impl CacheKey {
     }
 }
 
+#[derive(Clone)]
 pub(crate) struct Crypto {
-    key: CacheKey,
+    cipher: Aes256Gcm,
+    index_mac: Hmac<Sha256>,
+    #[cfg(test)]
+    decrypt_calls: Arc<AtomicUsize>,
 }
 impl Crypto {
     pub fn new(key: CacheKey) -> Self {
-        Self { key }
+        let cipher = Aes256Gcm::new_from_slice(key.0.as_ref())
+            .expect("CacheKey is always 256 bits");
+        let mut index_mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key.0.as_ref())
+            .expect("CacheKey accepts 256-bit HMAC key");
+        index_mac.update(b"ubaa.cache.index.v1\0");
+        Self {
+            cipher,
+            index_mac,
+            #[cfg(test)]
+            decrypt_calls: Arc::new(AtomicUsize::new(0)),
+        }
     }
+
+    #[cfg(test)]
+    pub(crate) fn decrypt_count(&self) -> usize {
+        self.decrypt_calls.load(Ordering::Relaxed)
+    }
+
     pub fn index<T: Serialize>(&self, value: &T) -> CacheResult<Vec<u8>> {
         let bytes =
             Zeroizing::new(serde_json::to_vec(value).map_err(|_| CacheError::InvalidInput)?);
-        let mut mac = <Hmac<Sha256> as KeyInit>::new_from_slice(self.key.0.as_ref())
-            .map_err(|_| CacheError::Unavailable)?;
-        mac.update(b"ubaa.cache.index.v1\0");
+        let mut mac = self.index_mac.clone();
         mac.update(&bytes);
         Ok(mac.finalize().into_bytes().to_vec())
     }
@@ -46,9 +69,8 @@ impl Crypto {
         SysRng
             .try_fill_bytes(&mut nonce)
             .map_err(|_| CacheError::Unavailable)?;
-        let cipher =
-            Aes256Gcm::new_from_slice(self.key.0.as_ref()).map_err(|_| CacheError::Unavailable)?;
-        let encrypted = cipher
+        let encrypted = self
+            .cipher
             .encrypt(&Nonce::from(nonce), Payload { msg: bytes, aad })
             .map_err(|_| CacheError::Unavailable)?;
         let mut result = nonce.to_vec();
@@ -61,13 +83,13 @@ impl Crypto {
     }
 
     pub(crate) fn open_bytes(&self, bytes: &[u8], aad: &[u8]) -> CacheResult<Zeroizing<Vec<u8>>> {
+        #[cfg(test)]
+        self.decrypt_calls.fetch_add(1, Ordering::Relaxed);
         if bytes.len() < 28 {
             return Err(CacheError::Corrupt);
         }
-        let cipher =
-            Aes256Gcm::new_from_slice(self.key.0.as_ref()).map_err(|_| CacheError::Unavailable)?;
         Ok(Zeroizing::new(
-            cipher
+            self.cipher
                 .decrypt(
                     bytes[..12].try_into().map_err(|_| CacheError::Corrupt)?,
                     Payload {

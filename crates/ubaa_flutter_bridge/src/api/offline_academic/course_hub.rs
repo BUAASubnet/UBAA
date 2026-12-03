@@ -9,6 +9,7 @@ pub struct BridgeCourseHubWeek {
     pub schedule: BridgeWeeklySchedule,
 }
 
+#[cfg(test)]
 fn complete_weeks(
     weeks: Vec<BridgeWeek>,
     mut read: impl FnMut(i32) -> Result<Option<BridgeWeeklySchedule>, BridgeError>,
@@ -35,31 +36,19 @@ impl BridgeOfflineCache {
     ) -> Result<Vec<BridgeCourseHubWeek>, BridgeError> {
         let cache = self.cache.clone();
         local_task(move || {
-            let read = |query| {
-                cache
-                    .read_imported_schedule(route.into(), query)
-                    .map_err(cache_error)
-            };
-            let Some(record) = read(core::CacheQuery::ScheduleWeeks { term: term.clone() })? else {
-                return Ok(vec![]);
-            };
-            let corrupt = || cache_error(core::CacheError::Corrupt);
-            let core::CachePayload::Weeks(weeks) = record.payload else {
-                return Err(corrupt());
-            };
-            complete_weeks(map_weeks(weeks), |number| {
-                let Some(record) = read(core::CacheQuery::ScheduleWeek {
-                    term: term.clone(),
-                    week: number,
-                })?
-                else {
-                    return Ok(None);
-                };
-                let core::CachePayload::Week(schedule) = record.payload else {
-                    return Err(corrupt());
-                };
-                Ok(Some(map_weekly_schedule(schedule)))
-            })
+            let pairs = cache
+                .read_imported_course_hub_schedule(
+                    route.into(),
+                    &term,
+                    chrono::Utc::now().timestamp(),
+                )
+                .map_err(cache_error)?;
+            let (weeks, schedules): (Vec<_>, Vec<_>) = pairs.into_iter().unzip();
+            Ok(map_weeks(weeks)
+                .into_iter()
+                .zip(schedules.into_iter().map(map_weekly_schedule))
+                .map(|(week, schedule)| BridgeCourseHubWeek { week, schedule })
+                .collect())
         })
         .await
     }

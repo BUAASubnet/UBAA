@@ -155,26 +155,31 @@ impl OfflineCache {
         }
         let mut records = Vec::new();
         let mut sources = Vec::new();
-        for feature in [
-            ReadonlyFeature::Bykc,
-            ReadonlyFeature::Spoc,
-            ReadonlyFeature::Judge,
-            ReadonlyFeature::Cgyy,
-            ReadonlyFeature::Signin,
-            ReadonlyFeature::Exam,
-            ReadonlyFeature::Ygdk,
-            ReadonlyFeature::Schedule,
-        ] {
-            let mut state = AgendaSourceAvailability {
-                feature,
-                observations: Vec::new(),
-                missing_scopes: Vec::new(),
-                semester_imported: None,
-                unprojectable_count: 0,
-            };
-            self.agenda_source(query, &mut state, &mut records)?;
-            sources.push(state);
-        }
+        self.repository(|repo| {
+            repo.read_in_tx(|batch| {
+                for feature in [
+                    ReadonlyFeature::Bykc,
+                    ReadonlyFeature::Spoc,
+                    ReadonlyFeature::Judge,
+                    ReadonlyFeature::Cgyy,
+                    ReadonlyFeature::Signin,
+                    ReadonlyFeature::Exam,
+                    ReadonlyFeature::Ygdk,
+                    ReadonlyFeature::Schedule,
+                ] {
+                    let mut state = AgendaSourceAvailability {
+                        feature,
+                        observations: Vec::new(),
+                        missing_scopes: Vec::new(),
+                        semester_imported: None,
+                        unprojectable_count: 0,
+                    };
+                    agenda_source_in_batch(batch, query, &mut state, &mut records)?;
+                    sources.push(state);
+                }
+                Ok(())
+            })
+        })?;
         let current_week = records.iter().find_map(|r| match &r.payload {
             CachePayload::Weeks(weeks) => current_week(weeks, &query.term, query.now),
             _ => None,
@@ -192,161 +197,166 @@ impl OfflineCache {
         }
         Ok((school, sources))
     }
-    fn agenda_source(
-        &self,
-        q: &AgendaQuery,
-        state: &mut AgendaSourceAvailability,
-        records: &mut Vec<CacheRecord>,
-    ) -> CacheResult<()> {
-        let scope = |query| CacheScope {
-            route: q.route,
-            query,
-        };
-        let now = q.now.datetime.timestamp();
-        match state.feature {
-            ReadonlyFeature::Spoc => {
-                let record = super::home_cache::spoc::read(self, q.route, now)?;
-                collect(record, scope(CacheQuery::SpocSelection), state, records);
-            }
-            ReadonlyFeature::Ygdk => {
-                let day = q.now.datetime.date_naive();
-                let monday = day - Duration::days(i64::from(day.weekday().num_days_from_monday()));
-                let record = super::home_cache::ygdk::read(self, q.route, now)?;
-                collect(
-                    record,
-                    scope(CacheQuery::YgdkOverviewSelection {
-                        week_start: monday.to_string(),
-                    }),
-                    state,
-                    records,
-                );
-            }
-            ReadonlyFeature::Schedule => {
-                if q.term.trim().is_empty() {
-                    state.semester_imported = Some(false);
-                } else {
-                    self.agenda_schedule(q, state, records)?;
-                }
-            }
-            ReadonlyFeature::Cgyy => {
-                let first_scope = scope(CacheQuery::CgyyOrders { page: 0, size: 20 });
-                let first = self.read(&first_scope, now)?;
-                let pages = match &first {
-                    Some(CacheRecord {
-                        payload: CachePayload::CgyyOrders(page),
-                        ..
-                    }) => page.total_pages.max(1),
-                    _ => 1,
-                };
-                if pages > 1000 {
-                    return Err(CacheError::Capacity);
-                }
-                collect(first, first_scope, state, records);
-                for page in 1..pages {
-                    let page_scope = scope(CacheQuery::CgyyOrders { page, size: 20 });
-                    collect(self.read(&page_scope, now)?, page_scope, state, records);
-                }
-            }
-            feature => {
-                let query = match feature {
-                    ReadonlyFeature::Bykc => CacheQuery::BykcChosen,
-                    ReadonlyFeature::Judge => CacheQuery::JudgeSummaries {
-                        include_expired: false,
-                    },
-                    ReadonlyFeature::Signin => CacheQuery::SigninToday {
-                        date: q.now.datetime.format("%Y%m%d").to_string(),
-                    },
-                    ReadonlyFeature::Exam if q.term.trim().is_empty() => return Ok(()),
-                    ReadonlyFeature::Exam => CacheQuery::Exams {
-                        term: q.term.clone(),
-                    },
-                    _ => return Err(CacheError::InvalidInput),
-                };
-                let scope = scope(query);
-                collect(self.read(&scope, now)?, scope, state, records);
-            }
+}
+fn agenda_source_in_batch(
+    batch: &mut crate::cache::ReadBatch<'_>,
+    q: &AgendaQuery,
+    state: &mut AgendaSourceAvailability,
+    records: &mut Vec<CacheRecord>,
+) -> CacheResult<()> {
+    let scope = |query| CacheScope {
+        route: q.route,
+        query,
+    };
+    let now = q.now.datetime.timestamp();
+    match state.feature {
+        ReadonlyFeature::Spoc => {
+            let record = super::home_cache::spoc::read_in_batch(batch, q.route, now)?;
+            collect(record, scope(CacheQuery::SpocSelection), state, records);
         }
-        Ok(())
-    }
-    fn agenda_schedule(
-        &self,
-        q: &AgendaQuery,
-        state: &mut AgendaSourceAvailability,
-        records: &mut Vec<CacheRecord>,
-    ) -> CacheResult<()> {
-        let now = q.now.datetime.timestamp();
-        let imported_scope = CacheScope {
-            route: q.route,
-            query: CacheQuery::ImportedSchedules,
-        };
-        let imported = self.read(&imported_scope, now)?;
-        state.semester_imported = Some(
-            matches!(&imported, Some(CacheRecord { payload: CachePayload::ImportedSchedules(values), .. }) if values.iter().any(|s| s.term_code == q.term)),
-        );
-        let scope = CacheScope {
-            route: q.route,
-            query: CacheQuery::ScheduleWeeks {
-                term: q.term.clone(),
-            },
-        };
-        let weeks = self.agenda_schedule_record(&scope, now)?;
-        let values = match &weeks {
-            Some(CacheRecord {
-                payload: CachePayload::Weeks(weeks),
-                ..
-            }) => {
-                if let Ok(weeks) = CachedSemesterSchedule::normalized_weeks(&q.term, weeks.clone())
-                {
-                    weeks
-                } else {
-                    state.unprojectable_count += weeks.len().max(1);
-                    Vec::new()
-                }
-            }
-            _ => Vec::new(),
-        };
-        collect(weeks, scope, state, records);
-        for week in values {
-            let start = crate::agenda::projection::parse_date(&week.start_date);
-            let end = crate::agenda::projection::parse_date(&week.end_date);
-            if week.term != q.term
-                || week.serial_number <= 0
-                || start
-                    .zip(end)
-                    .is_none_or(|(a, b)| !(0..=6).contains(&(b - a).num_days()))
-            {
-                state.unprojectable_count += 1;
-                continue;
-            }
-            if !start.zip(end).is_some_and(|(a, b)| a < q.to && b >= q.from) {
-                continue;
-            }
-            let scope = CacheScope {
-                route: q.route,
-                query: CacheQuery::ScheduleWeek {
-                    term: q.term.clone(),
-                    week: week.serial_number,
-                },
-            };
+        ReadonlyFeature::Ygdk => {
+            let day = q.now.datetime.date_naive();
+            let monday = day - Duration::days(i64::from(day.weekday().num_days_from_monday()));
+            let record = super::home_cache::ygdk::read_in_batch(batch, q.route, now)?;
             collect(
-                self.agenda_schedule_record(&scope, now)?,
-                scope,
+                record,
+                scope(CacheQuery::YgdkOverviewSelection {
+                    week_start: monday.to_string(),
+                }),
                 state,
                 records,
             );
         }
-        Ok(())
-    }
-    fn agenda_schedule_record(
-        &self,
-        scope: &CacheScope,
-        now: i64,
-    ) -> CacheResult<Option<CacheRecord>> {
-        if let Some(record) = self.read(scope, now)? {
-            return Ok(Some(record));
+        ReadonlyFeature::Schedule => {
+            if q.term.trim().is_empty() {
+                state.semester_imported = Some(false);
+            } else {
+                agenda_schedule_in_batch(batch, q, state, records)?;
+            }
         }
-        self.repository(|r| r.read_imported_schedule(scope.route, scope.query.clone(), now))
+        ReadonlyFeature::Cgyy => {
+            let first_scope = scope(CacheQuery::CgyyOrders { page: 0, size: 20 });
+            let first = batch.read(&first_scope, now)?;
+            let pages = match &first {
+                Some(CacheRecord {
+                    payload: CachePayload::CgyyOrders(page),
+                    ..
+                }) => page.total_pages.max(1),
+                _ => 1,
+            };
+            if pages > 1000 {
+                return Err(CacheError::Capacity);
+            }
+            collect(first, first_scope, state, records);
+            for page in 1..pages {
+                let page_scope = scope(CacheQuery::CgyyOrders { page, size: 20 });
+                collect(batch.read(&page_scope, now)?, page_scope, state, records);
+            }
+        }
+        feature => {
+            let query = match feature {
+                ReadonlyFeature::Bykc => CacheQuery::BykcChosen,
+                ReadonlyFeature::Judge => CacheQuery::JudgeSummaries {
+                    include_expired: false,
+                },
+                ReadonlyFeature::Signin => CacheQuery::SigninToday {
+                    date: q.now.datetime.format("%Y%m%d").to_string(),
+                },
+                ReadonlyFeature::Exam if q.term.trim().is_empty() => return Ok(()),
+                ReadonlyFeature::Exam => CacheQuery::Exams {
+                    term: q.term.clone(),
+                },
+                _ => return Err(CacheError::InvalidInput),
+            };
+            let scope = scope(query);
+            collect(batch.read(&scope, now)?, scope, state, records);
+        }
     }
+    Ok(())
+}
+
+fn agenda_schedule_in_batch(
+    batch: &mut crate::cache::ReadBatch<'_>,
+    q: &AgendaQuery,
+    state: &mut AgendaSourceAvailability,
+    records: &mut Vec<CacheRecord>,
+) -> CacheResult<()> {
+    let now = q.now.datetime.timestamp();
+    let imported_scope = CacheScope {
+        route: q.route,
+        query: CacheQuery::ImportedSchedules,
+    };
+    let imported = batch.read(&imported_scope, now)?;
+    state.semester_imported = Some(
+        matches!(&imported, Some(CacheRecord { payload: CachePayload::ImportedSchedules(values), .. }) if values.iter().any(|s| s.term_code == q.term)),
+    );
+    let scope = CacheScope {
+        route: q.route,
+        query: CacheQuery::ScheduleWeeks {
+            term: q.term.clone(),
+        },
+    };
+    let weeks = agenda_schedule_record_in_batch(batch, &scope, imported.as_ref(), now)?;
+    let values = match &weeks {
+        Some(CacheRecord {
+            payload: CachePayload::Weeks(weeks),
+            ..
+        }) => {
+            if let Ok(weeks) = CachedSemesterSchedule::normalized_weeks(&q.term, weeks.clone()) {
+                weeks
+            } else {
+                state.unprojectable_count += weeks.len().max(1);
+                Vec::new()
+            }
+        }
+        _ => Vec::new(),
+    };
+    collect(weeks, scope, state, records);
+    for week in values {
+        let start = crate::agenda::projection::parse_date(&week.start_date);
+        let end = crate::agenda::projection::parse_date(&week.end_date);
+        if week.term != q.term
+            || week.serial_number <= 0
+            || start
+                .zip(end)
+                .is_none_or(|(a, b)| !(0..=6).contains(&(b - a).num_days()))
+        {
+            state.unprojectable_count += 1;
+            continue;
+        }
+        if !start.zip(end).is_some_and(|(a, b)| a < q.to && b >= q.from) {
+            continue;
+        }
+        let scope = CacheScope {
+            route: q.route,
+            query: CacheQuery::ScheduleWeek {
+                term: q.term.clone(),
+                week: week.serial_number,
+            },
+        };
+        collect(
+            agenda_schedule_record_in_batch(batch, &scope, imported.as_ref(), now)?,
+            scope,
+            state,
+            records,
+        );
+    }
+    Ok(())
+}
+
+fn agenda_schedule_record_in_batch(
+    batch: &mut crate::cache::ReadBatch<'_>,
+    scope: &CacheScope,
+    imported: Option<&CacheRecord>,
+    now: i64,
+) -> CacheResult<Option<CacheRecord>> {
+    if let Some(record) = batch.read(scope, now)? {
+        return Ok(Some(record));
+    }
+    let Some(imported) = imported else {
+        return Ok(None);
+    };
+    crate::cache::project_imported_schedule_ref(imported, scope.clone(), now)
 }
 fn collect(
     record: Option<CacheRecord>,

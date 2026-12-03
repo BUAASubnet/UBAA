@@ -55,7 +55,7 @@ pub use judge_scan::{
     JudgeOnlineOptions, JudgeOnlineProgress, JudgeOnlineScan, JudgeScan, JudgeScanBatch,
     JudgeScanCancellation, JudgeScanKind,
 };
-pub(super) use offline::begin_refresh;
+pub(super) use offline::begin_refresh_async;
 pub use offline::{CachedRefresh, OfflineCache, OfflineReadError, OfflineRefresh};
 #[path = "read/health_cloud.rs"]
 mod health_cloud;

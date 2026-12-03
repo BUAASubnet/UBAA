@@ -86,19 +86,23 @@ impl UbaaClient {
             resolution,
             query.clone().read(self.runtime_for(resolution.mode)).await
         );
-        let data = refresh.read_result(self.finish_routed(resolution, result))?;
+        let data = refresh
+            .read_result_async(self.finish_routed(resolution, result))
+            .await?;
         if matches!(query, BykcCacheQuery::Chosen) {
             return refresh
-                .finish_shared(
+                .finish_shared_async(
                     data,
                     true,
                     BykcReadData::readonly_payload,
                     chosen_from_cache,
                 )
+                .await
                 .map(|value| value.result);
         }
         refresh
-            .finish(data, true, BykcReadData::readonly_payload)
+            .finish_async(data, true, BykcReadData::readonly_payload)
+            .await
             .map(|value| value.result)
     }
 }

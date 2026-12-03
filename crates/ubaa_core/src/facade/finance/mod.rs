@@ -22,8 +22,10 @@ impl UbaaClient {
         let mut refresh = self
             .prepare_cached_refresh(cache, ReadonlyFeature::Finance, CacheQuery::FinanceIncomes)
             .await?;
-        let data = refresh.read_result(self.finance_incomes().await)?;
-        refresh.finish(data, true, |v| CachePayload::FinanceIncomes(v.clone()))
+        let data = refresh.read_result_async(self.finance_incomes().await).await?;
+        refresh
+            .finish_async(data, true, |v| CachePayload::FinanceIncomes(v.clone()))
+            .await
     }
 }
 impl OfflineCache {

@@ -92,16 +92,22 @@ impl UbaaClient {
             resolution,
             query.clone().read(self.runtime_for(resolution.mode)).await
         );
-        let (data, complete) = refresh.read_result(self.finish_routed(resolution, read))?;
+        let (data, complete) = refresh
+            .read_result_async(self.finish_routed(resolution, read))
+            .await?;
         if matches!(query, CgyyCacheQuery::Orders { .. }) {
-            return refresh.finish_shared(
-                data,
-                complete,
-                CgyyReadData::readonly_payload,
-                orders_from_cache,
-            );
+            return refresh
+                .finish_shared_async(
+                    data,
+                    complete,
+                    CgyyReadData::readonly_payload,
+                    orders_from_cache,
+                )
+                .await;
         }
-        refresh.finish(data, complete, CgyyReadData::readonly_payload)
+        refresh
+            .finish_async(data, complete, CgyyReadData::readonly_payload)
+            .await
     }
 }
 

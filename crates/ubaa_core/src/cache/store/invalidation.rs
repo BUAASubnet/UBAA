@@ -192,6 +192,7 @@ impl OfflineRepository {
             if impact.affects(&record.scope.query) {
                 tx.execute("DELETE FROM entries WHERE key=?1", [&key])
                     .map_err(CacheError::from)?;
+                self.pending_accessed.remove(&key);
                 report.removed_entries += 1;
             }
         }
