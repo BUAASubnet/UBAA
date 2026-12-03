@@ -212,9 +212,6 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     if (oldWidget.readCacheEpoch != widget.readCacheEpoch) {
       FocusManager.instance.primaryFocus?.unfocus();
     }
-    if (widget.visible && _filterSheetOpen) {
-      _scheduleFilterRefresh();
-    }
   }
 
   @override
@@ -226,6 +223,9 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
 
   @override
   Widget build(BuildContext context) {
+    if (widget.visible && _filterSheetOpen) {
+      _scheduleFilterRefresh();
+    }
     final showDetails =
         (widget.snapshot.status == FeatureLoadStatus.success ||
                 widget.snapshot.status == FeatureLoadStatus.stale ||
