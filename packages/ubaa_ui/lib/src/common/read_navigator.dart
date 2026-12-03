@@ -48,9 +48,14 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
   final List<_ReadFrame> _frames = [];
   int _nextId = 0;
   int _reportedDepth = 1;
+  bool _tickerEnabled = true;
+  Widget? _cachedOffscreenChild;
+  (FeatureSnapshot, String)? _lastReportedVisible;
 
   @override
   void setState(VoidCallback fn) {
+    _cachedOffscreenChild = null;
+    if (_frames.isNotEmpty) _current.cachedChild = null;
     super.setState(fn);
     if (_frames.length != _reportedDepth) {
       _reportedDepth = _frames.length;
@@ -229,21 +234,28 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (TickerMode.valuesOf(context).enabled) {
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (enabled != _tickerEnabled) {
+      _tickerEnabled = enabled;
+      _cachedOffscreenChild = null;
+      if (enabled) {
+        _lastReportedVisible = null;
+        if (_frames.isNotEmpty) _current.cachedChild = null;
+      }
+    }
+    if (_tickerEnabled) {
       _scheduleRecoveryRead(_current);
     }
   }
 
-  @override
-  void didUpdateWidget(covariant FeatureReadNavigator oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final incoming = widget.snapshot;
-    final context = incoming.readContext;
+  void _applyEpochInvalidation(FeatureReadNavigator oldWidget) {
     if (oldWidget.businessCacheEpoch != widget.businessCacheEpoch) {
       _bykcWriteFrame = null;
+      _cachedOffscreenChild = null;
       // 清理内容但保留返回路径、查询参数和当前页面key。
       for (final frame in _frames) {
         frame.bykcCatalog = null;
+        frame.cachedChild = null;
         frame.resetFeed();
         frame.needsReload = false;
         frame.snapshot = FeatureSnapshot(
@@ -263,6 +275,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
           continue;
         }
         frame.feed.cancelPending();
+        if (_tickerEnabled) frame.cachedChild = null;
         frame.snapshot = frame.snapshot.copyWith(
           status:
               frame.snapshot.details.isNotEmpty ||
@@ -274,17 +287,25 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
         );
         // 当前查询由 App 接续；返回旧父页时重新核对，保留导航和已显示内容。
         if (!frame.isLanding &&
-            (!identical(frame, _current) ||
-                !TickerMode.valuesOf(this.context).enabled))
+            (!identical(frame, _current) || !_tickerEnabled))
           frame.needsReload = true;
       }
       _externalAfterRevision =
           oldWidget.snapshot.readContext?.requestRevision ?? -1;
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant FeatureReadNavigator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final incoming = widget.snapshot;
+    final context = incoming.readContext;
+    _applyEpochInvalidation(oldWidget);
     if (_current.isLanding) {
       if (_externalAfterRevision == null ||
           (context?.requestRevision ?? -1) > _externalAfterRevision!) {
         _current.snapshot = incoming;
+        if (_tickerEnabled) _current.cachedChild = null;
       }
       return;
     }
@@ -312,6 +333,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
           incoming,
           context.query,
         );
+        if (_tickerEnabled) _cachedOffscreenChild = null;
         return;
       }
     }
@@ -324,6 +346,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
             context.hasSameQuery(_current.query) ||
             isChosenParentRead)) {
       _current.needsReload = false;
+      _current.cachedChild = null;
       _current.snapshot =
           incoming.feature == FeatureId.bykc &&
               context?.query?.view == FeatureQueryView.bykcDetail &&
@@ -342,6 +365,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
               (context.hasSameQuery(frame.query) ||
                   frame.id == _current.bykcChosenParentId)) {
             frame.snapshot = incoming;
+            frame.cachedChild = null;
           }
         }
       }
@@ -763,23 +787,34 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
 
   @override
   Widget build(BuildContext context) {
-    _scheduleInvalidatedReload();
-    final visible = _current.visibleSnapshot;
-    final title = _current.bykcChosenKey != null
-        ? '课程详情'
-        : visible.feature == FeatureId.schedule
-        ? '课表'
-        : _current.scheduleTitle ??
-              uiReadPageTitle(
-                visible.feature,
-                _current.query ?? _current.navigationQuery,
-                _current.isLanding,
-              );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && identical(visible, _current.visibleSnapshot))
-        widget.onVisibleSnapshot(visible, title);
-    });
-    return IndexedStack(
+    if (_tickerEnabled) {
+      _scheduleInvalidatedReload();
+      final visible = _current.visibleSnapshot;
+      final title = _current.bykcChosenKey != null
+          ? '课程详情'
+          : visible.feature == FeatureId.schedule
+          ? '课表'
+          : _current.scheduleTitle ??
+                uiReadPageTitle(
+                  visible.feature,
+                  _current.query ?? _current.navigationQuery,
+                  _current.isLanding,
+                );
+      if (!identical(_lastReportedVisible?.$1, visible) ||
+          _lastReportedVisible?.$2 != title) {
+        _lastReportedVisible = (visible, title);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              _tickerEnabled &&
+              identical(visible, _current.visibleSnapshot)) {
+            widget.onVisibleSnapshot(visible, title);
+          }
+        });
+      }
+    } else if (_cachedOffscreenChild case final cached?) {
+      return cached;
+    }
+    final stack = IndexedStack(
       index: _frames.length - 1,
       children: [
         for (final frame in _frames)
@@ -788,73 +823,76 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
             excluding: !identical(frame, _current),
             child: TickerMode(
               enabled: identical(frame, _current),
-              child: widget.pageBuilder(
-                FeatureReadPage(
-                  pageKey: frame.pageKey,
-                  paging: FeatureDetailPaging(
-                    generation: frame.paginationGeneration,
-                    loading: frame.feed.loading || frame.requestingMore,
-                    error: frame.feed.error,
-                    hasMore: _canLoadMore(frame),
-                    onLoadMore:
-                        widget.onQuery == null ||
-                            !PagedResults.supports(
-                              frame.snapshot.feature,
-                              frame.query,
-                            )
-                        ? null
-                        : () => _loadMore(frame),
-                  ),
-                  scheduleFlowKey: frame.scheduleFlowKey,
-                  onScheduleTitle: (title) {
-                    if (!mounted ||
-                        !identical(frame, _current) ||
-                        frame.scheduleTitle == title)
-                      return;
-                    setState(() => frame.scheduleTitle = title);
-                  },
-                  isLanding: frame.isLanding,
-                  isCurrent: identical(frame, _current),
-                  snapshot: frame.bykcChosenKey == null
-                      ? frame.snapshot
-                      : frame.visibleSnapshot,
-                  bykc: (
-                    chosenDetail: frame.bykcChosenKey != null,
-                    listCourse: frame.bykcListCourse,
-                    openChosen: _openBykcChosen,
-                  ),
-                  query: frame.query,
-                  backLabel: _frames.indexOf(frame) == 0 ? '返回功能列表' : '返回上一层',
-                  onBack: goBack,
-                  onRetry: () => frame.query == null || widget.onQuery == null
-                      ? widget.onRetry()
-                      : _query(frame, frame.query!),
-                  onQuery: widget.onQuery == null
-                      ? null
-                      : (query) => _query(frame, query),
-                  onNavigate: widget.onQuery == null ? null : _navigate,
-                  onSwitchView:
-                      widget.onQuery == null ||
-                          _frames.indexOf(frame) != 0 ||
-                          frame.bykcChosenKey != null ||
-                          !uiShowsFeatureTabs(
-                            frame.snapshot.feature,
-                            frame.query ?? frame.navigationQuery,
-                          )
-                      ? null
-                      : (view) => openFromHome(
-                          FeatureReadNavigation(
-                            feature: frame.snapshot.feature,
-                            query: FeatureQuery(view: view),
-                          ),
-                        ),
-                ),
-              ),
+              child: identical(frame, _current)
+                  ? _buildFramePage(frame)
+                  : (frame.cachedChild ??= _buildFramePage(frame)),
             ),
           ),
       ],
     );
+    if (!_tickerEnabled) {
+      _cachedOffscreenChild = stack;
+    }
+    return stack;
   }
+
+  Widget _buildFramePage(_ReadFrame frame) => widget.pageBuilder(
+    FeatureReadPage(
+      pageKey: frame.pageKey,
+      paging: FeatureDetailPaging(
+        generation: frame.paginationGeneration,
+        loading: frame.feed.loading || frame.requestingMore,
+        error: frame.feed.error,
+        hasMore: _canLoadMore(frame),
+        onLoadMore:
+            widget.onQuery == null ||
+                !PagedResults.supports(frame.snapshot.feature, frame.query)
+            ? null
+            : () => _loadMore(frame),
+      ),
+      scheduleFlowKey: frame.scheduleFlowKey,
+      onScheduleTitle: (title) {
+        if (!mounted ||
+            !identical(frame, _current) ||
+            frame.scheduleTitle == title)
+          return;
+        setState(() => frame.scheduleTitle = title);
+      },
+      isLanding: frame.isLanding,
+      isCurrent: identical(frame, _current),
+      snapshot: frame.bykcChosenKey == null
+          ? frame.snapshot
+          : frame.visibleSnapshot,
+      bykc: (
+        chosenDetail: frame.bykcChosenKey != null,
+        listCourse: frame.bykcListCourse,
+        openChosen: _openBykcChosen,
+      ),
+      query: frame.query,
+      backLabel: _frames.indexOf(frame) == 0 ? '返回功能列表' : '返回上一层',
+      onBack: goBack,
+      onRetry: () => frame.query == null || widget.onQuery == null
+          ? widget.onRetry()
+          : _query(frame, frame.query!),
+      onQuery: widget.onQuery == null ? null : (query) => _query(frame, query),
+      onNavigate: widget.onQuery == null ? null : _navigate,
+      onSwitchView:
+          widget.onQuery == null ||
+              _frames.indexOf(frame) != 0 ||
+              frame.bykcChosenKey != null ||
+              !uiShowsFeatureTabs(
+                frame.snapshot.feature,
+                frame.query ?? frame.navigationQuery,
+              )
+          ? null
+          : (view) => openFromHome(
+              FeatureReadNavigation(
+                feature: frame.snapshot.feature,
+                query: FeatureQuery(view: view),
+              ),
+            ),
+    ),
+  );
 }
 
 class _ReadFrame {
@@ -961,6 +999,7 @@ class _ReadFrame {
   int? _requestingMoreGeneration;
   bool get requestingMore => _requestingMoreGeneration == feed.generation;
   bool needsReload = false;
+  Widget? cachedChild;
   final pageKey = GlobalKey<FeatureDetailViewState>();
   final scheduleFlowKey = GlobalKey<ScheduleFlowState>();
   final int id;

@@ -93,4 +93,33 @@ void main() {
       isNotNull,
     );
   });
+
+  testWidgets('UiSyncStatus 所在子树 TickerMode 关闭时暂停定时器与转圈，恢复后正常计时', (
+    tester,
+  ) async {
+    Future<void> mount(bool enabled) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TickerMode(
+            enabled: enabled,
+            child: const UiSyncStatus(busy: true),
+          ),
+        ),
+      ),
+    );
+
+    await mount(false);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(find.text('更新中'), findsNothing);
+
+    await mount(true);
+    await tester.pump(const Duration(milliseconds: 149));
+    expect(find.text('更新中'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 1));
+    expect(find.text('更新中'), findsOneWidget);
+
+    await mount(false);
+    await tester.pump();
+    expect(find.text('更新中'), findsNothing);
+  });
 }

@@ -247,6 +247,60 @@ void main() {
     await tester.pump();
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('UiPageTransition 边缘滑动与回弹期间不触发正文或手势层 setState 重建', (
+    tester,
+  ) async {
+    var childBuilds = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UiPageTransition(
+            pageKey: 1,
+            order: 1,
+            onBack: () {},
+            child: Builder(
+              builder: (_) {
+                childBuilds++;
+                return const Center(child: Text('滑动正文'));
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(childBuilds, 1);
+
+    final detectorBefore = tester.widget<GestureDetector>(
+      find.byType(GestureDetector),
+    );
+    final gesture = await tester.startGesture(const Offset(4, 200));
+    await gesture.moveBy(const Offset(20, 0));
+    await tester.pump();
+    final detectorDuring = tester.widget<GestureDetector>(
+      find.byType(GestureDetector),
+    );
+    expect(
+      identical(detectorDuring, detectorBefore),
+      isTrue,
+      reason: '边缘拖动期间不应触发 UiPageTransition setState 重建手势层',
+    );
+    await gesture.moveBy(const Offset(30, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 50));
+    final detectorSettling = tester.widget<GestureDetector>(
+      find.byType(GestureDetector),
+    );
+    expect(
+      identical(detectorSettling, detectorBefore),
+      isTrue,
+      reason: '回弹动画期间不应触发 UiPageTransition setState 重建手势层',
+    );
+    await tester.pumpAndSettle();
+
+    expect(childBuilds, 1, reason: '边缘拖动和回弹动画期间不应重建子树');
+  });
 }
 
 class _PaintCounter extends CustomPainter {

@@ -7,12 +7,14 @@ class LoadingGlyph extends StatelessWidget {
   final double dimension;
   final Color? color;
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: dimension,
-    child: CircularProgressIndicator(
-      strokeWidth: 2,
-      color: color,
-      semanticsLabel: '正在加载',
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: SizedBox.square(
+      dimension: dimension,
+      child: CircularProgressIndicator(
+        strokeWidth: 2,
+        color: color,
+        semanticsLabel: '正在加载',
+      ),
     ),
   );
 }
@@ -61,10 +63,12 @@ class UiReportBusy extends StatefulWidget {
 class _UiReportBusyState extends State<UiReportBusy> {
   final Object _token = Object();
   UiBusyRegistry? _scope;
+  bool? _lastPublished;
 
   void _publish(bool active) {
     final scope = _scope;
-    if (scope == null) return;
+    if (scope == null || _lastPublished == active) return;
+    _lastPublished = active;
     // 登记会让标题栏重建，放到帧末避免在构建期间修改。
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => scope.report(_token, active),
@@ -74,12 +78,30 @@ class _UiReportBusyState extends State<UiReportBusy> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _scope = UiBusyScope.maybeOf(context);
+    final nextScope = UiBusyScope.maybeOf(context);
+    if (!identical(nextScope, _scope)) {
+      if (_lastPublished == true) {
+        final previous = _scope;
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => previous?.report(_token, false),
+        );
+      }
+      _scope = nextScope;
+      _lastPublished = null;
+    }
   }
 
   @override
   void dispose() {
-    _publish(false);
+    if (_lastPublished == true) {
+      _lastPublished = false;
+      final scope = _scope;
+      if (scope != null) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => scope.report(_token, false),
+        );
+      }
+    }
     super.dispose();
   }
 
@@ -128,7 +150,9 @@ class UiSkeleton extends StatelessWidget {
       decoration: BoxDecoration(
         color: colors.surfaceContainerLow,
         borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
-        border: Border.all(color: colors.outlineVariant.withValues(alpha: 0.65)),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(alpha: 0.65),
+        ),
       ),
       child: const Padding(
         padding: EdgeInsets.all(16),

@@ -94,6 +94,9 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
   final _filterRevision = ValueNotifier<int>(0);
   bool _filterSheetOpen = false;
   bool _filterBumpScheduled = false;
+  bool _hasShownDetails = false;
+  bool _wasShowingDetails = false;
+  Widget? _cachedDetails;
 
   void _scheduleFilterRefresh() {
     if (!_filterSheetOpen || _filterBumpScheduled) return;
@@ -209,6 +212,9 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     if (oldWidget.readCacheEpoch != widget.readCacheEpoch) {
       FocusManager.instance.primaryFocus?.unfocus();
     }
+    if (widget.visible && _filterSheetOpen) {
+      _scheduleFilterRefresh();
+    }
   }
 
   @override
@@ -220,13 +226,21 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
 
   @override
   Widget build(BuildContext context) {
-    _scheduleFilterRefresh();
     final showDetails =
         (widget.snapshot.status == FeatureLoadStatus.success ||
                 widget.snapshot.status == FeatureLoadStatus.stale ||
                 widget.snapshot.status == FeatureLoadStatus.loading) &&
             widget.snapshot.details.isNotEmpty ||
         (showEmptyDetails && widget.snapshot.status == FeatureLoadStatus.empty);
+    if (showDetails) {
+      _hasShownDetails = true;
+      _wasShowingDetails = true;
+      _cachedDetails = buildDetails(context);
+    } else if (_wasShowingDetails) {
+      // 刚从列表切到空/加载/失败态时同步一次，复位分页加载状态，后续保持冻结。
+      _wasShowingDetails = false;
+      _cachedDetails = buildDetails(context);
+    }
     final defaultContent = Column(
       children: [
         ?detailsNotice,
@@ -272,17 +286,18 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // 同一列表始终保留State；明确空结果仍将details更新为空。
-              ExcludeFocus(
-                excluding: !showDetails,
-                child: TickerMode(
-                  enabled: showDetails,
-                  child: Offstage(
-                    offstage: !showDetails,
-                    child: buildDetails(context),
+              // 同一列表始终保留State；首次展示详情前不提前构建与布局列表。
+              if (_hasShownDetails)
+                ExcludeFocus(
+                  excluding: !showDetails,
+                  child: TickerMode(
+                    enabled: showDetails,
+                    child: Offstage(
+                      offstage: !showDetails,
+                      child: _cachedDetails!,
+                    ),
                   ),
                 ),
-              ),
               if (!showDetails)
                 switch (widget.snapshot.status) {
                   FeatureLoadStatus.loading

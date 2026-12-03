@@ -124,7 +124,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     return null;
   }
 
-  UiShellPaneSpec _buildRootSpec(bool wide) {
+  UiShellPaneSpec _buildRootSpec(bool wide, {required bool secondaryOpen}) {
     final wideAbout = wide && _utilityPage == '关于';
     final rootTitle = wideAbout
         ? '关于'
@@ -137,16 +137,19 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       refresh: wideAbout ? null : _currentRefreshAction(),
       body: KeyedSubtree(
         key: ValueKey<int>(_accountGeneration),
-        child: wideAbout
-            ? AboutView(
-                loadVersion: widget.onLoadAppVersion,
-                openLink: widget.onOpenAppLink,
-              )
-            : _selectedIndex == UiDestination.settings.index
-            ? _buildProfile()
-            : wide
-            ? _buildTabPage(context, _selectedIndex)
-            : _buildTabPager(context),
+        child: UiRetainedOffscreenSlot(
+          active: !secondaryOpen,
+          builder: (context) => wideAbout
+              ? AboutView(
+                  loadVersion: widget.onLoadAppVersion,
+                  openLink: widget.onOpenAppLink,
+                )
+              : _selectedIndex == UiDestination.settings.index
+              ? _buildProfile()
+              : wide
+              ? _buildTabPage(context, _selectedIndex)
+              : _buildTabPager(context, secondaryOpen: secondaryOpen),
+        ),
       ),
     );
   }
@@ -188,7 +191,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         touchRefresh: touchRefresh,
       ),
       rail: homeRailScroll(context, _buildRailContent(context)),
-      root: _buildRootSpec(wide),
+      root: _buildRootSpec(wide, secondaryOpen: secondaryOpen),
       ephemeral: ephemeralOpen
           ? UiShellPaneSpec(
               title: _utilityPage ?? _hubTitle ?? '',
@@ -199,9 +202,11 @@ extension UbaaShellNavigation on _UbaaMainShellState {
                   ? widget.onRefreshCourseHub
                   : null,
               body: KeyedSubtree(
-                key: ValueKey<Object>(
-                  (_accountGeneration, _utilityPage, _hubPage),
-                ),
+                key: ValueKey<Object>((
+                  _accountGeneration,
+                  _utilityPage,
+                  _hubPage,
+                )),
                 child: _utilityPage != null
                     ? _buildUtilityBody()
                     : _buildHubPage(),
@@ -271,7 +276,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           onLoadAppVersion: widget.onLoadAppVersion,
           onOpenAppLink: widget.onOpenAppLink,
         );
-  Widget _buildTabPager(BuildContext context) {
+  Widget _buildTabPager(BuildContext context, {required bool secondaryOpen}) {
     _tabPager = currentTabPager(_tabPager, _selectedIndex);
     return TabPager(
       controller: _tabPager,
@@ -279,7 +284,10 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       enabled: widget.writeState.intent == null,
       itemCount: UiDestination.settings.index,
       onSelected: (index) => _selectTab(index, fromSwipe: true),
-      itemBuilder: _buildTabPage,
+      itemBuilder: (context, index) => UiRetainedOffscreenSlot(
+        active: !secondaryOpen && index == _selectedIndex,
+        builder: (context) => _buildTabPage(context, index),
+      ),
     );
   }
 
@@ -419,6 +427,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       ),
     );
   }
+
   Widget _buildCampusTab(BuildContext context) => uiBuildCampusTab(
     scope: AccountScopeScope.effectiveScopeOf(context),
     homeState: widget.homeState,

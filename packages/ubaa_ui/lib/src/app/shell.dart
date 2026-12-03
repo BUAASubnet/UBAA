@@ -12,6 +12,7 @@ import 'navigation/layers.dart'
     show
         UiFeatureStackSpec,
         UiLibraryLoansConfig,
+        UiRetainedOffscreenSlot,
         UiShellHeaderSpec,
         UiShellLayers,
         UiShellPaneSpec,

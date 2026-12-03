@@ -334,3 +334,42 @@ class UiShellUtilityBody extends StatelessWidget {
     _ => const SizedBox.shrink(),
   };
 }
+
+/// 离屏保活槽位：失活边界构建一次以同步 visible=false 等状态，随后冻结重建，
+/// 重新激活时再用最新数据重建。
+class UiRetainedOffscreenSlot extends StatefulWidget {
+  const UiRetainedOffscreenSlot({
+    super.key,
+    required this.active,
+    required this.builder,
+  });
+
+  final bool active;
+  final WidgetBuilder builder;
+
+  @override
+  State<UiRetainedOffscreenSlot> createState() =>
+      _UiRetainedOffscreenSlotState();
+}
+
+class _UiRetainedOffscreenSlotState extends State<UiRetainedOffscreenSlot> {
+  Widget? _cached;
+  bool _wasActive = false;
+
+  @override
+  void didUpdateWidget(covariant UiRetainedOffscreenSlot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active && !widget.active) {
+      _wasActive = true;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.active || _cached == null || _wasActive) {
+      _wasActive = false;
+      _cached = widget.builder(context);
+    }
+    return _cached!;
+  }
+}

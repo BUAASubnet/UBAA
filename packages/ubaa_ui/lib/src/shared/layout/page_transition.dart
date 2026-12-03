@@ -50,15 +50,21 @@ class _UiPageTransitionState extends State<UiPageTransition>
     duration: const Duration(milliseconds: 180),
   );
   int _from = 1;
-  double _drag = 0;
+  final _drag = ValueNotifier<double>(0);
   double _settleFrom = 0;
+  late final Listenable _translateListenable = Listenable.merge([
+    _enter,
+    _drag,
+  ]);
 
   @override
   void initState() {
     super.initState();
-    _settle.addListener(() {
-      setState(() => _drag = _settleFrom * (1 - _settle.value));
-    });
+    _settle.addListener(_syncSettle);
+  }
+
+  void _syncSettle() {
+    _drag.value = _settleFrom * (1 - _settle.value);
   }
 
   @override
@@ -66,7 +72,7 @@ class _UiPageTransitionState extends State<UiPageTransition>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.pageKey != widget.pageKey) {
       _settle.stop();
-      _drag = 0;
+      _drag.value = 0;
       if (MediaQuery.disableAnimationsOf(context)) {
         _enter.value = 1;
         return;
@@ -80,26 +86,28 @@ class _UiPageTransitionState extends State<UiPageTransition>
 
   @override
   void dispose() {
+    _settle.removeListener(_syncSettle);
     _fadeCurve.dispose();
     _enter.dispose();
     _settle.dispose();
+    _drag.dispose();
     super.dispose();
   }
 
   void _end(DragEndDetails details, double width) {
     final back = widget.onBack;
     if (back != null &&
-        (_drag > width / 3 || (details.primaryVelocity ?? 0) > 600)) {
+        (_drag.value > width / 3 || (details.primaryVelocity ?? 0) > 600)) {
       back();
       // 页面标识没有变化（如页面内部自行返回上一步）时回到原位。
-      if (mounted && _drag != 0) _release();
+      if (mounted && _drag.value != 0) _release();
       return;
     }
     _release();
   }
 
   void _release() {
-    _settleFrom = _drag;
+    _settleFrom = _drag.value;
     _settle.forward(from: 0);
   }
 
@@ -109,11 +117,11 @@ class _UiPageTransitionState extends State<UiPageTransition>
     final content = FadeTransition(
       opacity: _fadeCurve,
       child: AnimatedBuilder(
-        animation: _enter,
+        animation: _translateListenable,
         builder: (context, child) {
           final t = _fadeCurve.value;
           return Transform.translate(
-            offset: Offset(_from * _shift * (1 - t) + _drag, 0),
+            offset: Offset(_from * _shift * (1 - t) + _drag.value, 0),
             child: child,
           );
         },
@@ -137,12 +145,12 @@ class _UiPageTransitionState extends State<UiPageTransition>
                 behavior: HitTestBehavior.translucent,
                 excludeFromSemantics: true,
                 onHorizontalDragStart: (_) => _settle.stop(),
-                onHorizontalDragUpdate: (details) => setState(
-                  () => _drag = (_drag + details.delta.dx).clamp(
+                onHorizontalDragUpdate: (details) {
+                  _drag.value = (_drag.value + details.delta.dx).clamp(
                     0.0,
                     constraints.maxWidth,
-                  ),
-                ),
+                  );
+                },
                 onHorizontalDragEnd: (details) =>
                     _end(details, constraints.maxWidth),
                 onHorizontalDragCancel: _release,

@@ -54,6 +54,7 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
   Timer? _timer;
   bool _showBusy = false;
   bool _manual = false;
+  bool _tickerEnabled = true;
 
   bool get _busy => widget.busy || _manual;
 
@@ -64,13 +65,23 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (enabled != _tickerEnabled) {
+      _tickerEnabled = enabled;
+      _sync();
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant UiSyncStatus oldWidget) {
     super.didUpdateWidget(oldWidget);
     _sync();
   }
 
   void _sync() {
-    if (!_busy) {
+    if (!_busy || !_tickerEnabled) {
       _timer?.cancel();
       _timer = null;
       _showBusy = false;
@@ -122,8 +133,10 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
     final style = theme.textTheme.labelMedium?.copyWith(color: color);
     final updatedAt = widget.updatedAt;
     final Widget label;
-    // 登录或筛选面板覆盖当前路由时暂停不可见的忙碌动画。
-    if (_showBusy && (ModalRoute.of(context)?.isCurrent ?? true)) {
+    // 登录或筛选面板覆盖当前路由、或子树离屏（TickerMode 关闭）时暂停不可见的忙碌动画。
+    if (_showBusy &&
+        _tickerEnabled &&
+        (ModalRoute.of(context)?.isCurrent ?? true)) {
       label = Row(
         key: const ValueKey('sync-busy'),
         mainAxisSize: MainAxisSize.min,
