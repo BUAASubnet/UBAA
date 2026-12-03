@@ -145,6 +145,9 @@ FeatureResult _judgeResult(String title, {required bool complete}) =>
 class _Controller extends AppController {
   _Controller(_Backend backend) : super(backend: backend);
   bool readAssignments = false;
+  HomeState? fakeHomeState;
+  @override
+  HomeState get homeState => fakeHomeState ?? super.homeState;
   @override
   String get cacheAccountId => user?.username ?? 'synthetic';
   @override
@@ -561,6 +564,48 @@ void main() {
     expect(hub.value.graduate, isFalse);
     expect(backend.weekReads, 1);
     expect(hub.value.courses.single.scheduleLinked, isTrue);
+  });
+
+  test('整学期课表导入保存后刷新本地排课期间保留既有排课，不瞬间退化为未关联', () async {
+    backend.onAcademicIdentity!(false);
+    hub.ensureLoaded();
+    await settle();
+    expect(hub.value.courses.single.scheduleLinked, isTrue);
+
+    final pending = backend.overrideRead = Completer<List<String>>();
+    app.internalScheduleImportEpoch = app.internalLifecycleEpoch;
+    app.internalScheduleImports['term'] = const ScheduleImportState(
+      status: ScheduleImportStatus.saved,
+    );
+    app.internalNotify();
+
+    expect(hub.value.courses.single.scheduleLinked, isTrue);
+    pending.complete(const []);
+    await settle();
+    expect(hub.value.courses.single.scheduleLinked, isTrue);
+  });
+
+  test('已确认本科身份但首页仍在解析学期时，课表来源标记为 loading 而非 notLoaded', () async {
+    app.internalAgendaSchoolScope = null;
+    app.fakeHomeState = HomeState(
+      now: DateTime(2026, 9, 7),
+      sources: const {},
+      busy: true,
+      schedule: const HomeScheduleState(
+        date: '2026-09-07',
+        snapshot: FeatureSnapshot(
+          feature: FeatureId.schedule,
+          status: FeatureLoadStatus.loading,
+        ),
+      ),
+    );
+    backend.onAcademicIdentity!(false);
+    hub.ensureLoaded();
+    expect(
+      hub.value.sources[CourseHubSource.schedule]?.state,
+      CourseHubSourceState.loading,
+    );
+    await settle();
   });
 }
 

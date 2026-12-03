@@ -513,4 +513,50 @@ void main() {
     expect(find.text('没有待交作业'), findsNothing);
     expect(find.text('已加载的作业里没有待交项'), findsOneWidget);
   });
+
+  testWidgets('课表仍在加载且暂无已关联课程时显示占位，不把 SPOC 课程闪收进其他课程', (tester) async {
+    Future<void> landing(CourseHubSnapshot hub) => show(
+      tester,
+      CourseHubLanding(
+        snapshot: hub,
+        onOpenFeature: (_) {},
+        onOpenCourse: (_) {},
+        onOpenAssignments: () {},
+        onOpenSources: () {},
+        onRefresh: () async {},
+      ),
+    );
+
+    await landing(
+      CourseHubSnapshot(
+        courses: [course('仅SPOC课程')],
+        sources: const {
+          CourseHubSource.schedule: CourseHubSourceStatus(
+            CourseHubSourceState.loading,
+          ),
+          CourseHubSource.spocCourses: CourseHubSourceStatus(
+            CourseHubSourceState.ready,
+          ),
+        },
+      ),
+    );
+    expect(find.byType(LoadingPlaceholder), findsOneWidget);
+    expect(find.textContaining('其他课程'), findsNothing);
+
+    await landing(
+      CourseHubSnapshot(
+        courses: [course('仅SPOC课程', scheduled: true)],
+        sources: const {
+          CourseHubSource.schedule: CourseHubSourceStatus(
+            CourseHubSourceState.ready,
+          ),
+          CourseHubSource.spocCourses: CourseHubSourceStatus(
+            CourseHubSourceState.ready,
+          ),
+        },
+      ),
+    );
+    expect(find.byType(LoadingPlaceholder), findsNothing);
+    expect(find.text('仅SPOC课程'), findsOneWidget);
+  });
 }

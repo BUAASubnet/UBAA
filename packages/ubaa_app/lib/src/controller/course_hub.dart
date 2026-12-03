@@ -15,7 +15,7 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
   }
   final AppController app;
   Timer? _timer;
-  Object? _owner, _identityOwner, _localKey, _revision;
+  Object? _owner, _identityOwner, _localKey, _scheduleScope, _revision;
   CourseHubBackend? _backend;
   bool _needed = false, _closed = false;
   bool? _graduate;
@@ -108,6 +108,7 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
       _catalog = const [];
       _catalogStatus = _idle;
       _localKey = null;
+      _scheduleScope = null;
       _localTicket++;
       _localWork = null;
       _writes = Future.value();
@@ -156,25 +157,34 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
         account = app.cacheAccountId;
     final saved = app.internalScheduleImports[term];
     final identityLoading = _graduate == null && _identityWork != null;
+    final resolvingTerm =
+        _graduate == false &&
+        (term == null || route == null) &&
+        (app.homeState.busy ||
+            app.homeState.schedule.snapshot.status ==
+                FeatureLoadStatus.loading);
+    final scheduleScope = (account, route, term, _graduate);
     final localKey = (
       account,
       route,
       term,
       _graduate,
       identityLoading,
+      resolvingTerm,
       saved?.status == ScheduleImportStatus.saved ? saved : null,
     );
     if (localKey == _localKey && !refreshLocal) return;
-    if (localKey != _localKey) {
+    if (scheduleScope != _scheduleScope) {
       _weeks = const [];
       _overrides = const {};
       _linksAvailable = false;
     }
+    _scheduleScope = scheduleScope;
     _localKey = localKey;
     final ticket = ++_localTicket;
     _localWork = null;
     _scheduleStatus = _graduate == false
-        ? _idle
+        ? (resolvingTerm ? _loading : _idle)
         : identityLoading
         ? _loading
         : const CourseHubSourceStatus(CourseHubSourceState.notApplicable);
