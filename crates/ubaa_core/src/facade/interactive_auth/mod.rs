@@ -369,7 +369,7 @@ impl UbaaClient {
             && !pin_ready_route
             && !keep_route_policy
         {
-            self.resolve_operation(super::types::Operation::Authentication)
+            self.resolve_operation_sync(super::types::Operation::Authentication)
                 .map_err(|failure| failure.error)?;
         }
         self.ensure_interactive_active(login)?;

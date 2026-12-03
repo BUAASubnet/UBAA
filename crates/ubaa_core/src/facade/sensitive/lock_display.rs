@@ -54,16 +54,31 @@ impl UbaaClient {
     /// 没有有效会话或路线不可用时拒绝。
     pub fn open_cgyy_lock_display(&mut self) -> Result<CgyyLockDisplayLease> {
         let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .resolve_operation_sync(Operation::Feature(ReadonlyFeature::Cgyy))
             .map_err(|e| e.error)?;
-        let owner = self.runtime_for(resolution.mode).feature_state();
-        Ok(CgyyLockDisplayLease {
+        Ok(self.build_cgyy_lock_display(resolution.mode))
+    }
+
+    /// 创建只在当前会话、客户端与路线策略内有效的门锁页面（异步非阻塞路由探测）。
+    /// # Errors
+    /// 没有有效会话或路线不可用时拒绝。
+    pub async fn open_cgyy_lock_display_async(&mut self) -> Result<CgyyLockDisplayLease> {
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .await
+            .map_err(|e| e.error)?;
+        Ok(self.build_cgyy_lock_display(resolution.mode))
+    }
+
+    fn build_cgyy_lock_display(&mut self, route: ConnectionMode) -> CgyyLockDisplayLease {
+        let owner = self.runtime_for(route).feature_state();
+        CgyyLockDisplayLease {
             generation: owner.lifecycle_generation(),
             owner: Arc::downgrade(&owner),
             route_generation: self.route_generation,
-            route: resolution.mode,
+            route,
             cancelled: watch::Sender::new(false),
-        })
+        }
     }
     fn validate_lock_display(&mut self, lease: &CgyyLockDisplayLease) -> Result<()> {
         self.guard_latest_session_ownership()?;

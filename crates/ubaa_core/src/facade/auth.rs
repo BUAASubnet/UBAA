@@ -28,7 +28,9 @@ impl UbaaClient {
         &mut self,
         feature: crate::domain::ReadonlyFeature,
     ) -> RoutedResult<AuthStatus> {
-        let resolved = self.resolve_recovery_operation(Operation::Feature(feature));
+        let resolved = self
+            .resolve_recovery_operation(Operation::Feature(feature))
+            .await;
         self.recover_session_for_resolution(resolved).await
     }
 

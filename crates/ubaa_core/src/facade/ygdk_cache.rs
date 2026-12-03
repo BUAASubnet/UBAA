@@ -87,6 +87,7 @@ impl UbaaClient {
     ) -> Result<super::Routed<super::AuthStatus>, OfflineReadError> {
         let resolution = self
             .resolve_operation(super::types::Operation::Feature(ReadonlyFeature::Ygdk))
+            .await
             .map_err(OfflineReadError::Read)?;
         if expected.is_some_and(|route| route != resolution.mode) {
             return Err(OfflineReadError::Cache(CacheError::Superseded));

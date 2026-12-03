@@ -832,9 +832,12 @@ fn 门锁专用页面仅打开时解析路线并在读取前后检查租约() {
         .join("src/facade/sensitive/lock_display.rs");
     let tokens = rust_tokens(&source(&path));
     let open = function_body(&tokens, "open_cgyy_lock_display").unwrap();
-    assert_eq!(count_sequence(open, &["resolve_operation", "("]), 1);
+    assert_eq!(count_sequence(open, &["resolve_operation_sync", "("]), 1);
+    let open_async = function_body(&tokens, "open_cgyy_lock_display_async").unwrap();
+    assert_eq!(count_sequence(open_async, &["resolve_operation", "("]), 1);
     let read = function_body(&tokens, "read_cgyy_lock_display").unwrap();
     assert_eq!(count_sequence(read, &["resolve_operation", "("]), 0);
+    assert_eq!(count_sequence(read, &["resolve_operation_sync", "("]), 0);
     assert_eq!(count_sequence(read, &["validate_lock_display", "("]), 2);
     assert_eq!(count_sequence(read, &["runtime_for", "("]), 1);
     assert_eq!(count_sequence(read, &["finish_caller_pinned", "("]), 1);

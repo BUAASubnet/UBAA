@@ -35,7 +35,9 @@ impl UbaaClient {
     ///
     /// 会话所有权失效、博雅路线不可用或选课失败时返回带路线信息的错误。
     pub async fn bykc_select_course(&mut self, course_id: i64) -> RoutedResult<BykcActionResult> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::Bykc, None)?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Bykc, None)
+            .await?;
         self.bykc_select_course_resolved(course_id, resolution)
             .await
     }
@@ -49,7 +51,9 @@ impl UbaaClient {
         course_id: i64,
         expected_route: ConnectionMode,
     ) -> RoutedResult<BykcActionResult> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::Bykc, Some(expected_route))?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Bykc, Some(expected_route))
+            .await?;
         self.bykc_select_course_resolved(course_id, resolution)
             .await
     }
@@ -73,7 +77,9 @@ impl UbaaClient {
     ///
     /// 会话所有权失效、博雅路线不可用或退选失败时返回带路线信息的错误。
     pub async fn bykc_deselect_course(&mut self, course_id: i64) -> RoutedResult<BykcActionResult> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::Bykc, None)?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Bykc, None)
+            .await?;
         self.bykc_deselect_course_resolved(course_id, resolution)
             .await
     }
@@ -87,7 +93,9 @@ impl UbaaClient {
         course_id: i64,
         expected_route: ConnectionMode,
     ) -> RoutedResult<BykcActionResult> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::Bykc, Some(expected_route))?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Bykc, Some(expected_route))
+            .await?;
         self.bykc_deselect_course_resolved(course_id, resolution)
             .await
     }
@@ -114,7 +122,9 @@ impl UbaaClient {
         &mut self,
         request: BykcSignRequest,
     ) -> RoutedResult<BykcActionResult> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::Bykc, None)?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Bykc, None)
+            .await?;
         self.bykc_sign_course_resolved(request, resolution).await
     }
 
@@ -127,7 +137,9 @@ impl UbaaClient {
         request: BykcSignRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<BykcActionResult> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::Bykc, Some(expected_route))?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Bykc, Some(expected_route))
+            .await?;
         self.bykc_sign_course_resolved(request, resolution).await
     }
 
@@ -154,7 +166,9 @@ impl UbaaClient {
         request: &BykcSignRequest,
     ) -> RoutedResult<crate::domain::BykcSignPreflight> {
         self.guard_latest_routed()?;
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
+            .await?;
         let result = crate::features::bykc::preflight_sign_course(
             self.runtime_for(resolution.mode),
             request,
@@ -171,7 +185,9 @@ impl UbaaClient {
     ///
     /// 会话所有权失效、课堂签到路线不可用或签到失败时返回带路线信息的错误。
     pub async fn signin_perform(&mut self, course_id: &str) -> RoutedResult<SigninActionResult> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::Signin, None)?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Signin, None)
+            .await?;
         self.signin_perform_resolved(course_id, resolution).await
     }
 
@@ -186,7 +202,9 @@ impl UbaaClient {
         course_id: &str,
         expected_route: ConnectionMode,
     ) -> RoutedResult<SigninActionResult> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::Signin, Some(expected_route))?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Signin, Some(expected_route))
+            .await?;
         self.signin_perform_resolved(course_id, resolution).await
     }
 
@@ -214,7 +232,9 @@ impl UbaaClient {
         course_id: &str,
     ) -> RoutedResult<crate::domain::SigninClass> {
         self.guard_latest_routed()?;
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Signin))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Signin))
+            .await?;
         let result =
             crate::features::signin::preflight_signin(self.runtime_for(resolution.mode), course_id)
                 .await;
@@ -231,7 +251,9 @@ impl UbaaClient {
         request: YgdkClockinSubmitRequest,
     ) -> RoutedResult<YgdkClockinSubmitResult> {
         validate_ygdk_submit_pre_route(&request)?;
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))
+            .await?;
         self.ygdk_submit_resolved(request, resolution).await
     }
 
@@ -245,7 +267,9 @@ impl UbaaClient {
         request: &YgdkClockinSubmitRequest,
     ) -> RoutedResult<YgdkSubmitPreflight> {
         validate_ygdk_submit_pre_route(request)?;
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))
+            .await?;
         let result =
             crate::features::ygdk::preflight_submit(self.runtime_for(resolution.mode), request)
                 .await;
@@ -263,7 +287,9 @@ impl UbaaClient {
         expected_route: ConnectionMode,
     ) -> RoutedResult<YgdkClockinSubmitResult> {
         validate_ygdk_submit_pre_route(&request)?;
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))
+            .await?;
         if resolution.mode != expected_route {
             return Err(routed_error(
                 invalid_input("阳光打卡提交路线已变化，请重新确认"),

@@ -2,7 +2,7 @@
 
 use crate::auth::AuthWorkflow;
 use crate::config::FeatureRouteConfig;
-use crate::connection::{RouteResolution, resolve_route};
+use crate::connection::{RouteResolution, resolve_route, resolve_route_async};
 use crate::domain::{ConnectionMode, ReadonlyFeature, RoutePolicy};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::runtime::ClientRuntime;
@@ -244,7 +244,7 @@ impl UbaaClient {
         &mut self,
         feature: ReadonlyFeature,
     ) -> Result<RouteResolution> {
-        self.resolve_operation(Operation::Feature(feature))
+        self.resolve_operation_sync(Operation::Feature(feature))
             .map_err(|error| error.error)
     }
 
@@ -274,11 +274,11 @@ impl UbaaClient {
         );
     }
 
-    pub(super) fn resolve_recovery_operation(
+    pub(super) async fn resolve_recovery_operation(
         &mut self,
         operation: Operation,
     ) -> std::result::Result<RouteResolution, RoutedError> {
-        let resolved = self.resolve_operation(operation);
+        let resolved = self.resolve_operation(operation).await;
         let resolution = match &resolved {
             Ok(value) => *value,
             Err(error) if error.error.code == ErrorCode::AuthenticationRequired => {
@@ -309,10 +309,10 @@ impl UbaaClient {
         resolved
     }
 
-    pub(super) fn resolve_operation(
+    fn prepare_resolve_operation(
         &mut self,
         operation: Operation,
-    ) -> std::result::Result<RouteResolution, RoutedError> {
+    ) -> std::result::Result<(RoutePolicy, FeatureRouteConfig), RoutedError> {
         self.guard_latest_session_ownership()
             .map_err(|error| RoutedError {
                 error,
@@ -322,7 +322,7 @@ impl UbaaClient {
             error,
             resolution: None,
         })?;
-        let (policy, row) = match operation {
+        Ok(match operation {
             Operation::Authentication
             | Operation::ConnectionRecovery
             | Operation::User
@@ -332,8 +332,33 @@ impl UbaaClient {
                 self.config.feature(feature),
                 FeatureRouteConfig::for_feature(feature),
             ),
-        };
-        let mut resolution = resolve_route(policy, row, self.probe.as_ref());
+        })
+    }
+
+    pub(super) async fn resolve_operation(
+        &mut self,
+        operation: Operation,
+    ) -> std::result::Result<RouteResolution, RoutedError> {
+        let (policy, row) = self.prepare_resolve_operation(operation)?;
+        let resolution = resolve_route_async(policy, row, &self.probe).await;
+        self.finish_resolve_operation(operation, policy, resolution)
+    }
+
+    pub(super) fn resolve_operation_sync(
+        &mut self,
+        operation: Operation,
+    ) -> std::result::Result<RouteResolution, RoutedError> {
+        let (policy, row) = self.prepare_resolve_operation(operation)?;
+        let resolution = resolve_route(policy, row, self.probe.as_ref());
+        self.finish_resolve_operation(operation, policy, resolution)
+    }
+
+    fn finish_resolve_operation(
+        &mut self,
+        operation: Operation,
+        policy: RoutePolicy,
+        mut resolution: RouteResolution,
+    ) -> std::result::Result<RouteResolution, RoutedError> {
         if policy == RoutePolicy::Auto {
             let mut domains = self
                 .domain_routes
@@ -398,12 +423,12 @@ impl UbaaClient {
     }
 
     /// 写入的确认路线与运行时选择共享同一次解析，不能在校验后再次探测。
-    pub(super) fn resolve_write_route(
+    pub(super) async fn resolve_write_route(
         &mut self,
         feature: ReadonlyFeature,
         expected_route: Option<ConnectionMode>,
     ) -> std::result::Result<RouteResolution, RoutedError> {
-        let resolution = self.resolve_operation(Operation::Feature(feature))?;
+        let resolution = self.resolve_operation(Operation::Feature(feature)).await?;
         if expected_route.is_some_and(|expected| expected != resolution.mode) {
             return Err(routed_error(
                 invalid_input("写入路线已变化，请重新确认"),

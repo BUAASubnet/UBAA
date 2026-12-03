@@ -18,8 +18,9 @@ impl UbaaClient {
     /// # Errors
     /// 身份不受支持、课程未开通、认证或上游协议异常时返回错误。
     pub async fn spoc_classroom_catalog(&mut self, kcid: &str) -> RoutedResult<ClassroomCatalog> {
-        let resolution =
-            self.resolve_operation(Operation::Feature(ReadonlyFeature::SpocClassroom))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::SpocClassroom))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -35,8 +36,9 @@ impl UbaaClient {
         course_id: &str,
         sub_id: &str,
     ) -> RoutedResult<ClassroomSession> {
-        let resolution =
-            self.resolve_operation(Operation::Feature(ReadonlyFeature::SpocClassroom))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::SpocClassroom))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -52,8 +54,9 @@ impl UbaaClient {
         sub_id: &str,
         resource_guid: &str,
     ) -> RoutedResult<Transcript> {
-        let resolution =
-            self.resolve_operation(Operation::Feature(ReadonlyFeature::SpocClassroom))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::SpocClassroom))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -69,8 +72,9 @@ impl UbaaClient {
         sub_id: &str,
         resource_guid: &str,
     ) -> RoutedResult<ClassSummary> {
-        let resolution =
-            self.resolve_operation(Operation::Feature(ReadonlyFeature::SpocClassroom))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::SpocClassroom))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -87,8 +91,9 @@ impl UbaaClient {
         sub_id: &str,
         resource_guid: &str,
     ) -> RoutedResult<SlideTimeline> {
-        let resolution =
-            self.resolve_operation(Operation::Feature(ReadonlyFeature::SpocClassroom))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::SpocClassroom))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,

@@ -15,7 +15,9 @@ impl UbaaClient {
         path: &Path,
         transfer: BhpanTransfer,
     ) -> RoutedResult<SpocPreparedSubmission> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::Spoc, None)?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Spoc, None)
+            .await?;
         let result =
             submit::prepare(self.runtime_for(resolution.mode), action, path, transfer).await;
         self.finish_routed(resolution, result)
@@ -28,7 +30,9 @@ impl UbaaClient {
         &mut self,
         prepared: SpocPreparedSubmission,
     ) -> RoutedResult<SpocSubmitReceipt> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::Spoc, Some(prepared.route()))?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Spoc, Some(prepared.route()))
+            .await?;
         let runtime = self.runtime_for(resolution.mode);
         runtime.begin_non_idempotent_operation();
         let result = submit::confirm(runtime, prepared).await;

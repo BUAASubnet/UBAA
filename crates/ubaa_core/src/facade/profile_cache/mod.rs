@@ -45,6 +45,7 @@ impl UbaaClient {
             .map_err(OfflineReadError::Cache)?;
         let resolution = self
             .resolve_operation(super::types::Operation::User)
+            .await
             .map_err(OfflineReadError::Read)?;
         let authenticated = self
             .recover_resolved_session(resolution)

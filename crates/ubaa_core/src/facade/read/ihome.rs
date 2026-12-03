@@ -9,7 +9,9 @@ use crate::domain::{
 use crate::features::ihome;
 impl UbaaClient {
     pub async fn ihome_page(&mut self, query: IhomeQuery) -> RoutedResult<IhomePage> {
-        let route = self.resolve_operation(Operation::Feature(ReadonlyFeature::Ihome))?;
+        let route = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Ihome))
+            .await?;
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
@@ -18,7 +20,9 @@ impl UbaaClient {
         self.finish_routed(route, result)
     }
     pub async fn ihome_detail(&mut self, id: i64, mine: bool) -> RoutedResult<IhomeAppeal> {
-        let route = self.resolve_operation(Operation::Feature(ReadonlyFeature::Ihome))?;
+        let route = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Ihome))
+            .await?;
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
@@ -27,7 +31,9 @@ impl UbaaClient {
         self.finish_routed(route, result)
     }
     pub async fn ihome_config(&mut self) -> RoutedResult<IhomeConfig> {
-        let route = self.resolve_operation(Operation::Feature(ReadonlyFeature::Ihome))?;
+        let route = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Ihome))
+            .await?;
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
@@ -36,7 +42,9 @@ impl UbaaClient {
         self.finish_routed(route, result)
     }
     pub async fn ihome_notices(&mut self) -> RoutedResult<Vec<IhomeNotice>> {
-        let route = self.resolve_operation(Operation::Feature(ReadonlyFeature::Ihome))?;
+        let route = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Ihome))
+            .await?;
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
@@ -45,7 +53,9 @@ impl UbaaClient {
         self.finish_routed(route, result)
     }
     pub async fn ihome_notice(&mut self, id: i64) -> RoutedResult<IhomeNotice> {
-        let route = self.resolve_operation(Operation::Feature(ReadonlyFeature::Ihome))?;
+        let route = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Ihome))
+            .await?;
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
@@ -61,7 +71,9 @@ impl UbaaClient {
         enabled: bool,
         expected_route: ConnectionMode,
     ) -> RoutedResult<IhomeAppeal> {
-        let route = self.resolve_write_route(ReadonlyFeature::Ihome, Some(expected_route))?;
+        let route = self
+            .resolve_write_route(ReadonlyFeature::Ihome, Some(expected_route))
+            .await?;
         let runtime = self.runtime_for(route.mode);
         runtime.begin_non_idempotent_operation();
         let result = ihome::set_reaction(runtime, id, reaction, enabled).await;

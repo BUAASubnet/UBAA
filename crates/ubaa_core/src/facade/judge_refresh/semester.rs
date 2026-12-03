@@ -115,7 +115,9 @@ impl UbaaClient {
             }
             _ => {}
         }
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Schedule));
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Schedule))
+            .await;
         self.validate_judge_calendar_scan(scan)?;
         let Ok(resolution) = resolution else {
             return Ok(None);

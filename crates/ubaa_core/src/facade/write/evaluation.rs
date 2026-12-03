@@ -21,7 +21,9 @@ impl UbaaClient {
         request: &EvaluationSubmitCoursesRequest,
     ) -> RoutedResult<EvaluationSubmitPreflight> {
         validate_request(request)?;
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Evaluation))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Evaluation))
+            .await?;
         let result = crate::features::evaluation::preflight_submit_courses(
             self.runtime_for(resolution.mode),
             request,
@@ -40,7 +42,9 @@ impl UbaaClient {
         request: EvaluationSubmitCoursesRequest,
     ) -> RoutedResult<EvaluationBatchResult> {
         validate_request(&request)?;
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Evaluation))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Evaluation))
+            .await?;
         self.evaluation_submit_courses_resolved(request, resolution)
             .await
     }
@@ -58,7 +62,9 @@ impl UbaaClient {
         expected_route: ConnectionMode,
     ) -> RoutedResult<EvaluationBatchResult> {
         validate_request(&request)?;
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Evaluation))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Evaluation))
+            .await?;
         if resolution.mode != expected_route {
             return Err(routed_error(
                 invalid_input("评教提交路线已变化，请重新确认"),

@@ -5,8 +5,9 @@ use crate::cache::{CachePayload, CacheQuery, CacheScope};
 use crate::domain::{ConnectionMode, FinanceIncomes, ReadonlyFeature};
 impl UbaaClient {
     pub async fn finance_incomes(&mut self) -> RoutedResult<FinanceIncomes> {
-        let route =
-            self.resolve_operation(super::types::Operation::Feature(ReadonlyFeature::Finance))?;
+        let route = self
+            .resolve_operation(super::types::Operation::Feature(ReadonlyFeature::Finance))
+            .await?;
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,

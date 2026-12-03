@@ -12,7 +12,9 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn evaluation_all(&mut self) -> RoutedResult<EvaluationCoursesResponse> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Evaluation))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Evaluation))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
