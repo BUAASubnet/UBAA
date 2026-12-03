@@ -17,6 +17,7 @@ use crate::session::{DualSessionCoordinator, FileSessionStore};
 
 mod account_scope;
 mod ibuaa;
+mod spoc_classroom_export;
 
 #[cfg(test)]
 #[path = "client/account_scope_tests.rs"]
