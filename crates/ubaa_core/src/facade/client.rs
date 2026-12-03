@@ -26,7 +26,14 @@ mod account_scope_tests;
 #[path = "client/paging_tests.rs"]
 mod paging_tests;
 
+pub(super) fn next_client_instance_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 pub struct UbaaClient {
+    pub(super) instance_id: u64,
+    pub(super) parent_instance_id: u64,
     pub(super) raw_diagnostics: super::RawDiagnostics,
     pub(super) network: super::ClientNetworkControl,
     pub(super) read_recovery_batch: super::required_recovery::ReadRecoveryBatch,
@@ -334,7 +341,10 @@ impl UbaaClient {
         );
         let sessions = DualSessionCoordinator::new(store)?.with_business_cache(&business_sessions);
         let probe = Arc::new(probe);
+        let instance_id = next_client_instance_id();
         let mut client = Self {
+            instance_id,
+            parent_instance_id: instance_id,
             raw_diagnostics: diagnostics.clone(),
             network: super::ClientNetworkControl::new(probe.clone()),
             read_recovery_batch: super::required_recovery::ReadRecoveryBatch::default(),

@@ -552,3 +552,81 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
     assert_eq!(report["enabled"], false);
     assert_eq!(report["started_requests"], 0);
 }
+
+#[tokio::test]
+async fn pure_getters_and_read_groups_do_not_block_behind_inflight_read() {
+    use crate::api::read_pool::{PrimaryLane, ReadGroup};
+    use futures_util::FutureExt;
+
+    let root = ubaa_test_support::test_temp_dir("ubaa_getters_no_block").unwrap();
+    let bridge = BridgeClient::open(root.to_string_lossy().into()).unwrap();
+    let worker = bridge.inner.read(Some(ReadGroup::Academic)).await.unwrap();
+    let bhpan_lane = bridge.inner.lane(PrimaryLane::Bhpan).await.unwrap();
+
+    assert!(
+        bridge.has_saved_session().now_or_never().is_some(),
+        "has_saved_session must not block behind in-flight read"
+    );
+    assert!(
+        bridge.route_settings().now_or_never().is_some(),
+        "route_settings must not block behind in-flight read"
+    );
+    assert!(
+        bridge.account_scope().now_or_never().is_some(),
+        "account_scope must not block behind in-flight read"
+    );
+    assert!(
+        bridge.bhpan_capabilities().now_or_never().is_some(),
+        "bhpan_capabilities must not block behind in-flight read or bhpan lane"
+    );
+    let wait = std::time::Duration::from_secs(2);
+    assert!(
+        tokio::time::timeout(wait, bridge.ihome_config())
+            .await
+            .is_ok(),
+        "ihome_config must not block behind Academic ReadGroup or Bhpan lane"
+    );
+    assert!(
+        tokio::time::timeout(wait, bridge.portal_profile())
+            .await
+            .is_ok(),
+        "portal_profile must not block behind Academic ReadGroup or Bhpan lane"
+    );
+    assert!(
+        tokio::time::timeout(wait, bridge.finance_incomes())
+            .await
+            .is_ok(),
+        "finance_incomes must not block behind Academic ReadGroup or Bhpan lane"
+    );
+    assert!(
+        tokio::time::timeout(wait, bridge.health_cloud_page(None))
+            .await
+            .is_ok(),
+        "health_cloud_page must not block behind Academic ReadGroup or Bhpan lane"
+    );
+    assert!(
+        tokio::time::timeout(wait, bridge.user_info())
+            .await
+            .is_ok(),
+        "user_info must not block behind Academic ReadGroup or Bhpan lane"
+    );
+    assert!(
+        tokio::time::timeout(wait, bridge.cloud_print_documents(false))
+            .await
+            .is_ok(),
+        "cloud_print_documents must not block behind Academic ReadGroup or Bhpan lane"
+    );
+    assert!(
+        bridge
+            .inner
+            .lane(PrimaryLane::AgendaSync)
+            .now_or_never()
+            .is_some(),
+        "AgendaSync lane must not block behind Academic ReadGroup or Bhpan lane"
+    );
+
+    drop(bhpan_lane);
+    drop(worker);
+    bridge.dispose().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}

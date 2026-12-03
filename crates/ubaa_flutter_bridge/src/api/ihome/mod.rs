@@ -251,12 +251,16 @@ impl BridgeClient {
         query: BridgeIhomeQuery,
     ) -> Result<BridgeIhomePageResult, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Ihome))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let value = client
                 .ihome_page(query.into())
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomePageResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -277,12 +281,16 @@ impl BridgeClient {
         mine: bool,
     ) -> Result<BridgeIhomeDetailResult, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Ihome))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let value = client
                 .ihome_detail(id, mine)
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomeDetailResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -299,12 +307,16 @@ pub struct BridgeIhomeConfigResult {
 impl BridgeClient {
     pub async fn ihome_config(&self) -> Result<BridgeIhomeConfigResult, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Ihome))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let value = client
                 .ihome_config()
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomeConfigResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -321,12 +333,16 @@ pub struct BridgeIhomeNoticesResult {
 impl BridgeClient {
     pub async fn ihome_notices(&self) -> Result<BridgeIhomeNoticesResult, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Ihome))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let value = client
                 .ihome_notices()
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomeNoticesResult {
                 data: value.data.into_iter().map(Into::into).collect(),
                 route: map_route(value.resolution),
@@ -343,12 +359,16 @@ pub struct BridgeIhomeNoticeResult {
 impl BridgeClient {
     pub async fn ihome_notice(&self, id: i64) -> Result<BridgeIhomeNoticeResult, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Ihome))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let value = client
                 .ihome_notice(id)
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(value.resolution.mode);
             Ok(BridgeIhomeNoticeResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),

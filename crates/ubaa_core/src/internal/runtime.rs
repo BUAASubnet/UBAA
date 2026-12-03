@@ -56,6 +56,7 @@ pub(crate) struct ClientRuntime {
     interactive_login_scope: Option<InteractiveLoginHandle>,
     required_recovery_scope: Option<crate::domain::RequiredRecoveryControl>,
     readonly_generation: Option<ReadonlyOwner>,
+    is_primary_lane: bool,
     pub(crate) business_sessions: Option<Arc<crate::session::business_cache::BusinessSessionCache>>,
     #[cfg(test)]
     pub(crate) before_login_revocation: Option<Box<dyn FnOnce() + Send + Sync>>,
@@ -158,6 +159,7 @@ impl ClientRuntime {
             interactive_login_scope: None,
             required_recovery_scope: None,
             readonly_generation: None,
+            is_primary_lane: false,
             business_sessions: None,
             #[cfg(test)]
             before_login_revocation: None,
@@ -227,6 +229,7 @@ impl ClientRuntime {
             interactive_login_scope: None,
             required_recovery_scope: None,
             readonly_generation: self.readonly_generation.clone(),
+            is_primary_lane: self.is_primary_lane,
             business_sessions: self.business_sessions.clone(),
             #[cfg(test)]
             before_login_revocation: None,
