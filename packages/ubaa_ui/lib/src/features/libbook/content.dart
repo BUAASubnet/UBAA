@@ -1,96 +1,122 @@
 part of 'reservation_flow.dart';
 
 extension LibbookReservationContent on LibbookReservationFlowState {
-  Widget _seatGrid(BuildContext context, List<FeatureDetail> details) {
-    final seats = details.where((detail) {
+  List<Widget> _seatSlivers(
+    BuildContext context,
+    List<FeatureDetail> details,
+    EdgeInsets insets,
+  ) {
+    final seats = <FeatureDetail>[];
+    final seenIds = <String>{};
+    final duplicateIds = <String>{};
+    for (final detail in details) {
       final p = detail.presentation;
-      return p is LibbookSeatPresentation && p.status == 1;
-    }).toList();
+      if (p is LibbookSeatPresentation && p.status == 1) {
+        seats.add(detail);
+        if (!seenIds.add(p.id)) duplicateIds.add(p.id);
+      }
+    }
+    if (seats.isEmpty) {
+      return [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            insets.left,
+            8,
+            insets.right,
+            insets.bottom,
+          ),
+          sliver: const SliverToBoxAdapter(child: Text('当前分区暂无可预约座位')),
+        ),
+      ];
+    }
     final theme = Theme.of(context);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const SizedBox(height: 8),
-        if (seats.isEmpty) const Text('当前分区暂无可预约座位'),
-        GridView.builder(
-          // 不继承页面的安全区内边距，否则座位上方会空出一大块。
-          padding: EdgeInsets.zero,
-          shrinkWrap: true,
-          physics: const NeverScrollableScrollPhysics(),
+    final colors = theme.colorScheme;
+    final crossAxisCount = MediaQuery.sizeOf(context).width >= 600 ? 8 : 5;
+    final mainAxisExtent =
+        64.0 *
+        (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1.0, 2.0);
+    return [
+      SliverPadding(
+        padding: EdgeInsets.fromLTRB(
+          insets.left,
+          8,
+          insets.right,
+          insets.bottom,
+        ),
+        sliver: SliverGrid.builder(
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: MediaQuery.sizeOf(context).width >= 600 ? 8 : 5,
-            mainAxisExtent:
-                64 *
-                (MediaQuery.textScalerOf(context).scale(14) / 14).clamp(1, 2),
+            crossAxisCount: crossAxisCount,
+            mainAxisExtent: mainAxisExtent,
             crossAxisSpacing: 6,
             mainAxisSpacing: 6,
           ),
           itemCount: seats.length,
-          itemBuilder: (context, index) {
-            final detail = seats[index];
-            final seat = detail.presentation! as LibbookSeatPresentation;
-            final target = detail.action<LibbookReserveAction>();
-            final unique =
-                seats
-                    .where(
-                      (d) =>
-                          (d.presentation! as LibbookSeatPresentation).id ==
-                          seat.id,
-                    )
-                    .length ==
-                1;
-            final canSelect =
-                !_busy &&
-                unique &&
-                widget.onReserve != null &&
-                uiCanReserveSeat(target) &&
-                _seatBelongsToQuery(seat, target);
-            final status = target?.eligibility == ActionEligibility.denied
-                ? '不可预约'
-                : null;
-            return Card(
-              margin: EdgeInsets.zero,
-              color: _selectedSeat == seat.id
-                  ? theme.colorScheme.primaryContainer
-                  : null,
-              child: InkWell(
-                onTap: canSelect ? () => _showSeatPanel(context, detail) : null,
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      // 有资格提示时省掉图标，保证小方块放得下。
-                      if (status == null)
-                        Icon(
-                          Icons.event_seat_outlined,
-                          size: 18,
-                          color: canSelect
-                              ? theme.colorScheme.primary
-                              : theme.colorScheme.onSurfaceVariant,
-                        ),
-                      Text(
-                        seat.number.isEmpty ? seat.name : seat.number,
-                        textAlign: TextAlign.center,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      if (status != null)
-                        Text(
-                          status,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: theme.textTheme.labelSmall,
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-            );
-          },
+          itemBuilder: (context, index) => _seatCard(
+            context,
+            theme,
+            colors,
+            seats[index],
+            duplicateIds,
+          ),
         ),
-      ],
+      ),
+    ];
+  }
+
+  Widget _seatCard(
+    BuildContext context,
+    ThemeData theme,
+    ColorScheme colors,
+    FeatureDetail detail,
+    Set<String> duplicateIds,
+  ) {
+    final seat = detail.presentation! as LibbookSeatPresentation;
+    final target = detail.action<LibbookReserveAction>();
+    final unique = !duplicateIds.contains(seat.id);
+    final canSelect =
+        !_busy &&
+        unique &&
+        widget.onReserve != null &&
+        uiCanReserveSeat(target) &&
+        _seatBelongsToQuery(seat, target);
+    final status = target?.eligibility == ActionEligibility.denied
+        ? '不可预约'
+        : null;
+    return Card(
+      margin: EdgeInsets.zero,
+      color: _selectedSeat == seat.id ? colors.primaryContainer : null,
+      child: InkWell(
+        onTap: canSelect ? () => _showSeatPanel(context, detail) : null,
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              // 有资格提示时省掉图标，保证小方块放得下。
+              if (status == null)
+                Icon(
+                  Icons.event_seat_outlined,
+                  size: 18,
+                  color: canSelect ? colors.primary : colors.onSurfaceVariant,
+                ),
+              Text(
+                seat.number.isEmpty ? seat.name : seat.number,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              if (status != null)
+                Text(
+                  status,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelSmall,
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

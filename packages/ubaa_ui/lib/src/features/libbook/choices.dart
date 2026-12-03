@@ -116,12 +116,15 @@ extension LibbookReservationChoices on LibbookReservationFlowState {
   );
 }
 
+final _libraryCampusSuffixPattern = RegExp(r'(校区)?图书馆$');
+final _campusSuffixPattern = RegExp(r'校区$');
+
 /// “学院路校区图书馆”→“学院路”，顶栏只放得下短名。
 String uiLibraryShortName(String name) {
   final short = name
       .trim()
-      .replaceAll(RegExp(r'(校区)?图书馆$'), '')
-      .replaceAll(RegExp(r'校区$'), '')
+      .replaceAll(_libraryCampusSuffixPattern, '')
+      .replaceAll(_campusSuffixPattern, '')
       .trim();
   return short.isEmpty ? name.trim() : short;
 }
