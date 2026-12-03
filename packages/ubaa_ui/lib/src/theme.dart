@@ -241,25 +241,13 @@ class UbaaTheme {
         color: colors.outlineVariant,
         thickness: 1,
       ),
-      navigationBarTheme: NavigationBarThemeData(
-        backgroundColor: colors.surfaceContainer,
-        indicatorColor: colors.secondaryContainer,
-        indicatorShape: const StadiumBorder(),
-        elevation: 0,
-        labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => TextStyle(
-            fontSize: 12,
-            fontWeight: states.contains(WidgetState.selected)
-                ? FontWeight.w500
-                : FontWeight.w400,
-            color: states.contains(WidgetState.selected)
-                ? colors.onSurface
-                : colors.onSurfaceVariant,
-          ),
-        ),
+      navigationBarTheme: _navigationBarTheme(colors),
+      // 选中标签已有底色区分，不再加对钩，宽度也不随选中跳动；统一 12px 控件圆角与描边。
+      chipTheme: ChipThemeData(
+        showCheckmark: false,
+        shape: controlShape,
+        side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.75)),
       ),
-      // 选中标签已有底色区分，不再加对钩，宽度也不随选中跳动。
-      chipTheme: const ChipThemeData(showCheckmark: false),
       navigationRailTheme: NavigationRailThemeData(
         backgroundColor: colors.surfaceContainer,
         indicatorColor: colors.secondaryContainer,
@@ -343,8 +331,38 @@ class UbaaTheme {
           minimumSize: const Size(48, 48),
         ),
       ),
+      segmentedButtonTheme: _segmentedTheme(controlShape, colors),
     );
   }
+
+  static NavigationBarThemeData _navigationBarTheme(ColorScheme colors) =>
+      NavigationBarThemeData(
+        backgroundColor: colors.surfaceContainer,
+        indicatorColor: colors.secondaryContainer,
+        indicatorShape: const StadiumBorder(),
+        elevation: 0,
+        labelTextStyle: WidgetStateProperty.resolveWith(
+          (states) => TextStyle(
+            fontSize: 12,
+            fontWeight: states.contains(WidgetState.selected)
+                ? FontWeight.w500
+                : FontWeight.w400,
+            color: states.contains(WidgetState.selected)
+                ? colors.onSurface
+                : colors.onSurfaceVariant,
+          ),
+        ),
+      );
+
+  static SegmentedButtonThemeData _segmentedTheme(
+    RoundedRectangleBorder controlShape,
+    ColorScheme colors,
+  ) => SegmentedButtonThemeData(
+    style: ButtonStyle(
+      shape: WidgetStatePropertyAll(controlShape),
+      side: WidgetStatePropertyAll(BorderSide(color: colors.outlineVariant)),
+    ),
+  );
 }
 
 /// Apple 平台的自适应开关默认是系统绿色且忽略 [SwitchThemeData]；改为主色，

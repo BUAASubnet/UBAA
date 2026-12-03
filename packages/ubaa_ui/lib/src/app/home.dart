@@ -11,7 +11,7 @@ import '../features/coursework/signin_qr_sheet.dart' show showSigninQrSheet;
 import '../features/home/schedule.dart';
 import '../features/home/todo_card.dart';
 import '../features/home/todo_grid.dart';
-import '../shared/loading.dart' show LoadingPlaceholder;
+import '../shared/loading.dart' show LoadingPlaceholder, UiSkeleton;
 import '../features/grades/notice.dart' show GradeScoreBanner;
 import 'account/account_scope.dart' show AccountScopeScope;
 import 'app_service/notices.dart' show AppServiceNoticeList, AppServiceNotices;
@@ -321,9 +321,6 @@ class HomeViewState extends State<HomeView> {
       FeatureId.ygdk,
       FeatureId.exam,
     ].where((f) => featureAudience(f).matches(scope)).toList(growable: false);
-    final loading = features
-        .where((f) => sources[f]?.status == FeatureLoadStatus.loading)
-        .toList();
     final failed = features
         .where(
           (f) =>
@@ -351,28 +348,22 @@ class HomeViewState extends State<HomeView> {
                 )
               : null,
         ),
-        _buildTodoGrid(preview, limit, campusNow),
-        // 首次加载才占位；刷新时保留已有结果，进度只在标题栏右侧显示。
-        // 还没算出过待办（如启动时等待会话恢复）时同样占位，不先说“没有待办”。
-        if (tasks.isEmpty && !widget.state.projected)
-          const LoadingPlaceholder(compact: true)
-        else if (tasks.isEmpty &&
-            loading.isNotEmpty &&
-            loading.every(
-              (f) =>
-                  sources[f]?.updatedAt == null && sources[f]?.evidence == null,
-            ))
-          const LoadingPlaceholder(compact: true)
-        else if (tasks.isEmpty &&
-            features.any((f) => sources[f]?.status == FeatureLoadStatus.idle))
-          const SizedBox(height: 120)
-        else if (tasks.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(failed.isNotEmpty ? '暂无近期待办' : '当前没有待办'),
-            ),
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          layoutBuilder: (currentChild, previousChildren) => Stack(
+            alignment: Alignment.topCenter,
+            children: [...previousChildren, ?currentChild],
           ),
+          child: _buildTodoBody(
+            campusNow: campusNow,
+            tasks: tasks,
+            preview: preview,
+            limit: limit,
+            sources: sources,
+            features: features,
+            hasFailed: failed.isNotEmpty,
+          ),
+        ),
         if (widget.state.projectionFailure != null)
           const Padding(
             padding: EdgeInsets.only(top: 8),
@@ -401,6 +392,55 @@ class HomeViewState extends State<HomeView> {
               ],
             ),
       ],
+    );
+  }
+
+  Widget _buildTodoBody({
+    required DateTime campusNow,
+    required List<HomeTodo> tasks,
+    required List<(HomeTodo, int)> preview,
+    required int limit,
+    required Map<FeatureId, FeatureSnapshot> sources,
+    required List<FeatureId> features,
+    required bool hasFailed,
+  }) {
+    if (tasks.isNotEmpty) {
+      return KeyedSubtree(
+        key: const ValueKey('home-todos-ready'),
+        child: _buildTodoGrid(preview, limit, campusNow),
+      );
+    }
+    final loading = features
+        .where((f) => sources[f]?.status == FeatureLoadStatus.loading)
+        .toList();
+    // 首次加载才占位；刷新时保留已有结果，进度只在标题栏右侧显示。
+    // 还没算出过待办（如启动时等待会话恢复）时同样占位，不先说“没有待办”。
+    final showLoading =
+        !widget.state.projected ||
+        (loading.isNotEmpty &&
+            loading.every(
+              (f) =>
+                  sources[f]?.updatedAt == null && sources[f]?.evidence == null,
+            ));
+    if (showLoading) {
+      return const LoadingPlaceholder(
+        key: ValueKey('home-todos-loading'),
+        compact: true,
+      );
+    }
+    if (features.any((f) => sources[f]?.status == FeatureLoadStatus.idle)) {
+      return const SizedBox(
+        key: ValueKey('home-todos-prestart'),
+        height: 120,
+        child: UiSkeleton(compact: true),
+      );
+    }
+    return Card(
+      key: const ValueKey('home-todos-empty'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(hasFailed ? '暂无近期待办' : '当前没有待办'),
+      ),
     );
   }
 

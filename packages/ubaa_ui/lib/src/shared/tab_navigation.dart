@@ -99,10 +99,17 @@ class CompactNavigationBar extends StatelessWidget {
     final trim =
         theme.platform == TargetPlatform.iOS &&
         media.padding.bottom > _maxIosBottomInset;
-    return ColoredBox(
-      color:
-          theme.navigationBarTheme.backgroundColor ??
-          theme.colorScheme.surfaceContainer,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color:
+            theme.navigationBarTheme.backgroundColor ??
+            theme.colorScheme.surfaceContainer,
+        border: Border(
+          top: BorderSide(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.65),
+          ),
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.only(top: _topGap),
         child: trim

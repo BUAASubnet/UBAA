@@ -60,7 +60,28 @@ class HomeScheduleSection extends StatelessWidget {
               '${day.month}月${day.day}日 · ${uiWeekdays[day.weekday - 1]}${week == null ? '' : ' · 第${week.number}周'}',
           trailing: trailing,
         ),
-        if (courses.isNotEmpty)
+        AnimatedSwitcher(
+          duration: const Duration(milliseconds: 200),
+          layoutBuilder: (currentChild, previousChildren) => Stack(
+            alignment: Alignment.topCenter,
+            children: [...previousChildren, ?currentChild],
+          ),
+          child: _buildBody(loading, courses),
+        ),
+        if (error != null)
+          UiInlineRetry(message: error.message, error: error, onRetry: onRetry),
+      ],
+    );
+  }
+
+  Widget _buildBody(bool loading, List<FeatureDetail> courses) {
+    final day = state.day, tomorrow = state.tomorrow, remote = state.remote;
+    final snapshot = state.snapshot;
+    if (courses.isNotEmpty) {
+      return Column(
+        key: const ValueKey('home-schedule-courses'),
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
           for (final detail in courses)
             Padding(
               padding: const EdgeInsets.only(bottom: 12),
@@ -70,43 +91,52 @@ class HomeScheduleSection extends StatelessWidget {
                 now: now,
                 onTap: onOpenSchedule,
               ),
-            )
-        else if (loading)
-          const LoadingPlaceholder(compact: true)
-        else if (!remote &&
-            snapshot.evidence == null &&
-            snapshot.updatedAt == null &&
-            snapshot.status == FeatureLoadStatus.idle)
-          const SizedBox(height: 120)
-        else
-          Card(
-            child: ListTile(
-              leading: const Icon(Icons.calendar_today),
-              title: Text(
-                error != null
-                    ? '课表读取失败，请重试'
-                    : remote
-                    ? snapshot.status == FeatureLoadStatus.idle
-                          ? '暂无今日课表'
-                          : tomorrow
-                          ? '明天没有课程安排'
-                          : '今天没有课程安排'
-                    // 本地完整缓存与联网确认的空课表用同一文案，刷新后不跳变。
-                    : (snapshot.evidence?.origin == DataOrigin.persisted &&
-                              snapshot.evidence!.complete) ||
-                          snapshot.status == FeatureLoadStatus.empty
-                    ? '今天没有课程安排'
-                    : snapshot.evidence?.complete == false
-                    ? '课表暂未加载完整'
-                    : '暂无课程安排',
-              ),
-              trailing: const Icon(Icons.chevron_right),
-              onTap: onOpenSchedule,
             ),
-          ),
-        if (error != null)
-          UiInlineRetry(message: error.message, error: error, onRetry: onRetry),
-      ],
+        ],
+      );
+    }
+    if (loading) {
+      return const LoadingPlaceholder(
+        key: ValueKey('home-schedule-loading'),
+        compact: true,
+      );
+    }
+    if (!remote &&
+        snapshot.evidence == null &&
+        snapshot.updatedAt == null &&
+        snapshot.status == FeatureLoadStatus.idle) {
+      return const SizedBox(
+        key: ValueKey('home-schedule-prestart'),
+        height: 120,
+        child: UiSkeleton(compact: true),
+      );
+    }
+    final error = snapshot.error;
+    return Card(
+      key: const ValueKey('home-schedule-empty'),
+      child: ListTile(
+        leading: const Icon(Icons.calendar_today),
+        title: Text(
+          error != null
+              ? '课表读取失败，请重试'
+              : remote
+              ? snapshot.status == FeatureLoadStatus.idle
+                    ? '暂无今日课表'
+                    : tomorrow
+                    ? '明天没有课程安排'
+                    : '今天没有课程安排'
+              // 本地完整缓存与联网确认的空课表用同一文案，刷新后不跳变。
+              : (snapshot.evidence?.origin == DataOrigin.persisted &&
+                        snapshot.evidence!.complete) ||
+                    snapshot.status == FeatureLoadStatus.empty
+              ? '今天没有课程安排'
+              : snapshot.evidence?.complete == false
+              ? '课表暂未加载完整'
+              : '暂无课程安排',
+        ),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: onOpenSchedule,
+      ),
     );
   }
 }

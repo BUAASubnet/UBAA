@@ -7,6 +7,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../shared/create_button.dart';
 import '../../shared/feedback.dart';
 import '../../common/error_card.dart' show uiErrorDetailsAction;
+import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../shared/file_list/file_action_sheet.dart';
 import '../../shared/file_list/file_tile.dart';
 import '../../shared/file_list/selection_bar.dart';
@@ -54,7 +55,7 @@ class _CloudPrintViewState extends State<CloudPrintView> {
     final access = widget.access;
     if (access == null) {
       return widget.connecting
-          ? const Center(child: CircularProgressIndicator())
+          ? const LoadingPlaceholder()
           : const Center(child: Text('请登录学校账号后使用图书馆云打印'));
     }
     final service = access.service;
@@ -110,12 +111,16 @@ class _Load<T> extends StatelessWidget {
   Widget build(BuildContext context) => FutureBuilder<T>(
     future: read,
     builder: (context, snapshot) {
+      final Widget child;
       if (snapshot.connectionState != ConnectionState.done) {
-        return const Center(child: CircularProgressIndicator());
-      }
-      if (snapshot.hasError) {
+        child = const KeyedSubtree(
+          key: ValueKey('cloud-print-loading'),
+          child: LoadingPlaceholder(),
+        );
+      } else if (snapshot.hasError) {
         final error = _asUiError(snapshot.error);
-        return Center(
+        child = Center(
+          key: const ValueKey('cloud-print-error'),
           child: Padding(
             padding: const EdgeInsets.all(24),
             child: Column(
@@ -136,8 +141,16 @@ class _Load<T> extends StatelessWidget {
             ),
           ),
         );
+      } else {
+        child = KeyedSubtree(
+          key: const ValueKey('cloud-print-ready'),
+          child: body(snapshot.data as T),
+        );
       }
-      return body(snapshot.data as T);
+      return AnimatedSwitcher(
+        duration: const Duration(milliseconds: 200),
+        child: child,
+      );
     },
   );
 }

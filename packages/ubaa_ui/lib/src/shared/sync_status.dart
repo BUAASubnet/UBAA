@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart' show clock;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'loading.dart' show LoadingGlyph;
 
 /// 触屏平台用下拉刷新；鸿蒙版 Flutter 的平台枚举值为 `ohos`，官方 SDK 没有该常量，按名称识别。
 bool uiIsTouchPlatform(BuildContext context) =>
@@ -137,10 +138,7 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
         key: const ValueKey('sync-busy'),
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox.square(
-            dimension: 14,
-            child: CircularProgressIndicator(strokeWidth: 2, color: color),
-          ),
+          LoadingGlyph(dimension: 14, color: color),
           const SizedBox(width: 6),
           Text('更新中', style: style),
         ],

@@ -14,6 +14,7 @@ import '../academic/terms.dart' show AcademicTermDialog;
 import '../../shared/app_bar_slot.dart' show UiAppBarSlot;
 import '../../shared/schedule_values.dart' show uiIsWeeklyScheduleQuery;
 import '../../shared/layout/page_transition.dart' show UiPageTransition;
+import '../../shared/layout/period_switcher.dart' show UiPeriodSwitcher;
 
 enum _ScheduleAutoStage { terms, weeks, week }
 
@@ -594,55 +595,38 @@ class ScheduleFlowState extends State<ScheduleFlow> {
     final goPrev = goWeek(prevWeek), goNext = goWeek(nextWeek);
 
     final weekHeader = Padding(
-      // 紧贴标题栏：周次切换与上方的学期选择在视觉上是同一组控件。
-      padding: UbaaTheme.pageInsets(context, top: 0, bottom: 0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            tooltip: '上一周',
-            icon: const Icon(Icons.chevron_left),
-            onPressed: goPrev,
-          ),
-          Flexible(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: term == null ? null : () => _openWeekDialog(context, term),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        _headerWeek?.title ??
-                            (currentWeekNum != null
-                                ? '第$currentWeekNum周'
-                                : '选择周次'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w500),
-                      ),
+      // 紧贴标题栏：周次切换与上方的学期选择统一采用 12px 控件风格。
+      padding: UbaaTheme.pageInsets(context, top: 4, bottom: 4),
+      child: UiPeriodSwitcher(
+        prevTooltip: '上一周',
+        nextTooltip: '下一周',
+        onPrev: goPrev,
+        onNext: goNext,
+        centerChild: InkWell(
+          borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+          onTap: term == null ? null : () => _openWeekDialog(context, term),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    _headerWeek?.title ??
+                        (currentWeekNum != null ? '第$currentWeekNum周' : '选择周次'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
                     ),
-                    const SizedBox(width: 4),
-                    const Icon(Icons.arrow_drop_down, size: 20),
-                  ],
+                  ),
                 ),
-              ),
+                const SizedBox(width: 4),
+                const Icon(Icons.arrow_drop_down, size: 20),
+              ],
             ),
           ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            tooltip: '下一周',
-            icon: const Icon(Icons.chevron_right),
-            onPressed: goNext,
-          ),
-        ],
+        ),
       ),
     );
 

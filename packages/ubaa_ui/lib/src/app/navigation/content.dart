@@ -7,24 +7,95 @@ Widget uiShellPane({
   required Widget? header,
   required Widget body,
   Key? key,
-}) => Column(
+}) => _UiShellPane(
   key: key,
-  children: [
-    if (header != null)
-      Center(
-        child: ConstrainedBox(
-          constraints: BoxConstraints(maxWidth: maxWidth),
-          child: header,
-        ),
-      ),
-    Expanded(
-      child: ScrollGutters(
-        maxWidth: maxWidth,
-        child: SafeArea(top: false, bottom: wide, child: body),
-      ),
-    ),
-  ],
+  maxWidth: maxWidth,
+  wide: wide,
+  header: header,
+  body: body,
 );
+
+class _UiShellPane extends StatefulWidget {
+  const _UiShellPane({
+    super.key,
+    required this.maxWidth,
+    required this.wide,
+    required this.header,
+    required this.body,
+  });
+
+  final double maxWidth;
+  final bool wide;
+  final Widget? header;
+  final Widget body;
+
+  @override
+  State<_UiShellPane> createState() => _UiShellPaneState();
+}
+
+class _UiShellPaneState extends State<_UiShellPane> {
+  bool _scrolled = false;
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical || notification.depth != 0) {
+      return false;
+    }
+    final next = notification.metrics.pixels > 0.5;
+    if (next != _scrolled) setState(() => _scrolled = next);
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final header = widget.header;
+    return Column(
+      children: [
+        if (header != null)
+          Center(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(maxWidth: widget.maxWidth),
+              child: header,
+            ),
+          ),
+        Expanded(
+          child: NotificationListener<ScrollNotification>(
+            onNotification: _onScroll,
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ScrollGutters(
+                  maxWidth: widget.maxWidth,
+                  child: SafeArea(
+                    top: false,
+                    bottom: widget.wide,
+                    child: widget.body,
+                  ),
+                ),
+                if (header != null && _scrolled)
+                  Positioned(
+                    top: 0,
+                    left: 0,
+                    right: 0,
+                    child: SizedBox(
+                      height: 1,
+                      child: ColoredBox(
+                        key: const ValueKey<String>(
+                          'shell-header-scrolled-divider',
+                        ),
+                        color: Theme.of(
+                          context,
+                        ).colorScheme.outlineVariant.withValues(alpha: 0.65),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
 
 Widget uiShellContent({
   required double maxWidth,

@@ -5,6 +5,7 @@ import 'calendar_values.dart';
 import 'format.dart';
 import '../../common/state_panel.dart';
 import '../../common/tag.dart';
+import '../../theme.dart';
 
 /// 列表分组标题：今天/明天/昨天优先，其余显示「11月5日 周四」。
 String agendaDayLabel(DateTime day, DateTime now) {
@@ -390,7 +391,7 @@ class AgendaEntryTile extends StatelessWidget {
                   color.withValues(alpha: .07),
                   colors.surfaceContainerLow,
                 ),
-                borderRadius: BorderRadius.circular(14),
+                borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
                 clipBehavior: Clip.antiAlias,
                 child: InkWell(
                   onTap: onOpen,
