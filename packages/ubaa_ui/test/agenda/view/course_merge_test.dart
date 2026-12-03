@@ -87,34 +87,36 @@ void main() {
             scopeKey: 'synthetic',
             route: ConnectionMode.direct,
             term: 'synthetic',
-            agendaClock: Clock(() => instant),
             onOpenSchool: (_) => fail('上课入口应直接打开二维码'),
-            signinSnapshot: const FeatureSnapshot(
-              feature: FeatureId.signin,
-              status: FeatureLoadStatus.success,
-              resolvedRoute: ConnectionMode.direct,
-              details: [
-                FeatureDetail(
-                  title: '合成课程',
-                  presentation: SigninPresentation(
-                    courseId: 'signin',
-                    actionTarget: 'qr-target',
-                    signStatus: 0,
-                    classBeginTime: '09:00',
-                    classEndTime: '10:00',
+            display: AgendaDisplayOptions(agendaClock: Clock(() => instant)),
+            school: AgendaSchoolOptions(
+              signinSnapshot: const FeatureSnapshot(
+                feature: FeatureId.signin,
+                status: FeatureLoadStatus.success,
+                resolvedRoute: ConnectionMode.direct,
+                details: [
+                  FeatureDetail(
+                    title: '合成课程',
+                    presentation: SigninPresentation(
+                      courseId: 'signin',
+                      actionTarget: 'qr-target',
+                      signStatus: 0,
+                      classBeginTime: '09:00',
+                      classEndTime: '10:00',
+                    ),
                   ),
-                ),
-              ],
-            ),
-            signinAccess: SigninDetailAccess(
-              scan: (target, _) async {
-                scans.add(target);
-                return false;
-              },
-              fetchQr: (target, _) async {
-                reads.add(target);
-                return '合成二维码';
-              },
+                ],
+              ),
+              signinAccess: SigninDetailAccess(
+                scan: (target, _) async {
+                  scans.add(target);
+                  return false;
+                },
+                fetchQr: (target, _) async {
+                  reads.add(target);
+                  return '合成二维码';
+                },
+              ),
             ),
           ),
         ),
@@ -168,34 +170,36 @@ void main() {
             scopeKey: 'synthetic',
             route: ConnectionMode.direct,
             term: 'synthetic',
-            agendaClock: Clock(() => instant),
             onOpenSchool: (_) => fail('二维码入口应直接打开面板'),
-            signinSnapshot: const FeatureSnapshot(
-              feature: FeatureId.signin,
-              status: FeatureLoadStatus.success,
-              resolvedRoute: ConnectionMode.direct,
-              details: [
-                FeatureDetail(
-                  title: '合成课程',
-                  presentation: SigninPresentation(
-                    courseId: 'signin',
-                    actionTarget: 'qr-target',
-                    signStatus: 1,
-                    classBeginTime: '09:00',
-                    classEndTime: '10:00',
+            display: AgendaDisplayOptions(agendaClock: Clock(() => instant)),
+            school: AgendaSchoolOptions(
+              signinSnapshot: const FeatureSnapshot(
+                feature: FeatureId.signin,
+                status: FeatureLoadStatus.success,
+                resolvedRoute: ConnectionMode.direct,
+                details: [
+                  FeatureDetail(
+                    title: '合成课程',
+                    presentation: SigninPresentation(
+                      courseId: 'signin',
+                      actionTarget: 'qr-target',
+                      signStatus: 1,
+                      classBeginTime: '09:00',
+                      classEndTime: '10:00',
+                    ),
                   ),
-                ),
-              ],
-            ),
-            signinAccess: SigninDetailAccess(
-              fetchQr: (target, _) async {
-                reads.add(target);
-                return '合成二维码';
-              },
-              checkStatus: (_) async {
-                checks++;
-                return true;
-              },
+                ],
+              ),
+              signinAccess: SigninDetailAccess(
+                fetchQr: (target, _) async {
+                  reads.add(target);
+                  return '合成二维码';
+                },
+                checkStatus: (_) async {
+                  checks++;
+                  return true;
+                },
+              ),
             ),
           ),
         ),

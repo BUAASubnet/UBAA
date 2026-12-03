@@ -34,8 +34,7 @@ void main() {
     statusLabel: statusLabel,
     timeLabel: timeLabel,
     sortTime: sortTime,
-    startsAt: startsAt,
-    endsAt: endsAt,
+    timeWindow: (start: startsAt, end: endsAt),
   );
 
   group('HomeTodoCard 考试倒计时展示', () {
@@ -195,8 +194,7 @@ void main() {
           statusLabel: '即将开始',
           timeLabel: '12月5日 19:00–21:00',
           sortTime: start,
-          startsAt: start,
-          endsAt: DateTime(2026, 12, 5, 21),
+          timeWindow: (start: start, end: DateTime(2026, 12, 5, 21)),
         ),
       );
       expect(

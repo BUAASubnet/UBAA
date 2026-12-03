@@ -354,41 +354,41 @@ class _SigninQrSheetState extends State<SigninQrSheet> {
         const SizedBox(height: 8),
         Center(child: code),
         const SizedBox(height: 16),
-        Builder(
-          builder: (context) {
-            final note = _saveNote;
-            final error = _failed || (note?.error ?? false);
-            final color = error
-                ? scheme.error
-                : note != null
-                ? scheme.primary
-                : scheme.onSurfaceVariant;
-            final (IconData icon, String text) = _failed
-                ? (Icons.error_outline_rounded, _refreshError!)
-                : note != null
-                ? (
-                    note.error
-                        ? Icons.error_outline_rounded
-                        : Icons.check_circle_outline_rounded,
-                    note.text,
-                  )
-                : (Icons.autorenew_rounded, '二维码每 2 秒自动刷新');
-            return Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 16, color: color),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Text(
-                    text,
-                    style: theme.textTheme.bodySmall?.copyWith(color: color),
-                  ),
-                ),
-              ],
-            );
-          },
-        ),
+        _buildStatusRow(theme, scheme),
         const SizedBox(height: 8),
+      ],
+    );
+  }
+
+  Widget _buildStatusRow(ThemeData theme, ColorScheme scheme) {
+    final note = _saveNote;
+    final error = _failed || (note?.error ?? false);
+    final color = error
+        ? scheme.error
+        : note != null
+        ? scheme.primary
+        : scheme.onSurfaceVariant;
+    final (IconData icon, String text) = _failed
+        ? (Icons.error_outline_rounded, _refreshError!)
+        : note != null
+        ? (
+            note.error
+                ? Icons.error_outline_rounded
+                : Icons.check_circle_outline_rounded,
+            note.text,
+          )
+        : (Icons.autorenew_rounded, '二维码每 2 秒自动刷新');
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            text,
+            style: theme.textTheme.bodySmall?.copyWith(color: color),
+          ),
+        ),
       ],
     );
   }

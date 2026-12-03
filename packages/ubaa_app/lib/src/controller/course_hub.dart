@@ -410,7 +410,7 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
               : CourseHubSourceState.partial,
         FeatureLoadStatus.failure => CourseHubSourceState.failed,
         FeatureLoadStatus.stale => CourseHubSourceState.partial,
-        _ =>
+        FeatureLoadStatus.success || FeatureLoadStatus.empty =>
           snap.evidence?.complete == false || snap.pagination?.hasMore == true
               ? CourseHubSourceState.partial
               : CourseHubSourceState.ready,
@@ -426,18 +426,25 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
           : null,
       graduate: _graduate,
       now: clock.now(),
-      weeks: _weeks,
-      spocCourses: _catalog,
-      overrides: _overrides,
-      judgeLinksAvailable: _linksAvailable,
-      spocAssignments: details(FeatureId.spoc, CourseHubSource.spocAssignments),
-      judgeAssignments: details(
-        FeatureId.judge,
-        CourseHubSource.judgeAssignments,
+      schedule: CourseHubScheduleData(
+        weeks: _weeks,
+        overrides: _overrides,
+        judgeLinksAvailable: _linksAvailable,
       ),
-      exams: details(FeatureId.exam, CourseHubSource.exams),
-      grades: details(FeatureId.grades, CourseHubSource.grades),
-      sources: sources,
+      data: CourseHubSourceData(
+        spocCourses: _catalog,
+        spocAssignments: details(
+          FeatureId.spoc,
+          CourseHubSource.spocAssignments,
+        ),
+        judgeAssignments: details(
+          FeatureId.judge,
+          CourseHubSource.judgeAssignments,
+        ),
+        exams: details(FeatureId.exam, CourseHubSource.exams),
+        grades: details(FeatureId.grades, CourseHubSource.grades),
+        statuses: sources,
+      ),
     );
     if (!courseHubSameContent(value, next)) value = next;
   }

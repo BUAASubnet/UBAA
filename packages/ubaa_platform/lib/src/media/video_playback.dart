@@ -7,7 +7,7 @@ import 'package:ubaa_domain/ubaa_domain.dart'
         VideoPlaybackException,
         VideoPlaybackState;
 
-import 'app_information.dart';
+import '../app_information.dart';
 
 export 'package:ubaa_domain/ubaa_domain.dart'
     show VideoPlaybackException, VideoPlaybackState;

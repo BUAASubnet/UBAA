@@ -8,15 +8,7 @@ import '../features/bykc/detail_access.dart';
 import '../features/bykc/detail_view.dart';
 import '../shared/layout/rail_identity.dart';
 import '../shared/dialogs/confirmation.dart';
-import 'navigation/layers.dart'
-    show
-        UiFeatureStackSpec,
-        UiLibraryLoansConfig,
-        UiRetainedOffscreenSlot,
-        UiShellHeaderSpec,
-        UiShellLayers,
-        UiShellPaneSpec,
-        UiShellUtilityBody;
+import 'navigation/layers.dart';
 import '../features/bhpan/write_flow.dart';
 import '../features/bhpan/view.dart' show BhpanAccess, BhpanBackHandle;
 import '../features/cloud_print/access.dart';
@@ -86,7 +78,6 @@ part 'shell_navigation.dart';
 part 'shell_course_hub.dart';
 part 'shell_reminders.dart';
 part 'shell_feature_pages.dart';
-
 part 'shell_sync.dart';
 
 /// 主界面容器：窄屏使用底部导航，桌面宽屏使用侧边导航。

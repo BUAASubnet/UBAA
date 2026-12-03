@@ -81,8 +81,10 @@ Future<SportsBackend> _mount(
       preferenceValues: acceptedPrivacyPreferences(),
       backend: backend,
       credentialVault: MemoryCredentialVault(),
-      photoPicker: MemoryPhotoPicker(),
-      permissionGateway: MemoryPermissionGateway(),
+      media: UbaaHostMedia(
+        photoPicker: MemoryPhotoPicker(),
+        permissionGateway: MemoryPermissionGateway(),
+      ),
       initialDestination: UiDestination.campus,
     ),
   );

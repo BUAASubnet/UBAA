@@ -50,9 +50,9 @@ void main() {
     ]);
     final host = launchedApp! as UbaaOhosApp;
     expect(host.credentialVault, same(capabilities.credentialVault));
-    expect(host.photoPicker, same(capabilities.photoPicker));
-    expect(host.permissionGateway, same(capabilities.permissionGateway));
-    expect(host.locationProvider, same(capabilities.locationProvider));
+    expect(host.media.photoPicker, same(capabilities.photoPicker));
+    expect(host.media.permissionGateway, same(capabilities.permissionGateway));
+    expect(host.media.locationProvider, same(capabilities.locationProvider));
     expect(host.media.galleryImageSaver, same(capabilities.galleryImageSaver));
     expect(host.media.galleryImageSaver.isAvailable, isTrue);
     expect(host.media.videoPlayback, same(capabilities.videoPlayback));

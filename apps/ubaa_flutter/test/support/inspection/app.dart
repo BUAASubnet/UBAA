@@ -13,18 +13,18 @@ Widget createInspectionApp({
     beforeRead: beforeRead,
   ),
   credentialVault: MemoryCredentialVault(),
-  permissionGateway: MemoryPermissionGateway(
-    initial: <PlatformPermission, PlatformPermissionStatus>{
-      PlatformPermission.photos: PlatformPermissionStatus.granted,
-    },
-  ),
-  photoPicker: MemoryPhotoPicker(
-    photo: YgdkPhotoInput(
-      bytes: base64Decode(
-        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=',
+  media: UbaaHostMedia(
+    permissionGateway: MemoryPermissionGateway(
+      initial: {PlatformPermission.photos: PlatformPermissionStatus.granted},
+    ),
+    photoPicker: MemoryPhotoPicker(
+      photo: YgdkPhotoInput(
+        bytes: base64Decode(
+          'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aD1sAAAAASUVORK5CYII=',
+        ),
+        fileName: 'inspection.png',
+        mimeType: 'image/png',
       ),
-      fileName: 'inspection.png',
-      mimeType: 'image/png',
     ),
   ),
 );

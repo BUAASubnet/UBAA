@@ -17,6 +17,7 @@ CourseHubBucket courseHubBucket(FeatureDetail detail, DateTime now) {
   final (status, due, spoc) = switch (detail.presentation) {
     SpocAssignmentPresentation p => (p.status, p.dueTime, true),
     JudgeAssignmentPresentation p => (p.status, p.dueTime, false),
+    // structure: open-set 课程主页仅消费 SPOC 与希冀作业表现类型
     _ => (AssignmentSubmissionStatus.unknown, null, true),
   };
   final unfinished =
@@ -34,6 +35,7 @@ DateTime? courseHubDue(FeatureDetail detail) =>
     uiParseCampusTime(switch (detail.presentation) {
       SpocAssignmentPresentation p => p.dueTime,
       JudgeAssignmentPresentation p => p.dueTime,
+      // structure: open-set 课程主页仅解析 SPOC 与希冀作业截止时间
       _ => null,
     });
 
@@ -69,6 +71,7 @@ String courseHubAssignmentCourse(FeatureDetail detail) =>
     switch (detail.presentation) {
       SpocAssignmentPresentation p => p.courseName,
       JudgeAssignmentPresentation p => p.courseName,
+      // structure: open-set 课程主页仅从 SPOC 与希冀作业读取课程名称
       _ => '',
     };
 

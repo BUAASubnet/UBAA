@@ -429,116 +429,115 @@ class _InfoTab extends StatelessWidget {
             ),
           ),
         ],
-        if (course.courseCode != null || uiNonBlank(course.credit) != null) ...[
-          _InfoTitle('课程'),
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Column(
-                children: [
-                  if (courseHubTeachers(course.teachers) case final t?)
-                    UiInfoRow(icon: Icons.person_outline, label: '教师', text: t),
-                  if (uiNonBlank(course.credit) case final c?)
-                    UiInfoRow(
-                      icon: Icons.school_outlined,
-                      label: '学分',
-                      text: c,
-                    ),
-                  if (course.courseCode case final code?)
-                    UiInfoRow(icon: Icons.tag, label: '课程代码', text: code),
-                ],
-              ),
-            ),
-          ),
-        ],
-        if (exams.isNotEmpty) ...[
-          _InfoTitle('考试'),
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Column(
-                children: [
-                  for (final e in exams)
-                    UiInfoRow(
-                      icon: Icons.event_note_outlined,
-                      text:
-                          uiNonBlank(e.description) ??
-                          [
-                            ?uiNonBlank(e.date),
-                            ?uiNonBlank(e.startTime),
-                          ].join(' '),
-                      detail: [
-                        uiNonBlank(e.place) ?? '考场待公布',
-                        if (uiNonBlank(e.seat) case final s?) '座位 $s',
-                      ].join(' · '),
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-        if (grades.isNotEmpty) ...[
-          _InfoTitle('成绩'),
-          Card(
-            margin: EdgeInsets.zero,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-              child: Column(
-                children: [
-                  for (final g in grades)
-                    UiInfoRow(
-                      icon: Icons.grade_outlined,
-                      label: '成绩',
-                      text: uiNonBlank(g.score) ?? '未公布',
-                      detail: uiNonBlank(g.gradePoint) == null
-                          ? null
-                          : '绩点 ${g.gradePoint}',
-                    ),
-                ],
-              ),
-            ),
-          ),
-        ],
-        if (course.judgeLinks.isNotEmpty) ...[
-          _InfoTitle('希冀课程'),
-          Card(
-            margin: EdgeInsets.zero,
-            child: Column(
-              children: [
-                for (final link in course.judgeLinks)
-                  SwitchListTile(
-                    key: ValueKey('course-hub-judge-${link.judgeCourseId}'),
-                    title: Text(link.name),
-                    subtitle: Text(
-                      link.linked ? '作业显示在这门课里' : '已取消关联，作业仍在“全部作业”和希冀作业中',
-                    ),
-                    value: link.linked,
-                    onChanged: onSetJudgeLink == null
-                        ? null
-                        : (value) => onSetJudgeLink!(
-                            course.key,
-                            link.judgeCourseId,
-                            value,
-                          ),
-                  ),
-              ],
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(top: 6),
-            child: Text(
-              '按课程名自动关联；关联错了可以在这里关掉',
-              style: theme.textTheme.bodySmall?.copyWith(
-                color: theme.colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ),
-        ],
+        if (course.courseCode != null || uiNonBlank(course.credit) != null)
+          ..._courseMetaSection(),
+        if (exams.isNotEmpty) ..._examsSection(exams),
+        if (grades.isNotEmpty) ..._gradesSection(grades),
+        if (course.judgeLinks.isNotEmpty) ..._judgeLinksSection(theme),
       ],
     );
   }
+
+  List<Widget> _courseMetaSection() => [
+    _InfoTitle('课程'),
+    Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Column(
+          children: [
+            if (courseHubTeachers(course.teachers) case final t?)
+              UiInfoRow(icon: Icons.person_outline, label: '教师', text: t),
+            if (uiNonBlank(course.credit) case final c?)
+              UiInfoRow(icon: Icons.school_outlined, label: '学分', text: c),
+            if (course.courseCode case final code?)
+              UiInfoRow(icon: Icons.tag, label: '课程代码', text: code),
+          ],
+        ),
+      ),
+    ),
+  ];
+
+  List<Widget> _examsSection(List<ExamPresentation> exams) => [
+    _InfoTitle('考试'),
+    Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Column(
+          children: [
+            for (final e in exams)
+              UiInfoRow(
+                icon: Icons.event_note_outlined,
+                text:
+                    uiNonBlank(e.description) ??
+                    [?uiNonBlank(e.date), ?uiNonBlank(e.startTime)].join(' '),
+                detail: [
+                  uiNonBlank(e.place) ?? '考场待公布',
+                  if (uiNonBlank(e.seat) case final s?) '座位 $s',
+                ].join(' · '),
+              ),
+          ],
+        ),
+      ),
+    ),
+  ];
+
+  List<Widget> _gradesSection(List<GradePresentation> grades) => [
+    _InfoTitle('成绩'),
+    Card(
+      margin: EdgeInsets.zero,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Column(
+          children: [
+            for (final g in grades)
+              UiInfoRow(
+                icon: Icons.grade_outlined,
+                label: '成绩',
+                text: uiNonBlank(g.score) ?? '未公布',
+                detail: uiNonBlank(g.gradePoint) == null
+                    ? null
+                    : '绩点 ${g.gradePoint}',
+              ),
+          ],
+        ),
+      ),
+    ),
+  ];
+
+  List<Widget> _judgeLinksSection(ThemeData theme) => [
+    _InfoTitle('希冀课程'),
+    Card(
+      margin: EdgeInsets.zero,
+      child: Column(
+        children: [
+          for (final link in course.judgeLinks)
+            SwitchListTile(
+              key: ValueKey('course-hub-judge-${link.judgeCourseId}'),
+              title: Text(link.name),
+              subtitle: Text(
+                link.linked ? '作业显示在这门课里' : '已取消关联，作业仍在“全部作业”和希冀作业中',
+              ),
+              value: link.linked,
+              onChanged: onSetJudgeLink == null
+                  ? null
+                  : (value) =>
+                        onSetJudgeLink!(course.key, link.judgeCourseId, value),
+            ),
+        ],
+      ),
+    ),
+    Padding(
+      padding: const EdgeInsets.only(top: 6),
+      child: Text(
+        '按课程名自动关联；关联错了可以在这里关掉',
+        style: theme.textTheme.bodySmall?.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+        ),
+      ),
+    ),
+  ];
 }
 
 class _InfoTitle extends StatelessWidget {

@@ -14,55 +14,9 @@ import '../../theme.dart';
 import '../../write_callbacks.dart' show LibraryLoanRenewStarter;
 import '../about.dart';
 import 'content.dart' show uiShellPane;
-import 'header.dart' show uiShellHeader;
+import 'header.dart' show UiShellHeaderSpec;
 
-class UiShellHeaderSpec {
-  const UiShellHeaderSpec({
-    required this.visiblePage,
-    required this.slots,
-    required this.goBack,
-    required this.selectTerm,
-    required this.connectionStatus,
-    required this.onReconnect,
-    required this.onCompleteLogin,
-    required this.syncStatusBuilder,
-    required this.touchRefresh,
-  });
-
-  final ValueListenable<(FeatureSnapshot, String)?> visiblePage;
-  final ValueListenable<Map<FeatureId, Widget>> slots;
-  final VoidCallback goBack;
-  final VoidCallback selectTerm;
-  final String? connectionStatus;
-  final VoidCallback? onReconnect;
-  final ValueChanged<BuildContext>? onCompleteLogin;
-  final Widget Function(FeatureId? feature, Future<void> Function()? refresh)
-  syncStatusBuilder;
-  final bool touchRefresh;
-
-  AppBar build(
-    BuildContext context, {
-    required bool wide,
-    required bool atRoot,
-    required FeatureId? feature,
-    required String rootTitle,
-    required Future<void> Function()? refreshAction,
-  }) => uiShellHeader(
-    context,
-    wide: wide,
-    atRoot: atRoot,
-    feature: feature,
-    rootTitle: rootTitle,
-    visiblePage: visiblePage,
-    slots: slots,
-    goBack: goBack,
-    selectTerm: selectTerm,
-    connectionStatus: connectionStatus,
-    onReconnect: onReconnect,
-    onCompleteLogin: onCompleteLogin,
-    syncStatus: syncStatusBuilder(feature, touchRefresh ? null : refreshAction),
-  );
-}
+export 'header.dart' show UiShellHeaderSpec;
 
 class UiFeatureStackSpec {
   const UiFeatureStackSpec({

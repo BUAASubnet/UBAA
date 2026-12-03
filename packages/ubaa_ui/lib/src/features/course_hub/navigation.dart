@@ -8,6 +8,30 @@ import '../coursework/spoc_classroom_access.dart';
 import '../coursework/spoc_files_access.dart';
 import 'pages.dart';
 
+final class CourseHubCallbacks {
+  const CourseHubCallbacks({
+    required this.onOpenAssignment,
+    required this.onOpenFeature,
+    this.onRefresh,
+    this.onSetJudgeLink,
+    this.classroomAccess,
+    this.filesAccess,
+    this.onFetchSigninQr,
+    this.onSaveSigninQr,
+    this.onCheckSigninStatus,
+  });
+
+  final ValueChanged<FeatureReadNavigation> onOpenAssignment;
+  final ValueChanged<FeatureId> onOpenFeature;
+  final Future<void> Function()? onRefresh;
+  final SetJudgeLink? onSetJudgeLink;
+  final SpocClassroomAccess? classroomAccess;
+  final SpocFilesAccess? filesAccess;
+  final SigninCourseQrFetcher? onFetchSigninQr;
+  final SigninQrImageSaver? onSaveSigninQr;
+  final SigninStatusChecker? onCheckSigninStatus;
+}
+
 enum CourseHubPage {
   course('课程主页'),
   assignments('全部作业'),
@@ -29,15 +53,7 @@ enum CourseHubPage {
     CourseHubSnapshot snapshot, {
     required String? courseKey,
     required String? term,
-    required ValueChanged<FeatureReadNavigation> onOpenAssignment,
-    required ValueChanged<FeatureId> onOpenFeature,
-    Future<void> Function()? onRefresh,
-    SetJudgeLink? onSetJudgeLink,
-    SpocClassroomAccess? classroomAccess,
-    SpocFilesAccess? filesAccess,
-    SigninCourseQrFetcher? onFetchSigninQr,
-    SigninQrImageSaver? onSaveSigninQr,
-    SigninStatusChecker? onCheckSigninStatus,
+    required CourseHubCallbacks callbacks,
   }) => switch (this) {
     course when term != snapshot.termCode => const Center(
       child: Text('课程所属学期已变化'),
@@ -45,24 +61,24 @@ enum CourseHubPage {
     course => CourseHubCoursePage(
       courseKey: courseKey!,
       snapshot: snapshot,
-      onOpenAssignment: onOpenAssignment,
-      onOpenFeature: onOpenFeature,
-      onRefresh: onRefresh,
-      onSetJudgeLink: onSetJudgeLink,
-      classroomAccess: classroomAccess,
-      filesAccess: filesAccess,
-      onFetchSigninQr: onFetchSigninQr,
-      onSaveSigninQr: onSaveSigninQr,
-      onCheckSigninStatus: onCheckSigninStatus,
+      onOpenAssignment: callbacks.onOpenAssignment,
+      onOpenFeature: callbacks.onOpenFeature,
+      onRefresh: callbacks.onRefresh,
+      onSetJudgeLink: callbacks.onSetJudgeLink,
+      classroomAccess: callbacks.classroomAccess,
+      filesAccess: callbacks.filesAccess,
+      onFetchSigninQr: callbacks.onFetchSigninQr,
+      onSaveSigninQr: callbacks.onSaveSigninQr,
+      onCheckSigninStatus: callbacks.onCheckSigninStatus,
     ),
     assignments => CourseHubAssignmentsPage(
       snapshot: snapshot,
-      onOpenAssignment: onOpenAssignment,
-      onRefresh: onRefresh,
+      onOpenAssignment: callbacks.onOpenAssignment,
+      onRefresh: callbacks.onRefresh,
     ),
     sources => CourseHubSourcesPage(
       snapshot: snapshot,
-      onOpenFeature: onOpenFeature,
+      onOpenFeature: callbacks.onOpenFeature,
     ),
   };
 }

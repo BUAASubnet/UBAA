@@ -58,7 +58,11 @@ class HomeTodoCard extends StatelessWidget {
         ? '正在刷新'
         : switch (phase) {
             SigninPhase.ended => '未签到',
-            _ => item.statusLabel,
+            SigninPhase.upcoming ||
+            SigninPhase.open ||
+            SigninPhase.unknown ||
+            SigninPhase.completed ||
+            SigninPhase.completedOpen => item.statusLabel,
           };
     final subtitle = item.subtitle.trim();
     final remaining = uiHomeTodoRemaining(item, now);

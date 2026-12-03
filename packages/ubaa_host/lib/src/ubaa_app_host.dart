@@ -14,8 +14,10 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 
 import 'callback_cache.dart';
 import 'crash_handlers.dart';
+import 'host_config.dart';
 import 'local_data.dart';
 import 'phase_home.dart';
+import 'spoc_files.dart';
 import 'startup_feedback.dart';
 
 export 'startup_feedback.dart' show UbaaBootSplash;
@@ -26,7 +28,6 @@ part 'lifecycle.dart';
 part 'startup.dart';
 part 'session.dart';
 part 'schedule_widgets.dart';
-part 'spoc_files.dart';
 
 const _expectedBridgeHello = 'UBAA FRB 2.13.0 ready';
 
@@ -70,14 +71,14 @@ Future<void> bootstrapUbaaHost({
         localAccountStore: capabilities.secureMaterials?.isAvailable == true
             ? SecureLocalAccountStore(capabilities.secureMaterials!)
             : null,
-        photoPicker: capabilities.photoPicker,
         media: UbaaHostMedia(
+          photoPicker: capabilities.photoPicker,
+          permissionGateway: capabilities.permissionGateway,
+          locationProvider: capabilities.locationProvider,
           galleryImageSaver: capabilities.galleryImageSaver,
           qrScanner: capabilities.qrScanner,
           videoPlayback: capabilities.videoPlayback,
         ),
-        permissionGateway: capabilities.permissionGateway,
-        locationProvider: capabilities.locationProvider,
         initialThemeMode: themeMode,
         initialAccent: accent,
         preferenceValues: preferences,
@@ -190,10 +191,7 @@ class UbaaAppHost extends StatefulWidget {
     this.networkChanges,
     this.credentialVault,
     this.localAccountStore,
-    this.photoPicker,
     this.media = const UbaaHostMedia(),
-    this.permissionGateway,
-    this.locationProvider,
     this.initialDestination = UiDestination.home,
     this.agendaFileSaver = const SystemAgendaFileSaver(),
     this.diagnosticReportExporter = const DiagnosticReportExporter(),
@@ -233,10 +231,7 @@ class UbaaAppHost extends StatefulWidget {
 
   final CredentialVault? credentialVault;
   final LocalAccountStore? localAccountStore;
-  final PlatformPhotoPicker? photoPicker;
   final UbaaHostMedia media;
-  final PlatformPermissionGateway? permissionGateway;
-  final PlatformLocationProvider? locationProvider;
   final UiDestination initialDestination;
   final AgendaFileSaver agendaFileSaver;
   final DiagnosticReportExporter diagnosticReportExporter;
@@ -272,17 +267,4 @@ class UbaaAppHost extends StatefulWidget {
 
   @override
   State<UbaaAppHost> createState() => _UbaaAppHostState();
-}
-
-/// 宿主使用的图片保存、扫码和播放能力。
-final class UbaaHostMedia {
-  const UbaaHostMedia({
-    this.galleryImageSaver = const UnavailableGalleryImageSaver(),
-    this.qrScanner = const UnavailableQrScanner(),
-    this.videoPlayback = const UnavailableVideoPlayback(),
-  });
-
-  final GalleryImageSaver galleryImageSaver;
-  final PlatformQrScanner qrScanner;
-  final VideoPlaybackCapability videoPlayback;
 }

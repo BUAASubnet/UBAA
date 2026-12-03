@@ -2,8 +2,8 @@ part of 'ubaa_app_host.dart';
 
 extension _UbaaAppHostCallbacks on _UbaaAppHostState {
   PermissionedPhotoPicker? get _photoPicker {
-    final picker = widget.photoPicker;
-    final permissions = widget.permissionGateway;
+    final picker = widget.media.photoPicker;
+    final permissions = widget.media.permissionGateway;
     if (picker == null || !picker.isAvailable || permissions == null) {
       return null;
     }
@@ -13,9 +13,11 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
   PlatformLocationProvider get _locationProvider =>
       PermissionedLocationProvider(
         permissions:
-            widget.permissionGateway ?? const UnavailablePermissionGateway(),
+            widget.media.permissionGateway ??
+            const UnavailablePermissionGateway(),
         provider:
-            widget.locationProvider ?? const UnavailableLocationProvider(),
+            widget.media.locationProvider ??
+            const UnavailableLocationProvider(),
       );
 
   Future<WriteCommitResult> _commitWrite(String intentId) async {
@@ -229,8 +231,8 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
     final key = (
       owner,
       canSubmit,
-      widget.photoPicker,
-      widget.permissionGateway,
+      widget.media.photoPicker,
+      widget.media.permissionGateway,
       records,
     );
     final cached = _callbackCache.ygdk;
@@ -345,7 +347,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       spocFiles,
       spocClassroom,
       _controller.prepareSpocSubmitAssignment,
-      _pickSpocSubmitFile,
+      () => pickSpocSubmitFile(widget.bhpanFilePicker),
     );
     final agendaAccess = _callbackCache.resolveAgendaAccess(
       service: _controller.agenda,

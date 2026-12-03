@@ -37,7 +37,7 @@ Widget app(
       scopeKey: scope,
       route: ConnectionMode.direct,
       term: term,
-      now: DateTime(2026, 11, 5, 9),
+      display: AgendaDisplayOptions(now: DateTime(2026, 11, 5, 9)),
       onSaveFile: saveFile,
       onOpenSchool: (_) {},
     ),

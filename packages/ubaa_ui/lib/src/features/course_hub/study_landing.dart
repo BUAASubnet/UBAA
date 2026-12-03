@@ -174,7 +174,11 @@ class CourseHubLanding extends StatelessWidget {
         (s) => switch (hub.sources[s]?.state) {
           CourseHubSourceState.ready ||
           CourseHubSourceState.notApplicable => true,
-          _ => false,
+          CourseHubSourceState.partial ||
+          CourseHubSourceState.loading ||
+          CourseHubSourceState.failed ||
+          CourseHubSourceState.notLoaded ||
+          null => false,
         },
       );
 

@@ -111,6 +111,44 @@ class _SigninCourseCard extends StatelessWidget {
   final DateTime now;
   final SigninDetailAccess signinAccess;
 
+  Widget? _buildTrailing(
+    BuildContext context,
+    SigninPresentation p,
+    String scheduleId,
+    SigninPhase phase,
+  ) {
+    final fetchQr = signinAccess.fetchQr;
+    final scan = signinAccess.scan;
+    return switch (phase) {
+      SigninPhase.ended => const UiTag('未签到'),
+      SigninPhase.open ||
+      SigninPhase.upcoming ||
+      SigninPhase.unknown ||
+      SigninPhase.completed ||
+      SigninPhase.completedOpen when phase.isCompleted || p.signStatus == 0 =>
+        SigninQrButton(
+          key: ValueKey((p.courseId, scheduleId)),
+          phase: phase,
+          onScan: scan == null
+              ? null
+              : (confirmMismatch) async {
+                  if (signinPhase(p, uiCampusNow()) != SigninPhase.open) {
+                    return false;
+                  }
+                  return scan(scheduleId, confirmMismatch);
+                },
+          onOpen: fetchQr == null
+              ? null
+              : () => _openQr(context, p, scheduleId),
+        ),
+      SigninPhase.open ||
+      SigninPhase.upcoming ||
+      SigninPhase.unknown ||
+      SigninPhase.completed ||
+      SigninPhase.completedOpen => null,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = detail.presentation! as SigninPresentation;
@@ -118,26 +156,7 @@ class _SigninCourseCard extends StatelessWidget {
     final phase = signinPhase(p, now);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final fetchQr = signinAccess.fetchQr;
-    final scan = signinAccess.scan;
-
-    final trailing = switch (phase) {
-      SigninPhase.ended => const UiTag('未签到'),
-      _ when phase.isCompleted || p.signStatus == 0 => SigninQrButton(
-        key: ValueKey((p.courseId, scheduleId)),
-        phase: phase,
-        onScan: scan == null
-            ? null
-            : (confirmMismatch) async {
-                if (signinPhase(p, uiCampusNow()) != SigninPhase.open) {
-                  return false;
-                }
-                return scan(scheduleId, confirmMismatch);
-              },
-        onOpen: fetchQr == null ? null : () => _openQr(context, p, scheduleId),
-      ),
-      _ => null,
-    };
+    final trailing = _buildTrailing(context, p, scheduleId, phase);
     final time =
         uiShortRange(
           p.classBeginTime,

@@ -52,84 +52,52 @@ final class _Course {
   );
 }
 
+final class CourseHubScheduleData {
+  const CourseHubScheduleData({
+    this.weeks = const [],
+    this.overrides = const {},
+    this.judgeLinksAvailable = true,
+  });
+  final List<CourseHubWeek> weeks;
+  final Set<String> overrides;
+  final bool judgeLinksAvailable;
+}
+
+final class CourseHubSourceData {
+  const CourseHubSourceData({
+    this.spocCourses = const [],
+    this.spocAssignments = const [],
+    this.judgeAssignments = const [],
+    this.exams = const [],
+    this.grades = const [],
+    this.statuses = const {},
+  });
+  final List<SpocCourse> spocCourses;
+  final List<FeatureDetail> spocAssignments;
+  final List<FeatureDetail> judgeAssignments;
+  final List<FeatureDetail> exams;
+  final List<FeatureDetail> grades;
+  final Map<CourseHubSource, CourseHubSourceStatus> statuses;
+}
+
 CourseHubSnapshot buildCourseHub({
   String? termCode,
   String? termName,
   required bool? graduate,
   required DateTime now,
-  List<SpocCourse> spocCourses = const [],
-  List<CourseHubWeek> weeks = const [],
-  List<FeatureDetail> spocAssignments = const [],
-  List<FeatureDetail> judgeAssignments = const [],
-  List<FeatureDetail> exams = const [],
-  List<FeatureDetail> grades = const [],
-  Set<String> overrides = const {},
-  bool judgeLinksAvailable = true,
-  Map<CourseHubSource, CourseHubSourceStatus> sources = const {},
+  CourseHubScheduleData schedule = const CourseHubScheduleData(),
+  CourseHubSourceData data = const CourseHubSourceData(),
 }) {
   final courses = <String, _Course>{};
   final kcid = <String, _Course>{};
-  DateTime? start, end;
-  var completeDates = true;
-  if (graduate == false && termCode != null && termCode.isNotEmpty) {
-    for (final week in weeks) {
-      final begin = _instant(week.startDate),
-          finish = _instant(week.endDate)?.add(const Duration(days: 1));
-      if (begin == null || finish == null || !finish.isAfter(begin)) {
-        completeDates = false;
-        continue;
-      }
-      if (start == null || begin.isBefore(start)) start = begin;
-      if (end == null || finish.isAfter(end)) end = finish;
-      for (final detail in week.slots) {
-        final slot = detail.presentation;
-        if (slot is! ScheduleCoursePresentation || slot.courseCode.isEmpty)
-          continue;
-        final key = 'code:${slot.courseCode}';
-        final course = courses.putIfAbsent(
-          key,
-          () => _Course(key, detail.title, slot.courseCode),
-        );
-        course.credit ??= slot.credit;
-        course.slots.putIfAbsent((
-          slot.dayOfWeek,
-          slot.beginSection,
-          slot.endSection,
-          slot.place,
-          slot.weeksAndTeachers?.trim() ?? '',
-        ), () => detail);
-        final day = slot.dayOfWeek, section = slot.beginSection ?? 999;
-        if (day == null || day < 1 || day > 7) continue;
-        if (day < course.first.$1 ||
-            (day == course.first.$1 && section < course.first.$2))
-          course.first = (day, section);
-        if (!finish.add(const Duration(days: 1)).isAfter(now)) continue;
-        final occurrence = begin.add(
-          Duration(days: (day - campusDate(begin).weekday) % 7),
-        );
-        if (!occurrence.isBefore(finish)) continue;
-        final date = agendaDate(campusDate(occurrence));
-        DateTime? at(String? time) => time == null
-            ? null
-            : _instant(
-                '$date ${time.replaceFirstMapped(_courseHubSingleHourPattern, (match) => '0${match[1]}:')}',
-              );
-        final opening = at(slot.beginTime);
-        if (opening != null &&
-            opening.isAfter(now) &&
-            (course.next == null || opening.isBefore(course.next!.start))) {
-          course.next = (
-            start: opening,
-            end: at(slot.endTime),
-            place: slot.place,
-            beginSection: slot.beginSection,
-            endSection: slot.endSection,
-          );
-        }
-      }
-    }
-  }
-  for (final entry in spocCourses) {
+  final (:start, :end, :completeDates) = _collectScheduleCourses(
+    courses: courses,
+    weeks: schedule.weeks,
+    graduate: graduate,
+    termCode: termCode,
+    now: now,
+  );
+  for (final entry in data.spocCourses) {
     final code = entry.courseCode;
     final key = (code == null || code.isEmpty)
         ? 'kcid:${entry.courseId}'
@@ -155,52 +123,32 @@ CourseHubSnapshot buildCourseHub({
     course?.assignments.add(item);
   }
 
-  for (final detail in spocAssignments) {
+  for (final detail in data.spocAssignments) {
     final item = detail.presentation;
     if (item is SpocAssignmentPresentation && !item.isDetail)
       add(FeatureId.spoc, detail, kcid[item.courseId]);
   }
   final matches = _matchJudgeCourses(
     courses: courses.values,
-    judgeAssignments: judgeAssignments,
-    overrides: overrides,
+    judgeAssignments: data.judgeAssignments,
+    overrides: schedule.overrides,
     start: start,
     end: end,
-    enabled: completeDates && judgeLinksAvailable,
+    enabled: completeDates && schedule.judgeLinksAvailable,
   );
-  for (final detail in judgeAssignments) {
+  for (final detail in data.judgeAssignments) {
     final item = detail.presentation;
     if (item is JudgeAssignmentPresentation && !item.isDetail)
       add(FeatureId.judge, detail, matches[item.courseId]);
   }
-  if (graduate == false && termCode != null && termCode.isNotEmpty) {
-    for (final detail in exams) {
-      final exam = detail.presentation;
-      if (exam is ExamPresentation &&
-          exam.requestTerm == termCode &&
-          exam.courseNo != null)
-        courses['code:${exam.courseNo}']?.exams.add(detail);
-    }
-    for (final detail in grades) {
-      final grade = detail.presentation;
-      if (grade is GradePresentation &&
-          grade.termCode == termCode &&
-          grade.courseCode != null)
-        courses['code:${grade.courseCode}']?.grades.add(detail);
-    }
-  }
-  final ordered = courses.values.toList()
-    ..sort((left, right) {
-      for (final delta in [
-        right.slots.isNotEmpty.index - left.slots.isNotEmpty.index,
-        left.first.$1 - right.first.$1,
-        left.first.$2 - right.first.$2,
-        left.name.compareTo(right.name),
-      ]) {
-        if (delta != 0) return delta;
-      }
-      return left.key.compareTo(right.key);
-    });
+  _attachTermExamsAndGrades(
+    courses: courses,
+    graduate: graduate,
+    termCode: termCode,
+    exams: data.exams,
+    grades: data.grades,
+  );
+  final ordered = courses.values.toList()..sort(_compareCourses);
   return CourseHubSnapshot(
     termCode: termCode,
     termName: termName,
@@ -210,10 +158,117 @@ CourseHubSnapshot buildCourseHub({
     sources: Map.unmodifiable({
       for (final source in CourseHubSource.values)
         source:
-            sources[source] ??
+            data.statuses[source] ??
             const CourseHubSourceStatus(CourseHubSourceState.notLoaded),
     }),
   );
+}
+
+({DateTime? start, DateTime? end, bool completeDates}) _collectScheduleCourses({
+  required Map<String, _Course> courses,
+  required List<CourseHubWeek> weeks,
+  required bool? graduate,
+  required String? termCode,
+  required DateTime now,
+}) {
+  DateTime? start, end;
+  var completeDates = true;
+  if (graduate != false || termCode == null || termCode.isEmpty) {
+    return (start: start, end: end, completeDates: completeDates);
+  }
+  for (final week in weeks) {
+    final begin = _instant(week.startDate),
+        finish = _instant(week.endDate)?.add(const Duration(days: 1));
+    if (begin == null || finish == null || !finish.isAfter(begin)) {
+      completeDates = false;
+      continue;
+    }
+    if (start == null || begin.isBefore(start)) start = begin;
+    if (end == null || finish.isAfter(end)) end = finish;
+    for (final detail in week.slots) {
+      final slot = detail.presentation;
+      if (slot is! ScheduleCoursePresentation || slot.courseCode.isEmpty)
+        continue;
+      final key = 'code:${slot.courseCode}';
+      final course = courses.putIfAbsent(
+        key,
+        () => _Course(key, detail.title, slot.courseCode),
+      );
+      course.credit ??= slot.credit;
+      course.slots.putIfAbsent((
+        slot.dayOfWeek,
+        slot.beginSection,
+        slot.endSection,
+        slot.place,
+        slot.weeksAndTeachers?.trim() ?? '',
+      ), () => detail);
+      final day = slot.dayOfWeek, section = slot.beginSection ?? 999;
+      if (day == null || day < 1 || day > 7) continue;
+      if (day < course.first.$1 ||
+          (day == course.first.$1 && section < course.first.$2))
+        course.first = (day, section);
+      if (!finish.add(const Duration(days: 1)).isAfter(now)) continue;
+      final occurrence = begin.add(
+        Duration(days: (day - campusDate(begin).weekday) % 7),
+      );
+      if (!occurrence.isBefore(finish)) continue;
+      final date = agendaDate(campusDate(occurrence));
+      DateTime? at(String? time) => time == null
+          ? null
+          : _instant(
+              '$date ${time.replaceFirstMapped(_courseHubSingleHourPattern, (match) => '0${match[1]}:')}',
+            );
+      final opening = at(slot.beginTime);
+      if (opening != null &&
+          opening.isAfter(now) &&
+          (course.next == null || opening.isBefore(course.next!.start))) {
+        course.next = (
+          start: opening,
+          end: at(slot.endTime),
+          place: slot.place,
+          beginSection: slot.beginSection,
+          endSection: slot.endSection,
+        );
+      }
+    }
+  }
+  return (start: start, end: end, completeDates: completeDates);
+}
+
+void _attachTermExamsAndGrades({
+  required Map<String, _Course> courses,
+  required bool? graduate,
+  required String? termCode,
+  required List<FeatureDetail> exams,
+  required List<FeatureDetail> grades,
+}) {
+  if (graduate != false || termCode == null || termCode.isEmpty) return;
+  for (final detail in exams) {
+    final exam = detail.presentation;
+    if (exam is ExamPresentation &&
+        exam.requestTerm == termCode &&
+        exam.courseNo != null)
+      courses['code:${exam.courseNo}']?.exams.add(detail);
+  }
+  for (final detail in grades) {
+    final grade = detail.presentation;
+    if (grade is GradePresentation &&
+        grade.termCode == termCode &&
+        grade.courseCode != null)
+      courses['code:${grade.courseCode}']?.grades.add(detail);
+  }
+}
+
+int _compareCourses(_Course left, _Course right) {
+  for (final delta in [
+    right.slots.isNotEmpty.index - left.slots.isNotEmpty.index,
+    left.first.$1 - right.first.$1,
+    left.first.$2 - right.first.$2,
+    left.name.compareTo(right.name),
+  ]) {
+    if (delta != 0) return delta;
+  }
+  return left.key.compareTo(right.key);
 }
 
 Map<String, _Course> _matchJudgeCourses({

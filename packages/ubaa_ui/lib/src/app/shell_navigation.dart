@@ -296,9 +296,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     AgendaView(
       signedIn: widget.user != null || widget.cacheAccountId != null,
       service: widget.agenda.service,
-      prepareSync: widget.agenda.prepareSync,
       syncScopeKey: widget.routePolicy,
-      failure: widget.agenda.failure,
       scopeKey: (widget.cacheAccountId, widget.routePolicy),
       projectionKey: (
         widget.readCacheEpoch,
@@ -311,26 +309,34 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         schoolRoute: widget.agendaSchoolRoute,
       ),
       term: widget.agenda.term,
-      todoRequest: _agendaTodoRequest,
-      initialDate: _takeAgendaDate(),
-      dateRequest: _widgetDateRequest,
-      visible:
-          _selectedIndex == UiDestination.agenda.index &&
-          _openedFeature == null &&
-          _utilityPage == null &&
-          _hubPage == null,
-      agendaClock: widget.homeClock,
-      signinSnapshot: widget.snapshots[FeatureId.signin],
-      signinAccess: widget.signinAccess,
       reminder: featureAudience(FeatureId.ygdk).matches(_accountScope)
           ? _effectiveReminder ?? const YgdkReminderSettings(enabled: false)
           : const YgdkReminderSettings(enabled: false),
       onOpenSchool: _openHomeNavigation,
-      onRefreshSchool: () => _joinRefresh('home-core', widget.onRefresh),
-      onImportSchedule: _importAgendaSchedule,
-      onEnsureSchedule: widget.connecting ? null : widget.agenda.ensureSchedule,
       onChanged: widget.agenda.onChanged,
       onSaveFile: widget.agenda.saveFile,
+      display: AgendaDisplayOptions(
+        todoRequest: _agendaTodoRequest,
+        initialDate: _takeAgendaDate(),
+        dateRequest: _widgetDateRequest,
+        visible:
+            _selectedIndex == UiDestination.agenda.index &&
+            _openedFeature == null &&
+            _utilityPage == null &&
+            _hubPage == null,
+        agendaClock: widget.homeClock,
+      ),
+      school: AgendaSchoolOptions(
+        prepareSync: widget.agenda.prepareSync,
+        failure: widget.agenda.failure,
+        signinSnapshot: widget.snapshots[FeatureId.signin],
+        signinAccess: widget.signinAccess,
+        onRefreshSchool: () => _joinRefresh('home-core', widget.onRefresh),
+        onImportSchedule: _importAgendaSchedule,
+        onEnsureSchedule: widget.connecting
+            ? null
+            : widget.agenda.ensureSchedule,
+      ),
     ),
   );
 

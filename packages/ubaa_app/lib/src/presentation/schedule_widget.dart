@@ -79,34 +79,11 @@ Future<ScheduleWidgetSnapshot> readScheduleWidgetSnapshot({
     campusDay: campusDay,
     agendaTerm: agendaTerm,
   );
-  final weekReads = <Future<CachedFeatureProjection?>>[];
-  final slices = <({int start, int length})>[];
-  for (final item in selectedTerms) {
-    final start = weekReads.length;
-    for (final week in item.weeks) {
-      weekReads.add(
-        read(
-          FeatureQuery(
-            view: FeatureQueryView.scheduleWeek,
-            term: item.candidate.code,
-            week: week.week.number,
-          ),
-        ),
-      );
-    }
-    slices.add((start: start, length: item.weeks.length));
-  }
-  final schedules = weekReads.isEmpty
-      ? const <CachedFeatureProjection?>[]
-      : await Future.wait(weekReads);
-  for (var t = 0; t < selectedTerms.length; t++) {
-    final semester = _exportWidgetSemester(
-      selectedTerms[t],
-      schedules,
-      slices[t],
-    );
-    if (semester != null) semesters.add(semester);
-  }
+  await _readWidgetWeekSchedules(
+    read: read,
+    selectedTerms: selectedTerms,
+    semesters: semesters,
+  );
   check();
   if (queryAgenda != null && currentWeeks == null && agendaTerm.isNotEmpty) {
     final value = await read(
@@ -136,6 +113,44 @@ Future<ScheduleWidgetSnapshot> readScheduleWidgetSnapshot({
     weeks: currentWeeks ?? [],
     agenda: agenda,
   );
+}
+
+Future<void> _readWidgetWeekSchedules({
+  required Future<CachedFeatureProjection?> Function(FeatureQuery) read,
+  required List<
+    ({_TermWidgetCandidate candidate, List<_ParsedWidgetWeek> weeks})
+  >
+  selectedTerms,
+  required List<Map<String, Object?>> semesters,
+}) async {
+  final weekReads = <Future<CachedFeatureProjection?>>[];
+  final slices = <({int start, int length})>[];
+  for (final item in selectedTerms) {
+    final start = weekReads.length;
+    for (final week in item.weeks) {
+      weekReads.add(
+        read(
+          FeatureQuery(
+            view: FeatureQueryView.scheduleWeek,
+            term: item.candidate.code,
+            week: week.week.number,
+          ),
+        ),
+      );
+    }
+    slices.add((start: start, length: item.weeks.length));
+  }
+  final schedules = weekReads.isEmpty
+      ? const <CachedFeatureProjection?>[]
+      : await Future.wait(weekReads);
+  for (var t = 0; t < selectedTerms.length; t++) {
+    final semester = _exportWidgetSemester(
+      selectedTerms[t],
+      schedules,
+      slices[t],
+    );
+    if (semester != null) semesters.add(semester);
+  }
 }
 
 List<WeekPresentation> _weekIndex(CachedFeatureProjection? value) =>

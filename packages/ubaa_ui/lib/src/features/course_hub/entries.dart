@@ -64,6 +64,7 @@ class CourseHubEntries extends InheritedWidget {
               JudgeAssignmentPresentation p => course.judgeLinks.any(
                 (entry) => entry.linked && entry.judgeCourseId == p.courseId,
               ),
+              // structure: open-set 课程主页分组仅匹配作业类表现对象
               _ => false,
             },
           )

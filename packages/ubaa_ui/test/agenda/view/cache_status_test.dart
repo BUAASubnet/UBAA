@@ -50,30 +50,32 @@ void main() {
             scopeKey: 1,
             route: ConnectionMode.direct,
             term: 'synthetic',
-            now: DateTime.utc(2026, 11, 5, 9),
             onOpenSchool: (_) => fail('已有专用操作时不应回退到学校页面'),
-            onRefreshSchool: () async {
-              refreshed++;
-              await refreshDone.future;
-              backend.sources
-                ..clear()
-                ..add(source(DateTime.utc(2026, 11, 5, 1)));
-              await backend.create(
-                AgendaDraft(
-                  content: AgendaContent(
-                    kind: AgendaKind.task,
-                    title: '刷新后读取的事项',
-                    allDay: false,
+            display: AgendaDisplayOptions(now: DateTime.utc(2026, 11, 5, 9)),
+            school: AgendaSchoolOptions(
+              onRefreshSchool: () async {
+                refreshed++;
+                await refreshDone.future;
+                backend.sources
+                  ..clear()
+                  ..add(source(DateTime.utc(2026, 11, 5, 1)));
+                await backend.create(
+                  AgendaDraft(
+                    content: AgendaContent(
+                      kind: AgendaKind.task,
+                      title: '刷新后读取的事项',
+                      allDay: false,
+                    ),
+                    exdates: [],
                   ),
-                  exdates: [],
-                ),
-                AgendaTime(
-                  rfc3339: '2026-11-05T09:00:00+08:00',
-                  timezone: 'Asia/Shanghai',
-                ),
-              );
-            },
-            onImportSchedule: () => imported++,
+                  AgendaTime(
+                    rfc3339: '2026-11-05T09:00:00+08:00',
+                    timezone: 'Asia/Shanghai',
+                  ),
+                );
+              },
+              onImportSchedule: () => imported++,
+            ),
           ),
         ),
       ),
@@ -177,9 +179,9 @@ void main() {
             scopeKey: 1,
             route: ConnectionMode.direct,
             term: 'synthetic',
-            now: DateTime(2026, 11, 5, 9),
             onOpenSchool: (_) => fail('已有导入操作时不应回退到学校页面'),
-            onImportSchedule: () => imported++,
+            display: AgendaDisplayOptions(now: DateTime(2026, 11, 5, 9)),
+            school: AgendaSchoolOptions(onImportSchedule: () => imported++),
           ),
         ),
       ),
@@ -260,7 +262,7 @@ void main() {
             scopeKey: 1,
             route: ConnectionMode.direct,
             term: 'synthetic',
-            now: DateTime(2026, 11, 5, 11, 7),
+            display: AgendaDisplayOptions(now: DateTime(2026, 11, 5, 11, 7)),
             onOpenSchool: (_) {},
           ),
         ),

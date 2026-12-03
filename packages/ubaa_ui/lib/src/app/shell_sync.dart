@@ -40,17 +40,19 @@ extension UbaaShellSync on _UbaaMainShellState {
   }) => shellSyncStatus(
     context,
     pageBusy: _pageBusy,
-    connecting: widget.connecting,
-    pulling: _pulling != 0,
-    home: widget.homeState,
-    featureId: feature,
-    canSaveSemester: widget.scheduleAccess.onSave != null,
-    visiblePage: _visiblePage,
-    snapshots: widget.snapshots,
-    showHome: feature == null && _utilityPage == null && _selectedIndex == 0,
-    showCampus:
-        feature == null && _onMeTab && widget.campusAccountService != null,
-    campus: _campusOverview,
+    state: (
+      connecting: widget.connecting,
+      pulling: _pulling != 0,
+      home: widget.homeState,
+      featureId: feature,
+      canSaveSemester: widget.scheduleAccess.onSave != null,
+      visiblePage: _visiblePage,
+      snapshots: widget.snapshots,
+      showHome: feature == null && _utilityPage == null && _selectedIndex == 0,
+      showCampus:
+          feature == null && _onMeTab && widget.campusAccountService != null,
+      campus: _campusOverview,
+    ),
     refresh: refresh,
   );
 }

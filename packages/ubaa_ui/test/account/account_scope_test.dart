@@ -260,7 +260,7 @@ void main() {
               scopeKey: 1,
               route: ConnectionMode.direct,
               term: '2026-2027-1',
-              now: now,
+              display: AgendaDisplayOptions(now: now),
               onOpenSchool: (_) {},
             ),
           ),

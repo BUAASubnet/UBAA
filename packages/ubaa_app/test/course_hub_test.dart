@@ -56,51 +56,55 @@ void main() {
     termCode: semester,
     graduate: graduate,
     now: DateTime.parse('2026-09-07T10:00:00+08:00'),
-    spocCourses: [
-      ...catalog,
-      if (ambiguous) const SpocCourse(courseId: 'k4', name: name),
-    ],
-    weeks: imported
-        ? [
-            for (final day in [7, 14])
-              CourseHubWeek(
-                startDate: '2026-09-$day'.replaceFirst('-7', '-07'),
-                endDate: '2026-09-${day + 6}',
-                slots: [slot('B', 3), slot('A', 1)],
-              ),
-          ]
-        : [],
-    spocAssignments: [spoc('k2'), spoc('missing')],
-    judgeAssignments: [
-      judge('first', '2026-09-06T16:00:00Z', ''),
-      judge('last', '', '2026-09-20 23:59:59'),
-      judge('span', '2026-09-01', '2026-09-21'),
-      judge('old', '', '2025-09-15'),
-    ],
-    exams: [
-      for (final code in [term, 'old'])
-        FeatureDetail(
-          title: '考试',
-          presentation: ExamPresentation(
-            arranged: true,
-            courseNo: 'A',
-            requestTerm: code,
+    schedule: CourseHubScheduleData(
+      weeks: imported
+          ? [
+              for (final day in [7, 14])
+                CourseHubWeek(
+                  startDate: '2026-09-$day'.replaceFirst('-7', '-07'),
+                  endDate: '2026-09-${day + 6}',
+                  slots: [slot('B', 3), slot('A', 1)],
+                ),
+            ]
+          : [],
+      overrides: overrides,
+    ),
+    data: CourseHubSourceData(
+      spocCourses: [
+        ...catalog,
+        if (ambiguous) const SpocCourse(courseId: 'k4', name: name),
+      ],
+      spocAssignments: [spoc('k2'), spoc('missing')],
+      judgeAssignments: [
+        judge('first', '2026-09-06T16:00:00Z', ''),
+        judge('last', '', '2026-09-20 23:59:59'),
+        judge('span', '2026-09-01', '2026-09-21'),
+        judge('old', '', '2025-09-15'),
+      ],
+      exams: [
+        for (final code in [term, 'old'])
+          FeatureDetail(
+            title: '考试',
+            presentation: ExamPresentation(
+              arranged: true,
+              courseNo: 'A',
+              requestTerm: code,
+            ),
           ),
+      ],
+      grades: [
+        for (final code in [term, 'old'])
+          FeatureDetail(
+            title: '成绩',
+            presentation: GradePresentation(courseCode: 'A', termCode: code),
+          ),
+      ],
+      statuses: const {
+        CourseHubSource.grades: CourseHubSourceStatus(
+          CourseHubSourceState.failed,
         ),
-    ],
-    grades: [
-      for (final code in [term, 'old'])
-        FeatureDetail(
-          title: '成绩',
-          presentation: GradePresentation(courseCode: 'A', termCode: code),
-        ),
-    ],
-    overrides: overrides,
-    sources: const {
-      CourseHubSource.grades: CourseHubSourceStatus(
-        CourseHubSourceState.failed,
-      ),
-    },
+      },
+    ),
   );
 
   test('同代码合并、顺序稳定、排课跨周去重，摘要全部保留且按学期归属', () {
@@ -138,16 +142,20 @@ void main() {
       graduate: null,
       termCode: term,
       now: DateTime.utc(2026, 9, 7),
-      spocCourses: catalog,
-      weeks: [
-        CourseHubWeek(
-          startDate: '2026-09-07',
-          endDate: '2026-09-13',
-          slots: [slot('B', 1)],
-        ),
-      ],
-      judgeAssignments: [judge('j', '', '2026-09-09')],
-      spocAssignments: [spoc('k1')],
+      schedule: CourseHubScheduleData(
+        weeks: [
+          CourseHubWeek(
+            startDate: '2026-09-07',
+            endDate: '2026-09-13',
+            slots: [slot('B', 1)],
+          ),
+        ],
+      ),
+      data: CourseHubSourceData(
+        spocCourses: catalog,
+        judgeAssignments: [judge('j', '', '2026-09-09')],
+        spocAssignments: [spoc('k1')],
+      ),
     );
     expect(hub.graduate, isNull);
     expect(hub.courses.expand((course) => course.slots), isEmpty);
@@ -166,26 +174,28 @@ void main() {
     termCode: term,
     graduate: false,
     now: DateTime.utc(2026, 9, 1),
-    weeks: [
-      CourseHubWeek(
-        startDate: '2026-09-02',
-        endDate: '2026-09-06',
-        slots: [
-          for (final label in ['前半学期/甲', ' 后半学期/乙 ', '后半学期/乙'])
-            FeatureDetail(
-              title: name,
-              presentation: ScheduleCoursePresentation(
-                courseCode: 'A',
-                dayOfWeek: weekday,
-                beginTime: '8:00',
-                endTime: '9:35',
-                place: '机房',
-                weeksAndTeachers: label,
+    schedule: CourseHubScheduleData(
+      weeks: [
+        CourseHubWeek(
+          startDate: '2026-09-02',
+          endDate: '2026-09-06',
+          slots: [
+            for (final label in ['前半学期/甲', ' 后半学期/乙 ', '后半学期/乙'])
+              FeatureDetail(
+                title: name,
+                presentation: ScheduleCoursePresentation(
+                  courseCode: 'A',
+                  dayOfWeek: weekday,
+                  beginTime: '8:00',
+                  endTime: '9:35',
+                  place: '机房',
+                  weeksAndTeachers: label,
+                ),
               ),
-            ),
-        ],
-      ),
-    ],
+          ],
+        ),
+      ],
+    ),
   ).courses.single;
   test('非周一起始的教学周内匹配星期，单数字小时可解析', () {
     expect(laboratory(3).nextClass?.start, DateTime.utc(2026, 9, 2));

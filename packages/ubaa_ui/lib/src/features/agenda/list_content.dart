@@ -20,6 +20,19 @@ String agendaDayLabel(DateTime day, DateTime now) {
   };
 }
 
+typedef AgendaListOptions = ({
+  Widget? Function(AgendaEntry)? signinAction,
+  VoidCallback? onCreate,
+  bool busy,
+
+  /// 月视图选中某天时，空日只显示一行说明，新建入口由悬浮按钮承担。
+  String? compactEmpty,
+
+  /// 正在搜索时，空结果提示没找到并提供清除搜索，而不是引导新建。
+  String search,
+  VoidCallback? onClearSearch,
+});
+
 List<Widget> agendaListSlivers({
   required BuildContext context,
   required List<AgendaEntry> entries,
@@ -27,17 +40,23 @@ List<Widget> agendaListSlivers({
   required DateTime now,
   required ValueChanged<AgendaEntry> onOpen,
   required void Function(AgendaEntry, bool) onComplete,
-  Widget? Function(AgendaEntry)? signinAction,
-  VoidCallback? onCreate,
-  bool busy = false,
-
-  /// 月视图选中某天时，空日只显示一行说明，新建入口由悬浮按钮承担。
-  String? compactEmpty,
-
-  /// 正在搜索时，空结果提示没找到并提供清除搜索，而不是引导新建。
-  String search = '',
-  VoidCallback? onClearSearch,
+  AgendaListOptions options = (
+    signinAction: null,
+    onCreate: null,
+    busy: false,
+    compactEmpty: null,
+    search: '',
+    onClearSearch: null,
+  ),
 }) {
+  final (
+    :signinAction,
+    :onCreate,
+    :busy,
+    :compactEmpty,
+    :search,
+    :onClearSearch,
+  ) = options;
   final theme = Theme.of(context);
   final colors = theme.colorScheme;
   if (entries.isEmpty && compactEmpty != null) {

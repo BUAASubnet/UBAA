@@ -28,15 +28,17 @@ final class HomeTodo {
     this.signinAction,
     this.signin,
     this.deadline,
-    this.startsAt,
-    this.endsAt,
+    this.timeWindow = (start: null, end: null),
     this.local = false,
     this.color,
   });
   final String id, title, subtitle, statusLabel, timeLabel;
   final FeatureId feature;
   final DateTime sortTime;
-  final DateTime? deadline, startsAt, endsAt;
+  final DateTime? deadline;
+  final ({DateTime? start, DateTime? end}) timeWindow;
+  DateTime? get startsAt => timeWindow.start;
+  DateTime? get endsAt => timeWindow.end;
   final bool local;
 
   /// 自建事项的颜色，格式为 #RRGGBB；学校事项由界面按来源配色。
@@ -62,8 +64,7 @@ final class HomeTodo {
       _ => null,
     },
     deadline: deadline,
-    startsAt: startsAt,
-    endsAt: endsAt,
+    timeWindow: timeWindow,
     soon: soon,
     local: local,
     color: color,
@@ -196,8 +197,7 @@ HomeTodo formatHomeTodo(
       timeLabel: label,
       sortTime: startTime ?? dueTime ?? now,
       deadline: dueTime,
-      startsAt: startTime,
-      endsAt: endTime,
+      timeWindow: (start: startTime, end: endTime),
       soon: entry.soon,
       local: true,
       color: local.content.color,
@@ -230,8 +230,7 @@ HomeTodo formatHomeTodo(
     timeLabel: label,
     sortTime: display(entry.sortTime!.rfc3339)!,
     deadline: due,
-    startsAt: start,
-    endsAt: end,
+    timeWindow: (start: start, end: end),
     soon: entry.soon,
     navigation: navigation,
     signinAction: signinAction,

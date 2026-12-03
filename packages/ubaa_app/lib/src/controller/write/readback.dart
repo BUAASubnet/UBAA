@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart';
 import 'package:meta/meta.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_app/src/contracts/backend.dart';
-import 'package:ubaa_app/src/contracts/write_readback.dart';
+import 'package:ubaa_app/src/contracts/write/readback.dart';
 import '../state/models.dart' show WriteReadbackRead;
 import '../state/state.dart' show ControllerState;
 import '../state/types.dart' show AppPhase;
