@@ -1,7 +1,7 @@
 //! 课堂 PPT 并发拉取、本地智能清洗（签到页/黑屏/连续重复页）与无损 PDF 打包。
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{Cursor, Write as _};
+use std::io::Cursor;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -547,20 +547,10 @@ fn build_and_write_pdf(
     let catalog = doc.add_object(dictionary! { "Type" => "Catalog", "Pages" => root_pages_id });
     doc.trailer.set("Root", catalog);
 
-    let mut pdf_bytes = Vec::new();
-    doc.save_to(&mut pdf_bytes).map_err(|_| {
-        UbaaError::new(
-            ErrorCode::InternalError,
-            ErrorKind::Internal,
-            false,
-            "生成 PPT PDF 文档失败",
-        )
-    })?;
-
-    write_atomic_file(parent, file_name, dest_path, &pdf_bytes)?;
+    let byte_len = write_pdf_atomic(parent, file_name, dest_path, doc)?;
     Ok(ClassroomSlidePdfReceipt {
         page_count,
-        byte_len: u64::try_from(pdf_bytes.len()).unwrap_or(u64::MAX),
+        byte_len,
     })
 }
 
@@ -760,20 +750,40 @@ fn create_temp_pdf_file(parent: &Path, file_name: &str) -> Result<(PathBuf, File
     Err(UbaaError::invalid_input("无法分配 PDF 临时文件"))
 }
 
-fn write_atomic_file(parent: &Path, file_name: &str, dest_path: &Path, body: &[u8]) -> Result<()> {
-    let (temp_path, mut file) = create_temp_pdf_file(parent, file_name)?;
+fn write_pdf_atomic(
+    parent: &Path,
+    file_name: &str,
+    dest_path: &Path,
+    mut doc: Document,
+) -> Result<u64> {
+    let (temp_path, file) = create_temp_pdf_file(parent, file_name)?;
     let guard = TempFileGuard::new(temp_path.clone());
-    file.write_all(body)
-        .and_then(|()| file.flush())
-        .and_then(|()| file.sync_all())
+    let mut writer = std::io::BufWriter::new(file);
+    doc.save_to(&mut writer).map_err(|_| {
+        UbaaError::new(
+            ErrorCode::InternalError,
+            ErrorKind::Internal,
+            false,
+            "生成 PPT PDF 文档失败",
+        )
+    })?;
+    drop(doc);
+    let file = writer
+        .into_inner()
         .map_err(|_| UbaaError::invalid_input("写入 PDF 文件失败"))?;
+    file.sync_all()
+        .map_err(|_| UbaaError::invalid_input("写入 PDF 文件失败"))?;
+    let byte_len = file
+        .metadata()
+        .map_err(|_| UbaaError::invalid_input("写入 PDF 文件失败"))?
+        .len();
     drop(file);
     if fs::symlink_metadata(dest_path).is_ok() {
         validate_non_symlink_existing_file(dest_path, "目标 PDF 路径不能是符号链接或目录")?;
     }
     fs::rename(&temp_path, dest_path).map_err(|_| UbaaError::invalid_input("保存 PDF 文件失败"))?;
     guard.persist();
-    Ok(())
+    Ok(byte_len)
 }
 
 #[cfg(test)]

@@ -37,7 +37,9 @@ macro_rules! read_with_fallback {
             .run_read($resolution.mode, fast_connect, Box::pin(async { $read }))
             .await;
         if $resolution.mode == crate::domain::ConnectionMode::WebVpn {
-            $client.observe_webvpn_read(&result, confirms_success(&result));
+            $client
+                .observe_webvpn_read(&result, confirms_success(&result))
+                .await;
         }
         let campus_network_required = result
             .as_ref()
@@ -67,7 +69,9 @@ macro_rules! read_with_fallback {
                 let fallback_result = network
                     .run_read($resolution.mode, false, Box::pin(async { $read }))
                     .await;
-                $client.observe_webvpn_read(&fallback_result, confirms_success(&fallback_result));
+                $client
+                    .observe_webvpn_read(&fallback_result, confirms_success(&fallback_result))
+                    .await;
                 if fallback_result.is_err() && result.is_ok() {
                     (initial_resolution, result)
                 } else {
@@ -163,22 +167,28 @@ impl<'a> RouteExecution<'a> {
 }
 
 impl UbaaClient {
-    pub(super) fn observe_webvpn_read<T>(&self, result: &Result<T>, confirms_success: bool) {
-        let mut domains = self
-            .domain_routes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if result.is_ok() && confirms_success {
-            domains.confirm_recovered(
-                &self.webvpn_runtime.reached_domains,
-                self.webvpn_runtime.network_failure_domain.as_deref(),
-                self.route_now(),
-            );
-        } else if result.as_ref().is_err_and(|error| {
-            error.retryable && matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
-        }) && let Some(domain) = &self.webvpn_runtime.network_failure_domain
-        {
-            domains.forget(domain);
+    pub(super) async fn observe_webvpn_read<T>(&self, result: &Result<T>, confirms_success: bool) {
+        let pending = {
+            let mut domains = self
+                .domain_routes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if result.is_ok() && confirms_success {
+                domains.confirm_recovered(
+                    &self.webvpn_runtime.reached_domains,
+                    self.webvpn_runtime.network_failure_domain.as_deref(),
+                    self.route_now(),
+                );
+            } else if result.as_ref().is_err_and(|error| {
+                error.retryable && matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
+            }) && let Some(domain) = &self.webvpn_runtime.network_failure_domain
+            {
+                domains.forget(domain);
+            }
+            domains.prepare_save()
+        };
+        if let Some(save) = pending {
+            let _ = tokio::task::spawn_blocking(move || save.commit()).await;
         }
     }
     pub(super) async fn prepare_read_fallback<T>(
@@ -356,7 +366,11 @@ impl UbaaClient {
                 resolution: None,
             })?;
         let resolution = resolve_route_async(policy, row, &self.probe).await;
-        self.finish_resolve_operation(operation, policy, resolution)
+        let (result, pending) = self.finish_resolve_operation(operation, policy, resolution);
+        if let Some(save) = pending {
+            let _ = tokio::task::spawn_blocking(move || save.commit()).await;
+        }
+        result
     }
 
     pub(super) fn resolve_operation_sync(
@@ -369,7 +383,11 @@ impl UbaaClient {
             resolution: None,
         })?;
         let resolution = resolve_route(policy, row, self.probe.as_ref());
-        self.finish_resolve_operation(operation, policy, resolution)
+        let (result, pending) = self.finish_resolve_operation(operation, policy, resolution);
+        if let Some(save) = pending {
+            save.commit();
+        }
+        result
     }
 
     fn finish_resolve_operation(
@@ -377,7 +395,11 @@ impl UbaaClient {
         operation: Operation,
         policy: RoutePolicy,
         mut resolution: RouteResolution,
-    ) -> std::result::Result<RouteResolution, RoutedError> {
+    ) -> (
+        std::result::Result<RouteResolution, RoutedError>,
+        Option<domains::PendingDomainSave>,
+    ) {
+        let mut pending = None;
         if policy == RoutePolicy::Auto {
             let mut domains = self
                 .domain_routes
@@ -385,6 +407,7 @@ impl UbaaClient {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if resolution.diagnostic.network == crate::connection::NetworkState::Campus {
                 domains.campus();
+                pending = domains.prepare_save();
             } else if resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
                 && domains::off_campus_requires_webvpn(operation)
             {
@@ -433,12 +456,12 @@ impl UbaaClient {
             } else {
                 UbaaError::library_webvpn_unsupported()
             };
-            return Err(routed_error(error, resolution));
+            return (Err(routed_error(error, resolution)), pending);
         }
         if !self.route_is_ready(resolution.mode) {
-            return Err(routed_error(authentication_required(), resolution));
+            return (Err(routed_error(authentication_required(), resolution)), pending);
         }
-        Ok(resolution)
+        (Ok(resolution), pending)
     }
 
     /// 写入的确认路线与运行时选择共享同一次解析，不能在校验后再次探测。

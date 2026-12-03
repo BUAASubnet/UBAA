@@ -466,6 +466,25 @@ fn 修复二_f2_迟到拒绝不删除清理后写入的同值条目() {
     std::fs::remove_dir_all(path).unwrap();
 }
 
+#[test]
+fn repeated_seeds_without_disk_change_skips_json_reparse() {
+    let path = root("cached-seeds");
+    let persisted = cache(&path);
+    write_route(&persisted, ConnectionMode::Direct);
+    let _ = persisted.seeds(ACCOUNT, ConnectionMode::Direct, NOW);
+
+    let before = crate::session::business_cache::file::file_read_parse_calls();
+    for _ in 0..5 {
+        let _ = persisted.seeds(ACCOUNT, ConnectionMode::Direct, NOW + 1);
+    }
+    assert_eq!(
+        crate::session::business_cache::file::file_read_parse_calls() - before,
+        0,
+        "repeated seeds() without disk change must not reopen/reparse business_session.json"
+    );
+    std::fs::remove_dir_all(path).unwrap();
+}
+
 #[cfg(feature = "test-contract")]
 #[path = "business_cache_fix2_tests/facade_cases.rs"]
 mod facade_cases;

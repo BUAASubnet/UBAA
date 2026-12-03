@@ -39,6 +39,18 @@ pub struct CacheInvalidationReport {
     pub cancelled_reads: u64,
 }
 impl CacheInvalidation {
+    fn exact_entry_query(&self) -> Option<CacheQuery> {
+        match self {
+            Self::Signin { date } => Some(CacheQuery::SigninToday { date: date.clone() }),
+            Self::Evaluation => Some(CacheQuery::EvaluationCurrent),
+            _ => None,
+        }
+    }
+
+    const fn matches_no_entries(&self) -> bool {
+        matches!(self, Self::Library)
+    }
+
     /// 沿原课堂读取的校园日期确定关联范围，不从宿主时区或展示名称推断。
     #[must_use]
     pub fn signin_today() -> Self {
@@ -151,6 +163,16 @@ impl CacheInvalidation {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_ENTRY_DECRYPTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(in crate::cache) fn invalidate_entry_decrypt_calls() -> usize {
+    TEST_ENTRY_DECRYPTS.with(std::cell::Cell::get)
+}
+
 pub(super) fn scope_aad(key: &[u8]) -> Vec<u8> {
     [b"ubaa.cache.request.scope.v1\0".as_slice(), key].concat()
 }
@@ -175,27 +197,46 @@ impl OfflineRepository {
             self.generation,
         )?)?;
         impact.validate()?;
-        let entries = read_rows(&tx, "SELECT key, body FROM entries")?;
-        let requests = read_rows(&tx, "SELECT key, scope FROM requests")?;
         let mut report = CacheInvalidationReport {
             removed_entries: 0,
             cancelled_reads: 0,
         };
-        for (key, body) in entries {
-            // 无法读取的旧条目仍由原单条读取隔离，不妨碍其他合法范围失效。
-            let Ok(record) = self.crypto.open::<StoredScope>(&body, &key) else {
-                continue;
-            };
-            if self.crypto.index(&(&self.account, &record.scope.query))? != key {
-                continue;
+        if let Some(target_query) = impact.exact_entry_query() {
+            let key = self.crypto.index(&(&self.account, &target_query))?;
+            if let Some(body) = super::load_body(&tx, &key)? {
+                #[cfg(test)]
+                TEST_ENTRY_DECRYPTS.with(|count| count.set(count.get() + 1));
+                if let Ok(record) = self.crypto.open::<StoredScope>(&body, &key)
+                    && self.crypto.index(&(&self.account, &record.scope.query))? == key
+                    && impact.affects(&record.scope.query)
+                {
+                    tx.execute("DELETE FROM entries WHERE key=?1", [&key])
+                        .map_err(CacheError::from)?;
+                    self.pending_accessed.remove(&key);
+                    report.removed_entries += 1;
+                }
             }
-            if impact.affects(&record.scope.query) {
-                tx.execute("DELETE FROM entries WHERE key=?1", [&key])
-                    .map_err(CacheError::from)?;
-                self.pending_accessed.remove(&key);
-                report.removed_entries += 1;
+        } else if !impact.matches_no_entries() {
+            let entries = read_rows(&tx, "SELECT key, body FROM entries")?;
+            for (key, body) in entries {
+                #[cfg(test)]
+                TEST_ENTRY_DECRYPTS.with(|count| count.set(count.get() + 1));
+                // 无法读取的旧条目仍由原单条读取隔离，不妨碍其他合法范围失效。
+                let Ok(record) = self.crypto.open::<StoredScope>(&body, &key) else {
+                    continue;
+                };
+                if self.crypto.index(&(&self.account, &record.scope.query))? != key {
+                    continue;
+                }
+                if impact.affects(&record.scope.query) {
+                    tx.execute("DELETE FROM entries WHERE key=?1", [&key])
+                        .map_err(CacheError::from)?;
+                    self.pending_accessed.remove(&key);
+                    report.removed_entries += 1;
+                }
             }
         }
+        let requests = read_rows(&tx, "SELECT key, scope FROM requests")?;
         for (key, body) in requests {
             let scope: CacheScope = self.crypto.open(&body, &scope_aad(&key))?;
             if self.crypto.index(&(&self.account, &scope.query))? != key {

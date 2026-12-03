@@ -883,6 +883,8 @@ pub use rebuild::CacheRecovery;
 
 mod invalidation;
 
+#[cfg(test)]
+pub(super) use invalidation::invalidate_entry_decrypt_calls;
 pub use invalidation::{CacheInvalidation, CacheInvalidationReport};
 
 mod readback;

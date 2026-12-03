@@ -1024,3 +1024,55 @@ fn read_hit_does_not_write_database_or_fsync_while_preserving_lru_retention() {
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn invalidate_skips_unrelated_entry_decryption() {
+    let root = root();
+    let mut repo =
+        OfflineRepository::open(&root, ACCOUNT, CacheKey::new([7; 32]), CacheLimits::default())
+            .unwrap();
+    for day in 1..=6 {
+        let scope = CacheScope {
+            route: ConnectionMode::Direct,
+            query: CacheQuery::ScheduleToday {
+                date: format!("2026-04-0{day}"),
+            },
+        };
+        let t = repo.begin_read(scope).unwrap();
+        repo.publish(&t, CachePayload::Today(vec![]), 10, CacheCompleteness::Complete)
+            .unwrap();
+    }
+    let signin_scope = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::SigninToday {
+            date: "20260401".into(),
+        },
+    };
+    let t = repo.begin_read(signin_scope.clone()).unwrap();
+    repo.publish(
+        &t,
+        CachePayload::SigninToday(vec![]),
+        10,
+        CacheCompleteness::Complete,
+    )
+    .unwrap();
+
+    let before = super::store::invalidate_entry_decrypt_calls();
+    let report = repo
+        .invalidate(
+            ConnectionMode::Direct,
+            &CacheInvalidation::Signin {
+                date: "20260401".into(),
+            },
+        )
+        .unwrap();
+    assert_eq!(report.removed_entries, 1);
+    assert!(
+        super::store::invalidate_entry_decrypt_calls() - before <= 1,
+        "targeted Signin invalidation must not decrypt unrelated cache entries"
+    );
+    assert!(repo.read(&signin_scope, 20).unwrap().is_none());
+
+    drop(repo);
+    std::fs::remove_dir_all(root).unwrap();
+}

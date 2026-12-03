@@ -201,6 +201,7 @@ struct State {
     writer: writer::Writer,
     conflicted: bool,
     pending_revocation: Option<RevocationRoutes>,
+    cached_file: Option<(file::FileStamp, Option<file::Document>)>,
     #[cfg(test)]
     before_revocation: Option<Box<dyn FnOnce() + Send>>,
     #[cfg(test)]
@@ -299,17 +300,29 @@ impl BusinessSessionCache {
                 .as_ref()
                 .is_some_and(|job| !job.load(Ordering::Acquire))
         });
-        let Ok(mut document) = self.file.read() else {
-            tracing::warn!("业务会话缓存读取失败");
-            state.invalidate(route);
-            return (
-                BusinessCacheStamp {
-                    generation,
-                    nonce: None,
-                },
-                state.route(route).entries.clone(),
-            );
+        let prev_stamp = state.cached_file.as_ref().map(|(stamp, _)| stamp);
+        let read_result = match self.file.read_if_changed(prev_stamp) {
+            Ok(result) => result,
+            Err(_) => {
+                tracing::warn!("业务会话缓存读取失败");
+                state.cached_file = None;
+                state.invalidate(route);
+                return (
+                    BusinessCacheStamp {
+                        generation,
+                        nonce: None,
+                    },
+                    state.route(route).entries.clone(),
+                );
+            }
         };
+        if let file::CachedRead::Updated(stamp, doc) = read_result {
+            state.cached_file = Some((stamp, doc));
+        }
+        let mut document = state
+            .cached_file
+            .as_ref()
+            .and_then(|(_, doc)| doc.clone());
         let observed = (
             document.as_ref().and_then(|document| document.nonce(route)),
             document
