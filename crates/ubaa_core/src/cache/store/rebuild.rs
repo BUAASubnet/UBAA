@@ -41,7 +41,7 @@ impl OfflineRepository {
         // VACUUM提交后仍持独占锁，避免其他连接观察空库并生成另一个控制记录。
         db.execute_batch("PRAGMA locking_mode=EXCLUSIVE;")
             .map_err(CacheError::from)?;
-        let crypto = Crypto::new(key);
+        let crypto = Crypto::from(key);
         let account = account.to_ascii_lowercase();
         match initialize_database(&mut db, &crypto, &account, limits) {
             Ok(generation) => {

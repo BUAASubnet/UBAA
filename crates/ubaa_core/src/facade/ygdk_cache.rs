@@ -162,59 +162,19 @@ impl UbaaClient {
         let (data, complete) = match self.finish_routed(resolution, result) {
             Ok(result) => result.data,
             Err(error) => {
-                if let (Some(ticket), Some(parent)) = (ticket, selection_ticket.clone()) {
-                    let cache_clone = cache.clone();
-                    let _ = tokio::task::spawn_blocking(move || {
-                        fail_page(&cache_clone, &ticket, &parent, fetched_at);
-                        cache_clone.failure(&parent, fetched_at);
-                    })
-                    .await;
-                } else if let Some(parent) = selection_ticket {
-                    cache.failure_async(parent, fetched_at).await;
-                }
+                fail_records_page_async(cache, ticket, selection_ticket, fetched_at).await;
                 return Err(OfflineReadError::Read(error));
             }
         };
-        let mut publication = None;
-        let mut selection_saved = false;
-        if let (Some(ticket), Some(parent)) = (ticket, selection_ticket) {
-            let cache_clone = cache.clone();
-            let data_clone = data.clone();
-            let selection_clone = selection.clone();
-            let ticket_clone = ticket.clone();
-            let parent_clone = parent.clone();
-            let result = tokio::task::spawn_blocking(move || {
-                let res = publish(
-                    &cache_clone,
-                    &ticket_clone,
-                    &parent_clone,
-                    &data_clone,
-                    &selection_clone,
-                    complete,
-                    fetched_at,
-                );
-                if let Err(error) = &res
-                    && !matches!(error, CacheError::Inactive | CacheError::Superseded)
-                {
-                    fail_page(&cache_clone, &ticket_clone, &parent_clone, fetched_at);
-                }
-                res
-            })
-            .await
-            .map_err(|_| OfflineReadError::Cache(CacheError::Unavailable))?;
-            match result {
-                Ok(value) => {
-                    publication = Some(value);
-                    selection_saved = true;
-                }
-                Err(error @ (CacheError::Inactive | CacheError::Superseded)) => {
-                    return Err(OfflineReadError::Cache(error));
-                }
-                Err(error) => {
-                    save_error = Some(error);
-                }
-            }
-        }
+        let (publication, selection_saved) = finish_records_page_async(
+            cache,
+            (ticket, selection_ticket),
+            &data,
+            &selection,
+            (complete, fetched_at),
+            &mut save_error,
+        )
+        .await?;
         Ok(YgdkRecordsRefresh {
             result: OfflineRefresh {
                 data,
@@ -247,6 +207,69 @@ fn verify_identity(
 }
 
 /// 数据页与分类票据在同一事务内核对；索引只在已有合法数据页后更新。
+async fn fail_records_page_async(
+    cache: &OfflineCache,
+    ticket: Option<CacheReadTicket>,
+    selection_ticket: Option<CacheReadTicket>,
+    fetched_at: i64,
+) {
+    if let (Some(ticket), Some(parent)) = (ticket, selection_ticket.clone()) {
+        let cache_clone = cache.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            fail_page(&cache_clone, &ticket, &parent, fetched_at);
+            cache_clone.failure(&parent, fetched_at);
+        })
+        .await;
+    } else if let Some(parent) = selection_ticket {
+        cache.failure_async(parent, fetched_at).await;
+    }
+}
+
+async fn finish_records_page_async(
+    cache: &OfflineCache,
+    tickets: (Option<CacheReadTicket>, Option<CacheReadTicket>),
+    data: &YgdkRecordsPage,
+    selection: &CachedYgdkRecordsSelection,
+    (complete, fetched_at): (bool, i64),
+    save_error: &mut Option<CacheError>,
+) -> Result<(Option<CachePublication>, bool), OfflineReadError> {
+    let (Some(ticket), Some(parent)) = tickets else {
+        return Ok((None, false));
+    };
+    let cache = cache.clone();
+    let data = data.clone();
+    let selection = selection.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let res = publish(
+            &cache,
+            &ticket,
+            &parent,
+            &data,
+            &selection,
+            complete,
+            fetched_at,
+        );
+        if let Err(error) = &res
+            && !matches!(error, CacheError::Inactive | CacheError::Superseded)
+        {
+            fail_page(&cache, &ticket, &parent, fetched_at);
+        }
+        res
+    })
+    .await
+    .map_err(|_| OfflineReadError::Cache(CacheError::Unavailable))?;
+    match result {
+        Ok(value) => Ok((Some(value), true)),
+        Err(error @ (CacheError::Inactive | CacheError::Superseded)) => {
+            Err(OfflineReadError::Cache(error))
+        }
+        Err(error) => {
+            *save_error = Some(error);
+            Ok((None, false))
+        }
+    }
+}
+
 fn publish(
     cache: &OfflineCache,
     ticket: &CacheReadTicket,

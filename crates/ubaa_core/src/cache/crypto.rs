@@ -32,7 +32,7 @@ pub(crate) struct Crypto {
     decrypt_calls: Arc<AtomicUsize>,
 }
 impl Crypto {
-    pub fn new(key: CacheKey) -> Self {
+    pub fn from_ref(key: &CacheKey) -> Self {
         let cipher = Aes256Gcm::new_from_slice(key.0.as_ref())
             .expect("CacheKey is always 256 bits");
         let mut index_mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key.0.as_ref())
@@ -45,6 +45,15 @@ impl Crypto {
             decrypt_calls: Arc::new(AtomicUsize::new(0)),
         }
     }
+}
+
+impl From<CacheKey> for Crypto {
+    fn from(key: CacheKey) -> Self {
+        Self::from_ref(&key)
+    }
+}
+
+impl Crypto {
 
     #[cfg(test)]
     pub(crate) fn decrypt_count(&self) -> usize {
@@ -108,7 +117,7 @@ mod tests {
 
     #[test]
     fn 读取既有格式的密文并保持索引一致() {
-        let crypto = Crypto::new(CacheKey::new([7; 32]));
+        let crypto = Crypto::from(CacheKey::new([7; 32]));
         let value = serde_json::json!({"value": "缓存"});
         // 独立 AES-GCM 实现生成，顺序为 nonce、密文和认证标签。
         let sealed = hex::decode(

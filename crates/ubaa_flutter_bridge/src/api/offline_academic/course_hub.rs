@@ -1,6 +1,6 @@
 use super::{
     BridgeConnectionMode, BridgeError, BridgeOfflineCache, BridgeWeek, BridgeWeeklySchedule,
-    cache_error, core, local_task, map_weekly_schedule, map_weeks,
+    cache_error, local_task, map_weekly_schedule, map_weeks,
 };
 
 #[derive(Clone, Debug)]
@@ -80,6 +80,7 @@ impl BridgeOfflineCache {
 
 #[cfg(test)]
 mod tests {
+    use super::super::core;
     use super::*;
 
     #[test]

@@ -403,7 +403,7 @@ async fn 首页批次内多个读组并行时只取票验票一次() {
         let validated = transport.validations.load(Ordering::SeqCst);
         let gate = Arc::new(Gate::default());
         *transport.gate.lock().unwrap() = Some(gate.clone());
-        let (first, second, _) = tokio::time::timeout(test_timeout::TEST_HANG_TIMEOUT, async {
+        let (first, second, ()) = tokio::time::timeout(test_timeout::TEST_HANG_TIMEOUT, async {
             tokio::join!(
                 first.recover_required_session(ReadonlyFeature::Schedule),
                 second.recover_required_session(ReadonlyFeature::Signin),

@@ -522,6 +522,13 @@ fn probe_async_runs_off_tokio_worker_and_is_cancellation_safe() {
         }
     }
 
+    struct ArcProbe(Arc<BlockingThreadProbe>);
+    impl GatewayProbe for ArcProbe {
+        fn probe(&self, budget: Duration) -> NetworkState {
+            self.0.probe(budget)
+        }
+    }
+
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -540,13 +547,6 @@ fn probe_async_runs_off_tokio_worker_and_is_cancellation_safe() {
             release: Arc::clone(&release),
             released: Arc::clone(&released),
         });
-
-        struct ArcProbe(Arc<BlockingThreadProbe>);
-        impl GatewayProbe for ArcProbe {
-            fn probe(&self, budget: Duration) -> NetworkState {
-                self.0.probe(budget)
-            }
-        }
 
         let probe = Arc::new(CachingGatewayProbe::new(
             ArcProbe(Arc::clone(&inner)),

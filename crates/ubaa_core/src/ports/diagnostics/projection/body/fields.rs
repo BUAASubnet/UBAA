@@ -28,7 +28,7 @@ struct NodeSeed<'p, 'de> {
     path: &'p mut Vec<Option<Cow<'de, str>>>,
 }
 
-impl<'p, 'de> NodeSeed<'p, 'de> {
+impl NodeSeed<'_, '_> {
     fn allows(&self, value: &Value) -> bool {
         if self.path.len() > 4 {
             return false;

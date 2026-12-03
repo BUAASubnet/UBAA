@@ -331,7 +331,7 @@ impl FileSessionStore {
         let deadline = Instant::now() + Duration::from_secs(2);
         let process_guard = loop {
             match self.process_lock.try_write() {
-                Ok(guard) => break SessionProcessLock::Write(guard),
+                Ok(guard) => break SessionProcessLock::Write { _guard: guard },
                 Err(TryLockError::Poisoned(_)) => {
                     return Err(session_error("session process lock is unavailable"));
                 }
@@ -357,7 +357,7 @@ impl FileSessionStore {
         let deadline = Instant::now() + Duration::from_secs(2);
         let process_guard = loop {
             match self.process_lock.try_read() {
-                Ok(guard) => break SessionProcessLock::Read(guard),
+                Ok(guard) => break SessionProcessLock::Read { _guard: guard },
                 Err(TryLockError::Poisoned(_)) => {
                     return Err(session_error("session process lock is unavailable"));
                 }

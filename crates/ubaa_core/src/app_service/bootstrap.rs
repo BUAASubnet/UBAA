@@ -141,15 +141,15 @@ impl AppService {
         })
     }
 
-    /// 检查当前渠道、安装包版本和共享同意状态，不读取公告或发出请求。
-    ///
-    /// # Errors
-    /// 读取安装级存储失败时返回错误。
     #[cfg(test)]
     pub(crate) fn gate_query_count(&self) -> usize {
         self.store.gate_query_count()
     }
 
+    /// 检查当前渠道、安装包版本和共享同意状态，不读取公告或发出请求。
+    ///
+    /// # Errors
+    /// 读取安装级存储失败时返回错误。
     pub fn update_gate_active(&self) -> AppServiceResult<bool> {
         let Some(config) = self.config.available() else {
             return Ok(false);

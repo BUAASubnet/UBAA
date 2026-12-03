@@ -49,7 +49,7 @@ mod campus;
 pub use campus::{CachedCampusItem, CachedCampusMetrics};
 
 mod schedule;
-pub(crate) use schedule::project_imported_schedule_ref;
+pub(crate) use schedule::project_imported_schedule;
 pub use schedule::CachedSemesterSchedule;
 
 #[path = "academic/baseline.rs"]

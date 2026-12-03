@@ -1,5 +1,5 @@
 //! 普通缓存刷新的账号检查、失败记录和发布收尾。
-use super::{OfflineCache, OfflineReadError, OfflineRefresh, begin_refresh, begin_refresh_async};
+use super::{OfflineCache, OfflineReadError, OfflineRefresh, begin_refresh_async};
 use crate::cache::{
     CacheCompleteness, CacheError, CachePayload, CachePublication, CacheQuery, CacheReadTicket,
     CacheRecord, CacheResult, CacheScope, SharedReadRecovery,
@@ -80,27 +80,6 @@ impl UbaaClient {
             save_error,
         })
     }
-
-    /// 调用方已持有指定路线并核验缓存身份。
-    #[allow(dead_code)]
-    pub(in crate::facade) fn prepare_resolved_cached_refresh(
-        cache: &OfflineCache,
-        resolution: RouteResolution,
-        query: CacheQuery,
-    ) -> Result<CacheRefresh<'_>, OfflineReadError> {
-        let scope = CacheScope {
-            route: resolution.mode,
-            query,
-        };
-        let (ticket, save_error) = begin_refresh(cache, scope.clone())?;
-        Ok(CacheRefresh {
-            cache,
-            resolution,
-            scope,
-            ticket,
-            save_error,
-        })
-    }
 }
 
 impl CacheRefresh<'_> {
@@ -126,28 +105,6 @@ impl CacheRefresh<'_> {
                 Err(OfflineReadError::Read(error))
             }
         }
-    }
-
-    #[allow(dead_code)]
-    pub(in crate::facade) fn read_result<T>(
-        &mut self,
-        result: RoutedResult<T>,
-    ) -> Result<T, OfflineReadError> {
-        result
-            .map(|result| {
-                self.resolution = result.resolution;
-                self.scope.route = result.resolution.mode;
-                if let Some(ticket) = &mut self.ticket {
-                    ticket.set_source_route(result.resolution.mode);
-                }
-                result.data
-            })
-            .map_err(|error| {
-                if let Some(ticket) = &self.ticket {
-                    self.cache.failure(ticket, chrono::Utc::now().timestamp());
-                }
-                OfflineReadError::Read(error)
-            })
     }
 
     pub(in crate::facade) async fn finish_async<T: Send + 'static>(
@@ -249,36 +206,6 @@ impl CacheRefresh<'_> {
         } else {
             run()
         }
-    }
-
-    #[allow(dead_code)]
-    pub(in crate::facade) fn finish<T>(
-        self,
-        data: T,
-        complete: bool,
-        payload: fn(&T) -> CachePayload,
-    ) -> Result<CachedRefresh<T>, OfflineReadError> {
-        self.finish_projected(data, complete, payload, None)
-    }
-
-    /// 仅显式接入的只读查询可用较新结果替换本次在线结果。
-    #[allow(dead_code)]
-    pub(in crate::facade) fn finish_shared<T>(
-        self,
-        data: T,
-        complete: bool,
-        payload: fn(&T) -> CachePayload,
-        from_cache: fn(CachePayload) -> CacheResult<T>,
-    ) -> Result<CachedRefresh<T>, OfflineReadError> {
-        self.finish_projected(
-            data,
-            complete,
-            payload,
-            Some(SharedProjection {
-                encode: payload,
-                decode: from_cache,
-            }),
-        )
     }
 
     fn finish_projected<T>(

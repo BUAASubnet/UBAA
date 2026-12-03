@@ -253,24 +253,41 @@ fn agenda_source_in_batch(
                 collect(batch.read(&page_scope, now)?, page_scope, state, records);
             }
         }
-        feature => {
-            let query = match feature {
-                ReadonlyFeature::Bykc => CacheQuery::BykcChosen,
-                ReadonlyFeature::Judge => CacheQuery::JudgeSummaries {
-                    include_expired: false,
-                },
-                ReadonlyFeature::Signin => CacheQuery::SigninToday {
-                    date: q.now.datetime.format("%Y%m%d").to_string(),
-                },
-                ReadonlyFeature::Exam if q.term.trim().is_empty() => return Ok(()),
-                ReadonlyFeature::Exam => CacheQuery::Exams {
-                    term: q.term.clone(),
-                },
-                _ => return Err(CacheError::InvalidInput),
-            };
-            let scope = scope(query);
+        ReadonlyFeature::Bykc => {
+            let scope = scope(CacheQuery::BykcChosen);
             collect(batch.read(&scope, now)?, scope, state, records);
         }
+        ReadonlyFeature::Judge => {
+            let scope = scope(CacheQuery::JudgeSummaries {
+                include_expired: false,
+            });
+            collect(batch.read(&scope, now)?, scope, state, records);
+        }
+        ReadonlyFeature::Signin => {
+            let scope = scope(CacheQuery::SigninToday {
+                date: q.now.datetime.format("%Y%m%d").to_string(),
+            });
+            collect(batch.read(&scope, now)?, scope, state, records);
+        }
+        ReadonlyFeature::Exam => {
+            if !q.term.trim().is_empty() {
+                let scope = scope(CacheQuery::Exams {
+                    term: q.term.clone(),
+                });
+                collect(batch.read(&scope, now)?, scope, state, records);
+            }
+        }
+        ReadonlyFeature::Portal
+        | ReadonlyFeature::Network
+        | ReadonlyFeature::Finance
+        | ReadonlyFeature::Ihome
+        | ReadonlyFeature::HealthCloud
+        | ReadonlyFeature::LibBook
+        | ReadonlyFeature::Library
+        | ReadonlyFeature::Grades
+        | ReadonlyFeature::Classroom
+        | ReadonlyFeature::SpocClassroom
+        | ReadonlyFeature::Evaluation => return Err(CacheError::InvalidInput),
     }
     Ok(())
 }
@@ -356,7 +373,7 @@ fn agenda_schedule_record_in_batch(
     let Some(imported) = imported else {
         return Ok(None);
     };
-    crate::cache::project_imported_schedule_ref(imported, scope.clone(), now)
+    crate::cache::project_imported_schedule(imported, scope.clone(), now)
 }
 fn collect(
     record: Option<CacheRecord>,

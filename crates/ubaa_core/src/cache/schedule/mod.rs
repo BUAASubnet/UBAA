@@ -339,21 +339,12 @@ impl OfflineRepository {
         else {
             return Ok(None);
         };
-        project_imported_schedule(record, scope, now)
+        project_imported_schedule(&record, scope, now)
     }
 }
 
-/// 用精确查询自己的观察修订与时间投影完整导入，可供已持有事务的调用者使用。
-pub(super) fn project_imported_schedule(
-    record: CacheRecord,
-    scope: CacheScope,
-    now: i64,
-) -> CacheResult<Option<CacheRecord>> {
-    project_imported_schedule_ref(&record, scope, now)
-}
-
 /// 借用已解密的 `ImportedSchedules` 记录投影指定周次或学期视图，避免重复解密或克隆全量向量。
-pub(crate) fn project_imported_schedule_ref(
+pub(crate) fn project_imported_schedule(
     record: &CacheRecord,
     scope: CacheScope,
     now: i64,

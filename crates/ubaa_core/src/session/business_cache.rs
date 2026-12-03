@@ -301,20 +301,17 @@ impl BusinessSessionCache {
                 .is_some_and(|job| !job.load(Ordering::Acquire))
         });
         let prev_stamp = state.cached_file.as_ref().map(|(stamp, _)| stamp);
-        let read_result = match self.file.read_if_changed(prev_stamp) {
-            Ok(result) => result,
-            Err(_) => {
-                tracing::warn!("业务会话缓存读取失败");
-                state.cached_file = None;
-                state.invalidate(route);
-                return (
-                    BusinessCacheStamp {
-                        generation,
-                        nonce: None,
-                    },
-                    state.route(route).entries.clone(),
-                );
-            }
+        let Ok(read_result) = self.file.read_if_changed(prev_stamp) else {
+            tracing::warn!("业务会话缓存读取失败");
+            state.cached_file = None;
+            state.invalidate(route);
+            return (
+                BusinessCacheStamp {
+                    generation,
+                    nonce: None,
+                },
+                state.route(route).entries.clone(),
+            );
         };
         if let file::CachedRead::Updated(stamp, doc) = read_result {
             state.cached_file = Some((stamp, doc));

@@ -186,39 +186,39 @@ impl OfflineCache {
             query: CacheQuery::ImportedSchedules,
         };
         imported_scope.validate()?;
-        let weeks_scope = CacheScope {
+        let term_weeks_scope = CacheScope {
             route,
             query: CacheQuery::ScheduleWeeks {
                 term: term.to_owned(),
             },
         };
-        weeks_scope.validate()?;
+        term_weeks_scope.validate()?;
         let Some(imported) = self.read(&imported_scope, now)? else {
             return Ok(Vec::new());
         };
-        let Some(weeks_record) =
-            crate::cache::project_imported_schedule_ref(&imported, weeks_scope, now)?
+        let Some(term_weeks_record) =
+            crate::cache::project_imported_schedule(&imported, term_weeks_scope, now)?
         else {
             return Ok(Vec::new());
         };
-        let CachePayload::Weeks(weeks) = weeks_record.payload else {
+        let CachePayload::Weeks(weeks) = term_weeks_record.payload else {
             return Err(CacheError::Corrupt);
         };
         let mut pairs = Vec::with_capacity(weeks.len());
         for week in weeks {
-            let week_scope = CacheScope {
+            let single_week_scope = CacheScope {
                 route,
                 query: CacheQuery::ScheduleWeek {
                     term: term.to_owned(),
                     week: week.serial_number,
                 },
             };
-            let Some(week_record) =
-                crate::cache::project_imported_schedule_ref(&imported, week_scope, now)?
+            let Some(single_week_record) =
+                crate::cache::project_imported_schedule(&imported, single_week_scope, now)?
             else {
                 return Ok(Vec::new());
             };
-            let CachePayload::Week(schedule) = week_record.payload else {
+            let CachePayload::Week(schedule) = single_week_record.payload else {
                 return Err(CacheError::Corrupt);
             };
             pairs.push((week, schedule));

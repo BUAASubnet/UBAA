@@ -43,7 +43,12 @@ impl CacheInvalidation {
         match self {
             Self::Signin { date } => Some(CacheQuery::SigninToday { date: date.clone() }),
             Self::Evaluation => Some(CacheQuery::EvaluationCurrent),
-            _ => None,
+            Self::Bykc { .. }
+            | Self::LibBook { .. }
+            | Self::Cgyy { .. }
+            | Self::Ygdk { .. }
+            | Self::Library
+            | Self::Spoc { .. } => None,
         }
     }
 

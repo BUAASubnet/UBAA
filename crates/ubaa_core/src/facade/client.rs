@@ -187,14 +187,9 @@ impl UbaaClient {
         let config = RouteConfig::load(config_dir).map_err(|error| {
             error.with_initialization_failure(InitializationFailure::Configuration)
         })?;
-        let transport = || {
-            ReqwestTransport::new().map_err(|error| {
-                error.with_initialization_failure(InitializationFailure::ComponentUnavailable)
-            })
-        };
         let mut client = Self::build_with_routing(
-            transport()?,
-            transport()?,
+            ReqwestTransport::new(),
+            ReqwestTransport::new(),
             FileSessionStore::new(config_dir).map_err(|error| {
                 error.with_initialization_failure(InitializationFailure::Session)
             })?,
@@ -204,7 +199,7 @@ impl UbaaClient {
         )
         .map_err(|error| error.with_initialization_failure(InitializationFailure::Session))?;
         client.config_dir = Some(config_dir.to_path_buf());
-        let ibuaa_transport = Arc::new(transport()?);
+        let ibuaa_transport = Arc::new(ReqwestTransport::new());
         let ibuaa_reset = Arc::clone(&ibuaa_transport);
         client.network.on_network_change(Arc::new(move || {
             HttpTransport::reset_connections(ibuaa_reset.as_ref());

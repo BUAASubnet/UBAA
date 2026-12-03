@@ -204,9 +204,10 @@ async fn wait_for_paused_request<F: Future>(
 ) {
     tokio::time::timeout(std::time::Duration::from_secs(2), async {
         loop {
-            if std::future::poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx).is_ready())).await {
-                panic!("future finished before pausing on expected calendar request {expected:?}");
-            }
+            assert!(
+                !std::future::poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx).is_ready())).await,
+                "future finished before pausing on expected calendar request {expected:?}"
+            );
             if calendar_requests(transport) == expected {
                 return;
             }
@@ -293,7 +294,7 @@ async fn 跨路校历核验遇到401仍降级并作废首页身份复用() {
         .await
         .unwrap();
     assert_eq!(alternate.load(Ordering::SeqCst), 1);
-    assert!(calendar_requests(&transport).is_empty());
+    assert_eq!(calendar_requests(&transport), Vec::<String>::new());
     assert_eq!(validation_count(&transport), 1);
 
     client

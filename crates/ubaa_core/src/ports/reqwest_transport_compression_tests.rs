@@ -43,7 +43,6 @@ fn read(body: Vec<u8>) -> (crate::error::Result<super::HttpResponse>, String, St
         .unwrap();
     let result = runtime.block_on(
         ReqwestTransport::new()
-            .unwrap()
             .execute(HttpRequest::get(&url)),
     );
     (result, server.join().unwrap(), url)

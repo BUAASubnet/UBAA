@@ -83,7 +83,7 @@ async fn 云盘导航提示映射为不可重试_core_与_bridge_错误() {
     for error in [
         bridge.ihome_config().await.err().unwrap(),
         bridge.finance_incomes().await.err().unwrap(),
-        bridge.bhpan_login().await.err().unwrap(),
+        Box::pin(bridge.bhpan_login()).await.err().unwrap(),
     ] {
         assert_eq!(error.code, BridgeErrorCode::NetworkError);
         assert!(!error.retryable);

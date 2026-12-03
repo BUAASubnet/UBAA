@@ -158,7 +158,7 @@ impl BridgeClient {
     }
     pub async fn bhpan_login(&self) -> Result<(), BridgeError> {
         self.cancel_bhpan_transfers();
-        catch_panic(async {
+        catch_panic(Box::pin(async {
             let mut g = self.inner.lock().await;
             let result = {
                 let client = g.as_mut().ok_or_else(|| disposed_error())?;
@@ -170,7 +170,7 @@ impl BridgeClient {
             };
             self.inner.clear_readers().await;
             result
-        })
+        }))
         .await
     }
     pub async fn bhpan_read(
@@ -304,7 +304,7 @@ impl BridgeClient {
         .await
     }
     pub async fn bhpan_share_link(&self, share: String) -> Result<String, BridgeError> {
-        catch_panic(async {
+        catch_panic(Box::pin(async {
             let mut g = self
                 .inner
                 .lane(crate::api::read_pool::PrimaryLane::Bhpan)
@@ -319,7 +319,7 @@ impl BridgeClient {
                 )
                 .await
                 .map_err(error)
-        })
+        }))
         .await
     }
     pub async fn bhpan_prepare(

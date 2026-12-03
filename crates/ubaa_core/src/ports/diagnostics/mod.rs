@@ -106,13 +106,17 @@ struct Record {
     bytes: usize,
 }
 
-struct DeferredRecord {
+struct DeferredRequestMeta {
     route: ConnectionMode,
     method: super::HttpMethod,
     url: String,
     address: AddressProjection,
     started_at_unix_ms: u64,
     elapsed_ms: u128,
+}
+
+struct DeferredRecord {
+    meta: DeferredRequestMeta,
     outcome: DeferredOutcome,
 }
 
@@ -129,12 +133,7 @@ enum DeferredOutcome {
 
 impl DeferredRecord {
     fn from_response(
-        route: ConnectionMode,
-        method: super::HttpMethod,
-        url: String,
-        address: AddressProjection,
-        started_at_unix_ms: u64,
-        elapsed_ms: u128,
+        meta: DeferredRequestMeta,
         mode: CaptureMode,
         raw: &HttpResponse,
         capture: &'static str,
@@ -150,12 +149,7 @@ impl DeferredRecord {
             }
         }
         Self {
-            route,
-            method,
-            url,
-            address,
-            started_at_unix_ms,
-            elapsed_ms,
+            meta,
             outcome: DeferredOutcome::Response {
                 response: HttpResponse {
                     status: raw.status,
@@ -182,21 +176,21 @@ impl DeferredRecord {
                 diagnostic.reason.as_ref().map_or(0, String::len)
             }
         };
-        self.url.len() + outcome_bytes + 128
+        self.meta.url.len() + outcome_bytes + 128
     }
 
-    fn into_value(&self, mode: CaptureMode, request_id: u64) -> Value {
+    fn to_value(&self, mode: CaptureMode, request_id: u64) -> Value {
         let mut out = json!({
             "request_id": request_id,
-            "route": self.route,
-            "method": self.method,
-            "url": mode.url(&self.url, self.address),
-            "started_at_unix_ms": self.started_at_unix_ms,
-            "elapsed_ms": self.elapsed_ms,
+            "route": self.meta.route,
+            "method": self.meta.method,
+            "url": mode.url(&self.meta.url, self.meta.address),
+            "started_at_unix_ms": self.meta.started_at_unix_ms,
+            "elapsed_ms": self.meta.elapsed_ms,
         });
         match &self.outcome {
             DeferredOutcome::Response { response, capture } => {
-                out["response"] = mode.response(response, capture, self.address);
+                out["response"] = mode.response(response, capture, self.meta.address);
             }
             DeferredOutcome::TransportError { code, diagnostic } => {
                 out["transport_error"] = json!({"code": code, "diagnostic": diagnostic});
@@ -435,7 +429,7 @@ impl RawDiagnostics {
             .into_iter()
             .filter_map(|(sequence, item)| match item {
                 Ok(text) => serde_json::from_str(&text).ok(),
-                Err(deferred) => Some(deferred.into_value(mode, sequence)),
+                Err(deferred) => Some(deferred.to_value(mode, sequence)),
             })
             .collect();
         let (redacted, scope) = mode.redaction();
@@ -756,34 +750,27 @@ impl<T: HttpTransport> RecordingTransport<T> {
         let timer = Instant::now();
         let result = pending.await;
         if let Some(id) = id {
-            let elapsed_ms = timer.elapsed().as_millis();
+            let meta = DeferredRequestMeta {
+                route: self.route,
+                method,
+                url,
+                address,
+                started_at_unix_ms: started,
+                elapsed_ms: timer.elapsed().as_millis(),
+            };
             match &result {
                 Ok((response, capture)) => {
                     if response.body.len() > MAX_BYTES {
                         self.diagnostics.record_dropped(&id);
                     } else {
-                        let deferred = DeferredRecord::from_response(
-                            self.route,
-                            method,
-                            url,
-                            address,
-                            started,
-                            elapsed_ms,
-                            id.mode,
-                            response,
-                            capture,
-                        );
+                        let deferred =
+                            DeferredRecord::from_response(meta, id.mode, response, capture);
                         self.diagnostics.push_deferred(&id, deferred);
                     }
                 }
                 Err(error) => {
                     let deferred = DeferredRecord {
-                        route: self.route,
-                        method,
-                        url,
-                        address,
-                        started_at_unix_ms: started,
-                        elapsed_ms,
+                        meta,
                         outcome: DeferredOutcome::TransportError {
                             code: error.code,
                             diagnostic: error.diagnostic().clone(),

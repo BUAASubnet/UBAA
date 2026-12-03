@@ -112,7 +112,7 @@ impl OfflineRepository {
         validate_limits(limits)?;
         let path = files::database_path(root, account)?;
         let mut db = open_connection(&path)?;
-        let crypto = Crypto::new(key);
+        let crypto = Crypto::from(key);
         let account = account.to_ascii_lowercase();
         let generation = initialize_database(&mut db, &crypto, &account, limits)?;
         Ok(Self {

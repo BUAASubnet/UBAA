@@ -183,18 +183,15 @@ pub struct ReqwestTransport {
 
 impl ReqwestTransport {
     /// 使用已验证的浏览器 User-Agent 构造生产客户端。
-    ///
-    /// # Errors
-    ///
-    /// 无法构造执行 TLS 校验的客户端时返回内部错误。
-    pub fn new() -> Result<Self> {
-        Ok(Self {
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
             desired_generation: Arc::new(AtomicU64::new(0)),
             state: Arc::new(RwLock::new(VersionedClients {
                 generation: 0,
                 clients: Arc::new(TransportClients::empty()),
             })),
-        })
+        }
     }
 
     #[cfg(test)]
@@ -219,7 +216,7 @@ impl ReqwestTransport {
         }
     }
 
-    pub(in crate::ports) fn current_clients(&self) -> Result<Arc<TransportClients>> {
+    pub(in crate::ports) fn current_clients(&self) -> Arc<TransportClients> {
         let target = self.desired_generation.load(Ordering::Acquire);
         {
             let guard = self
@@ -227,7 +224,7 @@ impl ReqwestTransport {
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if guard.generation == target {
-                return Ok(Arc::clone(&guard.clients));
+                return Arc::clone(&guard.clients);
             }
         }
         let fresh = Arc::new(TransportClients::empty());
@@ -239,7 +236,7 @@ impl ReqwestTransport {
             guard.generation = target;
             guard.clients = fresh;
         }
-        Ok(Arc::clone(&guard.clients))
+        Arc::clone(&guard.clients)
     }
 
     async fn execute_school_request(
@@ -273,7 +270,7 @@ impl HttpTransport for ReqwestTransport {
             HttpMethod::Post => reqwest::Method::POST,
             _ => return Err(UbaaError::invalid_input("下载只支持 GET 或 POST")),
         };
-        let clients = self.current_clients()?;
+        let clients = self.current_clients();
         let mut builder = clients.client().await?.request(method, request.url);
         for (name, value) in request.headers {
             builder = builder.header(name, value);
@@ -306,7 +303,7 @@ impl HttpTransport for ReqwestTransport {
         .await
     }
     async fn execute_with_fast_connect(&self, request: HttpRequest) -> Result<HttpResponse> {
-        let clients = self.current_clients()?;
+        let clients = self.current_clients();
         self.execute_school_request(&clients, true, request).await
     }
     async fn upload(
@@ -327,7 +324,7 @@ impl HttpTransport for ReqwestTransport {
     }
 
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        let clients = self.current_clients()?;
+        let clients = self.current_clients();
         self.execute_school_request(&clients, false, request).await
     }
 
@@ -693,7 +690,7 @@ mod tests {
         let mut sink = crate::ports::StreamSink::new(&dest, 32).unwrap();
         let head = runtime()
             .block_on(
-                ReqwestTransport::new().unwrap().download_stream(
+                ReqwestTransport::new().download_stream(
                     HttpRequest::post(format!("http://{address}/file?id=fixture"), vec![])
                         .with_header("RoleCode", "01"),
                     &mut sink,
@@ -804,7 +801,7 @@ mod tests {
             }
             let _ = stream.write_all(b"0\r\n\r\n");
         });
-        let transport = ReqwestTransport::new().unwrap();
+        let transport = ReqwestTransport::new();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -970,30 +967,30 @@ mod tests {
     #[test]
     fn reset_connections_lazily_rotates_and_coalesces_client_pools() {
         let transport = direct_test_transport();
-        let initial = transport.current_clients().unwrap();
-        let same = transport.current_clients().unwrap();
+        let initial = transport.current_clients();
+        let same = transport.current_clients();
         assert!(Arc::ptr_eq(&initial, &same));
 
         transport.reset_connections();
         transport.reset_connections();
-        let rotated = transport.current_clients().unwrap();
+        let rotated = transport.current_clients();
         assert!(!Arc::ptr_eq(&initial, &rotated));
 
-        let stable = transport.current_clients().unwrap();
+        let stable = transport.current_clients();
         assert!(Arc::ptr_eq(&rotated, &stable));
     }
 
     #[test]
     fn new_and_reset_connections_do_not_eagerly_build_tls_clients() {
-        let transport = ReqwestTransport::new().unwrap();
-        let initial = transport.current_clients().unwrap();
+        let transport = ReqwestTransport::new();
+        let initial = transport.current_clients();
         assert_eq!(
             initial.build_count(),
             0,
             "ReqwestTransport::new must not eagerly construct TLS clients"
         );
         transport.reset_connections();
-        let rotated = transport.current_clients().unwrap();
+        let rotated = transport.current_clients();
         assert_eq!(
             rotated.build_count(),
             0,
