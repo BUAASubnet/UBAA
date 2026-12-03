@@ -48,12 +48,37 @@ void main() {
         );
         expect(visible, [
           for (final feature in FeatureId.values)
-            if (feature != FeatureId.cgyy || campus == CampusArea.beijing)
+            if ((feature != FeatureId.cgyy || campus == CampusArea.beijing) &&
+                ((feature != FeatureId.bykc && feature != FeatureId.ygdk) ||
+                    academic == StudentKind.undergraduate))
               feature,
         ]);
       });
     }
   }
+
+  test('学段未识别时保守显示全部适用功能，包括博雅和阳光打卡', () {
+    expect(
+      featureAudience(FeatureId.bykc).matches(AccountScope.initial),
+      isTrue,
+    );
+    expect(
+      featureAudience(FeatureId.ygdk).matches(AccountScope.initial),
+      isTrue,
+    );
+    expect(
+      featureAudience(FeatureId.bykc).matches(
+        const AccountScope(campusPreference: CampusPreference.hangzhou),
+      ),
+      isTrue,
+    );
+    expect(
+      featureAudience(FeatureId.ygdk).matches(
+        const AccountScope(campusPreference: CampusPreference.hangzhou),
+      ),
+      isTrue,
+    );
+  });
 
   test('学段未知时保留限定学段的入口，已识别后按矩阵筛选', () {
     const audience = FeatureAudience(

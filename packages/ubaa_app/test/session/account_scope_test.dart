@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_app/src/contracts/query.dart';
+import 'package:ubaa_app/ubaa_app.dart' hide FeatureQueryBackend;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import 'completion_boundary_test.dart' show ProbeBackend;
@@ -80,6 +81,56 @@ void main() {
     expect(await controller.rebuildBackend(), isTrue);
     expect(controller.accountScope, replacement.scope);
   });
+
+  test('研究生登录与刷新首页不请求博雅和阳光打卡，识别为研究生后重置既有快照', () async {
+    final backend = _GraduateQueryBackend()
+      ..scope = const AccountScope(
+        academic: StudentKind.graduate,
+        detectedCampus: CampusArea.beijing,
+      );
+    final controller = AppController(backend: backend);
+    addTearDown(controller.dispose);
+    controller.attachHomePresentation();
+
+    await _login(controller, 'synthetic-g');
+    backend.requestedFeatures.clear();
+    backend.requestedQueries.clear();
+    await controller.refreshHomePage();
+
+    expect(backend.requestedFeatures, isNot(contains(FeatureId.ygdk)));
+    expect(
+      backend.requestedQueries.where((entry) => entry.$1 == FeatureId.bykc),
+      isEmpty,
+    );
+    expect(controller.homeState.sources.containsKey(FeatureId.bykc), isFalse);
+    expect(controller.homeState.sources.containsKey(FeatureId.ygdk), isFalse);
+
+    backend.scope = AccountScope.initial;
+    await _login(controller, 'synthetic-u');
+    await controller.refreshHome(only: [FeatureId.bykc, FeatureId.ygdk]);
+    expect(
+      controller.snapshots[FeatureId.bykc]?.status,
+      FeatureLoadStatus.empty,
+    );
+    expect(
+      controller.snapshots[FeatureId.ygdk]?.status,
+      FeatureLoadStatus.empty,
+    );
+
+    backend.scope = const AccountScope(
+      academic: StudentKind.graduate,
+      detectedCampus: CampusArea.beijing,
+    );
+    await controller.syncAccountScope();
+    expect(
+      controller.snapshots[FeatureId.bykc]?.status,
+      FeatureLoadStatus.idle,
+    );
+    expect(
+      controller.snapshots[FeatureId.ygdk]?.status,
+      FeatureLoadStatus.idle,
+    );
+  });
 }
 
 Future<void> _login(
@@ -120,4 +171,24 @@ class _Backend extends ProbeBackend implements AccountScopeBackend {
   @override
   Future<AccountScope> setCampusPreference(CampusPreference preference) async =>
       scope = scope.copyWith(campusPreference: preference);
+}
+
+class _GraduateQueryBackend extends _Backend implements FeatureQueryBackend {
+  final requestedFeatures = <FeatureId>[];
+  final requestedQueries = <(FeatureId, FeatureQuery)>[];
+
+  @override
+  Future<FeatureResult> loadFeature(FeatureId feature) async {
+    requestedFeatures.add(feature);
+    return const FeatureResult.empty();
+  }
+
+  @override
+  Future<FeatureResult> loadFeatureQuery(
+    FeatureId feature,
+    FeatureQuery query,
+  ) async {
+    requestedQueries.add((feature, query));
+    return const FeatureResult.empty();
+  }
 }

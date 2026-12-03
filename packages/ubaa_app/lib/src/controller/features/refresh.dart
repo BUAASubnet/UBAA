@@ -21,10 +21,11 @@ import '../state/types.dart' show AppPhase, SessionRecoveryStatus;
 
 mixin ControllerRefresh on ControllerState {
   Iterable<FeatureId> get _homeRefreshFeatures {
-    if (!internalUsesWeeklyHomeSchedule) return controllerHomeDefaultFeatures;
-    return controllerHomeDefaultFeatures.where(
-      (feature) => feature != FeatureId.schedule,
+    final features = controllerHomeDefaultFeatures.where(
+      (feature) => featureAudience(feature).matches(accountScope),
     );
+    if (!internalUsesWeeklyHomeSchedule) return features;
+    return features.where((feature) => feature != FeatureId.schedule);
   }
 
   @internal

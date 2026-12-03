@@ -1,44 +1,60 @@
-part of 'shell.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
 
-extension BykcPreferences on _UbaaMainShellState {
-  Future<void> _loadBykcFilters() async {
-    final load = widget.onLoadBykcFilters;
-    if (load == null) return;
-    final generation = _accountGeneration;
-    final revision = _bykcFilterRevision;
-    bool current() =>
-        mounted &&
-        generation == _accountGeneration &&
-        revision == _bykcFilterRevision;
+final class BykcFilterPreferences {
+  BykcCourseFilters value = const BykcCourseFilters.defaults();
+  String? error;
+  int _revision = 0;
+
+  void reset() {
+    value = const BykcCourseFilters.defaults();
+    error = null;
+    _revision++;
+  }
+
+  void bumpRevision() => _revision++;
+
+  Future<void> load({
+    required Future<BykcCourseFilters?> Function()? reader,
+    required bool Function() isCurrentAccount,
+    required void Function() notify,
+  }) async {
+    if (reader == null) return;
+    final revision = _revision;
+    bool current() => isCurrentAccount() && revision == _revision;
     try {
-      final value = await load();
+      final loaded = await reader();
       if (current()) {
-        _setBykcFilterState(value ?? const BykcCourseFilters.defaults(), null);
+        value = loaded ?? const BykcCourseFilters.defaults();
+        error = null;
+        notify();
       }
     } on Object {
       if (current()) {
-        _setBykcFilterState(
-          const BykcCourseFilters.defaults(),
-          '博雅筛选读取失败，已恢复默认选择。',
-        );
+        value = const BykcCourseFilters.defaults();
+        error = '博雅筛选读取失败，已恢复默认选择。';
+        notify();
       }
     }
   }
 
-  Future<void> _saveBykcFilters(BykcCourseFilters value) async {
-    final save = widget.onSaveBykcFilters;
-    final generation = _accountGeneration;
-    final revision = ++_bykcFilterRevision;
+  Future<void> save({
+    required BykcCourseFilters next,
+    required Future<void> Function(BykcCourseFilters)? writer,
+    required bool Function() isCurrentAccount,
+    required void Function() notify,
+  }) async {
+    final revision = ++_revision;
     // 选择立即生效；持久化失败也不能撤销用户正在使用的筛选。
-    _setBykcFilterState(value, null);
-    if (save == null) return;
+    value = next;
+    error = null;
+    notify();
+    if (writer == null) return;
     try {
-      await save(value);
+      await writer(next);
     } on Object {
-      if (mounted &&
-          generation == _accountGeneration &&
-          revision == _bykcFilterRevision) {
-        _setBykcFilterState(_bykcFilters, '筛选已生效，但未能保存，下次打开可能恢复原选择。');
+      if (isCurrentAccount() && revision == _revision) {
+        error = '筛选已生效，但未能保存，下次打开可能恢复原选择。';
+        notify();
       }
     }
   }

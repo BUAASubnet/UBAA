@@ -14,8 +14,16 @@ extension UbaaShellSync on _UbaaMainShellState {
       });
 
   void _updateCampusArea() {
-    final area = AccountScopeScope.effectiveScopeOf(context).effectiveCampus;
-    if (_campusLoader.bindCampus(area, visible: _onMeTab)) {
+    final scope = AccountScopeScope.effectiveScopeOf(context);
+    final wasYgdkVisible = featureAudience(
+      FeatureId.ygdk,
+    ).matches(_accountScope);
+    final isYgdkVisible = featureAudience(FeatureId.ygdk).matches(scope);
+    _accountScope = scope;
+    if (wasYgdkVisible != isYgdkVisible) {
+      _afterCampusFrame(_publishReminder);
+    }
+    if (_campusLoader.bindCampus(scope.effectiveCampus, visible: _onMeTab)) {
       _afterCampusFrame(() => unawaited(_refreshCampusAccount()));
     }
   }

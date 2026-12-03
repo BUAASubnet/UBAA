@@ -145,7 +145,8 @@ class HomeViewState extends State<HomeView> {
     final campusNow = homeCampusTime(_now);
     final sources = widget.state.sources;
 
-    _observeProgress(sources);
+    final scope = AccountScopeScope.effectiveScopeOf(context);
+    _observeProgress(sources, scope);
     final courseSection = HomeScheduleSection(
       state: widget.state.schedule,
       weekResult: widget.state.week,
@@ -154,7 +155,6 @@ class HomeViewState extends State<HomeView> {
       onOpenSchedule: () => widget.onFeatureTap(FeatureId.schedule),
     );
     // 最近使用不足四个时用常用功能补齐，入口位置保持稳定。
-    final scope = AccountScopeScope.effectiveScopeOf(context);
     final quick =
         <FeatureId>{
               ...widget.recentFeatures,
@@ -162,6 +162,7 @@ class HomeViewState extends State<HomeView> {
               FeatureId.bykc,
               FeatureId.classroom,
               FeatureId.grades,
+              FeatureId.exam,
             }
             .where((feature) => featureAudience(feature).matches(scope))
             .take(4)
@@ -170,7 +171,9 @@ class HomeViewState extends State<HomeView> {
       features: quick,
       onTap: widget.onFeatureTap,
     );
-    final tasks = widget.state.todos;
+    final tasks = widget.state.todos
+        .where((task) => featureAudience(task.feature).matches(scope))
+        .toList(growable: false);
     final preview = _todoPreview(tasks, campusNow);
     return PullToRefresh(
       onRefresh: () => widget.onPullRefresh?.call(refresh) ?? refresh(),
@@ -252,7 +255,11 @@ class HomeViewState extends State<HomeView> {
     ],
   ];
 
-  void _observeProgress(Map<FeatureId, FeatureSnapshot> sources) {
+  void _observeProgress(
+    Map<FeatureId, FeatureSnapshot> sources,
+    AccountScope scope,
+  ) {
+    if (!featureAudience(FeatureId.ygdk).matches(scope)) return;
     final weeks =
         widget.state.week?.details
             .map((d) => d.presentation)
@@ -304,7 +311,8 @@ class HomeViewState extends State<HomeView> {
     List<(HomeTodo, int)> preview,
     int limit,
   ) {
-    const features = [
+    final scope = AccountScopeScope.effectiveScopeOf(context);
+    final features = const [
       FeatureId.bykc,
       FeatureId.spoc,
       FeatureId.judge,
@@ -312,7 +320,7 @@ class HomeViewState extends State<HomeView> {
       FeatureId.signin,
       FeatureId.ygdk,
       FeatureId.exam,
-    ];
+    ].where((f) => featureAudience(f).matches(scope)).toList(growable: false);
     final loading = features
         .where((f) => sources[f]?.status == FeatureLoadStatus.loading)
         .toList();
@@ -380,14 +388,18 @@ class HomeViewState extends State<HomeView> {
                 padding: const EdgeInsets.only(top: 8),
                 child: Text('${uiHomeFeatureLabel(feature)}：$message'),
               ),
-        if (widget.state.week case final result?
-            when result.error != null && !widget.state.busy)
-          Row(
-            children: [
-              const Expanded(child: Text('当前周次未确定，暂不显示阳光打卡提醒')),
-              TextButton(onPressed: widget.onRefresh, child: const Text('重试')),
-            ],
-          ),
+        if (featureAudience(FeatureId.ygdk).matches(scope))
+          if (widget.state.week case final result?
+              when result.error != null && !widget.state.busy)
+            Row(
+              children: [
+                const Expanded(child: Text('当前周次未确定，暂不显示阳光打卡提醒')),
+                TextButton(
+                  onPressed: widget.onRefresh,
+                  child: const Text('重试'),
+                ),
+              ],
+            ),
       ],
     );
   }

@@ -32,6 +32,7 @@ import '../signin/access.dart';
 import '../coursework/signin_qr_button.dart';
 import '../coursework/signin_qr_sheet.dart' show showSigninQrSheet;
 import '../course_hub/entries.dart';
+import '../../app/account/account_scope.dart' show AccountScopeScope;
 import '../../theme.dart';
 part 'details.dart';
 part 'export.dart';
@@ -223,6 +224,7 @@ class AgendaViewState extends State<AgendaView> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _syncFilterScope();
     _tickerEnabled = TickerMode.of(context);
     _updateSigninTick();
   }

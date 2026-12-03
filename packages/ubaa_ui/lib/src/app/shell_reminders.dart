@@ -1,7 +1,10 @@
 part of 'shell.dart';
 
 extension UbaaShellReminders on _UbaaMainShellState {
-  YgdkReminderSettings? get _effectiveReminder => _reminderSettings == null
+  YgdkReminderSettings? get _effectiveReminder =>
+      !featureAudience(FeatureId.ygdk).matches(_accountScope)
+      ? const YgdkReminderSettings(enabled: false)
+      : _reminderSettings == null
       ? null
       : effectiveYgdkReminder(_reminderSettings!, _ygdkSchedule.hasPe);
 

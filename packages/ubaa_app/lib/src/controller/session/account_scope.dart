@@ -97,19 +97,27 @@ mixin ControllerAccountScope on ControllerState {
     final previous = internalAccountScope;
     if (value == previous) return;
     internalAccountScope = value;
-    if (previous.effectiveCampus != value.effectiveCampus) {
-      const feature = FeatureId.cgyy;
-      final snapshot = FeatureSnapshot(feature: feature);
-      internalSnapshots[feature] = snapshot;
-      internalHomeDefaults[feature] = snapshot;
+    final affected = <FeatureId>{
+      if (previous.effectiveCampus != value.effectiveCampus) FeatureId.cgyy,
+      for (final feature in FeatureId.values)
+        if (featureAudience(feature).matches(previous) &&
+            !featureAudience(feature).matches(value))
+          feature,
+    };
+    if (affected.isNotEmpty) {
+      for (final feature in affected) {
+        final snapshot = FeatureSnapshot(feature: feature);
+        internalSnapshots[feature] = snapshot;
+        internalHomeDefaults[feature] = snapshot;
+        internalFeatureRefreshGenerations.update(
+          feature,
+          (generation) => generation + 1,
+          ifAbsent: () => 1,
+        );
+      }
       internalCacheLifecycle.invalidateReads();
-      internalFeatureRefreshGenerations.update(
-        feature,
-        (generation) => generation + 1,
-        ifAbsent: () => 1,
-      );
       for (final scope in internalReadScopes.toList()) {
-        if (scope.feature == feature) scope.cancel();
+        if (affected.contains(scope.feature)) scope.cancel();
       }
     }
     internalNotify();

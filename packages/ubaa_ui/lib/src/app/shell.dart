@@ -73,6 +73,7 @@ import '../common/read_navigator.dart'
     show FeatureReadNavigator, FeatureReadNavigatorState, FeatureReadPage;
 import 'account/campus_account_loader.dart';
 import 'account/account_scope.dart' show AccountScopeScope;
+import 'bykc_preferences.dart';
 
 part 'shell_write.dart';
 part 'shell_navigation.dart';
@@ -81,7 +82,6 @@ part 'shell_reminders.dart';
 part 'shell_feature_pages.dart';
 
 part 'shell_sync.dart';
-part 'bykc_preferences.dart';
 part 'preferences/recent_features.dart';
 part 'preferences/places.dart';
 
@@ -338,17 +338,29 @@ class _UbaaMainShellState extends WidgetNavigationState {
   YgdkReminderSettings? _reminderSettings;
   final _ygdkSchedule = YgdkScheduleCheck();
   bool? _publishedReminderEnabled;
+  AccountScope _accountScope = AccountScope.initial;
 
   String? _reminderError;
   int _reminderRevision = 0;
-  BykcCourseFilters _bykcFilters = const BykcCourseFilters.defaults();
-  String? _bykcFilterError;
-  int _bykcFilterRevision = 0;
-  void _setBykcFilterState(BykcCourseFilters value, String? error) {
-    setState(() {
-      _bykcFilters = value;
-      _bykcFilterError = error;
-    });
+  final _bykcPrefs = BykcFilterPreferences();
+
+  Future<void> _loadBykcFilters() {
+    final generation = _accountGeneration;
+    return _bykcPrefs.load(
+      reader: widget.onLoadBykcFilters,
+      isCurrentAccount: () => mounted && generation == _accountGeneration,
+      notify: () => setState(() {}),
+    );
+  }
+
+  Future<void> _saveBykcFilters(BykcCourseFilters value) {
+    final generation = _accountGeneration;
+    return _bykcPrefs.save(
+      next: value,
+      writer: widget.onSaveBykcFilters,
+      isCurrentAccount: () => mounted && generation == _accountGeneration,
+      notify: () => setState(() {}),
+    );
   }
 
   late int _selectedIndex;
@@ -498,14 +510,12 @@ class _UbaaMainShellState extends WidgetNavigationState {
       _recentRevision++;
       _recentFeatures = [];
       unawaited(_loadRecentFeatures());
-      _bykcFilters = const BykcCourseFilters.defaults();
-      _bykcFilterError = null;
-      _bykcFilterRevision++;
+      _bykcPrefs.reset();
       unawaited(_loadBykcFilters());
     } else if (oldWidget.localPreferencesRevision !=
         widget.localPreferencesRevision) {
       _recentRevision++;
-      _bykcFilterRevision++;
+      _bykcPrefs.bumpRevision();
       _reminderRevision++;
       unawaited(_loadRecentFeatures());
       unawaited(_loadBykcFilters());

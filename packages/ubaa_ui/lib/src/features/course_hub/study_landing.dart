@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../../app/account/account_scope.dart' show AccountScopeScope;
 import '../../common/section.dart'
     show UiEntryCard, UiEntryList, UiSectionHeader;
 import '../../shared/feature_catalog.dart' show uiFeatureIcon;
@@ -31,6 +32,7 @@ class CourseHubLanding extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hub = snapshot;
+    final scope = AccountScopeScope.effectiveScopeOf(context);
     final theme = Theme.of(context);
     final now = uiCampusNow();
     final linked = [
@@ -83,12 +85,13 @@ class CourseHubLanding extends StatelessWidget {
           const UiSectionHeader(title: '学业'),
           UiEntryList(
             children: [
-              UiEntryCard(
-                title: FeatureId.bykc.title,
-                icon: uiFeatureIcon(FeatureId.bykc),
-                subtitle: '选课、已选课程与修读统计',
-                onTap: () => onOpenFeature(FeatureId.bykc),
-              ),
+              if (featureAudience(FeatureId.bykc).matches(scope))
+                UiEntryCard(
+                  title: FeatureId.bykc.title,
+                  icon: uiFeatureIcon(FeatureId.bykc),
+                  subtitle: '选课、已选课程与修读统计',
+                  onTap: () => onOpenFeature(FeatureId.bykc),
+                ),
               UiEntryCard(
                 title: FeatureId.evaluation.title,
                 icon: uiFeatureIcon(FeatureId.evaluation),

@@ -178,9 +178,9 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
           listCourse: page.bykc.listCourse,
           pendingCourseId: _bykcWriteActive?.$2,
           openChosen: page.bykc.openChosen,
-          filters: _bykcFilters,
+          filters: _bykcPrefs.value,
           onFiltersChanged: (value) => unawaited(_saveBykcFilters(value)),
-          filterError: _bykcFilterError,
+          filterError: _bykcPrefs.error,
           agenda: _bykcAgendaContext,
           write: !_hasWriteCommands || widget.onPrepareBykcWrite == null
               ? null

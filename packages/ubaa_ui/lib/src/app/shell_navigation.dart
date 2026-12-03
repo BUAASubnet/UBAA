@@ -211,8 +211,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       agendaClock: widget.homeClock,
       signinSnapshot: widget.snapshots[FeatureId.signin],
       signinAccess: widget.signinAccess,
-      reminder:
-          _effectiveReminder ?? const YgdkReminderSettings(enabled: false),
+      reminder: featureAudience(FeatureId.ygdk).matches(_accountScope)
+          ? _effectiveReminder ?? const YgdkReminderSettings(enabled: false)
+          : const YgdkReminderSettings(enabled: false),
       onOpenSchool: _openHomeNavigation,
       onRefreshSchool: () => _joinRefresh('home-core', widget.onRefresh),
       onImportSchedule: _importAgendaSchedule,
@@ -315,7 +316,9 @@ extension UbaaShellNavigation on _UbaaMainShellState {
           : () => _openUtility('图书馆云打印'),
       onOpenBhpan: () => _openUtility('云盘'),
       onOpenIhome: () => _openUtility('iHome'),
-      onOpenHealthCloud: widget.healthCloudRead == null
+      onOpenHealthCloud:
+          widget.healthCloudRead == null ||
+              scope.academic == StudentKind.graduate
           ? null
           : () => _openUtility(healthCloudTitle),
       onOpenFinance: widget.financeService == null

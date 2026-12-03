@@ -65,6 +65,10 @@ class FeatureAudience {
   static const all = FeatureAudience(
     campuses: {CampusArea.beijing, CampusArea.hangzhou},
   );
+  static const undergraduate = FeatureAudience(
+    campuses: {CampusArea.beijing, CampusArea.hangzhou},
+    academicKinds: {StudentKind.undergraduate},
+  );
 
   final Set<CampusArea> campuses;
   final Set<StudentKind>? academicKinds;
@@ -81,14 +85,14 @@ FeatureAudience featureAudience(FeatureId feature) => switch (feature) {
   FeatureId.schedule => FeatureAudience.all,
   FeatureId.exam => FeatureAudience.all,
   FeatureId.grades => FeatureAudience.all,
-  FeatureId.bykc => FeatureAudience.all,
+  FeatureId.bykc => FeatureAudience.undergraduate,
   FeatureId.classroom => FeatureAudience.all,
   FeatureId.spoc => FeatureAudience.all,
   FeatureId.judge => FeatureAudience.all,
   FeatureId.libbook => FeatureAudience.all,
   FeatureId.signin => FeatureAudience.all,
   FeatureId.cgyy => const FeatureAudience(campuses: {CampusArea.beijing}),
-  FeatureId.ygdk => FeatureAudience.all,
+  FeatureId.ygdk => FeatureAudience.undergraduate,
   FeatureId.evaluation => FeatureAudience.all,
 };
 

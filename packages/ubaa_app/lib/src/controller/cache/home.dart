@@ -87,6 +87,7 @@ mixin ControllerOfflineCache on ControllerState {
   ) {
     for (final projection in projections) {
       final feature = projection.feature;
+      if (!featureAudience(feature).matches(accountScope)) continue;
       if (feature == FeatureId.cgyy && campus != accountScope.effectiveCampus) {
         continue;
       }
