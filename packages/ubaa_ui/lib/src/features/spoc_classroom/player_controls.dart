@@ -136,6 +136,7 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
 
   void _endSeek() {
     final target = _gestureSeekMs;
+    if (target == null && _gestureStartMs == null) return;
     setState(() {
       _gestureSeekMs = null;
       _gestureStartMs = null;
@@ -145,6 +146,7 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
   }
 
   void _cancelSeek() {
+    if (_gestureSeekMs == null && _gestureStartMs == null) return;
     setState(() {
       _gestureSeekMs = null;
       _gestureStartMs = null;
