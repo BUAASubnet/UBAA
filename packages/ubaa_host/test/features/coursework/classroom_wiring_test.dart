@@ -50,6 +50,7 @@ void main() {
       reason: 'files.downloadCourseFile',
     );
     expect(access.playback, same(playback));
+    expect(access.exportSlides, isNotNull, reason: 'classroom.exportSlides');
     final courses = (await access.courses()).data;
     expect(courses.map((course) => course.courseId), [
       'fixture-001',

@@ -176,6 +176,10 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       openExternal: (url) =>
           openExternally(url, opener: widget.openExternalUrl),
       playback: widget.media.videoPlayback,
+      exportSlides: (slides) => prepareClassroomSlideExport(
+        slides: slides,
+        saver: widget.bhpanFileSaver,
+      ),
     );
   }
 

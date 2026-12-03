@@ -30,10 +30,13 @@ final class ClassroomFixture implements ClassroomService {
   SpocClassroomAccess access({
     Future<SpocRead<List<SpocCourse>>> Function()? courses,
     VideoPlaybackCapability? playback,
+    Future<ClassroomSlideExportSession> Function(List<ClassroomSlide>)?
+    exportSlides,
   }) => SpocClassroomAccess(
     service: this,
     courses: courses ?? demo.courses,
     playback: playback,
+    exportSlides: exportSlides,
     openExternal: (url) async => externalUrls.add(url),
   );
 

@@ -1,0 +1,587 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../../common/error_card.dart' show FriendlyErrorCard;
+import '../../common/state_panel.dart' show UiStatePanel;
+import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
+import 'classroom_format.dart' show mediaClock;
+
+/// 课堂回放 PPT 智能清洗筛选与导出 PDF 页面。
+///
+/// 默认排除 iClass 扫码签到页、黑屏/无信号页，并默认折叠连续重复页（保留每组最后一张）。
+class ClassroomSlideExportPage extends StatefulWidget {
+  const ClassroomSlideExportPage({
+    super.key,
+    required this.courseTitle,
+    required this.sessionTitle,
+    required this.slides,
+    required this.prepareExport,
+  });
+
+  final String courseTitle, sessionTitle;
+  final List<ClassroomSlide> slides;
+  final Future<ClassroomSlideExportSession> Function(
+    List<ClassroomSlide> slides,
+  )
+  prepareExport;
+
+  @override
+  State<ClassroomSlideExportPage> createState() =>
+      _ClassroomSlideExportPageState();
+}
+
+enum _SlideAction { excludeBefore, excludeAfter, inspect }
+
+class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
+  ClassroomSlideExportSession? _session;
+  Object? _error;
+  bool _loading = true;
+  bool _exporting = false;
+  bool _disposed = false;
+
+  bool _excludeSignin = true;
+  bool _foldDuplicates = true;
+  bool _excludeDarkBlank = true;
+  bool _excludeOtherQr = false;
+  final Map<int, bool> _manualOverrides = {};
+  final Map<int, Future<Uint8List?>> _previewCache = {};
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _generation++;
+    final session = _session;
+    _session = null;
+    if (session != null) unawaited(session.dispose());
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final gen = ++_generation;
+    final previous = _session;
+    setState(() {
+      _loading = true;
+      _error = null;
+      _session = null;
+      _previewCache.clear();
+    });
+    if (previous != null) unawaited(previous.dispose());
+    try {
+      final session = await widget.prepareExport(widget.slides);
+      if (_disposed || gen != _generation) {
+        await session.dispose();
+        return;
+      }
+      setState(() {
+        _session = session;
+        _loading = false;
+      });
+    } on Object catch (error) {
+      if (_disposed || gen != _generation) return;
+      setState(() {
+        _error = error;
+        _loading = false;
+      });
+    }
+  }
+
+  bool _isSelected(ClassroomSlideExportItem item) {
+    if (!item.isAvailable) return false;
+    if (_manualOverrides[item.index] case final manual?) return manual;
+    if (_excludeSignin && item.isIclassSignin) return false;
+    if (_excludeDarkBlank && item.isDarkBlank) return false;
+    if (_foldDuplicates && item.duplicateOfNext) return false;
+    if (_excludeOtherQr && item.hasOtherQr) return false;
+    return true;
+  }
+
+  String? _autoTag(ClassroomSlideExportItem item) {
+    if (!item.isAvailable) return '下载失败';
+    if (item.isIclassSignin) return '签到';
+    if (item.isDarkBlank) return '黑屏';
+    if (item.duplicateOfNext) return '重复';
+    if (item.hasOtherQr) return '二维码';
+    return null;
+  }
+
+  void _toggleSingle(ClassroomSlideExportItem item) {
+    if (!item.isAvailable || _exporting) return;
+    final next = !_isSelected(item);
+    setState(() => _manualOverrides[item.index] = next);
+  }
+
+  void _excludeRange({required int from, required int to}) {
+    final items = _session?.items;
+    if (items == null || _exporting) return;
+    setState(() {
+      for (var i = from; i <= to; i++) {
+        if (i >= 0 && i < items.length && items[i].isAvailable) {
+          _manualOverrides[items[i].index] = false;
+        }
+      }
+    });
+  }
+
+  void _selectAllAvailable() {
+    final items = _session?.items;
+    if (items == null || _exporting) return;
+    setState(() {
+      for (final item in items) {
+        if (item.isAvailable) _manualOverrides[item.index] = true;
+      }
+    });
+  }
+
+  void _resetSmartFilters() {
+    if (_exporting) return;
+    setState(() {
+      _excludeSignin = true;
+      _foldDuplicates = true;
+      _excludeDarkBlank = true;
+      _excludeOtherQr = false;
+      _manualOverrides.clear();
+    });
+  }
+
+  Future<Uint8List?> _previewFor(
+    ClassroomSlideExportSession session,
+    int index,
+  ) => _previewCache.putIfAbsent(index, () => session.readPreviewBytes(index));
+
+  Future<void> _exportPdf() async {
+    final session = _session;
+    if (session == null || _exporting) return;
+    final indices = [
+      for (final item in session.items)
+        if (_isSelected(item)) item.index,
+    ];
+    if (indices.isEmpty) return;
+    setState(() => _exporting = true);
+    try {
+      final receipt = await session.exportPdf(
+        indices,
+        suggestedFileName: '${widget.courseTitle}_${widget.sessionTitle}_PPT',
+      );
+      if (!mounted) return;
+      if (receipt == null) {
+        UbaaFeedback.show(context, '已取消导出');
+      } else {
+        UbaaFeedback.show(
+          context,
+          '已导出 ${receipt.pageCount} 页 PDF',
+          kind: UbaaFeedbackKind.success,
+        );
+      }
+    } on UiError catch (error) {
+      if (mounted) UbaaFeedback.showError(context, error.message, error);
+    } on Object catch (error) {
+      if (mounted) UbaaFeedback.showError(context, '导出 PDF 失败，请稍后重试', error);
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _inspectSlide(
+    ClassroomSlideExportSession session,
+    ClassroomSlideExportItem item,
+  ) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog.fullscreen(
+        backgroundColor: Colors.black,
+        child: Stack(
+          children: [
+            Center(
+              child: InteractiveViewer(
+                child: _SlidePreviewImage(
+                  future: _previewFor(session, item.index),
+                  thumbUrl: item.thumbUrl,
+                  cacheWidth: null,
+                ),
+              ),
+            ),
+            SafeArea(
+              child: Align(
+                alignment: Alignment.topRight,
+                child: IconButton(
+                  tooltip: '关闭大图',
+                  color: Colors.white,
+                  icon: const Icon(Icons.close),
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final session = _session;
+    return Scaffold(
+      appBar: AppBar(title: const Text('导出 PPT')),
+      body: _body(context, session),
+      bottomNavigationBar: session == null
+          ? null
+          : _bottomBar(context, session),
+    );
+  }
+
+  Widget _body(BuildContext context, ClassroomSlideExportSession? session) {
+    if (_loading) {
+      return UiStatePanel(
+        icon: Icons.downloading_outlined,
+        title: '正在下载并分析 ${widget.slides.length} 张 PPT',
+        detail: '自动识别扫码签到、黑屏与连续重复页，通常需要几秒钟',
+      );
+    }
+    if (_error != null) {
+      final error = _error;
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: error is UiError
+              ? FriendlyErrorCard(
+                  error: error,
+                  allowManualRetry: true,
+                  onRetry: _load,
+                )
+              : UiStatePanel(
+                  icon: Icons.cloud_off,
+                  title: 'PPT 读取失败',
+                  detail: '请检查网络后重试',
+                  action: '重试',
+                  onAction: _load,
+                ),
+        ),
+      );
+    }
+    if (session == null || session.items.isEmpty) {
+      return const UiStatePanel(
+        icon: Icons.slideshow_outlined,
+        title: '没有可导出的 PPT',
+      );
+    }
+    return Column(
+      children: [
+        _filterStrip(context, session),
+        if (session.failedCount > 0)
+          _partialWarning(context, session.failedCount),
+        Expanded(child: _grid(context, session)),
+      ],
+    );
+  }
+
+  Widget _filterStrip(
+    BuildContext context,
+    ClassroomSlideExportSession session,
+  ) {
+    final items = session.items;
+    final signinCount = items.where((e) => e.isIclassSignin).length;
+    final dupCount = items.where((e) => e.duplicateOfNext).length;
+    final darkCount = items.where((e) => e.isDarkBlank).length;
+    final otherQrCount = items.where((e) => e.hasOtherQr).length;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 6,
+        children: [
+          FilterChip(
+            label: Text('排除签到页 ($signinCount)'),
+            selected: _excludeSignin,
+            onSelected: _exporting
+                ? null
+                : (v) => setState(() => _excludeSignin = v),
+          ),
+          FilterChip(
+            label: Text('折叠连续重复 ($dupCount)'),
+            selected: _foldDuplicates,
+            onSelected: _exporting
+                ? null
+                : (v) => setState(() => _foldDuplicates = v),
+          ),
+          FilterChip(
+            label: Text('排除黑屏/无信号 ($darkCount)'),
+            selected: _excludeDarkBlank,
+            onSelected: _exporting
+                ? null
+                : (v) => setState(() => _excludeDarkBlank = v),
+          ),
+          if (otherQrCount > 0)
+            FilterChip(
+              label: Text('排除其他二维码 ($otherQrCount)'),
+              selected: _excludeOtherQr,
+              onSelected: _exporting
+                  ? null
+                  : (v) => setState(() => _excludeOtherQr = v),
+            ),
+          ActionChip(label: const Text('全选'), onPressed: _selectAllAvailable),
+          ActionChip(
+            label: const Text('恢复智能筛选'),
+            onPressed: _resetSmartFilters,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _partialWarning(BuildContext context, int failedCount) => Container(
+    width: double.infinity,
+    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+    padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+    child: Text(
+      '有 $failedCount 张 PPT 原图下载失败，已跳过并保留其余可用页面',
+      style: Theme.of(context).textTheme.bodySmall,
+    ),
+  );
+
+  Widget _grid(BuildContext context, ClassroomSlideExportSession session) {
+    final items = session.items;
+    return LayoutBuilder(
+      builder: (context, box) {
+        final columns = box.maxWidth >= 900
+            ? 4
+            : box.maxWidth >= 600
+            ? 3
+            : 2;
+        return GridView.builder(
+          padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            crossAxisSpacing: 10,
+            mainAxisSpacing: 10,
+            childAspectRatio: 16 / 10.6,
+          ),
+          itemCount: items.length,
+          itemBuilder: (_, i) => _slideCard(context, session, items[i]),
+        );
+      },
+    );
+  }
+
+  Widget _slideCard(
+    BuildContext context,
+    ClassroomSlideExportSession session,
+    ClassroomSlideExportItem item,
+  ) {
+    final selected = _isSelected(item);
+    final colors = Theme.of(context).colorScheme;
+    final tag = _autoTag(item);
+    return Opacity(
+      opacity: selected ? 1.0 : 0.48,
+      child: Material(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(10),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: item.isAvailable ? () => _toggleSingle(item) : null,
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(
+                color: selected ? colors.primary : colors.outlineVariant,
+                width: selected ? 2 : 1,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _SlidePreviewImage(
+                        future: _previewFor(session, item.index),
+                        thumbUrl: item.thumbUrl,
+                        cacheWidth: 360,
+                      ),
+                      Positioned(
+                        top: 6,
+                        left: 6,
+                        child: _selectionBadge(colors, selected),
+                      ),
+                      if (tag != null)
+                        Positioned(top: 6, right: 6, child: _tagPill(tag)),
+                    ],
+                  ),
+                ),
+                _cardFooter(context, session, item),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _selectionBadge(ColorScheme colors, bool selected) => Container(
+    width: 24,
+    height: 24,
+    decoration: BoxDecoration(
+      color: selected ? colors.primary : Colors.black54,
+      shape: BoxShape.circle,
+      border: Border.all(color: Colors.white, width: 1.5),
+    ),
+    child: selected
+        ? Icon(Icons.check, size: 15, color: colors.onPrimary)
+        : null,
+  );
+
+  Widget _tagPill(String label) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+    decoration: BoxDecoration(
+      color: Colors.black87,
+      borderRadius: BorderRadius.circular(4),
+    ),
+    child: Text(
+      label,
+      style: const TextStyle(color: Colors.white, fontSize: 11),
+    ),
+  );
+
+  Widget _cardFooter(
+    BuildContext context,
+    ClassroomSlideExportSession session,
+    ClassroomSlideExportItem item,
+  ) => Padding(
+    padding: const EdgeInsets.only(left: 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            '#${item.index + 1} · ${mediaClock(Duration(milliseconds: item.offsetMs))}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: Theme.of(context).textTheme.bodySmall?.copyWith(
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+        PopupMenuButton<_SlideAction>(
+          tooltip: '页面操作',
+          iconSize: 18,
+          padding: EdgeInsets.zero,
+          onSelected: (action) => switch (action) {
+            _SlideAction.excludeBefore => _excludeRange(
+              from: 0,
+              to: item.index,
+            ),
+            _SlideAction.excludeAfter => _excludeRange(
+              from: item.index,
+              to: session.items.length - 1,
+            ),
+            _SlideAction.inspect => _inspectSlide(session, item),
+          },
+          itemBuilder: (_) => const [
+            PopupMenuItem(
+              value: _SlideAction.excludeBefore,
+              child: Text('排除此页及之前'),
+            ),
+            PopupMenuItem(
+              value: _SlideAction.excludeAfter,
+              child: Text('排除此页及之后'),
+            ),
+            PopupMenuItem(value: _SlideAction.inspect, child: Text('查看大图')),
+          ],
+        ),
+      ],
+    ),
+  );
+
+  Widget _bottomBar(BuildContext context, ClassroomSlideExportSession session) {
+    final totalAvailable = session.items.where((e) => e.isAvailable).length;
+    final selectedCount = session.items.where(_isSelected).length;
+    return SafeArea(
+      top: false,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: Theme.of(context).colorScheme.surface,
+          border: Border(
+            top: BorderSide(
+              color: Theme.of(context).colorScheme.outlineVariant,
+            ),
+          ),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  '已选 $selectedCount / $totalAvailable 页',
+                  style: Theme.of(context).textTheme.titleSmall,
+                ),
+              ),
+              FilledButton.icon(
+                onPressed: selectedCount == 0 || _exporting ? null : _exportPdf,
+                icon: _exporting
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.picture_as_pdf_outlined),
+                label: Text(_exporting ? '正在生成...' : '导出 PDF'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SlidePreviewImage extends StatelessWidget {
+  const _SlidePreviewImage({
+    required this.future,
+    required this.thumbUrl,
+    required this.cacheWidth,
+  });
+
+  final Future<Uint8List?> future;
+  final String thumbUrl;
+  final int? cacheWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return FutureBuilder<Uint8List?>(
+      future: future,
+      builder: (_, snapshot) {
+        final bytes = snapshot.data;
+        if (bytes != null && bytes.isNotEmpty) {
+          return Image.memory(
+            bytes,
+            fit: BoxFit.contain,
+            cacheWidth: cacheWidth,
+          );
+        }
+        return Image.network(
+          thumbUrl,
+          fit: BoxFit.contain,
+          cacheWidth: cacheWidth,
+          errorBuilder: (_, _, _) => ColoredBox(
+            color: colors.surfaceContainerHighest,
+            child: Icon(
+              Icons.image_not_supported_outlined,
+              color: colors.onSurfaceVariant,
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
