@@ -123,7 +123,8 @@ void main() {
     await tester.pumpAndSettle();
     final button = find.widgetWithText(FilledButton, '上课');
     expect(tester.widget<FilledButton>(button).onPressed, isNull);
-    expect(find.text('上课前 10 分钟开放'), findsOneWidget);
+    expect(find.byTooltip('上课前 10 分钟开放'), findsOneWidget);
+    expect(find.text('上课前 10 分钟开放'), findsNothing);
     final qr = find.byTooltip('上课二维码');
     expect(qr, findsNothing);
     instant = DateTime.utc(2026, 11, 5, 0, 50);
