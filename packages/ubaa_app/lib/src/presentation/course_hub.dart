@@ -1,10 +1,14 @@
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+final _courseHubWhitespacePattern = RegExp(r'\s+', unicode: true);
+final _courseHubTimeZonePattern = RegExp(r'(Z|[+-]\d\d:?\d\d)$');
+final _courseHubSingleHourPattern = RegExp(r'^(\d):');
+
 String _name(String name) => name
     .replaceAll('（', '(')
     .replaceAll('）', ')')
-    .replaceAll(RegExp(r'\s+', unicode: true), '');
+    .replaceAll(_courseHubWhitespacePattern, '');
 
 DateTime? _instant(String? text) {
   if (text == null ||
@@ -13,7 +17,7 @@ DateTime? _instant(String? text) {
     return null;
   final value = text.length == 10 ? '${text}T00:00:00' : text;
   return DateTime.tryParse(
-    RegExp(r'(Z|[+-]\d\d:?\d\d)$').hasMatch(value) ? value : '$value+08:00',
+    _courseHubTimeZonePattern.hasMatch(value) ? value : '$value+08:00',
   )?.toUtc();
 }
 
@@ -99,6 +103,7 @@ CourseHubSnapshot buildCourseHub({
         if (day < course.first.$1 ||
             (day == course.first.$1 && section < course.first.$2))
           course.first = (day, section);
+        if (!finish.add(const Duration(days: 1)).isAfter(now)) continue;
         final occurrence = begin.add(
           Duration(days: (day - campusDate(begin).weekday) % 7),
         );
@@ -107,7 +112,7 @@ CourseHubSnapshot buildCourseHub({
         DateTime? at(String? time) => time == null
             ? null
             : _instant(
-                '$date ${time.replaceFirstMapped(RegExp(r'^(\d):'), (match) => '0${match[1]}:')}',
+                '$date ${time.replaceFirstMapped(_courseHubSingleHourPattern, (match) => '0${match[1]}:')}',
               );
         final opening = at(slot.beginTime);
         if (opening != null &&
@@ -155,41 +160,14 @@ CourseHubSnapshot buildCourseHub({
     if (item is SpocAssignmentPresentation && !item.isDetail)
       add(FeatureId.spoc, detail, kcid[item.courseId]);
   }
-  final matches = <String, _Course>{};
-  final eligible = <String, String>{};
-  bool inTerm(String? raw) {
-    if (!completeDates || !judgeLinksAvailable) return false;
-    final instant = _instant(raw);
-    return instant != null &&
-        start != null &&
-        end != null &&
-        !instant.isBefore(start) &&
-        instant.isBefore(end);
-  }
-
-  for (final detail in judgeAssignments) {
-    final item = detail.presentation;
-    if (item is JudgeAssignmentPresentation &&
-        !item.isDetail &&
-        item.courseId.isNotEmpty &&
-        (inTerm(item.startTime) || inTerm(item.dueTime)))
-      eligible[item.courseId] = item.courseName;
-  }
-  for (final entry in eligible.entries) {
-    final name = _name(entry.value);
-    if (name.isEmpty) continue;
-    final course = courses.values
-        .where((course) => _name(course.name) == name)
-        .singleOrNull;
-    if (course == null) continue;
-    final linked = !overrides.contains(entry.key);
-    course.links.add((
-      judgeCourseId: entry.key,
-      name: entry.value,
-      linked: linked,
-    ));
-    if (linked) matches[entry.key] = course;
-  }
+  final matches = _matchJudgeCourses(
+    courses: courses.values,
+    judgeAssignments: judgeAssignments,
+    overrides: overrides,
+    start: start,
+    end: end,
+    enabled: completeDates && judgeLinksAvailable,
+  );
   for (final detail in judgeAssignments) {
     final item = detail.presentation;
     if (item is JudgeAssignmentPresentation && !item.isDetail)
@@ -236,6 +214,53 @@ CourseHubSnapshot buildCourseHub({
             const CourseHubSourceStatus(CourseHubSourceState.notLoaded),
     }),
   );
+}
+
+Map<String, _Course> _matchJudgeCourses({
+  required Iterable<_Course> courses,
+  required List<FeatureDetail> judgeAssignments,
+  required Set<String> overrides,
+  required DateTime? start,
+  required DateTime? end,
+  required bool enabled,
+}) {
+  final matches = <String, _Course>{};
+  if (!enabled || start == null || end == null) return matches;
+  final eligible = <String, String>{};
+  bool inTerm(String? raw) {
+    final instant = _instant(raw);
+    return instant != null && !instant.isBefore(start) && instant.isBefore(end);
+  }
+
+  for (final detail in judgeAssignments) {
+    final item = detail.presentation;
+    if (item is JudgeAssignmentPresentation &&
+        !item.isDetail &&
+        item.courseId.isNotEmpty &&
+        (inTerm(item.startTime) || inTerm(item.dueTime))) {
+      eligible[item.courseId] = item.courseName;
+    }
+  }
+  final byName = <String, _Course?>{};
+  for (final course in courses) {
+    final normalized = _name(course.name);
+    if (normalized.isEmpty) continue;
+    byName[normalized] = byName.containsKey(normalized) ? null : course;
+  }
+  for (final entry in eligible.entries) {
+    final name = _name(entry.value);
+    if (name.isEmpty) continue;
+    final course = byName[name];
+    if (course == null) continue;
+    final linked = !overrides.contains(entry.key);
+    course.links.add((
+      judgeCourseId: entry.key,
+      name: entry.value,
+      linked: linked,
+    ));
+    if (linked) matches[entry.key] = course;
+  }
+  return matches;
 }
 
 extension on bool {

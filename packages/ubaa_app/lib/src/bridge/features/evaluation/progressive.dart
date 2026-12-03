@@ -55,6 +55,32 @@ final class _EvaluationFeatureTask implements FeatureReadTask {
   final BridgeEvaluationScan task;
   final int generation;
   bool _cancelled = false;
+  BridgeConnectionMode? _oldProjectionRoute;
+  CachedFeatureProjection? _oldProjection;
+  bool _oldProjectionLoaded = false;
+
+  Future<CachedFeatureProjection?> _readOldProjection(
+    BridgeConnectionMode route,
+  ) async {
+    if (_oldProjectionLoaded && _oldProjectionRoute == route) {
+      return _oldProjection;
+    }
+    _oldProjectionRoute = route;
+    _oldProjectionLoaded = true;
+    final c = cache, a = account;
+    if (c == null || a == null) return null;
+    try {
+      return _oldProjection = await bridgeCachedEvaluationProjection(
+        c,
+        a,
+        query,
+        route,
+      );
+    } on BridgeError {
+      return _oldProjection = null;
+    }
+  }
+
   @override
   void cancel() {
     if (_cancelled) return;
@@ -87,6 +113,7 @@ final class _EvaluationFeatureTask implements FeatureReadTask {
         account,
         query,
         batch.refresh,
+        readOld: _readOldProjection,
       );
       if (batch.error case final error?) {
         result = FeatureResult.partial(

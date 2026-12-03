@@ -7,8 +7,10 @@ import 'package:ubaa_app/src/bridge/context.dart';
 import '../../cache/lifecycle.dart'
     show bridgeAwaitOfflineScope, bridgeCheckOfflineGeneration;
 import 'projection.dart' show bridgeMapSpocHome, bridgeMapSpocHomeDetail;
+import '../../home/cache.dart' show bridgeCachedHomeProjection;
 import '../../home/projection.dart' show bridgeIsHomeCacheQuery;
-import '../../home/reader.dart' show bridgeFinishHomeRefresh;
+import '../../home/reader.dart'
+    show bridgeFinishHomeRefresh, bridgeFinishSpocRefresh;
 import '../../support/mapping.dart'
     show
         bridgeCacheTime,

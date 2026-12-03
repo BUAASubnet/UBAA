@@ -59,6 +59,32 @@ final class _SpocFeatureTask implements FeatureReadTask {
   final BridgeSpocScan task;
   final int generation;
   bool _cancelled = false;
+  BridgeConnectionMode? _oldProjectionRoute;
+  CachedFeatureProjection? _oldProjection;
+  bool _oldProjectionLoaded = false;
+
+  Future<CachedFeatureProjection?> _readOldProjection(
+    BridgeConnectionMode route,
+  ) async {
+    if (_oldProjectionLoaded && _oldProjectionRoute == route) {
+      return _oldProjection;
+    }
+    _oldProjectionRoute = route;
+    _oldProjectionLoaded = true;
+    final c = cache, a = account;
+    if (c == null || a == null) return null;
+    try {
+      return _oldProjection = await bridgeCachedHomeProjection(
+        c,
+        a,
+        FeatureId.spoc,
+        query,
+        route,
+      );
+    } on BridgeError {
+      return _oldProjection = null;
+    }
+  }
 
   @override
   void cancel() {
@@ -100,6 +126,7 @@ final class _SpocFeatureTask implements FeatureReadTask {
         query,
         online,
         batch.state,
+        readOld: _readOldProjection,
       );
       _validate();
       return FeatureReadBatch(result, finished: batch.finished);
@@ -115,18 +142,29 @@ Future<FeatureResult> _finishSpocBatch(
   LocalAccount? account,
   FeatureQuery query,
   FeatureResult online,
-  BridgeHomeRefreshState state,
-) async {
+  BridgeHomeRefreshState state, {
+  Future<CachedFeatureProjection?> Function(BridgeConnectionMode)? readOld,
+}) async {
   if (cache != null && account != null) {
-    return bridgeFinishHomeRefresh(
-      backend,
-      cache,
-      account,
-      FeatureId.spoc,
-      query,
-      online,
-      state,
-    );
+    return readOld != null
+        ? bridgeFinishSpocRefresh(
+            backend,
+            cache,
+            account,
+            query,
+            online,
+            state,
+            readOld,
+          )
+        : bridgeFinishHomeRefresh(
+            backend,
+            cache,
+            account,
+            FeatureId.spoc,
+            query,
+            online,
+            state,
+          );
   }
   final evidence = account == null
       ? null
