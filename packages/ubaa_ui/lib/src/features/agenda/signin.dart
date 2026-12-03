@@ -55,9 +55,13 @@ extension AgendaSignin on AgendaViewState {
         SigninPresentation(
           courseId: school.navigation.courseId ?? '',
           classBeginTime:
-              agendaStart(entry)?.toIso8601String().replaceFirst('Z', '') ?? '',
+              agendaCachedStart(
+                entry,
+              )?.toIso8601String().replaceFirst('Z', '') ??
+              '',
           classEndTime:
-              agendaEnd(entry)?.toIso8601String().replaceFirst('Z', '') ?? '',
+              agendaCachedEnd(entry)?.toIso8601String().replaceFirst('Z', '') ??
+              '',
           signStatus: school.upstreamStatus.signStatus,
         );
     return switch (signinPhase(course, current)) {

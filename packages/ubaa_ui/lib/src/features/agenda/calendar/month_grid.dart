@@ -29,8 +29,8 @@ class AgendaMonthGrid extends StatelessWidget {
     final title = agendaTitle(entry);
     if (!timed) return title;
     final start = switch (entry.timing.kind) {
-      AgendaTimingKind.deadline => agendaValue(entry.timing.due),
-      AgendaTimingKind.period => agendaValue(entry.timing.start),
+      AgendaTimingKind.deadline => agendaCachedValue(entry.timing.due),
+      AgendaTimingKind.period => agendaCachedValue(entry.timing.start),
       AgendaTimingKind.allDay || AgendaTimingKind.undated => null,
     };
     return start == null ? title : '${agendaHm(start)} $title';
@@ -49,6 +49,7 @@ class AgendaMonthGrid extends StatelessWidget {
         7;
     final line = BorderSide(color: colors.outlineVariant.withValues(alpha: .6));
     final byDay = agendaEntriesByDay(entries, first, weeks * 7);
+    final conflictIndex = AgendaCourseConflictIndex(allEntries);
     final selectedDay = agendaDay(date), todayDay = agendaDay(today);
     return Column(
       key: const ValueKey('agenda-month-grid'),
@@ -91,6 +92,7 @@ class AgendaMonthGrid extends StatelessWidget {
                               line: line,
                               selected: selectedDay,
                               today: todayDay,
+                              conflictIndex: conflictIndex,
                               entries:
                                   byDay[first.add(Duration(days: w * 7 + d))] ??
                                   const [],
@@ -113,6 +115,7 @@ class AgendaMonthGrid extends StatelessWidget {
     required BorderSide line,
     required DateTime selected,
     required DateTime today,
+    required AgendaCourseConflictIndex conflictIndex,
     required List<AgendaEntry> entries,
   }) {
     final theme = Theme.of(context);
@@ -196,10 +199,9 @@ class AgendaMonthGrid extends StatelessWidget {
                             entry,
                             timed: constraints.maxWidth >= 120,
                           ),
-                          conflict: agendaEntryConflicts(
-                            entry,
-                            allEntries,
-                          ).isNotEmpty,
+                          conflict: conflictIndex
+                              .forEntry(entry)
+                              .isNotEmpty,
                           onTap: () => onOpen(entry),
                         ),
                       ),

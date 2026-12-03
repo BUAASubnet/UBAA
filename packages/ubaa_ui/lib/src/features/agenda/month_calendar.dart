@@ -205,6 +205,7 @@ class AgendaDateStrip extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final monday = agendaWeekStart(date);
+    final byDay = agendaEntriesByDay(entries, monday, 7);
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onHorizontalDragEnd: onSwipe == null
@@ -222,9 +223,7 @@ class AgendaDateStrip extends StatelessWidget {
                   final day = monday.add(Duration(days: i));
                   final selected = agendaDay(date) == day;
                   final isToday = today != null && agendaDay(today!) == day;
-                  final dayEntries = entries
-                      .where((e) => agendaOnDay(e, day))
-                      .toList();
+                  final dayEntries = byDay[day] ?? const <AgendaEntry>[];
                   final weekend = i >= 5;
                   // 日期圆随字号放大，但不超过一周七格的宽度。
                   final circleSize = MediaQuery.textScalerOf(

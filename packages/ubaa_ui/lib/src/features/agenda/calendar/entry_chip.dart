@@ -46,33 +46,25 @@ class AgendaEntryChip extends StatelessWidget {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: onTap,
-            child: IntrinsicHeight(
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  ColoredBox(color: source, child: const SizedBox(width: 3)),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(4, 2, 3, 2),
-                      child: Text(
-                        label,
-                        maxLines: wrap ? 2 : 1,
-                        overflow: wrap
-                            ? TextOverflow.clip
-                            : TextOverflow.ellipsis,
-                        softWrap: wrap,
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: entry.completed
-                              ? colors.onSurfaceVariant
-                              : colors.onSurface,
-                          decoration: entry.completed
-                              ? TextDecoration.lineThrough
-                              : null,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
+            child: Container(
+              width: double.infinity,
+              decoration: BoxDecoration(
+                border: Border(left: BorderSide(color: source, width: 3)),
+              ),
+              padding: const EdgeInsets.fromLTRB(4, 2, 3, 2),
+              child: Text(
+                label,
+                maxLines: wrap ? 2 : 1,
+                overflow: wrap ? TextOverflow.clip : TextOverflow.ellipsis,
+                softWrap: wrap,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: entry.completed
+                      ? colors.onSurfaceVariant
+                      : colors.onSurface,
+                  decoration: entry.completed
+                      ? TextDecoration.lineThrough
+                      : null,
+                ),
               ),
             ),
           ),

@@ -90,7 +90,7 @@ List<Widget> agendaListSlivers({
     final overdue =
         !entry.completed &&
         entry.timing.kind == AgendaTimingKind.deadline &&
-        agendaValue(entry.timing.due)?.isBefore(now) == true;
+        agendaCachedValue(entry.timing.due)?.isBefore(now) == true;
     final key = overdue
         ? '逾期待办'
         : date == null
@@ -123,48 +123,87 @@ List<Widget> agendaListSlivers({
       ),
   };
   final todayKey = agendaDate(agendaDay(now));
+  final conflictIndex = AgendaCourseConflictIndex(allEntries);
+  final headerHeight = MediaQuery.textScalerOf(context).scale(16) + 28;
+  final dayStyle = (
+    todayKey: todayKey,
+    now: now,
+    colors: colors,
+    style: theme.textTheme.titleSmall!,
+    headerHeight: headerHeight,
+    conflictIndex: conflictIndex,
+  );
+  final callbacks = (
+    onOpen: onOpen,
+    onComplete: onComplete,
+    signinAction: signinAction,
+    busy: busy,
+  );
   return [
     // 每天的标题与事项成组：标题只在本组内吸顶，被下一天的标题顶走，不在顶部层层叠起。
     for (final day in keys)
-      SliverMainAxisGroup(
-        slivers: [
-          SliverPersistentHeader(
-            pinned: true,
-            delegate: _AgendaDayHeader(
-              label: day == '逾期待办' || day == '无日期'
-                  ? day
-                  : agendaDayLabel(DateTime.parse(day), now),
-              count: rowsByDay[day]!.length,
-              overdue: day == '逾期待办',
-              today: day == todayKey,
-              colors: colors,
-              style: theme.textTheme.titleSmall!,
-              height: MediaQuery.textScalerOf(context).scale(16) + 28,
-            ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-            sliver: SliverList.builder(
-              itemCount: rowsByDay[day]!.length,
-              itemBuilder: (context, index) {
-                final (entry, end, signin) = rowsByDay[day]![index];
-                return AgendaEntryTile(
-                  entry: entry,
-                  now: now,
-                  displayEnd: end,
-                  signinAction: signinAction?.call(signin ?? entry),
-                  conflicts: agendaEntryConflicts(entry, allEntries),
-                  onOpen: () => onOpen(entry),
-                  busy: busy,
-                  onComplete: (value) => onComplete(entry, value),
-                );
-              },
-            ),
-          ),
-        ],
-      ),
+      _agendaDayGroup(day, rowsByDay[day]!, dayStyle, callbacks),
   ];
 }
+
+typedef _AgendaDayStyle = ({
+  String todayKey,
+  DateTime now,
+  ColorScheme colors,
+  TextStyle style,
+  double headerHeight,
+  AgendaCourseConflictIndex conflictIndex,
+});
+
+typedef _AgendaDayCallbacks = ({
+  ValueChanged<AgendaEntry> onOpen,
+  void Function(AgendaEntry, bool) onComplete,
+  Widget? Function(AgendaEntry)? signinAction,
+  bool busy,
+});
+
+Widget _agendaDayGroup(
+  String day,
+  List<(AgendaEntry, DateTime?, AgendaEntry?)> rows,
+  _AgendaDayStyle dayStyle,
+  _AgendaDayCallbacks callbacks,
+) => SliverMainAxisGroup(
+  slivers: [
+    SliverPersistentHeader(
+      pinned: true,
+      delegate: _AgendaDayHeader(
+        label: day == '逾期待办' || day == '无日期'
+            ? day
+            : agendaDayLabel(agendaParseDay(day)!, dayStyle.now),
+        count: rows.length,
+        overdue: day == '逾期待办',
+        today: day == dayStyle.todayKey,
+        colors: dayStyle.colors,
+        style: dayStyle.style,
+        height: dayStyle.headerHeight,
+      ),
+    ),
+    SliverPadding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      sliver: SliverList.builder(
+        itemCount: rows.length,
+        itemBuilder: (context, index) {
+          final (entry, end, signin) = rows[index];
+          return AgendaEntryTile(
+            entry: entry,
+            now: dayStyle.now,
+            displayEnd: end,
+            signinAction: callbacks.signinAction?.call(signin ?? entry),
+            conflicts: dayStyle.conflictIndex.forEntry(entry),
+            onOpen: () => callbacks.onOpen(entry),
+            busy: callbacks.busy,
+            onComplete: (value) => callbacks.onComplete(entry, value),
+          );
+        },
+      ),
+    ),
+  ],
+);
 
 class _AgendaDayHeader extends SliverPersistentHeaderDelegate {
   _AgendaDayHeader({
@@ -318,8 +357,9 @@ class AgendaEntryTile extends StatelessWidget {
         : entry.completed
         ? '已完成'
         : entry.school?.statusLabel;
-    final start = agendaStart(entry), end = displayEnd ?? agendaEnd(entry);
-    final due = agendaValue(entry.timing.due);
+    final start = agendaCachedStart(entry),
+        end = displayEnd ?? agendaCachedEnd(entry);
+    final due = agendaCachedValue(entry.timing.due);
     final ended =
         now != null &&
         (entry.completed ||
@@ -341,178 +381,234 @@ class AgendaEntryTile extends StatelessWidget {
       _ => ('—', null),
     };
     final meta = _entryMeta(location);
-    return Opacity(
-      opacity: ended ? .55 : 1,
-      child: Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            // 时间列随字号变宽，超出上限时整体缩小，不把“09:50”折成两行。
-            SizedBox(
-              width: MediaQuery.textScalerOf(context).scale(48).clamp(48, 96),
-              child: Padding(
-                padding: const EdgeInsets.only(top: 12),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    final dimFactor = ended ? .55 : 1.0;
+    Color dim(Color value) =>
+        ended ? value.withValues(alpha: value.a * dimFactor) : value;
+    final accentColor = dim(color);
+    final primaryTextColor = dim(colors.onSurface);
+    final mutedTextColor = dim(colors.onSurfaceVariant);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildTimeColumn(
+            context,
+            theme,
+            top,
+            bottom,
+            primaryTextColor,
+            mutedTextColor,
+          ),
+          Expanded(
+            child: Material(
+              color: Color.alphaBlend(
+                color.withValues(alpha: ended ? .04 : .07),
+                colors.surfaceContainerLow,
+              ),
+              borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
+              clipBehavior: Clip.antiAlias,
+              child: InkWell(
+                onTap: onOpen,
+                onLongPress: onOpen,
+                child: Stack(
                   children: [
-                    FittedBox(
-                      fit: BoxFit.scaleDown,
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text(
-                        top,
-                        maxLines: 1,
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w500,
-                          fontFeatures: const [FontFeature.tabularFigures()],
+                    Positioned(
+                      left: 0,
+                      top: 10,
+                      bottom: 10,
+                      width: 4,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: accentColor,
+                          borderRadius: BorderRadius.circular(2),
                         ),
                       ),
                     ),
-                    if (bottom != null)
-                      FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Text(
-                          bottom,
-                          maxLines: 1,
-                          style: theme.textTheme.labelSmall?.copyWith(
-                            color: colors.onSurfaceVariant,
-                            fontFeatures: const [FontFeature.tabularFigures()],
+                    Padding(
+                      padding: const EdgeInsets.only(left: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.center,
+                        children: [
+                          Expanded(
+                            child: _buildCardBody(
+                              theme,
+                              colors,
+                              meta,
+                              accentColor,
+                              primaryTextColor,
+                              mutedTextColor,
+                              dim,
+                            ),
                           ),
-                        ),
+                          _buildTrailing(
+                            colors,
+                            checkable,
+                            ended,
+                            label,
+                            accentColor,
+                            mutedTextColor,
+                            dim,
+                          ),
+                        ],
                       ),
+                    ),
                   ],
                 ),
               ),
             ),
-            Expanded(
-              child: Material(
-                color: Color.alphaBlend(
-                  color.withValues(alpha: .07),
-                  colors.surfaceContainerLow,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTimeColumn(
+    BuildContext context,
+    ThemeData theme,
+    String top,
+    String? bottom,
+    Color primaryTextColor,
+    Color mutedTextColor,
+  ) => SizedBox(
+    // 时间列随字号变宽，超出上限时整体缩小，不把“09:50”折成两行。
+    width: MediaQuery.textScalerOf(context).scale(48).clamp(48, 96),
+    child: Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: Text(
+              top,
+              maxLines: 1,
+              style: theme.textTheme.labelLarge?.copyWith(
+                color: primaryTextColor,
+                fontWeight: FontWeight.w500,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ),
+          if (bottom != null)
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: AlignmentDirectional.centerStart,
+              child: Text(
+                bottom,
+                maxLines: 1,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: mutedTextColor,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
-                borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: onOpen,
-                  onLongPress: onOpen,
-                  child: IntrinsicHeight(
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Container(
-                          width: 4,
-                          margin: const EdgeInsets.symmetric(vertical: 10),
-                          decoration: BoxDecoration(
-                            color: color,
-                            borderRadius: BorderRadius.circular(2),
-                          ),
-                        ),
-                        Expanded(
-                          child: Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  agendaTitle(entry),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.titleSmall?.copyWith(
-                                    fontWeight: FontWeight.w500,
-                                    height: 1.35,
-                                    decoration: entry.completed
-                                        ? TextDecoration.lineThrough
-                                        : null,
-                                  ),
-                                ),
-                                const SizedBox(height: 4),
-                                Row(
-                                  children: [
-                                    Icon(
-                                      agendaSourceIcon(entry),
-                                      size: 14,
-                                      color: color,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Expanded(
-                                      child: Text(
-                                        meta,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: theme.textTheme.bodySmall
-                                            ?.copyWith(
-                                              color: colors.onSurfaceVariant,
-                                            ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                if (entry.note?.isNotEmpty == true)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      entry.note!,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: theme.textTheme.bodySmall,
-                                    ),
-                                  ),
-                                if (conflicts.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 4),
-                                    child: Text(
-                                      '与课程重叠：${conflicts.map(agendaTitle).toSet().join('、')}',
-                                      style: theme.textTheme.bodySmall
-                                          ?.copyWith(color: colors.error),
-                                    ),
-                                  ),
-                              ],
-                            ),
-                          ),
-                        ),
-                        Padding(
-                          padding: const EdgeInsets.only(right: 4),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.end,
-                            children: [
-                              if (signinAction case final action?)
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: action,
-                                )
-                              else if (checkable)
-                                Checkbox(
-                                  value: entry.completed,
-                                  shape: const CircleBorder(),
-                                  onChanged: busy
-                                      ? null
-                                      : (value) => onComplete(value!),
-                                )
-                              else if (label?.isNotEmpty == true &&
-                                  label != agendaSource(entry))
-                                Padding(
-                                  padding: const EdgeInsets.only(right: 8),
-                                  child: _StatusPill(
-                                    label: label!,
-                                    color: color,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+              ),
+            ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _buildCardBody(
+    ThemeData theme,
+    ColorScheme colors,
+    String meta,
+    Color accentColor,
+    Color primaryTextColor,
+    Color mutedTextColor,
+    Color Function(Color) dim,
+  ) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 10, 4, 10),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          agendaTitle(entry),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleSmall?.copyWith(
+            color: primaryTextColor,
+            fontWeight: FontWeight.w500,
+            height: 1.35,
+            decoration: entry.completed ? TextDecoration.lineThrough : null,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: [
+            Icon(agendaSourceIcon(entry), size: 14, color: accentColor),
+            const SizedBox(width: 4),
+            Expanded(
+              child: Text(
+                meta,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: mutedTextColor,
                 ),
               ),
             ),
           ],
         ),
-      ),
-    );
-  }
+        if (entry.note?.isNotEmpty == true)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              entry.note!,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: primaryTextColor,
+              ),
+            ),
+          ),
+        if (conflicts.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(top: 4),
+            child: Text(
+              '与课程重叠：${conflicts.map(agendaTitle).toSet().join('、')}',
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: dim(colors.error),
+              ),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  Widget _buildTrailing(
+    ColorScheme colors,
+    bool checkable,
+    bool ended,
+    String? label,
+    Color accentColor,
+    Color mutedTextColor,
+    Color Function(Color) dim,
+  ) => Padding(
+    padding: const EdgeInsets.only(right: 4),
+    child: signinAction != null
+        ? Padding(padding: const EdgeInsets.only(right: 8), child: signinAction!)
+        : checkable
+        ? Checkbox(
+            value: entry.completed,
+            shape: const CircleBorder(),
+            fillColor: ended
+                ? WidgetStateProperty.resolveWith(
+                    (states) => states.contains(WidgetState.selected)
+                        ? dim(colors.primary)
+                        : null,
+                  )
+                : null,
+            side: ended ? BorderSide(color: mutedTextColor, width: 2) : null,
+            onChanged: busy ? null : (value) => onComplete(value!),
+          )
+        : label?.isNotEmpty == true && label != agendaSource(entry)
+        ? Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: _StatusPill(label: label!, color: accentColor),
+          )
+        : const SizedBox.shrink(),
+  );
 }
 
 class _StatusPill extends StatelessWidget {

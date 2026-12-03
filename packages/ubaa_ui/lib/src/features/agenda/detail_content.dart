@@ -50,8 +50,8 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
   late bool editingNote = savedNote.isNotEmpty;
 
   String when(AgendaEntry entry) {
-    final start = agendaStart(entry),
-        end = widget.displayEnd ?? agendaEnd(entry);
+    final start = agendaCachedStart(entry),
+        end = widget.displayEnd ?? agendaCachedEnd(entry);
     if (entry.timing.kind != AgendaTimingKind.period || start == null)
       return agendaWhen(entry);
     return '${agendaHm(start)} — ${end == null ? '结束时间待定' : agendaHm(end)}';

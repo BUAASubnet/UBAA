@@ -82,11 +82,15 @@ class _AgendaEditorState extends State<AgendaEditor> {
   String initialTime(AgendaTime? value, DateTime fallback) => value == null
       ? '${agendaDate(fallback)} ${fallback.hour.toString().padLeft(2, '0')}:${fallback.minute.toString().padLeft(2, '0')}'
       : '${value.rfc3339.substring(0, 10)} ${value.rfc3339.substring(11, 16)}';
+  static final _dateTimeInputPattern = RegExp(
+    r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$',
+  );
+
   DateTime parse(String key) {
     final value = _fields[key]!.text.trim();
     final date = DateTime.tryParse(value.replaceFirst(' ', 'T'));
     if (date == null ||
-        !RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$').hasMatch(value) ||
+        !_dateTimeInputPattern.hasMatch(value) ||
         initialTime(null, date) != value)
       throw const FormatException('时间格式应为 YYYY-MM-DD HH:mm');
     return date;

@@ -42,6 +42,11 @@ part 'signin.dart';
 
 enum AgendaViewMode { list, week, month }
 
+final class _SheetTickNotifier extends ValueNotifier<int> {
+  _SheetTickNotifier() : super(0);
+  bool get listening => hasListeners;
+}
+
 class AgendaView extends StatefulWidget {
   const AgendaView({
     super.key,
@@ -127,7 +132,7 @@ class AgendaViewState extends State<AgendaView> {
   final editorGeneration = ValueNotifier<int>(0);
 
   /// 每次日程页重建后递增，供打开中的底部面板同步刷新。
-  final sheetTick = ValueNotifier<int>(0);
+  final _SheetTickNotifier sheetTick = _SheetTickNotifier();
   StreamSubscription<AgendaSyncState>? _syncSubscription;
   Object? _lastSyncKey;
   late Object _scope;
@@ -463,8 +468,8 @@ class AgendaViewState extends State<AgendaView> {
           now: now,
           courseHub: entries?.source,
           findConflicts: (content) async {
-            final start = agendaValue(content.start),
-                end = agendaValue(content.end);
+            final start = agendaCachedValue(content.start),
+                end = agendaCachedValue(content.end);
             if (start == null || end == null) return [];
             final queryToken = generation.value;
             try {
@@ -682,9 +687,11 @@ class AgendaViewState extends State<AgendaView> {
 
   @override
   Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) sheetTick.value++;
-    });
+    if (sheetTick.listening) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && sheetTick.listening) sheetTick.value++;
+      });
+    }
     return _buildView(context);
   }
 
@@ -737,7 +744,7 @@ class AgendaViewState extends State<AgendaView> {
         final visible = filtered.where((entry) {
           final date = agendaEntryDate(entry);
           if (date == null) return true;
-          final end = agendaEnd(entry), start = agendaStart(entry);
+          final end = agendaCachedEnd(entry), start = agendaCachedStart(entry);
           return start != null && end != null
               ? agendaOverlaps(start, end, from, to)
               : !date.isBefore(from) && date.isBefore(to);
