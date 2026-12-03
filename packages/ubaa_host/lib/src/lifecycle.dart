@@ -147,7 +147,10 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
 
   void _syncLocalPreferences() {
     if (_controller.phase != AppPhase.home) {
-      if (_homeFrameReported) _homeSessionEpoch++;
+      if (_inHomePhase) {
+        _inHomePhase = false;
+        _homeSessionEpoch++;
+      }
       _homeFrameReported = false;
       _homeFrameCallbackScheduled = false;
       _placeOwner = null;
@@ -157,6 +160,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _syncAccountScopeControls();
       return;
     }
+    _inHomePhase = true;
     _syncHomeFrameCallback();
     final owner = _controller.localDataOwnerScope;
     final previousMigration = _preferenceMigration;
@@ -217,6 +221,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
 
   bool _wasBackgrounded = false;
   // 启动和登录期间收到的恢复事件，等首页首帧后再交给同一恢复任务。
+  bool _inHomePhase = false;
   bool _homeFrameReported = false;
   bool _homeFrameCallbackScheduled = false;
   bool _resumeRecoveryPending = false;

@@ -112,6 +112,51 @@ void main() {
       reason: '从启动等待页进入宿主应用不应销毁并重建 MaterialApp/Navigator',
     );
   });
+
+  testWidgets('首帧回调执行前登出并同账号重登，不复用已失效的 OwnerBundle', (tester) async {
+    final backend = _InteractiveBackend();
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: backend,
+        recentFeatureStore: MemoryRecentFeatureStore(),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    Future<void> signIn() async {
+      await tester.enterText(find.byType(TextField).at(0), 'fixture-student');
+      await tester.enterText(find.byType(TextField).at(1), 'fixture-password');
+      await tester.pump();
+      await tester.tap(find.widgetWithText(FilledButton, '登录'));
+    }
+
+    // 在首个 home build 完成之后、post-frame 上报首帧之前立即登出
+    var logoutTriggered = false;
+    Future<void>? pendingLogout;
+    WidgetsBinding.instance.addPersistentFrameCallback((_) {
+      if (logoutTriggered) return;
+      final shells = find.byType(UbaaMainShell).evaluate();
+      if (shells.isEmpty) return;
+      logoutTriggered = true;
+      pendingLogout = (shells.single.widget as UbaaMainShell).onLogout();
+    });
+
+    await signIn();
+    await tester.pump();
+    await pendingLogout;
+    await tester.pumpAndSettle();
+
+    expect(logoutTriggered, isTrue);
+    expect(find.byType(UbaaLoginView), findsOneWidget);
+
+    await signIn();
+    await tester.pumpAndSettle();
+    expect(find.byType(UbaaMainShell), findsOneWidget);
+
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    await shell.onSaveRecentFeatures!(const [FeatureId.grades]);
+    expect(await shell.onLoadRecentFeatures!(), [FeatureId.grades]);
+  });
 }
 
 UbaaMainShell shellAfterOrBefore(WidgetTester tester) =>

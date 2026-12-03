@@ -293,7 +293,15 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       _homeSessionEpoch,
     );
     final cached = _callbackCache.ownerBundle;
-    if (cached != null && cached.key == key) return cached;
+    if (cached != null && cached.key == key) {
+      var ownerValid = true;
+      try {
+        cached.owner.checkCurrent();
+      } on BackendException {
+        ownerValid = false;
+      }
+      if (ownerValid) return cached;
+    }
     final empty = current.accountKey.isEmpty;
     final bundle = _OwnerBundle(
       key: key,
