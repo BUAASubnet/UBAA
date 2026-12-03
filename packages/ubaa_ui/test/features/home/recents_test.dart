@@ -211,6 +211,8 @@ void main() {
     await tester.pumpAndSettle();
     pending.complete([FeatureId.grades, FeatureId.exam, FeatureId.spoc]);
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
     expect(home(tester).recentFeatures, [
       FeatureId.exam,
       FeatureId.grades,
