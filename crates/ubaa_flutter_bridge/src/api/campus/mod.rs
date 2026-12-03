@@ -586,7 +586,10 @@ mod tests {
             std::env::temp_dir().join(format!("ubaa-bridge-account-scope-{}", std::process::id()));
         let client = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
 
-        assert_eq!(client.contract_version(), 96);
+        assert_eq!(
+            client.contract_version(),
+            crate::api::client::BRIDGE_CONTRACT_VERSION
+        );
         assert_eq!(
             client.account_scope().await.unwrap(),
             BridgeAccountScope {

@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import '../client.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
 
 class BridgeClassroomCatalog {
   final String courseId;
@@ -237,6 +237,99 @@ class BridgeClassroomSlide {
           offsetMs == other.offsetMs &&
           imageUrl == other.imageUrl &&
           thumbUrl == other.thumbUrl;
+}
+
+class BridgeClassroomSlideExportItem {
+  final int index;
+  final String? localPath;
+  final int width;
+  final int height;
+  final BigInt byteLen;
+  final bool isIclassSignin;
+  final bool hasOtherQr;
+  final bool isDarkBlank;
+  final bool duplicateOfNext;
+
+  const BridgeClassroomSlideExportItem({
+    required this.index,
+    this.localPath,
+    required this.width,
+    required this.height,
+    required this.byteLen,
+    required this.isIclassSignin,
+    required this.hasOtherQr,
+    required this.isDarkBlank,
+    required this.duplicateOfNext,
+  });
+
+  @override
+  int get hashCode =>
+      index.hashCode ^
+      localPath.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      byteLen.hashCode ^
+      isIclassSignin.hashCode ^
+      hasOtherQr.hashCode ^
+      isDarkBlank.hashCode ^
+      duplicateOfNext.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeClassroomSlideExportItem &&
+          runtimeType == other.runtimeType &&
+          index == other.index &&
+          localPath == other.localPath &&
+          width == other.width &&
+          height == other.height &&
+          byteLen == other.byteLen &&
+          isIclassSignin == other.isIclassSignin &&
+          hasOtherQr == other.hasOtherQr &&
+          isDarkBlank == other.isDarkBlank &&
+          duplicateOfNext == other.duplicateOfNext;
+}
+
+class BridgeClassroomSlideExportPlan {
+  final List<BridgeClassroomSlideExportItem> items;
+  final int failedCount;
+
+  const BridgeClassroomSlideExportPlan({
+    required this.items,
+    required this.failedCount,
+  });
+
+  @override
+  int get hashCode => items.hashCode ^ failedCount.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeClassroomSlideExportPlan &&
+          runtimeType == other.runtimeType &&
+          items == other.items &&
+          failedCount == other.failedCount;
+}
+
+class BridgeClassroomSlidePdfReceipt {
+  final int pageCount;
+  final BigInt byteLen;
+
+  const BridgeClassroomSlidePdfReceipt({
+    required this.pageCount,
+    required this.byteLen,
+  });
+
+  @override
+  int get hashCode => pageCount.hashCode ^ byteLen.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeClassroomSlidePdfReceipt &&
+          runtimeType == other.runtimeType &&
+          pageCount == other.pageCount &&
+          byteLen == other.byteLen;
 }
 
 class BridgeClassroomSlides {

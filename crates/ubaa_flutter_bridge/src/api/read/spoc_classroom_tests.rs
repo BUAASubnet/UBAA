@@ -220,3 +220,63 @@ fn classroom_errors_preserve_codes_and_resolved_route() {
         ));
     }
 }
+
+#[tokio::test]
+async fn classroom_slide_export_projects_plan_and_rejects_empty_inputs() {
+    let plan = BridgeClassroomSlideExportPlan::from(core::ClassroomSlideExportPlan {
+        failed_count: 1,
+        items: vec![
+            core::ClassroomSlideExportItem {
+                index: 0,
+                local_path: Some("/tmp/0000.jpg".into()),
+                width: 1280,
+                height: 720,
+                byte_len: 1024,
+                is_iclass_signin: true,
+                has_other_qr: false,
+                is_dark_blank: false,
+                duplicate_of_next: false,
+            },
+            core::ClassroomSlideExportItem {
+                index: 1,
+                local_path: None,
+                width: 0,
+                height: 0,
+                byte_len: 0,
+                is_iclass_signin: false,
+                has_other_qr: false,
+                is_dark_blank: false,
+                duplicate_of_next: false,
+            },
+        ],
+    });
+    assert_eq!(plan.failed_count, 1);
+    assert_eq!(plan.items.len(), 2);
+    assert!(plan.items[0].is_iclass_signin);
+    assert_eq!(plan.items[0].width, 1280);
+    assert!(plan.items[1].local_path.is_none());
+
+    let receipt = BridgeClassroomSlidePdfReceipt::from(core::ClassroomSlidePdfReceipt {
+        page_count: 3,
+        byte_len: 2048,
+    });
+    assert_eq!((receipt.page_count, receipt.byte_len), (3, 2048));
+
+    let prep_err = crate::api::client::BridgeClient::prepare_classroom_slide_export(
+        vec![],
+        "/tmp".into(),
+    )
+    .await
+    .err()
+    .unwrap();
+    assert_eq!(prep_err.code, BridgeErrorCode::InvalidInput);
+
+    let pdf_err = crate::api::client::BridgeClient::export_classroom_slides_pdf(
+        vec![],
+        "/tmp/out.pdf".into(),
+    )
+    .await
+    .err()
+    .unwrap();
+    assert_eq!(pdf_err.code, BridgeErrorCode::InvalidInput);
+}

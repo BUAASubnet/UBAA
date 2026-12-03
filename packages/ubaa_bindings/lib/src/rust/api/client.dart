@@ -678,6 +678,14 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeSharedAccount scope,
   });
 
+  static Future<BridgeClassroomSlidePdfReceipt> exportClassroomSlidesPdf({
+    required List<String> imagePaths,
+    required String destPath,
+  }) => RustLib.instance.api.crateApiClientBridgeClientExportClassroomSlidesPdf(
+    imagePaths: imagePaths,
+    destPath: destPath,
+  );
+
   /// 用户主动分享完整诊断时读取默认遮蔽的 HTTP 记录，不用于遥测或普通错误展示。
   String exportRawDiagnostics();
 
@@ -1047,6 +1055,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeWriteIntent> prepareCgyySubmitReservation({
     required BridgeCgyySubmitReservationRequest request,
   });
+
+  static Future<BridgeClassroomSlideExportPlan> prepareClassroomSlideExport({
+    required List<String> urls,
+    required String workDir,
+  }) => RustLib.instance.api
+      .crateApiClientBridgeClientPrepareClassroomSlideExport(
+        urls: urls,
+        workDir: workDir,
+      );
 
   Future<BridgeWriteIntent> prepareEvaluationSubmitCourses({
     required BridgeEvaluationSubmitCoursesRequest request,

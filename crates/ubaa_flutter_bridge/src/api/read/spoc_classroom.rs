@@ -143,6 +143,32 @@ pub struct BridgeRoutedClassroomSlides {
     pub route: BridgeRouteDecision,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "四项清洗标记各自独立，直接投影给 Dart 筛选器"
+)]
+pub struct BridgeClassroomSlideExportItem {
+    pub index: u32,
+    pub local_path: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub byte_len: u64,
+    pub is_iclass_signin: bool,
+    pub has_other_qr: bool,
+    pub is_dark_blank: bool,
+    pub duplicate_of_next: bool,
+}
+
+pub struct BridgeClassroomSlideExportPlan {
+    pub items: Vec<BridgeClassroomSlideExportItem>,
+    pub failed_count: u32,
+}
+
+pub struct BridgeClassroomSlidePdfReceipt {
+    pub page_count: u32,
+    pub byte_len: u64,
+}
+
 impl From<core::ClassroomCatalog> for BridgeClassroomCatalog {
     fn from(value: core::ClassroomCatalog) -> Self {
         Self {
@@ -254,6 +280,40 @@ impl From<core::SlideTimeline> for BridgeClassroomSlides {
     }
 }
 
+impl From<core::ClassroomSlideExportItem> for BridgeClassroomSlideExportItem {
+    fn from(value: core::ClassroomSlideExportItem) -> Self {
+        Self {
+            index: value.index,
+            local_path: value.local_path,
+            width: value.width,
+            height: value.height,
+            byte_len: value.byte_len,
+            is_iclass_signin: value.is_iclass_signin,
+            has_other_qr: value.has_other_qr,
+            is_dark_blank: value.is_dark_blank,
+            duplicate_of_next: value.duplicate_of_next,
+        }
+    }
+}
+
+impl From<core::ClassroomSlideExportPlan> for BridgeClassroomSlideExportPlan {
+    fn from(value: core::ClassroomSlideExportPlan) -> Self {
+        Self {
+            items: value.items.into_iter().map(Into::into).collect(),
+            failed_count: value.failed_count,
+        }
+    }
+}
+
+impl From<core::ClassroomSlidePdfReceipt> for BridgeClassroomSlidePdfReceipt {
+    fn from(value: core::ClassroomSlidePdfReceipt) -> Self {
+        Self {
+            page_count: value.page_count,
+            byte_len: value.byte_len,
+        }
+    }
+}
+
 impl BridgeClient {
     pub async fn spoc_classroom_catalog(
         &self,
@@ -348,5 +408,27 @@ impl BridgeClient {
             )
             .await?;
         Ok(BridgeRoutedClassroomSlides { data, route })
+    }
+
+    pub async fn prepare_classroom_slide_export(
+        urls: Vec<String>,
+        work_dir: String,
+    ) -> Result<BridgeClassroomSlideExportPlan, BridgeError> {
+        core::UbaaClient::prepare_classroom_slide_export(&urls, std::path::Path::new(&work_dir))
+            .await
+            .map(BridgeClassroomSlideExportPlan::from)
+            .map_err(|error| BridgeError::from_core(error, None))
+    }
+
+    pub async fn export_classroom_slides_pdf(
+        image_paths: Vec<String>,
+        dest_path: String,
+    ) -> Result<BridgeClassroomSlidePdfReceipt, BridgeError> {
+        let paths: Vec<std::path::PathBuf> =
+            image_paths.into_iter().map(std::path::PathBuf::from).collect();
+        core::UbaaClient::export_classroom_slides_pdf(&paths, std::path::Path::new(&dest_path))
+            .await
+            .map(BridgeClassroomSlidePdfReceipt::from)
+            .map_err(|error| BridgeError::from_core(error, None))
     }
 }
