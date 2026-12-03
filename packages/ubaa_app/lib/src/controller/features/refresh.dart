@@ -1013,27 +1013,36 @@ mixin ControllerRefresh on ControllerState {
   }
 }
 
-bool _affectsAgendaOrWidgets(FeatureId feature, FeatureQuery? query) =>
-    switch (feature) {
-      FeatureId.grades ||
-      FeatureId.classroom ||
-      FeatureId.libbook ||
-      FeatureId.evaluation => false,
-      FeatureId.schedule =>
-        query == null || query.view != FeatureQueryView.scheduleTerms,
-      FeatureId.exam =>
-        query == null ||
-            query.view == FeatureQueryView.summary ||
-            query.view == FeatureQueryView.examArranged,
-      FeatureId.bykc =>
-        query == null || query.view == FeatureQueryView.bykcChosenCourses,
-      FeatureId.cgyy =>
-        query == null || query.view == FeatureQueryView.cgyyOrders,
-      FeatureId.spoc ||
-      FeatureId.judge ||
-      FeatureId.signin ||
-      FeatureId.ygdk => query == null || query.view == FeatureQueryView.summary,
-    };
+bool _affectsAgendaOrWidgets(
+  FeatureId feature,
+  FeatureQuery? query,
+) => switch (feature) {
+  FeatureId.grades ||
+  FeatureId.classroom ||
+  FeatureId.libbook ||
+  FeatureId.evaluation => false,
+  FeatureId.schedule =>
+    query == null || query.view != FeatureQueryView.scheduleTerms,
+  FeatureId.exam =>
+    query == null ||
+        query.view == FeatureQueryView.summary ||
+        query.view == FeatureQueryView.examArranged ||
+        query.view == FeatureQueryView.examNotArranged,
+  FeatureId.bykc =>
+    query == null || query.view == FeatureQueryView.bykcChosenCourses,
+  FeatureId.cgyy => query == null || query.view == FeatureQueryView.cgyyOrders,
+  FeatureId.judge =>
+    query == null ||
+        query.view == FeatureQueryView.summary ||
+        (query.view == FeatureQueryView.judgeDetail && !query.includeExpired),
+  FeatureId.signin =>
+    query == null ||
+        query.view == FeatureQueryView.summary ||
+        query.view == FeatureQueryView.signinPending ||
+        query.view == FeatureQueryView.signinCompleted,
+  FeatureId.spoc ||
+  FeatureId.ygdk => query == null || query.view == FeatureQueryView.summary,
+};
 
 /// 没有可交付的完整结果时保留同一查询已经显示的只读内容。
 FeatureResult? _retainSupersededRead(

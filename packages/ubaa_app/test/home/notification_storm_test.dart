@@ -87,6 +87,53 @@ void main() {
       ScheduleImportStatus.saved,
     );
   });
+
+  test('刷新影响离线日程缓存的子视图（signin/judge/exam）应递增 agendaProjectionEpoch', () async {
+    final backend = _StormBackend();
+    final controller = AppController(backend: backend);
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    controller.attachHomePresentation();
+    await controller.refreshHome();
+    await Future<void>.delayed(Duration.zero);
+    await Future<void>.delayed(Duration.zero);
+
+    var epoch = controller.agendaProjectionEpoch;
+
+    for (final (feature, query) in [
+      (
+        FeatureId.signin,
+        const FeatureQuery(view: FeatureQueryView.signinPending),
+      ),
+      (
+        FeatureId.signin,
+        const FeatureQuery(view: FeatureQueryView.signinCompleted),
+      ),
+      (FeatureId.judge, const FeatureQuery(view: FeatureQueryView.judgeDetail)),
+      (
+        FeatureId.exam,
+        const FeatureQuery(view: FeatureQueryView.examNotArranged),
+      ),
+    ]) {
+      await controller.refreshFeatureQuery(feature, query);
+      expect(
+        controller.agendaProjectionEpoch,
+        greaterThan(epoch),
+        reason: '$feature ${query.view} should advance agendaProjectionEpoch',
+      );
+      epoch = controller.agendaProjectionEpoch;
+    }
+
+    // 包含已过期项目的 judgeDetail 不会写回首页/日程待办缓存。
+    await controller.refreshFeatureQuery(
+      FeatureId.judge,
+      const FeatureQuery(
+        view: FeatureQueryView.judgeDetail,
+        includeExpired: true,
+      ),
+    );
+    expect(controller.agendaProjectionEpoch, epoch);
+  });
 }
 
 class _StormBackend extends support.FakeRecoveryBackend
