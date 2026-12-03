@@ -146,45 +146,50 @@ class _RecordsState extends State<_Records> {
           retry: () => _go(_page),
           body: (PrintRecords result) => result.items.isEmpty
               ? const Center(child: Text('该日期范围内没有记录'))
-              : ListView(
+              : ListView.builder(
                   padding: UbaaTheme.pageInsets(context, top: 0),
-                  children: [
-                    for (final record in result.items)
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        title: Text(_dateTime(record.date, record.time)),
-                        subtitle: Text(
-                          [
-                            '${record.pages} 页',
-                            if (record.paper != null) record.paper!,
-                            '免费额度 ${_yuan(record.freeCents)}',
-                            '校园卡 ${_yuan(record.cardCents)}',
-                            '其他 ${_yuan(record.otherCents)}',
-                            '合计 ${_yuan(record.freeCents + record.cardCents + record.otherCents)}',
-                          ].join(' · '),
+                  itemCount: result.items.length + 1,
+                  itemBuilder: (context, index) {
+                    if (index == result.items.length) {
+                      return Center(
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: [
+                            IconButton(
+                              tooltip: '上一页',
+                              onPressed: _page > 1
+                                  ? () => _go(_page - 1)
+                                  : null,
+                              icon: const Icon(Icons.chevron_left),
+                            ),
+                            Text('第 $_page / ${result.totalPages} 页'),
+                            IconButton(
+                              tooltip: '下一页',
+                              onPressed: _page < result.totalPages
+                                  ? () => _go(_page + 1)
+                                  : null,
+                              icon: const Icon(Icons.chevron_right),
+                            ),
+                          ],
                         ),
+                      );
+                    }
+                    final record = result.items[index];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: Text(_dateTime(record.date, record.time)),
+                      subtitle: Text(
+                        [
+                          '${record.pages} 页',
+                          if (record.paper != null) record.paper!,
+                          '免费额度 ${_yuan(record.freeCents)}',
+                          '校园卡 ${_yuan(record.cardCents)}',
+                          '其他 ${_yuan(record.otherCents)}',
+                          '合计 ${_yuan(record.freeCents + record.cardCents + record.otherCents)}',
+                        ].join(' · '),
                       ),
-                    Center(
-                      child: Wrap(
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        children: [
-                          IconButton(
-                            tooltip: '上一页',
-                            onPressed: _page > 1 ? () => _go(_page - 1) : null,
-                            icon: const Icon(Icons.chevron_left),
-                          ),
-                          Text('第 $_page / ${result.totalPages} 页'),
-                          IconButton(
-                            tooltip: '下一页',
-                            onPressed: _page < result.totalPages
-                                ? () => _go(_page + 1)
-                                : null,
-                            icon: const Icon(Icons.chevron_right),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
+                    );
+                  },
                 ),
         ),
       ),

@@ -27,7 +27,7 @@ class HomeScheduleSection extends StatelessWidget {
   final Widget? trailing;
   @override
   Widget build(BuildContext context) {
-    final day = state.day, tomorrow = state.tomorrow, remote = state.remote;
+    final day = state.day, tomorrow = state.tomorrow;
     final snapshot = state.snapshot;
     final courses =
         snapshot.details
@@ -148,6 +148,7 @@ class _CourseCard extends StatelessWidget {
     required this.now,
     required this.onTap,
   });
+  static final _timeSplitPattern = RegExp(r'\s*[-—–~]\s*');
   final FeatureDetail detail;
   final DateTime day, now;
   final VoidCallback onTap;
@@ -161,13 +162,16 @@ class _CourseCard extends StatelessWidget {
     final ended = status == '已结束';
     // 上游时间段用连字符，拆成起止两行，与待办的长横线写法一致。
     final times = (uiNonBlank(course.time) ?? '')
-        .split(RegExp(r'\s*[-—–~]\s*'))
+        .split(_timeSplitPattern)
         .where((t) => t.isNotEmpty)
         .toList();
     final place = uiNonBlank(course.place);
-    final muted = colors.onSurfaceVariant;
+    Color dim(Color color) =>
+        ended ? color.withValues(alpha: color.a * .6) : color;
+    final primaryText = dim(colors.onSurface);
+    final muted = dim(colors.onSurfaceVariant);
     final timeWidth = MediaQuery.textScalerOf(context).scale(76).clamp(76.0, 128.0);
-    final card = Card(
+    return Card(
       child: InkWell(
         onTap: onTap,
         child: Stack(
@@ -179,7 +183,7 @@ class _CourseCard extends StatelessWidget {
                 // 最宽限制在卡片的三分之一以内，超出时整体缩小而不折行。
                 SizedBox(
                   width: timeWidth,
-                  child: _timeColumn(theme, times, muted),
+                  child: _timeColumn(theme, times, primaryText, muted),
                 ),
                 const SizedBox(width: 3),
                 Expanded(
@@ -192,6 +196,7 @@ class _CourseCard extends StatelessWidget {
                         Text(
                           detail.title,
                           style: theme.textTheme.titleMedium?.copyWith(
+                            color: primaryText,
                             fontWeight: FontWeight.w500,
                           ),
                         ),
@@ -223,6 +228,7 @@ class _CourseCard extends StatelessWidget {
                     child: Center(
                       child: UiTag(
                         status,
+                        color: ended ? muted : null,
                         tone: active ? UiTagTone.primary : UiTagTone.neutral,
                       ),
                     ),
@@ -236,7 +242,7 @@ class _CourseCard extends StatelessWidget {
               width: 3,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  color: active ? colors.primary : colors.outlineVariant,
+                  color: dim(active ? colors.primary : colors.outlineVariant),
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
@@ -245,10 +251,14 @@ class _CourseCard extends StatelessWidget {
         ),
       ),
     );
-    return ended ? Opacity(opacity: .6, child: card) : card;
   }
 
-  Widget _timeColumn(ThemeData theme, List<String> times, Color muted) =>
+  Widget _timeColumn(
+    ThemeData theme,
+    List<String> times,
+    Color primaryText,
+    Color muted,
+  ) =>
       Padding(
         padding: const EdgeInsets.symmetric(vertical: 14),
         child: Column(
@@ -261,6 +271,7 @@ class _CourseCard extends StatelessWidget {
                   times.first,
                   maxLines: 1,
                   style: theme.textTheme.titleMedium?.copyWith(
+                    color: primaryText,
                     fontWeight: FontWeight.w500,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),

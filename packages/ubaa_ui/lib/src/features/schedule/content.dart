@@ -436,6 +436,9 @@ class _ScheduleCell extends StatelessWidget {
   }
 }
 
+final _scheduleHmPattern = RegExp(r'^(\d{1,2}):(\d{2})');
+final _scheduleMonthDayPattern = RegExp(r'^(\d{1,2})-(\d{1,2})$');
+
 /// 当前时刻在节次网格中的纵向位置；不在任何节次或课间范围内时不画。
 double? _nowOffset(
   DateTime now,
@@ -443,7 +446,7 @@ double? _nowOffset(
   double rowHeight,
 ) {
   int? minutes(String? value) {
-    final match = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(value ?? '');
+    final match = _scheduleHmPattern.firstMatch(value ?? '');
     if (match == null) return null;
     return int.parse(match[1]!) * 60 + int.parse(match[2]!);
   }
@@ -462,7 +465,7 @@ double? _nowOffset(
 
 /// 表头日期来自“月-日”；解析失败时原样显示。
 (int, int)? _monthDay(String? label) {
-  final match = RegExp(r'^(\d{1,2})-(\d{1,2})$').firstMatch(label ?? '');
+  final match = _scheduleMonthDayPattern.firstMatch(label ?? '');
   return match == null ? null : (int.parse(match[1]!), int.parse(match[2]!));
 }
 

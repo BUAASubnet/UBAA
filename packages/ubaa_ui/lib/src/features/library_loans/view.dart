@@ -152,6 +152,33 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
     }
   }
 
+  List<Widget> _headerItems(List<LibraryLoan>? loans, UiError? error) => [
+    if (loans != null)
+      _Header(total: loans.length, loading: _loading, onRefresh: _load),
+    if (error != null) _ErrorBanner(error: error, onRetry: _load),
+    for (final id in widget.pending.where(
+      (id) => !(loans?.any((loan) => loan.id == id) ?? false),
+    ))
+      ListTile(
+        title: const Text('续借待核对'),
+        trailing: TextButton(
+          onPressed: _renewing == null && widget.recheck != null
+              ? () => _renew(id, checkOnly: true)
+              : null,
+          child: const Text('核对'),
+        ),
+      ),
+    if (loans != null && loans.isEmpty)
+      const SizedBox(
+        height: 280,
+        child: UiStatePanel(
+          icon: Icons.menu_book_outlined,
+          title: '暂无待还图书',
+          detail: '当前账号没有未归还的借阅记录',
+        ),
+      ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final loans = _loans;
@@ -177,54 +204,55 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
       );
     }
     final error = _error;
+    final insets = UbaaTheme.pageInsets(context, top: 8);
+    final hasLoans = loans != null && loans.isNotEmpty;
     return PullToRefresh(
       onRefresh: _refresh,
-      child: ListView(
+      child: CustomScrollView(
         key: const PageStorageKey<String>('library-loans-page'),
-        padding: UbaaTheme.pageInsets(context, top: 8),
-        children: [
-          if (loans != null)
-            _Header(total: loans.length, loading: _loading, onRefresh: _load),
-          if (error != null) _ErrorBanner(error: error, onRetry: _load),
-          for (final id in widget.pending.where(
-            (id) => !(loans?.any((loan) => loan.id == id) ?? false),
-          ))
-            ListTile(
-              title: const Text('续借待核对'),
-              trailing: TextButton(
-                onPressed: _renewing == null && widget.recheck != null
-                    ? () => _renew(id, checkOnly: true)
-                    : null,
-                child: const Text('核对'),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              insets.left,
+              insets.top,
+              insets.right,
+              hasLoans ? 0 : insets.bottom,
+            ),
+            sliver: SliverList.list(children: _headerItems(loans, error)),
+          ),
+          if (hasLoans) ...[
+            SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: insets.left),
+              sliver: SliverList.builder(
+                itemCount: loans.length,
+                itemBuilder: (context, index) {
+                  final loan = loans[index];
+                  return _LoanCard(
+                    loan: loan,
+                    renewing: _renewing == loan.id,
+                    renewEnabled:
+                        widget.renew != null &&
+                        _renewing == null &&
+                        (loan.canRenewTimes ?? 0) > 0 &&
+                        !widget.pending.contains(loan.id),
+                    pending: widget.pending.contains(loan.id),
+                    onRecheck: _renewing == null && widget.recheck != null
+                        ? () => _renew(loan.id, checkOnly: true)
+                        : null,
+                    onRenew: () => _renew(loan.id),
+                  );
+                },
               ),
             ),
-          if (loans != null && loans.isEmpty)
-            const SizedBox(
-              height: 280,
-              child: UiStatePanel(
-                icon: Icons.menu_book_outlined,
-                title: '暂无待还图书',
-                detail: '当前账号没有未归还的借阅记录',
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                insets.left,
+                8,
+                insets.right,
+                insets.bottom,
               ),
-            )
-          else if (loans != null) ...[
-            for (final loan in loans)
-              _LoanCard(
-                loan: loan,
-                renewing: _renewing == loan.id,
-                renewEnabled:
-                    widget.renew != null &&
-                    _renewing == null &&
-                    (loan.canRenewTimes ?? 0) > 0 &&
-                    !widget.pending.contains(loan.id),
-                pending: widget.pending.contains(loan.id),
-                onRecheck: _renewing == null && widget.recheck != null
-                    ? () => _renew(loan.id, checkOnly: true)
-                    : null,
-                onRenew: () => _renew(loan.id),
-              ),
-            const SizedBox(height: 8),
-            const _FooterNote(),
+              sliver: const SliverToBoxAdapter(child: _FooterNote()),
+            ),
           ],
         ],
       ),

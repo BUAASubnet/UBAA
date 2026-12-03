@@ -221,6 +221,71 @@ class _YgdkHomeFlowState extends State<YgdkHomeFlow> {
     }
   }
 
+  List<Widget> _headerItems(
+    YgdkOverview overview,
+    bool loading,
+    List<YgdkRecordPresentation> visible,
+    String filter,
+  ) => [
+    Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            YgdkSummary(
+              overview,
+              statisticsKnown:
+                  widget.snapshot.evidence?.complete != false ||
+                  widget.snapshot.evidence?.origin == DataOrigin.mixed,
+            ),
+          ],
+        ),
+      ),
+    ),
+    const SizedBox(height: 12),
+    if (widget.onReminderChanged != null)
+      Card(
+        child: SwitchListTile(
+          title: const Text('首页提醒'),
+          subtitle: widget.reminderError == null
+              ? null
+              : Text(widget.reminderError!),
+          value: widget.reminderSettings?.enabled ?? false,
+          onChanged: widget.reminderSettings == null
+              ? null
+              : widget.onReminderChanged,
+        ),
+      ),
+    const UiSectionTitle('打卡记录'),
+    if (widget.searchField case final field?) ...[
+      field,
+      const SizedBox(height: 12),
+    ],
+    if (loading && visible.isEmpty && _page == null)
+      const LoadingPlaceholder(compact: true),
+    if (!loading &&
+        (_page?.errorCode != null || widget.snapshot.error != null))
+      UiInlineRetry(
+        message: '打卡记录读取失败',
+        onRetry: () => _load(widget.query),
+      )
+    else if (_page == null && !loading)
+      TextButton(
+        onPressed: () => _load(widget.query),
+        child: const Text('加载打卡记录'),
+      ),
+    if (_page != null &&
+        _page!.errorCode == null &&
+        _page!.evidence?.complete != false &&
+        visible.isEmpty)
+      UiStatePanel(
+        compact: true,
+        icon: filter.isEmpty ? Icons.inbox_outlined : Icons.search_off,
+        title: filter.isEmpty ? '暂无打卡记录' : '没有匹配的打卡记录',
+      ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     final overview = _overview;
@@ -235,87 +300,70 @@ class _YgdkHomeFlowState extends State<YgdkHomeFlow> {
           ).any((v) => v.toLowerCase().contains(filter)),
         )
         .toList();
+    final insets = UbaaTheme.pageInsets(context, top: 16, bottom: 96);
+    final showMore =
+        _page?.hasMore == true &&
+        _page?.errorCode == null &&
+        _page?.evidence?.complete != false;
     return Stack(
       children: [
-        ListView(
-          padding: UbaaTheme.pageInsets(context, top: 16, bottom: 96),
-          children: [
-            Card(
-              child: Padding(
-                padding: const EdgeInsets.all(16),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    YgdkSummary(
-                      overview,
-                      statisticsKnown:
-                          widget.snapshot.evidence?.complete != false ||
-                          widget.snapshot.evidence?.origin == DataOrigin.mixed,
-                    ),
-                  ],
-                ),
+        CustomScrollView(
+          slivers: [
+            SliverPadding(
+              padding: EdgeInsets.fromLTRB(
+                insets.left,
+                insets.top,
+                insets.right,
+                0,
+              ),
+              sliver: SliverList.list(
+                children: _headerItems(overview, loading, visible, filter),
               ),
             ),
-            const SizedBox(height: 12),
-            if (widget.onReminderChanged != null)
-              Card(
-                child: SwitchListTile(
-                  title: const Text('首页提醒'),
-                  subtitle: widget.reminderError == null
-                      ? null
-                      : Text(widget.reminderError!),
-                  value: widget.reminderSettings?.enabled ?? false,
-                  onChanged: widget.reminderSettings == null
-                      ? null
-                      : widget.onReminderChanged,
+            if (visible.isNotEmpty)
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  insets.left,
+                  0,
+                  insets.right,
+                  showMore ? 0 : insets.bottom,
+                ),
+                sliver: SliverList.builder(
+                  itemCount: visible.length,
+                  itemBuilder: (context, index) => Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: YgdkRecordCard(visible[index]),
+                  ),
                 ),
               ),
-            const UiSectionTitle('打卡记录'),
-            if (widget.searchField case final field?) ...[
-              field,
-              const SizedBox(height: 12),
-            ],
-            if (loading && visible.isEmpty && _page == null)
-              const LoadingPlaceholder(compact: true),
-            if (!loading &&
-                (_page?.errorCode != null || widget.snapshot.error != null))
-              UiInlineRetry(
-                message: '打卡记录读取失败',
-                onRetry: () => _load(widget.query),
+            if (showMore)
+              SliverPadding(
+                padding: EdgeInsets.fromLTRB(
+                  insets.left,
+                  0,
+                  insets.right,
+                  insets.bottom,
+                ),
+                sliver: SliverToBoxAdapter(
+                  child: OutlinedButton.icon(
+                    icon: loading
+                        ? const LoadingGlyph()
+                        : const Icon(Icons.expand_more),
+                    onPressed: loading
+                        ? null
+                        : () => _load(
+                            FeatureQuery(
+                              page: _page!.page + 1,
+                              size: _page!.size,
+                            ),
+                            append: true,
+                          ),
+                    label: const Text('加载更多'),
+                  ),
+                ),
               )
-            else if (_page == null && !loading)
-              TextButton(
-                onPressed: () => _load(widget.query),
-                child: const Text('加载打卡记录'),
-              ),
-            if (_page != null &&
-                _page!.errorCode == null &&
-                _page!.evidence?.complete != false &&
-                visible.isEmpty)
-              UiStatePanel(
-                compact: true,
-                icon: filter.isEmpty ? Icons.inbox_outlined : Icons.search_off,
-                title: filter.isEmpty ? '暂无打卡记录' : '没有匹配的打卡记录',
-              ),
-            for (final record in visible) ...[
-              YgdkRecordCard(record),
-              const SizedBox(height: 12),
-            ],
-            if (_page?.hasMore == true &&
-                _page?.errorCode == null &&
-                _page?.evidence?.complete != false)
-              OutlinedButton.icon(
-                icon: loading
-                    ? const LoadingGlyph()
-                    : const Icon(Icons.expand_more),
-                onPressed: loading
-                    ? null
-                    : () => _load(
-                        FeatureQuery(page: _page!.page + 1, size: _page!.size),
-                        append: true,
-                      ),
-                label: const Text('加载更多'),
-              ),
+            else if (visible.isEmpty)
+              SliverToBoxAdapter(child: SizedBox(height: insets.bottom)),
           ],
         ),
         if (widget.onSubmit != null)

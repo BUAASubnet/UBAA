@@ -22,9 +22,11 @@ List<FeatureDetail> uiUniqueWeekOptions(FeatureResult result, String term) {
       .toList();
 }
 
+final _weekDatePattern = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})');
+
 /// 教学周起止日期：上游给「2026-09-07 00:00:00」，显示为「9月7日」；无法解析时原样显示。
 String uiWeekDate(String raw) {
-  final match = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})').firstMatch(raw.trim());
+  final match = _weekDatePattern.firstMatch(raw.trim());
   if (match == null) return raw;
   return '${int.parse(match[2]!)}月${int.parse(match[3]!)}日';
 }
@@ -105,13 +107,15 @@ class _AcademicWeekDialogState extends State<AcademicWeekDialog> {
                     .where((w) => w.current)
                     .firstOrNull
                     ?.number;
-          WidgetsBinding.instance.addPostFrameCallback((_) {
-            final context = _targetKey.currentContext;
-            if (context != null && !_scrolled) {
-              _scrolled = true;
-              Scrollable.ensureVisible(context, alignment: .4);
-            }
-          });
+          if (!_scrolled) {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              final context = _targetKey.currentContext;
+              if (context != null && !_scrolled) {
+                _scrolled = true;
+                Scrollable.ensureVisible(context, alignment: .4);
+              }
+            });
+          }
           return Column(
             mainAxisSize: MainAxisSize.min,
             children: [

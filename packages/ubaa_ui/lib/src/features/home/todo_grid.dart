@@ -2,6 +2,25 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+/// 向子卡片传递是否需要等高拉伸（仅多列网格需要，单列可跳过固有高度测量）。
+class HomeTodoGridScope extends InheritedWidget {
+  const HomeTodoGridScope({
+    super.key,
+    required this.stretch,
+    required super.child,
+  });
+
+  final bool stretch;
+
+  static bool stretchOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<HomeTodoGridScope>()?.stretch ??
+      true;
+
+  @override
+  bool updateShouldNotify(HomeTodoGridScope oldWidget) =>
+      oldWidget.stretch != stretch;
+}
+
 /// 宽屏所有待办统一高度，单列按内容增高；页面负责滚动。
 class HomeTodoGrid extends StatelessWidget {
   const HomeTodoGrid({super.key, required this.children});
@@ -12,7 +31,10 @@ class HomeTodoGrid extends StatelessWidget {
     builder: (context, constraints) {
       final scale = MediaQuery.textScalerOf(context).scale(14) / 14;
       final columns = constraints.maxWidth >= 640 * scale + 12 ? 2 : 1;
-      return _TodoGrid(columns: columns, children: children);
+      return HomeTodoGridScope(
+        stretch: columns > 1,
+        child: _TodoGrid(columns: columns, children: children),
+      );
     },
   );
 }
@@ -86,6 +108,17 @@ class _RenderTodoGrid extends RenderBox
   @override
   Size computeDryLayout(BoxConstraints constraints) {
     final width = (constraints.maxWidth - gap * (_columns - 1)) / _columns;
+    if (_columns == 1) {
+      var total = 0.0;
+      var child = firstChild;
+      final tightWidth = BoxConstraints.tightFor(width: width);
+      while (child != null) {
+        if (total > 0) total += gap;
+        total += child.getDryLayout(tightWidth).height;
+        child = childAfter(child);
+      }
+      return constraints.constrain(Size(constraints.maxWidth, total));
+    }
     return constraints.constrain(
       Size(constraints.maxWidth, _height(_heights(width))),
     );
@@ -94,6 +127,21 @@ class _RenderTodoGrid extends RenderBox
   @override
   void performLayout() {
     final width = (constraints.maxWidth - gap * (_columns - 1)) / _columns;
+    if (_columns == 1) {
+      var child = firstChild;
+      var y = 0.0;
+      final tightWidth = BoxConstraints.tightFor(width: width);
+      while (child != null) {
+        child.layout(tightWidth, parentUsesSize: true);
+        final data = child.parentData! as ContainerBoxParentData<RenderBox>;
+        data.offset = Offset(0, y);
+        y += child.size.height + gap;
+        child = childAfter(child);
+      }
+      final total = firstChild == null ? 0.0 : y - gap;
+      size = constraints.constrain(Size(constraints.maxWidth, total));
+      return;
+    }
     final heights = _heights(width);
     var child = firstChild;
     var y = 0.0;

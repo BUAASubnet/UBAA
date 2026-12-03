@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+final _cmSuffixPattern = RegExp(r'\s*厘米$');
+
 class HealthCloudEvents extends StatelessWidget {
   const HealthCloudEvents({
     super.key,
@@ -94,7 +96,7 @@ class _EventCard extends StatelessWidget {
       (_, null) => '—',
       ('50米跑', final String value) when value.endsWith('秒') =>
         '${value.substring(0, value.length - 1)}″',
-      (_, final String value) => value.replaceFirst(RegExp(r'\s*厘米$'), ' cm'),
+      (_, final String value) => value.replaceFirst(_cmSuffixPattern, ' cm'),
     };
     final badgeSize = (minHeight * .30).clamp(40.0, 50.0);
     const radius = BorderRadius.all(Radius.circular(11));

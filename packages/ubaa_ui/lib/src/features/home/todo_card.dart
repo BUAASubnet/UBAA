@@ -5,6 +5,7 @@ import '../../common/agenda_colors.dart';
 import '../../shared/feature_catalog.dart' show uiFeatureIcon;
 import '../coursework/signin_qr_button.dart';
 import '../../theme.dart';
+import 'todo_grid.dart' show HomeTodoGridScope;
 
 /// 首页待办和加载提示使用的来源短名。
 String uiHomeFeatureLabel(FeatureId feature, {bool local = false}) =>
@@ -66,6 +67,7 @@ class HomeTodoCard extends StatelessWidget {
         item.soon ||
         (item.deadline != null &&
             item.deadline!.difference(now) < const Duration(days: 3));
+    final stretch = HomeTodoGridScope.stretchOf(context);
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -77,12 +79,17 @@ class HomeTodoCard extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: stretch
+                ? CrossAxisAlignment.stretch
+                : CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Column(
+                  mainAxisSize: stretch ? MainAxisSize.max : MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  mainAxisAlignment: stretch
+                      ? MainAxisAlignment.spaceBetween
+                      : MainAxisAlignment.start,
                   children: [
                     Column(
                       mainAxisSize: MainAxisSize.min,

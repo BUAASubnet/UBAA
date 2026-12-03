@@ -18,10 +18,13 @@ class _UploadDialogState extends State<_UploadDialog> {
   bool _color = false;
   bool _range = false;
 
-  bool get _canSetRange => widget.files.any(
-    (file) =>
-        !RegExp(r'\.(jpe?g|png)$', caseSensitive: false).hasMatch(file.name),
+  static final _imageExtPattern = RegExp(
+    r'\.(jpe?g|png)$',
+    caseSensitive: false,
   );
+
+  bool get _canSetRange =>
+      widget.files.any((file) => !_imageExtPattern.hasMatch(file.name));
 
   @override
   void dispose() {

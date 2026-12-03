@@ -167,9 +167,12 @@ void _showError(BuildContext context, Object error) => UbaaFeedback.show(
   kind: UbaaFeedbackKind.error,
 );
 
+final _printDatePattern = RegExp(r'^(\d{4})(\d{2})(\d{2})$');
+final _printTimePattern = RegExp(r'^(\d{2})(\d{2})(\d{2})$');
+
 String _dateTime(String date, String time) {
-  final d = RegExp(r'^(\d{4})(\d{2})(\d{2})$').firstMatch(date);
-  final t = RegExp(r'^(\d{2})(\d{2})(\d{2})$').firstMatch(time.padLeft(6, '0'));
+  final d = _printDatePattern.firstMatch(date);
+  final t = _printTimePattern.firstMatch(time.padLeft(6, '0'));
   final day = d == null ? date : '${d[1]}-${d[2]}-${d[3]}';
   return t == null ? '$day $time' : '$day ${t[1]}:${t[2]}';
 }
