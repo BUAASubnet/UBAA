@@ -26,7 +26,10 @@ pub(super) fn sqlite_load_count() -> usize {
     TEST_AGENDA_SQLITE_LOADS.with(std::cell::Cell::get)
 }
 
-pub(super) fn open(root: &Path, account: &str) -> CacheResult<(Connection, Option<AgendaData>)> {
+pub(super) fn open(
+    root: &Path,
+    account: &str,
+) -> CacheResult<(Connection, Option<(i64, AgendaData)>)> {
     let (path, created) = database_path(root, account)?;
     let mut checked: Option<(u32, AgendaData)> = None;
     if !created {
@@ -95,8 +98,9 @@ pub(super) fn open(root: &Path, account: &str) -> CacheResult<(Connection, Optio
         } else {
             return Err(CacheError::UnsupportedVersion);
         };
+        let data_version: i64 = tx.pragma_query_value(None, "data_version", |r| r.get(0))?;
         tx.commit()?;
-        data
+        data.map(|data| (data_version, data))
     };
     // 不改变已有库的 journal_mode；这些设置只作用于当前连接。
     crate::internal::sqlite::configure_private_store(&db)?;

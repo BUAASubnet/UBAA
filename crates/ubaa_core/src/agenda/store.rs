@@ -56,13 +56,7 @@ impl AgendaStore {
     pub fn open(root: &Path, account: &str) -> CacheResult<Self> {
         let account = account.to_ascii_lowercase();
         let (db, data) = super::sqlite::open(root, &account)?;
-        let cached = match data {
-            Some(data) => {
-                let data_version: i64 = db.pragma_query_value(None, "data_version", |r| r.get(0))?;
-                Some(CachedAgenda { data_version, data })
-            }
-            None => None,
-        };
+        let cached = data.map(|(data_version, data)| CachedAgenda { data_version, data });
         Ok(Self {
             repository: Arc::new(Mutex::new(Repository { db, cached })),
             account_alias: Arc::from(account),
@@ -120,14 +114,19 @@ impl AgendaStore {
         let Repository { db, cached } = &mut *repository;
         if !write {
             let data_version: i64 = db.pragma_query_value(None, "data_version", |r| r.get(0))?;
-            if !cached
+            if cached
                 .as_ref()
-                .is_some_and(|entry| entry.data_version == data_version)
+                .is_none_or(|entry| entry.data_version != data_version)
             {
                 let tx = db.transaction_with_behavior(TransactionBehavior::Deferred)?;
                 let data = super::sqlite::load(&tx, &self.account_alias)?;
+                let loaded_version: i64 =
+                    tx.pragma_query_value(None, "data_version", |r| r.get(0))?;
                 tx.commit()?;
-                *cached = Some(CachedAgenda { data_version, data });
+                *cached = Some(CachedAgenda {
+                    data_version: loaded_version,
+                    data,
+                });
             }
             let entry = cached.as_mut().expect("已填充日程缓存");
             if require_active && !entry.data.active {
@@ -158,8 +157,9 @@ impl AgendaStore {
         };
         super::sync::track_local_changes(&before, &mut data)?;
         super::sqlite::save(&tx, &before, &data)?;
+        let committed_version: i64 =
+            tx.pragma_query_value(None, "data_version", |r| r.get(0))?;
         tx.commit()?;
-        let committed_version: i64 = db.pragma_query_value(None, "data_version", |r| r.get(0))?;
         *cached = Some(CachedAgenda {
             data_version: committed_version,
             data,

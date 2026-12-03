@@ -162,14 +162,12 @@ impl Store {
             .db
             .transaction_with_behavior(TransactionBehavior::Deferred)?;
         let active = compute(&tx)?;
+        let snapshot_version: i64 =
+            tx.pragma_query_value(None, "data_version", |row| row.get(0))?;
         tx.commit()?;
-        let post_version: i64 =
-            inner
-                .db
-                .pragma_query_value(None, "data_version", |row| row.get(0))?;
         inner.gate_cache = Some(GateCache {
             write_epoch: inner.write_epoch,
-            data_version: post_version,
+            data_version: snapshot_version,
             host_privacy,
             channel,
             version: version.to_owned(),
