@@ -95,10 +95,10 @@ class CompactNavigationBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final media = MediaQuery.of(context);
+    final padding = MediaQuery.paddingOf(context);
     final trim =
         theme.platform == TargetPlatform.iOS &&
-        media.padding.bottom > _maxIosBottomInset;
+        padding.bottom > _maxIosBottomInset;
     return DecoratedBox(
       decoration: BoxDecoration(
         color:
@@ -114,8 +114,8 @@ class CompactNavigationBar extends StatelessWidget {
         padding: const EdgeInsets.only(top: _topGap),
         child: trim
             ? MediaQuery(
-                data: media.copyWith(
-                  padding: media.padding.copyWith(bottom: _maxIosBottomInset),
+                data: MediaQuery.of(context).copyWith(
+                  padding: padding.copyWith(bottom: _maxIosBottomInset),
                 ),
                 child: child,
               )

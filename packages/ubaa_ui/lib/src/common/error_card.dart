@@ -220,7 +220,7 @@ Future<void> uiShowDiagnosticsDialog(
     }
   }
 
-  final scope = UiDiagnosticsScope.of(context);
+  final scope = context.getInheritedWidgetOfExactType<UiDiagnosticsScope>();
   await showUiSheet<void>(
     context,
     builder: (context) {

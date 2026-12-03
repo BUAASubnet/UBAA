@@ -80,13 +80,20 @@ class HomeViewState extends State<HomeView> {
   @override
   void didUpdateWidget(covariant HomeView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.visible != widget.visible) _reportVisibility();
+    if (oldWidget.visible != widget.visible) {
+      _reportVisibility();
+      if (widget.visible) _lastObservedProgress = null;
+    }
+    if (oldWidget.onObserveProgress != widget.onObserveProgress) {
+      _lastObservedProgress = null;
+    }
   }
 
   Future<void> refresh() => widget.onRefresh();
   DateTime get _now => widget.state.now;
   bool _signinQrOpen = false;
   String? _refreshingSignin;
+  (WeekPresentation, YgdkOverview)? _lastObservedProgress;
 
   Future<void> _openSigninQr(HomeTodo item) async {
     if (_signinQrOpen || !widget.visible) return;
@@ -298,6 +305,13 @@ class HomeViewState extends State<HomeView> {
         week != null &&
         overview is YgdkOverview &&
         sources[FeatureId.ygdk]?.status == FeatureLoadStatus.success) {
+      final prev = _lastObservedProgress;
+      if (prev != null &&
+          identical(prev.$1, week) &&
+          identical(prev.$2, overview)) {
+        return;
+      }
+      _lastObservedProgress = (week, overview);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && widget.visible)
           widget.onObserveProgress?.call(week, overview);
@@ -554,9 +568,7 @@ Widget uiBuildCampusTab({
   required ValueChanged<String> onOpenUtility,
   required ({bool cloudPrint, bool finance, bool healthCloud}) services,
 }) => FeatureGridView(
-  onOpenCloudPrint: services.cloudPrint
-      ? () => onOpenUtility('图书馆云打印')
-      : null,
+  onOpenCloudPrint: services.cloudPrint ? () => onOpenUtility('图书馆云打印') : null,
   onOpenBhpan: () => onOpenUtility('云盘'),
   onOpenIhome: () => onOpenUtility('iHome'),
   onOpenHealthCloud:

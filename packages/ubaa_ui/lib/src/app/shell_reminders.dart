@@ -31,6 +31,20 @@ extension UbaaShellReminders on _UbaaMainShellState {
     final value = _effectiveReminder;
     _publishedReminderEnabled = value?.enabled;
     widget.ygdkAccess.publishReminder?.call(value);
+    if (value?.enabled == true) {
+      final weeks =
+          widget.homeState?.week?.details
+              .map((d) => d.presentation)
+              .whereType<WeekPresentation>()
+              .toList() ??
+          const [];
+      final ygdk = widget.homeState?.sources[FeatureId.ygdk];
+      if (weeks.length == 1 &&
+          ygdk?.status == FeatureLoadStatus.success &&
+          ygdk?.overview is YgdkOverview) {
+        _observeHomeProgress(weeks.single, ygdk!.overview! as YgdkOverview);
+      }
+    }
   }
 
   Future<void> _loadReminderSettings() async {
