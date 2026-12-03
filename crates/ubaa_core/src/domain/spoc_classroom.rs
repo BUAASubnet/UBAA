@@ -107,3 +107,35 @@ impl std::fmt::Debug for ClassSlide {
             .finish_non_exhaustive()
     }
 }
+
+/// 单张课堂 PPT 的下载与本地清洗分析结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "四项筛选标记相互正交，直接对应 UI 独立筛选开关"
+)]
+pub struct ClassroomSlideExportItem {
+    pub index: u32,
+    pub local_path: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub byte_len: u64,
+    pub is_iclass_signin: bool,
+    pub has_other_qr: bool,
+    pub is_dark_blank: bool,
+    pub duplicate_of_next: bool,
+}
+
+/// 批量拉取与本地清洗分析结果。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClassroomSlideExportPlan {
+    pub items: Vec<ClassroomSlideExportItem>,
+    pub failed_count: u32,
+}
+
+/// 课堂 PPT 导出 PDF 的结果摘要。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClassroomSlidePdfReceipt {
+    pub page_count: u32,
+    pub byte_len: u64,
+}

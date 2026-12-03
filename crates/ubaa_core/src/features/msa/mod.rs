@@ -1,6 +1,7 @@
 //! SPOC 课堂目录、播放源和教学材料的只读访问。
 mod auth;
 mod parse;
+pub(crate) mod slides_export;
 #[cfg(test)]
 mod tests;
 use crate::{
@@ -19,7 +20,7 @@ use serde_json::Value;
 use url::Url;
 pub(super) const CLASS: &str = "classroom.msa.buaa.edu.cn";
 const YJ: &str = "yjapi.msa.buaa.edu.cn";
-const RESOURCE: &str = "resource.msa.buaa.edu.cn";
+pub(super) const RESOURCE: &str = "resource.msa.buaa.edu.cn";
 #[track_caller]
 pub(super) fn changed(stage: &'static str, reason: &'static str) -> UbaaError {
     UbaaError::upstream_changed("课堂直录播上游协议变化").with_diagnostic(stage, reason)
@@ -98,7 +99,7 @@ fn media_url(raw: &str, host: Option<&str>, mode: ConnectionMode) -> Option<Stri
         && host.is_none_or(|host| direct.host_str() == Some(host)))
     .then(|| direct.into())
 }
-fn parse_media_url(raw: &str) -> Option<Url> {
+pub(super) fn parse_media_url(raw: &str) -> Option<Url> {
     if raw
         .chars()
         .any(|ch| ch == '\\' || ch.is_whitespace() || ch.is_ascii_control())

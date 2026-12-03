@@ -1,10 +1,14 @@
+use std::path::{Path, PathBuf};
+
 use crate::{
     domain::{
         ReadonlyFeature,
         spoc_classroom::{
-            ClassSummary, ClassroomCatalog, ClassroomSession, SlideTimeline, Transcript,
+            ClassSummary, ClassroomCatalog, ClassroomSession, ClassroomSlideExportPlan,
+            ClassroomSlidePdfReceipt, SlideTimeline, Transcript,
         },
     },
+    error::Result,
     facade::{RoutedResult, UbaaClient, types::Operation},
     features::msa,
 };
@@ -97,5 +101,25 @@ impl UbaaClient {
             .await
         );
         self.finish_routed(resolution, result)
+    }
+
+    /// 并发下载课堂 PPT 原图到 `work_dir`，并在本地完成签到页、黑屏与连续重复页分析。
+    /// # Errors
+    /// URL 无效、目录不安全、全部分片下载失败或编码解析失败时返回错误。
+    pub async fn prepare_classroom_slide_export(
+        urls: &[String],
+        work_dir: &Path,
+    ) -> Result<ClassroomSlideExportPlan> {
+        msa::slides_export::prepare_export(urls, work_dir).await
+    }
+
+    /// 将选定的本地课堂 PPT 图片按原图比例无损打包写入 `dest_path`。
+    /// # Errors
+    /// 图片路径无效、包含符号链接或 PDF 写入失败时返回错误。
+    pub async fn export_classroom_slides_pdf(
+        image_paths: &[PathBuf],
+        dest_path: &Path,
+    ) -> Result<ClassroomSlidePdfReceipt> {
+        msa::slides_export::export_pdf(image_paths, dest_path).await
     }
 }
