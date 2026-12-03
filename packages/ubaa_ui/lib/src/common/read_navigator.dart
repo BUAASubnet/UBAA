@@ -57,6 +57,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
     _cachedOffscreenChild = null;
     if (_frames.isNotEmpty) _current.cachedChild = null;
     super.setState(fn);
+    if (_frames.isNotEmpty) _current.cachedChild = null;
     if (_frames.length != _reportedDepth) {
       _reportedDepth = _frames.length;
       widget.onDepthChanged?.call(_reportedDepth);
@@ -275,7 +276,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
           continue;
         }
         frame.feed.cancelPending();
-        if (_tickerEnabled) frame.cachedChild = null;
+        frame.cachedChild = null;
         frame.snapshot = frame.snapshot.copyWith(
           status:
               frame.snapshot.details.isNotEmpty ||
@@ -305,7 +306,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
       if (_externalAfterRevision == null ||
           (context?.requestRevision ?? -1) > _externalAfterRevision!) {
         _current.snapshot = incoming;
-        if (_tickerEnabled) _current.cachedChild = null;
+        _current.cachedChild = null;
       }
       return;
     }

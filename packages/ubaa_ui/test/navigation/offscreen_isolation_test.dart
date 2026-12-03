@@ -207,4 +207,101 @@ void main() {
     expect(identical(restoredHomeWidget, homeWidgetOnStudy), isFalse);
     expect(homeBuilds, 1);
   });
+
+  testWidgets('离屏 cacheEpoch 失效后回退再重建，后台旧帧不复用失效前 cachedChild', (tester) async {
+    final navKey = GlobalKey<FeatureReadNavigatorState>();
+    var active = true;
+    var epoch = 0;
+    var revision = 0;
+    var snapshot = const FeatureSnapshot(
+      feature: FeatureId.exam,
+      status: FeatureLoadStatus.success,
+      details: [FeatureDetail(title: '列表 A')],
+    );
+    FeatureReadPage? rootPage;
+    FeatureReadPage? secondPage;
+
+    Future<void> mount() => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: TickerMode(
+            enabled: active,
+            child: FeatureReadNavigator(
+              key: navKey,
+              snapshot: snapshot,
+              cacheEpoch: epoch,
+              onExit: () {},
+              onRetry: () async {},
+              onVisibleSnapshot: (_, _) {},
+              onQuery: (query) async {
+                snapshot = FeatureSnapshot(
+                  feature: FeatureId.exam,
+                  status: FeatureLoadStatus.success,
+                  readContext: FeatureReadContext(
+                    query: query,
+                    requestRevision: ++revision,
+                  ),
+                  details: const [FeatureDetail(title: '子页')],
+                );
+              },
+              pageBuilder: (page) {
+                if (page.query == null) rootPage = page;
+                if (page.query?.view == FeatureQueryView.examTerms) {
+                  secondPage = page;
+                }
+                return Text('${page.snapshot.status.name}:${page.query?.view}');
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await mount();
+    await tester.pump();
+    expect(rootPage, isNotNull);
+
+    // 连续压入两层子帧，使第 0 帧与第 1 帧都在后台缓存 success 时的 cachedChild
+    await rootPage!.onNavigate!(
+      const FeatureReadNavigation(
+        feature: FeatureId.exam,
+        query: FeatureQuery(view: FeatureQueryView.examTerms),
+      ),
+    );
+    await mount();
+    await tester.pump();
+    expect(secondPage, isNotNull);
+    await secondPage!.onNavigate!(
+      const FeatureReadNavigation(
+        feature: FeatureId.exam,
+        query: FeatureQuery(view: FeatureQueryView.examNotArranged),
+      ),
+    );
+    await mount();
+    await tester.pump();
+
+    // 切到离屏并触发 cacheEpoch 失效
+    active = false;
+    await mount();
+    await tester.pump();
+    epoch++;
+    await mount();
+    await tester.pump();
+
+    // 切回前台并回退一层：第 0 帧仍处于后台栈，应使用已失效的 stale 状态而非旧 cachedChild
+    active = true;
+    await mount();
+    await tester.pump();
+    navKey.currentState!.goBack();
+    await tester.pump();
+
+    final stack = tester.widget<IndexedStack>(find.byType(IndexedStack));
+    final rootText = tester.widget<Text>(
+      find.descendant(
+        of: find.byWidget(stack.children.first, skipOffstage: false),
+        matching: find.byType(Text, skipOffstage: false),
+      ),
+    );
+    expect(rootText.data, startsWith('stale:'));
+  });
 }
