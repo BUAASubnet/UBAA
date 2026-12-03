@@ -337,6 +337,7 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
     double width,
     double t,
     Color outline,
+    Color surface,
   ) => Transform.translate(
     offset: Offset(width * (1 - t), 0),
     child: DecoratedBox(
@@ -346,7 +347,9 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
             ? Border(left: BorderSide(color: outline, width: 0.5))
             : null,
       ),
-      child: RepaintBoundary(child: child),
+      child: RepaintBoundary(
+        child: ColoredBox(color: surface, child: child),
+      ),
     ),
   );
 
@@ -371,7 +374,12 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
     },
   );
 
-  Widget _buildStack(double maxWidth, bool swipe, Color outline) {
+  Widget _buildStack(
+    double maxWidth,
+    bool swipe,
+    Color outline,
+    Color surface,
+  ) {
     final t = _curve.value;
     final showEphemeral = !_showingPersistent && _shownSecondary != null;
     final showPersistent =
@@ -405,7 +413,7 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
         ),
         Positioned.fill(
           key: const ValueKey<String>('scrim-layer'),
-          child: hasOverlay && t > 0
+          child: hasOverlay && t > 0 && !fullyCovered
               ? IgnorePointer(
                   child: ColoredBox(
                     color: Colors.black.withValues(alpha: 0.14 * t),
@@ -432,6 +440,7 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
                       maxWidth,
                       showPersistent ? t : 1,
                       outline,
+                      surface,
                     ),
                   ),
                 ),
@@ -444,7 +453,7 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
             child: _UiRouteTransitionScope(
               entering:
                   _controller.status == AnimationStatus.forward && !_dragging,
-              child: _wrapSlide(_shownSecondary!, maxWidth, t, outline),
+              child: _wrapSlide(_shownSecondary!, maxWidth, t, outline, surface),
             ),
           ),
         if (swipe)
@@ -464,12 +473,14 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
   Widget build(BuildContext context) {
     final rtl = Directionality.of(context) == TextDirection.rtl;
     final swipe = widget.onBack != null && _hasTarget(widget) && !rtl;
-    final outline = Theme.of(context).colorScheme.outlineVariant;
+    final theme = Theme.of(context);
+    final outline = theme.colorScheme.outlineVariant;
+    final surface = theme.scaffoldBackgroundColor;
     return LayoutBuilder(
       builder: (context, constraints) => AnimatedBuilder(
         animation: _controller,
         builder: (context, _) =>
-            _buildStack(constraints.maxWidth, swipe, outline),
+            _buildStack(constraints.maxWidth, swipe, outline, surface),
       ),
     );
   }

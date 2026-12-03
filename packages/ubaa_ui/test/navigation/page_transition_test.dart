@@ -199,6 +199,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('保留搜索词'), findsOneWidget);
   });
+
+  testWidgets('二级页铺设不透明背景并在静止覆盖时撤除底层黑色遮罩，避免正文透灰', (tester) async {
+    const surface = Color(0xFFF8FAFC);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(scaffoldBackgroundColor: surface),
+        home: const UiSecondaryRouteLayer(
+          root: Text('底层页'),
+          secondary: Text('透明二级页正文'),
+          secondaryKey: 'k1',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('scrim-layer')),
+        matching: find.byType(ColoredBox),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<Object>(('ephemeral', 'k1'))),
+        matching: find.byWidgetPredicate(
+          (w) => w is ColoredBox && w.color == surface,
+        ),
+      ),
+      findsOneWidget,
+    );
+  });
 }
 
 class _PaintCounter extends CustomPainter {
