@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -36,6 +37,9 @@ class ClassroomSlideExportPage extends StatefulWidget {
 enum _SlideAction { excludeBefore, excludeAfter, inspect }
 
 class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
+  static const _cardRadius = 10.0;
+  static const _cardBorderInset = 2.0;
+
   ClassroomSlideExportSession? _session;
   Object? _error;
   bool _loading = true;
@@ -357,16 +361,25 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
             : box.maxWidth >= 600
             ? 3
             : 2;
+        final tileWidth = math.max(
+          0.0,
+          (box.maxWidth - 24.0 - 10.0 * (columns - 1)) / columns,
+        );
+        final innerWidth = math.max(0.0, tileWidth - _cardBorderInset * 2);
+        final textScale = MediaQuery.textScalerOf(context).scale(12) / 12;
+        final footerHeight = math.max(36.0, 20.0 * textScale + 16.0);
         return GridView.builder(
           padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
           gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
             crossAxisCount: columns,
             crossAxisSpacing: 10,
             mainAxisSpacing: 10,
-            childAspectRatio: 16 / 10.6,
+            mainAxisExtent:
+                innerWidth * 9 / 16 + footerHeight + _cardBorderInset * 2,
           ),
           itemCount: items.length,
-          itemBuilder: (_, i) => _slideCard(context, session, items[i]),
+          itemBuilder: (_, i) =>
+              _slideCard(context, session, items[i], footerHeight),
         );
       },
     );
@@ -376,6 +389,7 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
     BuildContext context,
     ClassroomSlideExportSession session,
     ClassroomSlideExportItem item,
+    double footerHeight,
   ) {
     final selected = _isSelected(item);
     final colors = Theme.of(context).colorScheme;
@@ -384,41 +398,46 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
       opacity: selected ? 1.0 : 0.48,
       child: Material(
         color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(10),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(_cardRadius),
+          side: BorderSide(
+            color: selected ? colors.primary : colors.outlineVariant,
+            width: selected ? 2 : 1,
+          ),
+        ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
           onTap: item.isAvailable ? () => _toggleSingle(item) : null,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(
-                color: selected ? colors.primary : colors.outlineVariant,
-                width: selected ? 2 : 1,
-              ),
-            ),
+          child: Padding(
+            padding: const EdgeInsets.all(_cardBorderInset),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Expanded(
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      _SlidePreviewImage(
-                        future: _previewFor(session, item.index),
-                        thumbUrl: item.thumbUrl,
-                        cacheWidth: 360,
-                      ),
-                      Positioned(
-                        top: 6,
-                        left: 6,
-                        child: _selectionBadge(colors, selected),
-                      ),
-                      if (tag != null)
-                        Positioned(top: 6, right: 6, child: _tagPill(tag)),
-                    ],
+                  child: ClipRRect(
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(_cardRadius - _cardBorderInset),
+                    ),
+                    child: Stack(
+                      fit: StackFit.expand,
+                      children: [
+                        _SlidePreviewImage(
+                          future: _previewFor(session, item.index),
+                          thumbUrl: item.thumbUrl,
+                          cacheWidth: 360,
+                        ),
+                        Positioned(
+                          top: 6,
+                          left: 6,
+                          child: _selectionBadge(colors, selected),
+                        ),
+                        if (tag != null)
+                          Positioned(top: 6, right: 6, child: _tagPill(tag)),
+                      ],
+                    ),
                   ),
                 ),
-                _cardFooter(context, session, item),
+                _cardFooter(context, session, item, footerHeight),
               ],
             ),
           ),
@@ -456,48 +475,56 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
     BuildContext context,
     ClassroomSlideExportSession session,
     ClassroomSlideExportItem item,
-  ) => Padding(
-    padding: const EdgeInsets.only(left: 8),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            '#${item.index + 1} · ${mediaClock(Duration(milliseconds: item.offsetMs))}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              fontFeatures: const [FontFeature.tabularFigures()],
+    double height,
+  ) => SizedBox(
+    height: height,
+    child: Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: Row(
+        children: [
+          Expanded(
+            child: Text(
+              '#${item.index + 1} · ${mediaClock(Duration(milliseconds: item.offsetMs))}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
             ),
           ),
-        ),
-        PopupMenuButton<_SlideAction>(
-          tooltip: '页面操作',
-          iconSize: 18,
-          padding: EdgeInsets.zero,
-          onSelected: (action) => switch (action) {
-            _SlideAction.excludeBefore => _excludeRange(
-              from: 0,
-              to: item.index,
+          PopupMenuButton<_SlideAction>(
+            tooltip: '页面操作',
+            iconSize: 18,
+            padding: EdgeInsets.zero,
+            style: IconButton.styleFrom(
+              minimumSize: const Size(36, 36),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
             ),
-            _SlideAction.excludeAfter => _excludeRange(
-              from: item.index,
-              to: session.items.length - 1,
-            ),
-            _SlideAction.inspect => _inspectSlide(session, item),
-          },
-          itemBuilder: (_) => const [
-            PopupMenuItem(
-              value: _SlideAction.excludeBefore,
-              child: Text('排除此页及之前'),
-            ),
-            PopupMenuItem(
-              value: _SlideAction.excludeAfter,
-              child: Text('排除此页及之后'),
-            ),
-            PopupMenuItem(value: _SlideAction.inspect, child: Text('查看大图')),
-          ],
-        ),
-      ],
+            onSelected: (action) => switch (action) {
+              _SlideAction.excludeBefore => _excludeRange(
+                from: 0,
+                to: item.index,
+              ),
+              _SlideAction.excludeAfter => _excludeRange(
+                from: item.index,
+                to: session.items.length - 1,
+              ),
+              _SlideAction.inspect => _inspectSlide(session, item),
+            },
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: _SlideAction.excludeBefore,
+                child: Text('排除此页及之前'),
+              ),
+              PopupMenuItem(
+                value: _SlideAction.excludeAfter,
+                child: Text('排除此页及之后'),
+              ),
+              PopupMenuItem(value: _SlideAction.inspect, child: Text('查看大图')),
+            ],
+          ),
+        ],
+      ),
     ),
   );
 

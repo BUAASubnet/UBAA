@@ -233,4 +233,78 @@ void main() {
     expect(attempts, 2);
     expect(find.text('已选 1 / 1 页'), findsOneWidget);
   });
+
+  testWidgets('PPT 预览图严格限制在卡片边框内且在窄屏与大字号下保持 16:9 不溢出', (tester) async {
+    final session = _FakeExportSession([_item(0), _item(1)]);
+
+    Future<void> mount({
+      required double width,
+      required double height,
+      double textScale = 1.0,
+    }) async {
+      setViewport(tester, width: width, height: height);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(textScale)),
+            child: child!,
+          ),
+          home: ClassroomSlideExportPage(
+            courseTitle: '编译技术',
+            sessionTitle: '第1讲',
+            slides: const [
+              ClassroomSlide(
+                offsetMs: 0,
+                imageUrl: 'https://example.invalid/0.jpg',
+                thumbUrl: 'https://example.invalid/0.jpg',
+              ),
+              ClassroomSlide(
+                offsetMs: 5000,
+                imageUrl: 'https://example.invalid/1.jpg',
+                thumbUrl: 'https://example.invalid/1.jpg',
+              ),
+            ],
+            prepareExport: (_) async => session,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await mount(width: 390, height: 844);
+
+    final labelFinder = find.text('#1 · 00:00');
+    final cardFinder = find
+        .ancestor(of: labelFinder, matching: find.byType(Material))
+        .first;
+    final cardMaterial = tester.widget<Material>(cardFinder);
+    expect(
+      cardMaterial.shape,
+      isA<RoundedRectangleBorder>().having(
+        (s) => s.side.width,
+        'side.width',
+        2.0,
+      ),
+    );
+
+    final imageFinder = find.descendant(
+      of: cardFinder,
+      matching: find.byType(Image),
+    );
+    expect(imageFinder, findsOneWidget);
+
+    final cardRect = tester.getRect(cardFinder);
+    final imageRect = tester.getRect(imageFinder);
+    expect(imageRect.top, greaterThanOrEqualTo(cardRect.top + 2));
+    expect(imageRect.left, greaterThanOrEqualTo(cardRect.left + 2));
+    expect(imageRect.right, lessThanOrEqualTo(cardRect.right - 2));
+    expect(imageRect.bottom, lessThanOrEqualTo(cardRect.bottom - 2));
+    expect(imageRect.width / imageRect.height, closeTo(16 / 9, 0.05));
+    expect(tester.takeException(), isNull);
+
+    await mount(width: 360, height: 800, textScale: 2.0);
+    expect(tester.takeException(), isNull);
+  });
 }
