@@ -348,7 +348,7 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
             : null,
       ),
       child: RepaintBoundary(
-        child: ColoredBox(color: surface, child: child),
+        child: Material(color: surface, child: child),
       ),
     ),
   );
@@ -453,7 +453,13 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
             child: _UiRouteTransitionScope(
               entering:
                   _controller.status == AnimationStatus.forward && !_dragging,
-              child: _wrapSlide(_shownSecondary!, maxWidth, t, outline, surface),
+              child: _wrapSlide(
+                _shownSecondary!,
+                maxWidth,
+                t,
+                outline,
+                surface,
+              ),
             ),
           ),
         if (swipe)

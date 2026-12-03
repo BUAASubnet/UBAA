@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../../common/state_panel.dart' show UiInlineRetry, UiStatePanel;
+import '../../common/state_panel.dart' show UiStatePanel;
 import '../../write_callbacks.dart'
     show SigninCourseQrFetcher, SigninStatusChecker;
 import '../coursework/signin_qr_sheet.dart' show SigninQrImageSaver;
@@ -255,14 +255,13 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
           other.add(item);
       }
     }
-    final missing = [
-      if (!_complete(widget.snapshot, CourseHubSource.spocCourses)) 'SPOC 课程',
-      if (!_complete(widget.snapshot, CourseHubSource.spocAssignments))
-        'SPOC 作业',
-      if (!_complete(widget.snapshot, CourseHubSource.judgeAssignments)) '希冀作业',
-    ];
+    final notices = courseHubAssignmentNotices(widget.snapshot, const [
+      (CourseHubSource.spocCourses, 'SPOC 课程'),
+      (CourseHubSource.spocAssignments, 'SPOC 作业'),
+      (CourseHubSource.judgeAssignments, '希冀作业'),
+    ]);
     final wide = MediaQuery.sizeOf(context).width >= 740;
-    final rows = _buildRows(pending, overdue, other, missing, wide);
+    final rows = _buildRows(pending, overdue, other, notices, wide);
     return ListView.builder(
       key: const ValueKey('course-hub-assignments'),
       padding: UbaaTheme.pageInsets(context, top: 12, bottom: 24),
@@ -275,7 +274,7 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
     Map<FeatureId, List<CourseHubAssignment>> pending,
     List<CourseHubAssignment> overdue,
     List<CourseHubAssignment> other,
-    List<String> missing,
+    ({List<String> loading, List<String> incomplete}) notices,
     bool wide,
   ) {
     Widget card(CourseHubAssignment a) => Padding(
@@ -297,14 +296,7 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
         ? '已提交'
         : '已提交与其他';
     return [
-      if (missing.isNotEmpty)
-        (_) => Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: UiInlineRetry(
-            message: '${missing.join('、')}未加载完整',
-            onRetry: widget.onRetry == null ? null : () => widget.onRetry!(),
-          ),
-        ),
+      ...courseHubNoticeRows(notices, onRetry: widget.onRetry),
       for (final source in const [FeatureId.spoc, FeatureId.judge])
         if (pending[source] case final list?) ...[
           (_) => _GroupLabel(
@@ -314,7 +306,9 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
           for (final item in list) (_) => card(item),
         ],
       if (pending.isEmpty)
-        (_) => CourseHubEmptyPending(partial: missing.isNotEmpty),
+        (_) => CourseHubEmptyPending(
+          partial: notices.loading.isNotEmpty || notices.incomplete.isNotEmpty,
+        ),
       if (overdue.isNotEmpty) ...[
         (_) => CourseHubCollapseHeader(
           key: const ValueKey('course-hub-overdue'),
@@ -340,12 +334,6 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
     ];
   }
 }
-
-bool _complete(CourseHubSnapshot hub, CourseHubSource source) =>
-    switch (hub.sources[source]?.state) {
-      CourseHubSourceState.ready || CourseHubSourceState.notApplicable => true,
-      _ => false,
-    };
 
 class _GroupLabel extends StatelessWidget {
   const _GroupLabel(this.text, {required this.count});

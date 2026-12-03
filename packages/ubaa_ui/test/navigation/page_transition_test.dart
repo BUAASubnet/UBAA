@@ -128,11 +128,7 @@ void main() {
     await tester.pumpWidget(
       const MaterialApp(
         home: Scaffold(
-          body: UiPageTransition(
-            pageKey: 1,
-            order: 1,
-            child: Text('内容'),
-          ),
+          body: UiPageTransition(pageKey: 1, order: 1, child: Text('内容')),
         ),
       ),
     );
@@ -225,11 +221,31 @@ void main() {
       find.descendant(
         of: find.byKey(const ValueKey<Object>(('ephemeral', 'k1'))),
         matching: find.byWidgetPredicate(
-          (w) => w is ColoredBox && w.color == surface,
+          (w) => w is Material && w.color == surface,
         ),
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('二级页内嵌 ListTile 时有独立的 Material 画布，不触发水波纹不可见断言', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UiSecondaryRouteLayer(
+            root: const Text('底层页'),
+            secondary: ListView(
+              children: [ListTile(title: const Text('分组'), onTap: () {})],
+            ),
+            secondaryKey: 'k2',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('分组'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
   });
 }
 

@@ -455,4 +455,62 @@ void main() {
     expect(submitted.single.action, same(action));
     expect(submitted.single.file, same(file));
   });
+
+  testWidgets('课程作业页区分加载中与未加载完整，加载中不弹重试告警', (tester) async {
+    await show(
+      tester,
+      CourseHubCoursePage(
+        snapshot: CourseHubSnapshot(
+          courses: [course('合成')],
+          sources: const {
+            CourseHubSource.spocCourses: CourseHubSourceStatus(
+              CourseHubSourceState.ready,
+            ),
+            CourseHubSource.spocAssignments: CourseHubSourceStatus(
+              CourseHubSourceState.ready,
+            ),
+            CourseHubSource.judgeAssignments: CourseHubSourceStatus(
+              CourseHubSourceState.loading,
+            ),
+          },
+        ),
+        courseKey: '合成',
+        onOpenAssignment: (_) {},
+        onOpenFeature: (_) {},
+        onRefresh: () async {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('正在更新希冀作业'), findsOneWidget);
+    expect(find.textContaining('未加载完整'), findsNothing);
+    expect(find.text('重试'), findsNothing);
+    expect(find.text('没有待交作业'), findsNothing);
+    expect(find.text('已加载的作业里没有待交项'), findsOneWidget);
+  });
+
+  testWidgets('全部作业页同时有加载中与失败来源时分别提示，不把加载中算进重试告警', (tester) async {
+    await show(
+      tester,
+      CourseHubAssignmentsPage(
+        snapshot: const CourseHubSnapshot(
+          sources: {
+            CourseHubSource.spocAssignments: CourseHubSourceStatus(
+              CourseHubSourceState.failed,
+            ),
+            CourseHubSource.judgeAssignments: CourseHubSourceStatus(
+              CourseHubSourceState.loading,
+            ),
+          },
+        ),
+        onOpenAssignment: (_) {},
+        onRefresh: () async {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('正在更新希冀作业'), findsOneWidget);
+    expect(find.text('SPOC 作业未加载完整'), findsOneWidget);
+    expect(find.text('重试'), findsOneWidget);
+    expect(find.text('没有待交作业'), findsNothing);
+    expect(find.text('已加载的作业里没有待交项'), findsOneWidget);
+  });
 }
