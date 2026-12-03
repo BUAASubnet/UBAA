@@ -15,11 +15,14 @@ struct Observation {
     deadline: Option<Instant>,
 }
 
+type NetworkChangeHook = Arc<dyn Fn() + Send + Sync>;
+
 /// 不需要取得业务客户端锁的网络观察与读取取消入口。
 #[derive(Clone)]
 pub struct ClientNetworkControl {
     probe: Arc<CachingGatewayProbe<Box<dyn GatewayProbe>>>,
     state: Arc<tokio::sync::watch::Sender<Observation>>,
+    on_change: Arc<std::sync::Mutex<Vec<NetworkChangeHook>>>,
 }
 
 /// 一次换网的固定期限和修订；旧任务不能结束新任务。
@@ -43,7 +46,15 @@ impl ClientNetworkControl {
         Self {
             probe,
             state: Arc::new(state),
+            on_change: Arc::default(),
         }
+    }
+
+    pub(crate) fn on_network_change(&self, hook: NetworkChangeHook) {
+        self.on_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(hook);
     }
 
     /// 立即撤销旧网络观察；离线取消两路读取，联网变化先取消直连读取。
@@ -65,6 +76,14 @@ impl ClientNetworkControl {
                 state.reads[1] += 1;
             }
         });
+        let hooks = self
+            .on_change
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        for hook in hooks {
+            hook();
+        }
         Ok(ClientNetworkChange {
             owner: self.clone(),
             revision,

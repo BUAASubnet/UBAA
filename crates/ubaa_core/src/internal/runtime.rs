@@ -269,6 +269,10 @@ impl ClientRuntime {
         Arc::clone(&self.feature_state)
     }
 
+    pub(crate) fn transport(&self) -> Arc<dyn HttpTransport> {
+        Arc::clone(&self.transport)
+    }
+
     pub(crate) fn now(&self) -> SystemTime {
         (self.clock)()
     }

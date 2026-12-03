@@ -1,6 +1,10 @@
 //! 启用 TLS 校验、限制响应大小的 Reqwest 生产传输。
 
 use std::collections::BTreeMap;
+use std::sync::{
+    Arc, RwLock,
+    atomic::{AtomicU64, Ordering},
+};
 use std::time::Instant;
 
 use async_trait::async_trait;
@@ -27,22 +31,16 @@ mod object_tests;
 const MAX_RESPONSE_BODY_BYTES: usize = 8 * 1024 * 1024;
 const MAX_JUDGE_DETAIL_BODY_BYTES: usize = 16 * 1024 * 1024;
 
-/// 启用 TLS 校验且禁用重定向的生产传输。
-#[derive(Clone, Debug)]
-pub struct ReqwestTransport {
-    client: reqwest::Client,
-    fast_connect_client: reqwest::Client,
-    signin_client: reqwest::Client,
-    object_client: reqwest::Client,
+#[derive(Debug)]
+pub(in crate::ports) struct TransportClients {
+    pub(in crate::ports) client: reqwest::Client,
+    pub(in crate::ports) fast_connect_client: reqwest::Client,
+    pub(in crate::ports) signin_client: reqwest::Client,
+    pub(in crate::ports) object_client: reqwest::Client,
 }
 
-impl ReqwestTransport {
-    /// 使用已验证的浏览器 User-Agent 构造生产客户端。
-    ///
-    /// # Errors
-    ///
-    /// 无法构造执行 TLS 校验的客户端时返回内部错误。
-    pub fn new() -> Result<Self> {
+impl TransportClients {
+    fn new() -> Result<Self> {
         let ordinary = |connect_seconds, single_attempt| {
             let mut builder = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::none())
@@ -87,16 +85,94 @@ impl ReqwestTransport {
             object_client,
         })
     }
+}
+
+#[derive(Debug)]
+struct VersionedClients {
+    generation: u64,
+    clients: Arc<TransportClients>,
+}
+
+/// 启用 TLS 校验且禁用重定向的生产传输。
+#[derive(Clone, Debug)]
+pub struct ReqwestTransport {
+    desired_generation: Arc<AtomicU64>,
+    state: Arc<RwLock<VersionedClients>>,
+}
+
+impl ReqwestTransport {
+    /// 使用已验证的浏览器 User-Agent 构造生产客户端。
+    ///
+    /// # Errors
+    ///
+    /// 无法构造执行 TLS 校验的客户端时返回内部错误。
+    pub fn new() -> Result<Self> {
+        let clients = Arc::new(TransportClients::new()?);
+        Ok(Self {
+            desired_generation: Arc::new(AtomicU64::new(0)),
+            state: Arc::new(RwLock::new(VersionedClients {
+                generation: 0,
+                clients,
+            })),
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn from_clients(
+        client: reqwest::Client,
+        fast_connect_client: reqwest::Client,
+        signin_client: reqwest::Client,
+        object_client: reqwest::Client,
+    ) -> Self {
+        Self {
+            desired_generation: Arc::new(AtomicU64::new(0)),
+            state: Arc::new(RwLock::new(VersionedClients {
+                generation: 0,
+                clients: Arc::new(TransportClients {
+                    client,
+                    fast_connect_client,
+                    signin_client,
+                    object_client,
+                }),
+            })),
+        }
+    }
+
+    pub(in crate::ports) fn current_clients(&self) -> Result<Arc<TransportClients>> {
+        let target = self.desired_generation.load(Ordering::Acquire);
+        {
+            let guard = self
+                .state
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if guard.generation == target {
+                return Ok(Arc::clone(&guard.clients));
+            }
+        }
+        let fresh = Arc::new(TransportClients::new()?);
+        let mut guard = self
+            .state
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if guard.generation < target {
+            guard.generation = target;
+            guard.clients = fresh;
+        }
+        Ok(Arc::clone(&guard.clients))
+    }
 
     async fn execute_school_request(
         &self,
-        ordinary: &reqwest::Client,
+        clients: &TransportClients,
+        use_fast_connect: bool,
         request: HttpRequest,
     ) -> Result<HttpResponse> {
         let client = if is_single_use_signin_request(&request.url) {
-            &self.signin_client
+            &clients.signin_client
+        } else if use_fast_connect {
+            &clients.fast_connect_client
         } else {
-            ordinary
+            &clients.client
         };
         let body_limit = response_body_limit(request.method, &request.url);
         execute_with_client(client, request, body_limit).await
@@ -116,7 +192,8 @@ impl HttpTransport for ReqwestTransport {
             HttpMethod::Post => reqwest::Method::POST,
             _ => return Err(UbaaError::invalid_input("下载只支持 GET 或 POST")),
         };
-        let mut builder = self.client.request(method, request.url);
+        let clients = self.current_clients()?;
+        let mut builder = clients.client.request(method, request.url);
         for (name, value) in request.headers {
             builder = builder.header(name, value);
         }
@@ -148,8 +225,8 @@ impl HttpTransport for ReqwestTransport {
         .await
     }
     async fn execute_with_fast_connect(&self, request: HttpRequest) -> Result<HttpResponse> {
-        self.execute_school_request(&self.fast_connect_client, request)
-            .await
+        let clients = self.current_clients()?;
+        self.execute_school_request(&clients, true, request).await
     }
     async fn upload(
         &self,
@@ -169,7 +246,12 @@ impl HttpTransport for ReqwestTransport {
     }
 
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        self.execute_school_request(&self.client, request).await
+        let clients = self.current_clients()?;
+        self.execute_school_request(&clients, false, request).await
+    }
+
+    fn reset_connections(&self) {
+        self.desired_generation.fetch_add(1, Ordering::AcqRel);
     }
 }
 
@@ -442,20 +524,20 @@ mod tests {
     }
 
     fn direct_test_transport() -> ReqwestTransport {
-        ReqwestTransport {
-            fast_connect_client: reqwest::Client::builder().no_proxy().build().unwrap(),
-            signin_client: reqwest::Client::builder().no_proxy().build().unwrap(),
-            object_client: reqwest::Client::builder()
+        ReqwestTransport::from_clients(
+            reqwest::Client::builder()
+                .no_proxy()
+                .build()
+                .expect("测试客户端应可构造"),
+            reqwest::Client::builder().no_proxy().build().unwrap(),
+            reqwest::Client::builder().no_proxy().build().unwrap(),
+            reqwest::Client::builder()
                 .no_proxy()
                 .redirect(reqwest::redirect::Policy::none())
                 .gzip(false)
                 .build()
                 .unwrap(),
-            client: reqwest::Client::builder()
-                .no_proxy()
-                .build()
-                .expect("测试客户端应可构造"),
-        }
+        )
     }
 
     fn capture_events<T>(run: impl FnOnce() -> T) -> (T, Vec<CapturedEvent>) {
@@ -802,6 +884,22 @@ mod tests {
         assert!(event.fields.contains_key("elapsed_ms"));
         assert!(!format!("{events:?}").contains("secret"));
         server.join().unwrap();
+    }
+
+    #[test]
+    fn reset_connections_lazily_rotates_and_coalesces_client_pools() {
+        let transport = direct_test_transport();
+        let initial = transport.current_clients().unwrap();
+        let same = transport.current_clients().unwrap();
+        assert!(Arc::ptr_eq(&initial, &same));
+
+        transport.reset_connections();
+        transport.reset_connections();
+        let rotated = transport.current_clients().unwrap();
+        assert!(!Arc::ptr_eq(&initial, &rotated));
+
+        let stable = transport.current_clients().unwrap();
+        assert!(Arc::ptr_eq(&rotated, &stable));
     }
 }
 

@@ -645,6 +645,9 @@ impl<T: HttpTransport> HttpTransport for RecordingTransport<T> {
         )
         .await
     }
+    fn reset_connections(&self) {
+        self.inner.reset_connections();
+    }
     async fn execute_with_fast_connect(&self, request: HttpRequest) -> Result<HttpResponse> {
         self.capture(
             request.method,

@@ -61,6 +61,27 @@ impl UbaaClient {
         if let Some(status) = self.cached_recovery_status(route) {
             return self.finish_routed(resolution, Ok(status));
         }
+        if crate::facade::operation_control::current().is_some() {
+            return Box::pin(self.recover_resolved_session_inner(resolution)).await;
+        }
+        let fast_connect = resolution.policy == crate::domain::RoutePolicy::Auto
+            && route == ConnectionMode::Direct
+            && resolution.diagnostic.network == crate::connection::NetworkState::OffCampus;
+        let network = self.network_control();
+        Box::pin(network.run_read(route, fast_connect, async {
+            self.recover_resolved_session_inner(resolution)
+                .await
+                .map_err(|error| error.error)
+        }))
+        .await
+        .map_err(|error| routed_error(error, resolution))
+    }
+
+    async fn recover_resolved_session_inner(
+        &mut self,
+        resolution: super::RouteResolution,
+    ) -> RoutedResult<AuthStatus> {
+        let route = resolution.mode;
         let route_probe = match self.read_recovery_batch.route_probe_lock(route) {
             Some(lock) => Some(lock.lock_owned().await),
             None => None,

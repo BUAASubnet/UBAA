@@ -197,7 +197,12 @@ impl UbaaClient {
         )
         .map_err(|error| error.with_initialization_failure(InitializationFailure::Session))?;
         client.config_dir = Some(config_dir.to_path_buf());
-        client.ibuaa = Arc::new(IbuaaCoordinator::new(Arc::new(transport()?), config_dir));
+        let ibuaa_transport = Arc::new(transport()?);
+        let ibuaa_reset = Arc::clone(&ibuaa_transport);
+        client.network.on_network_change(Arc::new(move || {
+            HttpTransport::reset_connections(ibuaa_reset.as_ref());
+        }));
+        client.ibuaa = Arc::new(IbuaaCoordinator::new(ibuaa_transport, config_dir));
         client.domain_routes = Arc::new(std::sync::Mutex::new(
             super::routing::domains::DomainRoutes::load(config_dir),
         ));
@@ -374,6 +379,12 @@ impl UbaaClient {
             Arc::clone(&client.direct_runtime.campus_preference);
         client.direct_runtime.business_sessions = Some(Arc::clone(&client.business_sessions));
         client.webvpn_runtime.business_sessions = Some(Arc::clone(&client.business_sessions));
+        let direct_reset = client.direct_runtime.transport();
+        let webvpn_reset = client.webvpn_runtime.transport();
+        client.network.on_network_change(Arc::new(move || {
+            direct_reset.reset_connections();
+            webvpn_reset.reset_connections();
+        }));
         Ok(client)
     }
 

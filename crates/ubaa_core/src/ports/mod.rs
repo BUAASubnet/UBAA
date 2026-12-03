@@ -146,6 +146,8 @@ impl HttpResponse {
 pub trait HttpTransport: Send + Sync {
     /// 恰好执行一次请求并返回原始响应。
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse>;
+    /// 换网时失效旧连接池，避免后续请求复用已断开网卡的保活连接；不中断已发送的在途请求。
+    fn reset_connections(&self) {}
     /// 只读下载；传输层仅写临时文件，运行时核对响应和会话后交付。
     async fn download_stream(
         &self,
