@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use super::{ClientRuntime, Result, UbaaError};
 
 impl ClientRuntime {
@@ -11,15 +13,42 @@ impl ClientRuntime {
         if let Some(service) = &self.app_service {
             let active = service.update_gate_active();
             self.check_operation_controls()?;
-            match active {
-                Ok(true) => return Err(UbaaError::update_required()),
-                Ok(false) => {}
-                Err(_) => tracing::warn!(
-                    target: "ubaa::app_service::school_gate",
-                    "无法读取应用服务门控状态，本次学校请求继续"
-                ),
-            }
+            return Self::finish_school_gate_check(active);
         }
         Ok(())
+    }
+
+    /// 异步路径下在阻塞线程池查询应用服务门控，不阻塞 Tokio 工作线程。
+    pub(crate) async fn check_school_requests_async(&self) -> Result<()> {
+        self.check_operation_controls()?;
+        if let Some(service) = &self.app_service {
+            let service = Arc::clone(service);
+            let active = if tokio::runtime::Handle::try_current().is_ok() {
+                tokio::task::spawn_blocking(move || service.update_gate_active())
+                    .await
+                    .unwrap_or(Err(crate::app_service::AppServiceError::StorageUnavailable))
+            } else {
+                service.update_gate_active()
+            };
+            self.check_operation_controls()?;
+            return Self::finish_school_gate_check(active);
+        }
+        Ok(())
+    }
+
+    fn finish_school_gate_check(
+        active: crate::app_service::AppServiceResult<bool>,
+    ) -> Result<()> {
+        match active {
+            Ok(true) => Err(UbaaError::update_required()),
+            Ok(false) => Ok(()),
+            Err(_) => {
+                tracing::warn!(
+                    target: "ubaa::app_service::school_gate",
+                    "无法读取应用服务门控状态，本次学校请求继续"
+                );
+                Ok(())
+            }
+        }
     }
 }

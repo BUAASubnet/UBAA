@@ -2,10 +2,15 @@
 
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
-use std::sync::MutexGuard;
+use std::sync::{RwLockReadGuard, RwLockWriteGuard};
+
+pub(super) enum SessionProcessLock<'a> {
+    Read(#[allow(dead_code)] RwLockReadGuard<'a, ()>),
+    Write(#[allow(dead_code)] RwLockWriteGuard<'a, ()>),
+}
 
 pub(super) struct SessionFileLock<'a> {
-    pub(super) _process_guard: MutexGuard<'a, ()>,
+    pub(super) _process_guard: SessionProcessLock<'a>,
     pub(super) file: File,
 }
 

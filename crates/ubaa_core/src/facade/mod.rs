@@ -28,6 +28,7 @@ pub use crate::domain::bhpan::{
 pub use operation_control::with_operation_control;
 mod shared_account;
 pub use shared_account::{ClientCloseControl, SharedAccountGuard};
+pub(crate) use shared_account::SharedAccountPermit;
 mod diagnostic;
 pub use crate::ports::diagnostics::RawDiagnostics;
 mod judge_refresh;

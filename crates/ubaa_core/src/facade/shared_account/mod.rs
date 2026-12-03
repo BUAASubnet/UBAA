@@ -19,6 +19,8 @@ pub struct SharedAccountGuard {
     retain_session: bool,
     #[cfg(test)]
     pub(crate) wait_hook: Option<Arc<dyn Fn() + Send + Sync>>,
+    #[cfg(test)]
+    pub(crate) acquire_calls: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 /// 仅覆盖同步本地事务或 transport 交付，不允许跨网络 await 持有。
@@ -52,6 +54,8 @@ impl SharedAccountGuard {
             retain_session: true,
             #[cfg(test)]
             wait_hook: None,
+            #[cfg(test)]
+            acquire_calls: Arc::new(std::sync::atomic::AtomicUsize::new(0)),
         })
     }
     /// 设置此共享归属下的业务会话材料是否允许写盘。
@@ -82,6 +86,8 @@ impl SharedAccountGuard {
         Ok(operation())
     }
     pub(crate) fn acquire(&self) -> Result<SharedAccountPermit> {
+        #[cfg(test)]
+        self.acquire_calls.fetch_add(1, Ordering::SeqCst);
         if self.revoked.load(Ordering::SeqCst) {
             return Err(UbaaError::shared_account_conflict()
                 .with_diagnostic("shared_account", "shared_authority_revoked"));

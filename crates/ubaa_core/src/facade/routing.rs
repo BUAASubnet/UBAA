@@ -106,17 +106,30 @@ impl<'a> RouteExecution<'a> {
     }
 
     pub(super) fn guard_session_ownership(&mut self) -> Result<()> {
+        self.guard_session_ownership_with_shared(true).map(|_| ())
+    }
+
+    pub(super) fn guard_session_ownership_with_shared(
+        &mut self,
+        check_shared: bool,
+    ) -> Result<bool> {
         if !self.runtime.has_local_session() && !self.auth.has_pending_login() {
-            return self.runtime.sync_empty_session_revision();
+            self.runtime.sync_empty_session_revision()?;
+            return Ok(false);
         }
-        if let Err(error) = self.runtime.ensure_session_revision() {
+        let checked = if check_shared {
+            self.runtime.ensure_session_revision()
+        } else {
+            self.runtime.ensure_session_revision_skipping_shared_account()
+        };
+        if let Err(error) = checked {
             if self.runtime.ensure_primary_client().is_ok() {
                 self.runtime.clear_memory();
                 self.auth.clear();
             }
             return Err(error);
         }
-        Ok(())
+        Ok(check_shared)
     }
 
     pub(super) fn cleanup_result<T>(&mut self, result: &Result<T>) -> Result<()> {
@@ -309,7 +322,7 @@ impl UbaaClient {
         resolved
     }
 
-    fn prepare_resolve_operation(
+    fn prepare_resolve_operation_policy(
         &mut self,
         operation: Operation,
     ) -> std::result::Result<(RoutePolicy, FeatureRouteConfig), RoutedError> {
@@ -318,10 +331,6 @@ impl UbaaClient {
                 error,
                 resolution: None,
             })?;
-        self.check_school_requests().map_err(|error| RoutedError {
-            error,
-            resolution: None,
-        })?;
         Ok(match operation {
             Operation::Authentication
             | Operation::ConnectionRecovery
@@ -339,7 +348,13 @@ impl UbaaClient {
         &mut self,
         operation: Operation,
     ) -> std::result::Result<RouteResolution, RoutedError> {
-        let (policy, row) = self.prepare_resolve_operation(operation)?;
+        let (policy, row) = self.prepare_resolve_operation_policy(operation)?;
+        self.check_school_requests_async()
+            .await
+            .map_err(|error| RoutedError {
+                error,
+                resolution: None,
+            })?;
         let resolution = resolve_route_async(policy, row, &self.probe).await;
         self.finish_resolve_operation(operation, policy, resolution)
     }
@@ -348,7 +363,11 @@ impl UbaaClient {
         &mut self,
         operation: Operation,
     ) -> std::result::Result<RouteResolution, RoutedError> {
-        let (policy, row) = self.prepare_resolve_operation(operation)?;
+        let (policy, row) = self.prepare_resolve_operation_policy(operation)?;
+        self.check_school_requests().map_err(|error| RoutedError {
+            error,
+            resolution: None,
+        })?;
         let resolution = resolve_route(policy, row, self.probe.as_ref());
         self.finish_resolve_operation(operation, policy, resolution)
     }
@@ -444,18 +463,33 @@ impl UbaaClient {
         self.direct_runtime.ensure_readonly_generation()?;
         self.webvpn_runtime.ensure_readonly_generation()?;
         let primary = self.direct_runtime.ensure_primary_client().is_ok();
+        let same_shared_scope = matches!(
+            (
+                &self.direct_runtime.shared_account,
+                &self.webvpn_runtime.shared_account
+            ),
+            (Some(direct), Some(webvpn)) if direct.same_scope(webvpn)
+        );
+        let mut shared_checked = false;
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+            let check_shared = !(shared_checked && same_shared_scope);
             let (runtime, auth) = self.route_parts_for(route);
-            if let Err(error) = RouteExecution::new(runtime, auth).guard_session_ownership() {
-                self.invalidate_read_recovery_batch();
-                if self.clear_on_session_conflict().is_ok() && primary {
-                    if error.is_shared_account_conflict() {
-                        self.clear_runtime_memory();
-                    } else {
-                        self.clear_all_memory();
-                    }
+            match RouteExecution::new(runtime, auth).guard_session_ownership_with_shared(check_shared)
+            {
+                Ok(verified) => {
+                    shared_checked |= verified;
                 }
-                return Err(error);
+                Err(error) => {
+                    self.invalidate_read_recovery_batch();
+                    if self.clear_on_session_conflict().is_ok() && primary {
+                        if error.is_shared_account_conflict() {
+                            self.clear_runtime_memory();
+                        } else {
+                            self.clear_all_memory();
+                        }
+                    }
+                    return Err(error);
+                }
             }
         }
         Ok(())

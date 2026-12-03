@@ -38,6 +38,10 @@ impl UbaaClient {
         self.direct_runtime.check_school_requests()
     }
 
+    pub(crate) async fn check_school_requests_async(&self) -> crate::error::Result<()> {
+        self.direct_runtime.check_school_requests_async().await
+    }
+
     /// 从本客户端的宿主配置目录打开应用服务数据库。
     ///
     /// # Errors

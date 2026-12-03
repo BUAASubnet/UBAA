@@ -3,13 +3,40 @@
 use super::{AppServiceError, AppServiceResult, bootstrap, queue, state};
 use crate::{config, internal::sqlite};
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
-use std::{fs::OpenOptions, io::ErrorKind, path::Path, sync::Mutex, time::Duration};
+use std::{
+    fs::OpenOptions,
+    io::ErrorKind,
+    path::Path,
+    sync::Mutex,
+    time::Duration,
+};
+#[cfg(test)]
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub(super) const DATABASE_NAME: &str = "app_service.sqlite3";
 const SCHEMA: u32 = 5;
 const OPEN_BUSY_TIMEOUT: Duration = Duration::from_secs(1);
 
-pub(super) struct Store(Mutex<Connection>);
+struct GateCache {
+    write_epoch: u64,
+    data_version: i64,
+    host_privacy: bool,
+    channel: &'static str,
+    version: String,
+    active: bool,
+}
+
+struct StoreInner {
+    db: Connection,
+    write_epoch: u64,
+    gate_cache: Option<GateCache>,
+}
+
+pub(super) struct Store {
+    inner: Mutex<StoreInner>,
+    #[cfg(test)]
+    gate_queries: AtomicUsize,
+}
 
 impl Store {
     pub(super) fn open(config_dir: &Path, policy_version: Option<u32>) -> AppServiceResult<Self> {
@@ -75,35 +102,101 @@ impl Store {
         }
         tx.commit()?;
         db.busy_timeout(sqlite::BUSY_TIMEOUT)?;
-        Ok(Self(Mutex::new(db)))
+        Ok(Self {
+            inner: Mutex::new(StoreInner {
+                db,
+                write_epoch: 0,
+                gate_cache: None,
+            }),
+            #[cfg(test)]
+            gate_queries: AtomicUsize::new(0),
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn gate_query_count(&self) -> usize {
+        self.gate_queries.load(Ordering::Relaxed)
     }
 
     pub(super) fn read<T>(
         &self,
         operation: impl FnOnce(&Transaction<'_>) -> AppServiceResult<T>,
     ) -> AppServiceResult<T> {
-        self.access(TransactionBehavior::Deferred, operation)
+        self.access(TransactionBehavior::Deferred, false, operation)
     }
 
     pub(super) fn write<T>(
         &self,
         operation: impl FnOnce(&Transaction<'_>) -> AppServiceResult<T>,
     ) -> AppServiceResult<T> {
-        self.access(TransactionBehavior::Immediate, operation)
+        self.access(TransactionBehavior::Immediate, true, operation)
+    }
+
+    pub(super) fn cached_update_gate(
+        &self,
+        host_privacy: bool,
+        channel: &'static str,
+        version: &str,
+        compute: impl FnOnce(&Transaction<'_>) -> AppServiceResult<bool>,
+    ) -> AppServiceResult<bool> {
+        let mut inner = self
+            .inner
+            .lock()
+            .map_err(|_| AppServiceError::StorageUnavailable)?;
+        let data_version: i64 =
+            inner
+                .db
+                .pragma_query_value(None, "data_version", |row| row.get(0))?;
+        if let Some(cache) = &inner.gate_cache
+            && cache.write_epoch == inner.write_epoch
+            && cache.data_version == data_version
+            && cache.host_privacy == host_privacy
+            && cache.channel == channel
+            && cache.version == version
+        {
+            return Ok(cache.active);
+        }
+        #[cfg(test)]
+        self.gate_queries.fetch_add(1, Ordering::Relaxed);
+        let tx = inner
+            .db
+            .transaction_with_behavior(TransactionBehavior::Deferred)?;
+        let active = compute(&tx)?;
+        tx.commit()?;
+        let post_version: i64 =
+            inner
+                .db
+                .pragma_query_value(None, "data_version", |row| row.get(0))?;
+        inner.gate_cache = Some(GateCache {
+            write_epoch: inner.write_epoch,
+            data_version: post_version,
+            host_privacy,
+            channel,
+            version: version.to_owned(),
+            active,
+        });
+        Ok(active)
     }
 
     fn access<T>(
         &self,
         behavior: TransactionBehavior,
+        is_write: bool,
         operation: impl FnOnce(&Transaction<'_>) -> AppServiceResult<T>,
     ) -> AppServiceResult<T> {
-        let mut db = self
-            .0
+        let mut inner = self
+            .inner
             .lock()
             .map_err(|_| AppServiceError::StorageUnavailable)?;
-        let tx = db.transaction_with_behavior(behavior)?;
+        if is_write {
+            inner.gate_cache = None;
+        }
+        let tx = inner.db.transaction_with_behavior(behavior)?;
         let result = operation(&tx)?;
         tx.commit()?;
+        if is_write {
+            inner.write_epoch = inner.write_epoch.wrapping_add(1);
+        }
         Ok(result)
     }
 }

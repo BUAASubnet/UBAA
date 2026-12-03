@@ -145,26 +145,34 @@ impl AppService {
     ///
     /// # Errors
     /// 读取安装级存储失败时返回错误。
+    #[cfg(test)]
+    pub(crate) fn gate_query_count(&self) -> usize {
+        self.store.gate_query_count()
+    }
+
     pub fn update_gate_active(&self) -> AppServiceResult<bool> {
         let Some(config) = self.config.available() else {
             return Ok(false);
         };
-        self.store.read(|tx| {
-            if !self.host_privacy_accepted()
-                || !matches!(self.permissions(tx)?.consent, Consent::Agreed(_))
-            {
-                return Ok(false);
-            }
-            let minimum = tx
-                .query_row(
-                    "SELECT min_supported_version FROM app_service_bootstrap WHERE channel = ?1",
-                    [config.channel.wire()],
-                    |row| row.get::<_, Option<String>>(0),
-                )
-                .optional()?
-                .flatten();
-            Ok(below_minimum(config, minimum.as_deref()))
-        })
+        let host_privacy = self.host_privacy_accepted();
+        let channel = config.channel.wire();
+        self.store
+            .cached_update_gate(host_privacy, channel, &config.version, |tx| {
+                if !host_privacy
+                    || !matches!(self.permissions(tx)?.consent, Consent::Agreed(_))
+                {
+                    return Ok(false);
+                }
+                let minimum = tx
+                    .query_row(
+                        "SELECT min_supported_version FROM app_service_bootstrap WHERE channel = ?1",
+                        [channel],
+                        |row| row.get::<_, Option<String>>(0),
+                    )
+                    .optional()?
+                    .flatten();
+                Ok(below_minimum(config, minimum.as_deref()))
+            })
     }
 
     /// GUI 启动或重新同意时强制刷新，其他前台触发距上次尝试至少六小时。

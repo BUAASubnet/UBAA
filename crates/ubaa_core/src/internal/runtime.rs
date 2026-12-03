@@ -347,15 +347,37 @@ impl ClientRuntime {
     ///
     /// 只比较单调 CAS 修订，不重新采用外部快照；发现变化后由上层清理内存并拒绝操作。
     pub(crate) fn ensure_session_revision(&self) -> Result<()> {
+        self.ensure_session_revision_with_options(true).map(drop)
+    }
+
+    pub(crate) fn ensure_session_revision_with_permit(
+        &self,
+    ) -> Result<Option<crate::facade::SharedAccountPermit>> {
+        self.ensure_session_revision_with_options(true)
+    }
+
+    pub(crate) fn ensure_session_revision_skipping_shared_account(&self) -> Result<()> {
+        self.ensure_session_revision_with_options(false).map(drop)
+    }
+
+    fn ensure_session_revision_with_options(
+        &self,
+        check_shared_account: bool,
+    ) -> Result<Option<crate::facade::SharedAccountPermit>> {
         self.check_consumer()?;
-        if let Some(scope) = &self.shared_account {
-            scope.check()?;
-        }
+        let permit = if check_shared_account {
+            self.shared_account
+                .as_ref()
+                .map(crate::facade::SharedAccountGuard::acquire)
+                .transpose()?
+        } else {
+            None
+        };
         self.ensure_readonly_generation()?;
         if !self.store.is_revision_current(self.session_revision)? {
             return Err(session_conflict());
         }
-        Ok(())
+        Ok(permit)
     }
 
     pub(crate) const fn current_session_revision(&self) -> u64 {
@@ -365,7 +387,7 @@ impl ClientRuntime {
     /// 会话为空时同步最新修订，允许随后开始新的登录流程。
     pub(crate) fn sync_empty_session_revision(&mut self) -> Result<()> {
         if !self.has_local_session() {
-            self.set_session_revision(self.store.load_versioned()?.revision);
+            self.set_session_revision(self.store.current_revision()?);
         }
         Ok(())
     }
@@ -451,7 +473,7 @@ impl ClientRuntime {
         self.prepare_request_cookie(&mut request, now)?;
         pre_send_check(self)?;
         let request_url = request.url.clone();
-        let result = self.send_prepared_request(request)?.await;
+        let result = self.send_prepared_request_async(request).await?.await;
         self.finish_request_response(result, &request_url, Some(now))
     }
 
@@ -487,15 +509,11 @@ impl ClientRuntime {
         if !cookie.is_empty() {
             request.headers.insert("Cookie".into(), cookie);
         }
-        self.ensure_session_revision()?;
+        self.ensure_session_revision_skipping_shared_account()?;
         pre_send_check(self)?;
         let request_url = request.url.clone();
-        let permit = self
-            .shared_account
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()?;
-        self.check_school_requests()?;
+        let permit = self.ensure_session_revision_with_permit()?;
+        self.check_school_requests_async().await?;
         self.non_idempotent_boundary_crossed = true;
         if let Some(observer) = self.write_observer.as_ref().and_then(Weak::upgrade) {
             observer.store(true, Ordering::SeqCst);
