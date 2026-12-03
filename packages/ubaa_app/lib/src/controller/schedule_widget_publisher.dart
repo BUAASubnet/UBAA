@@ -13,6 +13,7 @@ final class ScheduleWidgetPublisher {
   Future<String?>? _revocation;
   int _ownerGeneration = 0;
   String? _owner, _published;
+  ScheduleWidgetSnapshot? _publishedSnapshot;
   String? _confirmedOwner;
   bool _nativeOwnerConfirmed = false;
   bool _initialized = false, _disposed = false;
@@ -41,6 +42,7 @@ final class ScheduleWidgetPublisher {
     _owner = owner;
     if (changed) {
       _published = null;
+      _publishedSnapshot = null;
       _publishTail = Future.value();
       _revocation = null;
       _ownerGeneration++;
@@ -74,14 +76,21 @@ final class ScheduleWidgetPublisher {
       if (!current()) return;
       final value = await read(current);
       if (!current() || value.owner != owner) return;
-      final encoded = jsonEncode(value.toJson());
       final delivery = _publishTail.then((_) async {
+        if (!current()) return;
+        if (_publishedSnapshot != null &&
+            _sameSnapshot(_publishedSnapshot!, value)) {
+          return;
+        }
+        final encoded = jsonEncode(value.toJson());
         if (!current() || encoded == _published) return;
         final validScope = scope ?? await begin(revoke: false);
         if (!current() || validScope == null) return;
         await gateway.publish(validScope, value);
-        if (!_disposed && ownerGeneration == _ownerGeneration)
+        if (!_disposed && ownerGeneration == _ownerGeneration) {
           _published = encoded;
+          _publishedSnapshot = value;
+        }
       });
       _publishTail = delivery.then<void>((_) {}, onError: (Object _) {});
       await delivery;
@@ -102,4 +111,51 @@ final class ScheduleWidgetPublisher {
     _cancelTimer();
     _generation++;
   }
+}
+
+bool _sameSnapshot(ScheduleWidgetSnapshot a, ScheduleWidgetSnapshot b) =>
+    a.owner == b.owner &&
+    a.dayStart == b.dayStart &&
+    _sameRowsList(a.semesters, b.semesters) &&
+    _sameRowsList(a.upNext, b.upNext) &&
+    _sameRowsList(a.today, b.today) &&
+    _sameRowsList(a.todo, b.todo);
+
+bool _sameRowsList(
+  List<Map<String, Object?>>? a,
+  List<Map<String, Object?>>? b,
+) {
+  if (identical(a, b)) return true;
+  if (a == null || b == null || a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    if (!_sameMap(a[i], b[i])) return false;
+  }
+  return true;
+}
+
+bool _sameMap(Map<String, Object?> a, Map<String, Object?> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (final entry in a.entries) {
+    if (!b.containsKey(entry.key) ||
+        !_sameJsonValue(entry.value, b[entry.key])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+bool _sameJsonValue(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is Map<String, Object?> && b is Map<String, Object?>) {
+    return _sameMap(a, b);
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_sameJsonValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
 }
