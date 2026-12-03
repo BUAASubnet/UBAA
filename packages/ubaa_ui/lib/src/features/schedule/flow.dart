@@ -123,6 +123,7 @@ class ScheduleFlowState extends State<ScheduleFlow> {
     _expected = null;
     _started = true;
     if (clearPrompt) _selectionNeeded = false;
+    if (mounted) _syncTermSlot();
     if (notify && mounted) setState(() {});
   }
 
@@ -177,7 +178,11 @@ class ScheduleFlowState extends State<ScheduleFlow> {
         widget.query?.term ??
         _weeksTerm ??
         _currentTerm(widget.snapshot.details);
-    final label = widget.visible && widget.loadTerms != null && term != null
+    final label =
+        widget.visible &&
+            widget.loadTerms != null &&
+            _automatic == null &&
+            term != null
         ? _termTitles[term]
         : null;
     if (label == _publishedTermLabel) return;
@@ -247,6 +252,7 @@ class ScheduleFlowState extends State<ScheduleFlow> {
                   widget.query,
                 )))) {
       setState(() => _automatic = null);
+      _syncTermSlot();
     }
     if (_automatic != null && _sameQuery(_expected, widget.query) && _settled) {
       _advanceAutomatic();

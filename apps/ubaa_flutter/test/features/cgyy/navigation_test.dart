@@ -25,12 +25,16 @@ void main() {
     await tapVisible(tester, find.text('只看可预约'));
     final header = find.byKey(const ValueKey('cgyy-time-header-scroll'));
     final before = tester.getTopLeft(header);
+    final body = find.byKey(const ValueKey('cgyy-time-body-scroll'));
+    for (var i = 0; i < 12 && find.text('合成研讨室 42').evaluate().isEmpty; i++) {
+      await tester.drag(body, const Offset(0, -600));
+      await tester.pumpAndSettle();
+    }
     await tester.ensureVisible(find.text('合成研讨室 42'));
     await tester.pumpAndSettle();
     expect(header.hitTestable(), findsOneWidget);
     expect(tester.getTopLeft(header), before);
     final heading = find.byKey(const ValueKey('cgyy-time-header-scroll'));
-    final body = find.byKey(const ValueKey('cgyy-time-body-scroll'));
     await tester.drag(heading, const Offset(-180, 0));
     await tester.pumpAndSettle();
     final a = tester.widget<SingleChildScrollView>(heading).controller!;

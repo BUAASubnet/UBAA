@@ -27,7 +27,7 @@ void main() {
     await tapVisible(tester, find.widgetWithText(Card, FeatureId.ygdk.title));
     final scroll = find
         .descendant(
-          of: find.byType(ListView).last,
+          of: find.byType(CustomScrollView).last,
           matching: find.byType(Scrollable),
         )
         .first;
