@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -98,6 +99,26 @@ void _registerHomeSourceTests() {
     await controller.loadHomeSupplement(HomeSupplement.bykcChosen);
     expect(backend.queries, hasLength(1));
     expect(controller.snapshots[FeatureId.bykc], same(before));
+  });
+  test('首页补充来源失败后可以再次非强制读取', () async {
+    final backend = _HomeSourcesBackend()..pending = Completer<FeatureResult>();
+    final controller = AppController(backend: backend);
+    addTearDown(controller.dispose);
+    await controller.initialize();
+
+    final first = controller.loadHomeSupplement(HomeSupplement.bykcChosen);
+    backend.pending!.completeError(
+      const BackendException(UbaaErrorCode.networkError),
+    );
+    expect((await first).error?.code, UbaaErrorCode.networkError);
+    backend.pending = null;
+
+    final recovered = await controller.loadHomeSupplement(
+      HomeSupplement.bykcChosen,
+    );
+    expect(recovered.error, isNull);
+    expect(recovered.details.single.title, '合成详情');
+    expect(backend.queries, hasLength(2));
   });
   test('首页新代请求不被旧代完成清掉，注销后不允许额外读', () async {
     final old = Completer<FeatureResult>(), fresh = Completer<FeatureResult>();
@@ -264,6 +285,7 @@ class _HomeSourcesBackend extends FixtureQueryBackend {
   final queries = <FeatureQuery>[];
   Completer<FeatureResult>? pending;
   bool noCurrentWeek = false;
+  String weekStartDate = '2026-03-23';
   Completer<FeatureResult>? weekGate;
   @override
   Future<FeatureResult> loadFeatureQuery(
@@ -297,7 +319,7 @@ class _HomeSourcesBackend extends FixtureQueryBackend {
               responseTerm: 'synthetic-term',
               number: 12,
               current: !noCurrentWeek,
-              startDate: '2026-03-23',
+              startDate: weekStartDate,
               endDate: '2026-03-29',
             ),
           ),
@@ -310,6 +332,132 @@ class _HomeSourcesBackend extends FixtureQueryBackend {
 
 void main() {
   _registerHomeSourceTests();
+  for (final (entry, previous) in [
+    ('课表重试', '失败'),
+    ('首页周次重试', '失败'),
+    ('教务教学周重载', '失败'),
+    ('教务教学周重载', '缺失'),
+    ('教务教学周重载', '日期无效'),
+    ('返回首页', '缺失'),
+  ]) {
+    test('$entry恢复$previous的首页教学周并更新待办', () async {
+      await withClock(Clock.fixed(DateTime.utc(2026, 3, 24, 4)), () async {
+        final backend = _WeekRecoveryBackend()
+          ..failWeeks = previous == '失败'
+          ..noCurrentWeek = previous == '缺失';
+        if (previous == '日期无效') backend.weekStartDate = '2026-03-30';
+        final controller = AppController(backend: backend);
+        addTearDown(controller.dispose);
+        await controller.initialize();
+        controller.attachHomePresentation();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(controller.homeState.week?.details, isEmpty);
+        expect(
+          controller.homeState.week?.error?.code,
+          previous == '失败' ? UbaaErrorCode.networkError : isNull,
+        );
+        expect(controller.homeState.todos, isEmpty);
+        expect(
+          controller.homeSnapshots[FeatureId.ygdk]?.status,
+          FeatureLoadStatus.failure,
+        );
+        final initialYgdkReads = backend.ygdkReads;
+        final initialWeeksReads = backend.weeksReads;
+        backend
+          ..failWeeks = false
+          ..noCurrentWeek = false
+          ..weekStartDate = '2026-03-23';
+
+        switch (entry) {
+          case '课表重试':
+            await controller.retryHomeSource(FeatureId.schedule);
+          case '首页周次重试':
+            await controller.loadHomeSupplement(
+              HomeSupplement.currentWeek,
+              forceRefresh: true,
+            );
+          case '教务教学周重载' || '返回首页':
+            if (entry == '返回首页') controller.setHomeVisible(false);
+            await controller.loadAcademicWeeks(
+              'synthetic-term',
+              forceRefresh: true,
+            );
+            if (entry == '返回首页') {
+              expect(backend.ygdkReads, initialYgdkReads);
+              controller.setHomeVisible(true);
+            }
+        }
+        await Future<void>.delayed(Duration.zero);
+
+        expect(
+          controller.homeState.week?.details.map(
+            (detail) => detail.presentation,
+          ),
+          [isA<WeekPresentation>().having((week) => week.number, '周次', 12)],
+        );
+        expect(backend.weeksReads, initialWeeksReads + 1);
+        expect(backend.ygdkReads, initialYgdkReads + 1);
+        expect(controller.homeState.todos.single.title, '本周阳光打卡');
+      });
+    });
+  }
+}
+
+class _WeekRecoveryBackend extends _HomeSourcesBackend
+    implements HomeTodoBackend {
+  int ygdkReads = 0;
+  int weeksReads = 0;
+  bool failWeeks = false;
+
+  @override
+  Future<FeatureResult> loadFeature(FeatureId feature) async {
+    if (feature != FeatureId.ygdk) return super.loadFeature(feature);
+    if (++ygdkReads == 1) {
+      throw const BackendException(UbaaErrorCode.networkError);
+    }
+    return const FeatureResult.success(
+      overview: YgdkOverview(
+        classifyId: 1,
+        classifyName: '合成分类',
+        defaultItemId: 1,
+        defaultItemName: '合成项目',
+        termCount: 0,
+        weekCount: 0,
+      ),
+      resolvedRoute: ConnectionMode.direct,
+    );
+  }
+
+  @override
+  Future<FeatureResult> loadFeatureQuery(
+    FeatureId feature,
+    FeatureQuery query,
+  ) async {
+    if (query.view == FeatureQueryView.scheduleWeeks) {
+      weeksReads++;
+      if (failWeeks) {
+        throw const BackendException(UbaaErrorCode.networkError);
+      }
+    }
+    return super.loadFeatureQuery(feature, query);
+  }
+
+  @override
+  Future<HomeTodoProjection> projectHomeTodos(HomeTodoRequest request) async =>
+      HomeTodoProjection([
+        if (request.currentWeek != null &&
+            request.snapshots[FeatureId.ygdk]?.overview is YgdkOverview)
+          HomeTodo(
+            id: 'ygdk:synthetic-week',
+            feature: FeatureId.ygdk,
+            title: '本周阳光打卡',
+            subtitle: '',
+            statusLabel: '',
+            timeLabel: '',
+            sortTime: request.now,
+          ),
+      ]);
 }
 
 class _CachedWeekBackend extends _HomeSourcesBackend

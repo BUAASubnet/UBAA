@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'home/presentation.dart';
 import 'agenda/lifecycle.dart';
-import 'state/types.dart' show AppPhase;
+import 'state/types.dart' show AppPhase, SessionRecoveryStatus;
 import 'features/ihome/service.dart';
 import 'features/finance/service.dart';
 import 'features/campus/service.dart';
@@ -391,7 +391,6 @@ class AppController extends ControllerState
 
   final _signinStatusRead = PendingFeatureRead();
   int _signinStatusRevision = 0;
-  bool _signinScanInFlight = false;
 
   AppController({
     required UbaaBackend backend,

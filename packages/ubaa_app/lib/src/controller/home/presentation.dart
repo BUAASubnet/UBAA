@@ -77,6 +77,7 @@ mixin ControllerHomePresentation on ControllerState {
   @internal
   void internalSyncHome() {
     if (!_homeAttached) return;
+    _home.setAccountScope(accountScope);
     _home.update(
       owner: (
         internalBackend,
@@ -111,6 +112,12 @@ mixin ControllerHomePresentation on ControllerState {
       foreground: internalAppForeground,
       readDays: _homeVisible,
     );
+  }
+
+  @override
+  @internal
+  void internalOnAcademicWeeksLoaded() {
+    if (_homeAttached) _home.syncRecoveredWeek();
   }
 
   @override

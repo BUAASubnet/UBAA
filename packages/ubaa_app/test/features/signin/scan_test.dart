@@ -57,6 +57,101 @@ void main() {
     expect(backend.writes, [_scan]);
   });
 
+  test('签到会话已就绪时，签名准备可越过在途 Judge 读取', () async {
+    final backend = _ScheduledRecoveryBackend();
+    final (controller, _) = await _startRecovery(backend: backend);
+    await controller.recoverSession(
+      feature: FeatureId.signin,
+      refreshHomeAfter: false,
+    );
+    backend.recoveryTargets.clear();
+    final started = Completer<void>(), release = Completer<void>();
+    final judge = controller.internalReadScheduler.run(
+      ReadPriority.home,
+      () => true,
+      () {
+        started.complete();
+        return release.future;
+      },
+      lane: ReadLane.judge,
+    );
+    await started.future;
+    final opened = Completer<void>();
+    final pending = _submit(
+      controller,
+      scan: () async {
+        opened.complete();
+        return null;
+      },
+    );
+    try {
+      await Future<void>.delayed(Duration.zero);
+      expect(opened.isCompleted, isTrue);
+      expect(backend.invalidations, 0);
+      expect(backend.recoveryTargets, isEmpty);
+    } finally {
+      release.complete();
+      await judge;
+      expect(await pending, isFalse);
+    }
+  });
+
+  test('过期时只恢复并重试签名准备一次，提交认证错误不重试', () async {
+    final backend = _ScheduledRecoveryBackend();
+    final (controller, _) = await _startRecovery(backend: backend);
+    await controller.recoverSession(
+      feature: FeatureId.signin,
+      refreshHomeAfter: false,
+    );
+    backend.recoveryTargets.clear();
+    backend.webvpnReady = false;
+    backend.send = () async =>
+        throw const BackendException(UbaaErrorCode.authenticationRequired);
+    await expectLater(
+      _submit(controller),
+      throwsA(_error(UbaaErrorCode.authenticationRequired, '重新登录')),
+    );
+    expect(backend.prepareAttempts, 2);
+    expect(backend.invalidations, 1);
+    expect(backend.recoveryTargets, [FeatureId.signin]);
+    expect(backend.writes, [_scan]);
+  });
+
+  test('扫码暂停新首页与后台读取，取消后主动恢复调度', () async {
+    final (controller, _) = await _start();
+    final opened = Completer<void>(), release = Completer<String?>();
+    final pending = _submit(
+      controller,
+      scan: () {
+        opened.complete();
+        return release.future;
+      },
+    );
+    await opened.future;
+    final started = <ReadPriority>[];
+    Future<void> schedule(ReadPriority priority, ReadLane lane) =>
+        controller.internalReadScheduler.run(priority, () => true, () async {
+          started.add(priority);
+        }, lane: lane);
+    final home = schedule(ReadPriority.home, ReadLane.judge);
+    final background = schedule(ReadPriority.background, ReadLane.academic);
+    try {
+      await schedule(ReadPriority.urgent, ReadLane.signin);
+      await schedule(ReadPriority.writeReadback, ReadLane.spoc);
+      expect(started, [ReadPriority.urgent, ReadPriority.writeReadback]);
+    } finally {
+      release.complete(null);
+      expect(await pending, isFalse);
+      await Future.wait([home, background]);
+    }
+    expect(started, [
+      ReadPriority.urgent,
+      ReadPriority.writeReadback,
+      ReadPriority.home,
+      ReadPriority.background,
+    ]);
+  });
+
   test('WebVPN 未就绪且未开启自动登录时不提交，也不误报原生登录', () async {
     final (controller, backend) = await _startRecovery(autoLogin: false);
     await expectLater(
@@ -111,6 +206,102 @@ void main() {
     );
     expect(backend.writes, isEmpty);
     expect(backend.releases, 1);
+  });
+
+  test('路线切换后立即释放旧扫码占用，旧扫码返回不影响新扫码', () async {
+    final (controller, backend) = await _start();
+    final oldOpened = Completer<void>(), oldRelease = Completer<String?>();
+    final old = _submit(
+      controller,
+      scan: () {
+        oldOpened.complete();
+        return oldRelease.future;
+      },
+    );
+    await oldOpened.future;
+    try {
+      await controller.setRoutePolicy(RoutePolicy.webvpn);
+      expect(backend.releases, 1);
+      expect(controller.internalCanRunScheduledRead(ReadPriority.home), isTrue);
+
+      final newOpened = Completer<void>(), newRelease = Completer<String?>();
+      final scan = _submit(
+        controller,
+        scan: () {
+          newOpened.complete();
+          return newRelease.future;
+        },
+      );
+      try {
+        await Future<void>.delayed(Duration.zero);
+        expect(newOpened.isCompleted, isTrue);
+        oldRelease.complete(_scan);
+        expect(await old, isFalse);
+        expect(
+          controller.internalCanRunScheduledRead(ReadPriority.home),
+          isFalse,
+        );
+      } finally {
+        newRelease.complete(null);
+        expect(await scan, isFalse);
+      }
+    } finally {
+      if (!oldRelease.isCompleted) oldRelease.complete(_scan);
+      expect(await old, isFalse);
+    }
+    expect(backend.writes, isEmpty);
+  });
+
+  test('销毁控制器立即释放扫码准备和读取占用', () async {
+    final (controller, backend) = await _start();
+    final opened = Completer<void>(), release = Completer<String?>();
+    final pending = _submit(
+      controller,
+      scan: () {
+        opened.complete();
+        return release.future;
+      },
+    );
+    await opened.future;
+    try {
+      controller.dispose();
+      expect(backend.releases, 1);
+      expect(controller.internalSigninScanInFlight, isFalse);
+    } finally {
+      release.complete(_scan);
+      expect(await pending, isFalse);
+    }
+    expect(backend.writes, isEmpty);
+  });
+
+  test('清理业务缓存开始时释放扫码准备，清理未完成也不提交', () async {
+    final backend = _CacheClearingBackend();
+    final (controller, _) = await _startRecovery(backend: backend);
+    final opened = Completer<void>(), release = Completer<String?>();
+    final pending = _submit(
+      controller,
+      scan: () {
+        opened.complete();
+        return release.future;
+      },
+    );
+    await opened.future;
+    final clearing = controller.clearBusinessCache(
+      accountId: controller.cacheAccountId!,
+    );
+    await backend.clearStarted.future;
+    try {
+      expect(backend.releases, 1);
+      expect(controller.internalSigninScanInFlight, isFalse);
+      release.complete(_scan);
+      expect(await pending, isFalse);
+      expect(backend.writes, isEmpty);
+    } finally {
+      if (!release.isCompleted) release.complete(_scan);
+      backend.finishClear.complete();
+      await clearing;
+      await pending;
+    }
   });
 
   test('同课扫码只提交一次并刷新首页和今日课程列表', () async {
@@ -358,8 +549,9 @@ final class _ScanBackend extends FixtureSigninWriteBackend
 
 Future<(AppController, _RecoveryBackend)> _startRecovery({
   bool autoLogin = true,
+  _RecoveryBackend? backend,
 }) async {
-  final backend = _RecoveryBackend();
+  backend ??= _RecoveryBackend();
   final controller = AppController(
     backend: backend,
     localAccountStore: await support.savedAccounts(),
@@ -378,7 +570,7 @@ Future<(AppController, _RecoveryBackend)> _startRecovery({
   return (controller, backend);
 }
 
-final class _RecoveryBackend extends _ScanBackend
+base class _RecoveryBackend extends _ScanBackend
     implements RequiredSessionBackend {
   final recoveryTargets = <FeatureId>[];
   final loginRoutes = <ConnectionMode>[];
@@ -441,6 +633,54 @@ final class _RecoveryBackend extends _ScanBackend
       );
     }
     return super.performSigninScan(qrContent);
+  }
+}
+
+final class _ScheduledRecoveryBackend extends _RecoveryBackend
+    implements ProgressiveReadBackend, HomeRecoveryBatchBackend {
+  int invalidations = 0;
+  int prepareAttempts = 0;
+
+  @override
+  Future<_PreparedFake> prepareSigninScan() {
+    prepareAttempts++;
+    return super.prepareSigninScan();
+  }
+
+  @override
+  Future<FeatureReadTask?> beginFeatureRead(
+    FeatureId feature,
+    FeatureQuery? query,
+  ) async => null;
+
+  @override
+  Future<int> beginHomeRecoveryBatch() async => 0;
+
+  @override
+  Future<void> endHomeRecoveryBatch(int batch) async {}
+
+  @override
+  Future<void> invalidateHomeRecoveryBatch() async {
+    invalidations++;
+  }
+}
+
+final class _CacheClearingBackend extends _RecoveryBackend
+    implements CacheManagementBackend {
+  final clearStarted = Completer<void>();
+  final finishClear = Completer<void>();
+
+  @override
+  Future<CacheUsageSummary> cacheUsage({required String accountId}) =>
+      throw StateError('此用例不读取容量');
+
+  @override
+  Future<CacheClearOutcome> clearBusinessCache({
+    required String accountId,
+  }) async {
+    clearStarted.complete();
+    await finishClear.future;
+    return const CacheClearOutcome(compacted: true);
   }
 }
 

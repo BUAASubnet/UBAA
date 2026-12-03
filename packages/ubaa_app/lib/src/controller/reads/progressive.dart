@@ -99,6 +99,10 @@ mixin ControllerProgressive on ControllerState {
             internalSessionRecoveryStatus == SessionRecoveryStatus.idle))
       return false;
     if (priority == ReadPriority.writeReadback) return true;
+    if (internalSigninScanInFlight &&
+        priority.index >= ReadPriority.home.index) {
+      return false;
+    }
     if (internalNetworkChecking) return false;
     return internalAppForeground &&
         !internalWriteCoordinator.hasPendingOperation &&
@@ -166,6 +170,7 @@ mixin ControllerProgressive on ControllerState {
           ReadPriority.interactive,
           () => scope.valid,
           ordinary,
+          lane: controllerReadLane(backend, feature),
         );
       }
       return ordinary();

@@ -71,9 +71,10 @@ extension _HomeSources on HomeCoordinator {
         FeatureId.bykc,
         FeatureId.cgyy,
       ])
-        f: f == FeatureId.schedule && _weeklySchedule
-            ? _scheduleState().snapshot
-            : _snapshots[f] ?? FeatureSnapshot(feature: f),
+        if (featureAudience(f).matches(_accountScope))
+          f: f == FeatureId.schedule && _weeklySchedule
+              ? _scheduleState().snapshot
+              : _snapshots[f] ?? FeatureSnapshot(feature: f),
     };
     for (final (source, feature, view) in [
       (
@@ -83,6 +84,7 @@ extension _HomeSources on HomeCoordinator {
       ),
       (HomeSupplement.cgyyOrders, FeatureId.cgyy, FeatureQueryView.cgyyOrders),
     ]) {
+      if (!_supplementEnabled(source)) continue;
       final result = _supplements[source];
       if (result != null)
         sources[feature] = _snapshot(
@@ -102,6 +104,22 @@ extension _HomeSources on HomeCoordinator {
       }
     }
     return sources;
+  }
+
+  bool _hasInvalidOrMissingWeek() {
+    final result = _supplements[HomeSupplement.currentWeek];
+    if (result == null ||
+        result.error != null ||
+        result.evidence?.complete == false) {
+      return true;
+    }
+    final weeks = result.details
+        .map((detail) => detail.presentation)
+        .whereType<WeekPresentation>();
+    if (weeks.length != 1) return true;
+    final week = weeks.single;
+    final start = homeParseDate(week.startDate);
+    return !week.current || start == null || homeWeekOn([week], start) == null;
   }
 
   Future<UiError?> _load(HomeSupplement source, {bool force = false}) {
@@ -126,9 +144,25 @@ extension _HomeSources on HomeCoordinator {
         }
         outcome = result.error;
         final old = _supplements[source];
+        final recoveringWeek =
+            source == HomeSupplement.currentWeek && _hasInvalidOrMissingWeek();
         _supplements[source] = _retain(result, old);
         if (result.error == null) _supplementTimes[source] = clock();
         _dirtyProjection = true;
+        final ygdkStatus = _snapshots[FeatureId.ygdk]?.status;
+        if (recoveringWeek &&
+            !_hasInvalidOrMissingWeek() &&
+            epoch == _epoch &&
+            _active &&
+            !_blocked &&
+            _online &&
+            !_ygdkAutoRetriedForWeek &&
+            featureAudience(FeatureId.ygdk).matches(_accountScope) &&
+            (ygdkStatus == FeatureLoadStatus.failure ||
+                ygdkStatus == FeatureLoadStatus.idle)) {
+          _ygdkAutoRetriedForWeek = true;
+          unawaited(retryMain(FeatureId.ygdk));
+        }
       } on Object catch (error) {
         if (!_disposed && generation == _generation) {
           final failure = _failure(error);

@@ -417,6 +417,7 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
 
   @internal
   void internalNotify() => internalAutomaticSchoolAction(() {
+    internalCancelStaleSigninScan?.call();
     internalSyncHome();
     internalLockDisplay?.validate();
     for (final service in internalRequiredRecoveryServices.values) {
@@ -483,6 +484,7 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
     internalPruneScheduleImports();
     internalWriteRefreshes.clear();
     internalReadScheduler.close();
+    internalCancelStaleSigninScan?.call();
     internalCancelDeferredRecovery();
     internalSessionLifecycle.invalidate();
     internalYgdkGeneration++;

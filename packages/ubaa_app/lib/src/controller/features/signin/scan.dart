@@ -9,12 +9,15 @@ extension AppControllerSigninScan on AppController {
     required Future<String?> Function() scan,
     required Future<bool> Function() confirmMismatch,
   }) async {
-    if (_signinScanInFlight) return false;
+    if (internalSigninScanInFlight) return false;
     final scope = internalCaptureSessionScope();
     final route = internalRoutePolicyGeneration;
     int? preparedNetwork;
+    var ownsScan = true;
     bool current() =>
+        ownsScan &&
         scope.isCurrent &&
+        !internalClearingBusinessCache &&
         internalPhase == AppPhase.home &&
         route == internalRoutePolicyGeneration &&
         (preparedNetwork == null || preparedNetwork == internalNetworkRevision);
@@ -26,26 +29,32 @@ extension AppControllerSigninScan on AppController {
     final target = actionTarget.trim();
     if (target.isEmpty) throw _signinScanError(UbaaErrorCode.invalidInput);
     final writer = backend as SigninScanBackend;
-    _signinScanInFlight = true;
+    internalSigninScanInFlight = true;
+    internalNetworkHomeReadsPaused?.complete();
+    internalNetworkHomeReadsPaused = null;
     SigninScanPreparation? preparation;
-    void cancelIfStale() {
-      if (!current()) {
+    void finishScan() {
+      try {
         preparation?.cancel();
+      } finally {
+        preparation = null;
+        if (ownsScan) {
+          ownsScan = false;
+          internalCancelStaleSigninScan = null;
+          internalSigninScanInFlight = false;
+          internalPumpReadTasks();
+        }
       }
     }
 
-    addListener(cancelIfStale);
+    internalCancelStaleSigninScan = () {
+      if (!current()) finishScan();
+    };
     try {
-      if (!await _ensureSigninScanSession(current)) return false;
-
-      preparedNetwork = internalNetworkRevision;
-      try {
-        preparation = await writer.prepareSigninScan();
-      } on BackendException catch (error) {
-        if (!current()) return false;
-        throw UbaaErrorMapper.fromException(error);
-      }
-      if (!current()) return false;
+      preparation = await _prepareSigninScan(writer, current, () {
+        preparedNetwork = internalNetworkRevision;
+      });
+      if (preparation == null || !current()) return false;
       final String? raw;
       try {
         raw = await scan();
@@ -66,7 +75,6 @@ extension AppControllerSigninScan on AppController {
       }
       if (qr.courseId != target && !await confirmMismatch()) return false;
       if (!current()) return false;
-
       final accepted = await internalUserSchoolAction(
         () => internalWriteCoordinator.runConfirmedBatch(() async {
           if (!current()) return false;
@@ -92,14 +100,45 @@ extension AppControllerSigninScan on AppController {
       }
       return current();
     } finally {
-      removeListener(cancelIfStale);
-      preparation?.cancel();
-      _signinScanInFlight = false;
+      finishScan();
+    }
+  }
+
+  Future<SigninScanPreparation?> _prepareSigninScan(
+    SigninScanBackend writer,
+    bool Function() current,
+    void Function() captureNetwork,
+  ) async {
+    if (!await _ensureSigninScanSession(current, force: false)) return null;
+    captureNetwork();
+    try {
+      try {
+        return await writer.prepareSigninScan();
+      } on BackendException catch (error) {
+        if (!current()) return null;
+        if (error.code != UbaaErrorCode.authenticationRequired ||
+            error.accountMismatch ||
+            !internalHasScheduledTargetRecovery) {
+          rethrow;
+        }
+        internalRecordSessionExpired(FeatureId.signin, error.resolvedRoute);
+        internalFeatureRecoveryStates[FeatureId.signin] =
+            SessionRecoveryStatus.needsLogin;
+      }
+      if (!await _ensureSigninScanSession(current, force: true)) return null;
+      captureNetwork();
+      return await writer.prepareSigninScan();
+    } on BackendException catch (error) {
+      if (!current()) return null;
+      throw UbaaErrorMapper.fromException(error);
     }
   }
 
   /// 恢复过程只核验签到所需路线，不持有写入占用或提交签到。
-  Future<bool> _ensureSigninScanSession(bool Function() current) async {
+  Future<bool> _ensureSigninScanSession(
+    bool Function() current, {
+    bool force = false,
+  }) async {
     try {
       await internalAwaitNetworkReady();
       if (!current()) return false;
@@ -107,7 +146,7 @@ extension AppControllerSigninScan on AppController {
         FeatureId.signin,
         ReadPriority.urgent,
         current,
-        force: true,
+        force: force,
       );
     } on ReadCancelled {
       return false;

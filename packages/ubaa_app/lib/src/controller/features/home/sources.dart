@@ -71,7 +71,9 @@ mixin ControllerHomeSources on ControllerState {
       internalReadCacheEpoch,
     );
     final previous = cache.entries[source];
-    if (previous != null && (previous.pending || !forceRefresh)) {
+    // 失败和缺失当前周的结果仍可从教务选项恢复。
+    if (previous != null &&
+        (previous.pending || (!forceRefresh && previous.result != null))) {
       return previous.completer.future;
     }
     final entry = HomeSupplementEntry();
@@ -170,11 +172,9 @@ mixin ControllerHomeSources on ControllerState {
           }
           final weeks = result.details.where((d) {
             final p = d.presentation;
-            return p is WeekPresentation &&
-                p.current &&
-                p.number > 0 &&
-                p.requestTerm == term &&
-                p.responseTerm == term;
+            if (p is! WeekPresentation || !p.current) return false;
+            final start = homeParseDate(p.startDate);
+            return start != null && homeWeekOn([p], start, term: term) != null;
           }).toList();
           result = weeks.length == 1
               ? FeatureResult.success(
@@ -233,21 +233,23 @@ mixin ControllerHomeSources on ControllerState {
                 resolvedRoute: result.resolvedRoute,
                 pagination: result.pagination,
               );
-        entry.result = stable;
+        final week =
+            source == HomeSupplement.currentWeek &&
+                stable.evidence?.complete != false
+            ? stable.details.singleOrNull?.presentation
+            : null;
+        if (source != HomeSupplement.currentWeek || week is WeekPresentation) {
+          entry.result = stable;
+        }
         entry.completer.complete(stable);
-        if (source == HomeSupplement.currentWeek &&
-            stable.evidence?.complete != false &&
-            stable.details.length == 1) {
-          final week = stable.details.single.presentation;
-          if (week is WeekPresentation && !canSaveScheduleSemester) {
-            entry.schoolCacheCompletion = _cacheHomeWeek(
-              this,
-              week,
-              stable.resolvedRoute,
-              forceRefresh,
-              current,
-            );
-          }
+        if (week is WeekPresentation && !canSaveScheduleSemester) {
+          entry.schoolCacheCompletion = _cacheHomeWeek(
+            this,
+            week,
+            stable.resolvedRoute,
+            forceRefresh,
+            current,
+          );
         }
         internalAgendaEpoch++;
         internalNotify();

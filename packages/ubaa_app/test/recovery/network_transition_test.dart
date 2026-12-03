@@ -189,6 +189,55 @@ void main() {
     controller.dispose();
   });
 
+  for (final duringInspect in [true, false]) {
+    testWidgets('换网不等待扫码暂缓的首页读取，探测中开始扫码=$duringInspect', (tester) async {
+      final backend = _ScanBackend()..pauseInspect = duringInspect;
+      final controller = await start(backend);
+      addTearDown(controller.dispose);
+      await controller.recoverSession(
+        feature: FeatureId.signin,
+        refreshHomeAfter: false,
+      );
+
+      controller.onNetworkChanged();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 1));
+      final operation = backend.operations.single;
+      expect(backend.judgeBatches, duringInspect ? 0 : 1);
+      expect(operation.finished, isFalse);
+      final scanOpened = Completer<void>(), closeScan = Completer<String?>();
+      final scanning = controller.scanSignin(
+        actionTarget: '合成排课',
+        scan: () {
+          scanOpened.complete();
+          return closeScan.future;
+        },
+        confirmMismatch: () async => fail('取消扫码无需确认'),
+      );
+      try {
+        if (duringInspect) operation.gate.complete(BackendNetworkState.campus);
+        await tester.pump();
+        expect(scanOpened.isCompleted, isTrue);
+        backend.releaseJudge.complete();
+        await tester.pump(const Duration(milliseconds: 1));
+        final judgeBatches = backend.judgeBatches;
+
+        await tester.pump(const Duration(seconds: 31));
+        expect(operation.cancelled, isFalse);
+        expect(operation.finished, isTrue);
+        expect(controller.sessionRecoveryStatus, SessionRecoveryStatus.ready);
+        expect(backend.judgeBatches, judgeBatches);
+      } finally {
+        if (!backend.releaseJudge.isCompleted) backend.releaseJudge.complete();
+        closeScan.complete(null);
+        await tester.pumpAndSettle();
+        expect(await scanning, isFalse);
+      }
+      expect(backend.judgeBatches, 2);
+      controller.dispose();
+    });
+  }
+
   testWidgets('恢复期限包含探测等待且超时后手动重试可以恢复', (tester) async {
     final backend = _Backend()..pauseInspect = true;
     final controller = await start(backend);
@@ -220,11 +269,12 @@ class _Operation implements NetworkChangeOperation {
   final bool paused;
   final gate = Completer<BackendNetworkState>();
   bool cancelled = false;
+  bool finished = false;
   @override
   Future<BackendNetworkState> inspect() =>
       paused ? gate.future : Future.value(BackendNetworkState.offCampus);
   @override
-  void finish() {}
+  void finish() => finished = true;
   @override
   void cancel() {
     cancelled = true;
@@ -328,6 +378,41 @@ class _ManualBackend extends _Backend
 class _LateBackend extends _Backend {
   @override
   void cancelNetworkReads() {}
+}
+
+class _ScanBackend extends _Backend
+    implements
+        ConcurrentReadBackend,
+        SigninScanBackend,
+        FeatureReadTask,
+        SigninScanPreparation {
+  final releaseJudge = Completer<void>();
+  int judgeBatches = 0;
+
+  @override
+  Future<FeatureReadTask?> beginFeatureRead(
+    FeatureId feature,
+    FeatureQuery? query,
+  ) async => feature == FeatureId.judge ? this : null;
+
+  @override
+  Future<FeatureReadBatch> next() async {
+    final first = ++judgeBatches == 1;
+    await releaseJudge.future;
+    return FeatureReadBatch(const FeatureResult.empty(), finished: !first);
+  }
+
+  @override
+  Future<SigninScanPreparation> prepareSigninScan() async => this;
+
+  @override
+  ScannedSigninQr parseSigninScanQr(String raw) => fail('此用例取消扫码');
+
+  @override
+  Future<bool> submit(String qrContent) async => fail('此用例不提交签到');
+
+  @override
+  void cancel() {}
 }
 
 class _FinanceBackend extends _Backend

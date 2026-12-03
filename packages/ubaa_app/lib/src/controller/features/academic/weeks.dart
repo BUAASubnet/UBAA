@@ -183,5 +183,8 @@ mixin ControllerAcademicWeeks on ControllerState {
     }
     // 旧 cache 对象的完成只清理自身，不能触及新登录或路线代次的在途请求。
     internalReadCaches.finishWeek(cache, entry, term, result);
+    if (result.error == null && result.evidence?.complete != false) {
+      internalOnAcademicWeeksLoaded();
+    }
   }
 }

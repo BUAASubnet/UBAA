@@ -181,6 +181,12 @@ abstract class ControllerState extends ControllerOperations {
   bool internalInteractiveEngaged = false;
 
   @internal
+  bool internalSigninScanInFlight = false;
+
+  @internal
+  VoidCallback? internalCancelStaleSigninScan;
+
+  @internal
   LoginVerificationState? internalLoginVerification;
 
   @internal
@@ -255,6 +261,7 @@ abstract class ControllerState extends ControllerOperations {
   BackendException? internalNetworkFailure;
   NetworkChangeOperation? internalNetworkOperation;
   Completer<void>? internalNetworkReady;
+  Completer<void>? internalNetworkHomeReadsPaused;
   Timer? internalNetworkDeadlineTimer;
   final internalServiceReads = <Completer<void>>{};
   bool get networkOnline => internalNetworkOnline;

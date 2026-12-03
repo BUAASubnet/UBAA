@@ -9,6 +9,7 @@ import 'package:ubaa_app/src/contracts/backend.dart';
 import 'package:ubaa_app/src/contracts/schedule_import.dart';
 import 'package:ubaa_app/src/controller/read_scheduler.dart';
 import 'package:ubaa_app/src/controller/error_mapper.dart';
+import '../../reads/lanes.dart';
 import '../../state/models.dart' show ScheduleImportScope;
 import '../../state/state.dart' show ControllerState;
 import '../../state/types.dart' show AppPhase, SessionRecoveryStatus;
@@ -102,6 +103,7 @@ mixin ControllerScheduleImport on ControllerState {
           ReadPriority.background,
           () => scope.valid,
           task.next,
+          lane: controllerReadLane(internalBackend, FeatureId.schedule),
         );
         if (progress.term != term)
           throw const BackendException(UbaaErrorCode.upstreamChanged);

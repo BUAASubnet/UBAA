@@ -1,11 +1,39 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/controller/state/models.dart'
+    show ProgressiveScope;
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
 import '../../cache/query_test.dart' show until;
 
 void main() {
+  test('普通读取等待交互式登录时仍保留教务读取组', () async {
+    final traces = <ReadSchedulerTrace>[];
+    final controller = AppController(
+      backend: _OrdinaryConcurrentBackend(),
+      onReadSchedulerTrace: traces.add,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    traces.clear();
+    controller.internalInteractiveEngaged = true;
+    final reading = controller.internalReadScheduledFeature(
+      FeatureId.schedule,
+      null,
+      ProgressiveScope(FeatureId.schedule, null, () => true),
+      writeReadback: false,
+      onBatch: (_) {},
+    );
+    try {
+      expect(traces.single.lane, ReadLane.academic);
+    } finally {
+      controller.internalInteractiveEngaged = false;
+      controller.internalPumpReadTasks();
+      await reading;
+    }
+  });
+
   Future<AppController> setup(_Backend backend) async {
     final controller = AppController(
       backend: backend,
@@ -26,6 +54,29 @@ void main() {
     backend.task.release(finished: true);
     await importing;
     expect(controller.agendaProjectionEpoch, greaterThan(epoch));
+  });
+
+  test('整学期导入持有教务读取组时，今日签到仍可读取', () async {
+    final backend = _ConcurrentBackend();
+    final controller = await setup(backend);
+    final importing = controller.saveScheduleSemester('selected');
+    await until(() => backend.task.pending.isNotEmpty);
+    final signin = controller.refreshFeatureQuery(
+      FeatureId.signin,
+      const FeatureQuery(),
+    );
+    final academic = controller.refreshFeatureQuery(
+      FeatureId.schedule,
+      const FeatureQuery(term: 'selected', week: 3),
+    );
+    try {
+      await until(() => backend.events.contains('signin'));
+      expect(backend.events, ['begin', 'batch', 'signin']);
+    } finally {
+      backend.task.release(finished: true);
+      await Future.wait([importing, signin, academic]);
+    }
+    expect(backend.events, ['begin', 'batch', 'signin', 'schedule']);
   });
   test('重复导入合并，逐批让位紧急读取且不改当前查询', () async {
     final backend = _Backend();
@@ -389,6 +440,12 @@ class _Backend extends support.FakeRecoveryBackend
     return const FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
   }
 }
+
+final class _ConcurrentBackend extends _Backend
+    implements ConcurrentReadBackend {}
+
+final class _OrdinaryConcurrentBackend extends support.FakeRecoveryBackend
+    implements ConcurrentReadBackend {}
 
 class _Task implements ScheduleImportTask {
   _Task(this.events);

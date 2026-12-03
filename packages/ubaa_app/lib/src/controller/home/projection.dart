@@ -17,7 +17,9 @@ extension _HomeProjection on HomeCoordinator {
       now: _now,
       currentWeek: weeks.length == 1 ? weeks.single : null,
       currentWeekRoute: _supplements[HomeSupplement.currentWeek]?.resolvedRoute,
-      reminder: _reminder,
+      reminder: featureAudience(FeatureId.ygdk).matches(_accountScope)
+          ? _reminder
+          : const YgdkReminderSettings(enabled: false),
     );
     final done = Completer<void>();
     _projectionDone = done.future;

@@ -261,6 +261,9 @@ abstract class ControllerOperations extends ChangeNotifier {
   });
 
   @internal
+  void internalOnAcademicWeeksLoaded();
+
+  @internal
   Future<FeatureResult> internalLoadCgyyPurposes({required bool forceRefresh});
 
   @internal

@@ -49,12 +49,15 @@ final class HomeCoordinator {
   final _cachedDayTasks = <String, Future<void>>{};
   late String _observedToday = homeDateKey(homeCampusTime(clock()));
   Map<FeatureId, FeatureSnapshot> _snapshots = const {};
+  AccountScope _accountScope = AccountScope.initial;
   Object? _owner;
   Object? _contentScope;
   int _epoch = -1, _generation = 0, _agenda = -1;
   bool _active = false, _online = false, _blocked = false, _disposed = false;
   bool _readDays = false;
   bool _weeklySchedule = false;
+  bool _ygdkAutoRetriedForWeek = false;
+  bool _recoveredWeekPending = false;
   int _scheduleRevision = 0;
   bool _forceDayReads = false;
   bool _scheduled = false, _projecting = false, _dirtyProjection = false;
@@ -76,6 +79,31 @@ final class HomeCoordinator {
       _weeklySchedule &&
       !_supplementTasks.containsKey(HomeSupplement.currentWeek) &&
       scheduleRefreshDue?.call() == true;
+
+  bool _supplementEnabled(HomeSupplement source) => switch (source) {
+    HomeSupplement.bykcChosen => featureAudience(
+      FeatureId.bykc,
+    ).matches(_accountScope),
+    HomeSupplement.cgyyOrders => featureAudience(
+      FeatureId.cgyy,
+    ).matches(_accountScope),
+    HomeSupplement.currentWeek => true,
+  };
+
+  void setAccountScope(AccountScope value) {
+    if (_disposed || value == _accountScope) return;
+    _accountScope = value;
+    for (final source in HomeSupplement.values) {
+      if (!_supplementEnabled(source)) {
+        _supplements.remove(source);
+        _supplementTimes.remove(source);
+        _supplementAttempts.remove(source);
+      }
+    }
+    _dirtyProjection = true;
+    _state = _compose();
+    _schedule();
+  }
 
   void update({
     required Object owner,
@@ -143,6 +171,8 @@ final class HomeCoordinator {
     _blocked = blocked;
     _snapshots = Map.of(snapshots);
     if (newOwner || newEpoch) {
+      _ygdkAutoRetriedForWeek = false;
+      _recoveredWeekPending = false;
       _forceDayReads = _weeklySchedule ? _refresh != null : !newOwner;
       _epoch = epoch;
       // 新的一轮刷新重新核验展示日期；当前内容仍保留。
@@ -226,11 +256,13 @@ final class HomeCoordinator {
       if (_disposed) return;
       _now = clock();
       if (_active && !_blocked) {
+        _syncRecoveredWeekIfOnline();
         if (_canRefreshSchedule) {
           unawaited(_load(HomeSupplement.currentWeek, force: true));
         }
         if (_online) {
           for (final source in HomeSupplement.values) {
+            if (!_supplementEnabled(source)) continue;
             if (_weeklySchedule && source == HomeSupplement.currentWeek) {
               continue;
             }
@@ -312,7 +344,7 @@ final class HomeCoordinator {
           main,
           _refreshVisibleDay(generation, checkedDays),
           for (final source in HomeSupplement.values)
-            _report(_load(source, force: true)),
+            if (_supplementEnabled(source)) _report(_load(source, force: true)),
         ]);
         if (_disposed || generation != _generation || !_active) {
           complete.complete();
@@ -342,13 +374,37 @@ final class HomeCoordinator {
         await _report(_load(HomeSupplement.cgyyOrders, force: true));
       case FeatureId.schedule:
         final schedule = _scheduleState();
-        if (schedule.remote) {
-          await _report(_loadDay(schedule.date, force: true));
-        } else {
-          await retryMain(feature);
-        }
+        await Future.wait([
+          if (schedule.remote)
+            _report(_loadDay(schedule.date, force: true))
+          else
+            retryMain(feature),
+          if (_hasInvalidOrMissingWeek())
+            _report(_load(HomeSupplement.currentWeek, force: true)),
+        ]);
       default:
         await retryMain(feature);
+    }
+  }
+
+  void syncRecoveredWeek() {
+    if (_disposed ||
+        !_active ||
+        !_hasInvalidOrMissingWeek() ||
+        _supplementTasks.containsKey(HomeSupplement.currentWeek)) {
+      return;
+    }
+    // 教务页面关闭后，首页可从已更新的教学周缓存恢复。
+    _recoveredWeekPending = true;
+    _syncRecoveredWeekIfOnline();
+  }
+
+  void _syncRecoveredWeekIfOnline() {
+    if (!_recoveredWeekPending || !_active || _blocked || !_online) return;
+    _recoveredWeekPending = false;
+    if (_hasInvalidOrMissingWeek() &&
+        !_supplementTasks.containsKey(HomeSupplement.currentWeek)) {
+      unawaited(_load(HomeSupplement.currentWeek));
     }
   }
 
