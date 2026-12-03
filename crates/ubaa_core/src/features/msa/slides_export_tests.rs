@@ -1,3 +1,4 @@
+#[cfg(unix)]
 use std::path::PathBuf;
 
 use image::codecs::jpeg::JpegEncoder;
