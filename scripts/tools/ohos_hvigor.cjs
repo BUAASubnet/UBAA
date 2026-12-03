@@ -18,22 +18,26 @@ function readLocalProperties(ohosDir) {
     return values;
 }
 
-function resolveToolchain(ohosDir) {
+function normalizePath(value) {
+    return value.replaceAll('\\\\', '/').replaceAll('\\', '/');
+}
+
+function resolveToolchain(ohosDir, hostPlatform = process.platform) {
     const properties = readLocalProperties(ohosDir);
-    const flutterRoot = properties['flutter.sdk'];
-    const hmosSdk = properties['hwsdk.dir'];
+    const flutterRoot = normalizePath(properties['flutter.sdk'] ?? '');
+    const hmosSdk = normalizePath(properties['hwsdk.dir'] ?? '');
     for (const [key, value] of [['flutter.sdk', flutterRoot], ['hwsdk.dir', hmosSdk]]) {
         if (!value) throw new Error(`ohos/local.properties 缺少 ${key}。${PREPARE}`);
-        // 当前 Hvigor 会按空格拆分 CMake 参数，含空白或分隔符的路径无法正确传给 Cargokit。
-        if (!path.isAbsolute(value) || /[\s\0;"\\]/.test(value)) {
+        // Flutter 在 Windows 上会把 local.properties 写成转义反斜杠；归一化后仍拒绝空白和 CMake 分隔符。
+        if (!path.isAbsolute(value) || /[\s\0;"]/.test(value)) {
             throw new Error(`ohos/local.properties 的 ${key} 必须是不含空白或分隔符的绝对路径`);
         }
     }
-    const config = { flutterRoot, nativeSdkRoot: path.join(hmosSdk, 'default/openharmony/native') };
+    const config = { flutterRoot, nativeSdkRoot: path.join(hmosSdk, 'default/openharmony/native').replaceAll('\\', '/') };
     for (const [root, file, executable] of [
         [config.flutterRoot, 'bin/flutter', true],
-        [config.flutterRoot, 'bin/cache/dart-sdk/bin/dart', true],
-        [config.nativeSdkRoot, 'llvm/bin/clang', true],
+        [config.flutterRoot, `bin/cache/dart-sdk/bin/dart${hostPlatform === 'win32' ? '.exe' : ''}`, true],
+        [config.nativeSdkRoot, `llvm/bin/clang${hostPlatform === 'win32' ? '.exe' : ''}`, true],
         [config.nativeSdkRoot, 'build/cmake/ohos.toolchain.cmake', false],
     ]) {
         try {

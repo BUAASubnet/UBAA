@@ -8,11 +8,12 @@ const { resolveToolchain, requireDependencies, nativeArguments, applySigning, re
 const { createTestTempDirectory } = require('../test_tmp.cjs');
 
 function sdk(t) {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ubaa_hvigor_'));
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'ubaa_hvigor_')).replaceAll('\\', '/');
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
     const native = 'hmos/default/openharmony/native';
     for (const file of ['flutter/bin/flutter', 'flutter/bin/cache/dart-sdk/bin/dart',
-        `${native}/llvm/bin/clang`, `${native}/build/cmake/ohos.toolchain.cmake`]) {
+        `${native}/llvm/bin/clang`, 'flutter/bin/cache/dart-sdk/bin/dart.exe',
+        `${native}/llvm/bin/clang.exe`, `${native}/build/cmake/ohos.toolchain.cmake`]) {
         fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
         fs.writeFileSync(path.join(root, file), '', { mode: 0o700 });
     }
@@ -23,6 +24,25 @@ function sdk(t) {
 function properties(root, text) {
     fs.writeFileSync(path.join(root, 'ohos/local.properties'), text);
 }
+
+test('Windows SDK 使用 dart.exe 和 clang.exe', t => {
+    const root = sdk(t);
+    for (const file of ['flutter/bin/cache/dart-sdk/bin/dart', 'hmos/default/openharmony/native/llvm/bin/clang']) {
+        fs.unlinkSync(path.join(root, file));
+    }
+    const forwardRoot = root.replaceAll('\\', '/');
+    properties(root, `hwsdk.dir=${forwardRoot}/hmos\nflutter.sdk=${forwardRoot}/flutter\n`);
+    assert.equal(resolveToolchain(path.join(root, 'ohos'), 'win32').flutterRoot, `${forwardRoot}/flutter`);
+});
+
+test('Windows 转义反斜杠的 local.properties 会被归一化', { skip: process.platform !== 'win32' }, t => {
+    const root = sdk(t);
+    const escaped = root.replaceAll('/', '\\\\');
+    properties(root, `hwsdk.dir=${escaped}\\\\hmos\nflutter.sdk=${escaped}\\\\flutter\n`);
+    const config = resolveToolchain(path.join(root, 'ohos'), 'win32');
+    assert.equal(config.flutterRoot, `${root}/flutter`);
+    assert.equal(config.nativeSdkRoot, `${root}/hmos/default/openharmony/native`);
+});
 
 test('从 local.properties 推出 Flutter 与 native SDK，并生成 CMake 参数', t => {
     const root = sdk(t);
