@@ -72,6 +72,26 @@ void main() {
     expect(events, ['u1:1', 'migrate:true', 'readNew:2']);
     expect(await store.read('old'), isNull);
   });
+
+  test('空账号调用 read/write/update/clear 返回失败 Future 而非同步抛出', () async {
+    final store = AccountPreferences<int>(
+      scope: 's',
+      kind: 'counter',
+      values: MemoryPreferenceValues(),
+      decode: (v) => v! as int,
+      encode: (v) => v,
+    );
+
+    for (final bad in ['', '   ']) {
+      await expectLater(store.read(bad), throwsArgumentError);
+      await expectLater(store.write(bad, 1), throwsArgumentError);
+      await expectLater(
+        store.update(bad, (v) => (v ?? 0) + 1),
+        throwsArgumentError,
+      );
+      await expectLater(store.clear(bad), throwsArgumentError);
+    }
+  });
 }
 
 class _BlockingMemoryValues implements PreferenceValues {

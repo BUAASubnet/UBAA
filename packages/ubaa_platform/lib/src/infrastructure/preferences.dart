@@ -104,7 +104,12 @@ final class AccountPreferences<T> {
   }
 
   Future<R> _serial<R>(String account, Future<R> Function(String) action) {
-    final key = _key(account);
+    final String key;
+    try {
+      key = _key(account);
+    } catch (error, stackTrace) {
+      return Future<R>.error(error, stackTrace);
+    }
     final tails = _tailsForStorage();
     final tail = tails[key] ?? Future<void>.value();
     final next = tail.then((_) => action(key));
