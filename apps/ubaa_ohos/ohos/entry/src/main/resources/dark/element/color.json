@@ -1,0 +1,23 @@
+{
+  "color": [
+    { "name": "widget_surface", "value": "#0E1826" },
+    { "name": "widget_ink", "value": "#F0F5FA" },
+    { "name": "widget_secondary", "value": "#ADFFFFFF" },
+    { "name": "widget_muted", "value": "#75FFFFFF" },
+    { "name": "widget_accent", "value": "#8EBEFF" },
+    { "name": "widget_accent_soft", "value": "#338EBEFF" },
+    { "name": "widget_violet", "value": "#B49CFF" },
+    { "name": "widget_violet_soft", "value": "#352C51" },
+    { "name": "widget_orange", "value": "#FFB08A" },
+    { "name": "widget_orange_soft", "value": "#483025" },
+    { "name": "widget_line", "value": "#393B42" },
+    { "name": "widget_course_0", "value": "#2F5FA8" },
+    { "name": "widget_course_1", "value": "#247A50" },
+    { "name": "widget_course_2", "value": "#5B41C4" },
+    { "name": "widget_course_3", "value": "#B24309" },
+    { "name": "widget_course_4", "value": "#0B7C78" },
+    { "name": "widget_course_5", "value": "#B23662" },
+    { "name": "widget_course_6", "value": "#8A6A00" },
+    { "name": "widget_course_7", "value": "#46525E" }
+  ]
+}

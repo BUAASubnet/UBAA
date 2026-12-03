@@ -53,3 +53,8 @@ final class IOSScheduleWidgetGateway
     extends MethodChannelScheduleWidgetGateway {
   const IOSScheduleWidgetGateway();
 }
+
+final class OhosScheduleWidgetGateway
+    extends MethodChannelScheduleWidgetGateway {
+  const OhosScheduleWidgetGateway();
+}

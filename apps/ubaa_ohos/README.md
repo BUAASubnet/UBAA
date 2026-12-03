@@ -39,6 +39,20 @@ HUKS 凭据库与遥测发送器也只在这里组合，不能把平台细节下
 本宿主和官方五平台宿主已经依赖同一份生成 Dart API。OHOS 只拥有 runner、
 签名、HUKS 适配和必要的平台插件差异。
 
+## 桌面卡片
+
+长按 UBAA 应用图标，在服务卡片中选择要添加的卡片：
+
+- “接下来”：2×2，显示当前或接下来的安排、事项标签、同时发生的其他安排数量和下一项提醒。
+- “今天”：2×4，显示当天安排、进行中状态和截止提醒。
+- “待办”：2×4，显示近期作业、考试和自己的待办。
+- “周课表”：6×4，按节次查看课程，可上下滚动，用底部箭头翻周，点“本周”返回。
+
+卡片使用海盐蓝配色，随系统切换深浅外观。点击一项打开对应内容，点击标题或空白处进入相关页面。
+尚未载入安排时，打开 UBAA 载入；提示“需要更新”或“部分课表未载入”时，打开 UBAA 更新。
+近期安排需要更新时，已经保存的周课表仍可查看；时间重叠的课程会分别显示。
+卡片内容按账号加密保存在本机，退出登录或换号后会清除原账号的卡片内容。
+
 ## 工具链预检
 
 脚本是只读检查，不会下载依赖或生成项目：
@@ -53,6 +67,28 @@ UBAA_DEVECO_HOME=/absolute/path/to/DevEco-Studio.app/Contents \
 `UBAA_DEVECO_HOME` 也可以指向 Command Line Tools 根目录。脚本会核对固定 Flutter
 commit/tag、DevEco/CLI 26、SDK API 26、native SDK、Node、`ohpm`、`hvigor`、`hdc`、JDK 17+ 和 Rust
 `aarch64-unknown-linux-ohos` target。任一硬门槛不满足都会非零退出。
+
+## Dart 测试
+
+OHOS 宿主使用独立的 `pubspec.lock`（Dart 3.11.5），必须在本目录下运行测试；
+仓库根 workspace 面向官方 Flutter 3.50+，从根运行会因语言版本不同而失败：
+
+```sh
+cd apps/ubaa_ohos
+just flutter-ohos test --no-pub \
+  ../../packages/ubaa_platform/test/contracts/platform_channel_contract_test.dart \
+  ../../packages/ubaa_platform/test/schedule_widgets/gateway_test.dart
+```
+
+卡片模型、启动通道和存储的 Node 替身测试使用三端共用样例
+`fixtures/schedule_widget/snapshot_v2.json`：
+
+```sh
+cd apps/ubaa_ohos
+UBAA_TYPESCRIPT=/absolute/path/to/typescript/lib/typescript.js \
+  node --test test/native/home_card.test.cjs \
+    test/native/home_card_channel.test.cjs test/native/home_card_store.test.cjs
+```
 
 ## 可复现检查与构建
 

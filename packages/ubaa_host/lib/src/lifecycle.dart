@@ -354,6 +354,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
                   ? const IOSScheduleWidgetGateway()
                   : Platform.isAndroid
                   ? const AndroidScheduleWidgetGateway()
+                  : Platform.operatingSystem == 'ohos'
+                  ? const OhosScheduleWidgetGateway()
                   : null)
             : null);
     if (widgetGateway != null) {
@@ -362,7 +364,11 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     }
     _widgetLaunch =
         widget.widgetLaunchChannel ??
-        (Platform.isIOS || Platform.isAndroid ? WidgetLaunchChannel() : null);
+        (Platform.isIOS ||
+                Platform.isAndroid ||
+                Platform.operatingSystem == 'ohos'
+            ? WidgetLaunchChannel()
+            : null);
     _widgetLaunch?.listen(_launchWidgetLink);
     if (_widgetLaunch != null) _controller.addListener(_syncWidgetLaunchOwner);
     _networkChanges =

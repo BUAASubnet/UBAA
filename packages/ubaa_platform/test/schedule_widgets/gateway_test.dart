@@ -60,6 +60,7 @@ void main() {
   for (final (name, gateway) in [
     ('iOS', IOSScheduleWidgetGateway()),
     ('Android', AndroidScheduleWidgetGateway()),
+    ('OHOS', OhosScheduleWidgetGateway()),
   ]) {
     test('$name 网关在同一通道发布课表快照', () async {
       final scope = await gateway.begin('owner-1');
