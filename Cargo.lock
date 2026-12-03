@@ -4084,7 +4084,7 @@ checksum = "b6f5e870be6c3b371b77fe0ee0bafb859fa4964b4404c27de1d380043c4dda20"
 
 [[package]]
 name = "ubaa-bhpan-publish"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -4094,7 +4094,7 @@ dependencies = [
 
 [[package]]
 name = "ubaa-command"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -4111,7 +4111,7 @@ dependencies = [
 
 [[package]]
 name = "ubaa-core"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "aes",
  "aes-gcm",
@@ -4158,7 +4158,7 @@ dependencies = [
 
 [[package]]
 name = "ubaa-core-live"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "async-trait",
  "clap",
@@ -4173,7 +4173,7 @@ dependencies = [
 
 [[package]]
 name = "ubaa-test-support"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "aes",
  "async-trait",
@@ -4186,7 +4186,7 @@ dependencies = [
 
 [[package]]
 name = "ubaa_flutter_bridge"
-version = "2.1.0"
+version = "2.2.0"
 dependencies = [
  "async-trait",
  "chrono",
