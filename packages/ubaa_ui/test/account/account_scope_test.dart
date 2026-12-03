@@ -70,7 +70,7 @@ void main() {
         for (final feature in FeatureId.values)
           feature: FeatureSnapshot(feature: feature),
       },
-      onLoadRecentFeatures: () async => [FeatureId.cgyy],
+      placePreferences: const {UiPlaceKeys.homeShortcuts: 'cgyy,grades'},
     );
 
     Future<void> mount(AccountScope? scope) async {

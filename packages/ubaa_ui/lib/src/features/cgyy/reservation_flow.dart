@@ -13,6 +13,7 @@ import '../../write/cgyy/form.dart'
     show uiCgyyActionKey, uiCollectCgyyReservation, uiSelectCgyyAction;
 import '../../common/state_panel.dart';
 import '../../common/chip_strip.dart';
+import '../../shared/layout/page_transition.dart' show UiSecondaryRouteLayer;
 part 'table.dart';
 part 'choices.dart';
 part 'selection_bar.dart';
@@ -62,6 +63,7 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
   final _bodyTimes = ScrollController();
   bool _syncingTimes = false;
   late bool _onlyAvailable = widget.onlyAvailable;
+  bool _readyAfterTransition = false;
 
   void _showAll() {
     _change(() => _onlyAvailable = false);
@@ -271,7 +273,16 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
                 )
               : Padding(
                   padding: UbaaTheme.pageInsets(context, top: 0, bottom: 0),
-                  child: _table(context, day),
+                  child:
+                      !_readyAfterTransition &&
+                          UiSecondaryRouteLayer.isRouteEnteringOf(context)
+                      ? const LoadingPlaceholder()
+                      : Builder(
+                          builder: (context) {
+                            _readyAfterTransition = true;
+                            return RepaintBoundary(child: _table(context, day));
+                          },
+                        ),
                 ),
         ),
         if (_selected.isNotEmpty) _selectionBar(context, actions),

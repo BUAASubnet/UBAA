@@ -16,4 +16,9 @@ extension _ShellPlaces on _UbaaMainShellState {
     final save = widget.onSavePlacePreference;
     if (save != null) unawaited(save(key, value).catchError((Object _) {}));
   }
+
+  void _saveHomeShortcuts(String value) {
+    if (!mounted) return;
+    setState(() => _savePlace(UiPlaceKeys.homeShortcuts, value));
+  }
 }

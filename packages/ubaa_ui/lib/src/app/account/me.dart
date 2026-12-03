@@ -316,24 +316,36 @@ class _MetricsPanel extends StatelessWidget {
         onTap: onOpenBhpan,
       ),
     ];
-    Widget row(List<Widget> tiles) => IntrinsicHeight(
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, tile) in tiles.indexed) ...[
-            if (i > 0) const SizedBox(width: 12),
-            Expanded(child: tile),
-          ],
+    Widget row(List<Widget> tiles, {double? minHeight}) => Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final (i, tile) in tiles.indexed) ...[
+          if (i > 0) const SizedBox(width: 12),
+          Expanded(
+            child: minHeight == null
+                ? tile
+                : ConstrainedBox(
+                    constraints: BoxConstraints(minHeight: minHeight),
+                    child: tile,
+                  ),
+          ),
         ],
-      ),
+      ],
     );
     final error = section.error;
+    final theme = Theme.of(context);
+    final wideTileHeight =
+        MediaQuery.textScalerOf(context).scale(
+          (theme.textTheme.headlineSmall?.fontSize ?? 24) * 1.3 +
+              (theme.textTheme.bodyMedium?.fontSize ?? 14) * 1.3,
+        ) +
+        40;
     return LayoutBuilder(
       builder: (context, constraints) => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (constraints.maxWidth >= 760)
-            row([...balances, ...counts])
+            row([...balances, ...counts], minHeight: wideTileHeight)
           else if (MediaQuery.textScalerOf(context).scale(10) > 13) ...[
             // 大字号下三列放不下标签，改为两列。
             row(balances),

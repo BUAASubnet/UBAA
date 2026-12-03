@@ -9,13 +9,16 @@ import '../features/coursework/assignment_filters.dart'
     show AssignmentListFilters;
 import '../features/coursework/signin_qr_sheet.dart' show showSigninQrSheet;
 import '../features/home/schedule.dart';
+import '../features/home/shortcuts.dart';
 import '../features/home/todo_card.dart';
+
+export '../features/home/shortcuts.dart' show uiQuickEntryLabel;
 import '../features/home/todo_grid.dart';
 import '../shared/loading.dart' show LoadingPlaceholder, UiSkeleton;
 import '../features/grades/notice.dart' show GradeScoreBanner;
 import 'account/account_scope.dart' show AccountScopeScope;
 import 'app_service/notices.dart' show AppServiceNoticeList, AppServiceNotices;
-import '../shared/feature_catalog.dart' show uiFeatureIcon;
+import '../shared/feature_catalog.dart' show UiDestination, uiFeatureIcon;
 import '../shared/refresh.dart' show PullToRefresh;
 
 class HomeView extends StatefulWidget {
@@ -155,22 +158,7 @@ class HomeViewState extends State<HomeView> {
       onOpenSchedule: () => widget.onFeatureTap(FeatureId.schedule),
     );
     // 最近使用不足四个时用常用功能补齐，入口位置保持稳定。
-    final quick =
-        <FeatureId>{
-              ...widget.recentFeatures,
-              FeatureId.schedule,
-              FeatureId.bykc,
-              FeatureId.classroom,
-              FeatureId.grades,
-              FeatureId.exam,
-            }
-            .where((feature) => featureAudience(feature).matches(scope))
-            .take(4)
-            .toList();
-    final quickEntries = _QuickEntries(
-      features: quick,
-      onTap: widget.onFeatureTap,
-    );
+    final quickEntries = _buildQuickEntries(context, scope);
     final tasks = widget.state.todos
         .where((task) => featureAudience(task.feature).matches(scope))
         .toList(growable: false);
@@ -235,6 +223,44 @@ class HomeViewState extends State<HomeView> {
           ),
         ],
       ),
+    );
+  }
+
+  Widget _buildQuickEntries(BuildContext context, AccountScope scope) {
+    final shortcutsScope = HomeShortcutsScope.maybeOf(context);
+    final quick = shortcutsScope != null
+        ? resolveHomeShortcuts(
+            savedRaw: shortcutsScope.savedRaw,
+            scope: scope,
+            available: shortcutsScope.available,
+          )
+        : [
+            for (final feature in const [
+              FeatureId.schedule,
+              FeatureId.bykc,
+              FeatureId.classroom,
+              FeatureId.grades,
+              FeatureId.exam,
+            ])
+              if (featureAudience(feature).matches(scope))
+                HomeShortcutItem(
+                  id: feature.name,
+                  title: feature.title,
+                  shortTitle: uiQuickEntryLabel(feature),
+                  icon: uiFeatureIcon(feature),
+                  onTap: () => widget.onFeatureTap(feature),
+                ),
+          ].take(4).toList();
+    return _QuickEntries(
+      items: quick,
+      onCustomize: shortcutsScope == null
+          ? null
+          : () => showHomeShortcutsSheet(
+              context,
+              available: shortcutsScope.available,
+              selectedIds: [for (final item in quick) item.id],
+              onSaveRaw: shortcutsScope.onSaveRaw,
+            ),
     );
   }
 
@@ -518,6 +544,35 @@ String? uiCacheReadFailureText(CacheMaintenanceFailure failure) =>
       _ => null,
     };
 
+/// 构建“校园”顶层分页网格，按当前账号作用域过滤功能与校园服务。
+Widget uiBuildCampusTab({
+  required AccountScope scope,
+  required HomeState? homeState,
+  required Map<FeatureId, FeatureSnapshot> snapshots,
+  required ValueChanged<FeatureId> onFeatureTap,
+  required Future<void> Function(FeatureId) onRetryFeature,
+  required ValueChanged<String> onOpenUtility,
+  required ({bool cloudPrint, bool finance, bool healthCloud}) services,
+}) => FeatureGridView(
+  onOpenCloudPrint: services.cloudPrint
+      ? () => onOpenUtility('图书馆云打印')
+      : null,
+  onOpenBhpan: () => onOpenUtility('云盘'),
+  onOpenIhome: () => onOpenUtility('iHome'),
+  onOpenHealthCloud:
+      !services.healthCloud || scope.academic == StudentKind.graduate
+      ? null
+      : () => onOpenUtility('健康云'),
+  onOpenFinance: services.finance ? () => onOpenUtility('财务查询') : null,
+  features: UiDestination.campus.features
+      .where((feature) => featureAudience(feature).matches(scope))
+      .toList(growable: false),
+  homeState: homeState,
+  snapshots: snapshots,
+  onFeatureTap: onFeatureTap,
+  onRetryFeature: onRetryFeature,
+);
+
 class FeatureGridView extends StatelessWidget {
   const FeatureGridView({
     required this.snapshots,
@@ -654,11 +709,11 @@ class FeatureGridView extends StatelessWidget {
   );
 }
 
-/// 快捷入口：今日课表与待办之间的一行带文字的入口，最近使用的排在前面。
+/// 快捷入口：今日课表与待办之间的一行固定入口，支持用户按偏好自定义。
 class _QuickEntries extends StatelessWidget {
-  const _QuickEntries({required this.features, required this.onTap});
-  final List<FeatureId> features;
-  final ValueChanged<FeatureId> onTap;
+  const _QuickEntries({required this.items, this.onCustomize});
+  final List<HomeShortcutItem> items;
+  final VoidCallback? onCustomize;
 
   @override
   Widget build(BuildContext context) {
@@ -667,12 +722,12 @@ class _QuickEntries extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final feature in features)
+        for (final item in items)
           Expanded(
             child: InkWell(
-              key: ValueKey('recent-${feature.name}'),
+              key: ValueKey('recent-${item.id}'),
               borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
-              onTap: () => onTap(feature),
+              onTap: item.onTap,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
                 child: Column(
@@ -684,15 +739,11 @@ class _QuickEntries extends StatelessWidget {
                         color: scheme.primaryContainer,
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: Icon(
-                        uiFeatureIcon(feature),
-                        size: 22,
-                        color: scheme.primary,
-                      ),
+                      child: Icon(item.icon, size: 22, color: scheme.primary),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      uiQuickEntryLabel(feature),
+                      item.shortTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
@@ -705,18 +756,23 @@ class _QuickEntries extends StatelessWidget {
               ),
             ),
           ),
+        for (var i = items.length; i < 4; i++) const Spacer(),
+        if (onCustomize != null)
+          SizedBox(
+            width: 36,
+            height: 68,
+            child: IconButton(
+              tooltip: '自定义快捷入口',
+              padding: EdgeInsets.zero,
+              icon: Icon(
+                Icons.tune_outlined,
+                size: 18,
+                color: scheme.onSurfaceVariant,
+              ),
+              onPressed: onCustomize,
+            ),
+          ),
       ],
     );
   }
-}
-
-/// 快捷入口下方的短名称：去掉“查询”“预约”等后缀，四个并排不截断。
-String uiQuickEntryLabel(FeatureId feature) {
-  final title = feature.title;
-  for (final suffix in const ['查询', '预约']) {
-    if (title.length > 2 && title.endsWith(suffix)) {
-      return title.substring(0, title.length - suffix.length);
-    }
-  }
-  return title;
 }

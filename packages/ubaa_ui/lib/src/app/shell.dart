@@ -40,12 +40,14 @@ import '../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../shared/feedback.dart';
 import '../shared/refresh.dart' show PullToRefresh;
 import 'about.dart' show AboutView;
-import 'home.dart' show FeatureGridView, HomeView, HomeViewState;
+import 'home.dart'
+    show FeatureGridView, HomeView, HomeViewState, uiBuildCampusTab;
 import '../shared/feature_catalog.dart' show UiDestination;
 import 'navigation/rail.dart' show uiShellRail;
 import 'navigation/bottom_bar.dart' show uiShellBottomBar;
 import 'navigation/sync.dart';
 import '../features/home/shell_helpers.dart';
+import '../features/home/shortcuts.dart';
 import '../features/course_hub/study_root.dart';
 import '../features/home/ygdk_schedule.dart';
 import '../features/schedule/access.dart' show ScheduleDetailAccess;

@@ -179,8 +179,24 @@ class UiSecondaryRouteLayer extends StatefulWidget {
   final int resetEpoch;
   final VoidCallback? onBack;
 
+  /// 二级页推入动画进行中返回 true，供重型列表避开转场首帧后再完成构建。
+  static bool isRouteEnteringOf(BuildContext context) =>
+      context
+          .dependOnInheritedWidgetOfExactType<_UiRouteTransitionScope>()
+          ?.entering ??
+      false;
+
   @override
   State<UiSecondaryRouteLayer> createState() => _UiSecondaryRouteLayerState();
+}
+
+class _UiRouteTransitionScope extends InheritedWidget {
+  const _UiRouteTransitionScope({required this.entering, required super.child});
+  final bool entering;
+
+  @override
+  bool updateShouldNotify(_UiRouteTransitionScope oldWidget) =>
+      oldWidget.entering != entering;
 }
 
 class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
@@ -400,17 +416,23 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
         if (widget.persistentSecondary case final persistent?)
           Positioned.fill(
             key: const ValueKey<String>('persistent-secondary-layer'),
-            child: Offstage(
-              offstage: !showPersistent,
-              child: ExcludeFocus(
-                excluding: !widget.persistentActive,
-                child: TickerMode(
-                  enabled: showPersistent,
-                  child: _wrapSlide(
-                    persistent,
-                    maxWidth,
-                    showPersistent ? t : 1,
-                    outline,
+            child: _UiRouteTransitionScope(
+              entering:
+                  showPersistent &&
+                  _controller.status == AnimationStatus.forward &&
+                  !_dragging,
+              child: Offstage(
+                offstage: !showPersistent,
+                child: ExcludeFocus(
+                  excluding: !widget.persistentActive,
+                  child: TickerMode(
+                    enabled: showPersistent,
+                    child: _wrapSlide(
+                      persistent,
+                      maxWidth,
+                      showPersistent ? t : 1,
+                      outline,
+                    ),
                   ),
                 ),
               ),
@@ -419,7 +441,11 @@ class _UiSecondaryRouteLayerState extends State<UiSecondaryRouteLayer>
         if (showEphemeral)
           Positioned.fill(
             key: ValueKey<Object>(('ephemeral', _shownKey)),
-            child: _wrapSlide(_shownSecondary!, maxWidth, t, outline),
+            child: _UiRouteTransitionScope(
+              entering:
+                  _controller.status == AnimationStatus.forward && !_dragging,
+              child: _wrapSlide(_shownSecondary!, maxWidth, t, outline),
+            ),
           ),
         if (swipe)
           Positioned(

@@ -250,7 +250,7 @@ void main() {
     });
   }
 
-  testWidgets('常用功能按最近访问排序，再次访问置顶且不重复', (tester) async {
+  testWidgets('首页固定快捷入口按默认顺序展示，访问其他功能不触发顺序漂移', (tester) async {
     await shell.mount(tester);
     Future<void> visit(FeatureId id) async {
       await tester.tap(find.text('学习'));
@@ -267,7 +267,6 @@ void main() {
 
     await visit(FeatureId.exam);
     await visit(FeatureId.grades);
-    await visit(FeatureId.exam);
     final entries = tester
         .widgetList<InkWell>(
           find.descendant(
@@ -278,10 +277,10 @@ void main() {
         .where((entry) => entry.key.toString().contains('recent-'))
         .toList();
     expect(entries.map((entry) => entry.key), [
-      const ValueKey('recent-exam'),
-      const ValueKey('recent-grades'),
       const ValueKey('recent-schedule'),
       const ValueKey('recent-bykc'),
+      const ValueKey('recent-classroom'),
+      const ValueKey('recent-grades'),
     ]);
     await tester.tap(find.byKey(const ValueKey('recent-grades')));
     await tester.pumpAndSettle();

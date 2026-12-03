@@ -327,67 +327,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   );
 
   Widget _buildTabPage(BuildContext context, int index) => switch (index) {
-    0 => HomeView(
-      onVisibilityChanged: widget.onHomeVisibilityChanged,
-      key: _homeKey,
-      onPullRefresh: _pull,
-      homeClock: widget.homeClock,
-      recentFeatures: _recentFeatures,
-      state:
-          widget.homeState ??
-          HomeState(
-            now: (widget.homeClock ?? clock).now(),
-            sources: widget.snapshots,
-            projected: true,
-            schedule: HomeScheduleState(
-              date: homeDateKey(
-                homeCampusTime((widget.homeClock ?? clock).now()),
-              ),
-              snapshot: widget.snapshots[FeatureId.schedule]!,
-            ),
-          ),
-      visible:
-          _openedFeature == null &&
-          _utilityPage == null &&
-          _hubPage == null &&
-          _selectedIndex == 0 &&
-          widget.writeState.intent == null,
-      onTodoTap: _openHomeTodo,
-      onViewAllTodos: _openAgenda,
-      writeReadbackNotice:
-          widget.writeReadbacks.isEmpty && widget.writeReadbackError == null
-          ? null
-          : WriteReadbackNotice(
-              key: ValueKey(
-                '${widget.cacheAccountId}:${widget.readCacheEpoch}',
-              ),
-              hints: widget.writeReadbacks,
-              error: widget.writeReadbackError,
-              onDismiss: widget.onDismissWriteReadback,
-              onOpenLibraryLoans: widget.readLibraryLoans == null
-                  ? null
-                  : () => _openUtility('当前借阅'),
-              onRefresh: widget.onRefreshWriteReadbacks,
-              onOpenFeature: (feature) {
-                _changeNavigation(
-                  () => _openedFeature = feature,
-                  openedFeature: feature.wireName,
-                );
-                _recordFeatureVisit(feature);
-              },
-            ),
-      appNotices: widget.appNotices,
-      gradeScoreNotice: widget.gradesAccess.scoreNotice,
-      gradeCheckRoute: widget.gradesAccess.checkRoute,
-      onOpenGradeNotice: _openGradeNotice,
-      onDismissGradeNotice: widget.gradesAccess.consumeNotice,
-      signinAccess: widget.signinAccess,
-      onObserveProgress: _observeHomeProgress,
-      onFeatureTap: _openFeatureList,
-      onRetryFeature: widget.onRetryHomeSource ?? widget.onRetryFeature,
-      onRefresh: () =>
-          _joinRefresh('home', widget.onRefreshHome ?? widget.onRefresh),
-    ),
+    0 => _buildHomeTab(context),
     2 => _buildAgendaTab(),
     1 => _buildStudyRoot(),
     3 => _buildCampusTab(context),
@@ -412,31 +352,86 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     ),
     _ => _buildProfile(),
   };
-  Widget _buildCampusTab(BuildContext context) {
+
+  Widget _buildHomeTab(BuildContext context) {
     final scope = AccountScopeScope.effectiveScopeOf(context);
-    return FeatureGridView(
-      onOpenCloudPrint: widget.cloudPrintService == null
-          ? null
-          : () => _openUtility('图书馆云打印'),
-      onOpenBhpan: () => _openUtility('云盘'),
-      onOpenIhome: () => _openUtility('iHome'),
-      onOpenHealthCloud:
-          widget.healthCloudRead == null ||
-              scope.academic == StudentKind.graduate
-          ? null
-          : () => _openUtility(healthCloudTitle),
-      onOpenFinance: widget.financeService == null
-          ? null
-          : () => _openUtility('财务查询'),
-      features: UiDestination.campus.features
-          .where((feature) => featureAudience(feature).matches(scope))
-          .toList(growable: false),
-      homeState: widget.homeState,
-      snapshots: widget.snapshots,
-      onFeatureTap: _openFeatureList,
-      onRetryFeature: widget.onRetryFeature,
+    return HomeShortcutsScope(
+      savedRaw: _places[UiPlaceKeys.homeShortcuts],
+      available: buildHomeShortcutOptions(
+        scope: scope,
+        onFeatureTap: _openFeatureList,
+        onOpenUtility: _openUtility,
+        hasCloudPrint: widget.cloudPrintService != null,
+        hasFinance: widget.financeService != null,
+        hasHealthCloud: widget.healthCloudRead != null,
+      ),
+      onSaveRaw: _saveHomeShortcuts,
+      child: HomeView(
+        onVisibilityChanged: widget.onHomeVisibilityChanged,
+        key: _homeKey,
+        onPullRefresh: _pull,
+        homeClock: widget.homeClock,
+        recentFeatures: _recentFeatures,
+        state:
+            widget.homeState ??
+            uiDefaultHomeState(widget.homeClock, widget.snapshots),
+        visible:
+            _openedFeature == null &&
+            _utilityPage == null &&
+            _hubPage == null &&
+            _selectedIndex == 0 &&
+            widget.writeState.intent == null,
+        onTodoTap: _openHomeTodo,
+        onViewAllTodos: _openAgenda,
+        writeReadbackNotice:
+            widget.writeReadbacks.isEmpty && widget.writeReadbackError == null
+            ? null
+            : WriteReadbackNotice(
+                key: ValueKey(
+                  '${widget.cacheAccountId}:${widget.readCacheEpoch}',
+                ),
+                hints: widget.writeReadbacks,
+                error: widget.writeReadbackError,
+                onDismiss: widget.onDismissWriteReadback,
+                onOpenLibraryLoans: widget.readLibraryLoans == null
+                    ? null
+                    : () => _openUtility('当前借阅'),
+                onRefresh: widget.onRefreshWriteReadbacks,
+                onOpenFeature: (feature) {
+                  _changeNavigation(
+                    () => _openedFeature = feature,
+                    openedFeature: feature.wireName,
+                  );
+                  _recordFeatureVisit(feature);
+                },
+              ),
+        appNotices: widget.appNotices,
+        gradeScoreNotice: widget.gradesAccess.scoreNotice,
+        gradeCheckRoute: widget.gradesAccess.checkRoute,
+        onOpenGradeNotice: _openGradeNotice,
+        onDismissGradeNotice: widget.gradesAccess.consumeNotice,
+        signinAccess: widget.signinAccess,
+        onObserveProgress: _observeHomeProgress,
+        onFeatureTap: _openFeatureList,
+        onRetryFeature: widget.onRetryHomeSource ?? widget.onRetryFeature,
+        onRefresh: () =>
+            _joinRefresh('home', widget.onRefreshHome ?? widget.onRefresh),
+      ),
     );
   }
+  Widget _buildCampusTab(BuildContext context) => uiBuildCampusTab(
+    scope: AccountScopeScope.effectiveScopeOf(context),
+    homeState: widget.homeState,
+    snapshots: widget.snapshots,
+    onFeatureTap: _openFeatureList,
+    onRetryFeature: widget.onRetryFeature,
+    onOpenUtility: _openUtility,
+    services: (
+      cloudPrint: widget.cloudPrintService != null,
+      finance: widget.financeService != null,
+      healthCloud: widget.healthCloudRead != null,
+    ),
+  );
 
   Widget _buildProfile() => ProfileView(
     cacheAccountId: widget.cacheAccountId,
