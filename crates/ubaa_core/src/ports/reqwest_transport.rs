@@ -33,57 +33,138 @@ const MAX_JUDGE_DETAIL_BODY_BYTES: usize = 16 * 1024 * 1024;
 
 #[derive(Debug)]
 pub(in crate::ports) struct TransportClients {
-    pub(in crate::ports) client: reqwest::Client,
-    pub(in crate::ports) fast_connect_client: reqwest::Client,
-    pub(in crate::ports) signin_client: reqwest::Client,
-    pub(in crate::ports) object_client: reqwest::Client,
+    client: tokio::sync::OnceCell<reqwest::Client>,
+    fast_connect_client: tokio::sync::OnceCell<reqwest::Client>,
+    signin_client: tokio::sync::OnceCell<reqwest::Client>,
+    object_client: tokio::sync::OnceCell<reqwest::Client>,
+    #[cfg(test)]
+    builds: std::sync::atomic::AtomicUsize,
+}
+
+#[derive(Clone, Copy)]
+enum ClientKind {
+    Ordinary { connect_seconds: u64, single_attempt: bool },
+    Object,
+}
+
+impl ClientKind {
+    fn build(self) -> Result<reqwest::Client> {
+        match self {
+            Self::Ordinary {
+                connect_seconds,
+                single_attempt,
+            } => {
+                let mut builder = reqwest::Client::builder()
+                    .redirect(reqwest::redirect::Policy::none())
+                    // 只协商响应压缩；正文上限继续由流式解压后的累计字节数检查。
+                    .gzip(true)
+                    .connect_timeout(std::time::Duration::from_secs(connect_seconds))
+                    .timeout(std::time::Duration::from_secs(30))
+                    .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0");
+                if single_attempt {
+                    builder = builder.retry(reqwest::retry::never());
+                }
+                builder.build().map_err(|_| {
+                    crate::error::UbaaError::new(
+                        crate::error::ErrorCode::InternalError,
+                        crate::error::ErrorKind::Internal,
+                        false,
+                        "无法构造 HTTP 客户端",
+                    )
+                })
+            }
+            Self::Object => reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .gzip(false)
+                .connect_timeout(std::time::Duration::from_secs(10))
+                .timeout(std::time::Duration::from_mins(10))
+                .build()
+                .map_err(|_| {
+                    UbaaError::new(
+                        ErrorCode::InternalError,
+                        ErrorKind::Internal,
+                        false,
+                        "无法构造对象传输客户端",
+                    )
+                }),
+        }
+    }
 }
 
 impl TransportClients {
-    fn new() -> Result<Self> {
-        let ordinary = |connect_seconds, single_attempt| {
-            let mut builder = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            // 只协商响应压缩；正文上限继续由流式解压后的累计字节数检查。
-            .gzip(true)
-            .connect_timeout(std::time::Duration::from_secs(connect_seconds))
-            .timeout(std::time::Duration::from_secs(30))
-            .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0");
-            if single_attempt {
-                builder = builder.retry(reqwest::retry::never());
-            }
-            builder.build().map_err(|_| {
-                crate::error::UbaaError::new(
-                    crate::error::ErrorCode::InternalError,
-                    crate::error::ErrorKind::Internal,
-                    false,
-                    "无法构造 HTTP 客户端",
-                )
-            })
-        };
-        let client = ordinary(10, false)?;
-        let fast_connect_client = ordinary(2, false)?;
-        let signin_client = ordinary(10, true)?;
-        let object_client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .gzip(false)
-            .connect_timeout(std::time::Duration::from_secs(10))
-            .timeout(std::time::Duration::from_mins(10))
-            .build()
-            .map_err(|_| {
-                UbaaError::new(
-                    ErrorCode::InternalError,
-                    ErrorKind::Internal,
-                    false,
-                    "无法构造对象传输客户端",
-                )
-            })?;
-        Ok(Self {
-            client,
-            fast_connect_client,
-            signin_client,
-            object_client,
+    fn empty() -> Self {
+        Self {
+            client: tokio::sync::OnceCell::new(),
+            fast_connect_client: tokio::sync::OnceCell::new(),
+            signin_client: tokio::sync::OnceCell::new(),
+            object_client: tokio::sync::OnceCell::new(),
+            #[cfg(test)]
+            builds: std::sync::atomic::AtomicUsize::new(0),
+        }
+    }
+
+    async fn slot<'a>(
+        &'a self,
+        cell: &'a tokio::sync::OnceCell<reqwest::Client>,
+        kind: ClientKind,
+    ) -> Result<&'a reqwest::Client> {
+        cell.get_or_try_init(|| async move {
+            #[cfg(test)]
+            self.builds.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            tokio::task::spawn_blocking(move || kind.build())
+                .await
+                .map_err(|_| {
+                    UbaaError::new(
+                        ErrorCode::InternalError,
+                        ErrorKind::Internal,
+                        false,
+                        "无法构造 HTTP 客户端",
+                    )
+                })?
         })
+        .await
+    }
+
+    pub(in crate::ports) async fn client(&self) -> Result<&reqwest::Client> {
+        self.slot(
+            &self.client,
+            ClientKind::Ordinary {
+                connect_seconds: 10,
+                single_attempt: false,
+            },
+        )
+        .await
+    }
+
+    pub(in crate::ports) async fn fast_connect_client(&self) -> Result<&reqwest::Client> {
+        self.slot(
+            &self.fast_connect_client,
+            ClientKind::Ordinary {
+                connect_seconds: 2,
+                single_attempt: false,
+            },
+        )
+        .await
+    }
+
+    pub(in crate::ports) async fn signin_client(&self) -> Result<&reqwest::Client> {
+        self.slot(
+            &self.signin_client,
+            ClientKind::Ordinary {
+                connect_seconds: 10,
+                single_attempt: true,
+            },
+        )
+        .await
+    }
+
+    pub(in crate::ports) async fn object_client(&self) -> Result<&reqwest::Client> {
+        self.slot(&self.object_client, ClientKind::Object).await
+    }
+
+    #[cfg(test)]
+    fn build_count(&self) -> usize {
+        self.builds.load(std::sync::atomic::Ordering::Relaxed)
     }
 }
 
@@ -107,12 +188,11 @@ impl ReqwestTransport {
     ///
     /// 无法构造执行 TLS 校验的客户端时返回内部错误。
     pub fn new() -> Result<Self> {
-        let clients = Arc::new(TransportClients::new()?);
         Ok(Self {
             desired_generation: Arc::new(AtomicU64::new(0)),
             state: Arc::new(RwLock::new(VersionedClients {
                 generation: 0,
-                clients,
+                clients: Arc::new(TransportClients::empty()),
             })),
         })
     }
@@ -129,10 +209,11 @@ impl ReqwestTransport {
             state: Arc::new(RwLock::new(VersionedClients {
                 generation: 0,
                 clients: Arc::new(TransportClients {
-                    client,
-                    fast_connect_client,
-                    signin_client,
-                    object_client,
+                    client: tokio::sync::OnceCell::new_with(Some(client)),
+                    fast_connect_client: tokio::sync::OnceCell::new_with(Some(fast_connect_client)),
+                    signin_client: tokio::sync::OnceCell::new_with(Some(signin_client)),
+                    object_client: tokio::sync::OnceCell::new_with(Some(object_client)),
+                    builds: std::sync::atomic::AtomicUsize::new(0),
                 }),
             })),
         }
@@ -149,7 +230,7 @@ impl ReqwestTransport {
                 return Ok(Arc::clone(&guard.clients));
             }
         }
-        let fresh = Arc::new(TransportClients::new()?);
+        let fresh = Arc::new(TransportClients::empty());
         let mut guard = self
             .state
             .write()
@@ -168,11 +249,11 @@ impl ReqwestTransport {
         request: HttpRequest,
     ) -> Result<HttpResponse> {
         let client = if is_single_use_signin_request(&request.url) {
-            &clients.signin_client
+            clients.signin_client().await?
         } else if use_fast_connect {
-            &clients.fast_connect_client
+            clients.fast_connect_client().await?
         } else {
-            &clients.client
+            clients.client().await?
         };
         let body_limit = response_body_limit(request.method, &request.url);
         execute_with_client(client, request, body_limit).await
@@ -193,7 +274,7 @@ impl HttpTransport for ReqwestTransport {
             _ => return Err(UbaaError::invalid_input("下载只支持 GET 或 POST")),
         };
         let clients = self.current_clients()?;
-        let mut builder = clients.client.request(method, request.url);
+        let mut builder = clients.client().await?.request(method, request.url);
         for (name, value) in request.headers {
             builder = builder.header(name, value);
         }
@@ -900,6 +981,33 @@ mod tests {
 
         let stable = transport.current_clients().unwrap();
         assert!(Arc::ptr_eq(&rotated, &stable));
+    }
+
+    #[test]
+    fn new_and_reset_connections_do_not_eagerly_build_tls_clients() {
+        let transport = ReqwestTransport::new().unwrap();
+        let initial = transport.current_clients().unwrap();
+        assert_eq!(
+            initial.build_count(),
+            0,
+            "ReqwestTransport::new must not eagerly construct TLS clients"
+        );
+        transport.reset_connections();
+        let rotated = transport.current_clients().unwrap();
+        assert_eq!(
+            rotated.build_count(),
+            0,
+            "reset_connections must not eagerly construct all 4 TLS clients"
+        );
+        runtime().block_on(async {
+            let _ = rotated.client().await.unwrap();
+            let _ = rotated.client().await.unwrap();
+        });
+        assert_eq!(
+            rotated.build_count(),
+            1,
+            "using ordinary client slot must construct only 1 TLS client"
+        );
     }
 }
 

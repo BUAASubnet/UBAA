@@ -44,7 +44,7 @@ impl ReqwestTransport {
             _ => return Err(rejected()),
         };
         let clients = self.current_clients()?;
-        let mut builder = clients.object_client.request(method, &request.url);
+        let mut builder = clients.object_client().await?.request(method, &request.url);
         for (name, value) in request.headers {
             if source.is_none() || !name.eq_ignore_ascii_case("content-length") {
                 builder = builder.header(name, value);
@@ -107,7 +107,7 @@ impl ReqwestTransport {
             return Err(rejected());
         }
         let clients = self.current_clients()?;
-        let mut builder = clients.object_client.get(&request.url);
+        let mut builder = clients.object_client().await?.get(&request.url);
         for (name, value) in request.headers {
             builder = builder.header(name, value);
         }
