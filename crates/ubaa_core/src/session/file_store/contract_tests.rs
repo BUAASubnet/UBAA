@@ -167,9 +167,9 @@ fn read_current_revision_allows_concurrent_readers_without_exclusive_lock() {
     lock_file.lock_shared().unwrap();
 
     let started = std::time::Instant::now();
-    let revision = store
-        .read_current_revision()
-        .expect("read_current_revision must share read lock instead of blocking 2s on exclusive lock");
+    let revision = store.read_current_revision().expect(
+        "read_current_revision must share read lock instead of blocking 2s on exclusive lock",
+    );
     assert_eq!(revision, 1);
     assert!(
         started.elapsed() < std::time::Duration::from_millis(500),

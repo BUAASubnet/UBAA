@@ -52,9 +52,7 @@ impl UbaaClient {
     /// # Errors
     /// 未支持路线或认证失败时保留原错误。
     pub async fn recover_bhpan_session(&mut self) -> RoutedResult<AuthStatus> {
-        let resolved = self
-            .resolve_operation(super::types::Operation::Bhpan)
-            .await;
+        let resolved = self.resolve_operation(super::types::Operation::Bhpan).await;
         self.recover_session_for_resolution(resolved).await
     }
     /// 在单次控制范围内校验任务所需路线。

@@ -43,7 +43,10 @@ pub(in crate::ports) struct TransportClients {
 
 #[derive(Clone, Copy)]
 enum ClientKind {
-    Ordinary { connect_seconds: u64, single_attempt: bool },
+    Ordinary {
+        connect_seconds: u64,
+        single_attempt: bool,
+    },
     Object,
 }
 
@@ -110,7 +113,8 @@ impl TransportClients {
     ) -> Result<&'a reqwest::Client> {
         cell.get_or_try_init(|| async move {
             #[cfg(test)]
-            self.builds.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            self.builds
+                .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             tokio::task::spawn_blocking(move || kind.build())
                 .await
                 .map_err(|_| {

@@ -172,7 +172,12 @@ impl CacheRefresh<'_> {
         data: T,
         complete: bool,
         fetched_at: i64,
-        publish: impl FnMut(&OfflineCache, &CacheReadTicket, &T, i64) -> CacheResult<(CacheScope, CachePublication)>
+        publish: impl FnMut(
+            &OfflineCache,
+            &CacheReadTicket,
+            &T,
+            i64,
+        ) -> CacheResult<(CacheScope, CachePublication)>
         + Send
         + 'static,
         shared: Option<SharedProjection<T>>,

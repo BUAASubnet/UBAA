@@ -992,7 +992,10 @@ fn agenda_open_loads_once_and_caches_reads_until_write_or_external_change() {
     let before_reads = super::sqlite::sqlite_load_count();
     assert!(store.get(id).unwrap().is_some());
     assert_eq!(store.unsynced_count().unwrap(), 1);
-    assert_eq!(store.query(d("2026-01-31"), d("2026-02-02")).unwrap().len(), 1);
+    assert_eq!(
+        store.query(d("2026-01-31"), d("2026-02-02")).unwrap().len(),
+        1
+    );
     assert_eq!(
         super::sqlite::sqlite_load_count() - before_reads,
         0,

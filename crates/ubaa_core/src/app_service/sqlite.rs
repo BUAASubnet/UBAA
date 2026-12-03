@@ -3,15 +3,9 @@
 use super::{AppServiceError, AppServiceResult, bootstrap, queue, state};
 use crate::{config, internal::sqlite};
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
-use std::{
-    fs::OpenOptions,
-    io::ErrorKind,
-    path::Path,
-    sync::Mutex,
-    time::Duration,
-};
 #[cfg(test)]
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::{fs::OpenOptions, io::ErrorKind, path::Path, sync::Mutex, time::Duration};
 
 pub(super) const DATABASE_NAME: &str = "app_service.sqlite3";
 const SCHEMA: u32 = 5;
@@ -143,10 +137,9 @@ impl Store {
             .inner
             .lock()
             .map_err(|_| AppServiceError::StorageUnavailable)?;
-        let data_version: i64 =
-            inner
-                .db
-                .pragma_query_value(None, "data_version", |row| row.get(0))?;
+        let data_version: i64 = inner
+            .db
+            .pragma_query_value(None, "data_version", |row| row.get(0))?;
         if let Some(cache) = &inner.gate_cache
             && cache.write_epoch == inner.write_epoch
             && cache.data_version == data_version

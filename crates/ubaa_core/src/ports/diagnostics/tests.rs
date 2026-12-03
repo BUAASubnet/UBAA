@@ -858,9 +858,10 @@ async fn capture_defers_html_and_json_projection_until_export() {
         html_url,
         b"<html><body><div class=\"ok\">secret-student-text</div></body></html>".to_vec(),
     );
-    html_response
-        .headers
-        .insert("Content-Type".into(), vec!["text/html; charset=utf-8".into()]);
+    html_response.headers.insert(
+        "Content-Type".into(),
+        vec!["text/html; charset=utf-8".into()],
+    );
     let json_url = "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/api/home/currentUser.do";
     let json_response = HttpResponse::new(
         200,

@@ -241,13 +241,7 @@ async fn finish_records_page_async(
     let selection = selection.clone();
     let result = tokio::task::spawn_blocking(move || {
         let res = publish(
-            &cache,
-            &ticket,
-            &parent,
-            &data,
-            &selection,
-            complete,
-            fetched_at,
+            &cache, &ticket, &parent, &data, &selection, complete, fetched_at,
         );
         if let Err(error) = &res
             && !matches!(error, CacheError::Inactive | CacheError::Superseded)

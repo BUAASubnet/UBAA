@@ -88,7 +88,10 @@ impl UbaaClient {
         if let Some(ticket) = ticket {
             let payload =
                 CachePayload::DisplayProfile(CachedDisplayProfile::from_profile(&profile));
-            match cache.publish_async(ticket.clone(), payload, fetched_at).await {
+            match cache
+                .publish_async(ticket.clone(), payload, fetched_at)
+                .await
+            {
                 Ok(()) => {}
                 Err(error @ (CacheError::Inactive | CacheError::Superseded)) => {
                     return Err(OfflineReadError::Cache(error));

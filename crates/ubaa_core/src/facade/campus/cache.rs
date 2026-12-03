@@ -89,7 +89,9 @@ impl UbaaClient {
                     .await?;
                 refresh
                     .finish_async(CampusReadData::Profile(data), true, |data| match data {
-                        CampusReadData::Profile(value) => CachePayload::CampusProfile(value.clone()),
+                        CampusReadData::Profile(value) => {
+                            CachePayload::CampusProfile(value.clone())
+                        }
                         _ => unreachable!("门户资料刷新只产生资料结果"),
                     })
                     .await

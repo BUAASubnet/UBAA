@@ -136,7 +136,10 @@ impl AgendaStore {
         }
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let data_version: i64 = tx.pragma_query_value(None, "data_version", |r| r.get(0))?;
-        let mut data = match cached.take().filter(|entry| entry.data_version == data_version) {
+        let mut data = match cached
+            .take()
+            .filter(|entry| entry.data_version == data_version)
+        {
             Some(entry) => entry.data,
             None => super::sqlite::load(&tx, &self.account_alias)?,
         };
@@ -157,8 +160,7 @@ impl AgendaStore {
         };
         super::sync::track_local_changes(&before, &mut data)?;
         super::sqlite::save(&tx, &before, &data)?;
-        let committed_version: i64 =
-            tx.pragma_query_value(None, "data_version", |r| r.get(0))?;
+        let committed_version: i64 = tx.pragma_query_value(None, "data_version", |r| r.get(0))?;
         tx.commit()?;
         *cached = Some(CachedAgenda {
             data_version: committed_version,

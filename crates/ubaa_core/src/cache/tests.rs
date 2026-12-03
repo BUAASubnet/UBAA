@@ -972,8 +972,7 @@ fn read_hit_does_not_write_database_or_fsync_while_preserving_lru_retention() {
         soft_bytes: 1_200,
         hard_bytes: 1_800,
     };
-    let mut repo =
-        OfflineRepository::open(&root, ACCOUNT, CacheKey::new([7; 32]), limits).unwrap();
+    let mut repo = OfflineRepository::open(&root, ACCOUNT, CacheKey::new([7; 32]), limits).unwrap();
     let scope_a = CacheScope {
         route: ConnectionMode::Direct,
         query: CacheQuery::ScheduleToday {
@@ -1018,8 +1017,14 @@ fn read_hit_does_not_write_database_or_fsync_while_preserving_lru_retention() {
     let t_c = repo.begin_read(scope_c.clone()).unwrap();
     repo.publish(&t_c, big("C"), 110, CacheCompleteness::Complete)
         .unwrap();
-    assert!(repo.read(&scope_a, 120).unwrap().is_some(), "A should be retained over B");
-    assert!(repo.read(&scope_b, 120).unwrap().is_none(), "B should be evicted before A");
+    assert!(
+        repo.read(&scope_a, 120).unwrap().is_some(),
+        "A should be retained over B"
+    );
+    assert!(
+        repo.read(&scope_b, 120).unwrap().is_none(),
+        "B should be evicted before A"
+    );
 
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
@@ -1028,9 +1033,13 @@ fn read_hit_does_not_write_database_or_fsync_while_preserving_lru_retention() {
 #[test]
 fn invalidate_skips_unrelated_entry_decryption() {
     let root = root();
-    let mut repo =
-        OfflineRepository::open(&root, ACCOUNT, CacheKey::new([7; 32]), CacheLimits::default())
-            .unwrap();
+    let mut repo = OfflineRepository::open(
+        &root,
+        ACCOUNT,
+        CacheKey::new([7; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap();
     for day in 1..=6 {
         let scope = CacheScope {
             route: ConnectionMode::Direct,
@@ -1039,8 +1048,13 @@ fn invalidate_skips_unrelated_entry_decryption() {
             },
         };
         let t = repo.begin_read(scope).unwrap();
-        repo.publish(&t, CachePayload::Today(vec![]), 10, CacheCompleteness::Complete)
-            .unwrap();
+        repo.publish(
+            &t,
+            CachePayload::Today(vec![]),
+            10,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
     }
     let signin_scope = CacheScope {
         route: ConnectionMode::Direct,

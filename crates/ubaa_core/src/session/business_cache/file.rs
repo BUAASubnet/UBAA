@@ -214,8 +214,8 @@ impl BusinessSessionFile {
             modified: meta.modified().ok(),
         };
         #[cfg(unix)]
-        let can_skip = previous == Some(&stamp)
-            && matches!(stamp, FileStamp::Present { mode: 0o600, .. });
+        let can_skip =
+            previous == Some(&stamp) && matches!(stamp, FileStamp::Present { mode: 0o600, .. });
         #[cfg(not(unix))]
         let can_skip = previous == Some(&stamp);
         if can_skip {

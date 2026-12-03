@@ -1,9 +1,5 @@
 use super::*;
-use std::{
-    future::Future,
-    pin::Pin,
-    task::Poll,
-};
+use std::{future::Future, pin::Pin, task::Poll};
 use ubaa_core::facade::testing::sso_fixture_response;
 use ubaa_core::facade::{
     AcademicQuery, CacheCompleteness, CacheError, CachePayload, CacheQuery, CacheScope,

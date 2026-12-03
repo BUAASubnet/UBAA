@@ -154,15 +154,12 @@ impl ClientRuntime {
         }
         let urls: Vec<_> = requests.iter().map(|r| r.url.clone()).collect();
         let this: &Self = self;
-        let responses = futures_util::future::join_all(
-            requests
-                .into_iter()
-                .map(|request| async move {
-                    let pending = this.send_prepared_request_async(request).await?;
-                    pending.await
-                }),
-        )
-        .await;
+        let responses =
+            futures_util::future::join_all(requests.into_iter().map(|request| async move {
+                let pending = this.send_prepared_request_async(request).await?;
+                pending.await
+            }))
+            .await;
         Ok(responses
             .into_iter()
             .zip(urls)

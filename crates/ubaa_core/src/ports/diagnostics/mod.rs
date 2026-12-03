@@ -372,15 +372,7 @@ impl RawDiagnostics {
         let permit = binding
             .as_ref()
             .and_then(|binding| binding.guard.try_acquire_current().ok());
-        let (
-            snapshot_items,
-            enabled,
-            started_ms,
-            dropped,
-            sequence,
-            completed,
-            mode,
-        ) = {
+        let (snapshot_items, enabled, started_ms, dropped, sequence, completed, mode) = {
             let journal = self.lock();
             let binding_confirmed = match (&binding, &journal.binding) {
                 (None, None) => true,

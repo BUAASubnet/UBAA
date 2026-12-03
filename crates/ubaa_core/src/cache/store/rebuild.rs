@@ -60,11 +60,7 @@ impl OfflineRepository {
                 let account = repo.account.clone();
                 drop(repo);
                 Ok(Self::finish_recovery(
-                    root,
-                    &account,
-                    crypto,
-                    limits,
-                    report,
+                    root, &account, crypto, limits, report,
                 ))
             }
             Err(CacheError::Corrupt | CacheError::UnsupportedVersion) => {

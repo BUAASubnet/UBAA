@@ -605,9 +605,7 @@ async fn pure_getters_and_read_groups_do_not_block_behind_inflight_read() {
         "health_cloud_page must not block behind Academic ReadGroup or Bhpan lane"
     );
     assert!(
-        tokio::time::timeout(wait, bridge.user_info())
-            .await
-            .is_ok(),
+        tokio::time::timeout(wait, bridge.user_info()).await.is_ok(),
         "user_info must not block behind Academic ReadGroup or Bhpan lane"
     );
     assert!(

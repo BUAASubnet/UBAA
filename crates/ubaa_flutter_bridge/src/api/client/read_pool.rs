@@ -185,10 +185,7 @@ impl ClientPool {
         })
     }
 
-    pub(crate) async fn lane(
-        &self,
-        lane: PrimaryLane,
-    ) -> Result<ClientGuard<'_>, BridgeError> {
+    pub(crate) async fn lane(&self, lane: PrimaryLane) -> Result<ClientGuard<'_>, BridgeError> {
         let slot = &self.lanes[lane as usize];
         let group_permit = slot.permit.acquire().await.map_err(|_| disposed_error())?;
         let barrier = self.barrier.read().await;

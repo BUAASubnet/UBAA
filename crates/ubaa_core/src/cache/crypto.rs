@@ -33,8 +33,8 @@ pub(crate) struct Crypto {
 }
 impl Crypto {
     pub fn from_ref(key: &CacheKey) -> Self {
-        let cipher = Aes256Gcm::new_from_slice(key.0.as_ref())
-            .expect("CacheKey is always 256 bits");
+        let cipher =
+            Aes256Gcm::new_from_slice(key.0.as_ref()).expect("CacheKey is always 256 bits");
         let mut index_mac = <Hmac<Sha256> as KeyInit>::new_from_slice(key.0.as_ref())
             .expect("CacheKey accepts 256-bit HMAC key");
         index_mac.update(b"ubaa.cache.index.v1\0");
@@ -54,7 +54,6 @@ impl From<CacheKey> for Crypto {
 }
 
 impl Crypto {
-
     #[cfg(test)]
     pub(crate) fn decrypt_count(&self) -> usize {
         self.decrypt_calls.load(Ordering::Relaxed)

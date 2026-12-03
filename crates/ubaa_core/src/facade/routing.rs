@@ -124,7 +124,8 @@ impl<'a> RouteExecution<'a> {
         let checked = if check_shared {
             self.runtime.ensure_session_revision()
         } else {
-            self.runtime.ensure_session_revision_skipping_shared_account()
+            self.runtime
+                .ensure_session_revision_skipping_shared_account()
         };
         if let Err(error) = checked {
             if self.runtime.ensure_primary_client().is_ok() {
@@ -180,7 +181,8 @@ impl UbaaClient {
                     self.route_now(),
                 );
             } else if result.as_ref().is_err_and(|error| {
-                error.retryable && matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
+                error.retryable
+                    && matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
             }) && let Some(domain) = &self.webvpn_runtime.network_failure_domain
             {
                 domains.forget(domain);
@@ -459,7 +461,10 @@ impl UbaaClient {
             return (Err(routed_error(error, resolution)), pending);
         }
         if !self.route_is_ready(resolution.mode) {
-            return (Err(routed_error(authentication_required(), resolution)), pending);
+            return (
+                Err(routed_error(authentication_required(), resolution)),
+                pending,
+            );
         }
         (Ok(resolution), pending)
     }
@@ -497,7 +502,8 @@ impl UbaaClient {
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
             let check_shared = !(shared_checked && same_shared_scope);
             let (runtime, auth) = self.route_parts_for(route);
-            match RouteExecution::new(runtime, auth).guard_session_ownership_with_shared(check_shared)
+            match RouteExecution::new(runtime, auth)
+                .guard_session_ownership_with_shared(check_shared)
             {
                 Ok(verified) => {
                     shared_checked |= verified;

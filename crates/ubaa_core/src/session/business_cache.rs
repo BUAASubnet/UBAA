@@ -316,10 +316,7 @@ impl BusinessSessionCache {
         if let file::CachedRead::Updated(stamp, doc) = read_result {
             state.cached_file = Some((stamp, doc));
         }
-        let mut document = state
-            .cached_file
-            .as_ref()
-            .and_then(|(_, doc)| doc.clone());
+        let mut document = state.cached_file.as_ref().and_then(|(_, doc)| doc.clone());
         let observed = (
             document.as_ref().and_then(|document| document.nonce(route)),
             document

@@ -65,7 +65,11 @@ pub(crate) struct ReadBatch<'a> {
 }
 
 impl ReadBatch<'_> {
-    pub(crate) fn read(&mut self, scope: &CacheScope, now: i64) -> CacheResult<Option<CacheRecord>> {
+    pub(crate) fn read(
+        &mut self,
+        scope: &CacheScope,
+        now: i64,
+    ) -> CacheResult<Option<CacheRecord>> {
         scope.validate()?;
         let key = self.crypto.index(&(self.account, &scope.query))?;
         let Some(body) = load_body(&self.tx, &key)? else {

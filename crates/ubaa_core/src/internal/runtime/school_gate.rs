@@ -36,9 +36,7 @@ impl ClientRuntime {
         Ok(())
     }
 
-    fn finish_school_gate_check(
-        active: crate::app_service::AppServiceResult<bool>,
-    ) -> Result<()> {
+    fn finish_school_gate_check(active: crate::app_service::AppServiceResult<bool>) -> Result<()> {
         match active {
             Ok(true) => Err(UbaaError::update_required()),
             Ok(false) => Ok(()),
