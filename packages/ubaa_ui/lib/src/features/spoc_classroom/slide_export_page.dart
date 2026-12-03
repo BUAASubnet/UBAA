@@ -394,52 +394,62 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
     final selected = _isSelected(item);
     final colors = Theme.of(context).colorScheme;
     final tag = _autoTag(item);
-    return Opacity(
-      opacity: selected ? 1.0 : 0.48,
-      child: Material(
-        color: colors.surfaceContainerLow,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(_cardRadius),
-          side: BorderSide(
-            color: selected ? colors.primary : colors.outlineVariant,
-            width: selected ? 2 : 1,
-          ),
+    return Material(
+      color: selected
+          ? colors.surfaceContainerLow
+          : colors.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(_cardRadius),
+        side: BorderSide(
+          color: selected ? colors.primary : colors.outlineVariant,
+          width: selected ? 2 : 1,
         ),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          onTap: item.isAvailable ? () => _toggleSingle(item) : null,
-          child: Padding(
-            padding: const EdgeInsets.all(_cardBorderInset),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: ClipRRect(
-                    borderRadius: const BorderRadius.vertical(
-                      top: Radius.circular(_cardRadius - _cardBorderInset),
-                    ),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        _SlidePreviewImage(
-                          future: _previewFor(session, item.index),
-                          thumbUrl: item.thumbUrl,
-                          cacheWidth: 360,
-                        ),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(_cardRadius),
+        onTap: item.isAvailable ? () => _toggleSingle(item) : null,
+        child: Padding(
+          padding: const EdgeInsets.all(_cardBorderInset),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(_cardRadius - _cardBorderInset),
+                  ),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      _SlidePreviewImage(
+                        future: _previewFor(session, item.index),
+                        thumbUrl: item.thumbUrl,
+                        cacheWidth: 360,
+                        dimmed: !selected,
+                      ),
+                      Positioned(
+                        top: 6,
+                        left: 6,
+                        child: _selectionBadge(colors, selected),
+                      ),
+                      if (tag != null)
                         Positioned(
                           top: 6,
-                          left: 6,
-                          child: _selectionBadge(colors, selected),
+                          right: 6,
+                          child: _tagPill(tag, dimmed: !selected),
                         ),
-                        if (tag != null)
-                          Positioned(top: 6, right: 6, child: _tagPill(tag)),
-                      ],
-                    ),
+                    ],
                   ),
                 ),
-                _cardFooter(context, session, item, footerHeight),
-              ],
-            ),
+              ),
+              _cardFooter(
+                context,
+                session,
+                item,
+                footerHeight,
+                dimmed: !selected,
+              ),
+            ],
           ),
         ),
       ),
@@ -450,24 +460,30 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
     width: 24,
     height: 24,
     decoration: BoxDecoration(
-      color: selected ? colors.primary : Colors.black54,
+      color: selected ? colors.primary : Colors.black38,
       shape: BoxShape.circle,
-      border: Border.all(color: Colors.white, width: 1.5),
+      border: Border.all(
+        color: selected ? Colors.white : Colors.white70,
+        width: 1.5,
+      ),
     ),
     child: selected
         ? Icon(Icons.check, size: 15, color: colors.onPrimary)
         : null,
   );
 
-  Widget _tagPill(String label) => Container(
+  Widget _tagPill(String label, {bool dimmed = false}) => Container(
     padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
     decoration: BoxDecoration(
-      color: Colors.black87,
+      color: dimmed ? Colors.black54 : Colors.black87,
       borderRadius: BorderRadius.circular(4),
     ),
     child: Text(
       label,
-      style: const TextStyle(color: Colors.white, fontSize: 11),
+      style: TextStyle(
+        color: dimmed ? Colors.white70 : Colors.white,
+        fontSize: 11,
+      ),
     ),
   );
 
@@ -475,58 +491,76 @@ class _ClassroomSlideExportPageState extends State<ClassroomSlideExportPage> {
     BuildContext context,
     ClassroomSlideExportSession session,
     ClassroomSlideExportItem item,
-    double height,
-  ) => SizedBox(
-    height: height,
-    child: Padding(
-      padding: const EdgeInsets.only(left: 8),
-      child: Row(
-        children: [
-          Expanded(
-            child: Text(
-              '#${item.index + 1} · ${mediaClock(Duration(milliseconds: item.offsetMs))}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                fontFeatures: const [FontFeature.tabularFigures()],
+    double height, {
+    bool dimmed = false,
+  }) {
+    final baseStyle = Theme.of(context).textTheme.bodySmall?.copyWith(
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final labelStyle = dimmed
+        ? baseStyle?.copyWith(
+            color: (baseStyle.color ?? Theme.of(context).colorScheme.onSurface)
+                .withValues(alpha: 0.48),
+          )
+        : baseStyle;
+    return SizedBox(
+      height: height,
+      child: Padding(
+        padding: const EdgeInsets.only(left: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Text(
+                '#${item.index + 1} · ${mediaClock(Duration(milliseconds: item.offsetMs))}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: labelStyle,
               ),
             ),
-          ),
-          PopupMenuButton<_SlideAction>(
-            tooltip: '页面操作',
-            iconSize: 18,
-            padding: EdgeInsets.zero,
-            style: IconButton.styleFrom(
-              minimumSize: const Size(36, 36),
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            PopupMenuButton<_SlideAction>(
+              tooltip: '页面操作',
+              iconSize: 18,
+              iconColor: dimmed
+                  ? Theme.of(
+                      context,
+                    ).colorScheme.onSurfaceVariant.withValues(alpha: 0.48)
+                  : null,
+              padding: EdgeInsets.zero,
+              style: IconButton.styleFrom(
+                minimumSize: const Size(36, 36),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              onSelected: (action) => switch (action) {
+                _SlideAction.excludeBefore => _excludeRange(
+                  from: 0,
+                  to: item.index,
+                ),
+                _SlideAction.excludeAfter => _excludeRange(
+                  from: item.index,
+                  to: session.items.length - 1,
+                ),
+                _SlideAction.inspect => _inspectSlide(session, item),
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: _SlideAction.excludeBefore,
+                  child: Text('排除此页及之前'),
+                ),
+                PopupMenuItem(
+                  value: _SlideAction.excludeAfter,
+                  child: Text('排除此页及之后'),
+                ),
+                PopupMenuItem(
+                  value: _SlideAction.inspect,
+                  child: Text('查看大图'),
+                ),
+              ],
             ),
-            onSelected: (action) => switch (action) {
-              _SlideAction.excludeBefore => _excludeRange(
-                from: 0,
-                to: item.index,
-              ),
-              _SlideAction.excludeAfter => _excludeRange(
-                from: item.index,
-                to: session.items.length - 1,
-              ),
-              _SlideAction.inspect => _inspectSlide(session, item),
-            },
-            itemBuilder: (_) => const [
-              PopupMenuItem(
-                value: _SlideAction.excludeBefore,
-                child: Text('排除此页及之前'),
-              ),
-              PopupMenuItem(
-                value: _SlideAction.excludeAfter,
-                child: Text('排除此页及之后'),
-              ),
-              PopupMenuItem(value: _SlideAction.inspect, child: Text('查看大图')),
-            ],
-          ),
-        ],
+          ],
+        ),
       ),
-    ),
-  );
+    );
+  }
 
   Widget _bottomBar(BuildContext context, ClassroomSlideExportSession session) {
     final totalAvailable = session.items.where((e) => e.isAvailable).length;
@@ -576,15 +610,20 @@ class _SlidePreviewImage extends StatelessWidget {
     required this.future,
     required this.thumbUrl,
     required this.cacheWidth,
+    this.dimmed = false,
   });
+
+  static const _dimmedOpacity = AlwaysStoppedAnimation<double>(0.48);
 
   final Future<Uint8List?> future;
   final String thumbUrl;
   final int? cacheWidth;
+  final bool dimmed;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
+    final opacity = dimmed ? _dimmedOpacity : null;
     return FutureBuilder<Uint8List?>(
       future: future,
       builder: (_, snapshot) {
@@ -594,12 +633,17 @@ class _SlidePreviewImage extends StatelessWidget {
             bytes,
             fit: BoxFit.contain,
             cacheWidth: cacheWidth,
+            opacity: opacity,
           );
+        }
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return ColoredBox(color: colors.surfaceContainerHighest);
         }
         return Image.network(
           thumbUrl,
           fit: BoxFit.contain,
           cacheWidth: cacheWidth,
+          opacity: opacity,
           errorBuilder: (_, _, _) => ColoredBox(
             color: colors.surfaceContainerHighest,
             child: Icon(
