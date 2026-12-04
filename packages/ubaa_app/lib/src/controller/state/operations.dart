@@ -439,6 +439,7 @@ abstract class ControllerOperations extends ChangeNotifier {
   Future<bool> internalRetainCurrentAccount({
     required String username,
     required bool retainSession,
+    LocalAccountState? retainedState,
   });
   @internal
   Future<void> internalRestoreCachedHome(LocalAccount account);

@@ -723,6 +723,40 @@ void main() {
     expect((await accounts.read())?.canRestore, isFalse);
     expect(backend.readCalls, 0);
   });
+
+  test('记住密码并开启自动登录完成登录时凭据写入与账号保留在同一材料事务中提交', () async {
+    final dir = await Directory.systemTemp.createTemp('ubaa_atomic_retain_');
+    addTearDown(() => dir.delete(recursive: true));
+    final marker = File('${dir.path}/transaction.v1');
+    final materials = SecureMaterialStore(
+      coordinator: MaterialCoordinator(directory: dir),
+      transport: MemoryMaterials(),
+    );
+    await materials.probe();
+    final accounts = SecureLocalAccountStore(materials);
+    await accounts.retain('fixture-user', retainSession: true);
+    final vault = _ObservingPlatformVault(
+      store: MaterialCredentialStore(materials),
+      marker: marker,
+    );
+    final controller = AppController(
+      backend: FakeRecoveryBackend()..signedIn = false,
+      localAccountStore: accounts,
+      credentialVault: vault,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    controller.setUsername('fixture-user');
+    controller.setPassword('synthetic');
+    controller.setRememberPassword(true);
+    controller.setAutoLogin(true);
+    await controller.submitLogin();
+    expect(controller.phase, AppPhase.home);
+    expect(vault.markerAfterSave, isNot('UBAA1:C'));
+    expect(await marker.readAsString(), 'UBAA1:C');
+    expect((await accounts.read())?.canRestore, isTrue);
+    expect((await vault.read())?.autoLogin, isTrue);
+  });
 }
 
 final class _InterruptedMaterials {
@@ -855,4 +889,16 @@ class _UnreadableCredentialVault extends MemoryCredentialVault {
   Future<Credential?> load() async => throw const CredentialVaultException(
     CredentialVaultErrorCode.storageFailure,
   );
+}
+
+class _ObservingPlatformVault extends PlatformCredentialVault {
+  _ObservingPlatformVault({required super.store, required this.marker});
+  final File marker;
+  String? markerAfterSave;
+
+  @override
+  Future<void> save(Credential credential) async {
+    await super.save(credential);
+    markerAfterSave = await marker.readAsString();
+  }
 }

@@ -536,7 +536,7 @@ final class _SharedLogin {
         !saved.isUsable ||
         !saved.autoLogin ||
         !owner.credentials.isAvailable ||
-        saved.username != scope.expectedUsername) {
+        saved.username.trim() != scope.expectedUsername.trim()) {
       throw BackendException(
         UbaaErrorCode.authenticationRequired,
         resolvedRoute: route,

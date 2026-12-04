@@ -204,41 +204,51 @@ mixin ControllerProgressive on ControllerState {
       scope.restartRequested = false;
       FeatureReadTask? task;
       try {
-        final start = await internalScheduledRead(
-          feature,
-          priority,
-          () => scope.valid,
-          () async {
-            scope.preparing = true;
-            try {
-              final account = internalLocalAccount;
-              final prepared =
-                  backend is AccountScopedProgressiveReadBackend &&
-                      account != null
-                  ? await (backend as AccountScopedProgressiveReadBackend)
-                        .beginAccountFeatureRead(feature, requestQuery, account)
-                  : await (backend as ProgressiveReadBackend).beginFeatureRead(
-                      feature,
-                      requestQuery,
-                    );
-              if (scope.restartRequested) {
-                prepared?.cancel();
-                throw const ReadPlanRestart();
-              }
-              scope.task = prepared;
-              return prepared == null
-                  ? FeatureReadStart(result: await ordinary())
-                  : FeatureReadStart(task: prepared);
-            } on BackendException catch (error) {
-              if (scope.restartRequested && !error.accountMismatch)
-                throw const ReadPlanRestart();
-              rethrow;
-            } finally {
-              scope.preparing = false;
-            }
-          },
-          discard: (start) => start.task?.cancel(),
-        );
+        final start = await () async {
+          try {
+            return await internalScheduledRead(
+              feature,
+              priority,
+              () => scope.valid,
+              () async {
+                scope.preparing = true;
+                try {
+                  final account = internalLocalAccount;
+                  final prepared =
+                      backend is AccountScopedProgressiveReadBackend &&
+                          account != null
+                      ? await (backend as AccountScopedProgressiveReadBackend)
+                            .beginAccountFeatureRead(
+                              feature,
+                              requestQuery,
+                              account,
+                            )
+                      : await (backend as ProgressiveReadBackend)
+                            .beginFeatureRead(feature, requestQuery);
+                  if (scope.restartRequested) {
+                    prepared?.cancel();
+                    throw const ReadPlanRestart();
+                  }
+                  scope.task = prepared;
+                  return prepared == null
+                      ? FeatureReadStart(result: await ordinary())
+                      : FeatureReadStart(task: prepared);
+                } on BackendException catch (error) {
+                  if (scope.restartRequested && !error.accountMismatch)
+                    throw const ReadPlanRestart();
+                  rethrow;
+                } finally {
+                  scope.preparing = false;
+                }
+              },
+              discard: (start) => start.task?.cancel(),
+            );
+          } on BackendException catch (error) {
+            if (scope.restartRequested && !error.accountMismatch)
+              throw const ReadPlanRestart();
+            rethrow;
+          }
+        }();
         final activeTask = start.task;
         task = activeTask;
         if (scope.restartRequested) throw const ReadPlanRestart();

@@ -473,11 +473,14 @@ mixin ControllerOfflineStartup on ControllerState {
     if (internalDisposed)
       throw const BackendException(UbaaErrorCode.operationConflict);
     if (internalSessionRecoveryStatus != SessionRecoveryStatus.ready) {
-      throw BackendException(
-        internalSessionRecoveryStatus == SessionRecoveryStatus.unavailable
-            ? UbaaErrorCode.networkError
-            : UbaaErrorCode.authenticationRequired,
-      );
+      throw BackendException(switch (internalSessionRecoveryStatus) {
+        SessionRecoveryStatus.unavailable => UbaaErrorCode.networkError,
+        SessionRecoveryStatus.needsLogin ||
+        SessionRecoveryStatus.signedOut => UbaaErrorCode.authenticationRequired,
+        SessionRecoveryStatus.idle ||
+        SessionRecoveryStatus.restoring ||
+        SessionRecoveryStatus.ready => UbaaErrorCode.operationConflict,
+      });
     }
   }
 
@@ -485,6 +488,7 @@ mixin ControllerOfflineStartup on ControllerState {
   Future<bool> internalRetainCurrentAccount({
     required String username,
     required bool retainSession,
+    LocalAccountState? retainedState,
   }) async {
     internalClearCurrentSessionGrant();
     final store = internalLocalAccountStore;
@@ -493,7 +497,9 @@ mixin ControllerOfflineStartup on ControllerState {
     final scope = internalCaptureSessionScope();
     final epoch = scope.lifecycle;
     try {
-      final index = await store.retain(username, retainSession: retainSession);
+      final index =
+          retainedState ??
+          await store.retain(username, retainSession: retainSession);
       if (!scope.isCurrent) return false;
       if (store is SecureLocalAccountStore) {
         final shared = await store.capture();

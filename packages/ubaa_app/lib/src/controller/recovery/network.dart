@@ -137,8 +137,13 @@ mixin ControllerNetworkRecovery on ControllerState {
       if (internalUsesLocalRecovery &&
           internalSessionRecoveryStatus != SessionRecoveryStatus.ready) {
         throw internalError == null
-            ? const BackendException(
-                UbaaErrorCode.authenticationRequired,
+            ? BackendException(
+                internalSessionRecoveryStatus ==
+                            SessionRecoveryStatus.needsLogin ||
+                        internalSessionRecoveryStatus ==
+                            SessionRecoveryStatus.signedOut
+                    ? UbaaErrorCode.authenticationRequired
+                    : UbaaErrorCode.operationConflict,
                 retryable: false,
               )
             : BackendException.fromUi(internalError!);

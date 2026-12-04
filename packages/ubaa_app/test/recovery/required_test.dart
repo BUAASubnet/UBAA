@@ -470,6 +470,36 @@ void main() {
     await Future.wait([first, target]);
     expect(backend.features, [FeatureId.schedule, FeatureId.signin]);
   });
+
+  test('保存的凭据用户名带首尾空白时仍可通过自动登录核对', () async {
+    final backend = _Backend()
+      ..requiredError = const BackendException(
+        UbaaErrorCode.authenticationRequired,
+        resolvedRoute: ConnectionMode.direct,
+      );
+    final controller = AppController(
+      backend: backend,
+      localAccountStore: await support.savedAccounts(),
+      credentialVault: MemoryCredentialVault(
+        initial: const Credential(
+          username: ' fixture-user ',
+          password: 'synthetic',
+          autoLogin: true,
+        ),
+      ),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    expect(
+      await controller.internalApprovedRecoveryInput(
+        controller.internalLifecycleEpoch,
+      ),
+      isNotNull,
+    );
+    await controller.recoverSession(refreshHomeAfter: false);
+    expect(backend.loginRoutes, [ConnectionMode.direct]);
+    expect(controller.sessionRecoveryStatus, SessionRecoveryStatus.ready);
+  });
 }
 
 class _Backend extends support.FakeRecoveryBackend

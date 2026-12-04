@@ -31,6 +31,24 @@ void main() {
     );
   });
 
+  test('已有有效会话的整页恢复不发布新账号代次或重绑共享后端', () async {
+    final backend = _SharedBackend();
+    final accounts = await support.savedAccounts() as SecureLocalAccountStore;
+    final controller = AppController(
+      backend: backend,
+      localAccountStore: accounts,
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await controller.recoverSession(refreshHomeAfter: false);
+    final generation = (await accounts.read())!.generation;
+    final bindings = backend.sharedGeneration;
+    await controller.recoverSession(refreshHomeAfter: true);
+    expect((await accounts.read())!.generation, generation);
+    expect(backend.sharedGeneration, bindings);
+    expect(controller.sessionRecoveryStatus, SessionRecoveryStatus.ready);
+  });
+
   test('单项目标恢复期间纯本地首页待办投影仍可用', () async {
     final backend = _Backend();
     final controller = AppController(
@@ -146,6 +164,13 @@ void main() {
     final controller = AppController(
       backend: backend,
       localAccountStore: await support.savedAccounts(),
+      credentialVault: MemoryCredentialVault(
+        initial: const Credential(
+          username: 'fixture-user',
+          password: 'fixture-password',
+          autoLogin: true,
+        ),
+      ),
     );
     addTearDown(controller.dispose);
     await controller.initialize();
@@ -155,6 +180,10 @@ void main() {
     );
     final reading = controller.refreshHome(only: [FeatureId.judge]);
     await backend.judgeSecondBatchStarted.future;
+    backend.spocError = const BackendException(
+      UbaaErrorCode.authenticationRequired,
+      resolvedRoute: ConnectionMode.direct,
+    );
     await controller.recoverSession(
       feature: FeatureId.spoc,
       refreshHomeAfter: true,
@@ -246,7 +275,11 @@ class _Backend extends support.FakeRecoveryBackend
       if (!spocStarted.isCompleted) spocStarted.complete();
       await releaseSpoc.future;
     }
-    if (feature == FeatureId.spoc && spocError != null) throw spocError!;
+    if (feature == FeatureId.spoc && spocError != null) {
+      final error = spocError!;
+      if (error.code == UbaaErrorCode.authenticationRequired) spocError = null;
+      throw error;
+    }
     return const RecoveredRouteSession(
       route: ConnectionMode.direct,
       profile: UserSummary(username: 'fixture-user'),

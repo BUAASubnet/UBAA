@@ -59,11 +59,14 @@ mixin ControllerScheduledSession on ControllerState {
     if (status == SessionRecoveryStatus.ready) return;
     if (internalFeatureRecoveryErrors[feature] case final error?)
       throw BackendException.fromUi(error);
-    throw BackendException(
-      status == SessionRecoveryStatus.unavailable
-          ? UbaaErrorCode.networkError
-          : UbaaErrorCode.authenticationRequired,
-    );
+    throw BackendException(switch (status) {
+      SessionRecoveryStatus.unavailable => UbaaErrorCode.networkError,
+      SessionRecoveryStatus.needsLogin ||
+      SessionRecoveryStatus.signedOut => UbaaErrorCode.authenticationRequired,
+      SessionRecoveryStatus.idle ||
+      SessionRecoveryStatus.restoring ||
+      SessionRecoveryStatus.ready => UbaaErrorCode.operationConflict,
+    });
   }
 
   @internal

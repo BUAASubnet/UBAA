@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_app/runtime.dart' show RecoveryInterrupted, RecoveryStopReason;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
@@ -427,6 +428,31 @@ void main() {
     expect(backend.logins, [ConnectionMode.webvpn]);
     expect(controller.homeSnapshots[FeatureId.judge]!.error, isNull);
   });
+
+  test('恢复被中断停留在 idle 时读取不误报 authenticationRequired', () async {
+    final backend = _InterruptedRecoveryBackend();
+    final controller = AppController(
+      backend: backend,
+      localAccountStore: await support.savedAccounts(),
+    );
+    addTearDown(() async {
+      final recoveries = controller.internalRequiredRecoveryServices.values
+          .toList();
+      controller.dispose();
+      await controller.internalDisposeBackendOnce(backend);
+      for (final recovery in recoveries) {
+        await recovery.settlement;
+      }
+    });
+    await controller.initialize();
+    await controller.recoverSession(refreshHomeAfter: false);
+    backend.interruptNext = true;
+    await controller.refreshHome(only: [FeatureId.judge]);
+    expect(
+      controller.homeSnapshots[FeatureId.judge]!.error?.code,
+      UbaaErrorCode.operationConflict,
+    );
+  });
 }
 
 class _Backend
@@ -688,4 +714,17 @@ class _RoutePoolBackend extends _PoolBackend implements RouteSettingsBackend {
     defaultPolicy: policy,
     activeRoutes: ConnectionMode.values,
   );
+}
+
+class _InterruptedRecoveryBackend extends _Backend {
+  bool interruptNext = false;
+  @override
+  Future<RecoveredRouteSession> recoverRequiredSession(
+    FeatureId feature,
+  ) async {
+    if (interruptNext && feature == FeatureId.judge) {
+      throw const RecoveryInterrupted(RecoveryStopReason.superseded);
+    }
+    return super.recoverRequiredSession(feature);
+  }
 }

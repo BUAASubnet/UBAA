@@ -24,16 +24,17 @@ mixin ControllerRequiredRecovery on ControllerState {
         internalAutomaticCredentialBlocked ||
         internalAutomaticLoginDisabled)
       return null;
+    final savedUsername = saved?.username.trim();
     if (saved == null ||
         !saved.isUsable ||
         !saved.autoLogin ||
         !internalCredentialVault.isAvailable ||
         (internalLocalAccount != null &&
-            saved.username != internalLocalAccount!.username) ||
+            savedUsername != internalLocalAccount!.username.trim()) ||
         (internalLocalAccount == null &&
             internalUser != null &&
-            saved.username != internalUser!.username &&
-            saved.username != internalUser!.schoolId))
+            savedUsername != internalUser!.username.trim() &&
+            savedUsername != internalUser!.schoolId?.trim()))
       return null;
     return LoginInput(
       username: saved.username,
@@ -59,9 +60,7 @@ mixin ControllerRequiredRecovery on ControllerState {
       backend,
       target,
       epoch,
-      publishReusedSession:
-          internalActiveRecovery?.targetOnly != true ||
-          internalActiveRecovery?.refreshHomeAfter == true,
+      publishReusedSession: false,
     );
     if (result == null) return null;
     if (result.disposition == RecoveryDisposition.reauthenticated) {

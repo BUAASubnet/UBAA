@@ -121,18 +121,28 @@ mixin ControllerAuthenticationCompletion on ControllerState {
       internalLocalAccount = null;
     }
     internalUser = profile ?? UserSummary(username: username);
+    LocalAccountState? retainedState;
     try {
       if (input.rememberPassword && internalCredentialVault.isAvailable) {
-        await internalMutateCredential(
-          scope.lifecycle,
-          () => internalCredentialVault.write(
-            Credential(
-              username: username,
-              password: input.password,
-              autoLogin: input.autoLogin,
-            ),
-          ),
+        final credential = Credential(
+          username: username,
+          password: input.password,
+          autoLogin: input.autoLogin,
         );
+        final accounts = internalLocalAccountStore;
+        await internalMutateCredential(scope.lifecycle, () async {
+          if (accounts is SecureLocalAccountStore) {
+            await accounts.materials.coordinate(() async {
+              await internalCredentialVault.write(credential);
+              retainedState = await accounts.retain(
+                username,
+                retainSession: true,
+              );
+            });
+          } else {
+            await internalCredentialVault.write(credential);
+          }
+        });
       } else if (!input.rememberPassword) {
         await internalMutateCredential(
           scope.lifecycle,
@@ -140,6 +150,7 @@ mixin ControllerAuthenticationCompletion on ControllerState {
         );
       }
     } on Object catch (error, stackTrace) {
+      retainedState = null;
       if (!current()) return;
       internalRecordFailure(
         error,
@@ -159,6 +170,7 @@ mixin ControllerAuthenticationCompletion on ControllerState {
     final accepted = await internalRetainCurrentAccount(
       username: username,
       retainSession: input.rememberPassword,
+      retainedState: retainedState,
     );
     if (!current()) return;
     await internalSyncAccountScope();

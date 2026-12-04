@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_app/runtime.dart' show RecoveryInterrupted, RecoveryStopReason;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
 import '../support/controller/clock_accounts.dart';
@@ -262,6 +263,24 @@ void main() {
     expect(controller.sessionRecoveryStatus, SessionRecoveryStatus.ready);
     controller.dispose();
   });
+
+  testWidgets('换网恢复被中断停留在 idle 时不误报 authenticationRequired', (tester) async {
+    final backend = _InterruptedNetworkBackend();
+    final controller = await start(backend);
+    addTearDown(controller.dispose);
+    backend.interruptConnection = true;
+    controller.onNetworkChanged();
+    await tester.pumpAndSettle();
+    expect(
+      controller.error?.code,
+      UbaaErrorCode.operationConflict,
+    );
+    expect(
+      controller.sessionRecoveryStatus,
+      isNot(SessionRecoveryStatus.needsLogin),
+    );
+    controller.dispose();
+  });
 }
 
 class _Operation implements NetworkChangeOperation {
@@ -447,4 +466,17 @@ class _WriteBackend extends _Backend implements WriteCommitBackend {
 
   @override
   Future<void> discardWriteIntent(String intentId) async {}
+}
+
+class _InterruptedNetworkBackend extends _Backend {
+  bool interruptConnection = false;
+  @override
+  Future<RecoveredRouteSession> recoverTargetSession(
+    RecoveryTarget target,
+  ) async {
+    if (interruptConnection && target == RecoveryTarget.connection) {
+      throw const RecoveryInterrupted(RecoveryStopReason.superseded);
+    }
+    return super.recoverTargetSession(target);
+  }
 }
