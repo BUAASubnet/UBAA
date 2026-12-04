@@ -3,7 +3,7 @@ use std::fmt;
 use std::future::Future;
 use std::panic::AssertUnwindSafe;
 use std::sync::{
-    RwLock,
+    Arc, RwLock,
     atomic::{AtomicBool, Ordering},
 };
 
@@ -17,7 +17,7 @@ use ubaa_core::facade::{
 };
 
 /// FRB 合同版本。
-pub const BRIDGE_CONTRACT_VERSION: u32 = 83;
+pub const BRIDGE_CONTRACT_VERSION: u32 = 99;
 
 /// Core 与 bridge 共用的机器错误码。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -350,10 +350,10 @@ pub struct BridgeRoutedUserProfile {
 
 /// FRB opaque client。内部 Core、Session 和路线 runtime 不对 Dart 可见。
 pub struct BridgeClient {
-    raw_diagnostics: ubaa_core::facade::RawDiagnostics,
+    pub(super) raw_diagnostics: ubaa_core::facade::RawDiagnostics,
     pub(crate) network_control: ubaa_core::facade::ClientNetworkControl,
     pub(super) close_control: ubaa_core::facade::ClientCloseControl,
-    pub(crate) inner: super::read_pool::ClientPool,
+    pub(crate) inner: Arc<super::read_pool::ClientPool>,
     pub(crate) write_intents: tokio::sync::Mutex<HashMap<String, super::write::PendingEntry>>,
     pub(crate) auth_control: RwLock<ubaa_core::facade::InteractiveLoginCancellation>,
     pub(crate) is_disposed: AtomicBool,
@@ -396,16 +396,26 @@ impl BridgeClient {
             auth_control: RwLock::new(client.interactive_login_cancellation()),
             is_disposed: AtomicBool::new(false),
             bhpan_transfers: std::sync::Mutex::new(Vec::new()),
-            inner: super::read_pool::ClientPool::new(client),
+            inner: Arc::new(super::read_pool::ClientPool::new(client)),
             write_intents: tokio::sync::Mutex::new(HashMap::new()),
         }
     }
 
-    /// 用户主动分享完整诊断时读取原始响应；不得用于遥测或普通错误展示。
+    /// 用户主动分享完整诊断时读取默认遮蔽的 HTTP 记录，不用于遥测或普通错误展示。
     #[flutter_rust_bridge::frb(sync)]
     #[must_use]
     pub fn export_raw_diagnostics(&self) -> String {
         self.raw_diagnostics.export_json()
+    }
+
+    /// 宿主结束本机会话时立即停止原始诊断采集，无需取得客户端业务锁。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn end_local_session(&self) {
+        self.auth_control
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .cancel();
+        self.raw_diagnostics.end_local_session();
     }
 
     /// 返回 bridge 合同版本。
@@ -421,6 +431,7 @@ impl BridgeClient {
     ///
     /// 当前实现不会返回错误；保留 `Result` 以便未来生命周期清理失败时维持稳定 ABI。
     pub async fn dispose(&self) -> Result<(), BridgeError> {
+        self.raw_diagnostics.close();
         self.is_disposed.store(true, Ordering::SeqCst);
         self.close_control.close();
         self.cancel_bhpan_transfers();
@@ -461,9 +472,9 @@ impl BridgeClient {
         username: String,
         password: String,
     ) -> Result<BridgeLoginOutcome, BridgeError> {
-        self.cancel_bhpan_transfers();
         self.cancel_interactive_login();
         if username.trim().is_empty() || password.is_empty() {
+            self.cancel_bhpan_transfers();
             return Err(BridgeError::local(
                 BridgeErrorCode::InvalidInput,
                 BridgeErrorKind::Input,
@@ -471,6 +482,7 @@ impl BridgeClient {
                 "username and password are required",
             ));
         }
+        let login = self.begin_interactive_login(username.clone())?;
         catch_panic(async {
             let mut guard = self.inner.lock().await;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
@@ -479,7 +491,7 @@ impl BridgeClient {
                 password: ubaa_core::facade::SecretValue::new(password),
             };
             let result = client
-                .login(input)
+                .login_for(&login.inner, input)
                 .await
                 .map(map_login_outcome)
                 .map_err(|error| BridgeError::from_core(error, None));
@@ -497,7 +509,7 @@ impl BridgeClient {
     ///
     /// 客户端已销毁时返回安全错误。
     pub async fn has_saved_session(&self) -> Result<bool, BridgeError> {
-        let guard = self.inner.lock().await;
+        let guard = self.inner.read_primary().await;
         let client = guard.as_ref().ok_or_else(disposed_error)?;
         Ok(client.has_saved_session())
     }
@@ -531,16 +543,20 @@ impl BridgeClient {
     /// 客户端已销毁、未认证或 Core 读取资料失败时返回安全错误。
     pub async fn user_info(&self) -> Result<BridgeRoutedUserProfile, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Profile))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            client
+            let result = client
                 .get_user_info()
                 .await
-                .map(|result| BridgeRoutedUserProfile {
-                    data: map_profile(result.data),
-                    route: map_route(result.resolution),
-                })
-                .map_err(BridgeError::from_routed)
+                .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(result.resolution.mode);
+            Ok(BridgeRoutedUserProfile {
+                data: map_profile(result.data),
+                route: map_route(result.resolution),
+            })
         })
         .await
     }
@@ -551,6 +567,7 @@ impl BridgeClient {
     ///
     /// 客户端已销毁或 Core 注销失败时返回安全错误。
     pub async fn logout(&self) -> Result<(), BridgeError> {
+        self.end_local_session();
         self.cancel_bhpan_transfers();
         self.cancel_interactive_login();
         catch_panic(async {
@@ -573,7 +590,7 @@ impl BridgeClient {
     /// 客户端已销毁时返回安全错误。
     pub async fn route_settings(&self) -> Result<BridgeRouteSettings, BridgeError> {
         catch_panic(async {
-            let guard = self.inner.lock().await;
+            let guard = self.inner.read_primary().await;
             let client = guard.as_ref().ok_or_else(|| disposed_error())?;
             Ok(BridgeRouteSettings {
                 default_policy: client.default_route_policy().into(),

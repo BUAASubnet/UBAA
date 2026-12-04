@@ -16,8 +16,9 @@ Future<FeatureResult> _finishEvaluationRefresh(
   BridgeOfflineCache? cache,
   LocalAccount? account,
   FeatureQuery query,
-  BridgeEvaluationRefresh value,
-) async {
+  BridgeEvaluationRefresh value, {
+  Future<CachedFeatureProjection?> Function(BridgeConnectionMode)? readOld,
+}) async {
   final route = bridgeToConnectionMode(value.route.resolvedRoute);
   var selected = bridgeMapEvaluationResult(
     value.data,
@@ -36,12 +37,14 @@ Future<FeatureResult> _finishEvaluationRefresh(
       (value.preservedPrevious || !value.savedForOffline)) {
     CachedFeatureProjection? old;
     try {
-      old = await bridgeCachedEvaluationProjection(
-        cache,
-        account,
-        query,
-        value.route.resolvedRoute,
-      );
+      old = readOld != null
+          ? await readOld(value.route.resolvedRoute)
+          : await bridgeCachedEvaluationProjection(
+              cache,
+              account,
+              query,
+              value.route.resolvedRoute,
+            );
     } on BridgeError {
       /* 本地失败不抹去合法在线部分，控制器另有生命周期屏障。 */
     }

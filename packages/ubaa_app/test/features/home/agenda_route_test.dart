@@ -192,6 +192,47 @@ void main() {
     expect(next.todos, isEmpty);
     expect(backend.received.last.snapshots, isEmpty);
   });
+
+  for (final fails in [false, true]) {
+    test('同路线并发投影丢弃较早请求的${fails ? '失败' : '结果'}', () async {
+      const limit = Duration(seconds: 5);
+      final backend = _Backend(RoutePolicy.direct);
+      final controller = AppController(backend: backend);
+      addTearDown(controller.dispose);
+      await controller.initialize();
+      final request = _request(ConnectionMode.direct);
+      final older = controller.projectHomeTodos(request);
+      final rejected = expectLater(older, _failure(AgendaFailure.superseded));
+      try {
+        final latest = controller.projectHomeTodos(request);
+        expect(backend.pending, hasLength(2));
+        final current = HomeTodoProjection([
+          HomeTodo(
+            id: 'signin:latest',
+            feature: FeatureId.signin,
+            title: '当前待办',
+            subtitle: '',
+            statusLabel: '',
+            timeLabel: '',
+            sortTime: _now,
+          ),
+        ]);
+        backend.pending.last.complete(current);
+        expect((await latest.timeout(limit)).todos.single.title, '当前待办');
+        if (fails) {
+          backend.pending.first.completeError(
+            const BackendException(UbaaErrorCode.internalError),
+          );
+        } else {
+          backend.pending.first.complete(HomeTodoProjection(const []));
+        }
+        await rejected.timeout(limit);
+      } finally {
+        backend.finishProjections();
+        await rejected.timeout(limit);
+      }
+    });
+  }
 }
 
 class _RouteGate {

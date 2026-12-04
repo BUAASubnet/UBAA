@@ -2,7 +2,7 @@
 
 use crate::auth::AuthWorkflow;
 use crate::config::FeatureRouteConfig;
-use crate::connection::{RouteResolution, resolve_route};
+use crate::connection::{RouteResolution, resolve_route, resolve_route_async};
 use crate::domain::{ConnectionMode, ReadonlyFeature, RoutePolicy};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::runtime::ClientRuntime;
@@ -37,7 +37,9 @@ macro_rules! read_with_fallback {
             .run_read($resolution.mode, fast_connect, Box::pin(async { $read }))
             .await;
         if $resolution.mode == crate::domain::ConnectionMode::WebVpn {
-            $client.observe_webvpn_read(&result, confirms_success(&result));
+            $client
+                .observe_webvpn_read(&result, confirms_success(&result))
+                .await;
         }
         let campus_network_required = result
             .as_ref()
@@ -67,7 +69,9 @@ macro_rules! read_with_fallback {
                 let fallback_result = network
                     .run_read($resolution.mode, false, Box::pin(async { $read }))
                     .await;
-                $client.observe_webvpn_read(&fallback_result, confirms_success(&fallback_result));
+                $client
+                    .observe_webvpn_read(&fallback_result, confirms_success(&fallback_result))
+                    .await;
                 if fallback_result.is_err() && result.is_ok() {
                     (initial_resolution, result)
                 } else {
@@ -106,17 +110,31 @@ impl<'a> RouteExecution<'a> {
     }
 
     pub(super) fn guard_session_ownership(&mut self) -> Result<()> {
+        self.guard_session_ownership_with_shared(true).map(|_| ())
+    }
+
+    pub(super) fn guard_session_ownership_with_shared(
+        &mut self,
+        check_shared: bool,
+    ) -> Result<bool> {
         if !self.runtime.has_local_session() && !self.auth.has_pending_login() {
-            return self.runtime.sync_empty_session_revision();
+            self.runtime.sync_empty_session_revision()?;
+            return Ok(false);
         }
-        if let Err(error) = self.runtime.ensure_session_revision() {
+        let checked = if check_shared {
+            self.runtime.ensure_session_revision()
+        } else {
+            self.runtime
+                .ensure_session_revision_skipping_shared_account()
+        };
+        if let Err(error) = checked {
             if self.runtime.ensure_primary_client().is_ok() {
                 self.runtime.clear_memory();
                 self.auth.clear();
             }
             return Err(error);
         }
-        Ok(())
+        Ok(check_shared)
     }
 
     pub(super) fn cleanup_result<T>(&mut self, result: &Result<T>) -> Result<()> {
@@ -150,22 +168,29 @@ impl<'a> RouteExecution<'a> {
 }
 
 impl UbaaClient {
-    pub(super) fn observe_webvpn_read<T>(&self, result: &Result<T>, confirms_success: bool) {
-        let mut domains = self
-            .domain_routes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if result.is_ok() && confirms_success {
-            domains.confirm_recovered(
-                &self.webvpn_runtime.reached_domains,
-                self.webvpn_runtime.network_failure_domain.as_deref(),
-                self.route_now(),
-            );
-        } else if result.as_ref().is_err_and(|error| {
-            error.retryable && matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
-        }) && let Some(domain) = &self.webvpn_runtime.network_failure_domain
-        {
-            domains.forget(domain);
+    pub(super) async fn observe_webvpn_read<T>(&self, result: &Result<T>, confirms_success: bool) {
+        let pending = {
+            let mut domains = self
+                .domain_routes
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if result.is_ok() && confirms_success {
+                domains.confirm_recovered(
+                    &self.webvpn_runtime.reached_domains,
+                    self.webvpn_runtime.network_failure_domain.as_deref(),
+                    self.route_now(),
+                );
+            } else if result.as_ref().is_err_and(|error| {
+                error.retryable
+                    && matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
+            }) && let Some(domain) = &self.webvpn_runtime.network_failure_domain
+            {
+                domains.forget(domain);
+            }
+            domains.prepare_save()
+        };
+        if let Some(save) = pending {
+            let _ = tokio::task::spawn_blocking(move || save.commit()).await;
         }
     }
     pub(super) async fn prepare_read_fallback<T>(
@@ -173,22 +198,12 @@ impl UbaaClient {
         resolution: &mut RouteResolution,
         result: &Result<T>,
     ) -> Result<Option<String>> {
-        if resolution.policy != RoutePolicy::Auto
-            || resolution.mode != ConnectionMode::Direct
-            || result.as_ref().is_err_and(|error| {
-                error.is_network_changed()
-                    || (!error.retryable && !error.is_campus_network_required())
-                    || !matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
-            })
-        {
-            return Ok(None);
-        }
-        let Some(domain) = self
-            .direct_runtime
-            .network_failure_domain
-            .clone()
-            .filter(|domain| domains::allowed(domain))
-        else {
+        let Some(domain) = read_fallback_domain(
+            *resolution,
+            result,
+            self.direct_runtime.network_failure_domain.as_deref(),
+        )
+        .map(str::to_owned) else {
             return Ok(None);
         };
         if resolution.diagnostic.network == crate::connection::NetworkState::Campus {
@@ -254,7 +269,7 @@ impl UbaaClient {
         &mut self,
         feature: ReadonlyFeature,
     ) -> Result<RouteResolution> {
-        self.resolve_operation(Operation::Feature(feature))
+        self.resolve_operation_sync(Operation::Feature(feature))
             .map_err(|error| error.error)
     }
 
@@ -284,11 +299,11 @@ impl UbaaClient {
         );
     }
 
-    pub(super) fn resolve_recovery_operation(
+    pub(super) async fn resolve_recovery_operation(
         &mut self,
         operation: Operation,
     ) -> std::result::Result<RouteResolution, RoutedError> {
-        let resolved = self.resolve_operation(operation);
+        let resolved = self.resolve_operation(operation).await;
         let resolution = match &resolved {
             Ok(value) => *value,
             Err(error) if error.error.code == ErrorCode::AuthenticationRequired => {
@@ -319,20 +334,16 @@ impl UbaaClient {
         resolved
     }
 
-    pub(super) fn resolve_operation(
+    fn prepare_resolve_operation_policy(
         &mut self,
         operation: Operation,
-    ) -> std::result::Result<RouteResolution, RoutedError> {
+    ) -> std::result::Result<(RoutePolicy, FeatureRouteConfig), RoutedError> {
         self.guard_latest_session_ownership()
             .map_err(|error| RoutedError {
                 error,
                 resolution: None,
             })?;
-        self.check_school_requests().map_err(|error| RoutedError {
-            error,
-            resolution: None,
-        })?;
-        let (policy, row) = match operation {
+        Ok(match operation {
             Operation::Authentication
             | Operation::ConnectionRecovery
             | Operation::User
@@ -342,8 +353,55 @@ impl UbaaClient {
                 self.config.feature(feature),
                 FeatureRouteConfig::for_feature(feature),
             ),
-        };
-        let mut resolution = resolve_route(policy, row, self.probe.as_ref());
+        })
+    }
+
+    pub(super) async fn resolve_operation(
+        &mut self,
+        operation: Operation,
+    ) -> std::result::Result<RouteResolution, RoutedError> {
+        let (policy, row) = self.prepare_resolve_operation_policy(operation)?;
+        self.check_school_requests_async()
+            .await
+            .map_err(|error| RoutedError {
+                error,
+                resolution: None,
+            })?;
+        let resolution = resolve_route_async(policy, row, &self.probe).await;
+        let (result, pending) = self.finish_resolve_operation(operation, policy, resolution);
+        if let Some(save) = pending {
+            let _ = tokio::task::spawn_blocking(move || save.commit()).await;
+        }
+        result
+    }
+
+    pub(super) fn resolve_operation_sync(
+        &mut self,
+        operation: Operation,
+    ) -> std::result::Result<RouteResolution, RoutedError> {
+        let (policy, row) = self.prepare_resolve_operation_policy(operation)?;
+        self.check_school_requests().map_err(|error| RoutedError {
+            error,
+            resolution: None,
+        })?;
+        let resolution = resolve_route(policy, row, self.probe.as_ref());
+        let (result, pending) = self.finish_resolve_operation(operation, policy, resolution);
+        if let Some(save) = pending {
+            save.commit();
+        }
+        result
+    }
+
+    fn finish_resolve_operation(
+        &mut self,
+        operation: Operation,
+        policy: RoutePolicy,
+        mut resolution: RouteResolution,
+    ) -> (
+        std::result::Result<RouteResolution, RoutedError>,
+        Option<domains::PendingDomainSave>,
+    ) {
+        let mut pending = None;
         if policy == RoutePolicy::Auto {
             let mut domains = self
                 .domain_routes
@@ -351,6 +409,7 @@ impl UbaaClient {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             if resolution.diagnostic.network == crate::connection::NetworkState::Campus {
                 domains.campus();
+                pending = domains.prepare_save();
             } else if resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
                 && domains::off_campus_requires_webvpn(operation)
             {
@@ -399,21 +458,24 @@ impl UbaaClient {
             } else {
                 UbaaError::library_webvpn_unsupported()
             };
-            return Err(routed_error(error, resolution));
+            return (Err(routed_error(error, resolution)), pending);
         }
         if !self.route_is_ready(resolution.mode) {
-            return Err(routed_error(authentication_required(), resolution));
+            return (
+                Err(routed_error(authentication_required(), resolution)),
+                pending,
+            );
         }
-        Ok(resolution)
+        (Ok(resolution), pending)
     }
 
     /// 写入的确认路线与运行时选择共享同一次解析，不能在校验后再次探测。
-    pub(super) fn resolve_write_route(
+    pub(super) async fn resolve_write_route(
         &mut self,
         feature: ReadonlyFeature,
         expected_route: Option<ConnectionMode>,
     ) -> std::result::Result<RouteResolution, RoutedError> {
-        let resolution = self.resolve_operation(Operation::Feature(feature))?;
+        let resolution = self.resolve_operation(Operation::Feature(feature)).await?;
         if expected_route.is_some_and(|expected| expected != resolution.mode) {
             return Err(routed_error(
                 invalid_input("写入路线已变化，请重新确认"),
@@ -429,17 +491,34 @@ impl UbaaClient {
         self.direct_runtime.ensure_readonly_generation()?;
         self.webvpn_runtime.ensure_readonly_generation()?;
         let primary = self.direct_runtime.ensure_primary_client().is_ok();
+        let same_shared_scope = matches!(
+            (
+                &self.direct_runtime.shared_account,
+                &self.webvpn_runtime.shared_account
+            ),
+            (Some(direct), Some(webvpn)) if direct.same_scope(webvpn)
+        );
+        let mut shared_checked = false;
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+            let check_shared = !(shared_checked && same_shared_scope);
             let (runtime, auth) = self.route_parts_for(route);
-            if let Err(error) = RouteExecution::new(runtime, auth).guard_session_ownership() {
-                if self.clear_on_session_conflict().is_ok() && primary {
-                    if error.is_shared_account_conflict() {
-                        self.clear_runtime_memory();
-                    } else {
-                        self.clear_all_memory();
-                    }
+            match RouteExecution::new(runtime, auth)
+                .guard_session_ownership_with_shared(check_shared)
+            {
+                Ok(verified) => {
+                    shared_checked |= verified;
                 }
-                return Err(error);
+                Err(error) => {
+                    self.invalidate_read_recovery_batch();
+                    if self.clear_on_session_conflict().is_ok() && primary {
+                        if error.is_shared_account_conflict() {
+                            self.clear_runtime_memory();
+                        } else {
+                            self.clear_all_memory();
+                        }
+                    }
+                    return Err(error);
+                }
             }
         }
         Ok(())
@@ -519,6 +598,7 @@ impl UbaaClient {
         if !RouteExecution::new(runtime, auth).cleanup_sent_write(&result) {
             return self.finish_routed(resolution, result);
         }
+        self.invalidate_recovery_on_error(&result);
         let _ = self.guard_latest_session_ownership();
         result
             .map(|data| Routed { data, resolution })
@@ -526,8 +606,11 @@ impl UbaaClient {
     }
 
     fn cleanup_route_result<T>(&mut self, route: ConnectionMode, result: &Result<T>) -> Result<()> {
+        self.invalidate_recovery_on_error(result);
         let (runtime, auth) = self.route_parts_for(route);
-        RouteExecution::new(runtime, auth).cleanup_result(result)
+        let cleanup = RouteExecution::new(runtime, auth).cleanup_result(result);
+        self.invalidate_recovery_on_error(&cleanup);
+        cleanup
     }
 
     pub(super) fn clear_all_memory(&mut self) {
@@ -542,6 +625,10 @@ impl UbaaClient {
     }
 
     pub(super) fn clear_runtime_memory(&mut self) {
+        self.invalidate_read_recovery_batch();
+        if self.direct_runtime.ensure_primary_client().is_ok() {
+            self.reset_campus_preference();
+        }
         *self.bhpan = super::bhpan::state::BhpanState::default();
         self.cloud_print = None;
         self.clear_interactive_context();
@@ -552,10 +639,28 @@ impl UbaaClient {
     }
 }
 
+pub(super) fn read_fallback_domain<'a, T>(
+    resolution: RouteResolution,
+    result: &Result<T>,
+    failure_domain: Option<&'a str>,
+) -> Option<&'a str> {
+    if resolution.policy != RoutePolicy::Auto
+        || resolution.mode != ConnectionMode::Direct
+        || result.as_ref().is_err_and(|error| {
+            error.is_network_changed()
+                || (!error.retryable && !error.is_campus_network_required())
+                || !matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
+        })
+    {
+        return None;
+    }
+    failure_domain.filter(|domain| domains::allowed(domain))
+}
+
 fn should_clear_invalidated_route<T>(result: &Result<T>) -> bool {
     result
         .as_ref()
-        .is_err_and(|error| error.code == ErrorCode::AuthenticationRequired)
+        .is_err_and(UbaaError::is_main_session_invalidated)
 }
 
 #[track_caller]
@@ -597,12 +702,10 @@ mod tests {
     #[test]
     fn explicit_invalidation_clears_but_timeout_and_server_errors_preserve_session() {
         let valid: Result<()> = Ok(());
-        let invalid: Result<()> = Err(UbaaError::new(
-            ErrorCode::AuthenticationRequired,
-            ErrorKind::Authentication,
-            false,
-            "需要认证",
-        ));
+        let authentication = UbaaError::authentication_required("需要认证");
+        let unspecified: Result<()> = Err(authentication.clone());
+        let invalid: Result<()> = Err(authentication.clone().with_main_session_invalidated());
+        let business: Result<()> = Err(authentication.with_business_authentication());
         let timeout: Result<()> = Err(UbaaError::new(
             ErrorCode::Timeout,
             ErrorKind::Network,
@@ -618,6 +721,8 @@ mod tests {
 
         assert!(!should_clear_invalidated_route(&valid));
         assert!(should_clear_invalidated_route(&invalid));
+        assert!(!should_clear_invalidated_route(&business));
+        assert!(!should_clear_invalidated_route(&unspecified));
         assert!(!should_clear_invalidated_route(&timeout));
         assert!(!should_clear_invalidated_route(&server_error));
     }

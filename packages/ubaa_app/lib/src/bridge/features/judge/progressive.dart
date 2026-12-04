@@ -111,6 +111,12 @@ final class _JudgeFeatureTask implements FeatureReadTask {
   final LocalAccount? account;
   final FeatureQuery query;
   final _pending = <(String, String), BridgeJudgeAssignmentIndex>{};
+  final _pendingDetails = <(String, String), FeatureDetail>{};
+  final _summaryCache =
+      <
+        (String, String),
+        ({BridgeJudgeAssignmentSummary source, FeatureDetail detail})
+      >{};
   final _details = <(String, String), BridgeJudgeAssignmentDetail>{};
   UiError? _warning;
   bool _cancelled = false;
@@ -146,15 +152,28 @@ final class _JudgeFeatureTask implements FeatureReadTask {
         if (at != null && (_listFetchedAt == null || at > _listFetchedAt!))
           _listFetchedAt = at;
         _pending.removeWhere((key, _) => key.$1 == progress.batch.courseId);
+        _pendingDetails.removeWhere(
+          (key, _) => key.$1 == progress.batch.courseId,
+        );
         for (final item in progress.batch.assignments) {
-          _pending[(item.courseId, item.assignmentId)] = item;
+          final key = (item.courseId, item.assignmentId);
+          _pending[key] = item;
+          _pendingDetails[key] = _buildPendingDetail(
+            item,
+            includeExpired: query.includeExpired,
+          );
         }
       }
       for (final item in progress.summaries) {
-        _pending.remove((item.courseId, item.assignmentId));
+        final key = (item.courseId, item.assignmentId);
+        _pending.remove(key);
+        _pendingDetails.remove(key);
       }
-      if (progress.batch.detail case final item?)
-        _pending.remove((item.courseId, item.assignmentId));
+      if (progress.batch.detail case final item?) {
+        final key = (item.courseId, item.assignmentId);
+        _pending.remove(key);
+        _pendingDetails.remove(key);
+      }
       final superseded = progress.saveError == BridgeCacheFailure.superseded;
       final retained =
           progress.reused &&
@@ -162,27 +181,11 @@ final class _JudgeFeatureTask implements FeatureReadTask {
           progress.batch.kind == BridgeJudgeScanKind.finished;
       if (progress.batch.finished && (progress.batch.complete || superseded)) {
         _pending.clear();
+        _pendingDetails.clear();
       }
       final details = <FeatureDetail>[
-        ...bridgeJudgeSummaryDetails(
-          progress.summaries,
-          includeExpired: query.includeExpired,
-        ),
-        for (final item in _pending.values)
-          FeatureDetail(
-            title: item.title,
-            subtitle: item.courseName,
-            fields: const [FeatureField(label: '状态', value: '详情待更新')],
-            readNavigation: FeatureReadNavigation(
-              feature: FeatureId.judge,
-              query: FeatureQuery(
-                view: FeatureQueryView.judgeDetail,
-                courseId: item.courseId,
-                assignmentId: item.assignmentId,
-                includeExpired: query.includeExpired,
-              ),
-            ),
-          ),
+        for (final item in progress.summaries) _projectSummary(item),
+        ..._pendingDetails.values,
       ];
       final evidence = account == null
           ? null
@@ -307,4 +310,54 @@ final class _JudgeFeatureTask implements FeatureReadTask {
       publish: false,
     );
   }
+
+  FeatureDetail _projectSummary(BridgeJudgeAssignmentSummary item) {
+    final key = (item.courseId, item.assignmentId);
+    final cached = _summaryCache[key];
+    if (cached != null && _sameJudgeSummary(cached.source, item)) {
+      return cached.detail;
+    }
+    final detail = bridgeJudgeSummaryDetail(
+      item,
+      includeExpired: query.includeExpired,
+    );
+    _summaryCache[key] = (source: item, detail: detail);
+    return detail;
+  }
+
+  static FeatureDetail _buildPendingDetail(
+    BridgeJudgeAssignmentIndex item, {
+    required bool includeExpired,
+  }) => FeatureDetail(
+    title: item.title,
+    subtitle: item.courseName,
+    fields: const [FeatureField(label: '状态', value: '详情待更新')],
+    readNavigation: FeatureReadNavigation(
+      feature: FeatureId.judge,
+      query: FeatureQuery(
+        view: FeatureQueryView.judgeDetail,
+        courseId: item.courseId,
+        assignmentId: item.assignmentId,
+        includeExpired: includeExpired,
+      ),
+    ),
+  );
+
+  static bool _sameJudgeSummary(
+    BridgeJudgeAssignmentSummary a,
+    BridgeJudgeAssignmentSummary b,
+  ) =>
+      identical(a, b) ||
+      (a.courseId == b.courseId &&
+          a.assignmentId == b.assignmentId &&
+          a.title == b.title &&
+          a.courseName == b.courseName &&
+          a.startTime == b.startTime &&
+          a.dueTime == b.dueTime &&
+          a.maxScore == b.maxScore &&
+          a.myScore == b.myScore &&
+          a.totalProblems == b.totalProblems &&
+          a.submittedCount == b.submittedCount &&
+          a.submissionStatus == b.submissionStatus &&
+          a.submissionStatusText == b.submissionStatusText);
 }

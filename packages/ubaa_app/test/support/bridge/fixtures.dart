@@ -1,21 +1,10 @@
-import 'dart:io';
-
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/bridge/contract_version.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 
-final currentBridgeContractVersion = _readCurrentBridgeContractVersion();
+const currentBridgeContractVersion = supportedBridgeContractVersion;
 
-int _readCurrentBridgeContractVersion() {
-  const relative = 'lib/src/bridge/bridge_backend.dart';
-  final local = File(relative);
-  final source = local.existsSync()
-      ? local
-      : File('packages/ubaa_app/$relative');
-  final declaration = RegExp(r'const _supportedBridgeContractVersion = (\d+);');
-  return int.parse(declaration.firstMatch(source.readAsStringSync())![1]!);
-}
-
-class FixtureContractVersionClient implements BridgeClient {
+class FixtureContractVersionClient with FixtureBridgeAccountScope {
   FixtureContractVersionClient(this.version);
 
   final int version;
@@ -129,3 +118,24 @@ BridgeWriteIntent fixtureWriteIntent(
   requestDigest: 'digest',
   libraryLoanRenewTarget: libraryLoanRenewTarget,
 );
+
+/// v96 夹具的本地校区状态与默认账号范围。
+mixin FixtureBridgeAccountScope implements BridgeClient {
+  BridgeCampusPreference _campusPreference = BridgeCampusPreference.auto;
+
+  @override
+  Future<BridgeAccountScope> accountScope() async => BridgeAccountScope(
+    campusPreference: _campusPreference,
+    effectiveCampus: _campusPreference == BridgeCampusPreference.hangzhou
+        ? BridgeCampusArea.hangzhou
+        : BridgeCampusArea.beijing,
+  );
+
+  @override
+  Future<BridgeAccountScope> setCampusPreference({
+    required BridgeCampusPreference preference,
+  }) {
+    _campusPreference = preference;
+    return accountScope();
+  }
+}

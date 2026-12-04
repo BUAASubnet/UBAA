@@ -1,5 +1,5 @@
 use super::{BusinessMaterial, BusinessScope, BusinessSessionCache, Invalidation};
-use crate::domain::ConnectionMode;
+use crate::domain::{CampusArea, ConnectionMode};
 use crate::internal::route_state::{SpocCredential, StudentKind, YgdkCredential};
 use crate::session::FileSessionStore;
 use std::path::Path;
@@ -40,6 +40,10 @@ fn materials() -> Vec<(BusinessScope, Option<BusinessMaterial>)> {
         (
             BusinessScope::Identity,
             Some(BusinessMaterial::Identity(StudentKind::Graduate)),
+        ),
+        (
+            BusinessScope::Campus,
+            Some(BusinessMaterial::Campus(CampusArea::Hangzhou)),
         ),
         (
             BusinessScope::Spoc,
@@ -85,6 +89,10 @@ fn 重开旁车按账号和路线恢复对应材料() {
         Some(BusinessMaterial::Identity(StudentKind::Graduate))
     ));
     assert!(matches!(
+        seeds[BusinessScope::Campus as usize].material,
+        Some(BusinessMaterial::Campus(CampusArea::Hangzhou))
+    ));
+    assert!(matches!(
         seeds[BusinessScope::Spoc as usize].material,
         Some(BusinessMaterial::Spoc(ref value)) if value.role == "01"
     ));
@@ -103,17 +111,30 @@ fn 重开旁车按账号和路线恢复对应材料() {
 fn 三种材料按各自期限读取() {
     let path = root("ttl");
     write_materials(&path, NOW);
-    let reopened = cache(&path);
     for (scope, ttl) in [
         (BusinessScope::Spoc, 3 * 60 * 60),
         (BusinessScope::Ygdk, 12 * 60 * 60),
         (BusinessScope::Identity, 7 * 24 * 60 * 60),
     ] {
+        let reopened = cache(&path);
         let (_, seeds) = reopened.seeds(ACCOUNT, ConnectionMode::Direct, NOW + ttl);
         assert!(seeds[scope as usize].material.is_some());
         let (_, seeds) = reopened.seeds(ACCOUNT, ConnectionMode::Direct, NOW + ttl + 1);
         assert!(seeds[scope as usize].material.is_none());
     }
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn 校区材料按七天期限读取() {
+    let path = root("campus-ttl");
+    write_materials(&path, NOW);
+    let ttl = 7 * 24 * 60 * 60;
+    let reopened = cache(&path);
+    let (_, seeds) = reopened.seeds(ACCOUNT, ConnectionMode::Direct, NOW + ttl);
+    assert!(seeds[BusinessScope::Campus as usize].material.is_some());
+    let (_, seeds) = reopened.seeds(ACCOUNT, ConnectionMode::Direct, NOW + ttl + 1);
+    assert!(seeds[BusinessScope::Campus as usize].material.is_none());
     std::fs::remove_dir_all(path).unwrap();
 }
 
@@ -265,6 +286,33 @@ fn schema1按空缓存处理并由schema2写入覆盖() {
     assert!(content.contains(r#""schema":2"#));
     assert!(!content.contains(r#""schema":1"#));
     std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn 无校区字段的旁车仍能恢复两个学段() {
+    let path = root("previous-schema2");
+    let store = FileSessionStore::new(&path).unwrap();
+    let content = serde_json::json!({
+        "schema": 2,
+        "account": ACCOUNT,
+        "routes": {
+            "direct": {"identity": {"saved_at": NOW, "material": {"identity": "graduate"}}},
+            "webvpn": {"identity": {"saved_at": NOW, "material": {"identity": "undergraduate"}}},
+        },
+    });
+    std::fs::write(path.join("business_session.json"), content.to_string()).unwrap();
+    let cache = BusinessSessionCache::new(&store);
+    for (route, kind) in [
+        (ConnectionMode::Direct, StudentKind::Graduate),
+        (ConnectionMode::WebVpn, StudentKind::Undergraduate),
+    ] {
+        let (_, seeds) = cache.seeds(ACCOUNT, route, NOW);
+        assert!(matches!(
+            seeds[BusinessScope::Identity as usize].material,
+            Some(BusinessMaterial::Identity(actual)) if actual == kind
+        ));
+        assert!(seeds[BusinessScope::Campus as usize].material.is_none());
+    }
 }
 
 #[test]

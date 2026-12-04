@@ -21,6 +21,223 @@ fn posts(fixture: &Fixture) -> usize {
 }
 
 #[tokio::test]
+async fn 完整诊断从本次登录重新采集() {
+    const ACCOUNT_A: &str = "synthetic-diagnostics-account-a";
+    const ACCOUNT_B: &str = "synthetic-diagnostics-account-b";
+    const OLD_RESPONSE: &str = "https://sso.buaa.edu.cn/login";
+    const NEW_RESPONSE: &str = "https://sso.buaa.edu.cn/logout";
+
+    for (logout, next_account) in [(true, ACCOUNT_B), (false, ACCOUNT_B), (false, ACCOUNT_A)] {
+        let mut fixture = Fixture::new(RoutePolicy::Direct);
+        let diagnostics = fixture.client.raw_diagnostics();
+        diagnostics.enable();
+        login_for_diagnostics(&mut fixture, ACCOUNT_A, OLD_RESPONSE).await;
+        assert!(recorded(&diagnostics.export_json(), OLD_RESPONSE));
+        let signed_out = if logout {
+            fixture.client.logout().await.unwrap();
+            Some(serde_json::from_str::<serde_json::Value>(&diagnostics.export_json()).unwrap())
+        } else {
+            None
+        };
+        login_for_diagnostics(&mut fixture, next_account, NEW_RESPONSE).await;
+        let report = diagnostics.export_json();
+        assert!(recorded(&report, NEW_RESPONSE));
+        assert!(
+            !recorded(&report, OLD_RESPONSE),
+            "诊断仍包含上一轮登录的响应"
+        );
+        if let Some(signed_out) = signed_out {
+            assert_eq!(signed_out["records"], serde_json::json!([]));
+        }
+    }
+}
+
+#[tokio::test]
+async fn 取消或拒绝接纳后同一会话验票恢复诊断采集() {
+    const STAGED: &str = "https://sso.buaa.edu.cn/captcha";
+    for cancel in [true, false] {
+        let mut fixture = Fixture::new(RoutePolicy::Direct);
+        {
+            let mut scenario = fixture.direct.state.lock().unwrap();
+            scenario.page = PLAIN_PAGE.into();
+            scenario.post_content_location = Some(STAGED);
+        }
+        let diagnostics = fixture.client.raw_diagnostics();
+        diagnostics.enable();
+        let login = fixture
+            .client
+            .interactive_login_cancellation()
+            .begin(SYNTHETIC_USERNAME)
+            .unwrap();
+        fixture
+            .client
+            .prepare_quiet_login_for(&login)
+            .await
+            .unwrap();
+        fixture
+            .client
+            .submit_quiet_login(&login, input())
+            .await
+            .unwrap();
+        fixture
+            .client
+            .continue_interactive_login_for_host(&login, ConnectionMode::Direct, false)
+            .unwrap();
+        assert!(!recorded(&diagnostics.export_json(), STAGED));
+
+        if cancel {
+            fixture.client.interactive_login_cancellation().cancel();
+            fixture.client.discard_cancelled_interactive_login();
+        } else {
+            fixture
+                .client
+                .finish_interactive_login_diagnostics(&login, false);
+        }
+        let verified = fixture.client.auth_status().await.unwrap();
+        assert_eq!(
+            verified.profile.unwrap().school_id.as_deref(),
+            Some(SYNTHETIC_USERNAME)
+        );
+        let report = diagnostics.export_json();
+        assert!(
+            report.contains("serviceValidate"),
+            "正常验票应恢复采集，取消={cancel}"
+        );
+        assert!(!recorded(&report, STAGED), "拒绝接纳的登录暂存不得进入诊断");
+    }
+}
+
+fn recorded(report: &str, target: &str) -> bool {
+    let report: serde_json::Value = serde_json::from_str(report).unwrap();
+    report["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|record| record["response"]["headers"]["Content-Location"][0] == target)
+}
+
+async fn login_for_diagnostics(fixture: &mut Fixture, account: &str, response: &'static str) {
+    {
+        let mut state = fixture.direct.state.lock().unwrap();
+        state.page = PLAIN_PAGE.into();
+        state.username = account.into();
+        state.post_content_location = Some(response);
+    }
+    let login = fixture
+        .client
+        .interactive_login_cancellation()
+        .begin(account)
+        .unwrap();
+    fixture
+        .client
+        .prepare_quiet_login_for(&login)
+        .await
+        .unwrap();
+    let mut credentials = input();
+    credentials.username = account.into();
+    fixture
+        .client
+        .submit_quiet_login(&login, credentials)
+        .await
+        .unwrap();
+    let completed = fixture
+        .client
+        .continue_interactive_login(&login, ConnectionMode::Direct, false)
+        .unwrap();
+    assert_eq!(
+        completed.profile.unwrap().school_id.as_deref(),
+        Some(account)
+    );
+}
+
+const PRIOR_RECOVERY_RESPONSE: &str = "https://sso.buaa.edu.cn/login";
+const RECOVERY_RESPONSE: &str = "https://sso.buaa.edu.cn/logout";
+
+#[tokio::test]
+async fn 静默恢复成功或失败都保留恢复前的诊断() {
+    for failed in [false, true] {
+        let mut fixture = Fixture::new(RoutePolicy::Direct);
+        let diagnostics = fixture.client.raw_diagnostics();
+        diagnostics.enable();
+        login_for_diagnostics(&mut fixture, SYNTHETIC_USERNAME, PRIOR_RECOVERY_RESPONSE).await;
+        if failed {
+            refuse(&fixture.direct);
+        } else {
+            fixture.direct.state.lock().unwrap().post_content_location = Some(RECOVERY_RESPONSE);
+        }
+        let credentials = input();
+        let control = RequiredRecoveryControl::new(std::time::Duration::from_secs(10)).unwrap();
+        let result = fixture
+            .client
+            .login_required_route_controlled(
+                ConnectionMode::Direct,
+                LoginInput {
+                    username: credentials.username,
+                    password: credentials.password,
+                },
+                control.claim().unwrap(),
+            )
+            .await;
+        assert_eq!(result.is_err(), failed);
+        let report = diagnostics.export_json();
+        if !failed {
+            assert!(recorded(&report, RECOVERY_RESPONSE));
+        }
+        assert!(
+            recorded(&report, PRIOR_RECOVERY_RESPONSE),
+            "静默恢复清掉了故障现场"
+        );
+    }
+}
+
+#[tokio::test]
+async fn 静默恢复核验出不同身份时只丢弃恢复期间的诊断() {
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let mut fixture = Fixture::new(RoutePolicy::Auto);
+        let diagnostics = fixture.client.raw_diagnostics();
+        diagnostics.enable();
+        login_for_diagnostics(&mut fixture, SYNTHETIC_USERNAME, PRIOR_RECOVERY_RESPONSE).await;
+        let transport = match route {
+            ConnectionMode::Direct => &fixture.direct,
+            ConnectionMode::WebVpn => &fixture.webvpn,
+        };
+        {
+            let mut state = transport.state.lock().unwrap();
+            state.page = PLAIN_PAGE.into();
+            state.username = "synthetic-mismatched-recovery-account".into();
+            state.post_content_location = Some(RECOVERY_RESPONSE);
+        }
+        let credentials = input();
+        let control = RequiredRecoveryControl::new(std::time::Duration::from_secs(10)).unwrap();
+        let result = fixture
+            .client
+            .login_required_route_controlled(
+                route,
+                LoginInput {
+                    username: credentials.username,
+                    password: credentials.password,
+                },
+                control.claim().unwrap(),
+            )
+            .await;
+        match route {
+            ConnectionMode::Direct => assert_eq!(
+                result.unwrap_err().code,
+                ubaa_core::facade::ErrorCode::AuthenticationRequired,
+            ),
+            ConnectionMode::WebVpn => assert_eq!(
+                result.unwrap().data.school_id.as_deref(),
+                Some("synthetic-mismatched-recovery-account"),
+            ),
+        }
+        let report = diagnostics.export_json();
+        assert!(recorded(&report, PRIOR_RECOVERY_RESPONSE));
+        assert!(!recorded(&report, RECOVERY_RESPONSE));
+        assert!(!report.contains("synthetic-mismatched-recovery-account"));
+    }
+}
+
+#[tokio::test]
 async fn 身份核对失败保留安全原因() {
     let mut fixture = Fixture::new(RoutePolicy::Direct);
     {

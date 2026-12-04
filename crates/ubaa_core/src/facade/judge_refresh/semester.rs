@@ -1,8 +1,10 @@
 //! 使用已保存校历限定默认刷新；完整往期课程不再自动检查索引。
 use super::{
-    CacheCompleteness, CachePayload, CacheQuery, CacheScope, JudgeRefresh, OfflineReadError,
+    CacheCompleteness, CacheError, CachePayload, CacheQuery, CacheScope, JudgeRefresh, JudgeScan,
+    OfflineReadError, UbaaClient,
 };
 use crate::domain::JudgeAssignmentSummary;
+use crate::facade::{AcademicQuery, ReadonlyFeature, RouteResolution, types::Operation};
 use chrono::NaiveDate;
 
 #[derive(Clone, Copy)]
@@ -31,15 +33,14 @@ pub(super) fn load(
     cache: &super::OfflineCache,
     route: crate::domain::ConnectionMode,
     now: i64,
-) -> Result<Option<Semester>, super::CacheError> {
-    use crate::facade::AcademicQuery;
+) -> Result<Option<Semester>, CacheError> {
     let Some(terms) = cache.read_academic(route, &AcademicQuery::Terms)? else {
         return Ok(None);
     };
     let CachePayload::Terms(terms) = terms.payload else {
         return Ok(None);
     };
-    let Some(term) = terms.iter().find(|t| t.selected) else {
+    let Some(term) = selected_term(&terms) else {
         return Ok(None);
     };
     let Some(weeks) = cache.read_academic(
@@ -91,6 +92,137 @@ pub(super) fn load(
             - 8 * 3600,
     };
     Ok((range.start <= now).then_some(range))
+}
+
+fn selected_term(terms: &[crate::domain::Term]) -> Option<&crate::domain::Term> {
+    let mut selected = terms.iter().filter(|term| term.selected);
+    let term = selected.next()?;
+    selected.next().is_none().then_some(term)
+}
+
+impl UbaaClient {
+    pub(super) async fn fill_judge_calendar(
+        &mut self,
+        scan: &JudgeScan,
+        now: i64,
+    ) -> Result<Option<Semester>, OfflineReadError> {
+        let _calendar_guard = scan.cache.lock_calendar_refresh().await;
+        self.validate_judge_calendar_scan(scan)?;
+        match load(&scan.cache, scan.resolution.mode, now) {
+            Ok(Some(semester)) => return Ok(Some(semester)),
+            Err(error @ (CacheError::Inactive | CacheError::Superseded)) => {
+                return Err(OfflineReadError::Cache(error));
+            }
+            _ => {}
+        }
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Schedule))
+            .await;
+        self.validate_judge_calendar_scan(scan)?;
+        let Ok(resolution) = resolution else {
+            return Ok(None);
+        };
+        if resolution.mode != scan.resolution.mode {
+            // 希冀已核验自身路线；独立的教务路线需要先核对身份。
+            let user = if let Some(status) = self.cached_recovery_status(resolution.mode) {
+                status.user
+            } else {
+                let network = self.network_control();
+                let result = network
+                    .run_read(
+                        resolution.mode,
+                        false,
+                        Box::pin(crate::auth::sso_identity::identity(
+                            self.runtime_for(resolution.mode),
+                        )),
+                    )
+                    .await;
+                self.invalidate_recovery_on_error(&result);
+                self.validate_judge_calendar_scan(scan)?;
+                match result {
+                    Ok(user) => user,
+                    Err(error) if error.is_network_changed() => {
+                        return Err(calendar_interrupted(scan, error));
+                    }
+                    Err(_) => return Ok(None),
+                }
+            };
+            if !scan.cache.matches(&user) {
+                return Err(OfflineReadError::IdentityMismatch {
+                    resolution,
+                    cache_error: scan.cache.deactivate().err(),
+                });
+            }
+        }
+        let Some(CachePayload::Terms(terms)) = self
+            .read_judge_calendar(scan, resolution, AcademicQuery::Terms)
+            .await?
+        else {
+            return Ok(None);
+        };
+        let Some(term) = selected_term(&terms) else {
+            return Ok(None);
+        };
+        if self
+            .read_judge_calendar(
+                scan,
+                resolution,
+                AcademicQuery::Weeks {
+                    term: term.item_code.clone(),
+                },
+            )
+            .await?
+            .is_none()
+        {
+            return Ok(None);
+        }
+        match load(&scan.cache, scan.resolution.mode, now) {
+            Ok(semester) => Ok(semester),
+            Err(error @ (CacheError::Inactive | CacheError::Superseded)) => {
+                Err(OfflineReadError::Cache(error))
+            }
+            Err(_) => Ok(None),
+        }
+    }
+
+    async fn read_judge_calendar(
+        &mut self,
+        scan: &JudgeScan,
+        resolution: RouteResolution,
+        query: AcademicQuery,
+    ) -> Result<Option<CachePayload>, OfflineReadError> {
+        let result = self
+            .refresh_cached_academic_silently(&scan.cache, resolution, query)
+            .await;
+        self.validate_judge_calendar_scan(scan)?;
+        match result {
+            Ok(refresh) if refresh.save_error.is_none() => Ok(Some(refresh.data)),
+            Ok(refresh) => match refresh.save_error {
+                Some(error @ (CacheError::Inactive | CacheError::Superseded)) => {
+                    Err(OfflineReadError::Cache(error))
+                }
+                _ => Ok(None),
+            },
+            Err(
+                error @ (OfflineReadError::Cache(CacheError::Inactive | CacheError::Superseded)
+                | OfflineReadError::IdentityMismatch { .. }),
+            ) => Err(error),
+            Err(OfflineReadError::Read(error)) if error.error.is_network_changed() => {
+                Err(calendar_interrupted(scan, error.error))
+            }
+            Err(_) => Ok(None),
+        }
+    }
+
+    fn validate_judge_calendar_scan(&mut self, scan: &JudgeScan) -> Result<(), OfflineReadError> {
+        crate::facade::operation_control::check()
+            .map_err(|error| calendar_interrupted(scan, error))?;
+        self.validate_judge_scan(scan)
+    }
+}
+
+fn calendar_interrupted(scan: &JudgeScan, error: crate::error::UbaaError) -> OfflineReadError {
+    OfflineReadError::Read(crate::facade::routing::routed_error(error, scan.resolution))
 }
 
 pub(super) fn skip_past_courses(refresh: &mut JudgeRefresh) -> Result<(), OfflineReadError> {

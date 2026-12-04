@@ -1,9 +1,9 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/app/profile.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   for (final width in [800.0, 1800.0]) {
@@ -132,17 +132,7 @@ Future<void> _mount(WidgetTester tester, Size size) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.light().copyWith(platform: TargetPlatform.macOS),
-      home: UbaaMainShell(
-        user: const UserSummary(username: 'synthetic'),
-        initialDestination: UiDestination.settings,
-        snapshots: const {},
-        routePolicy: RoutePolicy.auto,
-        onRefresh: () async {},
-        onRetryFeature: (_) async {},
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
-      ),
+      home: ShellFixture(initialDestination: UiDestination.settings).build(),
     ),
   );
   await tester.pumpAndSettle();

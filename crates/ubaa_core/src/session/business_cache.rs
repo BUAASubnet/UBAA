@@ -5,7 +5,7 @@ mod writer;
 pub(crate) use cookies::reusable_cookie_scope;
 
 use super::{FileSessionStore, StoredCookie};
-use crate::domain::ConnectionMode;
+use crate::domain::{CampusArea, ConnectionMode};
 use crate::error::Result;
 use crate::internal::route_state::{
     RouteFeatureState, SpocCredential, StudentKind, YgdkCredential,
@@ -24,15 +24,17 @@ pub(crate) enum BusinessScope {
     Identity,
     Spoc,
     Ygdk,
+    Campus,
 }
 
 impl BusinessScope {
-    pub(crate) const ALL: [Self; 5] = [
+    pub(crate) const ALL: [Self; 6] = [
         Self::Byxt,
         Self::Portal,
         Self::Identity,
         Self::Spoc,
         Self::Ygdk,
+        Self::Campus,
     ];
 
     fn is_expired(self, saved_at: i64, now: i64) -> bool {
@@ -41,7 +43,7 @@ impl BusinessScope {
         }
         let ttl = match self {
             Self::Byxt | Self::Portal => return false,
-            Self::Identity => 7 * 24 * 60 * 60,
+            Self::Identity | Self::Campus => 7 * 24 * 60 * 60,
             Self::Spoc => 3 * 60 * 60,
             Self::Ygdk => 12 * 60 * 60,
         };
@@ -52,7 +54,7 @@ impl BusinessScope {
         let host = match self {
             Self::Byxt => "byxt.buaa.edu.cn",
             Self::Portal => "it.buaa.edu.cn",
-            Self::Identity | Self::Spoc | Self::Ygdk => return false,
+            Self::Identity | Self::Spoc | Self::Ygdk | Self::Campus => return false,
         };
         reusable_cookie_scope(route, cookie) == Some(host)
     }
@@ -65,6 +67,7 @@ pub(crate) enum BusinessMaterial {
     Identity(StudentKind),
     Spoc(SpocCredential),
     Ygdk(YgdkCredential),
+    Campus(CampusArea),
 }
 
 impl BusinessMaterial {
@@ -79,6 +82,7 @@ impl BusinessMaterial {
             (Self::Identity(left), Self::Identity(right)) => left == right,
             (Self::Spoc(left), Self::Spoc(right)) => left == right,
             (Self::Ygdk(left), Self::Ygdk(right)) => left == right,
+            (Self::Campus(left), Self::Campus(right)) => left == right,
             _ => false,
         }
     }
@@ -93,7 +97,8 @@ impl BusinessMaterial {
             }
             (BusinessScope::Identity, Self::Identity(_))
             | (BusinessScope::Spoc, Self::Spoc(_))
-            | (BusinessScope::Ygdk, Self::Ygdk(_)) => {}
+            | (BusinessScope::Ygdk, Self::Ygdk(_))
+            | (BusinessScope::Campus, Self::Campus(_)) => {}
             _ => return None,
         }
         Some(self)
@@ -121,13 +126,17 @@ pub(crate) struct BusinessSeed {
 }
 
 #[derive(Clone)]
-pub(crate) struct SeedSource(pub(crate) Weak<RouteFeatureState>, pub(crate) u64);
+pub(crate) struct SeedSource {
+    pub(crate) state: Weak<RouteFeatureState>,
+    pub(crate) lifecycle_generation: u64,
+    pub(crate) ygdk_login_revision: Option<u64>,
+}
 
 impl SeedSource {
     fn is_current(&self) -> bool {
-        self.0
+        self.state
             .upgrade()
-            .is_some_and(|state| state.lifecycle_generation() == self.1)
+            .is_some_and(|state| state.lifecycle_generation() == self.lifecycle_generation)
     }
 }
 
@@ -180,6 +189,7 @@ pub(crate) struct BusinessCacheStamp {
 struct RouteSeeds {
     entries: BusinessSeeds,
     observed: Option<(Option<ClearNonce>, Option<ContentVersion>)>,
+    ygdk_login_revision: u64,
 }
 
 #[derive(Default)]
@@ -191,6 +201,7 @@ struct State {
     writer: writer::Writer,
     conflicted: bool,
     pending_revocation: Option<RevocationRoutes>,
+    cached_file: Option<(file::FileStamp, Option<file::Document>)>,
     #[cfg(test)]
     before_revocation: Option<Box<dyn FnOnce() + Send>>,
     #[cfg(test)]
@@ -239,6 +250,7 @@ impl State {
 pub(crate) struct BusinessSessionCache {
     file: Arc<file::BusinessSessionFile>,
     state: Mutex<State>,
+    ygdk_login_revision: AtomicU64,
 }
 
 impl BusinessSessionCache {
@@ -246,7 +258,12 @@ impl BusinessSessionCache {
         Self {
             file: Arc::new(file::BusinessSessionFile::new(store.directory())),
             state: Mutex::default(),
+            ygdk_login_revision: AtomicU64::new(0),
         }
+    }
+
+    pub(crate) fn next_ygdk_login_revision(&self) -> u64 {
+        self.ygdk_login_revision.fetch_add(1, Ordering::Relaxed) + 1
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {
@@ -283,8 +300,10 @@ impl BusinessSessionCache {
                 .as_ref()
                 .is_some_and(|job| !job.load(Ordering::Acquire))
         });
-        let Ok(mut document) = self.file.read() else {
+        let prev_stamp = state.cached_file.as_ref().map(|(stamp, _)| stamp);
+        let Ok(read_result) = self.file.read_if_changed(prev_stamp) else {
             tracing::warn!("业务会话缓存读取失败");
+            state.cached_file = None;
             state.invalidate(route);
             return (
                 BusinessCacheStamp {
@@ -294,6 +313,10 @@ impl BusinessSessionCache {
                 state.route(route).entries.clone(),
             );
         };
+        if let file::CachedRead::Updated(stamp, doc) = read_result {
+            state.cached_file = Some((stamp, doc));
+        }
+        let mut document = state.cached_file.as_ref().and_then(|(_, doc)| doc.clone());
         let observed = (
             document.as_ref().and_then(|document| document.nonce(route)),
             document
@@ -359,6 +382,7 @@ impl BusinessSessionCache {
             saved_at,
             (true, || true, current, None),
         )
+        .map(|(seeds, _)| seeds)
     }
 
     pub(crate) fn write_after_revision_check(
@@ -366,7 +390,7 @@ impl BusinessSessionCache {
         account: &str,
         stamp: BusinessCacheStamp,
         route: ConnectionMode,
-        changes: Vec<(BusinessScope, Option<BusinessMaterial>)>,
+        mut changes: Vec<(BusinessScope, Option<BusinessMaterial>)>,
         saved_at: i64,
         persistence: (
             bool,
@@ -374,12 +398,26 @@ impl BusinessSessionCache {
             impl FnOnce() -> bool + Send + 'static,
             Option<SeedSource>,
         ),
-    ) -> Option<BusinessSeeds> {
+    ) -> Option<(BusinessSeeds, [bool; BusinessScope::ALL.len()])> {
         let mut state = self.lock();
         if !state.accepts(account, route, &stamp) {
             return None;
         }
         let (persist, revision_current, lifecycle_current, source) = persistence;
+        let ygdk_login_revision = source
+            .as_ref()
+            .and_then(|source| source.ygdk_login_revision);
+        // 同路线的多个读组可独立登录，只接受仍能更新已发布凭据的请求。
+        if ygdk_login_revision
+            .is_some_and(|revision| revision < state.route(route).ygdk_login_revision)
+        {
+            changes.retain(|(scope, _)| *scope != BusinessScope::Ygdk);
+            if changes.is_empty() {
+                return None;
+            }
+        }
+        let updated_scopes =
+            BusinessScope::ALL.map(|scope| changes.iter().any(|(key, _)| scope == *key));
         let pending_job = if persist {
             let account = account.to_owned();
             let pending = changes.clone();
@@ -413,7 +451,13 @@ impl BusinessSessionCache {
         } else {
             None
         };
-        let entries = &mut state.route(route).entries;
+        let route_seeds = state.route(route);
+        if updated_scopes[BusinessScope::Ygdk as usize]
+            && let Some(revision) = ygdk_login_revision
+        {
+            route_seeds.ygdk_login_revision = revision;
+        }
+        let entries = &mut route_seeds.entries;
         for (scope, material) in changes {
             let slot = &mut entries[scope as usize];
             slot.version = slot.version.saturating_add(1);
@@ -422,7 +466,7 @@ impl BusinessSessionCache {
             slot.source.clone_from(&source);
             slot.pending.clone_from(&pending_job);
         }
-        Some(entries.clone())
+        Some((entries.clone(), updated_scopes))
     }
 
     pub(crate) fn reject(

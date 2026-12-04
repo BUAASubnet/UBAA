@@ -215,20 +215,18 @@ pub(super) fn sign_payload(request: &BykcSignRequest, lat: f64, lng: f64) -> Val
 }
 
 fn validate_sign_request(request: &BykcSignRequest) -> Result<()> {
-    if request.course_id <= 0 || !matches!(request.sign_type, 1 | 2) {
+    if request.course_id <= 0
+        || !matches!(
+            request.sign_type,
+            BykcSignRequest::SIGN_IN | BykcSignRequest::SIGN_OUT
+        )
+    {
         return Err(invalid_input("课程标识或上课类型无效"));
     }
-    match (request.lat, request.lng) {
-        (None, None) => Ok(()),
-        (Some(lat), Some(lng))
-            if lat.is_finite()
-                && lng.is_finite()
-                && (-90.0..=90.0).contains(&lat)
-                && (-180.0..=180.0).contains(&lng) =>
-        {
-            Ok(())
-        }
-        _ => Err(invalid_input("上课经纬度必须同时提供且位于有效范围")),
+    if BykcSignRequest::valid_coordinates(request.lat, request.lng) {
+        Ok(())
+    } else {
+        Err(invalid_input("上课经纬度必须同时提供且位于有效范围"))
     }
 }
 
@@ -289,4 +287,30 @@ fn invalid_input(message: &str) -> UbaaError {
 #[track_caller]
 fn unavailable(message: &str) -> UbaaError {
     UbaaError::new(ErrorCode::InvalidInput, ErrorKind::Input, true, message)
+}
+
+#[cfg(test)]
+mod coordinates_contract {
+    use super::*;
+
+    #[test]
+    fn 签到坐标成对且两端包含在允许范围() {
+        for (lat, lng, kind, allowed) in [
+            (None, None, 1, true),
+            (Some(-90.0), Some(-180.0), 1, true),
+            (Some(90.0), Some(180.0), 2, true),
+            (Some(90.001), Some(180.0), 2, false),
+            (Some(-90.0), Some(-180.001), 1, false),
+            (Some(0.0), None, 1, false),
+            (None, None, 3, false),
+        ] {
+            let request = BykcSignRequest {
+                course_id: 1,
+                lat,
+                lng,
+                sign_type: kind,
+            };
+            assert_eq!(validate_sign_request(&request).is_ok(), allowed);
+        }
+    }
 }

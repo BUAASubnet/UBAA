@@ -1,9 +1,11 @@
 import 'dart:async';
-
+import 'course_hub.dart';
+import 'campus/account_scope.dart';
 import 'agenda/backend.dart';
 import 'app_service.dart';
 import '../contracts/app_service.dart';
 import 'ihome/service.dart';
+import 'features/spoc/classroom.dart';
 import 'features/spoc/files.dart';
 import 'health_cloud.dart';
 import 'finance/service.dart';
@@ -16,13 +18,16 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_app/src/backend.dart';
-import 'package:ubaa_app/src/bridge/context.dart';
-
+import 'context.dart';
 import '../../runtime.dart'
-    show ControlledRequiredTargetSessionBackend, RequiredRecoveryOperation;
+    show
+        ControlledRequiredTargetSessionBackend,
+        RawDiagnosticsLifecycle,
+        RequiredRecoveryOperation;
 import 'auth/required_session.dart';
 import 'auth/network.dart';
-import 'auth/shared_logout.dart';
+import 'backend_lifecycle.dart';
+import 'contract_version.dart';
 import 'auth/session.dart'
     show
         bridgeAuthStatus,
@@ -30,7 +35,6 @@ import 'auth/session.dart'
         bridgeCancelInteractiveLogin,
         bridgeContinueInteractiveLogin,
         bridgeDiscardInteractiveCaptcha,
-        bridgeDispose,
         bridgeLogin,
         bridgeLoginRequiredRoute,
         bridgeLogout,
@@ -47,7 +51,6 @@ import 'cache/lifecycle.dart'
         bridgeCacheUsage,
         bridgeClearBusinessCache,
         bridgeClearOrRebuildBusinessCache,
-        bridgeOfflineSerial,
         bridgeOpenOfflineAccount,
         bridgeWithOfflineRead;
 import 'features/bykc/reader.dart' show bridgeLoadBykcFeature;
@@ -76,7 +79,8 @@ import 'support/mapping.dart'
         bridgeDateOnly,
         bridgeMapError,
         bridgeToBridgeConnectionMode,
-        bridgeToConnectionMode;
+        bridgeToConnectionMode,
+        bridgeTypedErrorCode;
 import 'write/operations.dart'
     show
         bridgeCommitWrite,
@@ -101,7 +105,6 @@ part 'bridge_backend_auth.dart';
 part 'bridge_backend_read.dart';
 part 'bridge_backend_write.dart';
 
-const _supportedBridgeContractVersion = 83;
 const _previousBridgeContractVersion = 54;
 
 /// 基于 FRB opaque client 的生产后端。
@@ -114,14 +117,18 @@ class BridgeBackend
         BridgeBackendAppService,
         BridgeBackendAuth,
         BridgeBackendRead,
-        BridgeBackendWrite
+        BridgeBackendWrite,
+        BridgeCourseHub,
+        BridgeAccountScopeBackend
     implements
         UbaaBackend,
         RawDiagnosticsBackend,
+        RawDiagnosticsLifecycle,
         AgendaProvider,
         HomeTodoBackend,
         IhomeBackend,
         SpocFilesBackend,
+        ClassroomBackend,
         HealthCloudBackend,
         FinanceBackend,
         CampusAccountBackend,
@@ -137,6 +144,8 @@ class BridgeBackend
         FeatureQueryBackend,
         SigninQrBackend,
         SigninReadbackBackend,
+        SigninScanBackend,
+        IbuaaReauthBackend,
         BykcReadbackBackend,
         LibbookReadbackBackend,
         CgyyCancellationReadbackBackend,
@@ -157,6 +166,7 @@ class BridgeBackend
         ControlledRequiredTargetSessionBackend,
         HomeRecoveryBatchBackend,
         OfflineCacheBackend,
+        HomeCachedReadBackend,
         ProfileCacheBackend,
         CacheManagementBackend,
         CacheRecoveryBackend,
@@ -170,6 +180,7 @@ class BridgeBackend
         ScheduleImportBackend,
         BackendLifecycle,
         SharedAccountBackend,
+        SharedAccountReleaseBackend,
         SharedAccountLogoutBackend,
         AppBootstrapBackend,
         ConfirmedAppServiceAccountBackend,
@@ -182,10 +193,10 @@ class BridgeBackend
   }) : _appService = appService,
        _context = BridgeContext(client, configDirectory: configDirectory) {
     final contractVersion = client.contractVersion();
-    if (contractVersion != _supportedBridgeContractVersion &&
+    if (!isCurrentBridgeContractVersion(contractVersion) &&
         contractVersion != _previousBridgeContractVersion) {
       _appService?.dispose();
-      _disposeIncompatibleBridgeClient(client);
+      unawaited(disposeIncompatibleBridgeClient(client));
       throw const InitializationException(
         InitializationFailure.bridgeIncompatible,
       );
@@ -222,19 +233,17 @@ class BridgeBackend
   @override
   final BridgeContext _context;
   @override
+  BridgeContext get courseHubContext => _context;
+  @override
   BridgeClient get client => _context.client;
   String? get configDirectory => _context.configDirectory;
 
   @override
-  Future<void>? _closing;
-}
-
-void _disposeIncompatibleBridgeClient(BridgeClient client) {
-  try {
-    unawaited(client.dispose().catchError((Object _) {}));
-  } on Object {
-    // 合同已不兼容，释放失败也不能继续启动该 backend。
-  }
+  late final _lifecycle = BridgeBackendLifecycle(
+    _context,
+    agenda: () => agenda,
+    appService: _appService,
+  );
 }
 
 /// 创建生产后端；任何初始化失败都保持明确的不可用状态，不回退到 Demo。

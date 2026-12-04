@@ -102,7 +102,10 @@ impl BridgeClient {
         query: core::LibBookCacheQuery,
     ) -> Result<core::LibBookRefresh, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::LibBook))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             self.ensure_recovery_allowed().await?;
             client
@@ -570,7 +573,7 @@ mod tests {
         // 锁在整个读取期间一直被持有：若读取依赖它就会永久挂起。
         // 上限只用来把挂起变成失败，留足余量避免慢速 Windows runner 的冷启动 I/O 误报。
         let record = tokio::time::timeout(
-            std::time::Duration::from_secs(10),
+            crate::TEST_HANG_TIMEOUT,
             cache.read_libbook_bookings(BridgeConnectionMode::Direct, 1, 20),
         )
         .await

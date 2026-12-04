@@ -16,7 +16,9 @@ impl UbaaClient {
         size: i32,
         all: bool,
     ) -> RoutedResult<BykcCourseCatalogPage> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
+            .await?;
         if page <= 0 || size <= 0 {
             return Err(routed_error(
                 invalid_input("页码和每页数量必须为正数"),
@@ -42,7 +44,9 @@ impl UbaaClient {
     /// # Errors
     /// 参数、路线、会话、主请求或已选补查失败时返回错误。
     pub async fn bykc_course_full_detail(&mut self, id: i64) -> RoutedResult<BykcCourseFullDetail> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
+            .await?;
         if id <= 0 {
             return Err(routed_error(
                 invalid_input("课程标识必须为正数"),

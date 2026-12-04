@@ -1,0 +1,6736 @@
+{
+  "shape": {
+    "$defs": {
+      "actionEligibility": {
+        "enum": [
+          "allowed",
+          "denied",
+          "unknown"
+        ]
+      },
+      "agendaEnvelope": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/agendaLocalCommandSuccess"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "data": {
+                "oneOf": [
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "count": {
+                        "minimum": 0,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "count"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "entries": {
+                        "items": {
+                          "additionalProperties": false,
+                          "properties": {
+                            "completed": {
+                              "type": "boolean"
+                            },
+                            "hidden": {
+                              "type": "boolean"
+                            },
+                            "item": {
+                              "type": "object"
+                            },
+                            "note": {
+                              "type": [
+                                "null",
+                                "string"
+                              ]
+                            },
+                            "timing": {
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "completed",
+                            "hidden",
+                            "item",
+                            "note",
+                            "timing"
+                          ],
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "from": {
+                        "type": "string"
+                      },
+                      "schoolCacheIncluded": {
+                        "type": "boolean"
+                      },
+                      "sources": {
+                        "items": {
+                          "type": "object"
+                        },
+                        "type": "array"
+                      },
+                      "to": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "entries",
+                      "from",
+                      "schoolCacheIncluded",
+                      "sources",
+                      "to"
+                    ],
+                    "type": "object"
+                  },
+                  {
+                    "additionalProperties": false,
+                    "properties": {
+                      "item": {
+                        "$ref": "#/$defs/agendaItem"
+                      }
+                    },
+                    "required": [
+                      "item"
+                    ],
+                    "type": "object"
+                  }
+                ]
+              },
+              "meta": {
+                "additionalProperties": false,
+                "properties": {
+                  "accountState": {
+                    "enum": [
+                      "active",
+                      "unavailable"
+                    ]
+                  },
+                  "feature": {
+                    "const": "agenda"
+                  },
+                  "operation": {
+                    "enum": [
+                      "list",
+                      "show",
+                      "unsynced"
+                    ]
+                  }
+                },
+                "required": [
+                  "accountState",
+                  "feature",
+                  "operation"
+                ],
+                "type": "object"
+              },
+              "ok": {
+                "const": true
+              },
+              "schemaVersion": {
+                "const": 20
+              }
+            },
+            "required": [
+              "data",
+              "meta",
+              "ok",
+              "schemaVersion"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "agenda_busy",
+                      "agenda_capacity",
+                      "agenda_corrupt",
+                      "agenda_unavailable",
+                      "agenda_unsupported_version",
+                      "cache_corrupt",
+                      "cache_key_missing",
+                      "cache_missing",
+                      "invalid_input",
+                      "material_corrupt",
+                      "material_unavailable",
+                      "not_found",
+                      "registration_required",
+                      "stale_identity",
+                      "storage"
+                    ]
+                  },
+                  "kind": {
+                    "const": "local"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "kind",
+                  "message",
+                  "retryable"
+                ],
+                "type": "object"
+              },
+              "meta": {
+                "additionalProperties": false,
+                "properties": {
+                  "accountState": {
+                    "enum": [
+                      "active",
+                      "unavailable"
+                    ]
+                  },
+                  "feature": {
+                    "const": "agenda"
+                  },
+                  "operation": {
+                    "enum": [
+                      "clear",
+                      "complete",
+                      "create",
+                      "delete",
+                      "edit",
+                      "export",
+                      "list",
+                      "overlay_clear",
+                      "overlay_set",
+                      "reopen",
+                      "show",
+                      "unsynced"
+                    ]
+                  }
+                },
+                "required": [
+                  "accountState",
+                  "feature",
+                  "operation"
+                ],
+                "type": "object"
+              },
+              "ok": {
+                "const": false
+              },
+              "schemaVersion": {
+                "const": 20
+              }
+            },
+            "required": [
+              "error",
+              "meta",
+              "ok",
+              "schemaVersion"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "agendaItem": {
+        "additionalProperties": false,
+        "properties": {
+          "completions": {
+            "type": "object"
+          },
+          "content": {
+            "additionalProperties": false,
+            "properties": {
+              "all_day": {
+                "type": "boolean"
+              },
+              "color": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "due": {
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "end": {
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "kind": {
+                "enum": [
+                  "event",
+                  "task"
+                ]
+              },
+              "location": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "notes": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "start": {
+                "type": [
+                  "null",
+                  "object"
+                ]
+              },
+              "title": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "all_day",
+              "color",
+              "due",
+              "end",
+              "kind",
+              "location",
+              "notes",
+              "start",
+              "title"
+            ],
+            "type": "object"
+          },
+          "created_at": {
+            "type": "object"
+          },
+          "deleted_at": {
+            "type": [
+              "null",
+              "object"
+            ]
+          },
+          "exdates": {
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "locally_modified": {
+            "type": "boolean"
+          },
+          "overrides": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "all_day": {
+                  "type": "boolean"
+                },
+                "color": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "due": {
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
+                "end": {
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
+                "kind": {
+                  "enum": [
+                    "event",
+                    "task"
+                  ]
+                },
+                "location": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "notes": {
+                  "type": [
+                    "null",
+                    "string"
+                  ]
+                },
+                "start": {
+                  "type": [
+                    "null",
+                    "object"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "all_day",
+                "color",
+                "due",
+                "end",
+                "kind",
+                "location",
+                "notes",
+                "start",
+                "title"
+              ],
+              "type": "object"
+            },
+            "type": "object"
+          },
+          "rrule": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "updated_at": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "completions",
+          "content",
+          "created_at",
+          "deleted_at",
+          "exdates",
+          "id",
+          "locally_modified",
+          "overrides",
+          "rrule",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "agendaLocalCommandSuccess": {
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "properties": {
+              "data": {
+                "additionalProperties": false,
+                "properties": {
+                  "clearedUnsynced": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "clearedUnsynced"
+                ]
+              },
+              "meta": {
+                "properties": {
+                  "operation": {
+                    "const": "clear"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "data": {
+                "additionalProperties": false,
+                "properties": {
+                  "deleted": {
+                    "const": true
+                  },
+                  "id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "deleted",
+                  "id"
+                ]
+              },
+              "meta": {
+                "properties": {
+                  "operation": {
+                    "const": "delete"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "data": {
+                "additionalProperties": false,
+                "properties": {
+                  "delivery": {
+                    "const": "file"
+                  },
+                  "exportedCount": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "from": {
+                    "type": "string"
+                  },
+                  "schoolCacheIncluded": {
+                    "type": "boolean"
+                  },
+                  "skippedUnknownTimeCount": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "sources": {
+                    "items": {
+                      "type": "object"
+                    },
+                    "type": [
+                      "array",
+                      "null"
+                    ]
+                  },
+                  "to": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "delivery",
+                  "exportedCount",
+                  "from",
+                  "schoolCacheIncluded",
+                  "skippedUnknownTimeCount",
+                  "sources",
+                  "to"
+                ]
+              },
+              "meta": {
+                "properties": {
+                  "operation": {
+                    "const": "export"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "data": {
+                "additionalProperties": false,
+                "properties": {
+                  "item": {
+                    "$ref": "#/$defs/agendaItem"
+                  },
+                  "successorId": {
+                    "$ref": "#/$defs/nullableString"
+                  }
+                },
+                "required": [
+                  "item",
+                  "successorId"
+                ]
+              },
+              "meta": {
+                "properties": {
+                  "operation": {
+                    "const": "edit"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "data": {
+                "additionalProperties": false,
+                "properties": {
+                  "item": {
+                    "$ref": "#/$defs/agendaItem"
+                  }
+                },
+                "required": [
+                  "item"
+                ]
+              },
+              "meta": {
+                "properties": {
+                  "operation": {
+                    "enum": [
+                      "complete",
+                      "create",
+                      "reopen"
+                    ]
+                  }
+                }
+              }
+            }
+          },
+          {
+            "properties": {
+              "data": {
+                "additionalProperties": false,
+                "properties": {
+                  "overlay": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "completed_at": {
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      },
+                      "completion_override": {
+                        "type": "boolean"
+                      },
+                      "deleted_at": {
+                        "type": [
+                          "null",
+                          "object"
+                        ]
+                      },
+                      "hidden": {
+                        "type": "boolean"
+                      },
+                      "key": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "source": {
+                            "type": "string"
+                          },
+                          "upstream_id": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "source",
+                          "upstream_id"
+                        ],
+                        "type": "object"
+                      },
+                      "locally_modified": {
+                        "type": "boolean"
+                      },
+                      "note": {
+                        "$ref": "#/$defs/nullableString"
+                      },
+                      "updated_at": {
+                        "type": "object"
+                      }
+                    },
+                    "required": [
+                      "completed_at",
+                      "completion_override",
+                      "deleted_at",
+                      "hidden",
+                      "key",
+                      "locally_modified",
+                      "note",
+                      "updated_at"
+                    ],
+                    "type": [
+                      "null",
+                      "object"
+                    ]
+                  }
+                },
+                "required": [
+                  "overlay"
+                ]
+              },
+              "meta": {
+                "properties": {
+                  "operation": {
+                    "enum": [
+                      "overlay_clear",
+                      "overlay_set"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "data": {
+            "type": "object"
+          },
+          "meta": {
+            "additionalProperties": false,
+            "properties": {
+              "accountState": {
+                "const": "active"
+              },
+              "feature": {
+                "const": "agenda"
+              },
+              "operation": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "accountState",
+              "feature",
+              "operation"
+            ],
+            "type": "object"
+          },
+          "ok": {
+            "const": true
+          },
+          "schemaVersion": {
+            "const": 20
+          }
+        },
+        "required": [
+          "data",
+          "meta",
+          "ok",
+          "schemaVersion"
+        ],
+        "type": "object"
+      },
+      "agendaRegistration": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "additionalProperties": false,
+                "properties": {
+                  "code": {
+                    "enum": [
+                      "agenda_corrupt",
+                      "cache_corrupt",
+                      "cache_key_missing",
+                      "cache_missing",
+                      "invalid_input",
+                      "material_corrupt",
+                      "material_unavailable",
+                      "not_found",
+                      "registration_required",
+                      "stale_identity",
+                      "storage"
+                    ]
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "retryable": {
+                    "const": false
+                  }
+                },
+                "required": [
+                  "code",
+                  "message",
+                  "retryable"
+                ],
+                "type": "object"
+              },
+              "state": {
+                "const": "failed"
+              }
+            },
+            "required": [
+              "error",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "state": {
+                "const": "ready"
+              }
+            },
+            "required": [
+              "state"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "agendaSyncEnvelope": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "else": {
+              "required": [
+                "error"
+              ]
+            },
+            "if": {
+              "properties": {
+                "ok": {
+                  "const": true
+                }
+              }
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "error"
+                ]
+              },
+              "properties": {
+                "data": {
+                  "properties": {
+                    "status": {
+                      "enum": [
+                        "pending",
+                        "up_to_date"
+                      ]
+                    }
+                  },
+                  "type": "object"
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "additionalProperties": false,
+                "properties": {
+                  "changedCount": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "pendingCount": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "status": {
+                    "enum": [
+                      "conflict",
+                      "failed",
+                      "location_unknown",
+                      "needs_creation",
+                      "outcome_unknown",
+                      "pending",
+                      "unverified",
+                      "up_to_date"
+                    ]
+                  }
+                },
+                "required": [
+                  "changedCount",
+                  "pendingCount",
+                  "status"
+                ],
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "error": {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "authentication",
+                  "input",
+                  "internal",
+                  "local",
+                  "network",
+                  "parse",
+                  "upstream"
+                ]
+              },
+              "message": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "code",
+              "kind",
+              "message",
+              "retryable"
+            ],
+            "type": "object"
+          },
+          "meta": {
+            "additionalProperties": false,
+            "properties": {
+              "feature": {
+                "const": "agenda"
+              },
+              "operation": {
+                "const": "sync"
+              }
+            },
+            "required": [
+              "feature",
+              "operation"
+            ],
+            "type": "object"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "schemaVersion": {
+            "const": 20
+          }
+        },
+        "required": [
+          "data",
+          "meta",
+          "ok",
+          "schemaVersion"
+        ],
+        "type": "object"
+      },
+      "aggregateAuthData": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "readiness": {
+                  "const": "all_ready"
+                }
+              },
+              "required": [
+                "readiness"
+              ]
+            },
+            "then": {
+              "properties": {
+                "routes": {
+                  "prefixItems": [
+                    {
+                      "properties": {
+                        "state": {
+                          "const": "ready"
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "state": {
+                          "const": "ready"
+                        }
+                      }
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "profile"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "readiness": {
+                  "const": "none_ready"
+                }
+              },
+              "required": [
+                "readiness"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "profile"
+                ]
+              },
+              "properties": {
+                "routes": {
+                  "prefixItems": [
+                    {
+                      "properties": {
+                        "state": {
+                          "const": "failed"
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "state": {
+                          "const": "failed"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "readiness": {
+                  "const": "partial"
+                }
+              },
+              "required": [
+                "readiness"
+              ]
+            },
+            "then": {
+              "properties": {
+                "routes": {
+                  "oneOf": [
+                    {
+                      "prefixItems": [
+                        {
+                          "properties": {
+                            "state": {
+                              "const": "failed"
+                            }
+                          }
+                        },
+                        {
+                          "properties": {
+                            "state": {
+                              "const": "ready"
+                            }
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "prefixItems": [
+                        {
+                          "properties": {
+                            "state": {
+                              "const": "ready"
+                            }
+                          }
+                        },
+                        {
+                          "properties": {
+                            "state": {
+                              "const": "failed"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "profile"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "profile": {
+            "$ref": "#/$defs/userProfile"
+          },
+          "readiness": {
+            "enum": [
+              "all_ready",
+              "none_ready",
+              "partial"
+            ]
+          },
+          "routes": {
+            "$ref": "#/$defs/routePair"
+          }
+        },
+        "required": [
+          "readiness",
+          "routes"
+        ],
+        "type": "object"
+      },
+      "aggregateAuthEnvelope": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "else": {
+              "properties": {
+                "data": {
+                  "properties": {
+                    "readiness": {
+                      "const": "none_ready"
+                    }
+                  }
+                },
+                "error": {
+                  "$ref": "#/$defs/error"
+                }
+              },
+              "required": [
+                "error"
+              ]
+            },
+            "if": {
+              "properties": {
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "error"
+                ]
+              },
+              "properties": {
+                "data": {
+                  "properties": {
+                    "readiness": {
+                      "enum": [
+                        "all_ready",
+                        "partial"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "agendaRegistration": {
+            "$ref": "#/$defs/agendaRegistration"
+          },
+          "data": {
+            "$ref": "#/$defs/aggregateAuthData"
+          },
+          "error": {
+            "$ref": "#/$defs/error"
+          },
+          "meta": {
+            "$ref": "#/$defs/aggregateMeta"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "schemaVersion": {
+            "const": 20
+          }
+        },
+        "required": [
+          "data",
+          "meta",
+          "ok",
+          "schemaVersion"
+        ],
+        "type": "object"
+      },
+      "aggregateLogoutData": {
+        "additionalProperties": false,
+        "properties": {
+          "loggedOut": {
+            "const": true
+          },
+          "routes": {
+            "$ref": "#/$defs/aggregateLogoutRoutePair"
+          }
+        },
+        "required": [
+          "loggedOut",
+          "routes"
+        ],
+        "type": "object"
+      },
+      "aggregateLogoutEnvelope": {
+        "additionalProperties": false,
+        "properties": {
+          "data": {
+            "$ref": "#/$defs/aggregateLogoutData"
+          },
+          "meta": {
+            "$ref": "#/$defs/aggregateMeta"
+          },
+          "ok": {
+            "const": true
+          },
+          "schemaVersion": {
+            "const": 20
+          }
+        },
+        "required": [
+          "data",
+          "meta",
+          "ok",
+          "schemaVersion"
+        ],
+        "type": "object"
+      },
+      "aggregateLogoutRoutePair": {
+        "items": false,
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "route": {
+                "const": "direct"
+              },
+              "state": {
+                "const": "logged_out"
+              }
+            },
+            "required": [
+              "route",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "route": {
+                "const": "webvpn"
+              },
+              "state": {
+                "const": "logged_out"
+              }
+            },
+            "required": [
+              "route",
+              "state"
+            ],
+            "type": "object"
+          }
+        ],
+        "type": "array"
+      },
+      "aggregateMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "feature": {
+            "const": "auth"
+          },
+          "resolvedRoutes": {
+            "items": false,
+            "maxItems": 2,
+            "minItems": 2,
+            "prefixItems": [
+              {
+                "const": "direct"
+              },
+              {
+                "const": "webvpn"
+              }
+            ],
+            "type": "array"
+          },
+          "routePolicy": {
+            "$ref": "#/$defs/routePolicy"
+          }
+        },
+        "required": [
+          "feature",
+          "resolvedRoutes",
+          "routePolicy"
+        ],
+        "type": "object"
+      },
+      "authRoutedData": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/authStatus"
+          },
+          {
+            "$ref": "#/$defs/routedLogoutData"
+          },
+          {
+            "$ref": "#/$defs/userProfile"
+          }
+        ]
+      },
+      "authStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "authenticatedAt": {
+            "$ref": "#/$defs/i64"
+          },
+          "lastActivity": {
+            "$ref": "#/$defs/i64"
+          },
+          "user": {
+            "$ref": "#/$defs/userProfile"
+          }
+        },
+        "required": [
+          "authenticatedAt",
+          "lastActivity",
+          "user"
+        ],
+        "type": "object"
+      },
+      "bhpanData": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "batch": {
+                "type": "boolean"
+              },
+              "bytes": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "destination": {
+                "type": "string"
+              },
+              "operation": {
+                "const": "downloaded"
+              }
+            },
+            "required": [
+              "batch",
+              "bytes",
+              "destination",
+              "operation"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "item": {
+                "$ref": "#/$defs/bhpanEntry"
+              },
+              "operation": {
+                "const": "stat"
+              },
+              "size": {
+                "additionalProperties": false,
+                "properties": {
+                  "bytes": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "files": {
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "folders": {
+                    "minimum": 0,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "bytes",
+                  "files",
+                  "folders"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "item",
+              "operation",
+              "size"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "item": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/bhpanEntry"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "operation": {
+                "const": "write"
+              },
+              "share": {
+                "anyOf": [
+                  {
+                    "$ref": "#/$defs/bhpanShare"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            },
+            "required": [
+              "item",
+              "operation",
+              "share"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "items": {
+                "items": {
+                  "$ref": "#/$defs/bhpanEntry"
+                },
+                "type": "array"
+              },
+              "operation": {
+                "const": "entries"
+              },
+              "range": {
+                "enum": [
+                  "first_hundred",
+                  "unknown"
+                ]
+              }
+            },
+            "required": [
+              "items",
+              "operation",
+              "range"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "operation": {
+                "const": "suggested_name"
+              }
+            },
+            "required": [
+              "name",
+              "operation"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "operation": {
+                "const": "download_preparation"
+              },
+              "preparation": {
+                "additionalProperties": false,
+                "properties": {
+                  "batch": {
+                    "type": "boolean"
+                  },
+                  "destination_verified": {
+                    "const": false
+                  },
+                  "header_names": {
+                    "items": {
+                      "type": "string"
+                    },
+                    "type": "array"
+                  },
+                  "host": {
+                    "type": "string"
+                  },
+                  "method": {
+                    "const": "GET"
+                  },
+                  "port": {
+                    "maximum": 65535,
+                    "minimum": 1,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "batch",
+                  "destination_verified",
+                  "header_names",
+                  "host",
+                  "method",
+                  "port"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "operation",
+              "preparation"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "operation": {
+                "const": "login"
+              }
+            },
+            "required": [
+              "operation"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "operation": {
+                "const": "shares"
+              },
+              "shares": {
+                "items": {
+                  "$ref": "#/$defs/bhpanShare"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "operation",
+              "shares"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "bhpanEntry": {
+        "additionalProperties": false,
+        "properties": {
+          "bytes": {
+            "anyOf": [
+              {
+                "minimum": 0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "enum": [
+              "file",
+              "folder"
+            ]
+          },
+          "locator": {
+            "type": "string"
+          },
+          "modified_at": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "personal",
+              "received_share",
+              "recycle"
+            ]
+          }
+        },
+        "required": [
+          "bytes",
+          "created_at",
+          "kind",
+          "locator",
+          "modified_at",
+          "name",
+          "scope"
+        ],
+        "type": "object"
+      },
+      "bhpanShare": {
+        "additionalProperties": false,
+        "properties": {
+          "can_update": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "limited_times": {
+            "type": "integer"
+          },
+          "link": {
+            "type": "string"
+          },
+          "password_required": {
+            "type": "boolean"
+          },
+          "permissions": {
+            "items": {
+              "enum": [
+                "create",
+                "display",
+                "download",
+                "modify",
+                "preview"
+              ]
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "can_update",
+          "expires_at",
+          "limited_times",
+          "link",
+          "password_required",
+          "permissions",
+          "title"
+        ],
+        "type": "object"
+      },
+      "bykcActionResult": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message"
+        ],
+        "type": "object"
+      },
+      "bykcChosenCourse": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/bykcCourseCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checkin": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "courseCancelEndDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseEndDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseId": {
+            "$ref": "#/$defs/i64"
+          },
+          "courseName": {
+            "type": "string"
+          },
+          "coursePosition": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseSignType": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "courseStartDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseTeacher": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "deselectEligibility": {
+            "$ref": "#/$defs/actionEligibility"
+          },
+          "homework": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "homeworkAttachmentName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "homeworkAttachmentPath": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "id": {
+            "$ref": "#/$defs/i64"
+          },
+          "pass": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "score": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "selectDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "signConfig": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/bykcSignConfig"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signEligibility": {
+            "$ref": "#/$defs/actionEligibility"
+          },
+          "signInfo": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "signOutEligibility": {
+            "$ref": "#/$defs/actionEligibility"
+          },
+          "subCategory": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/bykcCourseSubCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "category",
+          "checkin",
+          "courseCancelEndDate",
+          "courseEndDate",
+          "courseId",
+          "courseName",
+          "coursePosition",
+          "courseSignType",
+          "courseStartDate",
+          "courseTeacher",
+          "deselectEligibility",
+          "homework",
+          "homeworkAttachmentName",
+          "homeworkAttachmentPath",
+          "id",
+          "pass",
+          "score",
+          "selectDate",
+          "signConfig",
+          "signEligibility",
+          "signInfo",
+          "signOutEligibility",
+          "subCategory"
+        ],
+        "type": "object"
+      },
+      "bykcCourse": {
+        "additionalProperties": false,
+        "properties": {
+          "courseCancelEndDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseCurrentCount": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "courseEndDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseMaxCount": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "courseName": {
+            "type": "string"
+          },
+          "coursePosition": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseSelectEndDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseSelectStartDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseStartDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseTeacher": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "deselectEligibility": {
+            "$ref": "#/$defs/actionEligibility"
+          },
+          "id": {
+            "$ref": "#/$defs/i64"
+          },
+          "selectEligibility": {
+            "$ref": "#/$defs/actionEligibility"
+          },
+          "selected": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/$defs/bykcCourseStatus"
+          }
+        },
+        "required": [
+          "courseCancelEndDate",
+          "courseCurrentCount",
+          "courseEndDate",
+          "courseMaxCount",
+          "courseName",
+          "coursePosition",
+          "courseSelectEndDate",
+          "courseSelectStartDate",
+          "courseStartDate",
+          "courseTeacher",
+          "deselectEligibility",
+          "id",
+          "selectEligibility",
+          "selected",
+          "status"
+        ],
+        "type": "object"
+      },
+      "bykcCourseCategory": {
+        "enum": [
+          "博雅课程",
+          "未知分类"
+        ]
+      },
+      "bykcCoursePage": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "items": {
+              "$ref": "#/$defs/bykcCourse"
+            },
+            "type": "array"
+          },
+          "number": {
+            "$ref": "#/$defs/i32"
+          },
+          "size": {
+            "$ref": "#/$defs/i32"
+          },
+          "totalElements": {
+            "$ref": "#/$defs/i32"
+          },
+          "totalPages": {
+            "$ref": "#/$defs/i32"
+          }
+        },
+        "required": [
+          "content",
+          "number",
+          "size",
+          "totalElements",
+          "totalPages"
+        ],
+        "type": "object"
+      },
+      "bykcCourseStatus": {
+        "enum": [
+          "available",
+          "ended",
+          "expired",
+          "full",
+          "preview",
+          "selected"
+        ]
+      },
+      "bykcCourseSubCategory": {
+        "enum": [
+          "其他方面",
+          "劳动教育",
+          "安全健康",
+          "德育",
+          "未知类型",
+          "美育"
+        ]
+      },
+      "bykcRoutedData": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/bykcActionResult"
+          },
+          {
+            "$ref": "#/$defs/bykcCourse"
+          },
+          {
+            "$ref": "#/$defs/bykcCoursePage"
+          },
+          {
+            "$ref": "#/$defs/bykcStatistics"
+          },
+          {
+            "$ref": "#/$defs/bykcUserProfile"
+          },
+          {
+            "items": {
+              "$ref": "#/$defs/bykcChosenCourse"
+            },
+            "type": "array"
+          }
+        ]
+      },
+      "bykcSignConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "signEndDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "signOutEndDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "signOutStartDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "signPoints": {
+            "items": {
+              "$ref": "#/$defs/bykcSignPoint"
+            },
+            "type": "array"
+          },
+          "signStartDate": {
+            "$ref": "#/$defs/nullableString"
+          }
+        },
+        "required": [
+          "signEndDate",
+          "signOutEndDate",
+          "signOutStartDate",
+          "signPoints",
+          "signStartDate"
+        ],
+        "type": "object"
+      },
+      "bykcSignPoint": {
+        "additionalProperties": false,
+        "properties": {
+          "lat": {
+            "type": "number"
+          },
+          "lng": {
+            "type": "number"
+          },
+          "radius": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "lat",
+          "lng",
+          "radius"
+        ],
+        "type": "object"
+      },
+      "bykcStatistic": {
+        "additionalProperties": false,
+        "properties": {
+          "categoryName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "passedCount": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "qualified": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "requiredCount": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subCategoryName": {
+            "$ref": "#/$defs/nullableString"
+          }
+        },
+        "required": [
+          "categoryName",
+          "passedCount",
+          "qualified",
+          "requiredCount",
+          "subCategoryName"
+        ],
+        "type": "object"
+      },
+      "bykcStatistics": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "items": {
+              "$ref": "#/$defs/bykcStatistic"
+            },
+            "type": "array"
+          },
+          "totalValidCount": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "categories",
+          "totalValidCount"
+        ],
+        "type": "object"
+      },
+      "bykcUserProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "collegeName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "employeeId": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "id": {
+            "$ref": "#/$defs/i64"
+          },
+          "realName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "studentNo": {
+            "$ref": "#/$defs/nullableString"
+          }
+        },
+        "required": [
+          "collegeName",
+          "employeeId",
+          "id",
+          "realName",
+          "studentNo"
+        ],
+        "type": "object"
+      },
+      "campusAmount": {
+        "additionalProperties": false,
+        "properties": {
+          "unit": {
+            "maxLength": 16,
+            "type": "string"
+          },
+          "value": {
+            "maxLength": 64,
+            "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit",
+          "value"
+        ],
+        "type": "object"
+      },
+      "campusAmountMetric": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/error"
+              },
+              "fetchedAt": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "const": "failure"
+              }
+            },
+            "required": [
+              "error",
+              "fetchedAt",
+              "status"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "fetchedAt": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "const": "success"
+              },
+              "value": {
+                "$ref": "#/$defs/campusAmount"
+              }
+            },
+            "required": [
+              "fetchedAt",
+              "status",
+              "value"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "campusCountMetric": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "error": {
+                "$ref": "#/$defs/error"
+              },
+              "fetchedAt": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "const": "failure"
+              }
+            },
+            "required": [
+              "error",
+              "fetchedAt",
+              "status"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "fetchedAt": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "status": {
+                "const": "success"
+              },
+              "value": {
+                "maximum": 18446744073709551615,
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "fetchedAt",
+              "status",
+              "value"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "campusMetrics": {
+        "additionalProperties": false,
+        "properties": {
+          "borrowedBooks": {
+            "$ref": "#/$defs/campusCountMetric"
+          },
+          "cardBalance": {
+            "$ref": "#/$defs/campusAmountMetric"
+          },
+          "cloudStorageRemaining": {
+            "$ref": "#/$defs/campusAmountMetric"
+          },
+          "networkBalance": {
+            "$ref": "#/$defs/campusAmountMetric"
+          },
+          "unreadMail": {
+            "$ref": "#/$defs/campusCountMetric"
+          }
+        },
+        "required": [
+          "borrowedBooks",
+          "cardBalance",
+          "cloudStorageRemaining",
+          "networkBalance",
+          "unreadMail"
+        ],
+        "type": "object"
+      },
+      "cgyyCancelOrderResult": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "const": "研讨室订单已取消"
+          },
+          "success": {
+            "const": true
+          }
+        },
+        "required": [
+          "message",
+          "success"
+        ],
+        "type": "object"
+      },
+      "cgyyCancelOrderTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "$ref": "#/$defs/positiveI32"
+          }
+        },
+        "required": [
+          "orderId"
+        ],
+        "type": "object"
+      },
+      "cgyyDayInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "availableDates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "reservationDate": {
+            "type": "string"
+          },
+          "reservationTotalNum": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spaces": {
+            "items": {
+              "$ref": "#/$defs/cgyySpaceAvailability"
+            },
+            "type": "array"
+          },
+          "timeSlots": {
+            "items": {
+              "$ref": "#/$defs/cgyyTimeSlot"
+            },
+            "type": "array"
+          },
+          "venueSiteId": {
+            "$ref": "#/$defs/i32"
+          }
+        },
+        "required": [
+          "availableDates",
+          "reservationDate",
+          "reservationTotalNum",
+          "spaces",
+          "timeSlots",
+          "venueSiteId"
+        ],
+        "type": "object"
+      },
+      "cgyyLockCode": {
+        "additionalProperties": false,
+        "properties": {
+          "available": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available"
+        ],
+        "type": "object"
+      },
+      "cgyyOrder": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "else": {
+              "properties": {
+                "cancelTarget": {
+                  "type": "null"
+                }
+              },
+              "required": [
+                "cancelTarget"
+              ]
+            },
+            "if": {
+              "properties": {
+                "cancelEligibility": {
+                  "const": "allowed"
+                }
+              },
+              "required": [
+                "cancelEligibility"
+              ]
+            },
+            "then": {
+              "properties": {
+                "cancelTarget": {
+                  "$ref": "#/$defs/cgyyCancelOrderTarget"
+                }
+              },
+              "required": [
+                "cancelTarget"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "cancelledTarget": {
+                  "type": "object"
+                }
+              },
+              "required": [
+                "cancelledTarget"
+              ]
+            },
+            "then": {
+              "properties": {
+                "cancelEligibility": {
+                  "const": "denied"
+                },
+                "cancelTarget": {
+                  "type": "null"
+                },
+                "orderStatus": {
+                  "const": 2
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "activityContent": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "campusName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "cancelEligibility": {
+            "$ref": "#/$defs/actionEligibility"
+          },
+          "cancelTarget": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/cgyyCancelOrderTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "cancelledTarget": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/cgyyCancelOrderTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "checkContent": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "checkStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "handleReason": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "id": {
+            "$ref": "#/$defs/i32"
+          },
+          "joinerNum": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "joiners": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "orderStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phone": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "purposeType": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purposeTypeName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "remark": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "reservationDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "reservationDateDetail": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "reservationEndDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "reservationStartDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "siteName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "theme": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "tradeNo": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "venueName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "venueSiteId": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "venueSpaceName": {
+            "$ref": "#/$defs/nullableString"
+          }
+        },
+        "required": [
+          "activityContent",
+          "campusName",
+          "cancelEligibility",
+          "cancelTarget",
+          "cancelledTarget",
+          "checkContent",
+          "checkStatus",
+          "handleReason",
+          "id",
+          "joinerNum",
+          "joiners",
+          "orderStatus",
+          "payStatus",
+          "phone",
+          "purposeType",
+          "purposeTypeName",
+          "remark",
+          "reservationDate",
+          "reservationDateDetail",
+          "reservationEndDate",
+          "reservationStartDate",
+          "siteName",
+          "theme",
+          "tradeNo",
+          "venueName",
+          "venueSiteId",
+          "venueSpaceName"
+        ],
+        "type": "object"
+      },
+      "cgyyOrdersPage": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "items": {
+              "$ref": "#/$defs/cgyyOrder"
+            },
+            "type": "array"
+          },
+          "number": {
+            "$ref": "#/$defs/i32"
+          },
+          "size": {
+            "$ref": "#/$defs/i32"
+          },
+          "totalElements": {
+            "$ref": "#/$defs/i32"
+          },
+          "totalPages": {
+            "$ref": "#/$defs/i32"
+          }
+        },
+        "required": [
+          "content",
+          "number",
+          "size",
+          "totalElements",
+          "totalPages"
+        ],
+        "type": "object"
+      },
+      "cgyyPurposeType": {
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "$ref": "#/$defs/i32"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "name"
+        ],
+        "type": "object"
+      },
+      "cgyyReservationReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "orderId": {
+            "$ref": "#/$defs/positiveI32"
+          },
+          "orderStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reservationDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "venueSiteId": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/positiveI32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "orderId",
+          "orderStatus",
+          "reservationDate",
+          "venueSiteId"
+        ],
+        "type": "object"
+      },
+      "cgyyReservationResult": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "success": {
+                  "const": false
+                }
+              },
+              "required": [
+                "success"
+              ]
+            },
+            "then": {
+              "properties": {
+                "receipt": {
+                  "type": "null"
+                }
+              },
+              "required": [
+                "receipt"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "receipt": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/cgyyReservationReceipt"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "receipt",
+          "success"
+        ],
+        "type": "object"
+      },
+      "cgyyReservationTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "reservationDate": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "spaceId": {
+            "$ref": "#/$defs/positiveI32"
+          },
+          "timeId": {
+            "$ref": "#/$defs/positiveI32"
+          },
+          "timeOrdinal": {
+            "$ref": "#/$defs/nonnegativeI32"
+          },
+          "venueSiteId": {
+            "$ref": "#/$defs/positiveI32"
+          },
+          "venueSpaceGroupId": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/positiveI32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "reservationDate",
+          "spaceId",
+          "timeId",
+          "timeOrdinal",
+          "venueSiteId",
+          "venueSpaceGroupId"
+        ],
+        "type": "object"
+      },
+      "cgyyRoutedData": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/cgyyCancelOrderResult"
+          },
+          {
+            "$ref": "#/$defs/cgyyDayInfo"
+          },
+          {
+            "$ref": "#/$defs/cgyyLockCode"
+          },
+          {
+            "$ref": "#/$defs/cgyyOrder"
+          },
+          {
+            "$ref": "#/$defs/cgyyOrdersPage"
+          },
+          {
+            "$ref": "#/$defs/cgyyReservationResult"
+          },
+          {
+            "items": {
+              "$ref": "#/$defs/cgyyPurposeType"
+            },
+            "type": "array"
+          },
+          {
+            "items": {
+              "$ref": "#/$defs/cgyyVenueSite"
+            },
+            "type": "array"
+          }
+        ]
+      },
+      "cgyySlotStatus": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "else": {
+              "properties": {
+                "reservationTarget": {
+                  "type": "null"
+                }
+              },
+              "required": [
+                "reservationTarget"
+              ]
+            },
+            "if": {
+              "properties": {
+                "reservationEligibility": {
+                  "const": "allowed"
+                }
+              },
+              "required": [
+                "reservationEligibility"
+              ]
+            },
+            "then": {
+              "properties": {
+                "reservationTarget": {
+                  "$ref": "#/$defs/cgyyReservationTarget"
+                }
+              },
+              "required": [
+                "reservationTarget"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "alreadyNum": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "orderId": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reservationEligibility": {
+            "$ref": "#/$defs/actionEligibility"
+          },
+          "reservationStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reservationTarget": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/cgyyReservationTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "takeUp": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "takeUpExplain": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "timeId": {
+            "$ref": "#/$defs/i32"
+          },
+          "tradeNo": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "useNum": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "alreadyNum",
+          "endDate",
+          "orderId",
+          "reservationEligibility",
+          "reservationStatus",
+          "reservationTarget",
+          "startDate",
+          "takeUp",
+          "takeUpExplain",
+          "timeId",
+          "tradeNo",
+          "useNum"
+        ],
+        "type": "object"
+      },
+      "cgyySpaceAvailability": {
+        "additionalProperties": false,
+        "properties": {
+          "slots": {
+            "items": {
+              "$ref": "#/$defs/cgyySlotStatus"
+            },
+            "type": "array"
+          },
+          "spaceId": {
+            "$ref": "#/$defs/i32"
+          },
+          "spaceName": {
+            "type": "string"
+          },
+          "venueSiteId": {
+            "$ref": "#/$defs/i32"
+          },
+          "venueSpaceGroupId": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "slots",
+          "spaceId",
+          "spaceName",
+          "venueSiteId",
+          "venueSpaceGroupId"
+        ],
+        "type": "object"
+      },
+      "cgyyTimeSlot": {
+        "additionalProperties": false,
+        "properties": {
+          "beginTime": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/$defs/i32"
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "beginTime",
+          "endTime",
+          "id",
+          "label"
+        ],
+        "type": "object"
+      },
+      "cgyyVenueSite": {
+        "additionalProperties": false,
+        "properties": {
+          "campusName": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/$defs/i32"
+          },
+          "openEndDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "openStartDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "reservationSpaceCount": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seatCount": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "siteName": {
+            "type": "string"
+          },
+          "siteTelephone": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "venueName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "campusName",
+          "id",
+          "openEndDate",
+          "openStartDate",
+          "reservationSpaceCount",
+          "seatCount",
+          "siteName",
+          "siteTelephone",
+          "venueName"
+        ],
+        "type": "object"
+      },
+      "classroomInfo": {
+        "additionalProperties": false,
+        "properties": {
+          "availableSections": {
+            "type": "string"
+          },
+          "floorId": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "availableSections",
+          "floorId",
+          "id",
+          "name"
+        ],
+        "type": "object"
+      },
+      "classroomQuery": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/$defs/i32"
+          },
+          "floors": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/$defs/classroomInfo"
+              },
+              "type": "array"
+            },
+            "type": "object"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "floors",
+          "message"
+        ],
+        "type": "object"
+      },
+      "courseClass": {
+        "additionalProperties": false,
+        "properties": {
+          "beginSection": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "beginTime": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "color": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseCode": {
+            "type": "string"
+          },
+          "courseName": {
+            "type": "string"
+          },
+          "courseSerialNo": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "credit": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "dayOfWeek": {
+            "anyOf": [
+              {
+                "maximum": 7,
+                "minimum": 1,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endSection": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endTime": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "placeName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "teachingTarget": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "weeksAndTeachers": {
+            "$ref": "#/$defs/nullableString"
+          }
+        },
+        "required": [
+          "beginSection",
+          "beginTime",
+          "color",
+          "courseCode",
+          "courseName",
+          "courseSerialNo",
+          "credit",
+          "dayOfWeek",
+          "endSection",
+          "endTime",
+          "placeName",
+          "teachingTarget",
+          "weeksAndTeachers"
+        ],
+        "type": "object"
+      },
+      "directRouteResult": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/routeResult"
+          },
+          {
+            "properties": {
+              "route": {
+                "const": "direct"
+              }
+            }
+          }
+        ]
+      },
+      "error": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/$defs/errorCode"
+          },
+          "kind": {
+            "$ref": "#/$defs/errorKind"
+          },
+          "message": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "kind",
+          "message",
+          "retryable"
+        ],
+        "type": "object"
+      },
+      "errorCode": {
+        "enum": [
+          "authentication_required",
+          "business_rejected",
+          "business_unavailable",
+          "internal_error",
+          "invalid_credentials",
+          "invalid_input",
+          "network_error",
+          "outcome_unknown",
+          "parse_error",
+          "password_risk_confirmation_failed",
+          "permission_denied",
+          "timeout",
+          "unsupported",
+          "update_required",
+          "upstream_changed",
+          "upstream_unavailable"
+        ]
+      },
+      "errorKind": {
+        "enum": [
+          "authentication",
+          "input",
+          "internal",
+          "network",
+          "parse",
+          "upstream"
+        ]
+      },
+      "evaluationBatchResult": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "else": {
+              "properties": {
+                "items": {
+                  "items": {
+                    "properties": {
+                      "outcome": {
+                        "enum": [
+                          "failure",
+                          "success",
+                          "unattempted"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "outcome"
+                    ]
+                  }
+                }
+              }
+            },
+            "if": {
+              "properties": {
+                "outcomeUnknown": {
+                  "const": true
+                }
+              },
+              "required": [
+                "outcomeUnknown"
+              ]
+            },
+            "then": {
+              "properties": {
+                "items": {
+                  "contains": {
+                    "properties": {
+                      "outcome": {
+                        "const": "outcomeUnknown"
+                      }
+                    },
+                    "required": [
+                      "outcome"
+                    ]
+                  }
+                },
+                "success": {
+                  "const": false
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "success": {
+                  "const": true
+                }
+              },
+              "required": [
+                "success"
+              ]
+            },
+            "then": {
+              "properties": {
+                "items": {
+                  "items": {
+                    "properties": {
+                      "outcome": {
+                        "const": "success"
+                      }
+                    },
+                    "required": [
+                      "outcome"
+                    ]
+                  }
+                },
+                "outcomeUnknown": {
+                  "const": false
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/$defs/evaluationCourseResult"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "outcomeUnknown": {
+            "type": "boolean"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "outcomeUnknown",
+          "success"
+        ],
+        "type": "object"
+      },
+      "evaluationCourse": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "else": {
+              "properties": {
+                "submitTarget": {
+                  "type": "null"
+                }
+              }
+            },
+            "if": {
+              "properties": {
+                "submitEligibility": {
+                  "const": "allowed"
+                }
+              },
+              "required": [
+                "submitEligibility"
+              ]
+            },
+            "then": {
+              "properties": {
+                "submitTarget": {
+                  "$ref": "#/$defs/evaluationSubmitTarget"
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "bpmc": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "isEvaluated": {
+            "type": "boolean"
+          },
+          "kcmc": {
+            "type": "string"
+          },
+          "submitEligibility": {
+            "$ref": "#/$defs/actionEligibility"
+          },
+          "submitTarget": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/evaluationSubmitTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "bpmc",
+          "id",
+          "isEvaluated",
+          "kcmc",
+          "submitEligibility",
+          "submitTarget"
+        ],
+        "type": "object"
+      },
+      "evaluationCourseOutcome": {
+        "enum": [
+          "failure",
+          "outcomeUnknown",
+          "success",
+          "unattempted"
+        ]
+      },
+      "evaluationCourseResult": {
+        "additionalProperties": false,
+        "properties": {
+          "courseName": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "outcome": {
+            "$ref": "#/$defs/evaluationCourseOutcome"
+          },
+          "target": {
+            "$ref": "#/$defs/evaluationSubmitTarget"
+          }
+        },
+        "required": [
+          "courseName",
+          "message",
+          "outcome",
+          "target"
+        ],
+        "type": "object"
+      },
+      "evaluationCoursesResponse": {
+        "additionalProperties": false,
+        "properties": {
+          "courses": {
+            "items": {
+              "$ref": "#/$defs/evaluationCourse"
+            },
+            "type": "array"
+          },
+          "progress": {
+            "$ref": "#/$defs/evaluationProgress"
+          }
+        },
+        "required": [
+          "courses",
+          "progress"
+        ],
+        "type": "object"
+      },
+      "evaluationProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "evaluatedCourses": {
+            "$ref": "#/$defs/i32"
+          },
+          "pendingCourses": {
+            "$ref": "#/$defs/i32"
+          },
+          "totalCourses": {
+            "$ref": "#/$defs/i32"
+          }
+        },
+        "required": [
+          "evaluatedCourses",
+          "pendingCourses",
+          "totalCourses"
+        ],
+        "type": "object"
+      },
+      "evaluationRoutedData": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/evaluationBatchResult",
+            "properties": {
+              "items": {
+                "items": {
+                  "properties": {
+                    "outcome": {
+                      "enum": [
+                        "failure",
+                        "success"
+                      ]
+                    }
+                  }
+                }
+              },
+              "outcomeUnknown": {
+                "const": false
+              }
+            }
+          },
+          {
+            "$ref": "#/$defs/evaluationCoursesResponse"
+          },
+          {
+            "items": {
+              "$ref": "#/$defs/evaluationCourse"
+            },
+            "type": "array"
+          }
+        ]
+      },
+      "evaluationSubmitTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "bpdm": {
+            "anyOf": [
+              {
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kcdm": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "rwid": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "wjid": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "bpdm",
+          "kcdm",
+          "rwid",
+          "wjid"
+        ],
+        "type": "object"
+      },
+      "exam": {
+        "additionalProperties": false,
+        "properties": {
+          "courseName": {
+            "type": "string"
+          },
+          "courseNo": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "endTime": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "examDate": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "examPlace": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "examSeatNo": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "examStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "examTimeDescription": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "examType": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "startTime": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "taskId": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "week": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "courseName",
+          "courseNo",
+          "endTime",
+          "examDate",
+          "examPlace",
+          "examSeatNo",
+          "examStatus",
+          "examTimeDescription",
+          "examType",
+          "startTime",
+          "taskId",
+          "week"
+        ],
+        "type": "object"
+      },
+      "examArrangement": {
+        "additionalProperties": false,
+        "properties": {
+          "arranged": {
+            "items": {
+              "$ref": "#/$defs/exam"
+            },
+            "type": "array"
+          },
+          "notArranged": {
+            "items": {
+              "$ref": "#/$defs/exam"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "arranged",
+          "notArranged"
+        ],
+        "type": "object"
+      },
+      "feature": {
+        "enum": [
+          "auth",
+          "bhpan",
+          "bykc",
+          "cgyy",
+          "classroom",
+          "cli",
+          "evaluation",
+          "exam",
+          "finance",
+          "grades",
+          "ihome",
+          "judge",
+          "libbook",
+          "network",
+          "portal",
+          "schedule",
+          "signin",
+          "spoc",
+          "user",
+          "ygdk"
+        ]
+      },
+      "financeIncome": {
+        "additionalProperties": false,
+        "properties": {
+          "amountCents": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "department": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "month": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "paidCents": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "project": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "projectCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "projectName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "recordedDate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "taxCents": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "taxRate": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "year": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "amountCents",
+          "department",
+          "description",
+          "id",
+          "month",
+          "paidCents",
+          "project",
+          "projectCode",
+          "projectName",
+          "recordedDate",
+          "taxCents",
+          "taxRate",
+          "year"
+        ],
+        "type": "object"
+      },
+      "financeIncomes": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "$ref": "#/$defs/financeIncome"
+            },
+            "type": "array"
+          },
+          "total": {
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "total"
+        ],
+        "type": "object"
+      },
+      "grade": {
+        "additionalProperties": false,
+        "properties": {
+          "courseCode": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseType": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "credit": {
+            "type": [
+              "null",
+              "number"
+            ]
+          },
+          "gradePoint": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "score": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "scoreType": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "termCode": {
+            "$ref": "#/$defs/nullableString"
+          }
+        },
+        "required": [
+          "courseCode",
+          "courseName",
+          "courseType",
+          "credit",
+          "gradePoint",
+          "score",
+          "scoreType",
+          "termCode"
+        ],
+        "type": "object"
+      },
+      "gradeData": {
+        "additionalProperties": false,
+        "properties": {
+          "grades": {
+            "items": {
+              "$ref": "#/$defs/grade"
+            },
+            "type": "array"
+          },
+          "statistics": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/gradeStatistics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termCode": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "grades",
+          "statistics",
+          "termCode"
+        ],
+        "type": "object"
+      },
+      "gradeOverview": {
+        "additionalProperties": false,
+        "properties": {
+          "grades": {
+            "items": {
+              "$ref": "#/$defs/grade"
+            },
+            "type": "array"
+          },
+          "graduate": {
+            "type": "boolean"
+          },
+          "statistics": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/gradeStatistics"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/$defs/gradeTermStatistics"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "grades",
+          "graduate",
+          "statistics",
+          "terms"
+        ],
+        "type": "object"
+      },
+      "gradeStatistics": {
+        "additionalProperties": false,
+        "properties": {
+          "averageCredits": {
+            "type": "number"
+          },
+          "averageScore": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "gpa": {
+            "anyOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "gpaCredits": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "averageCredits",
+          "averageScore",
+          "gpa",
+          "gpaCredits"
+        ],
+        "type": "object"
+      },
+      "gradeTermStatistics": {
+        "additionalProperties": false,
+        "properties": {
+          "statistics": {
+            "$ref": "#/$defs/gradeStatistics"
+          },
+          "termCode": {
+            "type": "string"
+          },
+          "termName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "statistics",
+          "termCode",
+          "termName"
+        ],
+        "type": "object"
+      },
+      "i32": {
+        "maximum": 2147483647,
+        "minimum": -2147483648,
+        "type": "integer"
+      },
+      "i64": {
+        "maximum": 9223372036854775807,
+        "minimum": -9223372036854775808,
+        "type": "integer"
+      },
+      "ihomeAppeal": {
+        "additionalProperties": false,
+        "properties": {
+          "category": {
+            "type": "string"
+          },
+          "content": {
+            "type": "string"
+          },
+          "departments": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "evaluations": {
+            "items": {
+              "$ref": "#/$defs/ihomeEvaluation"
+            },
+            "type": "array"
+          },
+          "follow_count": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "history": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "content": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "content",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "id": {
+            "$ref": "#/$defs/i64"
+          },
+          "is_followed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "is_mine": {
+            "type": "boolean"
+          },
+          "is_supported": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "published_at": {
+            "type": "string"
+          },
+          "replies": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "content": {
+                  "type": "string"
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "department": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "content",
+                "created_at",
+                "department"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "status": {
+            "type": "string"
+          },
+          "support_count": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "category",
+          "content",
+          "departments",
+          "evaluations",
+          "follow_count",
+          "history",
+          "id",
+          "is_followed",
+          "is_mine",
+          "is_supported",
+          "published_at",
+          "replies",
+          "status",
+          "support_count"
+        ],
+        "type": "object"
+      },
+      "ihomeConfig": {
+        "additionalProperties": false,
+        "properties": {
+          "categories": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "id": {
+                  "$ref": "#/$defs/i64"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "support_enabled": {
+            "type": "boolean"
+          },
+          "support_label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "categories",
+          "support_enabled",
+          "support_label"
+        ],
+        "type": "object"
+      },
+      "ihomeEvaluation": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "degree": {
+            "$ref": "#/$defs/i32"
+          },
+          "department": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/$defs/i64"
+          },
+          "satisfaction": {
+            "$ref": "#/$defs/i32"
+          },
+          "speed": {
+            "$ref": "#/$defs/i32"
+          }
+        },
+        "required": [
+          "content",
+          "created_at",
+          "degree",
+          "department",
+          "id",
+          "satisfaction",
+          "speed"
+        ],
+        "type": "object"
+      },
+      "ihomeNotice": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "type": "string"
+          },
+          "date": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/$defs/i64"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "content",
+          "date",
+          "id",
+          "title"
+        ],
+        "type": "object"
+      },
+      "ihomePage": {
+        "additionalProperties": false,
+        "properties": {
+          "entries": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "appeal": {
+                  "$ref": "#/$defs/ihomeAppeal"
+                },
+                "evaluation": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/$defs/ihomeEvaluation"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "appeal",
+                "evaluation"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "last_page": {
+            "$ref": "#/$defs/i32"
+          },
+          "page": {
+            "$ref": "#/$defs/i32"
+          },
+          "total": {
+            "$ref": "#/$defs/i32"
+          }
+        },
+        "required": [
+          "entries",
+          "last_page",
+          "page",
+          "total"
+        ],
+        "type": "object"
+      },
+      "jsonSafeUsize": {
+        "maximum": 9007199254740991,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "judgeAssignmentDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "assignmentId": {
+            "$ref": "#/$defs/judgeAssignmentId"
+          },
+          "contentPlainText": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseId": {
+            "$ref": "#/$defs/judgeCourseId"
+          },
+          "courseName": {
+            "type": "string"
+          },
+          "dueTime": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "maxScore": {
+            "$ref": "#/$defs/judgeScore"
+          },
+          "myScore": {
+            "$ref": "#/$defs/judgeScore"
+          },
+          "problems": {
+            "items": {
+              "$ref": "#/$defs/judgeProblem"
+            },
+            "type": "array"
+          },
+          "startTime": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "submissionStatus": {
+            "$ref": "#/$defs/judgeStatus"
+          },
+          "submissionStatusText": {
+            "type": "string"
+          },
+          "submittedCount": {
+            "$ref": "#/$defs/nonnegativeI32"
+          },
+          "title": {
+            "type": "string"
+          },
+          "totalProblems": {
+            "$ref": "#/$defs/nonnegativeI32"
+          }
+        },
+        "required": [
+          "assignmentId",
+          "contentPlainText",
+          "courseId",
+          "courseName",
+          "dueTime",
+          "maxScore",
+          "myScore",
+          "problems",
+          "startTime",
+          "submissionStatus",
+          "submissionStatusText",
+          "submittedCount",
+          "title",
+          "totalProblems"
+        ],
+        "type": "object"
+      },
+      "judgeAssignmentId": {
+        "pattern": "^\\p{Nd}+$",
+        "type": "string"
+      },
+      "judgeAssignmentSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "assignmentId": {
+            "$ref": "#/$defs/judgeAssignmentId"
+          },
+          "courseId": {
+            "$ref": "#/$defs/judgeCourseId"
+          },
+          "courseName": {
+            "type": "string"
+          },
+          "dueTime": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "maxScore": {
+            "$ref": "#/$defs/judgeScore"
+          },
+          "myScore": {
+            "$ref": "#/$defs/judgeScore"
+          },
+          "startTime": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "submissionStatus": {
+            "$ref": "#/$defs/judgeStatus"
+          },
+          "submissionStatusText": {
+            "type": "string"
+          },
+          "submittedCount": {
+            "$ref": "#/$defs/nonnegativeI32"
+          },
+          "title": {
+            "type": "string"
+          },
+          "totalProblems": {
+            "$ref": "#/$defs/nonnegativeI32"
+          }
+        },
+        "required": [
+          "assignmentId",
+          "courseId",
+          "courseName",
+          "dueTime",
+          "maxScore",
+          "myScore",
+          "startTime",
+          "submissionStatus",
+          "submissionStatusText",
+          "submittedCount",
+          "title",
+          "totalProblems"
+        ],
+        "type": "object"
+      },
+      "judgeAssignmentsDiagnostics": {
+        "additionalProperties": false,
+        "properties": {
+          "courseCount": {
+            "$ref": "#/$defs/jsonSafeUsize"
+          },
+          "filteredUniqueCount": {
+            "$ref": "#/$defs/jsonSafeUsize"
+          },
+          "rawAnchorCount": {
+            "$ref": "#/$defs/jsonSafeUsize"
+          },
+          "summaries": {
+            "items": {
+              "$ref": "#/$defs/judgeAssignmentSummary"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "courseCount",
+          "filteredUniqueCount",
+          "rawAnchorCount",
+          "summaries"
+        ],
+        "type": "object"
+      },
+      "judgeCourseId": {
+        "not": {
+          "const": "0"
+        },
+        "pattern": "^\\p{Nd}+$",
+        "type": "string"
+      },
+      "judgeProblem": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "SUBMITTED"
+                }
+              },
+              "required": [
+                "status"
+              ]
+            },
+            "then": {
+              "properties": {
+                "statusText": {
+                  "const": "已提交"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "status": {
+                  "const": "UNSUBMITTED"
+                }
+              },
+              "required": [
+                "status"
+              ]
+            },
+            "then": {
+              "properties": {
+                "statusText": {
+                  "const": "未提交"
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "maxScore": {
+            "$ref": "#/$defs/judgeScore"
+          },
+          "name": {
+            "type": "string"
+          },
+          "score": {
+            "$ref": "#/$defs/judgeScore"
+          },
+          "status": {
+            "$ref": "#/$defs/judgeProblemStatus"
+          },
+          "statusText": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "maxScore",
+          "name",
+          "score",
+          "status",
+          "statusText"
+        ],
+        "type": "object"
+      },
+      "judgeProblemStatus": {
+        "enum": [
+          "SUBMITTED",
+          "UNSUBMITTED"
+        ]
+      },
+      "judgeRoutedData": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/judgeAssignmentDetail"
+          },
+          {
+            "$ref": "#/$defs/judgeAssignmentsDiagnostics"
+          },
+          {
+            "items": {
+              "$ref": "#/$defs/judgeAssignmentDetail"
+            },
+            "type": "array"
+          },
+          {
+            "items": {
+              "$ref": "#/$defs/judgeAssignmentSummary"
+            },
+            "type": "array"
+          }
+        ]
+      },
+      "judgeScore": {
+        "anyOf": [
+          {
+            "pattern": "^[0-9]+(?:\\.[0-9]+)?$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "judgeStatus": {
+        "enum": [
+          "PARTIAL",
+          "SUBMITTED",
+          "UNKNOWN",
+          "UNSUBMITTED"
+        ]
+      },
+      "libBookArea": {
+        "additionalProperties": false,
+        "properties": {
+          "areaName": {
+            "type": "string"
+          },
+          "freeNum": {
+            "$ref": "#/$defs/i32"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "premisesId": {
+            "type": "string"
+          },
+          "storeyId": {
+            "type": "string"
+          },
+          "totalNum": {
+            "$ref": "#/$defs/i32"
+          }
+        },
+        "required": [
+          "areaName",
+          "freeNum",
+          "id",
+          "name",
+          "premisesId",
+          "storeyId",
+          "totalNum"
+        ],
+        "type": "object"
+      },
+      "libBookAreaDetail": {
+        "additionalProperties": false,
+        "properties": {
+          "availableDates": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "timeSlots": {
+            "items": {
+              "$ref": "#/$defs/libBookTimeSlot"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "availableDates",
+          "id",
+          "name",
+          "timeSlots"
+        ],
+        "type": "object"
+      },
+      "libBookBooking": {
+        "additionalProperties": false,
+        "properties": {
+          "areaName": {
+            "type": "string"
+          },
+          "beginTime": {
+            "type": "string"
+          },
+          "cancelEligibility": {
+            "$ref": "#/$defs/actionEligibility"
+          },
+          "cancelTarget": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "day": {
+            "type": "string"
+          },
+          "endTime": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "nameMerge": {
+            "type": "string"
+          },
+          "seatNo": {
+            "type": "string"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "statusName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "areaName",
+          "beginTime",
+          "cancelEligibility",
+          "cancelTarget",
+          "day",
+          "endTime",
+          "id",
+          "nameMerge",
+          "seatNo",
+          "status",
+          "statusName"
+        ],
+        "type": "object"
+      },
+      "libBookBookingsPage": {
+        "additionalProperties": false,
+        "properties": {
+          "bookings": {
+            "items": {
+              "$ref": "#/$defs/libBookBooking"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "$ref": "#/$defs/i32"
+          },
+          "page": {
+            "$ref": "#/$defs/i32"
+          },
+          "total": {
+            "$ref": "#/$defs/i32"
+          }
+        },
+        "required": [
+          "bookings",
+          "limit",
+          "page",
+          "total"
+        ],
+        "type": "object"
+      },
+      "libBookCancelResult": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "message",
+          "success"
+        ],
+        "type": "object"
+      },
+      "libBookLibrary": {
+        "additionalProperties": false,
+        "properties": {
+          "freeNum": {
+            "$ref": "#/$defs/i32"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "storeys": {
+            "items": {
+              "$ref": "#/$defs/libBookStorey"
+            },
+            "type": "array"
+          },
+          "totalNum": {
+            "$ref": "#/$defs/i32"
+          }
+        },
+        "required": [
+          "freeNum",
+          "id",
+          "name",
+          "storeys",
+          "totalNum"
+        ],
+        "type": "object"
+      },
+      "libBookReserveResult": {
+        "additionalProperties": false,
+        "properties": {
+          "booking": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/libBookBooking"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "booking",
+          "message",
+          "success"
+        ],
+        "type": "object"
+      },
+      "libBookRoutedData": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/libBookAreaDetail"
+          },
+          {
+            "$ref": "#/$defs/libBookBookingsPage"
+          },
+          {
+            "$ref": "#/$defs/libBookCancelResult"
+          },
+          {
+            "$ref": "#/$defs/libBookReserveResult"
+          },
+          {
+            "items": {
+              "$ref": "#/$defs/libBookArea"
+            },
+            "type": "array"
+          },
+          {
+            "items": {
+              "$ref": "#/$defs/libBookLibrary"
+            },
+            "type": "array"
+          },
+          {
+            "items": {
+              "$ref": "#/$defs/libBookSeat"
+            },
+            "type": "array"
+          }
+        ]
+      },
+      "libBookSeat": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "no": {
+            "type": "string"
+          },
+          "reserveEligibility": {
+            "$ref": "#/$defs/actionEligibility"
+          },
+          "reserveTarget": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "statusName": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "no",
+          "reserveEligibility",
+          "reserveTarget",
+          "status",
+          "statusName"
+        ],
+        "type": "object"
+      },
+      "libBookStorey": {
+        "additionalProperties": false,
+        "properties": {
+          "freeNum": {
+            "$ref": "#/$defs/i32"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "totalNum": {
+            "$ref": "#/$defs/i32"
+          }
+        },
+        "required": [
+          "freeNum",
+          "id",
+          "name",
+          "totalNum"
+        ],
+        "type": "object"
+      },
+      "libBookTimeSlot": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "end",
+          "id",
+          "label",
+          "start"
+        ],
+        "type": "object"
+      },
+      "maskedSensitive": {
+        "anyOf": [
+          {
+            "pattern": "^(?:\\*{0,4}|..\\*+..)$",
+            "type": "string"
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "networkProductUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "billableRemaining": {
+            "$ref": "#/$defs/campusAmount"
+          },
+          "freeRemaining": {
+            "$ref": "#/$defs/campusAmount"
+          },
+          "productName": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "used": {
+            "$ref": "#/$defs/campusAmount"
+          }
+        },
+        "required": [
+          "billableRemaining",
+          "freeRemaining",
+          "productName",
+          "used"
+        ],
+        "type": "object"
+      },
+      "networkState": {
+        "enum": [
+          "campus",
+          "off_campus",
+          "unknown"
+        ]
+      },
+      "networkUsage": {
+        "additionalProperties": false,
+        "properties": {
+          "fetchedAt": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "products": {
+            "items": {
+              "$ref": "#/$defs/networkProductUsage"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "remainingExcludesPackages": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "fetchedAt",
+          "products",
+          "remainingExcludesPackages"
+        ],
+        "type": "object"
+      },
+      "nonnegativeI32": {
+        "maximum": 2147483647,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "nullableString": {
+        "type": [
+          "null",
+          "string"
+        ]
+      },
+      "portalProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "department": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          },
+          "fetchedAt": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "identity": {
+            "maxLength": 512,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "department",
+          "fetchedAt",
+          "identity"
+        ],
+        "type": "object"
+      },
+      "portalRoutedData": {
+        "oneOf": [
+          {
+            "$ref": "#/$defs/campusMetrics"
+          },
+          {
+            "$ref": "#/$defs/portalProfile"
+          }
+        ]
+      },
+      "positiveI32": {
+        "maximum": 2147483647,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "resolvedRoutedEnvelope": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "else": {
+              "required": [
+                "error"
+              ]
+            },
+            "if": {
+              "properties": {
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "error"
+                ]
+              },
+              "required": [
+                "data"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "ok": {
+                  "const": false
+                }
+              },
+              "required": [
+                "ok"
+              ]
+            },
+            "then": {
+              "oneOf": [
+                {
+                  "not": {
+                    "required": [
+                      "data"
+                    ]
+                  },
+                  "properties": {
+                    "error": {
+                      "$ref": "#/$defs/error"
+                    }
+                  }
+                },
+                {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "items": {
+                              "contains": {
+                                "properties": {
+                                  "outcome": {
+                                    "const": "unattempted"
+                                  }
+                                }
+                              },
+                              "prefixItems": [
+                                {
+                                  "properties": {
+                                    "outcome": {
+                                      "enum": [
+                                        "failure",
+                                        "success"
+                                      ]
+                                    }
+                                  }
+                                }
+                              ]
+                            },
+                            "outcomeUnknown": {
+                              "const": false
+                            },
+                            "success": {
+                              "const": false
+                            }
+                          }
+                        },
+                        "error": {
+                          "properties": {
+                            "code": {
+                              "const": "update_required"
+                            },
+                            "retryable": {
+                              "const": false
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "outcomeUnknown": {
+                              "const": true
+                            }
+                          }
+                        },
+                        "error": {
+                          "properties": {
+                            "code": {
+                              "const": "outcome_unknown"
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/evaluationBatchResult"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "evaluation"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "data"
+                  ]
+                }
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "ok": {
+                  "const": true
+                }
+              },
+              "required": [
+                "ok"
+              ]
+            },
+            "then": {
+              "oneOf": [
+                {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/authRoutedData"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "auth"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/bhpanData"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "bhpan"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/bykcRoutedData"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "bykc"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/cgyyRoutedData"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "cgyy"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/classroomQuery"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "classroom"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/evaluationRoutedData"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "evaluation"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/financeIncomes"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "finance"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/judgeRoutedData"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "judge"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/libBookRoutedData"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "libbook"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/networkUsage"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "network"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/portalRoutedData"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "portal"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/scheduleRoutedData"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "schedule"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/spocRoutedData"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "spoc"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "$ref": "#/$defs/userProfile"
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "user"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/examArrangement"
+                        },
+                        {
+                          "items": {
+                            "$ref": "#/$defs/term"
+                          },
+                          "type": "array"
+                        }
+                      ]
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "exam"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/gradeData"
+                        },
+                        {
+                          "$ref": "#/$defs/gradeOverview"
+                        }
+                      ]
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "grades"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/ihomeAppeal"
+                        },
+                        {
+                          "$ref": "#/$defs/ihomeConfig"
+                        },
+                        {
+                          "$ref": "#/$defs/ihomeNotice"
+                        },
+                        {
+                          "$ref": "#/$defs/ihomePage"
+                        },
+                        {
+                          "items": {
+                            "$ref": "#/$defs/ihomeNotice"
+                          },
+                          "type": "array"
+                        }
+                      ]
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "ihome"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/signinActionResult"
+                        },
+                        {
+                          "items": {
+                            "$ref": "#/$defs/signinClass"
+                          },
+                          "type": "array"
+                        }
+                      ]
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "signin"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "properties": {
+                    "data": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/ygdkOverview"
+                        },
+                        {
+                          "$ref": "#/$defs/ygdkRecordsPage"
+                        },
+                        {
+                          "$ref": "#/$defs/ygdkSubmitReceipt"
+                        }
+                      ]
+                    },
+                    "meta": {
+                      "properties": {
+                        "feature": {
+                          "const": "ygdk"
+                        }
+                      },
+                      "required": [
+                        "feature"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "data": {},
+          "error": {
+            "$ref": "#/$defs/error"
+          },
+          "meta": {
+            "$ref": "#/$defs/resolvedRoutedMeta"
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "schemaVersion": {
+            "const": 20
+          }
+        },
+        "required": [
+          "meta",
+          "ok",
+          "schemaVersion"
+        ],
+        "type": "object"
+      },
+      "resolvedRoutedMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "feature": {
+            "$ref": "#/$defs/feature"
+          },
+          "initialRoute": {
+            "$ref": "#/$defs/route"
+          },
+          "networkState": {
+            "$ref": "#/$defs/networkState"
+          },
+          "resolvedRoute": {
+            "$ref": "#/$defs/route"
+          },
+          "routePolicy": {
+            "$ref": "#/$defs/routePolicy"
+          },
+          "usedFallback": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "feature",
+          "initialRoute",
+          "networkState",
+          "resolvedRoute",
+          "routePolicy",
+          "usedFallback"
+        ],
+        "type": "object"
+      },
+      "route": {
+        "enum": [
+          "direct",
+          "webvpn"
+        ]
+      },
+      "routePair": {
+        "items": false,
+        "maxItems": 2,
+        "minItems": 2,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/directRouteResult"
+          },
+          {
+            "$ref": "#/$defs/webvpnRouteResult"
+          }
+        ],
+        "type": "array"
+      },
+      "routePolicy": {
+        "enum": [
+          "auto",
+          "direct",
+          "webvpn"
+        ]
+      },
+      "routeResult": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "failed"
+                }
+              },
+              "required": [
+                "state"
+              ]
+            },
+            "then": {
+              "properties": {
+                "error": {
+                  "$ref": "#/$defs/safeError"
+                }
+              },
+              "required": [
+                "error"
+              ]
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "state": {
+                  "const": "ready"
+                }
+              },
+              "required": [
+                "state"
+              ]
+            },
+            "then": {
+              "not": {
+                "required": [
+                  "error"
+                ]
+              }
+            }
+          }
+        ],
+        "properties": {
+          "error": {
+            "$ref": "#/$defs/safeError"
+          },
+          "route": {
+            "$ref": "#/$defs/route"
+          },
+          "state": {
+            "enum": [
+              "failed",
+              "ready"
+            ]
+          }
+        },
+        "required": [
+          "route",
+          "state"
+        ],
+        "type": "object"
+      },
+      "routedLogoutData": {
+        "additionalProperties": false,
+        "properties": {
+          "loggedOut": {
+            "const": true
+          }
+        },
+        "required": [
+          "loggedOut"
+        ],
+        "type": "object"
+      },
+      "safeError": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/$defs/errorCode"
+          },
+          "kind": {
+            "$ref": "#/$defs/errorKind"
+          },
+          "message": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "kind",
+          "message",
+          "retryable"
+        ],
+        "type": "object"
+      },
+      "scheduleRoutedData": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/weeklySchedule"
+          },
+          {
+            "items": {
+              "$ref": "#/$defs/term"
+            },
+            "type": "array"
+          },
+          {
+            "items": {
+              "$ref": "#/$defs/todayClass"
+            },
+            "type": "array"
+          },
+          {
+            "items": {
+              "$ref": "#/$defs/week"
+            },
+            "type": "array"
+          }
+        ]
+      },
+      "sectionTime": {
+        "additionalProperties": false,
+        "properties": {
+          "end": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "section": {
+            "minimum": 1,
+            "type": "integer"
+          },
+          "start": {
+            "$ref": "#/$defs/nullableString"
+          }
+        },
+        "required": [
+          "end",
+          "section",
+          "start"
+        ],
+        "type": "object"
+      },
+      "signinActionResult": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "$ref": "#/$defs/i32"
+          },
+          "message": {
+            "type": "string"
+          },
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "success"
+        ],
+        "type": "object"
+      },
+      "signinClass": {
+        "additionalProperties": false,
+        "properties": {
+          "classBeginTime": {
+            "type": "string"
+          },
+          "classEndTime": {
+            "type": "string"
+          },
+          "courseId": {
+            "type": "string"
+          },
+          "courseName": {
+            "type": "string"
+          },
+          "signStatus": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "signinEligibility": {
+            "$ref": "#/$defs/actionEligibility"
+          },
+          "signinTarget": {
+            "$ref": "#/$defs/nullableString"
+          }
+        },
+        "required": [
+          "classBeginTime",
+          "classEndTime",
+          "courseId",
+          "courseName",
+          "signStatus",
+          "signinEligibility",
+          "signinTarget"
+        ],
+        "type": "object"
+      },
+      "spocAssignmentDetail": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "submissionStatus": {
+                  "const": "SUBMITTED"
+                }
+              },
+              "required": [
+                "submissionStatus"
+              ]
+            },
+            "then": {
+              "properties": {
+                "submissionStatusText": {
+                  "const": "已提交"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "submissionStatus": {
+                  "const": "UNKNOWN"
+                }
+              },
+              "required": [
+                "submissionStatus"
+              ]
+            },
+            "then": {
+              "properties": {
+                "submissionStatusText": {
+                  "anyOf": [
+                    {
+                      "const": "未知状态"
+                    },
+                    {
+                      "not": {
+                        "enum": [
+                          "未知状态(0)",
+                          "未知状态(1)",
+                          "未知状态(已做)",
+                          "未知状态(已提交)",
+                          "未知状态(未做)",
+                          "未知状态(未提交)"
+                        ]
+                      },
+                      "pattern": "^未知状态\\(.+\\)$"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "submissionStatus": {
+                  "const": "UNSUBMITTED"
+                }
+              },
+              "required": [
+                "submissionStatus"
+              ]
+            },
+            "then": {
+              "properties": {
+                "submissionStatusText": {
+                  "const": "未提交"
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "assignmentId": {
+            "type": "string"
+          },
+          "contentPlainText": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "courseId": {
+            "type": "string"
+          },
+          "courseName": {
+            "type": "string"
+          },
+          "dueTime": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "score": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "startTime": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "submissionStatus": {
+            "$ref": "#/$defs/spocStatus"
+          },
+          "submissionStatusText": {
+            "type": "string"
+          },
+          "submittedAt": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "teacherName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignmentId",
+          "contentPlainText",
+          "courseId",
+          "courseName",
+          "dueTime",
+          "score",
+          "startTime",
+          "submissionStatus",
+          "submissionStatusText",
+          "submittedAt",
+          "teacherName",
+          "title"
+        ],
+        "type": "object"
+      },
+      "spocAssignmentSummary": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "if": {
+              "properties": {
+                "submissionStatus": {
+                  "const": "SUBMITTED"
+                }
+              },
+              "required": [
+                "submissionStatus"
+              ]
+            },
+            "then": {
+              "properties": {
+                "submissionStatusText": {
+                  "const": "已提交"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "submissionStatus": {
+                  "const": "UNKNOWN"
+                }
+              },
+              "required": [
+                "submissionStatus"
+              ]
+            },
+            "then": {
+              "properties": {
+                "submissionStatusText": {
+                  "not": {
+                    "enum": [
+                      "未知状态(0)",
+                      "未知状态(1)",
+                      "未知状态(已做)",
+                      "未知状态(已提交)",
+                      "未知状态(未做)",
+                      "未知状态(未提交)"
+                    ]
+                  },
+                  "pattern": "^未知状态\\(.+\\)$"
+                }
+              }
+            }
+          },
+          {
+            "if": {
+              "properties": {
+                "submissionStatus": {
+                  "const": "UNSUBMITTED"
+                }
+              },
+              "required": [
+                "submissionStatus"
+              ]
+            },
+            "then": {
+              "properties": {
+                "submissionStatusText": {
+                  "const": "未提交"
+                }
+              }
+            }
+          }
+        ],
+        "properties": {
+          "assignmentId": {
+            "type": "string"
+          },
+          "courseId": {
+            "type": "string"
+          },
+          "courseName": {
+            "type": "string"
+          },
+          "dueTime": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "score": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "startTime": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "submissionStatus": {
+            "$ref": "#/$defs/spocStatus"
+          },
+          "submissionStatusText": {
+            "type": "string"
+          },
+          "teacherName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "assignmentId",
+          "courseId",
+          "courseName",
+          "dueTime",
+          "score",
+          "startTime",
+          "submissionStatus",
+          "submissionStatusText",
+          "teacherName",
+          "title"
+        ],
+        "type": "object"
+      },
+      "spocAssignments": {
+        "additionalProperties": false,
+        "properties": {
+          "assignments": {
+            "items": {
+              "$ref": "#/$defs/spocAssignmentSummary"
+            },
+            "type": "array"
+          },
+          "termCode": {
+            "type": "string"
+          },
+          "termName": {
+            "$ref": "#/$defs/nullableString"
+          }
+        },
+        "required": [
+          "assignments",
+          "termCode",
+          "termName"
+        ],
+        "type": "object"
+      },
+      "spocAssignmentsDiagnostics": {
+        "additionalProperties": false,
+        "properties": {
+          "globalPageCount": {
+            "maximum": 4294967295,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "result": {
+            "$ref": "#/$defs/spocAssignments"
+          }
+        },
+        "required": [
+          "globalPageCount",
+          "result"
+        ],
+        "type": "object"
+      },
+      "spocRoutedData": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/spocAssignmentDetail"
+          },
+          {
+            "$ref": "#/$defs/spocAssignments"
+          },
+          {
+            "$ref": "#/$defs/spocAssignmentsDiagnostics"
+          }
+        ]
+      },
+      "spocStatus": {
+        "enum": [
+          "SUBMITTED",
+          "UNKNOWN",
+          "UNSUBMITTED"
+        ]
+      },
+      "term": {
+        "additionalProperties": false,
+        "properties": {
+          "itemCode": {
+            "type": "string"
+          },
+          "itemIndex": {
+            "$ref": "#/$defs/i32"
+          },
+          "itemName": {
+            "type": "string"
+          },
+          "selected": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "itemCode",
+          "itemIndex",
+          "itemName",
+          "selected"
+        ],
+        "type": "object"
+      },
+      "todayClass": {
+        "additionalProperties": false,
+        "properties": {
+          "bizName": {
+            "type": "string"
+          },
+          "place": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "shortName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "time": {
+            "$ref": "#/$defs/nullableString"
+          }
+        },
+        "required": [
+          "bizName",
+          "place",
+          "shortName",
+          "time"
+        ],
+        "type": "object"
+      },
+      "unresolvedRoutedFailure": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "$ref": "#/$defs/error"
+          },
+          "meta": {
+            "$ref": "#/$defs/unresolvedRoutedMeta"
+          },
+          "ok": {
+            "const": false
+          },
+          "schemaVersion": {
+            "const": 20
+          }
+        },
+        "required": [
+          "error",
+          "meta",
+          "ok",
+          "schemaVersion"
+        ],
+        "type": "object"
+      },
+      "unresolvedRoutedMeta": {
+        "additionalProperties": false,
+        "properties": {
+          "feature": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/feature"
+              },
+              {
+                "const": "agenda"
+              }
+            ]
+          }
+        },
+        "required": [
+          "feature"
+        ],
+        "type": "object"
+      },
+      "userProfile": {
+        "additionalProperties": false,
+        "properties": {
+          "email": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "idCardNumber": {
+            "$ref": "#/$defs/maskedSensitive"
+          },
+          "idCardType": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "idCardTypeName": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "phone": {
+            "$ref": "#/$defs/maskedSensitive"
+          },
+          "schoolId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "username": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "email",
+          "idCardNumber",
+          "idCardType",
+          "idCardTypeName",
+          "name",
+          "phone",
+          "schoolId",
+          "username"
+        ],
+        "type": "object"
+      },
+      "webvpnRouteResult": {
+        "allOf": [
+          {
+            "$ref": "#/$defs/routeResult"
+          },
+          {
+            "properties": {
+              "route": {
+                "const": "webvpn"
+              }
+            }
+          }
+        ]
+      },
+      "week": {
+        "additionalProperties": false,
+        "properties": {
+          "curWeek": {
+            "type": "boolean"
+          },
+          "endDate": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "serialNumber": {
+            "$ref": "#/$defs/i32"
+          },
+          "startDate": {
+            "type": "string"
+          },
+          "term": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "curWeek",
+          "endDate",
+          "name",
+          "serialNumber",
+          "startDate",
+          "term"
+        ],
+        "type": "object"
+      },
+      "weeklySchedule": {
+        "additionalProperties": false,
+        "properties": {
+          "arrangedList": {
+            "items": {
+              "$ref": "#/$defs/courseClass"
+            },
+            "type": "array"
+          },
+          "code": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sectionTimes": {
+            "items": {
+              "$ref": "#/$defs/sectionTime"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "arrangedList",
+          "code",
+          "name"
+        ],
+        "type": "object"
+      },
+      "ygdkItem": {
+        "additionalProperties": false,
+        "allOf": [
+          {
+            "else": {
+              "properties": {
+                "submitTarget": {
+                  "type": "null"
+                }
+              },
+              "required": [
+                "submitTarget"
+              ]
+            },
+            "if": {
+              "properties": {
+                "submitEligibility": {
+                  "const": "allowed"
+                }
+              },
+              "required": [
+                "submitEligibility"
+              ]
+            },
+            "then": {
+              "properties": {
+                "submitTarget": {
+                  "$ref": "#/$defs/ygdkSubmitTarget"
+                }
+              },
+              "required": [
+                "submitTarget"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "itemId": {
+            "$ref": "#/$defs/i32"
+          },
+          "kind": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "sort": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "submitEligibility": {
+            "$ref": "#/$defs/actionEligibility"
+          },
+          "submitTarget": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/ygdkSubmitTarget"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "itemId",
+          "kind",
+          "name",
+          "sort",
+          "submitEligibility",
+          "submitTarget"
+        ],
+        "type": "object"
+      },
+      "ygdkOverview": {
+        "additionalProperties": false,
+        "properties": {
+          "classifyId": {
+            "type": "integer"
+          },
+          "classifyName": {
+            "type": "string"
+          },
+          "defaultItemId": {
+            "type": "integer"
+          },
+          "defaultItemName": {
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/$defs/ygdkItem"
+            },
+            "type": "array"
+          },
+          "summary": {
+            "$ref": "#/$defs/ygdkTermSummary"
+          }
+        },
+        "required": [
+          "classifyId",
+          "classifyName",
+          "defaultItemId",
+          "defaultItemName",
+          "items",
+          "summary"
+        ],
+        "type": "object"
+      },
+      "ygdkRecord": {
+        "additionalProperties": false,
+        "properties": {
+          "createdAt": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "createdAtLabel": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "endTime": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "imageCount": {
+            "$ref": "#/$defs/nonnegativeI32"
+          },
+          "isOpen": {
+            "type": "boolean"
+          },
+          "itemId": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "itemName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "place": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "recordId": {
+            "$ref": "#/$defs/i32"
+          },
+          "startTime": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "state": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "createdAt",
+          "createdAtLabel",
+          "endTime",
+          "imageCount",
+          "isOpen",
+          "itemId",
+          "itemName",
+          "place",
+          "recordId",
+          "startTime",
+          "state"
+        ],
+        "type": "object"
+      },
+      "ygdkRecordsPage": {
+        "additionalProperties": false,
+        "properties": {
+          "content": {
+            "items": {
+              "$ref": "#/$defs/ygdkRecord"
+            },
+            "type": "array"
+          },
+          "hasMore": {
+            "type": "boolean"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "size": {
+            "type": "integer"
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "content",
+          "hasMore",
+          "page",
+          "size",
+          "total"
+        ],
+        "type": "object"
+      },
+      "ygdkSubmitReceipt": {
+        "additionalProperties": false,
+        "properties": {
+          "message": {
+            "const": "阳光打卡已提交"
+          },
+          "recordId": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/positiveI32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "success": {
+            "const": true
+          }
+        },
+        "required": [
+          "message",
+          "recordId",
+          "success"
+        ],
+        "type": "object"
+      },
+      "ygdkSubmitTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "classifyId": {
+            "$ref": "#/$defs/positiveI32"
+          },
+          "itemId": {
+            "$ref": "#/$defs/positiveI32"
+          }
+        },
+        "required": [
+          "classifyId",
+          "itemId"
+        ],
+        "type": "object"
+      },
+      "ygdkTermSummary": {
+        "additionalProperties": false,
+        "properties": {
+          "dayCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "goodCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "monthCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "monthTarget": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termCount": {
+            "type": "integer"
+          },
+          "termId": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "termName": {
+            "$ref": "#/$defs/nullableString"
+          },
+          "termTarget": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weekCount": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "weekTarget": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "dayCount",
+          "goodCount",
+          "monthCount",
+          "monthTarget",
+          "termCount",
+          "termId",
+          "termName",
+          "termTarget",
+          "weekCount",
+          "weekTarget"
+        ],
+        "type": "object"
+      }
+    },
+    "oneOf": [
+      {
+        "$ref": "#/$defs/agendaEnvelope"
+      },
+      {
+        "$ref": "#/$defs/agendaSyncEnvelope"
+      },
+      {
+        "$ref": "#/$defs/aggregateAuthEnvelope"
+      },
+      {
+        "$ref": "#/$defs/aggregateLogoutEnvelope"
+      },
+      {
+        "$ref": "#/$defs/resolvedRoutedEnvelope"
+      },
+      {
+        "$ref": "#/$defs/unresolvedRoutedFailure"
+      }
+    ]
+  },
+  "version": 20
+}

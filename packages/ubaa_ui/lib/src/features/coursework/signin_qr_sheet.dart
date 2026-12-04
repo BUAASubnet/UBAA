@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
+import 'package:ubaa_domain/ubaa_domain.dart' show UiError;
 
 import '../../shared/dialogs/sheet.dart';
 
@@ -73,7 +74,8 @@ class SigninQrSheet extends StatefulWidget {
 
 class _SigninQrSheetState extends State<SigninQrSheet> {
   String? _content;
-  bool _failed = false;
+  String? _refreshError;
+  bool get _failed => _refreshError != null;
   bool _loading = false;
   bool _saving = false;
 
@@ -158,9 +160,9 @@ class _SigninQrSheetState extends State<SigninQrSheet> {
       if (!mounted) return;
       setState(() {
         _content = content;
-        _failed = false;
+        _refreshError = null;
       });
-    } catch (_) {
+    } on Object catch (error) {
       if (!mounted) return;
       // 失败后只停自动刷新，旧二维码已过期，不再显示；签到状态检查不受影响
       //（切到后台时已由 _stop 停掉，这里不能把它重新启动）。
@@ -168,7 +170,7 @@ class _SigninQrSheetState extends State<SigninQrSheet> {
       _timer = null;
       setState(() {
         _content = null;
-        _failed = true;
+        _refreshError = _fetchFailureHint(error);
       });
     } finally {
       _loading = false;
@@ -176,7 +178,7 @@ class _SigninQrSheetState extends State<SigninQrSheet> {
   }
 
   void _retry() {
-    setState(() => _failed = false);
+    setState(() => _refreshError = null);
     _start();
   }
 
@@ -185,17 +187,23 @@ class _SigninQrSheetState extends State<SigninQrSheet> {
     final save = widget.save;
     if (save == null || _saving) return;
     setState(() => _saving = true);
+    String? failure;
     try {
       final content = await widget.fetch(signinQrSavedOffset);
+      failure = '二维码图片生成失败，请重新保存';
       final png = await widget.renderPng(content);
+      failure = '图片保存失败，请检查保存权限或位置';
       if (!await save(png, 'iclass_signin_qr.png')) return;
       _note(_savesToAlbum ? '已保存到相册' : '已保存图片', error: false);
-    } catch (_) {
-      _note('保存失败，请稍后重试', error: true);
+    } on Object catch (error) {
+      _note(failure ?? _fetchFailureHint(error), error: true);
     } finally {
       if (mounted) setState(() => _saving = false);
     }
   }
+
+  static String _fetchFailureHint(Object error) =>
+      error is UiError ? error.message : '请检查网络后重新获取';
 
   void _note(String text, {required bool error}) {
     if (!mounted) return;
@@ -346,39 +354,41 @@ class _SigninQrSheetState extends State<SigninQrSheet> {
         const SizedBox(height: 8),
         Center(child: code),
         const SizedBox(height: 16),
-        Builder(
-          builder: (context) {
-            final note = _saveNote;
-            final error = _failed || (note?.error ?? false);
-            final color = error
-                ? scheme.error
-                : note != null
-                ? scheme.primary
-                : scheme.onSurfaceVariant;
-            final (IconData icon, String text) = _failed
-                ? (Icons.error_outline_rounded, '请检查网络后重新获取')
-                : note != null
-                ? (
-                    note.error
-                        ? Icons.error_outline_rounded
-                        : Icons.check_circle_outline_rounded,
-                    note.text,
-                  )
-                : (Icons.autorenew_rounded, '二维码每 2 秒自动刷新');
-            return Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(icon, size: 16, color: color),
-                const SizedBox(width: 6),
-                Text(
-                  text,
-                  style: theme.textTheme.bodySmall?.copyWith(color: color),
-                ),
-              ],
-            );
-          },
-        ),
+        _buildStatusRow(theme, scheme),
         const SizedBox(height: 8),
+      ],
+    );
+  }
+
+  Widget _buildStatusRow(ThemeData theme, ColorScheme scheme) {
+    final note = _saveNote;
+    final error = _failed || (note?.error ?? false);
+    final color = error
+        ? scheme.error
+        : note != null
+        ? scheme.primary
+        : scheme.onSurfaceVariant;
+    final (IconData icon, String text) = _failed
+        ? (Icons.error_outline_rounded, _refreshError!)
+        : note != null
+        ? (
+            note.error
+                ? Icons.error_outline_rounded
+                : Icons.check_circle_outline_rounded,
+            note.text,
+          )
+        : (Icons.autorenew_rounded, '二维码每 2 秒自动刷新');
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icon, size: 16, color: color),
+        const SizedBox(width: 6),
+        Flexible(
+          child: Text(
+            text,
+            style: theme.textTheme.bodySmall?.copyWith(color: color),
+          ),
+        ),
       ],
     );
   }

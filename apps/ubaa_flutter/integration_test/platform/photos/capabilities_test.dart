@@ -34,8 +34,10 @@ void main() {
           preferenceValues: acceptedPrivacyPreferences(),
           backend: backend,
           credentialVault: MemoryCredentialVault(),
-          photoPicker: capabilities.picker,
-          permissionGateway: capabilities.permissions,
+          media: UbaaHostMedia(
+            photoPicker: capabilities.picker,
+            permissionGateway: capabilities.permissions,
+          ),
           initialDestination: UiDestination.campus,
         ),
       );

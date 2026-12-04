@@ -12,10 +12,10 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import '../support/host/fakes.dart' show fixtureCapabilities;
-import 'package:ubaa_test_support/privacy.dart';
+import '../support/host_harness.dart';
 
 void main() {
-  testWidgets('设置分享完整诊断保留学校原文且不自动打开反馈', (tester) async {
+  testWidgets('设置分享完整诊断保留遮蔽标记和正文形状', (tester) async {
     const channel = MethodChannel('cn.edu.buaa.ubaa/agenda-file');
     Map? shared;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
@@ -32,8 +32,7 @@ void main() {
     );
     final backend = _RawDiagnosticBackend();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         diagnosticReportExporter: const DiagnosticReportExporter(
           operatingSystem: 'android',
@@ -63,12 +62,16 @@ void main() {
     expect(backend.exports, 1);
     final report =
         jsonDecode(utf8.decode((shared!['bytes'] as List).cast<int>())) as Map;
-    expect(report['schema_version'], 4);
+    expect(report['schema_version'], 5);
     expect(report['contains_sensitive_data'], true);
-    expect(
-      report['raw_http']['records'][0]['response']['body'],
-      'fixture-private-token',
-    );
+    expect(report['raw_http']['redacted'], true);
+    expect(report['raw_http']['redaction_scope'], 'allowlisted_fields');
+    final record = report['raw_http']['records'][0] as Map;
+    expect(record['url'], 'https://sso.buaa.edu.cn/login');
+    expect(record['response']['status'], 200);
+    expect(jsonDecode(record['response']['body'] as String), {
+      'name': '[已隐藏:字符串:5-16:含中文]',
+    });
   });
 
   testWidgets('后端创建失败可分享对应报告，保留阶段、原始原因与构建版本', (tester) async {
@@ -88,8 +91,7 @@ void main() {
     );
     final appInformation = _PendingAppInformation();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         appInformation: appInformation,
         diagnosticReportExporter: const DiagnosticReportExporter(
           operatingSystem: 'android',
@@ -123,8 +125,7 @@ void main() {
 
   testWidgets('诊断版本读取未完成时可关闭宿主且不遗留定时器', (tester) async {
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: DemoBackend(),
         appInformation: _PendingAppInformation(),
       ),
@@ -158,7 +159,7 @@ void main() {
         ensureFlutterInitialized: () {},
         initializeSdk: () async => throw oldFailure,
         debugHello: () => 'UBAA FRB 2.13.0 ready',
-        createCapabilities: () async => fixtureCapabilities(),
+        createCapabilities: (_) async => fixtureCapabilities(),
         runApplication: (app) => launched = app,
         preferenceValues: preferences,
         appInformation: oldInformation,
@@ -174,7 +175,7 @@ void main() {
         .last;
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(
-      UbaaAppHost(
+      buildTestHost(
         preferenceValues: preferences,
         appInformation: _PendingAppInformation()..completeVersion('2.0.2+2110'),
         diagnosticReportExporter: const DiagnosticReportExporter(
@@ -216,8 +217,7 @@ void main() {
       ),
     );
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: _SignedInBackend(),
         diagnosticReportExporter: const DiagnosticReportExporter(
           operatingSystem: 'android',
@@ -267,8 +267,7 @@ void main() {
       ),
     );
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: _FailingInitialization(),
         diagnosticReportExporter: const DiagnosticReportExporter(
           operatingSystem: 'android',
@@ -328,6 +327,18 @@ class _RawDiagnosticBackend extends _SignedInBackend
   @override
   String exportRawDiagnostics() {
     exports++;
-    return '{"records":[{"response":{"body":"fixture-private-token"}}]}';
+    return jsonEncode({
+      'redacted': true,
+      'redaction_scope': 'allowlisted_fields',
+      'records': [
+        {
+          'url': 'https://sso.buaa.edu.cn/login',
+          'response': {
+            'status': 200,
+            'body': jsonEncode({'name': '[已隐藏:字符串:5-16:含中文]'}),
+          },
+        },
+      ],
+    });
   }
 }

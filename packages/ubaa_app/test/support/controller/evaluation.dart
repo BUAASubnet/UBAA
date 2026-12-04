@@ -2,8 +2,7 @@ import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import '../../features/evaluation/controller_test.dart'
-    show FixtureEvaluationWriteOnlyBackend, fixtureEvaluationIntent;
+import 'fakes.dart' show FixtureDiscardingWriteBackendFake;
 
 abstract class FixtureEvaluationBackendBase implements UbaaBackend {
   @override
@@ -26,6 +25,34 @@ abstract class FixtureEvaluationBackendBase implements UbaaBackend {
   Future<FeatureResult> loadFeature(FeatureId feature) async =>
       const FeatureResult.empty();
 }
+
+class FixtureEvaluationWriteOnlyBackend extends FixtureEvaluationBackendBase
+    with FixtureDiscardingWriteBackendFake
+    implements EvaluationWriteBackend {
+  @override
+  Future<WriteIntent> prepareEvaluationSubmitCourses(
+    List<EvaluationSubmitTarget> targets,
+  ) async => fixtureEvaluationIntent();
+
+  @override
+  Future<WriteCommitResult> commitWrite(String intentId) async =>
+      const WriteCommitResult(
+        operation: WriteOperation.evaluationSubmitCourses,
+        success: true,
+        message: '已提交',
+        outcomeUnknown: false,
+      );
+}
+
+WriteIntent fixtureEvaluationIntent() => WriteIntent(
+  intentId: 'evaluation-intent',
+  operation: WriteOperation.evaluationSubmitCourses,
+  targetSummary: '教学评教',
+  resolvedRoute: ConnectionMode.webvpn,
+  warnings: const <String>[],
+  expiresAt: DateTime.now().add(const Duration(minutes: 2)),
+  requestDigest: 'digest',
+);
 
 class FixtureEvaluationBackend extends FixtureEvaluationWriteOnlyBackend
     implements EvaluationSubmissionReadbackBackend {

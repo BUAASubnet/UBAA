@@ -140,6 +140,58 @@ void main() {
     await model.flushProjection();
   });
 
+  test('同账号恢复保留已展示补充来源，旧回包不能覆盖内容或清掉继任读取', () async {
+    final old = Completer<FeatureResult>();
+    final next = Completer<FeatureResult>();
+    FeatureResult result(String title) =>
+        FeatureResult.success(details: [FeatureDetail(title: title)]);
+    var loads = 0;
+    final model = HomeCoordinator(
+      loadSupplement: (_, _) => switch (++loads) {
+        1 => Future.value(result('已展示选课')),
+        2 => old.future,
+        3 => next.future,
+        _ => throw StateError('同一来源重复读取'),
+      },
+      loadDay: (_, _) async => const FeatureResult.empty(),
+      project: (_) async => HomeTodoProjection([]),
+      refreshMain: () async {},
+      retryMain: (_) async {},
+      changed: () {},
+      now: () => now,
+    );
+    addTearDown(model.dispose);
+    update(model);
+    await model.retry(FeatureId.bykc);
+    final pending = model.retry(FeatureId.bykc);
+    update(model, owner: '继任后端', contentScope: 'account', epoch: 1);
+    final fresh = model.retry(FeatureId.bykc);
+    expect(loads, 3);
+    expect(model.state.sources[FeatureId.bykc]!.details.single.title, '已展示选课');
+
+    old.complete(result('迟到的旧选课'));
+    await pending;
+    await model.flushProjection();
+    expect(
+      model.state.sources[FeatureId.bykc]!.status,
+      FeatureLoadStatus.loading,
+    );
+    expect(model.state.sources[FeatureId.bykc]!.details.single.title, '已展示选课');
+    final joined = model.retry(FeatureId.bykc);
+    expect(loads, 3);
+    next.complete(result('继任后端的选课'));
+    await Future.wait([fresh, joined]);
+    await model.flushProjection();
+    expect(
+      model.state.sources[FeatureId.bykc]!.status,
+      FeatureLoadStatus.success,
+    );
+    expect(
+      model.state.sources[FeatureId.bykc]!.details.single.title,
+      '继任后端的选课',
+    );
+  });
+
   test('全页刷新和联网失败始终保留预读的明日空课表', () async {
     final network = Completer<FeatureResult>();
     final cached = FeatureResult.empty(

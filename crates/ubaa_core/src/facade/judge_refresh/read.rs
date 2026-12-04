@@ -4,6 +4,7 @@ use super::{
     JudgeScanBatch, JudgeScanKind, OfflineReadError, UbaaClient, history, policy, remember_save,
 };
 use crate::cache::CacheRecord;
+use crate::features::judge::parallel::PreparedDetail;
 
 pub(super) struct Step {
     pub(super) batch: JudgeScanBatch,
@@ -66,30 +67,80 @@ impl UbaaClient {
             refresh.parallel.forget(&record.scope.query);
             return reuse(&mut refresh.scan, record);
         }
-        Box::pin(self.read_judge_network_batch(refresh, scope, assignment, course)).await
+        let prefetched = self.prepare_judge_details(refresh).await?;
+        Box::pin(self.finish_judge_network_batch(refresh, scope, assignment, course, prefetched))
+            .await
     }
-    async fn read_judge_network_batch(
+
+    pub(super) async fn next_ready_judge_detail(
+        &mut self,
+        refresh: &mut JudgeRefresh,
+    ) -> Result<Option<Step>, OfflineReadError> {
+        self.validate_judge_scan(&refresh.scan)?;
+        if let Some(reused) = next_reused_detail(refresh)? {
+            return Ok(Some(reused));
+        }
+        let Some(assignment) = refresh.scan.cursor.current_assignment() else {
+            return Ok(None);
+        };
+        let query = CacheQuery::JudgeDetail {
+            course_id: assignment.course_id.clone(),
+            assignment_id: assignment.assignment_id.clone(),
+        };
+        let Some(index) = refresh.parallel.position(&query) else {
+            return Ok(None);
+        };
+        let prepared = &refresh.parallel.pending[index].1;
+        let resolution = refresh.scan.resolution;
+        // 认证仲裁和路线回退可能发网，交给下一批的正常读取路径。
+        if !prepared.matches(resolution.mode, assignment)
+            || prepared.requires_network(|result, domain| {
+                crate::facade::routing::read_fallback_domain(resolution, result, domain).is_some()
+            })
+        {
+            return Ok(None);
+        }
+        let assignment = assignment.clone();
+        let course = refresh.scan.cursor.current_course().cloned();
+        let Some(prefetched) = refresh.parallel.pending.remove(index) else {
+            return Ok(None);
+        };
+        Box::pin(self.finish_judge_network_batch(
+            refresh,
+            None,
+            Some(assignment),
+            course,
+            Some(prefetched),
+        ))
+        .await
+        .map(Some)
+    }
+
+    async fn finish_judge_network_batch(
         &mut self,
         refresh: &mut JudgeRefresh,
         scope: Option<CacheScope>,
         assignment: Option<crate::domain::Assignment>,
         course: Option<crate::domain::Course>,
+        prefetched: Option<(CacheReadTicket, PreparedDetail)>,
     ) -> Result<Step, OfflineReadError> {
-        let prefetched = self.prepare_judge_details(refresh).await?;
-        let mut child = if let Some((child, _)) = &prefetched {
-            Some(child.clone())
+        let (mut child, prefetched) = if let Some((child, detail)) = prefetched {
+            (Some(child), Some(detail))
         } else {
-            scope
-                .map(|scope| refresh.scan.cache.begin(scope))
-                .transpose()
-                .map_err(OfflineReadError::Cache)?
+            (
+                scope
+                    .map(|scope| refresh.scan.cache.begin(scope))
+                    .transpose()
+                    .map_err(OfflineReadError::Cache)?,
+                None,
+            )
         };
         let prepared_route = refresh.scan.resolution.mode;
-        let prefetched_at = prefetched.as_ref().map(|(_, detail)| detail.source_at);
+        let prefetched_at = prefetched.as_ref().map(|detail| detail.source_at);
         let force_fresh = refresh.scan.force_fresh;
         refresh.scan.force_fresh = true;
         let result = self
-            .next_judge_scan_prepared(&mut refresh.scan, prefetched.map(|(_, detail)| detail))
+            .next_judge_scan_prepared(&mut refresh.scan, prefetched)
             .await;
         refresh.scan.force_fresh = force_fresh;
         let batch = match result {
@@ -116,23 +167,6 @@ impl UbaaClient {
             refresh
                 .parallel
                 .discard(&refresh.scan.cache, &refresh.scan.ticket);
-        }
-        if batch.kind == JudgeScanKind::Assignments {
-            for prepared in refresh.scan.cursor.drain_prepared() {
-                let scope = CacheScope {
-                    route: refresh.scan.resolution.mode,
-                    query: CacheQuery::JudgeDetail {
-                        course_id: prepared.key.0.clone(),
-                        assignment_id: prepared.key.1.clone(),
-                    },
-                };
-                let ticket = refresh
-                    .scan
-                    .cache
-                    .repository(|repo| repo.begin_read_guarded(scope, &refresh.scan.ticket))
-                    .map_err(OfflineReadError::Cache)?;
-                refresh.parallel.pending.push_back((ticket, prepared));
-            }
         }
         let index_revision = (batch.kind == JudgeScanKind::Assignments)
             .then(|| child.as_ref().map(CacheReadTicket::revision))
@@ -205,9 +239,7 @@ fn reuse(scan: &mut JudgeScan, record: CacheRecord) -> Result<Step, OfflineReadE
     })
 }
 
-pub(super) fn next_reused_detail(
-    refresh: &mut JudgeRefresh,
-) -> Result<Option<Step>, OfflineReadError> {
+fn next_reused_detail(refresh: &mut JudgeRefresh) -> Result<Option<Step>, OfflineReadError> {
     let Some(assignment) = refresh.scan.cursor.current_assignment() else {
         return Ok(None);
     };

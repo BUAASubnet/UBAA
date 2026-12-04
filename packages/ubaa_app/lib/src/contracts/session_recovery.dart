@@ -4,6 +4,9 @@ import 'backend.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 import 'recovery.dart';
 
+/// 一次受控会话恢复可申请的最大期限。
+const maxRequiredRecoveryDuration = Duration(minutes: 2);
+
 /// 当前消费者已核实的本机身份与许可。代次由组合根维护。
 final class RecoveryScope {
   const RecoveryScope({
@@ -124,7 +127,10 @@ final class RecoveryScope {
       return _validateCurrentBinding(binding);
     final persistent = _persistent;
     if (persistent != null &&
-        !await persistent.accounts.validate(persistent.snapshot)) {
+        !await persistent.accounts.validate(
+          persistent.snapshot,
+          authoritative: true,
+        )) {
       throw const RecoveryInterrupted(RecoveryStopReason.superseded);
     }
   }
@@ -134,7 +140,10 @@ final class RecoveryScope {
       return _validateCurrentBinding(binding);
     if (!isCurrent ||
         (_persistent != null &&
-            !await _persistent.accounts.validate(_persistent.snapshot))) {
+            !await _persistent.accounts.validate(
+              _persistent.snapshot,
+              authoritative: true,
+            ))) {
       throw const RecoveryInterrupted(RecoveryStopReason.superseded);
     }
     if (!isCurrent)
@@ -167,15 +176,16 @@ final class RecoveryScope {
   }
 
   /// 被拒凭据只撤销提交时的快照；旧失败不能取得新快照再撤销许可。
-  Future<void> revokeRejectedCredentials() async {
+  Future<SharedAccountBinding?> revokeRejectedCredentials() async {
     final persistent = _persistent;
     if (persistent != null) {
       try {
-        await persistent.accounts.revokeIfCurrent(persistent.snapshot);
+        return await persistent.accounts.revokeBinding(persistent.snapshot);
       } on LocalAccountConflict {
         throw const RecoveryInterrupted(RecoveryStopReason.superseded);
       }
     }
+    return null;
   }
 
   Future<SharedAccountBinding?> sharedBinding() async {

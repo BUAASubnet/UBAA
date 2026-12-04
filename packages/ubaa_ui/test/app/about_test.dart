@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('旧侧栏关于入口保留单标题与项目反馈链接', (tester) async {
@@ -119,6 +120,17 @@ void main() {
     expect(find.text('关于'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('关于页提供隐私政策入口并可打开', (tester) async {
+    await _mount(tester);
+    await _open(tester);
+    final policyTile = find.widgetWithText(ListTile, '隐私政策');
+    expect(policyTile, findsOneWidget);
+    await tester.ensureVisible(policyTile);
+    await tester.tap(policyTile);
+    await tester.pumpAndSettle();
+    expect(find.text('隐私政策'), findsAtLeastNWidgets(2));
+  });
 }
 
 Future<void> _mount(
@@ -128,8 +140,7 @@ Future<void> _mount(
 }) => tester.pumpWidget(
   MaterialApp(
     theme: UbaaTheme.light(),
-    home: UbaaMainShell(
-      user: const UserSummary(username: 'synthetic'),
+    home: ShellFixture(
       snapshots: {
         for (final feature in FeatureId.values)
           feature: FeatureSnapshot(
@@ -137,15 +148,9 @@ Future<void> _mount(
             status: FeatureLoadStatus.empty,
           ),
       },
-      routePolicy: RoutePolicy.auto,
-      onRefresh: () async {},
-      onRetryFeature: (_) async {},
-      onLogout: () async {},
-      onLogoutAndClearAccount: () async {},
-      onRoutePolicyChanged: (_) {},
       onLoadAppVersion: version,
       onOpenAppLink: open,
-    ),
+    ).build(),
   ),
 );
 

@@ -19,6 +19,7 @@ import 'types.dart' show AppPhase, SessionRecoveryStatus;
 
 abstract class ControllerOperations extends ChangeNotifier {
   void internalSyncHome();
+  bool get internalUsesWeeklyHomeSchedule;
   void internalDisposeHome();
   Future<void> internalFlushHomeProjection();
   Future<FeatureResult?> internalReadCachedHomeWeek(DateTime now);
@@ -41,7 +42,11 @@ abstract class ControllerOperations extends ChangeNotifier {
     bool background = false,
   });
 
-  Future<void> refreshHome({Iterable<FeatureId>? only});
+  /// 学习页可在希冀首批交付后结束下拉，其余指定来源仍等待完整结果。
+  Future<void> refreshHome({
+    Iterable<FeatureId>? only,
+    bool judgeFirstBatch = false,
+  });
 
   /// 对支持 [FeatureQueryBackend] 的生产实现执行单领域筛选读取。
   Future<void> refreshFeatureQuery(FeatureId feature, FeatureQuery query);
@@ -98,11 +103,16 @@ abstract class ControllerOperations extends ChangeNotifier {
   @internal
   void internalApplyRouteSettings(BackendRouteSettings settings);
   @internal
+  /// 读取路线设置，返回在提交结果时同步执行的状态更新。
+  Future<VoidCallback?> internalReadRouteSettings();
+  @internal
   Future<void> internalRefreshRouteSettings();
   @internal
   void internalSetPhase(AppPhase phase);
   @internal
   void internalNotify();
+  @internal
+  void internalNotifyWithoutHomeSync();
   @internal
   Future<void> internalDisposeBackendOnce(UbaaBackend backend);
   @internal
@@ -112,6 +122,7 @@ abstract class ControllerOperations extends ChangeNotifier {
     Iterable<FeatureId>? only,
     bool writeReadback = false,
     bool firstBatch = false,
+    bool judgeFirstBatch = false,
   });
   @internal
   Future<void> internalWaitHomeSchoolCache();
@@ -158,6 +169,7 @@ abstract class ControllerOperations extends ChangeNotifier {
     FeatureId feature,
     FeatureQuery? query, {
     bool firstBatch = false,
+    bool allowActiveFirstBatch = false,
   });
   @internal
   Future<FeatureResult> internalScheduleAuxiliaryRead(
@@ -248,7 +260,12 @@ abstract class ControllerOperations extends ChangeNotifier {
   Future<FeatureResult> internalLoadAcademicWeeks(
     String term, {
     required bool forceRefresh,
+    ReadPriority priority = ReadPriority.interactive,
+    bool checkLocalCache = true,
   });
+
+  @internal
+  void internalOnAcademicWeeksLoaded();
 
   @internal
   Future<FeatureResult> internalLoadCgyyPurposes({required bool forceRefresh});
@@ -402,6 +419,7 @@ abstract class ControllerOperations extends ChangeNotifier {
     FeatureId feature = FeatureId.schedule,
     bool refreshHomeAfter = true,
     bool forceConnectionCheck = false,
+    bool checkRouteSettings = true,
   });
   @internal
   bool internalRecoveryIsCurrent(int epoch);
@@ -418,7 +436,7 @@ abstract class ControllerOperations extends ChangeNotifier {
   @internal
   Future<void> internalRequireReadSession({FeatureId? feature});
   @internal
-  Future<void> internalRetainCurrentAccount({
+  Future<bool> internalRetainCurrentAccount({
     required String username,
     required bool retainSession,
   });
@@ -431,6 +449,8 @@ abstract class ControllerOperations extends ChangeNotifier {
 
   @internal
   Future<void> internalCloseOfflineAccount({bool remove = false});
+  @internal
+  Future<void> internalRevokeAccountForLogin(bool Function() current);
   @internal
   Future<void> internalRejectMismatchedAccount();
   @internal
@@ -565,6 +585,7 @@ abstract class ControllerOperations extends ChangeNotifier {
     UserSummary? profile,
     int epoch, {
     ConnectionMode? resolvedRoute,
+    Future<void> Function(bool)? finishDiagnostics,
   });
   @internal
   Future<void> internalMutateCredential(

@@ -24,8 +24,10 @@ void main() {
     await tester.pumpWidget(mount(visible: true));
     await tester.pump();
     expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(find.byType(UiSkeleton), findsOneWidget);
     expect(find.bySemanticsLabel('正在加载'), findsOneWidget);
     expect(busy.busy, isTrue);
+    await tester.pumpAndSettle();
 
     // 页面被切到后台时不再让当前标题栏显示忙碌。
     await tester.pumpWidget(mount(visible: false));

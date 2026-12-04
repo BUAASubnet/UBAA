@@ -5,7 +5,7 @@ use ubaa_core::facade::testing::{
 };
 use ubaa_core::facade::{
     CgyyCancelOrderRequest, CgyyPurposeSource, CgyyReservationSelection,
-    CgyyReservationSubmitRequest, ConnectionMode, Result, RouteClient,
+    CgyyReservationSubmitRequest, ConnectionMode, ErrorCode, Result, RouteClient,
 };
 
 #[path = "cgyy/cancel_authority.rs"]
@@ -99,6 +99,103 @@ fn 业务令牌失效时按旧版重建会话并只重放一次() {
             "/venue-zhjs-server/api/front/website/venues",
         ]
     );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn 业务登录明确拒绝后只清除仍在使用的_sso_cookie() {
+    // 同一条 401 响应通过 Set-Cookie 换新，无条件清除会误删新值。
+    let root = std::env::temp_dir().join(format!(
+        "ubaa-cgyy-sso-rejection-cookie-{}",
+        std::process::id()
+    ));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = FileSessionStore::new(&root).unwrap();
+    store
+        .save(&SessionSnapshot {
+            mode: ConnectionMode::Direct,
+            cookies: Vec::new(),
+            authenticated_at: 1_000,
+            last_activity: 1_001,
+        })
+        .unwrap();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let mut client = RouteClient::with_transport(
+        ConnectionMode::Direct,
+        CgyyLoginRejectTransport {
+            requests: Arc::clone(&requests),
+            rotate_on_reject: true,
+        },
+        store,
+    )
+    .unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    let rejected = runtime.block_on(client.cgyy_sites()).unwrap_err();
+    assert_eq!(rejected.code, ErrorCode::AuthenticationRequired);
+    let sites = runtime.block_on(client.cgyy_sites()).unwrap().data;
+    assert_eq!(sites.len(), 1);
+
+    let requests = requests.lock().unwrap();
+    let login_tokens: Vec<_> = requests
+        .iter()
+        .filter(|request| request.url.contains("/venue-zhjs-server/api/login"))
+        .map(|request| request.headers.get("Sso-Token").cloned())
+        .collect();
+    assert_eq!(
+        login_tokens,
+        vec![Some("sso-old".into()), Some("sso-new".into())]
+    );
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[test]
+fn 业务登录拒绝且上游不换_cookie时不会再次发送旧_sso_token() {
+    let root =
+        std::env::temp_dir().join(format!("ubaa-cgyy-sso-stale-cookie-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    let store = FileSessionStore::new(&root).unwrap();
+    store
+        .save(&SessionSnapshot {
+            mode: ConnectionMode::Direct,
+            cookies: Vec::new(),
+            authenticated_at: 1_000,
+            last_activity: 1_001,
+        })
+        .unwrap();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let mut client = RouteClient::with_transport(
+        ConnectionMode::Direct,
+        CgyyLoginRejectTransport {
+            requests: Arc::clone(&requests),
+            rotate_on_reject: false,
+        },
+        store,
+    )
+    .unwrap();
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    assert_eq!(
+        runtime.block_on(client.cgyy_sites()).unwrap_err().code,
+        ErrorCode::AuthenticationRequired
+    );
+    assert_eq!(
+        runtime.block_on(client.cgyy_sites()).unwrap_err().code,
+        ErrorCode::AuthenticationRequired
+    );
+    let requests = requests.lock().unwrap();
+    let login_tokens: Vec<_> = requests
+        .iter()
+        .filter(|request| request.url.contains("/venue-zhjs-server/api/login"))
+        .map(|request| request.headers.get("Sso-Token").cloned())
+        .collect();
+    assert_eq!(login_tokens, vec![Some("sso-old".into())]);
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -391,6 +488,11 @@ struct CgyyAuthRetryTransport {
     requests: Arc<Mutex<Vec<HttpRequest>>>,
 }
 
+struct CgyyLoginRejectTransport {
+    requests: Arc<Mutex<Vec<HttpRequest>>>,
+    rotate_on_reject: bool,
+}
+
 struct CgyyPurposeFallbackTransport;
 
 #[derive(Clone)]
@@ -531,6 +633,58 @@ impl HttpTransport for CgyyAuthRetryTransport {
             response.headers.insert(
                 "Set-Cookie".into(),
                 vec!["sso_buaa_zhjs_token=sso-fixture; Path=/".into()],
+            );
+        }
+        Ok(response)
+    }
+}
+
+#[async_trait]
+impl HttpTransport for CgyyLoginRejectTransport {
+    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+        let path = url::Url::parse(&request.url).unwrap().path().to_owned();
+        self.requests.lock().unwrap().push(request.clone());
+        let count = |target: &str| {
+            self.requests
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|request| url::Url::parse(&request.url).unwrap().path() == target)
+                .count()
+        };
+        let mut response = match path.as_str() {
+            "/venue-zhjs-server/sso/manageLogin" => {
+                HttpResponse::new(200, request.url, Vec::new())
+            }
+            "/venue-zhjs-server/api/login" if count(&path) == 1 => {
+                HttpResponse::new(401, request.url, Vec::new())
+            }
+            "/venue-zhjs-server/api/login" => HttpResponse::new(
+                200,
+                request.url,
+                r#"{"code":200,"data":{"token":{"access_token":"access-new"}}}"#
+                    .as_bytes()
+                    .to_vec(),
+            ),
+            "/venue-zhjs-server/api/front/website/venues" => HttpResponse::new(
+                200,
+                request.url,
+                r#"{"code":200,"data":[{"id":101,"siteName":"A101","venueName":"沙河研讨室","campusName":"沙河校区"}]}"#
+                    .as_bytes()
+                    .to_vec(),
+            ),
+            _ => panic!("未预期的场馆 Cookie 竞争请求: {path}"),
+        };
+        if path == "/venue-zhjs-server/sso/manageLogin" && count(&path) == 1 {
+            response.headers.insert(
+                "Set-Cookie".into(),
+                vec!["sso_buaa_zhjs_token=sso-old; Path=/".into()],
+            );
+        }
+        if self.rotate_on_reject && path == "/venue-zhjs-server/api/login" && count(&path) == 1 {
+            response.headers.insert(
+                "Set-Cookie".into(),
+                vec!["sso_buaa_zhjs_token=sso-new; Path=/".into()],
             );
         }
         Ok(response)

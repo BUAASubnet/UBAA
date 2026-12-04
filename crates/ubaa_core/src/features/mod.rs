@@ -3,6 +3,7 @@
 pub(crate) mod academic;
 pub(crate) mod bhpan;
 pub(crate) mod campus;
+pub(crate) mod campus_scope;
 pub(crate) mod cloud_print;
 pub(crate) mod finance;
 mod http;
@@ -16,6 +17,7 @@ pub(crate) mod health_cloud;
 pub(crate) mod ihome;
 pub mod judge;
 pub mod libbook;
+pub(crate) mod msa;
 pub mod schedule;
 pub mod signin;
 pub mod spoc;

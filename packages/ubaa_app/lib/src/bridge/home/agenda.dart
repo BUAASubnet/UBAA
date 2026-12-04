@@ -38,7 +38,6 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
               assignmentId: p.assignmentId,
               title: detail.title,
               courseName: p.courseName,
-              teacher: p.teacherName,
               start: p.startTime,
               due: p.dueTime,
               status: _submission(p.status),
@@ -73,24 +72,7 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
             ),
           );
         case (FeatureId.signin, SigninPresentation p):
-          signin.add(
-            BridgeHomeSignin(
-              fresh:
-                  snapshot.status == FeatureLoadStatus.success &&
-                  snapshot.evidence?.origin != DataOrigin.persisted &&
-                  snapshot.evidence?.complete != false,
-              date:
-                  snapshot.evidence?.scopeDate ??
-                  (snapshot.updatedAt == null
-                      ? date
-                      : homeDateKey(homeCampusTime(snapshot.updatedAt!))),
-              courseId: p.courseId,
-              title: detail.title,
-              start: p.classBeginTime,
-              end: p.classEndTime,
-              signStatus: p.signStatus,
-            ),
-          );
+          signin.add(_homeSignin(snapshot, p, detail.title, date));
         case (FeatureId.exam, ExamPresentation p) when p.arranged:
           exam.add(
             BridgeHomeExam(
@@ -106,7 +88,21 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
               status: p.status,
             ),
           );
-        default:
+        case (
+          FeatureId.schedule ||
+              FeatureId.exam ||
+              FeatureId.grades ||
+              FeatureId.bykc ||
+              FeatureId.classroom ||
+              FeatureId.spoc ||
+              FeatureId.judge ||
+              FeatureId.libbook ||
+              FeatureId.signin ||
+              FeatureId.cgyy ||
+              FeatureId.ygdk ||
+              FeatureId.evaluation,
+          _,
+        ):
           break;
       }
     }
@@ -118,7 +114,7 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
       ygdk.add(
         BridgeHomeYgdk(
           weekCount: overview.weekCount,
-          termCount: overview.termCount,
+          termCount: overview.termCount ?? 0,
         ),
       );
     }
@@ -133,6 +129,28 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
     ygdk: ygdk,
   );
 }
+
+BridgeHomeSignin _homeSignin(
+  FeatureSnapshot snapshot,
+  SigninPresentation course,
+  String title,
+  String today,
+) => BridgeHomeSignin(
+  fresh:
+      snapshot.status == FeatureLoadStatus.success &&
+      snapshot.evidence?.origin != DataOrigin.persisted &&
+      snapshot.evidence?.complete != false,
+  date:
+      snapshot.evidence?.scopeDate ??
+      (snapshot.updatedAt == null
+          ? today
+          : homeDateKey(homeCampusTime(snapshot.updatedAt!))),
+  courseId: course.courseId,
+  title: title,
+  start: course.classBeginTime,
+  end: course.classEndTime,
+  signStatus: course.signStatus,
+);
 
 bool homeAgendaSource(FeatureSnapshot snapshot) {
   if (snapshot.status != FeatureLoadStatus.success &&
@@ -153,7 +171,11 @@ bool homeAgendaSource(FeatureSnapshot snapshot) {
     FeatureId.judge ||
     FeatureId.signin ||
     FeatureId.ygdk => query == null || query.view == FeatureQueryView.summary,
-    _ => false,
+    FeatureId.schedule ||
+    FeatureId.grades ||
+    FeatureId.classroom ||
+    FeatureId.libbook ||
+    FeatureId.evaluation => false,
   };
 }
 
@@ -194,81 +216,51 @@ HomeTodoProjection bridgeHomeTodoProjection(
   List<BridgeAgendaEntry> rows,
   HomeTodoRequest request, {
   AgendaFailure? overlayFailure,
-}) => HomeTodoProjection([
-  for (final row in rows)
-    formatHomeTodo(
-      fromAgendaEntry(row),
-      now: homeCampusTime(request.now),
-      navigation: row.school == null
-          ? null
-          : _navigation(row.school!.navigation),
-      signinAction: row.school == null
-          ? null
-          : _signinAction(row.school!, request),
-    ),
-], overlayFailure: overlayFailure);
-
-FeatureReadNavigation _navigation(BridgeAgendaNavigation n) {
-  final feature = FeatureId.values.byName(n.feature.name);
-  final query = switch (n.feature) {
-    BridgeAgendaFeature.bykc => FeatureQuery(
-      view: FeatureQueryView.bykcDetail,
-      courseId: '${n.bykcCourseId}',
-    ),
-    BridgeAgendaFeature.spoc => FeatureQuery(
-      view: FeatureQueryView.spocDetail,
-      assignmentId: n.assignmentId,
-    ),
-    BridgeAgendaFeature.judge => FeatureQuery(
-      view: FeatureQueryView.judgeDetail,
-      courseId: n.courseId,
-      assignmentId: n.assignmentId,
-    ),
-    BridgeAgendaFeature.exam => FeatureQuery(
-      view: FeatureQueryView.examArranged,
-      term: n.term?.isEmpty == true ? null : n.term,
-    ),
-    BridgeAgendaFeature.signin => const FeatureQuery(
-      view: FeatureQueryView.signinPending,
-    ),
-    BridgeAgendaFeature.cgyy => const FeatureQuery(
-      view: FeatureQueryView.cgyyOrders,
-    ),
-    _ => const FeatureQuery(),
-  };
-  return FeatureReadNavigation(feature: feature, query: query);
+}) {
+  final now = homeCampusTime(request.now);
+  final todos = <HomeTodo>[];
+  for (final row in rows) {
+    final school = row.school;
+    final detail = school == null ? null : _freshSigninDetail(school, request);
+    final signin = detail?.presentation as SigninPresentation?;
+    if (signin != null && !signinPhase(signin, now).canOpenQr) {
+      continue;
+    }
+    todos.add(
+      formatHomeTodo(
+        fromAgendaEntry(row),
+        now: now,
+        navigation: school == null
+            ? null
+            : agendaNavigation(fromAgendaNavigation(school.navigation)),
+        signinAction: detail == null ? null : _signinAction(detail, signin!),
+        signin: signin,
+      ),
+    );
+  }
+  return HomeTodoProjection(todos, overlayFailure: overlayFailure);
 }
 
-SigninPerformAction? _signinAction(
+FeatureDetail? _freshSigninDetail(
   BridgeSchoolAgendaItem item,
   HomeTodoRequest request,
 ) {
+  final date = homeDateKey(homeCampusTime(request.now));
   if (item.navigation.feature != BridgeAgendaFeature.signin ||
-      item.navigation.date != homeDateKey(homeCampusTime(request.now)))
+      item.navigation.date != date)
     return null;
-  final source = request.snapshots[FeatureId.signin];
-  if (source == null ||
-      source.resolvedRoute == null ||
-      source.status != FeatureLoadStatus.success ||
-      source.evidence?.origin == DataOrigin.persisted ||
-      source.evidence?.complete == false)
-    return null;
-  if (source.evidence?.scopeDate != null &&
-      source.evidence!.scopeDate != item.navigation.date)
-    return null;
-  final matches = source.details
-      .where(
-        (d) =>
-            d.presentation is SigninPresentation &&
-            (d.presentation as SigninPresentation).courseId ==
-                item.navigation.courseId,
-      )
-      .toList();
-  if (matches.length != 1) return null;
-  final actions = matches.single.actions
-      .whereType<SigninPerformAction>()
-      .toList();
-  final presentation = matches.single.presentation as SigninPresentation;
+  return freshSigninDetail(
+    request.snapshots[FeatureId.signin],
+    courseId: item.navigation.courseId,
+    date: date,
+  );
+}
+
+SigninPerformAction? _signinAction(
+  FeatureDetail detail,
+  SigninPresentation presentation,
+) {
+  final actions = detail.actions.whereType<SigninPerformAction>().toList();
   if (actions.length != 1 ||
       actions.single.eligibility != ActionEligibility.allowed ||
       actions.single.scheduleId != presentation.actionTarget ||

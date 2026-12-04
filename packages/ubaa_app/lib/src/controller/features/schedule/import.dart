@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:meta/meta.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -8,6 +9,7 @@ import 'package:ubaa_app/src/contracts/backend.dart';
 import 'package:ubaa_app/src/contracts/schedule_import.dart';
 import 'package:ubaa_app/src/controller/read_scheduler.dart';
 import 'package:ubaa_app/src/controller/error_mapper.dart';
+import '../../reads/lanes.dart';
 import '../../state/models.dart' show ScheduleImportScope;
 import '../../state/state.dart' show ControllerState;
 import '../../state/types.dart' show AppPhase, SessionRecoveryStatus;
@@ -50,6 +52,9 @@ mixin ControllerScheduleImport on ControllerState {
           account == internalLocalAccount?.id,
     );
     internalScheduleImportScopes[term] = scope;
+    if (term == internalAgendaSchoolScope?.term) {
+      internalScheduleRefreshAttemptedAt = clock.now();
+    }
     internalScheduleImports[term] = const ScheduleImportState(
       status: ScheduleImportStatus.running,
     );
@@ -88,6 +93,7 @@ mixin ControllerScheduleImport on ControllerState {
         discard: (task) => task.cancel(),
       );
       scope.task = task;
+      DateTime? lastProgressNotify;
       while (scope.valid) {
         await internalScheduleReadAuthentication(
           FeatureId.schedule,
@@ -98,6 +104,7 @@ mixin ControllerScheduleImport on ControllerState {
           ReadPriority.background,
           () => scope.valid,
           task.next,
+          lane: controllerReadLane(internalBackend, FeatureId.schedule),
         );
         if (progress.term != term)
           throw const BackendException(UbaaErrorCode.upstreamChanged);
@@ -111,14 +118,21 @@ mixin ControllerScheduleImport on ControllerState {
               : ScheduleImportStatus.failed,
           progress: progress,
         );
-        internalNotify();
         if (progress.finished) {
           if (progress.saved && scope.valid) {
             internalAgendaEpoch++;
-            internalNotify();
+            internalClearScheduleCache();
             await _publishImportedWeek(term, scope, progress.route);
+            if (scope.valid) internalInvalidateHomeSchedule();
           }
           break;
+        }
+        final now = clock.now();
+        if (lastProgressNotify == null ||
+            now.difference(lastProgressNotify) >=
+                const Duration(milliseconds: 250)) {
+          lastProgressNotify = now;
+          internalNotify();
         }
       }
     } on ReadCancelled {

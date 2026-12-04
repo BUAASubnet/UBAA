@@ -35,7 +35,7 @@ impl UbaaClient {
     /// # Errors
     /// 保留实际路线、会话与共享身份错误。
     pub fn resolve_bhpan_route(&mut self) -> super::RoutedResult<()> {
-        let resolution = self.resolve_operation(Operation::Bhpan)?;
+        let resolution = self.resolve_operation_sync(Operation::Bhpan)?;
         Ok(super::Routed {
             data: (),
             resolution,
@@ -91,7 +91,7 @@ impl UbaaClient {
     }
     fn bhpan_scope(&mut self) -> Result<()> {
         self.direct_runtime.ensure_primary_client()?;
-        let result = self.resolve_operation(Operation::Bhpan);
+        let result = self.resolve_operation_sync(Operation::Bhpan);
         if let Some(expected) = super::agenda_sync::confirmed_agenda_route() {
             let actual = match &result {
                 Ok(resolution) => Some(resolution.mode),

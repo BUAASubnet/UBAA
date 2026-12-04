@@ -7,6 +7,9 @@ enum IhomeFilter { all, newest, oldest, replied, unreplied, replyTime }
 enum IhomeReaction { follow, support }
 
 class IhomeQuery {
+  static const firstPage = 1;
+  static const defaultLimit = 15;
+
   const IhomeQuery({
     required this.scope,
     required this.page,

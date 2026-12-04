@@ -13,6 +13,15 @@ pub trait SessionStore: Send + Sync {
     /// 底层存储无法安全加载会话时返回错误。
     fn load_versioned(&self) -> Result<VersionedSession>;
 
+    /// 只读取当前会话修订号，避免不必要的全量快照解析。
+    ///
+    /// # Errors
+    ///
+    /// 底层存储无法安全读取当前修订时返回错误。
+    fn current_revision(&self) -> Result<u64> {
+        Ok(self.load_versioned()?.revision)
+    }
+
     /// 仅当 `expected_revision` 仍为当前版本时，原子替换会话。
     ///
     /// # Errors

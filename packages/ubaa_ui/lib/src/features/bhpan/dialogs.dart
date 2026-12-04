@@ -87,13 +87,17 @@ Future<(String, String?)?> bhpanOpenShareDialog(
       UiScopeBoundary(generation: scope, child: const _OpenShareDialog()),
 );
 
+final _shareLinkPattern = RegExp(r'https?://\S+');
+final _shareCodePattern = RegExp(
+  r'(?:提取码|提取密码|密码|访问码)\s*[:：]?\s*([A-Za-z0-9]+)',
+);
+final _shareLinkTrailingPattern = RegExp(r'[，。,;；)）]+$');
+
 /// 从粘贴的整段文字里拆出链接与提取码，例如「链接：https://… 提取码：abcd」。
 (String, String?) bhpanParseShareText(String text) {
-  final link = RegExp(r'https?://\S+').firstMatch(text)?.group(0);
-  final code = RegExp(
-    r'(?:提取码|提取密码|密码|访问码)\s*[:：]?\s*([A-Za-z0-9]+)',
-  ).firstMatch(text)?.group(1);
-  final cleaned = link?.replaceAll(RegExp(r'[，。,;；)）]+$'), '');
+  final link = _shareLinkPattern.firstMatch(text)?.group(0);
+  final code = _shareCodePattern.firstMatch(text)?.group(1);
+  final cleaned = link?.replaceAll(_shareLinkTrailingPattern, '');
   return (cleaned ?? text.trim(), code);
 }
 
@@ -197,6 +201,7 @@ Future<BhpanItem?> bhpanDestination(
     generation: scope,
     child: _Destination(
       service: service,
+      scope: scope,
       title: title,
       action: action,
       exclude: exclude,
@@ -210,6 +215,7 @@ Future<BhpanItem?> bhpanDestination(
 class _Destination extends StatefulWidget {
   const _Destination({
     required this.service,
+    required this.scope,
     required this.title,
     required this.action,
     required this.exclude,
@@ -217,6 +223,7 @@ class _Destination extends StatefulWidget {
     required this.disabledTarget,
   });
   final BhpanService service;
+  final ValueListenable<int> scope;
   final String title, action;
   final Set<String> exclude;
   final List<BhpanItem>? start;
@@ -246,6 +253,9 @@ class _DestinationState extends State<_Destination> {
 
   Future<void> _load() async {
     final generation = ++_generation;
+    final scope = widget.scope.value;
+    bool current() =>
+        mounted && generation == _generation && scope == widget.scope.value;
     setState(() {
       _loading = true;
       _error = null;
@@ -258,6 +268,7 @@ class _DestinationState extends State<_Destination> {
             ? const BhpanRead(BhpanReadView.personalRoot)
             : BhpanRead(BhpanReadView.directory, target: target.handle),
       );
+      if (!current()) return;
       if (target == null &&
           page.items.length == 1 &&
           page.items.single.isFolder) {
@@ -268,7 +279,7 @@ class _DestinationState extends State<_Destination> {
           BhpanRead(BhpanReadView.directory, target: page.items.single.handle),
         );
       }
-      if (!mounted || generation != _generation) return;
+      if (!current()) return;
       setState(
         () => _folders =
             page.items
@@ -284,10 +295,9 @@ class _DestinationState extends State<_Destination> {
               ),
       );
     } on Object catch (e) {
-      if (mounted && generation == _generation) setState(() => _error = e);
+      if (current()) setState(() => _error = e);
     } finally {
-      if (mounted && generation == _generation)
-        setState(() => _loading = false);
+      if (current()) setState(() => _loading = false);
     }
   }
 
@@ -295,6 +305,45 @@ class _DestinationState extends State<_Destination> {
     if (_trail.length <= _baseDepth) return;
     _trail.removeLast();
     _load();
+  }
+
+  Widget _buildFolders(ColorScheme colors) {
+    final error = _error;
+    if (error != null) {
+      final uiError = error is UiError ? error : null;
+      return UiStatePanel(
+        icon: Icons.cloud_off_outlined,
+        title: uiError?.message ?? '文件夹读取失败',
+        error: uiError,
+        action: '重试',
+        onAction: _load,
+      );
+    }
+    final folders = _folders;
+    if (folders == null) return const LoadingPlaceholder();
+    if (folders.isEmpty) {
+      return const UiStatePanel(
+        compact: true,
+        icon: Icons.folder_off_outlined,
+        title: '这里没有子文件夹',
+      );
+    }
+    return ListView(
+      children: [
+        for (final folder in folders)
+          ListTile(
+            leading: const Icon(Icons.folder_rounded, color: Color(0xFFF2B53A)),
+            title: Text(folder.name),
+            trailing: Icon(Icons.chevron_right, color: colors.outline),
+            onTap: _loading
+                ? null
+                : () {
+                    _trail.add(folder);
+                    _load();
+                  },
+          ),
+      ],
+    );
   }
 
   @override
@@ -308,11 +357,14 @@ class _DestinationState extends State<_Destination> {
         _error == null &&
         current != null &&
         current.handle != widget.disabledTarget;
-    final folders = _folders;
     return PopScope<BhpanItem>(
       canPop: _trail.length <= _baseDepth,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _up();
+        if (didPop) {
+          _generation++;
+        } else {
+          _up();
+        }
       },
       child: Scaffold(
         appBar: AppBar(
@@ -355,48 +407,7 @@ class _DestinationState extends State<_Destination> {
               ),
             ),
             const Divider(height: 1),
-            Expanded(
-              child: _error != null
-                  ? UiStatePanel(
-                      icon: Icons.cloud_off_outlined,
-                      title: _error is UiError
-                          ? (_error! as UiError).message
-                          : '文件夹读取失败',
-                      error: _error is UiError ? _error! as UiError : null,
-                      action: '重试',
-                      onAction: _load,
-                    )
-                  : folders == null
-                  ? const LoadingPlaceholder()
-                  : folders.isEmpty
-                  ? const UiStatePanel(
-                      compact: true,
-                      icon: Icons.folder_off_outlined,
-                      title: '这里没有子文件夹',
-                    )
-                  : ListView(
-                      children: [
-                        for (final folder in folders)
-                          ListTile(
-                            leading: const Icon(
-                              Icons.folder_rounded,
-                              color: Color(0xFFF2B53A),
-                            ),
-                            title: Text(folder.name),
-                            trailing: Icon(
-                              Icons.chevron_right,
-                              color: colors.outline,
-                            ),
-                            onTap: _loading
-                                ? null
-                                : () {
-                                    _trail.add(folder);
-                                    _load();
-                                  },
-                          ),
-                      ],
-                    ),
-            ),
+            Expanded(child: _buildFolders(colors)),
             SafeArea(
               top: false,
               child: Padding(

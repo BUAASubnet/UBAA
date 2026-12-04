@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/navigation.dart';
+import '../../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('缓存学期选项仍可选择并立即按学期查询考试', (tester) async {
@@ -177,7 +178,7 @@ Future<void> _show(
       theme: UbaaTheme.light(),
       home: ValueListenableBuilder<int>(
         valueListenable: revisions,
-        builder: (_, revision, __) => UbaaMainShell(
+        builder: (_, revision, __) => ShellFixture(
           readCacheEpoch: revision,
           businessCacheEpoch: revision,
           initialDestination: UiDestination.study,
@@ -190,15 +191,9 @@ Future<void> _show(
                 details: const [FeatureDetail(title: '合成结果')],
               ),
           },
-          routePolicy: RoutePolicy.auto,
-          onLoadExamTerms: loader,
+          examAccess: ExamDetailAccess(loadTerms: loader),
           onFeatureQuery: (_, query) async => queries.add(query),
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
-        ),
+        ).build(),
       ),
     ),
   );

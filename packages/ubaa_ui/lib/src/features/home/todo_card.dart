@@ -2,9 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../common/tag.dart';
 import '../../common/agenda_colors.dart';
-import '../../shared/feature_icons.dart' show uiFeatureIcon;
-import '../../shared/when.dart' show uiClock, uiDirectSigninOpensAt;
+import '../../shared/feature_catalog.dart' show uiFeatureIcon;
+import '../coursework/signin_qr_button.dart';
 import '../../theme.dart';
+import 'todo_grid.dart' show HomeTodoGridScope;
 
 /// 首页待办和加载提示使用的来源短名。
 String uiHomeFeatureLabel(FeatureId feature, {bool local = false}) =>
@@ -27,10 +28,10 @@ class HomeTodoCard extends StatelessWidget {
     required this.item,
     required this.now,
     required this.onTap,
-    this.onSignin,
+    this.onOpenSigninQr,
+    this.onScanSignin,
     this.onRefreshSignin,
-    this.signing = false,
-    this.signinUncertain = false,
+    this.refreshingSignin = false,
     this.moreCount = 0,
   });
 
@@ -39,34 +40,38 @@ class HomeTodoCard extends StatelessWidget {
   final HomeTodo item;
   final DateTime now;
   final VoidCallback onTap;
-  final Future<void> Function()? onSignin, onRefreshSignin;
-  final bool signing, signinUncertain;
+  final VoidCallback? onOpenSigninQr, onRefreshSignin;
+  final Future<bool> Function(Future<bool> Function() confirmMismatch)?
+  onScanSignin;
+  final bool refreshingSignin;
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isSignin = item.feature == FeatureId.signin;
-    final startsAt = item.startsAt;
-    final opensAt = isSignin && startsAt != null
-        ? uiDirectSigninOpensAt(startsAt)
-        : null;
-    final upcomingSignin = opensAt != null && now.isBefore(opensAt)
-        ? opensAt
-        : null;
-    final signinTap = signing
-        ? null
-        : (upcomingSignin == null ? onSignin : null) ?? onRefreshSignin;
-    final status = isSignin && signing
-        ? '上课处理中'
-        : signinUncertain
-        ? '结果未确认'
-        : item.statusLabel;
+    final course = item.signin;
+    final phase = course == null
+        ? SigninPhase.unknown
+        : signinPhase(course, now);
+    final trailing = _trailing(isSignin, phase, theme.colorScheme);
+    final signinTap = phase == SigninPhase.unknown ? onRefreshSignin : null;
+    final status = refreshingSignin
+        ? '正在刷新'
+        : switch (phase) {
+            SigninPhase.ended => '未签到',
+            SigninPhase.upcoming ||
+            SigninPhase.open ||
+            SigninPhase.unknown ||
+            SigninPhase.completed ||
+            SigninPhase.completedOpen => item.statusLabel,
+          };
     final subtitle = item.subtitle.trim();
-    final remaining = uiTodoRemaining(item.deadline, now);
+    final remaining = uiHomeTodoRemaining(item, now);
     // 三天内截止与数据层标记的“临近”同样用警示色。
     final urgent =
         item.soon ||
         (item.deadline != null &&
             item.deadline!.difference(now) < const Duration(days: 3));
+    final stretch = HomeTodoGridScope.stretchOf(context);
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -78,12 +83,17 @@ class HomeTodoCard extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: stretch
+                ? CrossAxisAlignment.stretch
+                : CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Column(
+                  mainAxisSize: stretch ? MainAxisSize.max : MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  mainAxisAlignment: stretch
+                      ? MainAxisAlignment.spaceBetween
+                      : MainAxisAlignment.start,
                   children: [
                     Column(
                       mainAxisSize: MainAxisSize.min,
@@ -122,7 +132,8 @@ class HomeTodoCard extends StatelessWidget {
                               UiTag('另有 $moreCount 项'),
                             ],
                             // “待××”与时间信息重复，不显示。
-                            if (!status.startsWith('待')) ...[
+                            if (!phase.isCompleted &&
+                                !status.startsWith('待')) ...[
                               const SizedBox(width: 6),
                               UiTag(status),
                             ],
@@ -165,34 +176,52 @@ class HomeTodoCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (isSignin) ...[
-                const SizedBox(width: 8),
-                Center(
-                  child: upcomingSignin != null
-                      ? UiTag('${uiClock(upcomingSignin)} 起可上课')
-                      : FilledButton(
-                          onPressed: signinTap,
-                          child: Text(signing ? '处理中…' : '上课'),
-                        ),
-                ),
-              ] else if (item.navigation != null)
-                Icon(
-                  Icons.chevron_right,
-                  color: theme.colorScheme.onSurfaceVariant,
-                ),
+              if (trailing != null) trailing,
             ],
           ),
         ),
       ),
     );
   }
+
+  Widget? _trailing(bool isSignin, SigninPhase phase, ColorScheme colors) {
+    if (!isSignin) {
+      return item.navigation == null
+          ? null
+          : Icon(Icons.chevron_right, color: colors.onSurfaceVariant);
+    }
+    if (phase == SigninPhase.ended) return null;
+    return Padding(
+      padding: const EdgeInsets.only(left: 8),
+      child: Center(
+        child: SigninQrButton(
+          phase: phase,
+          onOpen: onOpenSigninQr,
+          onScan: onScanSignin,
+        ),
+      ),
+    );
+  }
 }
 
-/// 截止时间的相对说法（“还有 3 天”）；没有截止时间或已过期时为空。
-String? uiTodoRemaining(DateTime? deadline, DateTime now) {
-  if (deadline == null) return null;
-  final left = deadline.difference(now);
-  if (left.isNegative) return null;
+/// 首页待办的剩余时间文案：有截止时间按截止时间，考试按开考时间或待定日期的日历天差。
+String? uiHomeTodoRemaining(HomeTodo item, DateTime now) {
+  if (item.deadline != null) return uiTodoRemaining(item.deadline, now);
+  if (item.feature != FeatureId.exam) return null;
+  if (item.startsAt != null) return uiTodoRemaining(item.startsAt, now);
+  final days = DateTime.utc(
+    item.sortTime.year,
+    item.sortTime.month,
+    item.sortTime.day,
+  ).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+  return days >= 1 ? '还有 $days 天' : null;
+}
+
+/// 截止或开始时间的相对说法（“还有 3 天”）；没有目标时间或已到达时为空。
+String? uiTodoRemaining(DateTime? target, DateTime now) {
+  if (target == null) return null;
+  final left = target.difference(now);
+  if (left <= Duration.zero) return null;
   if (left.inDays >= 1) return '还有 ${left.inDays} 天';
   if (left.inHours >= 1) return '还有 ${left.inHours} 小时';
   return '不到 1 小时';

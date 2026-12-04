@@ -1,0 +1,505 @@
+use super::*;
+
+fn json_exchange(request: HttpRequest, body: &Value) -> (HttpRequest, HttpResponse) {
+    let response = HttpResponse::new(200, &request.url, body.to_string().into_bytes());
+    (request, response)
+}
+
+fn redirect_exchange(url: &str, location: &str) -> (HttpRequest, HttpResponse) {
+    let mut response = HttpResponse::new(302, url, Vec::new());
+    response
+        .headers
+        .insert("Location".into(), vec![location.into()]);
+    (HttpRequest::get(url), response)
+}
+
+fn records(text: &str) -> Vec<Value> {
+    serde_json::from_str::<Value>(text).unwrap()["records"]
+        .as_array()
+        .unwrap()
+        .clone()
+}
+
+fn response_json(record: &Value) -> Value {
+    serde_json::from_str(record["response"]["body"].as_str().unwrap()).unwrap()
+}
+
+fn auth_response_cases(route: ConnectionMode) -> Vec<(HttpRequest, HttpResponse)> {
+    let routed = |direct| route_url(route, direct);
+    vec![
+        json_exchange(
+            HttpRequest::get(routed(
+                "https://cgyy.buaa.edu.cn/venue-zhjs-server/api/reservation/day/info",
+            )),
+            &json!({"code":200,"data":{"token":"fixture-private-reservation","reservationTotalNum":4}}),
+        ),
+        json_exchange(
+            HttpRequest::get(routed(
+                "https://cgyy.buaa.edu.cn/venue-zhjs-server/api/captcha/get",
+            )),
+            &json!({"code":200,"data":{"success":true,"repData":{"originalImageBase64":"fixture-private-bg","jigsawImageBase64":"fixture-private-piece"}}}),
+        ),
+        json_exchange(
+            HttpRequest::post(
+                routed("https://chaxun.icw.buaa.edu.cn/api-zhcx/login"),
+                Vec::new(),
+            ),
+            &json!({"code":200,"data":{"token":"fixture-private-finance","keep":"财务登录"}}),
+        ),
+        json_exchange(
+            HttpRequest::get(routed(
+                "https://ygdk.buaa.edu.cn/api/Front/Clockin/User/campusAppLogin?code=fixture-private-ygdk-exchange",
+            )),
+            &json!({"code":200,"data":{"uid":7,"token":"fixture-private-ygdk"}}),
+        ),
+        json_exchange(
+            HttpRequest::post(
+                routed("https://booking.lib.buaa.edu.cn/v4/login/user"),
+                Vec::new(),
+            ),
+            &json!({"code":0,"data":{"member":{"token":"fixture-private-libbook"}}}),
+        ),
+        json_exchange(
+            HttpRequest::get(routed(
+                "https://iclass.buaa.edu.cn:8347/app/user/login.action?phone=fixture-private-iclass-phone&userLevel=1",
+            )),
+            &json!({"STATUS":"0","result":{"id":"fixture-private-iclass-id","sessionId":"fixture-private-iclass-session"}}),
+        ),
+        json_exchange(
+            HttpRequest::get(routed(
+                "https://sso.buaa.edu.cn/serviceValidate?format=JSON",
+            )),
+            &json!({"user":"fixture-private-user","attributes":{"name":["fixture-private-name"],"employeeNumber":["fixture-private-employee"]}}),
+        ),
+        json_exchange(
+            HttpRequest::get(routed(crate::upstream::UC_USERINFO_URL)),
+            &json!({"code":0,"data":{"phone":"fixture-private-phone","schoolid":"fixture-private-schoolid","name":"fixture-private-name","idCardNumber":"fixture-private-card","email":"fixture-private-email","idCardTypeName":"示例证件类型"}}),
+        ),
+        json_exchange(
+            HttpRequest::get(routed(
+                "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/api/home/currentUser.do",
+            )),
+            &json!({"code":"0","datas":{"userId":"fixture-private-byxt"}}),
+        ),
+        json_exchange(
+            HttpRequest::post(
+                routed("https://bykc.buaa.edu.cn/sscv/getUserProfile"),
+                Vec::new(),
+            ),
+            &json!({"status":"0","data":{"id":1,"employeeId":"fixture-private-by-kc-employee","studentNo":"fixture-private-by-kc-student","college":{"collegeName":"示例学院"}}}),
+        ),
+        json_exchange(
+            HttpRequest::get(routed(
+                "https://ygdk.buaa.edu.cn/api/Front/Clockin/User/ordinary?code=ordinary-code",
+            )),
+            &json!({"code":200,"data":{"token":"ordinary-token"}}),
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn 业务认证诊断遮蔽已证端点的凭据和身份字段() {
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let text = record_exchanges(route, auth_response_cases(route)).await;
+        assert!(
+            !text.contains("fixture-private-"),
+            "{route:?} 的业务凭据或身份进入了诊断"
+        );
+        let records = records(&text);
+        for record in &records {
+            assert!(record["elapsed_ms"].is_u64());
+            assert_eq!(record["response"]["status"], 200);
+        }
+        assert_eq!(
+            response_json(&records[0])["data"]["reservationTotalNum"],
+            "[已隐藏:数字:1-4]"
+        );
+        assert_eq!(
+            response_json(&records[1])["data"]["success"],
+            "[已隐藏:布尔]"
+        );
+        assert_eq!(
+            response_json(&records[2])["data"]["keep"],
+            "[已隐藏:字符串:1-4:含中文]"
+        );
+        assert_eq!(response_json(&records[3])["code"], "[已隐藏:数字:1-4]");
+        assert_eq!(
+            response_json(&records[3])["data"]["uid"],
+            "[已隐藏:数字:1-4]"
+        );
+        assert_eq!(response_json(&records[5])["STATUS"], "0");
+        assert_eq!(
+            response_json(&records[7])["data"]["idCardTypeName"],
+            "[已隐藏:字符串:5-16:含中文]"
+        );
+        assert_eq!(response_json(&records[8])["code"], "0");
+        assert_eq!(
+            response_json(&records[9])["data"]["id"],
+            "[已隐藏:数字:1-4]"
+        );
+        assert_eq!(
+            response_json(&records[9])["data"]["college"]["collegeName"],
+            "[已隐藏:字符串:1-4:含中文]"
+        );
+        assert!(!text.contains("ordinary-code"));
+        assert_eq!(
+            response_json(&records[10])["data"]["token"],
+            "[已隐藏:字符串:5-16:其他]"
+        );
+    }
+}
+
+#[tokio::test]
+async fn 诊断删除认证跳转查询和片段并保留已知路由() {
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let routed = |direct| route_url(route, direct);
+        let finance = routed(
+            "https://chaxun.icw.buaa.edu.cn/gxzhcxzhb/login?Userid=fixture-private-user&Cypt=fixture-private-cypt&Stamp=fixture-private-stamp",
+        );
+        let finance = if route == ConnectionMode::WebVpn {
+            finance.strip_prefix("https://d.buaa.edu.cn").unwrap()
+        } else {
+            &finance
+        };
+        let cases = [
+            redirect_exchange(
+                &routed("https://icw.buaa.edu.cn/jump.aspx?sysid=wscx"),
+                finance,
+            ),
+            redirect_exchange(
+                &routed("https://app.buaa.edu.cn/uc/api/oauth/index"),
+                &routed("https://ygdk.buaa.edu.cn/#/home?code=fixture-private-oauth&view=compact"),
+            ),
+            redirect_exchange(
+                &routed("https://booking.lib.buaa.edu.cn/v4/login/cas"),
+                "/h5/index.html#/cas/?cas=fixture-private-cas",
+            ),
+            redirect_exchange(
+                &routed("https://iclass.buaa.edu.cn:8346/?type=jumpMyCenter"),
+                "?loginName=fixture-private-login-name",
+            ),
+            redirect_exchange(
+                &routed("https://print.lib.buaa.edu.cn/api/client/Auth/SSOLogin"),
+                "/api/client/Auth/UniEntry?SessionId=fixture-private-print&Func=ordinary-function",
+            ),
+            redirect_exchange(
+                &routed("https://app.buaa.edu.cn/uc/api/oauth/index"),
+                &routed(
+                    "https://ygdk.buaa.edu.cn/?code=fixture-private-root#/other?code=ordinary-fragment",
+                ),
+            ),
+        ];
+        let text = record_exchanges(route, cases.into()).await;
+        assert!(
+            !text.contains("fixture-private-"),
+            "{route:?} 的跳转凭据进入了诊断"
+        );
+        let records = records(&text);
+        for record in &records {
+            assert!(record["elapsed_ms"].is_u64());
+            assert_eq!(record["response"]["status"], 302);
+        }
+        assert!(
+            records[0]["url"]
+                .as_str()
+                .unwrap()
+                .ends_with("icw.buaa.edu.cn/jump.aspx")
+        );
+        for (index, expected) in [
+            "https://chaxun.icw.buaa.edu.cn/gxzhcxzhb/login",
+            "https://ygdk.buaa.edu.cn/",
+            "https://booking.lib.buaa.edu.cn/[已隐藏]/index.html",
+            "https://iclass.buaa.edu.cn:8346/",
+            "https://print.lib.buaa.edu.cn/api/client/Auth/UniEntry",
+            "https://ygdk.buaa.edu.cn/",
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let target = records[index]["response"]["headers"]["Location"][0]
+                .as_str()
+                .unwrap();
+            assert!(target.ends_with(expected), "{route:?}：{target}");
+            assert!(!target.contains(['?', '#']));
+        }
+        assert!(!text.contains("sysid"));
+        assert!(!text.contains("ordinary-"));
+    }
+}
+
+#[tokio::test]
+async fn 诊断省略会话_cookie_和同名域外值() {
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let cases = [
+            ("https://sso.buaa.edu.cn/login", "CASTGC"),
+            ("https://it.buaa.edu.cn/home/", "SESS_ID"),
+            ("https://it.buaa.edu.cn/home/", "CK_LC"),
+            ("https://it.buaa.edu.cn/home/", "CK_VL"),
+            (
+                "https://space.lib.buaa.edu.cn/meta-local/opac/cas/rosetta",
+                "meta-opac.session",
+            ),
+            (
+                "https://space.lib.buaa.edu.cn/meta-local/opac/cas/rosetta",
+                "_zte_sid_",
+            ),
+            (
+                "https://print.lib.buaa.edu.cn/client/new/cprintPc/cprint.html",
+                "SESSIONID",
+            ),
+            (
+                "https://print.lib.buaa.edu.cn/api/client/Auth/UniEntry",
+                "OSESSIONID",
+            ),
+            (
+                "https://bhpan.buaa.edu.cn/anyshare/oauth2/login/callback",
+                "client.oauth2_token",
+            ),
+            (
+                "https://bhpan.buaa.edu.cn/link/fixture-share",
+                "link_token:fixture-share",
+            ),
+        ];
+        let mut exchanges: Vec<_> = cases
+            .iter()
+            .map(|(direct, name)| {
+                let url = route_url(route, direct);
+                let mut response = HttpResponse::new(200, &url, Vec::new());
+                response.headers.insert(
+                    "Set-Cookie".into(),
+                    vec![
+                        format!("{name}=fixture-private-cookie; Path=/; Secure"),
+                        "view=compact; Path=/".into(),
+                    ],
+                );
+                (HttpRequest::get(url), response)
+            })
+            .collect();
+        if route == ConnectionMode::WebVpn {
+            let (request, mut response) =
+                redirect_exchange("https://d.buaa.edu.cn/token-login", "/");
+            response.headers.insert(
+                "Set-Cookie".into(),
+                vec!["fixture-gateway=fixture-private-cookie; Path=/; Secure".into()],
+            );
+            exchanges.push((request, response));
+        }
+        let url = route_url(route, "https://example.test/anyshare/oauth2/login/callback");
+        let mut response = HttpResponse::new(200, &url, Vec::new());
+        response.headers.insert(
+            "Set-Cookie".into(),
+            vec!["client.oauth2_token=ordinary; Path=/".into()],
+        );
+        exchanges.push((HttpRequest::get(url), response));
+        let text = record_exchanges(route, exchanges).await;
+        assert!(
+            !text.contains("fixture-private-cookie"),
+            "{route:?} 的会话 Cookie 进入了诊断"
+        );
+        let records = records(&text);
+        assert_eq!(
+            records.len(),
+            cases.len()
+                + if route == ConnectionMode::WebVpn {
+                    2
+                } else {
+                    1
+                }
+        );
+        for (index, record) in records.into_iter().enumerate() {
+            assert!(record["elapsed_ms"].is_u64());
+            let expected = if route == ConnectionMode::WebVpn && index == cases.len() {
+                302
+            } else {
+                200
+            };
+            assert_eq!(
+                record["response"]["status"], expected,
+                "{route:?} 第 {index} 条"
+            );
+            assert!(record["response"]["headers"].get("Set-Cookie").is_none());
+        }
+        assert!(!text.contains("client.oauth2_token"));
+    }
+}
+
+async fn assert_loan_list_cookie_redacted(route: ConnectionMode) {
+    let url = route_url(
+        route,
+        "https://space.lib.buaa.edu.cn/meta-local/opac/users/loans?page=1&pageSize=20",
+    );
+    let mut response = HttpResponse::new(200, &url, Vec::new());
+    response.headers.insert(
+        "Set-Cookie".into(),
+        vec!["meta-opac.session=fixture-loan-refresh; Path=/meta-local; Secure; HttpOnly".into()],
+    );
+    let text = record_exchanges(route, vec![(HttpRequest::get(url), response)]).await;
+    assert!(!text.contains("fixture-loan-refresh"), "{route:?}");
+    assert_eq!(
+        records(&text)[0]["response"]["headers"]["Set-Cookie"],
+        Value::Null
+    );
+}
+
+#[tokio::test]
+async fn 直连诊断遮蔽借阅列表刷新会话() {
+    assert_loan_list_cookie_redacted(ConnectionMode::Direct).await;
+}
+
+#[tokio::test]
+async fn 网关诊断遮蔽借阅列表刷新会话() {
+    assert_loan_list_cookie_redacted(ConnectionMode::WebVpn).await;
+}
+
+fn disk_exchanges(route: ConnectionMode) -> Vec<(HttpRequest, HttpResponse)> {
+    let routed = |direct| route_url(route, direct);
+    let signin = routed(
+        "https://bhpan.buaa.edu.cn/oauth2/signin?login_challenge=fixture-private-challenge&ignored=keep",
+    );
+    let relative = url::Url::parse(&signin).unwrap();
+    let signin_location = &relative[url::Position::BeforePath..];
+    let authrequest = json!([
+        "GET",
+        "https://object.test/file?signature=fixture-private-signature",
+        "Authorization: fixture-private-object"
+    ]);
+    let completion = routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/oscompleteupload");
+    let complete_request = json!([
+        "POST",
+        "https://object.test/complete",
+        "Authorization: fixture-private-complete"
+    ]);
+    let multipart = format!(
+        "--fixture\r\nContent-Type: application/xml\r\n\r\n<Complete/>\r\n--fixture\r\nContent-Type: application/json\r\n\r\n{{\"authrequest\":{complete_request}}}\r\n--fixture--\r\n"
+    );
+    Vec::from([
+        redirect_exchange(
+            &routed("https://bhpan.buaa.edu.cn/anyshare/oauth2/login"),
+            signin_location,
+        ),
+        (
+            HttpRequest::get(&signin),
+            HttpResponse::new(302, &signin, Vec::new()),
+        ),
+        json_exchange(
+            HttpRequest::post(
+                routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/osdownload"),
+                Vec::new(),
+            ),
+            &json!({"authrequest":authrequest,"docid":"ordinary-doc"}),
+        ),
+        json_exchange(
+            HttpRequest::post(
+                routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/osbeginupload"),
+                Vec::new(),
+            ),
+            &json!({"authrequest":["PUT","https://object.test/upload","Authorization: fixture-private-upload"],"rev":"ordinary-rev"}),
+        ),
+        json_exchange(
+            HttpRequest::post(
+                routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/osuploadpart"),
+                Vec::new(),
+            ),
+            &json!({"authrequests":{"1":["PUT","https://object.test/part","Authorization: fixture-private-part"]}}),
+        ),
+        (
+            HttpRequest::post(&completion, Vec::new()),
+            HttpResponse::new(200, &completion, multipart.into_bytes()),
+        ),
+        json_exchange(
+            HttpRequest::post(
+                routed("https://bhpan.buaa.edu.cn/api/efast/v1/file/batchdownload"),
+                Vec::new(),
+            ),
+            &json!({"url":"https://object.test/fixture-private-zip","keep":true}),
+        ),
+        json_exchange(
+            HttpRequest::get(routed(
+                "https://bhpan.buaa.edu.cn/api/doc-share/v1/docs-shared-with-anyone",
+            )),
+            &json!({"entries":[{"link_configs":[{"title":"示例分享","password":"fixture-private-share"}]}]}),
+        ),
+        json_exchange(
+            HttpRequest::get(routed(
+                "https://bhpan.buaa.edu.cn/api/shared-link/v1/document/folder/fixture-item?type=anonymous",
+            )),
+            &json!([{"id":"ordinary-share","password":"fixture-private-other-share"}]),
+        ),
+    ])
+}
+
+#[tokio::test]
+async fn 云盘诊断遮盖签名地址对象授权与分享材料() {
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let text = record_exchanges(route, disk_exchanges(route)).await;
+        assert!(
+            !text.contains("fixture-private-"),
+            "{route:?} 的云盘凭据进入了诊断"
+        );
+        let records = records(&text);
+        for record in &records {
+            assert!(record["elapsed_ms"].is_u64());
+        }
+        assert_eq!(records[0]["response"]["status"], 302);
+        assert_eq!(records[2]["response"]["status"], 200);
+        assert_eq!(
+            response_json(&records[2])["docid"],
+            "[已隐藏:字符串:5-16:其他]"
+        );
+        assert_eq!(
+            response_json(&records[3])["rev"],
+            "[已隐藏:字符串:5-16:其他]"
+        );
+        assert_eq!(records[5]["response"]["body_capture"], "complete");
+        assert_eq!(response_json(&records[6])["keep"], "[已隐藏:布尔]");
+        assert_eq!(
+            response_json(&records[7])["entries"][0]["link_configs"][0]["title"],
+            "[已隐藏:字符串:1-4:含中文]"
+        );
+        assert_eq!(
+            response_json(&records[8])[0]["id"],
+            "[已隐藏:字符串:5-16:其他]"
+        );
+    }
+}
+
+#[tokio::test]
+async fn 云打印诊断遮盖引导会话和登录账号() {
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let routed = |direct| route_url(route, direct);
+        let cases = [
+            json_exchange(
+                HttpRequest::get(routed(
+                    "https://print.lib.buaa.edu.cn/api/client/Auth/SSoPage",
+                )),
+                &json!({"code":0,"result":routed("https://print.lib.buaa.edu.cn/authcenter/toLoginPage?targetPageUrl=fixture-private-encoded-page&redirectUrl=https%3A%2F%2Fprint.lib.buaa.edu.cn%2Fapi%2Fclient%2FAuth%2FSSOLogin")}),
+            ),
+            json_exchange(
+                HttpRequest::post(
+                    routed("https://print.lib.buaa.edu.cn/api/client/Auth/Check"),
+                    Vec::new(),
+                ),
+                &json!({"code":0,"result":{"szLogonName":"fixture-private-print-name"}}),
+            ),
+        ];
+        let text = record_exchanges(route, cases.into()).await;
+        assert!(
+            !text.contains("fixture-private-"),
+            "{route:?} 的云打印会话材料进入了诊断"
+        );
+        let records = records(&text);
+        for record in &records {
+            assert!(record["elapsed_ms"].is_u64());
+            assert_eq!(record["response"]["status"], 200);
+        }
+        assert_eq!(response_json(&records[0])["code"], 0);
+        assert!(
+            response_json(&records[0])["result"]
+                .as_str()
+                .unwrap()
+                .ends_with(":网址]")
+        );
+        assert!(!text.contains("redirectUrl="));
+        assert_eq!(response_json(&records[1])["code"], 0);
+    }
+}

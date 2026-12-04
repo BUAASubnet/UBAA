@@ -4,11 +4,13 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../shared/loading.dart' show UiReportBusy;
 import '../../shared/text.dart' show uiNonBlank;
 
+final _trailingZeroPattern = RegExp(r'\.?0+$');
+
 String _gradeNumber(double? value) {
   if (value == null || !value.isFinite) return '--';
   final text = value.toStringAsFixed(2);
   return text.contains('.') && !text.contains('e')
-      ? text.replaceFirst(RegExp(r'\.?0+$'), '')
+      ? text.replaceFirst(_trailingZeroPattern, '')
       : text;
 }
 

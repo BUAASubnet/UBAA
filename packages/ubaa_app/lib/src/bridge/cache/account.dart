@@ -67,6 +67,7 @@ Future<void> bridgeOpenOfflineAccount(
         checkOwner();
         backend.cache.handle = cache;
         backend.cache.account = account;
+        backend.selectAccountScopeOwner(account.username);
         adopted = true;
       } finally {
         if (!adopted) {

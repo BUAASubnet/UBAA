@@ -25,6 +25,42 @@ Future<FeatureResult> bridgeFinishHomeRefresh(
   FeatureQuery query,
   FeatureResult online,
   BridgeHomeRefreshState? state,
+) => _finishHomeRefresh(
+  backend,
+  cache,
+  account,
+  (feature: feature, query: query),
+  online,
+  state,
+  null,
+);
+
+Future<FeatureResult> bridgeFinishSpocRefresh(
+  BridgeContext backend,
+  BridgeOfflineCache? cache,
+  LocalAccount? account,
+  FeatureQuery query,
+  FeatureResult online,
+  BridgeHomeRefreshState? state,
+  Future<CachedFeatureProjection?> Function(BridgeConnectionMode) readOld,
+) => _finishHomeRefresh(
+  backend,
+  cache,
+  account,
+  (feature: FeatureId.spoc, query: query),
+  online,
+  state,
+  readOld,
+);
+
+Future<FeatureResult> _finishHomeRefresh(
+  BridgeContext backend,
+  BridgeOfflineCache? cache,
+  LocalAccount? account,
+  ({FeatureId feature, FeatureQuery query}) target,
+  FeatureResult online,
+  BridgeHomeRefreshState? state,
+  Future<CachedFeatureProjection?> Function(BridgeConnectionMode)? readOld,
 ) async {
   if (state == null || cache == null || account == null) return online;
   if (backend.cache.account?.id != account.id)
@@ -40,78 +76,19 @@ Future<FeatureResult> bridgeFinishHomeRefresh(
       !state.complete &&
       state.preservedPrevious &&
       online.resolvedRoute != null) {
-    CachedFeatureProjection? old;
-    try {
-      old = await bridgeCachedHomeProjection(
-        cache,
-        account,
-        feature,
-        query,
-        bridgeToBridgeConnectionMode(online.resolvedRoute!),
-      );
-    } on BridgeError {
-      /* 本地损坏不能抹掉刚取得的合法在线部分。 */
-    }
+    final old = await _loadOldHomeProjection(
+      cache,
+      account,
+      target,
+      bridgeToBridgeConnectionMode(online.resolvedRoute!),
+      readOld,
+    );
     if (old != null) {
-      if (feature == FeatureId.ygdk &&
-          old.complete &&
-          old.overview is YgdkOverview &&
-          online.overview is YgdkOverview &&
-          (old.overview as YgdkOverview).classifyId ==
-              (online.overview as YgdkOverview).classifyId &&
-          (old.overview as YgdkOverview).termId ==
-              (online.overview as YgdkOverview).termId) {
-        // 只保留同分类且已观察学期一致的旧统计；动作与当前项目集合始终来自本次在线读取。
-        final saved = old.overview as YgdkOverview;
-        overview = YgdkOverview(
-          termCount: saved.termCount,
-          classifyId: saved.classifyId,
-          classifyName: saved.classifyName,
-          defaultItemId: saved.defaultItemId,
-          defaultItemName: saved.defaultItemName,
-          termId: saved.termId,
-          termName: saved.termName,
-          termTarget: saved.termTarget,
-          weekCount: saved.weekCount,
-          weekTarget: saved.weekTarget,
-          monthCount: saved.monthCount,
-          monthTarget: saved.monthTarget,
-          dayCount: saved.dayCount,
-          goodCount: saved.goodCount,
-          records: (online.overview as YgdkOverview).records,
-        );
-        origin = DataOrigin.mixed;
-        fetched = old.fetchedAt;
-      } else if (feature == FeatureId.spoc) {
-        details = old.details;
-        overview = old.overview;
-        origin = DataOrigin.persisted;
-        fetched = old.fetchedAt;
-        if (query.view == FeatureQueryView.summary &&
-            old.overview is SpocTermOverview &&
-            online.overview is SpocTermOverview &&
-            (old.overview as SpocTermOverview).termCode ==
-                (online.overview as SpocTermOverview).termCode) {
-          final ids = old.details
-              .map(
-                (item) => (item.presentation as SpocAssignmentPresentation)
-                    .assignmentId,
-              )
-              .toSet();
-          final added = online.details
-              .where(
-                (item) => !ids.contains(
-                  (item.presentation as SpocAssignmentPresentation)
-                      .assignmentId,
-                ),
-              )
-              .toList();
-          if (added.isNotEmpty) {
-            details = [...details, ...added];
-            origin = DataOrigin.mixed;
-          }
-        }
-      }
+      final merged = _mergeOldHomeProjection(target, old, online, fetched);
+      details = merged.details;
+      overview = merged.overview;
+      origin = merged.origin;
+      fetched = merged.fetched;
     }
   }
   final complete =
@@ -143,4 +120,112 @@ Future<FeatureResult> bridgeFinishHomeRefresh(
           resolvedRoute: online.resolvedRoute,
           evidence: evidence,
         );
+}
+
+Future<CachedFeatureProjection?> _loadOldHomeProjection(
+  BridgeOfflineCache cache,
+  LocalAccount account,
+  ({FeatureId feature, FeatureQuery query}) target,
+  BridgeConnectionMode route,
+  Future<CachedFeatureProjection?> Function(BridgeConnectionMode)? readOld,
+) async {
+  try {
+    return readOld != null
+        ? await readOld(route)
+        : await bridgeCachedHomeProjection(
+            cache,
+            account,
+            target.feature,
+            target.query,
+            route,
+          );
+  } on BridgeError {
+    /* 本地损坏不能抹掉刚取得的合法在线部分。 */
+    return null;
+  }
+}
+
+({
+  List<FeatureDetail> details,
+  FeatureOverview? overview,
+  DataOrigin origin,
+  DateTime fetched,
+})
+_mergeOldHomeProjection(
+  ({FeatureId feature, FeatureQuery query}) target,
+  CachedFeatureProjection old,
+  FeatureResult online,
+  DateTime fetched,
+) {
+  if (target.feature == FeatureId.ygdk &&
+      old.complete &&
+      old.overview is YgdkOverview &&
+      online.overview is YgdkOverview &&
+      (old.overview as YgdkOverview).classifyId ==
+          (online.overview as YgdkOverview).classifyId &&
+      (old.overview as YgdkOverview).termId ==
+          (online.overview as YgdkOverview).termId) {
+    final saved = old.overview as YgdkOverview;
+    return (
+      details: online.details,
+      overview: YgdkOverview(
+        termCount: saved.termCount,
+        classifyId: saved.classifyId,
+        classifyName: saved.classifyName,
+        defaultItemId: saved.defaultItemId,
+        defaultItemName: saved.defaultItemName,
+        termId: saved.termId,
+        termName: saved.termName,
+        termTarget: saved.termTarget,
+        weekCount: saved.weekCount,
+        weekTarget: saved.weekTarget,
+        monthCount: saved.monthCount,
+        monthTarget: saved.monthTarget,
+        dayCount: saved.dayCount,
+        goodCount: saved.goodCount,
+        records: (online.overview as YgdkOverview).records,
+      ),
+      origin: DataOrigin.mixed,
+      fetched: old.fetchedAt,
+    );
+  }
+  if (target.feature == FeatureId.spoc) {
+    var details = old.details;
+    var origin = DataOrigin.persisted;
+    if (target.query.view == FeatureQueryView.summary &&
+        old.overview is SpocTermOverview &&
+        online.overview is SpocTermOverview &&
+        (old.overview as SpocTermOverview).termCode ==
+            (online.overview as SpocTermOverview).termCode) {
+      final ids = old.details
+          .map(
+            (item) =>
+                (item.presentation as SpocAssignmentPresentation).assignmentId,
+          )
+          .toSet();
+      final added = online.details
+          .where(
+            (item) => !ids.contains(
+              (item.presentation as SpocAssignmentPresentation).assignmentId,
+            ),
+          )
+          .toList();
+      if (added.isNotEmpty) {
+        details = [...details, ...added];
+        origin = DataOrigin.mixed;
+      }
+    }
+    return (
+      details: details,
+      overview: old.overview,
+      origin: origin,
+      fetched: old.fetchedAt,
+    );
+  }
+  return (
+    details: online.details,
+    overview: online.overview,
+    origin: DataOrigin.online,
+    fetched: fetched,
+  );
 }

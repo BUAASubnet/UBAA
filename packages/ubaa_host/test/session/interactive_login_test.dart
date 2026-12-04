@@ -6,11 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/recovery.dart' as offline;
-import 'package:ubaa_test_support/privacy.dart';
+
+import '../support/host_harness.dart';
 
 void main() {
   for (final required in [true, false]) {
@@ -24,11 +24,7 @@ void main() {
         final gate = Completer<LoginVerificationState>();
         backend.beginGate = gate;
         await tester.pumpWidget(
-          UbaaAppHost(
-            preferenceValues: acceptedPrivacyPreferences(),
-            backend: backend,
-            credentialVault: _Vault(),
-          ),
+          buildTestHost(backend: backend, credentialVault: _Vault()),
         );
         await tester.pumpAndSettle();
         await tester.enterText(
@@ -83,8 +79,7 @@ void main() {
       );
       final backend = _InteractiveBackend();
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
+        buildTestHost(
           backend: backend,
           localAccountStore: accounts,
           credentialVault: vault,
@@ -339,8 +334,7 @@ Future<void> _openWaiting(
   await tester.binding.setSurfaceSize(const Size(950, 1300));
   addTearDown(() => tester.binding.setSurfaceSize(null));
   await tester.pumpWidget(
-    UbaaAppHost(
-      preferenceValues: acceptedPrivacyPreferences(),
+    buildTestHost(
       backend: backend,
       credentialVault: vault ?? MemoryCredentialVault(),
     ),

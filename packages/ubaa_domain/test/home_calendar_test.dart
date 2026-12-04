@@ -95,6 +95,56 @@ void main() {
     expect(result.details.single.title, '周一课');
     expect((result.overview! as HomeScheduleOverview).date, '2026-10-26');
   });
+  test('formatHomeTodo 副标题拼接课程名与地点并回退默认文案', () {
+    final due = AgendaTime(
+      rfc3339: '2026-11-05T10:00:00+08:00',
+      timezone: 'Asia/Shanghai',
+    );
+    AgendaEntry todoEntry({String? courseName, String? location}) =>
+        AgendaEntry(
+          local: AgendaOccurrence(
+            itemId: 'item-1',
+            recurrenceId: '2026-11-05T10:00:00+08:00',
+            content: AgendaContent(
+              kind: AgendaKind.task,
+              title: '完成实验报告',
+              location: location,
+              courseName: courseName,
+              allDay: false,
+              due: due,
+            ),
+            overridden: false,
+          ),
+          timing: AgendaTiming(kind: AgendaTimingKind.deadline, due: due),
+          sortTime: due,
+          soon: false,
+          completed: false,
+          hidden: false,
+        );
+
+    final now = DateTime(2026, 11, 5, 9);
+    expect(
+      formatHomeTodo(
+        todoEntry(courseName: '计算机网络', location: '新主楼 G201'),
+        now: now,
+      ).subtitle,
+      '计算机网络 · 新主楼 G201',
+    );
+    expect(
+      formatHomeTodo(
+        todoEntry(courseName: '计算机网络', location: '   '),
+        now: now,
+      ).subtitle,
+      '计算机网络',
+    );
+    expect(
+      formatHomeTodo(
+        todoEntry(courseName: '', location: ''),
+        now: now,
+      ).subtitle,
+      '我的日程',
+    );
+  });
 }
 
 WeekPresentation calendarWeek(int number, String start, String end) =>

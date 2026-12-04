@@ -6,6 +6,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from repo import ROOT as REPOSITORY
+from source_files import classify, git_blobs, git_entries, third_party, worktree_paths
 
 WORD = re.compile(r"[A-Za-z_$][A-Za-z0-9_$]*")
 
@@ -174,24 +175,55 @@ def workspace_for(root):
     return root.parent if root.name == 'integration_test' else root
 
 
+def package_manifest(path):
+    return (path.startswith(('apps/', 'packages/'))
+            and path.count('/') == 2 and path.endswith('/pubspec.yaml'))
+
+
+def dart_input(path):
+    return not third_party(path) and (path.endswith('.dart') or package_manifest(path))
+
+
+def dart_snapshot(root, *, index=False, reference=None):
+    if index or reference:
+        return git_blobs(root, [(path, oid) for path, oid, mode in git_entries(root, reference)
+                                if dart_input(path) and mode in {'100644', '100755'}])
+    return {path: (root / path).read_bytes() for path in worktree_paths(root)
+            if dart_input(path) and (root / path).is_file()}
+
+
 class SourceClosure:
-    def __init__(self, workspace, packages=None):
+    def __init__(self, workspace, packages=None, contents=None):
         self.workspace = workspace.resolve()
         self.packages = dict(packages or {})
-        for parent in ('packages', 'apps'):
-            for manifest in (self.workspace / parent).glob('*/pubspec.yaml'):
-                match = re.search(r'^name:\s*([a-zA-Z0-9_]+)\s*$', manifest.read_text(), re.M)
-                if not match:
-                    raise ValueError(f'无法解析自有包名称：{manifest}')
-                self.packages[match.group(1)] = manifest.parent / 'lib'
+        self.contents = contents
+        if contents is None:
+            manifests = (path for parent in ('packages', 'apps')
+                         for path in (self.workspace / parent).glob('*/pubspec.yaml'))
+        else:
+            manifests = (self.workspace / path for path in contents if package_manifest(path))
+        for manifest in manifests:
+            match = re.search(r'^name:\s*([a-zA-Z0-9_]+)\s*$', self.read(manifest).decode(), re.M)
+            if not match:
+                raise ValueError(f'无法解析自有包名称：{manifest}')
+            self.packages[match.group(1)] = manifest.parent / 'lib'
         self.sources, self.directives = {}, {}
+
+    def read(self, path):
+        if self.contents is None:
+            return path.read_bytes()
+        return self.contents[path.relative_to(self.workspace).as_posix()]
+
+    def exists(self, path):
+        if self.contents is None:
+            return path.is_file()
+        return path.relative_to(self.workspace).as_posix() in self.contents
 
     def excluded(self, path):
         relative = path.relative_to(self.workspace).as_posix()
-        return relative.startswith(('packages/ubaa_bindings/lib/src/rust/',
-                                    'packages/ubaa_bindings/cargokit/'))
+        return classify(relative, lambda: self.read(path)) != 'handwritten'
 
-    def resolve(self, parent, uri):
+    def resolve(self, parent, uri, *, include_generated=False):
         if any(character in uri for character in ('%', '?', '#', '\\')):
             raise ValueError('不支持的 Dart URI 编码、查询、片段或反斜线；请使用规范源码路径')
         if uri.startswith('dart:'):
@@ -214,19 +246,21 @@ class SourceClosure:
             raise ValueError(f'Dart 导入越出工作区：{uri}')
         if target.suffix != '.dart' or target.relative_to(self.workspace).parts[0] in {'examples', '.worktrees', 'ubaa_old'}:
             raise ValueError('Dart 导入指向受保护或非源码位置')
-        if not target.is_file():
+        if not self.exists(target):
             raise ValueError(f'Dart 导入不存在：{uri}')
-        if self.excluded(target):
+        if not include_generated and self.excluded(target):
             return None
         return target
 
     def add(self, path):
         path = path.resolve()
-        if path in self.sources or self.excluded(path):
+        if path in self.sources:
             return
-        if not path.is_file():
+        if not self.exists(path):
             raise ValueError(f'Dart 源码不存在：{path}')
-        self.sources[path] = path.read_text()
+        if self.excluded(path):
+            return
+        self.sources[path] = self.read(path).decode()
         try:
             self.directives[path] = directives(self.sources[path])
         except ValueError as error:

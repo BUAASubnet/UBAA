@@ -2,11 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/privacy.dart';
+
+import '../support/host_harness.dart';
 
 final _updateUrl = Uri.parse('https://example.invalid/update');
 final _detailUrl = Uri.parse('https://example.invalid/detail');
@@ -162,11 +163,7 @@ void main() {
       gate: false,
     )..announcements = [_announcement('banner-2', AppAnnouncementLevel.banner)];
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
-        backend: backend,
-        urlOpener: (_) async => false,
-      ),
+      buildTestHost(backend: backend, urlOpener: (_) async => false),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('查看详情'));
@@ -183,7 +180,7 @@ Future<void> _mount(
   List<Uri> opened,
 ) async {
   await tester.pumpWidget(
-    UbaaAppHost(
+    buildTestHost(
       backend: backend,
       preferenceValues: backend.preferences,
       urlOpener: (url) async {

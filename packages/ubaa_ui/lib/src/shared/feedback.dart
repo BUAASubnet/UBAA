@@ -40,6 +40,15 @@ class UbaaFeedback {
     }
   }
 
+  static String writeFailure(Object error, String fallback, bool attempted) =>
+      switch (error) {
+        _ when attempted => '结果未确认，请刷新后查看，勿重复提交',
+        UiError(:final message, :final diagnostic)
+            when diagnostic?.reason == 'library_renew_unavailable' =>
+          message,
+        _ => fallback,
+      };
+
   static void showWarning(
     BuildContext context,
     String message,

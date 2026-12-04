@@ -7,8 +7,11 @@ final class ErrorDiagnostic {
 
   final Map<String, Object?> _fields;
   Map<String, Object?> toJson() => _fields;
+  String? get stage => _fields['stage'] as String?;
   String? get reason => _fields['reason'] as String?;
-  bool get isCacheBusy => _fields['stage'] == 'cache' && reason == 'cache_busy';
+  bool get isCacheBusy => stage == 'cache' && reason == 'cache_busy';
+  bool get isIbuaaNativeSessionUnavailable =>
+      stage == 'ibuaa_native' && reason == 'native_session_unavailable';
   String? get upstreamMessage => _fields['upstream_message'] as String?;
 
   static ErrorDiagnostic? parse(String? text) {

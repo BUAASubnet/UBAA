@@ -121,6 +121,186 @@ void main() {
     expect(backs, 1);
     expect(tester.getCenter(find.text('详情正文')), original);
   });
+
+  testWidgets('UiPageTransition 使用 FadeTransition 避免全屏 Opacity saveLayer', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: UiPageTransition(pageKey: 1, order: 1, child: Text('内容')),
+        ),
+      ),
+    );
+    expect(find.byType(FadeTransition), findsWidgets);
+    expect(find.byType(Opacity), findsNothing);
+  });
+
+  testWidgets('UiSecondaryRouteLayer 协调进退场并在退出结束后释放二级子树', (tester) async {
+    Future<void> mount(Widget? secondary) => tester.pumpWidget(
+      MaterialApp(
+        home: UiSecondaryRouteLayer(
+          root: const Scaffold(body: Center(child: Text('底层页'))),
+          secondary: secondary,
+          secondaryKey: secondary == null ? null : 'detail',
+        ),
+      ),
+    );
+
+    await mount(null);
+    expect(find.text('底层页'), findsOneWidget);
+    expect(find.text('二级页'), findsNothing);
+
+    await mount(const Scaffold(body: Center(child: Text('二级页'))));
+    await tester.pump(const Duration(milliseconds: 80));
+    expect(tester.getTopLeft(find.text('二级页')).dx, greaterThan(10));
+    expect(tester.getCenter(find.text('底层页')).dx, lessThan(400));
+
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(find.text('二级页')).dx, 400);
+
+    await mount(null);
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('二级页'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('二级页'), findsNothing);
+    expect(find.text('底层页'), findsOneWidget);
+  });
+
+  testWidgets('UiSecondaryRouteLayer 持久二级槽位退场后保留状态并停用展示', (tester) async {
+    var persistentActive = true;
+    const persistent = Scaffold(body: Center(child: TextField()));
+    Future<void> mount() => tester.pumpWidget(
+      MaterialApp(
+        home: UiSecondaryRouteLayer(
+          root: const Scaffold(body: Center(child: Text('底层页'))),
+          secondary: null,
+          secondaryKey: null,
+          persistentSecondary: persistent,
+          persistentActive: persistentActive,
+        ),
+      ),
+    );
+
+    await mount();
+    await tester.enterText(find.byType(TextField), '保留搜索词');
+    persistentActive = false;
+    await mount();
+    await tester.pumpAndSettle();
+    expect(find.text('保留搜索词'), findsNothing);
+    expect(find.text('保留搜索词', skipOffstage: false), findsOneWidget);
+
+    persistentActive = true;
+    await mount();
+    await tester.pumpAndSettle();
+    expect(find.text('保留搜索词'), findsOneWidget);
+  });
+
+  testWidgets('二级页铺设不透明背景并在静止覆盖时撤除底层黑色遮罩，避免正文透灰', (tester) async {
+    const surface = Color(0xFFF8FAFC);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(scaffoldBackgroundColor: surface),
+        home: const UiSecondaryRouteLayer(
+          root: Text('底层页'),
+          secondary: Text('透明二级页正文'),
+          secondaryKey: 'k1',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('scrim-layer')),
+        matching: find.byType(ColoredBox),
+      ),
+      findsNothing,
+    );
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<Object>(('ephemeral', 'k1'))),
+        matching: find.byWidgetPredicate(
+          (w) => w is Material && w.color == surface,
+        ),
+      ),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('二级页内嵌 ListTile 时有独立的 Material 画布，不触发水波纹不可见断言', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UiSecondaryRouteLayer(
+            root: const Text('底层页'),
+            secondary: ListView(
+              children: [ListTile(title: const Text('分组'), onTap: () {})],
+            ),
+            secondaryKey: 'k2',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('分组'));
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('UiPageTransition 边缘滑动与回弹期间不触发正文或手势层 setState 重建', (
+    tester,
+  ) async {
+    var childBuilds = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UiPageTransition(
+            pageKey: 1,
+            order: 1,
+            onBack: () {},
+            child: Builder(
+              builder: (_) {
+                childBuilds++;
+                return const Center(child: Text('滑动正文'));
+              },
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(childBuilds, 1);
+
+    final detectorBefore = tester.widget<GestureDetector>(
+      find.byType(GestureDetector),
+    );
+    final gesture = await tester.startGesture(const Offset(4, 200));
+    await gesture.moveBy(const Offset(20, 0));
+    await tester.pump();
+    final detectorDuring = tester.widget<GestureDetector>(
+      find.byType(GestureDetector),
+    );
+    expect(
+      identical(detectorDuring, detectorBefore),
+      isTrue,
+      reason: '边缘拖动期间不应触发 UiPageTransition setState 重建手势层',
+    );
+    await gesture.moveBy(const Offset(30, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump(const Duration(milliseconds: 50));
+    final detectorSettling = tester.widget<GestureDetector>(
+      find.byType(GestureDetector),
+    );
+    expect(
+      identical(detectorSettling, detectorBefore),
+      isTrue,
+      reason: '回弹动画期间不应触发 UiPageTransition setState 重建手势层',
+    );
+    await tester.pumpAndSettle();
+
+    expect(childBuilds, 1, reason: '边缘拖动和回弹动画期间不应重建子树');
+  });
 }
 
 class _PaintCounter extends CustomPainter {

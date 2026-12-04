@@ -89,7 +89,7 @@ async fn batches_release_client_lock_and_protect_pending_writes() {
     assert_eq!(scan.courses().await.len(), 1);
     // 扫描尚未消费任何作业时，另一个真实 Bridge 调用可获得同一共享锁并完成。
     tokio::time::timeout(
-        std::time::Duration::from_secs(1),
+        crate::TEST_HANG_TIMEOUT,
         bridge.recover_required_session(BridgeRecoveryFeature::Schedule),
     )
     .await
@@ -130,6 +130,53 @@ async fn batches_release_client_lock_and_protect_pending_writes() {
     );
     drop(cache);
     let _ = std::fs::remove_dir_all(root);
+}
+
+fn seed_expired_calendar(root: &std::path::Path) {
+    let mut repository = core::OfflineRepository::open(
+        root,
+        "0123456789abcdef0123456789abcdef",
+        core::CacheKey::new([9; 32]),
+        core::CacheLimits::default(),
+    )
+    .unwrap();
+    for (query, payload) in [
+        (
+            core::CacheQuery::ScheduleTerms,
+            core::CachePayload::Terms(vec![core::Term {
+                item_code: "test-term".into(),
+                selected: true,
+                ..Default::default()
+            }]),
+        ),
+        (
+            core::CacheQuery::ScheduleWeeks {
+                term: "test-term".into(),
+            },
+            core::CachePayload::Weeks(vec![core::Week {
+                term: "test-term".into(),
+                serial_number: 1,
+                start_date: "2020-01-01 00:00:00".into(),
+                end_date: "2020-01-07 00:00:00".into(),
+                ..Default::default()
+            }]),
+        ),
+    ] {
+        let ticket = repository
+            .begin_read(core::CacheScope {
+                route: core::ConnectionMode::Direct,
+                query,
+            })
+            .unwrap();
+        repository
+            .publish(
+                &ticket,
+                payload,
+                1_577_836_800,
+                core::CacheCompleteness::Complete,
+            )
+            .unwrap();
+    }
 }
 
 #[tokio::test]
@@ -178,6 +225,7 @@ async fn persistent_refresh_delivers_index_then_saved_summary_through_bridge() {
         )
         .unwrap(),
     );
+    seed_expired_calendar(&root);
     let cache = BridgeOfflineCache::open(
         root.to_string_lossy().into(),
         "0123456789abcdef0123456789abcdef".into(),

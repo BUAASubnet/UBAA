@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/finance/view.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+import '../../support/home_shell_harness.dart';
 
 FinanceIncome income(
   String id, {
@@ -347,8 +348,7 @@ void main() {
 
   Widget shell(FinanceService? service) => MaterialApp(
     theme: UbaaTheme.light(),
-    home: UbaaMainShell(
-      user: const UserSummary(username: 'synthetic'),
+    home: ShellFixture(
       initialDestination: UiDestination.campus,
       financeService: service,
       snapshots: {
@@ -357,12 +357,7 @@ void main() {
       },
       routePolicy: RoutePolicy.direct,
       activeRoutes: const [ConnectionMode.direct],
-      onRefresh: () async {},
-      onRetryFeature: (_) async {},
-      onLogout: () async {},
-      onLogoutAndClearAccount: () async {},
-      onRoutePolicyChanged: (_) {},
-    ),
+    ).build(),
   );
 
   testWidgets('校园页入口打开财务查询并可返回', (tester) async {

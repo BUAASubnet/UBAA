@@ -335,7 +335,7 @@ void uiSelectCgyyAction(
       .map((key) => actionsByKey[key]!)
       .toList(growable: false);
   if (current.length == 1 &&
-      _sameCgyyTarget(current.single, next) &&
+      current.single.sameReservationTarget(next) &&
       (current.single.timeOrdinal - next.timeOrdinal).abs() == 1) {
     selectedKeys.add(nextKey);
     return;
@@ -344,12 +344,6 @@ void uiSelectCgyyAction(
     ..clear()
     ..add(nextKey);
 }
-
-bool _sameCgyyTarget(CgyyReserveAction left, CgyyReserveAction right) =>
-    left.venueSiteId == right.venueSiteId &&
-    left.reservationDate.trim() == right.reservationDate.trim() &&
-    left.spaceId == right.spaceId &&
-    left.venueSpaceGroupId == right.venueSpaceGroupId;
 
 String uiCgyyActionKey(CgyyReserveAction action) =>
     '${action.venueSiteId}:${action.reservationDate.trim()}:${action.spaceId}:'

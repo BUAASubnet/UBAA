@@ -246,3 +246,45 @@ async fn 材料锁等待后写入取消不得跨过发送边界() {
 async fn 材料锁等待后写入期限不得跨过发送边界() {
     waiting_stop("写入期限").await;
 }
+
+#[tokio::test]
+async fn single_http_request_does_not_double_acquire_shared_account_guard() {
+    let root = std::env::temp_dir().join(format!(
+        "ubaa-shared-acquire-count-{}",
+        uuid::Uuid::new_v4()
+    ));
+    std::fs::create_dir_all(&root).unwrap();
+    for (name, value) in [
+        ("materials.lock", ""),
+        ("transaction.v1", "UBAA1:C"),
+        ("account-generation.v1", "UBAA1:1"),
+    ] {
+        std::fs::write(root.join(name), value).unwrap();
+    }
+    let calls = Arc::new(AtomicU64::new(0));
+    let mut runtime = ClientRuntime::new(
+        ConnectionMode::Direct,
+        CountingTransport(calls.clone()),
+        FileSessionStore::new(root.join("session")).unwrap(),
+    )
+    .unwrap();
+    let guard = crate::facade::SharedAccountGuard::new(&root, 1).unwrap();
+    let acquire_calls = guard.acquire_calls.clone();
+    runtime.shared_account = Some(guard);
+    let mut readonly = runtime.fork_parallel_readonly();
+
+    let response = readonly
+        .request(HttpRequest::get("https://synthetic.invalid/read"))
+        .await
+        .unwrap();
+    assert_eq!(response.status, 200);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+    assert!(
+        acquire_calls.load(Ordering::SeqCst) <= 2,
+        "expected at most 1 pre-send + 1 post-send SharedAccountGuard acquire, got {}",
+        acquire_calls.load(Ordering::SeqCst)
+    );
+    drop(readonly);
+    drop(runtime);
+    std::fs::remove_dir_all(root).unwrap();
+}

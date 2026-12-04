@@ -150,15 +150,8 @@ mixin ControllerNetworkRecovery on ControllerState {
       internalPumpReadTasks();
       await Future<void>.delayed(Duration.zero);
       if (!_networkCurrent(revision)) return;
-      final reads = internalReadScopes
-          .where((scope) => scope.valid && !scope.writeReadback)
-          .map((scope) => scope.completion.future)
-          .toList();
-      reads.addAll(internalServiceReads.map((read) => read.future));
       final remaining = internalNetworkDeadline!.difference(DateTime.now());
-      await Future.wait(
-        reads,
-      ).timeout(remaining.isNegative ? Duration.zero : remaining);
+      await _waitForNetworkReads(remaining);
       if (!_networkCurrent(revision) || internalNetworkFailure != null) return;
       operation?.finish();
       internalNetworkDeadlineTimer?.cancel();
@@ -169,6 +162,35 @@ mixin ControllerNetworkRecovery on ControllerState {
       _failNetwork(revision, error);
     } finally {
       if (_networkCurrent(revision)) internalNotify();
+    }
+  }
+
+  Future<void> _waitForNetworkReads(Duration remaining) async {
+    final reads = [for (final read in internalServiceReads) read.future];
+    final homeReads = <Future<void>>[];
+    for (final scope in internalReadScopes) {
+      if (!scope.valid || scope.writeReadback) continue;
+      (scope.query == null ? homeReads : reads).add(scope.completion.future);
+    }
+    Completer<void>? homeReadsPaused;
+    if (!internalSigninScanInFlight && homeReads.isNotEmpty) {
+      // 扫码会暂停后续首页批次，换网继续等待显式查询和独立服务。
+      homeReadsPaused = internalNetworkHomeReadsPaused = Completer<void>();
+      reads.add(
+        Future.any([
+          Future.wait(homeReads).then<void>((_) {}),
+          homeReadsPaused.future,
+        ]),
+      );
+    }
+    try {
+      await Future.wait(
+        reads,
+      ).timeout(remaining.isNegative ? Duration.zero : remaining);
+    } finally {
+      if (identical(internalNetworkHomeReadsPaused, homeReadsPaused)) {
+        internalNetworkHomeReadsPaused = null;
+      }
     }
   }
 

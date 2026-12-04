@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_ui/src/shared/dialogs/sheet.dart' show UiSheetBody;
 import '../support/navigation.dart';
+import '../support/home_shell_harness.dart';
 
 const _searchField = ValueKey<String>('feature-search-field');
 const _filterButton = ValueKey<String>('feature-filter-button');
@@ -16,7 +18,7 @@ Future<List<FeatureQuery>> _pumpShell(WidgetTester tester) async {
   await tester.pumpWidget(
     MaterialApp(
       theme: UbaaTheme.light(),
-      home: UbaaMainShell(
+      home: ShellFixture(
         user: const UserSummary(username: 'fixture-student'),
         snapshots: {
           for (final id in FeatureId.values)
@@ -26,14 +28,8 @@ Future<List<FeatureQuery>> _pumpShell(WidgetTester tester) async {
               details: const [FeatureDetail(title: '保留的课程结果')],
             ),
         },
-        routePolicy: RoutePolicy.auto,
         onFeatureQuery: (_, query) async => queries.add(query),
-        onRefresh: () async {},
-        onRetryFeature: (_) async {},
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
-      ),
+      ).build(),
     ),
   );
   await tester.pumpAndSettle();
@@ -105,5 +101,30 @@ void main() {
           .selected,
       isTrue,
     );
+  });
+
+  testWidgets('筛选入口通过统一模态面板打开，返回键只关弹层不退出功能页', (tester) async {
+    await _pumpShell(tester);
+    await tester.tap(
+      find
+          .byType(NavigationDestination)
+          .at(UiDestination.forFeature(FeatureId.bykc).index),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Card, FeatureId.bykc.title));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(_filterButton));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(UiSheetBody), findsOneWidget);
+    expect(find.byTooltip('关闭筛选'), findsOneWidget);
+    expect(find.byKey(_searchField), findsOneWidget);
+
+    await Navigator.of(tester.element(find.byType(UiSheetBody))).maybePop();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(UiSheetBody), findsNothing);
+    expect(find.byKey(_filterButton), findsOneWidget);
   });
 }

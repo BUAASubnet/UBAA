@@ -31,6 +31,26 @@ void _registerAcademicWeeksTests() {
     expect(backend.queries, ['A', 'B']);
     expect(controller.snapshots[FeatureId.schedule], same(before));
   });
+  test('周选项强制刷新合并同学期在途且不取消其他学期', () async {
+    final gates = <String, Completer<FeatureResult>>{};
+    final backend = _AcademicWeeksBackend(
+      (term) => (gates[term] ??= Completer<FeatureResult>()).future,
+    );
+    final controller = AppController(backend: backend);
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    final first = controller.loadAcademicWeeks('A');
+    final sameTerm = controller.loadAcademicWeeks('A', forceRefresh: true);
+    final otherTerm = controller.loadAcademicWeeks('B');
+    expect(backend.queries, ['A', 'B']);
+    gates['A']!.complete(_weekOptions('A'));
+    gates['B']!.complete(_weekOptions('B'));
+    final result = await first;
+    expect(result.error, isNull);
+    expect(await sameTerm, same(result));
+    expect((await otherTerm).error, isNull);
+    expect(await controller.loadAcademicWeeks('A'), same(result));
+  });
   test('周选项force失败和同步抛错不缓存，保留重试能力', () async {
     var count = 0;
     final backend = _AcademicWeeksBackend((term) {

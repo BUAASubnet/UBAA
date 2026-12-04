@@ -1,5 +1,8 @@
 use super::*;
-use ubaa_core::facade::{JudgeAssignmentKey, JudgeOnlineOptions, OfflineReadError};
+use ubaa_core::facade::{
+    JudgeAssignmentKey, JudgeDetailRefresh, JudgeOnlineOptions, JudgeSubmissionStatus,
+    OfflineReadError,
+};
 fn online_client(label: &str) -> (std::path::PathBuf, UbaaClient, ScanTransport) {
     let root = test_root(label);
     let store = FileSessionStore::new(&root).unwrap();
@@ -22,6 +25,95 @@ fn online_client(label: &str) -> (std::path::PathBuf, UbaaClient, ScanTransport)
     .unwrap();
     (root, client, transport)
 }
+
+impl ScanTransport {
+    pub(super) fn online_detail_body(&self, id: &str) -> Option<Vec<u8>> {
+        if !self.online_detail_variants.load(Ordering::SeqCst) {
+            return None;
+        }
+        let (days_past, score) = match id {
+            "101" => (2, "得分：1。"),
+            "201" => (40, ""),
+            _ => return None,
+        };
+        let due =
+            chrono::Utc::now() + chrono::Duration::hours(8) - chrono::Duration::days(days_past);
+        let start = due - chrono::Duration::days(7);
+        Some(
+            format!(
+                "<html><body>作业满分：1，共 1 道题，{score}作业时间：{} 至 {}</body></html>",
+                start.format("%Y-%m-%d 00:00"),
+                due.format("%Y-%m-%d 23:00"),
+            )
+            .into_bytes(),
+        )
+    }
+}
+
+#[test]
+fn 无持久缓存主动刷新仅重拉活跃或列表已变的详情() {
+    let (root, mut client, transport) = online_client("judge-online-settled");
+    transport
+        .online_detail_variants
+        .store(true, Ordering::SeqCst);
+    transport.semester_details.store(true, Ordering::SeqCst);
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            for (detail_refresh, renamed, expected) in [
+                (
+                    JudgeDetailRefresh::ReuseFresh,
+                    false,
+                    vec!["101", "102", "201"],
+                ),
+                (JudgeDetailRefresh::RefreshActive, false, vec!["102"]),
+                (JudgeDetailRefresh::RefreshActive, true, vec!["101", "102"]),
+            ] {
+                transport.rename_assignment.store(renamed, Ordering::SeqCst);
+                let before = transport.requests.lock().unwrap().len();
+                let mut plan = client
+                    .begin_judge_online(JudgeOnlineOptions {
+                        refresh_indices: true,
+                        detail_refresh,
+                        ..Default::default()
+                    })
+                    .await
+                    .unwrap();
+                loop {
+                    let progress = client.next_judge_online(&mut plan).await.unwrap();
+                    if progress.batch.finished {
+                        assert!(progress.batch.complete);
+                        let mut summaries = progress.summaries.iter();
+                        let settled = summaries.next().unwrap();
+                        assert_eq!(settled.assignment_id, "101");
+                        assert_eq!(settled.submission_status, JudgeSubmissionStatus::Submitted);
+                        assert_eq!(
+                            settled.title,
+                            if renamed {
+                                "Task A1 updated"
+                            } else {
+                                "Task A1"
+                            }
+                        );
+                        let older = summaries.find(|item| item.assignment_id == "201").unwrap();
+                        assert_eq!(older.submission_status, JudgeSubmissionStatus::Unsubmitted);
+                        break;
+                    }
+                }
+                let requests = transport.requests.lock().unwrap();
+                let actual: Vec<_> = requests[before..]
+                    .iter()
+                    .filter_map(|request| request.url.rsplit_once("assignID=").map(|(_, id)| id))
+                    .collect();
+                assert_eq!(actual, expected);
+            }
+        });
+    drop(client);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
 #[test]
 fn 无缓存扫描按批让位_旧项后新增仍读取_下一轮不永久排除旧课程() {
     let (root, mut client, transport) = online_client("judge-online-history");

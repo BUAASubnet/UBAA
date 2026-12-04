@@ -46,5 +46,10 @@ void main() {
     expect(result, isNotNull);
     expect(result!.keepPassword, isTrue);
     expect(result!.password, isEmpty);
+    const defaults = BhpanShareSettings(title: '合成分享');
+    expect(result!.limitedTimes, -1);
+    expect(result!.limitedTimes, defaults.limitedTimes);
+    expect(result!.expiresAt, '1970-01-01T08:00:00+08:00');
+    expect(result!.expiresAt, defaults.expiresAt);
   });
 }

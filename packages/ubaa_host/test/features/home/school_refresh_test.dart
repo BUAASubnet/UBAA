@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/features/agenda/view.dart';
-import 'package:ubaa_test_support/privacy.dart';
+
+import '../../support/host_harness.dart';
 
 void main() {
   for (final route in ConnectionMode.values) {
@@ -15,8 +15,7 @@ void main() {
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final backend = _SchoolBackend(route);
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
+        buildTestHost(
           backend: backend,
           initialDestination: UiDestination.agenda,
         ),
@@ -29,6 +28,14 @@ void main() {
       await tester.pumpAndSettle();
       expect(backend.signedIn, isTrue);
       expect(find.byType(UbaaMainShell), findsOneWidget);
+      expect(backend.features, isNot(contains(FeatureId.schedule)));
+      expect(
+        backend.queries
+            .where((q) => q.view == FeatureQueryView.scheduleWeek)
+            .single
+            .week,
+        10,
+      );
       backend.features.clear();
       backend.queries.clear();
 
@@ -39,7 +46,6 @@ void main() {
       expect(
         backend.features,
         unorderedEquals([
-          FeatureId.schedule,
           FeatureId.signin,
           FeatureId.spoc,
           FeatureId.judge,
@@ -84,11 +90,7 @@ void main() {
       ..signedIn = true
       ..weekGate = Completer<FeatureResult>();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
-        backend: backend,
-        initialDestination: UiDestination.agenda,
-      ),
+      buildTestHost(backend: backend, initialDestination: UiDestination.agenda),
     );
     await tester.pumpAndSettle();
     var completed = false;

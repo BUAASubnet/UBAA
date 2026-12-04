@@ -519,3 +519,39 @@ async fn 启动配置五秒超时后保留门控() {
     assert!(started.elapsed() >= Duration::from_secs(5));
     assert!(active(&view));
 }
+
+#[tokio::test]
+async fn update_gate_active_avoids_redundant_selects_and_obeys_external_writes_and_locks() {
+    let dir = TestDirectory::new();
+    let clock = clock();
+    let gui = dir.open("github", "1.9.0", Surface::Gui, 1, &clock);
+    let command = dir.open("github", "1.9.0", Surface::Command, 1, &clock);
+    gui.agree(1).unwrap();
+    gui.refresh_bootstrap_with(&Mock::named("未知顶层字段不妨碍识别更新要求"), true)
+        .await
+        .unwrap();
+
+    assert!(command.update_gate_active().unwrap());
+    let after_first = command.gate_query_count();
+    for _ in 0..8 {
+        assert!(command.update_gate_active().unwrap());
+    }
+    assert_eq!(
+        command.gate_query_count(),
+        after_first,
+        "repeated update_gate_active checks on unchanged DB should hit data_version cache"
+    );
+
+    // 另一实例写入后必须立刻失效缓存。
+    gui.enter_basic().unwrap();
+    assert!(!command.update_gate_active().unwrap());
+    gui.agree(1).unwrap();
+    assert!(command.update_gate_active().unwrap());
+
+    // 外部连接持有 EXCLUSIVE 锁时必须返回错误（供上层 fail-open）。
+    let lock = rusqlite::Connection::open(dir.0.join("app_service.sqlite3")).unwrap();
+    lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
+    assert!(command.update_gate_active().is_err());
+    lock.execute_batch("ROLLBACK").unwrap();
+    assert!(command.update_gate_active().unwrap());
+}

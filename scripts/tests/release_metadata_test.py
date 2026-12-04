@@ -5,10 +5,14 @@ import json
 from pathlib import Path
 import subprocess
 import os
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 
 
 spec = importlib.util.spec_from_file_location("dependency_report", ROOT / "scripts/release/dependency_report.py")
@@ -29,7 +33,7 @@ class ReleaseMetadataTest(unittest.TestCase):
             generated.write_text("untracked build")
             (nested / "build").mkdir()
             (nested / "build/pubspec.lock").write_text("untracked nested build")
-            subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+            init_git_fixture(root)
             subprocess.run(["git", "-C", str(root), "add", "pubspec.lock", "apps/sample/pubspec.lock"], check=True)
             self.assertEqual(
                 [path.relative_to(root).as_posix() for path in report.dart_lockfiles(root)],
@@ -96,10 +100,9 @@ class ReleaseMetadataTest(unittest.TestCase):
             package = root / "vendor/sample"
             package.mkdir(parents=True)
             (package / "pubspec.yaml").write_text("name: sample\nversion: 1.0.0\n")
-            subprocess.run(["git", "-C", str(package), "init", "-q"], check=True)
+            init_git_fixture(package)
             subprocess.run(["git", "-C", str(package), "add", "pubspec.yaml"], check=True)
-            subprocess.run(["git", "-C", str(package), "-c", "user.name=测试",
-                            "-c", "user.email=fixture@example.invalid", "commit", "-qm", "合成包"], check=True)
+            subprocess.run(["git", "-C", str(package), "commit", "-qm", "合成包"], check=True)
             revision = subprocess.check_output(["git", "-C", str(package), "rev-parse", "HEAD"], text=True).strip()
             record = report.package_record(root / "pubspec.lock", "sample", {
                 "version": "1.0.0", "source": "git",

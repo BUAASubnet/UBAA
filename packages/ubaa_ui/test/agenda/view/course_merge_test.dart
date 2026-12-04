@@ -1,6 +1,11 @@
+import 'package:clock/clock.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/agenda/calendar_values.dart';
+import 'package:ubaa_ui/src/features/agenda/view.dart';
+import 'package:ubaa_ui/src/features/coursework/signin_qr_sheet.dart';
+import 'package:ubaa_ui/ubaa_ui.dart' show SigninDetailAccess, UbaaTheme;
 import '../flow_test.dart' show app, opened;
 import '../support.dart';
 import 'view_modes_test.dart' show at;
@@ -26,8 +31,16 @@ AgendaEntry _school(
       subtitle: '',
       location: location,
       statusLabel: '已缓存',
-      upstreamStatus: AgendaUpstreamStatus(feature: feature, completed: false),
-      navigation: AgendaNavigation(feature: feature),
+      upstreamStatus: AgendaUpstreamStatus(
+        feature: feature,
+        completed: false,
+        signStatus: feature == AgendaFeature.signin ? 0 : null,
+      ),
+      navigation: AgendaNavigation(
+        feature: feature,
+        courseId: id,
+        date: agendaDate(agendaValue(start)!),
+      ),
       homeTodo: false,
     ),
     timing: timing,
@@ -38,6 +51,197 @@ AgendaEntry _school(
 }
 
 void main() {
+  testWidgets('日程两个按钮随窗口启用并分别打开二维码和扫码', (tester) async {
+    final backend = MemoryAgenda();
+    backend.school.addAll([
+      _school(
+        AgendaFeature.schedule,
+        'course',
+        '合成课程',
+        at(5, 9),
+        at(5, 10),
+      ).school!,
+      _school(
+        AgendaFeature.signin,
+        'signin',
+        '合成课程',
+        at(5, 9),
+        at(5, 10),
+      ).school!,
+    ]);
+    final service = await opened(backend);
+    final reads = <String>[], scans = <String>[];
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 760);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    var instant = DateTime.utc(2026, 11, 5, 0, 49);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        localizationsDelegates: UbaaTheme.localizationsDelegates,
+        supportedLocales: UbaaTheme.supportedLocales,
+        home: Scaffold(
+          body: AgendaView(
+            service: service,
+            scopeKey: 'synthetic',
+            route: ConnectionMode.direct,
+            term: 'synthetic',
+            onOpenSchool: (_) => fail('上课入口应直接打开二维码'),
+            display: AgendaDisplayOptions(agendaClock: Clock(() => instant)),
+            school: AgendaSchoolOptions(
+              signinSnapshot: const FeatureSnapshot(
+                feature: FeatureId.signin,
+                status: FeatureLoadStatus.success,
+                resolvedRoute: ConnectionMode.direct,
+                details: [
+                  FeatureDetail(
+                    title: '合成课程',
+                    presentation: SigninPresentation(
+                      courseId: 'signin',
+                      actionTarget: 'qr-target',
+                      signStatus: 0,
+                      classBeginTime: '09:00',
+                      classEndTime: '10:00',
+                    ),
+                  ),
+                ],
+              ),
+              signinAccess: SigninDetailAccess(
+                scan: (target, _) async {
+                  scans.add(target);
+                  return false;
+                },
+                fetchQr: (target, _) async {
+                  reads.add(target);
+                  return '合成二维码';
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final button = find.widgetWithText(FilledButton, '上课');
+    expect(tester.widget<FilledButton>(button).onPressed, isNull);
+    expect(find.byTooltip('上课前 10 分钟开放'), findsOneWidget);
+    expect(find.text('上课前 10 分钟开放'), findsNothing);
+    final qr = find.byTooltip('上课二维码');
+    expect(qr, findsNothing);
+    instant = DateTime.utc(2026, 11, 5, 0, 50);
+    await tester.pump(const Duration(minutes: 1));
+    expect(tester.takeException(), isNull);
+    expect(tester.getCenter(qr).dx, lessThan(tester.getCenter(button).dx));
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    expect(scans, ['qr-target']);
+    expect(reads, isEmpty);
+    await tester.tap(qr);
+    await tester.pumpAndSettle();
+    expect(find.byType(SigninQrSheet), findsOneWidget);
+    expect(reads, ['qr-target']);
+    expect(scans, hasLength(1));
+  });
+
+  testWidgets('日程已签到课程在窗口内提供二维码，面板不轮询', (tester) async {
+    final backend = MemoryAgenda();
+    backend.school.add(
+      _school(
+        AgendaFeature.signin,
+        'signin',
+        '合成课程',
+        at(5, 9),
+        at(5, 10),
+      ).school!,
+    );
+    final service = await opened(backend);
+    var instant = DateTime.utc(2026, 11, 5, 0, 49);
+    final reads = <String>[];
+    var checks = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        localizationsDelegates: UbaaTheme.localizationsDelegates,
+        supportedLocales: UbaaTheme.supportedLocales,
+        home: Scaffold(
+          body: AgendaView(
+            service: service,
+            scopeKey: 'synthetic',
+            route: ConnectionMode.direct,
+            term: 'synthetic',
+            onOpenSchool: (_) => fail('二维码入口应直接打开面板'),
+            display: AgendaDisplayOptions(agendaClock: Clock(() => instant)),
+            school: AgendaSchoolOptions(
+              signinSnapshot: const FeatureSnapshot(
+                feature: FeatureId.signin,
+                status: FeatureLoadStatus.success,
+                resolvedRoute: ConnectionMode.direct,
+                details: [
+                  FeatureDetail(
+                    title: '合成课程',
+                    presentation: SigninPresentation(
+                      courseId: 'signin',
+                      actionTarget: 'qr-target',
+                      signStatus: 1,
+                      classBeginTime: '09:00',
+                      classEndTime: '10:00',
+                    ),
+                  ),
+                ],
+              ),
+              signinAccess: SigninDetailAccess(
+                fetchQr: (target, _) async {
+                  reads.add(target);
+                  return '合成二维码';
+                },
+                checkStatus: (_) async {
+                  checks++;
+                  return true;
+                },
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final button = find.byTooltip('上课二维码');
+    expect(find.text('已签到'), findsOneWidget);
+    expect(button, findsNothing);
+    instant = DateTime.utc(2026, 11, 5, 0, 50);
+    await tester.pump(const Duration(minutes: 1));
+    expect(find.text('已签到'), findsOneWidget);
+    expect(find.widgetWithText(FilledButton, '上课'), findsNothing);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 3));
+    expect(find.byType(SigninQrSheet), findsOneWidget);
+    expect(reads, ['qr-target', 'qr-target']);
+    expect(checks, 0);
+    await tester.binding.handlePopRoute();
+    instant = DateTime.utc(2026, 11, 5, 2, 1);
+    await tester.pump(const Duration(minutes: 1));
+    await tester.pumpAndSettle();
+    expect(button, findsNothing);
+    expect(find.text('已签到'), findsOneWidget);
+  });
+
+  testWidgets('日程中的缓存签到条目没有在线目标时禁用上课按钮', (tester) async {
+    final backend = MemoryAgenda();
+    for (final feature in [AgendaFeature.schedule, AgendaFeature.signin]) {
+      backend.school.add(
+        _school(feature, feature.name, '合成课程', at(5, 9), at(5, 10)).school!,
+      );
+    }
+    await tester.pumpWidget(app(await opened(backend)));
+    await tester.pumpAndSettle();
+    final button = tester.widget<FilledButton>(
+      find.widgetWithText(FilledButton, '上课'),
+    );
+    expect(button.onPressed, isNull);
+  });
+
   test('同名同地点的连续小节合并为一段，跨过中间的上课条目', () {
     final first = _school(
       AgendaFeature.schedule,

@@ -2,9 +2,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../support/controller/evaluation.dart'
-    show FixtureEvaluationBackend, FixtureEvaluationBackendBase;
-import '../../support/controller/fakes.dart'
-    show FixtureDiscardingWriteBackendFake;
+    show
+        FixtureEvaluationBackend,
+        FixtureEvaluationBackendBase,
+        FixtureEvaluationWriteOnlyBackend;
 
 void _registerEvaluationTests() {
   test('评教 prepare 只传递规范化 typed targets 并保持顺序', () async {
@@ -144,24 +145,6 @@ void _registerEvaluationTests() {
   });
 }
 
-class FixtureEvaluationWriteOnlyBackend extends FixtureEvaluationBackendBase
-    with FixtureDiscardingWriteBackendFake
-    implements EvaluationWriteBackend {
-  @override
-  Future<WriteIntent> prepareEvaluationSubmitCourses(
-    List<EvaluationSubmitTarget> targets,
-  ) async => fixtureEvaluationIntent();
-
-  @override
-  Future<WriteCommitResult> commitWrite(String intentId) async =>
-      const WriteCommitResult(
-        operation: WriteOperation.evaluationSubmitCourses,
-        success: true,
-        message: '已提交',
-        outcomeUnknown: false,
-      );
-}
-
 class _EvaluationReadbackOnlyBackend extends FixtureEvaluationBackendBase
     implements EvaluationSubmissionReadbackBackend {
   @override
@@ -169,16 +152,6 @@ class _EvaluationReadbackOnlyBackend extends FixtureEvaluationBackendBase
     required ConnectionMode route,
   }) async => const FeatureResult.empty();
 }
-
-WriteIntent fixtureEvaluationIntent() => WriteIntent(
-  intentId: 'evaluation-intent',
-  operation: WriteOperation.evaluationSubmitCourses,
-  targetSummary: '教学评教',
-  resolvedRoute: ConnectionMode.webvpn,
-  warnings: const <String>[],
-  expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-  requestDigest: 'digest',
-);
 
 void main() {
   _registerEvaluationTests();

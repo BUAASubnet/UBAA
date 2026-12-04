@@ -5,3 +5,6 @@ mod evaluation;
 mod library;
 mod reservations;
 mod spoc;
+
+mod signin_scan;
+pub use signin_scan::PreparedSigninScan;

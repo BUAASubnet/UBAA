@@ -35,6 +35,21 @@ pub(super) fn project<T, D>(
         resolution: value.resolution,
     })
 }
+pub(super) fn project_libbook_list<T>(
+    value: Result<core::LibBookRefresh, core::OfflineReadError>,
+    extract: impl FnOnce(core::LibBookReadData) -> Option<Vec<T>>,
+) -> core::RoutedResult<Vec<T>> {
+    let value = value.map_err(error)?;
+    let result = project(Ok(value.result), extract)?;
+    if result.data.is_empty() && !value.complete {
+        return Err(core::RoutedError {
+            error: core::UbaaError::response_shape_invalid("图书馆列表响应结构无效"),
+            resolution: Some(result.resolution),
+        });
+    }
+    Ok(result)
+}
+
 fn error(value: core::OfflineReadError) -> core::RoutedError {
     match value {
         core::OfflineReadError::Read(error) => error,

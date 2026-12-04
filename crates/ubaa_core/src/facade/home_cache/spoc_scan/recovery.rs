@@ -64,7 +64,7 @@ impl UbaaClient {
             Err(error) => return Err(OfflineReadError::Cache(error)),
         }
         let (ticket, record) = cache
-            .repository(|repo| repo.recover_readonly_scan(old))
+            .repository(|repo| repo.recover_readonly_scan(old, true))
             .map_err(OfflineReadError::Cache)?;
         if let Some(record) = record {
             let CachePayload::SpocSelection { term } = record.payload else {

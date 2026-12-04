@@ -48,6 +48,8 @@ struct Transport {
     gate: Arc<Gate>,
     cancel_on_reply: Option<RequiredRecoveryControl>,
     response_status: Arc<AtomicU16>,
+    resets: Arc<AtomicUsize>,
+    fast_connects: Arc<AtomicUsize>,
 }
 
 #[async_trait]
@@ -82,6 +84,15 @@ impl HttpTransport for Transport {
             body,
         ))
     }
+
+    async fn execute_with_fast_connect(&self, request: HttpRequest) -> Result<HttpResponse> {
+        self.fast_connects.fetch_add(1, Ordering::SeqCst);
+        self.execute(request).await
+    }
+
+    fn reset_connections(&self) {
+        self.resets.fetch_add(1, Ordering::SeqCst);
+    }
 }
 
 struct Fixture {
@@ -115,6 +126,8 @@ impl Fixture {
             gate: Arc::default(),
             cancel_on_reply,
             response_status: Arc::new(AtomicU16::new(200)),
+            resets: Arc::default(),
+            fast_connects: Arc::default(),
         };
         let client = UbaaClient::with_routing(
             transport.clone(),
@@ -577,4 +590,125 @@ async fn 固定路线的会话检查撤销优先于同步解析失败() {
     assert!(error.resolution.is_none());
     assert!(!store.armed.load(Ordering::SeqCst));
     assert_eq!(fixture.transport.requests.lock().unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn 换网通知触发两条路线的连接池重置() {
+    let root = std::env::temp_dir()
+        .join("ubaa-required-recovery-core")
+        .join(uuid::Uuid::new_v4().simple().to_string());
+    let store = FileSessionStore::new(&root).unwrap();
+    let direct = Transport {
+        requests: Arc::default(),
+        halt_at: 0,
+        halted: Arc::default(),
+        gate: Arc::default(),
+        cancel_on_reply: None,
+        response_status: Arc::new(AtomicU16::new(200)),
+        resets: Arc::default(),
+        fast_connects: Arc::default(),
+    };
+    let webvpn = Transport {
+        requests: Arc::default(),
+        halt_at: 0,
+        halted: Arc::default(),
+        gate: Arc::default(),
+        cancel_on_reply: None,
+        response_status: Arc::new(AtomicU16::new(200)),
+        resets: Arc::default(),
+        fast_connects: Arc::default(),
+    };
+    let client = UbaaClient::with_routing(
+        direct.clone(),
+        webvpn.clone(),
+        store,
+        RouteConfig::default(),
+        NeverProbe,
+    )
+    .unwrap();
+    let change = client
+        .network_control()
+        .begin_change(true, Duration::from_secs(30))
+        .unwrap();
+    assert_eq!(direct.resets.load(Ordering::SeqCst), 1);
+    assert_eq!(webvpn.resets.load(Ordering::SeqCst), 1);
+    change.finish();
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[tokio::test]
+async fn 读取前置会话校验在换网时立即取消在途请求() {
+    let mut fixture = Fixture::new(1, true, None);
+    let network = fixture.client.network_control();
+    let gate = fixture.transport.gate.clone();
+    let (result, change) = tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::join!(
+            fixture
+                .client
+                .recover_required_session(ReadonlyFeature::Exam),
+            async move {
+                gate.started.notified().await;
+                network.begin_change(true, Duration::from_secs(30)).unwrap()
+            }
+        )
+    })
+    .await
+    .expect("换网必须在 2 秒内立即中断阻塞的前置会话校验");
+    let error = result.unwrap_err();
+    assert!(
+        error.error.is_network_changed(),
+        "换网必须立即中断阻塞的前置会话校验，实际：{:?}",
+        error.error
+    );
+    assert_eq!(fixture.transport.gate.dropped.load(Ordering::SeqCst), 1);
+    change.finish();
+}
+
+#[tokio::test]
+async fn 校外直连前置会话校验使用快速连接超时() {
+    struct OffCampusProbe;
+    impl GatewayProbe for OffCampusProbe {
+        fn probe(&self, _: Duration) -> NetworkState {
+            NetworkState::OffCampus
+        }
+    }
+    let root = std::env::temp_dir()
+        .join("ubaa-required-recovery-core")
+        .join(uuid::Uuid::new_v4().simple().to_string());
+    let store = FileSessionStore::new(&root).unwrap();
+    let slot = RouteSessionSnapshot {
+        cookies: Vec::new(),
+        authenticated_at: 1000,
+        last_activity: 1001,
+    };
+    store
+        .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
+        .unwrap();
+    let transport = Transport {
+        requests: Arc::default(),
+        halt_at: 0,
+        halted: Arc::default(),
+        gate: Arc::default(),
+        cancel_on_reply: None,
+        response_status: Arc::new(AtomicU16::new(200)),
+        resets: Arc::default(),
+        fast_connects: Arc::default(),
+    };
+    let mut client = UbaaClient::with_routing(
+        transport.clone(),
+        transport.clone(),
+        store,
+        RouteConfig::default(),
+        OffCampusProbe,
+    )
+    .unwrap();
+    client
+        .recover_required_session(ReadonlyFeature::Bykc)
+        .await
+        .unwrap();
+    assert!(
+        transport.fast_connects.load(Ordering::SeqCst) > 0,
+        "校外自动策略下的直连前置会话校验必须启用 fast_connect"
+    );
+    let _ = std::fs::remove_dir_all(&root);
 }

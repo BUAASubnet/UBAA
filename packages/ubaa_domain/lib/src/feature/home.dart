@@ -26,16 +26,19 @@ final class HomeTodo {
     this.soon = false,
     this.navigation,
     this.signinAction,
+    this.signin,
     this.deadline,
-    this.startsAt,
-    this.endsAt,
+    this.timeWindow = (start: null, end: null),
     this.local = false,
     this.color,
   });
   final String id, title, subtitle, statusLabel, timeLabel;
   final FeatureId feature;
   final DateTime sortTime;
-  final DateTime? deadline, startsAt, endsAt;
+  final DateTime? deadline;
+  final ({DateTime? start, DateTime? end}) timeWindow;
+  DateTime? get startsAt => timeWindow.start;
+  DateTime? get endsAt => timeWindow.end;
   final bool local;
 
   /// 自建事项的颜色，格式为 #RRGGBB；学校事项由界面按来源配色。
@@ -50,9 +53,18 @@ final class HomeTodo {
     timeLabel: timeLabel,
     sortTime: sortTime,
     navigation: navigation,
+    signin: switch (signin) {
+      final SigninPresentation course when course.signStatus == 1 =>
+        SigninPresentation(
+          courseId: course.courseId,
+          classBeginTime: course.classBeginTime,
+          classEndTime: course.classEndTime,
+          signStatus: 1,
+        ),
+      _ => null,
+    },
     deadline: deadline,
-    startsAt: startsAt,
-    endsAt: endsAt,
+    timeWindow: timeWindow,
     soon: soon,
     local: local,
     color: color,
@@ -61,6 +73,7 @@ final class HomeTodo {
 
   final FeatureReadNavigation? navigation;
   final SigninPerformAction? signinAction;
+  final SigninPresentation? signin;
 }
 
 String _clockHome(DateTime time) =>
@@ -155,6 +168,7 @@ HomeTodo formatHomeTodo(
   required DateTime now,
   FeatureReadNavigation? navigation,
   SigninPerformAction? signinAction,
+  SigninPresentation? signin,
 }) {
   if (entry.local case final local?) {
     final start = local.content.start?.rfc3339;
@@ -168,17 +182,22 @@ HomeTodo formatHomeTodo(
     final label = dueTime != null
         ? '${_relativeHomeTime(dueTime, now)} 截止'
         : _homeRange(startTime, endTime, now);
+    final courseName = local.content.courseName?.trim();
+    final location = local.content.location?.trim();
+    final subtitleParts = [
+      if (courseName != null && courseName.isNotEmpty) courseName,
+      if (location != null && location.isNotEmpty) location,
+    ];
     return HomeTodo(
       id: 'local:${local.itemId}:${local.recurrenceId}',
       feature: FeatureId.schedule,
       title: local.content.title,
-      subtitle: local.content.location ?? '我的日程',
+      subtitle: subtitleParts.isEmpty ? '我的日程' : subtitleParts.join(' · '),
       statusLabel: '我的日程',
       timeLabel: label,
       sortTime: startTime ?? dueTime ?? now,
       deadline: dueTime,
-      startsAt: startTime,
-      endsAt: endTime,
+      timeWindow: (start: startTime, end: endTime),
       soon: entry.soon,
       local: true,
       color: local.content.color,
@@ -211,10 +230,10 @@ HomeTodo formatHomeTodo(
     timeLabel: label,
     sortTime: display(entry.sortTime!.rfc3339)!,
     deadline: due,
-    startsAt: start,
-    endsAt: end,
+    timeWindow: (start: start, end: end),
     soon: entry.soon,
     navigation: navigation,
     signinAction: signinAction,
+    signin: signin,
   );
 }

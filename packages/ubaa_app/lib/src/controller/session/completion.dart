@@ -3,6 +3,7 @@ import 'package:meta/meta.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_app/src/contracts/backend.dart';
+import 'package:ubaa_app/src/contracts/lifecycle.dart';
 import '../state/read_scope.dart';
 import '../state/state.dart';
 import '../state/types.dart';
@@ -17,6 +18,7 @@ mixin ControllerAuthenticationCompletion on ControllerState {
     UserSummary? profile,
     int epoch, {
     ConnectionMode? resolvedRoute,
+    Future<void> Function(bool)? finishDiagnostics,
   }) async {
     final scope = internalCaptureSessionScope();
     if (!scope.isCurrent || scope.lifecycle != epoch) return;
@@ -49,6 +51,7 @@ mixin ControllerAuthenticationCompletion on ControllerState {
         scope,
         current,
         username: username ?? input.username.trim(),
+        finishDiagnostics: finishDiagnostics,
       );
       if (current()) {
         internalEndAuthTelemetry(
@@ -90,10 +93,12 @@ mixin ControllerAuthenticationCompletion on ControllerState {
     SessionScope scope,
     bool Function() current, {
     required String username,
+    required Future<void> Function(bool)? finishDiagnostics,
   }) async {
     if (internalUser?.username != null && internalUser!.username != username ||
         internalLocalAccount != null &&
             internalLocalAccount!.username != username) {
+      internalResetAccountScope();
       internalWriteCoordinator.clearLibraryReadbacks();
     }
     if (internalLocalAccount != null &&
@@ -104,8 +109,12 @@ mixin ControllerAuthenticationCompletion on ControllerState {
       internalResetFeatureSnapshots(advanceLifecycle: false);
       internalNotify();
       // 已核实新身份，立即关闭旧日程，避免安全存储等待期间交付旧结果。
+      final accounts = internalLocalAccountStore;
+      final sharedRevocationHandled =
+          accounts is SecureLocalAccountStore &&
+          scope.backend is SharedAccountReleaseBackend;
       await Future.wait<void>([
-        internalLocalAccountStore?.signOut() ?? Future<void>.value(),
+        if (!sharedRevocationHandled && accounts != null) accounts.signOut(),
         internalCloseOfflineAccount(),
       ]);
       if (!current()) return;
@@ -147,16 +156,23 @@ mixin ControllerAuthenticationCompletion on ControllerState {
       );
     }
     if (!current()) return;
-    await internalRetainCurrentAccount(
+    final accepted = await internalRetainCurrentAccount(
       username: username,
       retainSession: input.rememberPassword,
     );
     if (!current()) return;
+    await internalSyncAccountScope();
+    if (!current()) return;
     if (internalError == null) internalAutomaticCredentialBlocked = false;
     internalManualAuthenticationRequired = false;
     internalSessionRecoveryStatus = SessionRecoveryStatus.ready;
+    internalScheduleRefreshAttemptedAt = null;
     _releaseCompletionLoading();
     internalSetPhase(AppPhase.home);
+    if (finishDiagnostics != null) {
+      await finishDiagnostics(accepted && current());
+      if (!current()) return;
+    }
     unawaited(
       internalAutomaticSchoolAction(
         () => internalQueueProfileRefresh(force: true),

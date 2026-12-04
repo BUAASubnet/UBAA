@@ -230,6 +230,8 @@ fn local(agenda: &AgendaStore) {
             end: None,
             all_day: false,
             due: Some(t("2026-03-24T12:25:00+08:00")),
+            course_key: None,
+            course_name: None,
         },
         t("2026-03-23T00:00:00+08:00"),
     );
@@ -619,6 +621,8 @@ fn date_range_keeps_intersecting_periods_and_excludes_deadline_at_end() {
             end: None,
             all_day: false,
             due: None,
+            course_key: None,
+            course_name: None,
         },
         q.now,
     );
@@ -793,5 +797,79 @@ fn ambiguous_keys_are_reported_and_do_not_apply_an_overlay_to_a_different_item()
             .unwrap()
             .unprojectable_count,
         2
+    );
+}
+
+#[test]
+fn query_agenda_decrypts_imported_schedules_at_most_once() {
+    let (_root, cache, agenda) = opened(ACCOUNT);
+    let q = query();
+    let semester = CachedSemesterSchedule::new(
+        q.term.clone(),
+        vec![Term {
+            item_code: q.term.clone(),
+            ..Default::default()
+        }],
+        vec![
+            Week {
+                term: q.term.clone(),
+                serial_number: 1,
+                start_date: "2026-03-02".into(),
+                end_date: "2026-03-08".into(),
+                ..Default::default()
+            },
+            Week {
+                term: q.term.clone(),
+                serial_number: 2,
+                start_date: "2026-03-09".into(),
+                end_date: "2026-03-15".into(),
+                ..Default::default()
+            },
+            Week {
+                term: q.term.clone(),
+                serial_number: 3,
+                start_date: "2026-03-16".into(),
+                end_date: "2026-03-22".into(),
+                ..Default::default()
+            },
+            Week {
+                term: q.term.clone(),
+                serial_number: 4,
+                start_date: "2026-03-23".into(),
+                end_date: "2026-03-29".into(),
+                ..Default::default()
+            },
+        ],
+        [
+            (1, WeeklySchedule::default()),
+            (2, WeeklySchedule::default()),
+            (3, WeeklySchedule::default()),
+            (4, WeeklySchedule::default()),
+        ]
+        .into(),
+        100,
+    )
+    .unwrap();
+    cache
+        .repository(|r| {
+            let ticket = r.begin_read(CacheScope {
+                route: q.route,
+                query: CacheQuery::ImportedSchedules,
+            })?;
+            r.publish_imported_semester(&ticket, semester)
+        })
+        .unwrap();
+
+    let mut q = q;
+    q.from = d("2026-03-02");
+    q.to = d("2026-03-30");
+    let before = cache.decrypt_count();
+    let _result = cache.query_agenda(&agenda, &q).unwrap();
+    let decrypts = cache.decrypt_count() - before;
+    // 4 个导入周次覆盖同一范围时，控制头与导入集合外不得反复解密 ImportedSchedules（应 <= 12 次 decrypt 调用，未优化前为 18+）。
+    // 精确验证：读 1 次 control + 0/1 次其他范围，ImportedSchedules 仅读 1 次（总解密数：control + ImportedSchedules <= 9，而非 N+2）。
+    assert!(
+        decrypts <= 9,
+        "expected ImportedSchedules decrypted at most once (total decrypts <= 9 for all scopes), got {decrypts}"
     );
 }

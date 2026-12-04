@@ -9,6 +9,13 @@ typedef SigninCourseQrFetcher =
 /// 按排课标识读取最新签到状态，已签到返回 true；读取失败抛错。
 typedef SigninStatusChecker = Future<bool> Function(String courseId);
 
+/// 发起扫码签到。确认课程不匹配由界面完成，取消返回 false。
+typedef SigninScanRunner =
+    Future<bool> Function(
+      String actionTarget,
+      Future<bool> Function() confirmMismatch,
+    );
+
 /// 把领域准备函数交给应用层唯一写入协调器。
 typedef WritePreparationRunner =
     Future<WriteIntent?> Function(
@@ -25,13 +32,6 @@ typedef BykcSignPreparer = Future<WriteIntent> Function(BykcSignAction action);
 
 /// 博雅签到/签退启动回调；不得把是否需要调用方坐标降级为展示字段推测。
 typedef BykcSignStarter = Future<void> Function(BykcSignAction action);
-
-/// 课堂签到准备回调；保留 Core 核对的安排目标和 typed 资格。
-typedef SigninPreparer =
-    Future<WriteIntent> Function(SigninPerformAction action);
-
-/// 课堂签到启动回调；不得从展示字段重建目标或资格。
-typedef SigninStarter = Future<void> Function(SigninPerformAction action);
 
 /// 释放尚未提交的一次性意图；成功表示 Bridge 已移除对应 pending 状态。
 typedef WriteIntentDiscarder = Future<void> Function(String intentId);
@@ -115,7 +115,7 @@ typedef SpocSubmitStarter = Future<void> Function(SpocSubmitInput input);
 
 /// 准备 SPOC 提交意图；资源释放和大小校验发生在宿主读取文件之前。
 typedef SpocSubmitPreparer =
-    Future<WriteIntent> Function(SpocSubmitInput input);
+    Future<WriteIntent> Function(SpocSubmitAction action, String path);
 
 /// 选择要提交的本机文件；取消返回 null。
 typedef SpocSubmitFilePicker = Future<SpocSubmitFile?> Function();

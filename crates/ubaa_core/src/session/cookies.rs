@@ -234,6 +234,29 @@ impl CookieJar {
         self.cookies = cookies;
     }
 
+    pub(crate) fn remove_if_matches(
+        &mut self,
+        name: &str,
+        request_url: &str,
+        expected: &str,
+        now: SystemTime,
+    ) -> Result<bool> {
+        let url = Url::parse(request_url).map_err(|_| session_error("invalid Cookie URL"))?;
+        let now_seconds = unix_seconds(now)?;
+        self.purge_expired(now_seconds);
+        let mut removed = false;
+        self.cookies.retain(|cookie| {
+            let matches = cookie.name == name
+                && cookie.value == expected
+                && cookie_matches(cookie, &url, now_seconds);
+            if matches {
+                removed = true;
+            }
+            !matches
+        });
+        Ok(removed)
+    }
+
     pub(crate) fn retain(&mut self, retain: impl FnMut(&StoredCookie) -> bool) {
         self.cookies.retain(retain);
     }

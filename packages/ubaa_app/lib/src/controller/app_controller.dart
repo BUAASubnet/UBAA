@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'home/presentation.dart';
 import 'agenda/lifecycle.dart';
-import 'state/types.dart' show AppPhase;
+import 'state/types.dart' show AppPhase, SessionRecoveryStatus;
 import 'features/ihome/service.dart';
 import 'features/finance/service.dart';
 import 'features/campus/service.dart';
+import 'features/spoc/services.dart';
 import 'features/bhpan/service.dart';
 import 'features/cloud_print.dart';
 import 'error_mapper.dart';
@@ -13,6 +14,7 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_app/src/contracts/backend.dart';
 import 'package:ubaa_app/src/contracts/query.dart' show SigninReadbackBackend;
 import 'package:ubaa_app/src/contracts/signin/qr.dart';
+import 'package:ubaa_app/src/contracts/signin/scan.dart';
 import 'package:ubaa_app/src/controller/read_scheduler.dart';
 import 'package:ubaa_app/src/contracts/lifecycle.dart';
 import 'package:ubaa_app/src/contracts/recovery.dart' show RecoveryTarget;
@@ -25,6 +27,7 @@ import 'features/cgyy/purposes.dart' show ControllerCgyyPurposes;
 import 'features/grades/queries.dart' show ControllerGrades;
 import 'features/home/sources.dart' show ControllerHomeSources;
 import 'features/profile/profile.dart' show ControllerProfile;
+import 'features/home/refresh.dart' show ControllerHomeRefresh;
 import 'features/refresh.dart' show ControllerRefresh;
 import 'features/schedule/import.dart' show ControllerScheduleImport;
 import 'features/schedule/widgets.dart' show ControllerScheduleWidgets;
@@ -51,6 +54,7 @@ import 'session/authentication.dart' show ControllerAuthentication;
 import 'session/form_actions.dart' show ControllerFormActions;
 import 'session/interactive.dart' show ControllerInteractiveAuthentication;
 import 'session/logout.dart' show ControllerLocalData, ControllerLogout;
+import 'session/account_scope.dart' show ControllerAccountScope;
 import 'session/settings.dart' show ControllerSettings;
 import 'state/grade_baseline.dart';
 import 'state/read_scope.dart' show PendingFeatureRead;
@@ -62,12 +66,15 @@ import 'write/readback.dart' show ControllerWriteReadbacks;
 export 'state/types.dart' show AppPhase, SessionRecoveryStatus, LoginFormState;
 export 'state/state.dart' show LocalDataOwnerScope;
 
+part 'features/signin/scan.dart';
+
 /// 应用唯一的状态与通知实例；宿主仅使用公共查询、命令和扩展。
 /// 局部实现共享同一账号代次、快照与写协调器，不建立独立通知代理。
 class AppController extends ControllerState
     with
         ControllerLockDisplay,
         ControllerRefresh,
+        ControllerHomeRefresh,
         ControllerProgressive,
         ControllerScheduleImport,
         ControllerScheduleWidgets,
@@ -104,6 +111,7 @@ class AppController extends ControllerState
         ControllerAuthentication,
         ControllerAuthenticationCompletion,
         ControllerSettings,
+        ControllerAccountScope,
         ControllerInteractiveAuthentication,
         ControllerLifecycleActions,
         ControllerFormActions,
@@ -313,16 +321,23 @@ class AppController extends ControllerState
   UbaaBackend? _campusBackend;
   int? _campusEpoch;
 
-  /// “我的”页面的在线读取；账号、会话或路线代次变化后旧绑定失效。
-  /// SPOC 附件、我的提交与课件的读取和下载；按后端代次重建。
-  SpocFilesService? _spocFilesService;
-  //
+  /// SPOC 附件、我的提交与课件的读取和下载。
   SpocFilesService? get spocFilesService {
     final backend = internalBackend;
     if (backend is! SpocFilesBackend) return null;
-    return _spocFilesService ??= (backend as SpocFilesBackend).spocFiles;
+    final service = (backend as SpocFilesBackend).spocFiles;
+    return service == null ? null : UiSpocFilesService(service);
   }
 
+  /// 课堂页面读取，不参与首页聚合或离线预热。
+  ClassroomService? get classroomService {
+    final backend = internalBackend;
+    if (backend is! ClassroomBackend) return null;
+    final service = (backend as ClassroomBackend).classroom;
+    return service == null ? null : UiClassroomService(service);
+  }
+
+  /// “我的”页面的在线读取；账号、会话或路线代次变化后旧绑定失效。
   CampusAccountService? get campusAccountService {
     final backend = internalBackend;
     if (backend is! CampusAccountBackend) return null;
@@ -336,11 +351,13 @@ class AppController extends ControllerState
             !internalDisposed &&
             !internalIsSigningOut &&
             !internalInteractiveEngaged &&
+            !internalRebuildingBackend &&
             internalPhase == AppPhase.home &&
             internalLifecycleEpoch == epoch &&
             identical(internalBackend, backend),
         read: internalReadService,
         onRejected: internalReportUserSchoolRejection,
+        syncAccountScope: internalSyncAccountScope,
       );
     }
     return _campusService;
@@ -375,6 +392,7 @@ class AppController extends ControllerState
   }
 
   final _signinStatusRead = PendingFeatureRead();
+  int _signinStatusRevision = 0;
 
   AppController({
     required UbaaBackend backend,
@@ -465,6 +483,7 @@ extension AppControllerSigninQr on AppController {
 
   Future<FeatureResult> _readLatestSignin() async {
     const feature = FeatureId.signin;
+    final revision = ++_signinStatusRevision;
     final scope = internalCaptureReadScope();
     final route = internalRoutePolicyGeneration;
     bool current() =>
@@ -472,7 +491,8 @@ extension AppControllerSigninQr on AppController {
         internalPhase == AppPhase.home &&
         internalAppForeground &&
         !internalReadTransitionBlocked &&
-        route == internalRoutePolicyGeneration;
+        route == internalRoutePolicyGeneration &&
+        revision == _signinStatusRevision;
     final backend = scope.backend;
     if (backend is! SigninReadbackBackend) {
       throw const BackendException(UbaaErrorCode.unsupported);
@@ -553,10 +573,15 @@ extension AppControllerSigninQr on AppController {
       throw const BackendException(UbaaErrorCode.unsupported);
     }
     final route = internalRoutePolicyGeneration;
-    final value = await (backend as SigninQrBackend).fetchSigninQr(
-      courseId,
-      offset,
-    );
+    final SigninQr value;
+    try {
+      value = await (backend as SigninQrBackend).fetchSigninQr(
+        courseId,
+        offset,
+      );
+    } on BackendException catch (error, stack) {
+      Error.throwWithStackTrace(UbaaErrorMapper.fromException(error), stack);
+    }
     scope.checkCurrent();
     if (!identical(internalBackend, backend) ||
         route != internalRoutePolicyGeneration) {

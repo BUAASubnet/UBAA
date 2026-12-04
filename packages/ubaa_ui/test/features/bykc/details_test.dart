@@ -4,15 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/bykc/display.dart'
-    show uiMatchesBykcFilters;
+    show BykcInfoLine, uiMatchesBykcFilters;
 import '../../support/navigation.dart';
 import '../../support/write_harness.dart';
 
 void main() {
-  testWidgets('详情继承同课程列表人数并阻止已满课程选课', (tester) async {
+  testWidgets('详情缺人数时不沿用列表，选课按钮遵循 Core 资格', (tester) async {
     for (final (count, eligibility, route, enabled) in [
       (3, ActionEligibility.allowed, ConnectionMode.direct, true),
-      (10, ActionEligibility.allowed, ConnectionMode.direct, false),
+      (10, ActionEligibility.allowed, ConnectionMode.direct, true),
       (3, ActionEligibility.unknown, ConnectionMode.direct, false),
       (10, ActionEligibility.allowed, ConnectionMode.webvpn, true),
     ]) {
@@ -56,9 +56,13 @@ void main() {
       await openFeature(tester, FeatureId.bykc);
       await tester.tap(find.widgetWithText(Card, '合成列表人数'));
       await tester.pumpAndSettle();
+      expect(find.text('已报名'), findsNothing);
       expect(
-        find.text('已报名'),
-        route == ConnectionMode.direct ? findsOneWidget : findsNothing,
+        find.descendant(
+          of: find.widgetWithText(Card, '合成空人数详情'),
+          matching: find.text('人数已满'),
+        ),
+        findsNothing,
       );
       await _show(tester, find.text('选课'));
       final button = tester.widget<OutlinedButton>(
@@ -83,6 +87,66 @@ void main() {
       }
     }
   });
+
+  for (final (listCount, detailCount) in [(10, 3), (3, 10)]) {
+    testWidgets('名单人数由 $listCount 变为 $detailCount 时标签跟随详情', (tester) async {
+      final state = await _mount(tester);
+      state.catalog = [
+        FeatureDetail(
+          title: '合成列表课程',
+          presentation: BykcCoursePresentation(
+            id: 71,
+            courseName: '合成列表课程',
+            status: BykcCourseStatus.available,
+            selected: false,
+            courseCurrentCount: listCount,
+            courseMaxCount: 10,
+          ),
+          readNavigation: const FeatureReadNavigation(
+            feature: FeatureId.bykc,
+            query: FeatureQuery(
+              view: FeatureQueryView.bykcDetail,
+              courseId: '71',
+            ),
+          ),
+        ),
+      ];
+      state.full = (_) => FeatureDetail(
+        title: '合成详情课程',
+        presentation: BykcCoursePresentation(
+          id: 71,
+          courseName: '合成详情课程',
+          status: BykcCourseStatus.available,
+          selected: false,
+          isDetail: true,
+          courseCurrentCount: detailCount,
+          courseMaxCount: 10,
+        ),
+      );
+      state.update(() => state.snapshot = state.make(const FeatureQuery()));
+      await tester.pumpAndSettle();
+      await openFeature(tester, FeatureId.bykc);
+      final pending = state.pendingFull = Completer<void>();
+      late bool showedListCount, showedListFull;
+      try {
+        await tester.tap(find.widgetWithText(Card, '合成列表课程'));
+        await tester.pump();
+        showedListCount = _bykcCount(listCount).evaluate().isNotEmpty;
+        showedListFull = find.text('人数已满').evaluate().isNotEmpty;
+      } finally {
+        pending.complete();
+      }
+      await tester.pumpAndSettle();
+      final detailHeading = find.widgetWithText(Card, '合成详情课程');
+      expect(
+        find.descendant(of: detailHeading, matching: find.text('人数已满')),
+        detailCount == 10 ? findsOneWidget : findsNothing,
+      );
+      expect(_bykcCount(detailCount), findsOneWidget);
+      expect(showedListCount, isTrue);
+      expect(showedListFull, listCount == 10);
+    });
+  }
 
   test('博雅状态、类别和校区取交集，各维度内取并集', () {
     final filters = BykcCourseFilters(
@@ -410,6 +474,13 @@ void main() {
     expect(find.text('合成联系人'), findsOneWidget);
   });
 }
+
+Finder _bykcCount(int count) => find.byWidgetPredicate(
+  (widget) =>
+      widget is BykcInfoLine &&
+      widget.label == '已报名' &&
+      widget.value == '$count',
+);
 
 Future<void> _chip(WidgetTester tester, String name) async {
   final chip = find.widgetWithText(FilterChip, name);

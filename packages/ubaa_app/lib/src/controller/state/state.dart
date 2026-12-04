@@ -20,6 +20,7 @@ import 'models.dart'
         BusinessRetry,
         CurrentSessionGrant,
         GuardedLockDisplaySession,
+        HomeSupplementCache,
         ProfileRequest,
         ProgressiveScope,
         RecoveryRequest,
@@ -31,7 +32,6 @@ import 'read_scope.dart';
 import 'lifecycle_owners.dart';
 import 'activity.dart';
 import 'read_caches.dart';
-import 'academic_terms.dart' show CurrentTermsReader;
 import 'operations.dart' show ControllerOperations;
 import 'types.dart' show AppPhase, LoginFormState, SessionRecoveryStatus;
 
@@ -88,6 +88,24 @@ abstract class ControllerState extends ControllerOperations {
           internalLocalAccount?.id == local?.id &&
           [internalUser?.schoolId, internalUser?.username].contains(account),
     );
+  }
+
+  @internal
+  AccountScope internalAccountScope = AccountScope.initial;
+
+  AccountScope get accountScope => internalAccountScope;
+
+  @internal
+  void internalResetAccountScope();
+
+  @internal
+  Future<void> internalSyncAccountScope();
+
+  @internal
+  void internalReplaceSessionBackend(UbaaBackend backend) {
+    internalClearCurrentSessionGrant();
+    internalSessionLifecycle.replaceBackend(backend);
+    internalResetAccountScope();
   }
 
   @internal
@@ -161,6 +179,12 @@ abstract class ControllerState extends ControllerOperations {
 
   @internal
   bool internalInteractiveEngaged = false;
+
+  @internal
+  bool internalSigninScanInFlight = false;
+
+  @internal
+  VoidCallback? internalCancelStaleSigninScan;
 
   @internal
   LoginVerificationState? internalLoginVerification;
@@ -237,6 +261,7 @@ abstract class ControllerState extends ControllerOperations {
   BackendException? internalNetworkFailure;
   NetworkChangeOperation? internalNetworkOperation;
   Completer<void>? internalNetworkReady;
+  Completer<void>? internalNetworkHomeReadsPaused;
   Timer? internalNetworkDeadlineTimer;
   final internalServiceReads = <Completer<void>>{};
   bool get networkOnline => internalNetworkOnline;
@@ -402,6 +427,107 @@ abstract class ControllerState extends ControllerOperations {
   @internal
   int internalScheduleImportEpoch = -1;
 
+  @internal
+  DateTime? internalScheduleRefreshAttemptedAt;
+
+  @internal
+  int internalScheduleRevision = 0;
+
+  Object? _scheduleCacheScope;
+  final Map<Object, FeatureSnapshot> _scheduleCache = {};
+
+  Object get _currentScheduleCacheScope => (
+    internalBackend,
+    internalLifecycleEpoch,
+    internalRoutePolicyGeneration,
+    internalBusinessCacheEpoch,
+    internalLocalAccount?.id,
+    internalLoginForm.routePolicy,
+  );
+
+  Object _scheduleCacheKey(FeatureQuery query) => (
+    query.view == FeatureQueryView.summary && query.week != null
+        ? FeatureQueryView.scheduleWeek
+        : query.view,
+    query.term,
+    query.week,
+  );
+
+  @internal
+  FeatureSnapshot? internalReadScheduleCache(FeatureQuery query) {
+    if (_scheduleCacheScope != _currentScheduleCacheScope) {
+      _scheduleCacheScope = _currentScheduleCacheScope;
+      _scheduleCache.clear();
+      return null;
+    }
+    return _scheduleCache[_scheduleCacheKey(query)];
+  }
+
+  @internal
+  void internalWriteScheduleCache(
+    FeatureQuery query,
+    FeatureSnapshot snapshot,
+  ) {
+    final scope = _currentScheduleCacheScope;
+    if (_scheduleCacheScope != scope) {
+      _scheduleCacheScope = scope;
+      _scheduleCache.clear();
+    }
+    _scheduleCache[_scheduleCacheKey(query)] = snapshot;
+  }
+
+  @internal
+  void internalRemoveScheduleCache(FeatureQuery query) {
+    if (_scheduleCacheScope == _currentScheduleCacheScope) {
+      _scheduleCache.remove(_scheduleCacheKey(query));
+    }
+  }
+
+  @internal
+  void internalClearScheduleCache() {
+    _scheduleCacheScope = null;
+    _scheduleCache.clear();
+    internalCurrentHomeCache?.cachedCalendarQueries.clear();
+  }
+
+  @internal
+  HomeSupplementCache? get internalCurrentHomeCache =>
+      internalReadCaches.currentHome(
+        internalBackend,
+        internalLifecycleEpoch,
+        internalReadCacheEpoch,
+      );
+
+  @internal
+  void internalInvalidateHomeSchedule({
+    ({WeekPresentation week, FeatureResult schedule})? liveWeek,
+  }) {
+    final home = internalCurrentHomeCache;
+    home?.days.clear();
+    home?.cachedCalendarQueries.clear();
+    home?.liveWeek = liveWeek;
+    internalScheduleRevision++;
+  }
+
+  @internal
+  Future<FeatureResult?> internalReadLiveScheduleWeek(
+    FeatureQuery query,
+  ) async {
+    final home = internalCurrentHomeCache;
+    if (home == null) return null;
+    bool matches(WeekPresentation week) =>
+        week.responseTerm == query.term && week.number == query.week;
+    final live = home.liveWeek;
+    if (live != null && matches(live.week)) return live.schedule;
+    if (canSaveScheduleSemester) return null;
+    final entry = home.entries[HomeSupplement.currentWeek];
+    final week = entry?.result?.details.singleOrNull?.presentation;
+    if (week is! WeekPresentation || !matches(week)) return null;
+    await entry?.schoolCacheCompletion;
+    final updated = internalCurrentHomeCache?.liveWeek;
+    return updated != null && matches(updated.week) ? updated.schedule : null;
+  }
+
   Map<String, ScheduleImportState> get scheduleImports =>
       Map.unmodifiable(internalScheduleImports);
 
@@ -470,9 +596,6 @@ abstract class ControllerState extends ControllerOperations {
 
   @internal
   final internalReadCaches = ControllerReadCaches();
-
-  @internal
-  CurrentTermsReader get internalCurrentTermsReader => internalReadCaches.terms;
 
   @internal
   int get internalLifecycleEpoch => internalSessionLifecycle.epoch;
@@ -641,6 +764,36 @@ abstract class ControllerState extends ControllerOperations {
       Map.unmodifiable(internalHomeDefaults);
 
   LocalDataOwnerScope get internalLocalDataOwnerScope;
+}
+
+/// 异步任务开始时的归属快照，用于发布结果或开始本机写入前复核。
+@internal
+final class AsyncOperationScope {
+  AsyncOperationScope.capture(
+    this._controller, {
+    bool Function()? contextCurrent,
+  }) : _session = _controller.internalCaptureSessionScope(),
+       _accountId = _controller.internalLocalAccount?.id,
+       _username = _controller.internalUser?.username,
+       _routePolicy = _controller.internalLoginForm.routePolicy,
+       _routeGeneration = _controller.internalRoutePolicyGeneration,
+       _contextCurrent = contextCurrent;
+
+  final ControllerState _controller;
+  final SessionScope _session;
+  final String? _accountId;
+  final String? _username;
+  final RoutePolicy _routePolicy;
+  final int _routeGeneration;
+  final bool Function()? _contextCurrent;
+
+  bool get isCurrent =>
+      _session.isCurrent &&
+      _accountId == _controller.internalLocalAccount?.id &&
+      _username == _controller.internalUser?.username &&
+      _routePolicy == _controller.internalLoginForm.routePolicy &&
+      _routeGeneration == _controller.internalRoutePolicyGeneration &&
+      (_contextCurrent?.call() ?? true);
 }
 
 /// 宿主本地偏好的拥有者及其生命期，不包含凭据或写资格。

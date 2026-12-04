@@ -221,3 +221,24 @@ fn encode(pairs: &[(&str, &str)]) -> String {
         .extend_pairs(pairs.iter().copied())
         .finish()
 }
+
+#[cfg(test)]
+mod boundary_tests {
+    use super::{chunk_count, chunk_len};
+
+    #[test]
+    fn 文件实际分片覆盖完整长度且遵守整除计算() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/business_contracts/boundaries.json"
+        )))
+        .unwrap();
+        for row in fixture["spocChunks"].as_array().unwrap() {
+            let size = row[0].as_u64().unwrap();
+            let expected = row[1].as_u64().unwrap();
+            let count = chunk_count(size);
+            assert_eq!(count, expected, "长度 {size}");
+            assert_eq!((1..=count).map(|i| chunk_len(size, i)).sum::<u64>(), size);
+        }
+    }
+}

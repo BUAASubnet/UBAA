@@ -15,14 +15,19 @@ Future<void> controllerRefreshSchoolAgenda(ControllerState owner) async {
   // 主来源同步推进缓存代次，补充读取再绑定这一代。
   final defaults = owner.refreshHome();
   final scope = owner.internalCaptureReadScope();
-  final chosen = owner.internalLoadHomeSupplement(
-    HomeSupplement.bykcChosen,
-    forceRefresh: true,
-  );
-  final orders = owner.internalLoadHomeSupplement(
-    HomeSupplement.cgyyOrders,
-    forceRefresh: true,
-  );
+  final accountScope = owner.accountScope;
+  final chosen = featureAudience(FeatureId.bykc).matches(accountScope)
+      ? owner.internalLoadHomeSupplement(
+          HomeSupplement.bykcChosen,
+          forceRefresh: true,
+        )
+      : Future.value(const FeatureResult.empty());
+  final orders = featureAudience(FeatureId.cgyy).matches(accountScope)
+      ? owner.internalLoadHomeSupplement(
+          HomeSupplement.cgyyOrders,
+          forceRefresh: true,
+        )
+      : Future.value(const FeatureResult.empty());
   final week = owner.internalLoadHomeSupplement(
     HomeSupplement.currentWeek,
     forceRefresh: true,

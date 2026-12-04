@@ -5,10 +5,8 @@ use crate::domain::{CgyyLockDisplay, ConnectionMode, ReadonlyFeature};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::internal::route_state::RouteFeatureState;
 use std::fmt;
-use std::sync::{
-    Arc, Weak,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::{Arc, Weak};
+use tokio::sync::watch;
 
 #[derive(Clone)]
 pub struct CgyyLockDisplayLease {
@@ -16,7 +14,7 @@ pub struct CgyyLockDisplayLease {
     generation: u64,
     route_generation: u64,
     route: ConnectionMode,
-    cancelled: Arc<AtomicBool>,
+    cancelled: watch::Sender<bool>,
 }
 impl fmt::Debug for CgyyLockDisplayLease {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -26,29 +24,61 @@ impl fmt::Debug for CgyyLockDisplayLease {
 impl CgyyLockDisplayLease {
     /// 页面隐藏或销毁时同步撤销，不等待网络。
     pub fn cancel(&self) {
-        self.cancelled.store(true, Ordering::Release);
+        self.cancelled.send_replace(true);
     }
     #[must_use]
     pub fn is_active(&self) -> bool {
-        !self.cancelled.load(Ordering::Acquire)
+        !*self.cancelled.borrow()
+    }
+
+    /// 等待页面撤销，供调用者在排队或执行读取时结束等待。
+    pub async fn interrupted(&self) -> UbaaError {
+        let mut cancelled = self.cancelled.subscribe();
+        let _ = cancelled.wait_for(|value| *value).await;
+        inactive_lock_display()
     }
 }
+
+fn inactive_lock_display() -> UbaaError {
+    UbaaError::new(
+        ErrorCode::InvalidInput,
+        ErrorKind::Input,
+        false,
+        "门锁页面已失效，请重新打开",
+    )
+}
+
 impl UbaaClient {
     /// 创建只在当前会话、客户端与路线策略内有效的门锁页面。
     /// # Errors
     /// 没有有效会话或路线不可用时拒绝。
     pub fn open_cgyy_lock_display(&mut self) -> Result<CgyyLockDisplayLease> {
         let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .resolve_operation_sync(Operation::Feature(ReadonlyFeature::Cgyy))
             .map_err(|e| e.error)?;
-        let owner = self.runtime_for(resolution.mode).feature_state();
-        Ok(CgyyLockDisplayLease {
+        Ok(self.build_cgyy_lock_display(resolution.mode))
+    }
+
+    /// 创建只在当前会话、客户端与路线策略内有效的门锁页面（异步非阻塞路由探测）。
+    /// # Errors
+    /// 没有有效会话或路线不可用时拒绝。
+    pub async fn open_cgyy_lock_display_async(&mut self) -> Result<CgyyLockDisplayLease> {
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .await
+            .map_err(|e| e.error)?;
+        Ok(self.build_cgyy_lock_display(resolution.mode))
+    }
+
+    fn build_cgyy_lock_display(&mut self, route: ConnectionMode) -> CgyyLockDisplayLease {
+        let owner = self.runtime_for(route).feature_state();
+        CgyyLockDisplayLease {
             generation: owner.lifecycle_generation(),
             owner: Arc::downgrade(&owner),
             route_generation: self.route_generation,
-            route: resolution.mode,
-            cancelled: Arc::new(AtomicBool::new(false)),
-        })
+            route,
+            cancelled: watch::Sender::new(false),
+        }
     }
     fn validate_lock_display(&mut self, lease: &CgyyLockDisplayLease) -> Result<()> {
         self.guard_latest_session_ownership()?;
@@ -59,12 +89,7 @@ impl UbaaClient {
             || lease.generation != owner.lifecycle_generation()
             || lease.route_generation != self.route_generation
         {
-            return Err(UbaaError::new(
-                ErrorCode::InvalidInput,
-                ErrorKind::Input,
-                false,
-                "门锁页面已失效，请重新打开",
-            ));
+            return Err(inactive_lock_display());
         }
         Ok(())
     }
@@ -76,7 +101,11 @@ impl UbaaClient {
         lease: &CgyyLockDisplayLease,
     ) -> Result<CgyyLockDisplay> {
         self.validate_lock_display(lease)?;
-        let result = crate::features::cgyy::lock_display::read(self.runtime_for(lease.route)).await;
+        let result = tokio::select! {
+            biased;
+            error = lease.interrupted() => return Err(error),
+            result = crate::features::cgyy::lock_display::read(self.runtime_for(lease.route)) => result,
+        };
         self.validate_lock_display(lease)?;
         self.finish_caller_pinned(lease.route, result)
             .map(|r| r.data)

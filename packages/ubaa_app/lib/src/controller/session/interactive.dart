@@ -5,6 +5,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_app/src/contracts/backend.dart';
 import 'package:ubaa_app/src/contracts/interactive_auth.dart';
+import 'package:ubaa_app/src/contracts/lifecycle.dart';
 import 'package:ubaa_app/src/controller/error_mapper.dart';
 import '../state/activity.dart';
 import '../state/state.dart' show ControllerState;
@@ -138,6 +139,8 @@ mixin ControllerInteractiveAuthentication on ControllerState {
     }
     final generation = internalInteractiveGeneration;
     final credentialRevision = internalLoginCredentialRevision;
+    bool current() =>
+        internalIsCurrentInteractive(backend, generation, credentialRevision);
     final activity = internalBeginOperationTransition(
       ControllerActivityKind.authentication,
     );
@@ -146,13 +149,11 @@ mixin ControllerInteractiveAuthentication on ControllerState {
     UiError? recordedFailure;
     try {
       if (beginning) {
-        await internalLocalAccountStore?.signOut();
-        if (!internalIsCurrentInteractive(
-          backend,
-          generation,
-          credentialRevision,
-        ))
-          return;
+        if (backend case final RawDiagnosticsLifecycle diagnostics) {
+          diagnostics.endLocalSession();
+        }
+        await internalRevokeAccountForLogin(current);
+        if (!current()) return;
       }
       final result = beginning
           ? await backend.beginInteractiveLogin(internalInteractiveInput(form))
@@ -167,11 +168,7 @@ mixin ControllerInteractiveAuthentication on ControllerState {
                     route.route: route.answer.trim(),
               },
             );
-      if (!internalIsCurrentInteractive(
-        backend,
-        generation,
-        credentialRevision,
-      )) {
+      if (!current()) {
         result.releaseFrames();
         return;
       }
@@ -241,12 +238,7 @@ mixin ControllerInteractiveAuthentication on ControllerState {
       }
       internalSetInteractivePhase(AppPhase.login);
     } on Object catch (error, stackTrace) {
-      if (!internalIsCurrentInteractive(
-        backend,
-        generation,
-        credentialRevision,
-      ))
-        return;
+      if (!current()) return;
       final failure =
           recordedFailure ??
           internalRecordFailure(
@@ -509,16 +501,30 @@ mixin ControllerInteractiveAuthentication on ControllerState {
       route,
       pinRoute: pinRoute,
     );
-    if (!internalIsCurrentInteractive(backend, generation, revision)) return;
-    internalClearVerificationState();
-    internalReleaseLoginSecret();
-    internalApplyRouteSettings(completion.settings);
-    await internalCompleteAuthenticatedLogin(
-      internalInteractiveInput(form),
-      completion.user,
-      internalLifecycleEpoch,
-      resolvedRoute: route,
-    );
+    var pendingDiagnostics = completion.finishDiagnostics;
+    Future<void> finishDiagnostics(bool accepted) async {
+      final finish = pendingDiagnostics;
+      pendingDiagnostics = null;
+      if (finish != null) await finish(accepted);
+    }
+
+    try {
+      if (!internalIsCurrentInteractive(backend, generation, revision)) return;
+      internalClearVerificationState();
+      internalReleaseLoginSecret();
+      internalApplyRouteSettings(completion.settings);
+      await internalCompleteAuthenticatedLogin(
+        internalInteractiveInput(form),
+        completion.user,
+        internalLifecycleEpoch,
+        resolvedRoute: route,
+        finishDiagnostics: pendingDiagnostics == null
+            ? null
+            : finishDiagnostics,
+      );
+    } finally {
+      if (pendingDiagnostics != null) await finishDiagnostics(false);
+    }
   }
 
   @internal

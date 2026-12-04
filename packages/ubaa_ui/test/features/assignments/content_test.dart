@@ -1,11 +1,14 @@
+import 'package:ubaa_ui/src/features/coursework/assignment_view.dart';
 import 'package:ubaa_ui/src/features/coursework/assignment_content.dart'
     show AssignmentCard;
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/common/feature_detail.dart';
 import '../../support/navigation.dart';
+import '../../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('SPOC列表沿旧版只展示一次课程分组并把score标为分值', (tester) async {
@@ -34,20 +37,27 @@ void main() {
     expect(find.textContaining('分值'), findsOneWidget);
     expect(find.text('成绩'), findsNothing);
   });
-  testWidgets('上课缺少目标时不从课程编号生成动作', (tester) async {
-    await showFeature(tester, FeatureId.signin, [
-      const FeatureDetail(
-        title: '合成上课课',
-        presentation: SigninPresentation(
-          courseId: '课程不是上课目标',
-          classBeginTime: '08:00',
-          classEndTime: '09:40',
-          signStatus: 0,
-        ),
-      ),
-    ], []);
-    expect(find.text('上课'), findsNothing);
-  });
+  // 固定在签到窗口内（北京时间 08:10）：结果不随测试运行时刻变化。
+  testWidgets(
+    '上课缺少目标时不从课程编号生成动作',
+    (tester) =>
+        withClock(Clock.fixed(DateTime.utc(2026, 10, 28, 0, 10)), () async {
+          await showFeature(tester, FeatureId.signin, [
+            const FeatureDetail(
+              title: '合成上课课',
+              presentation: SigninPresentation(
+                courseId: '课程不是上课目标',
+                classBeginTime: '08:00',
+                classEndTime: '09:40',
+                signStatus: 0,
+              ),
+            ),
+          ], []);
+          final button = find.widgetWithText(FilledButton, '上课');
+          expect(button, findsOneWidget);
+          expect(tester.widget<FilledButton>(button).onPressed, isNull);
+        }),
+  );
   testWidgets('宽屏评教使用课程行并提供详情入口', (tester) async {
     await showFeature(
       tester,
@@ -282,11 +292,9 @@ Future<void> showFeature(
               ),
             ],
           ),
-          body: FeatureDetailView(
+          body: AssignmentDetailView(
             key: key,
             feature: feature,
-            bykcFilters: const BykcCourseFilters.defaults(),
-            onBykcFiltersChanged: (_) async {},
             snapshot: FeatureSnapshot(
               feature: feature,
               status: FeatureLoadStatus.success,
@@ -314,7 +322,7 @@ Future<void> showFeature(
         ).copyWith(textScaler: TextScaler.linear(textScale)),
         child: child!,
       ),
-      home: UbaaMainShell(
+      home: ShellFixture(
         user: const UserSummary(username: 'fixture'),
         initialDestination: UiDestination.forFeature(feature),
         snapshots: {
@@ -337,17 +345,11 @@ Future<void> showFeature(
                   )
                 : FeatureSnapshot(feature: id),
         },
-        routePolicy: RoutePolicy.auto,
-        onRefresh: () async {},
-        onLoadAllGrades: onLoadAllGrades,
-        onRetryFeature: (_) async {},
+        gradesAccess: GradesDetailAccess(loadAllGrades: onLoadAllGrades),
         onFeatureQuery: (_, query) async {
           queries.add(query);
         },
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
-      ),
+      ).build(),
     ),
   );
   await tester.pumpAndSettle();

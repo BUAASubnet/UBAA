@@ -8,7 +8,12 @@ pub(super) async fn execute(
     args: &ubaa_command::BhpanArgs,
     input: &ubaa_command::bhpan::BhpanPreparedInput,
 ) -> core::RoutedResult<ubaa_command::bhpan::BhpanOutput> {
-    let mut guard = backend.client.inner.lock().await;
+    let mut guard = backend
+        .client
+        .inner
+        .lane(crate::api::read_pool::PrimaryLane::Bhpan)
+        .await
+        .map_err(routed_bridge_error)?;
     if backend.client.is_disposed.load(Ordering::SeqCst) {
         return Err(routed_bridge_error(disposed_error()));
     }

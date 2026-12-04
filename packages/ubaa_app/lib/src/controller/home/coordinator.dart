@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:clock/clock.dart' as system_clock;
 import 'package:flutter/foundation.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'equality.dart';
 
 part 'projection.dart';
 part 'sources.dart';
@@ -18,6 +19,8 @@ final class HomeCoordinator {
     required this.changed,
     this.readCachedWeek,
     this.readCachedDay,
+    this.readScheduleSource,
+    this.scheduleRefreshDue,
     this.reportUserRejection,
     this.scheduleBackground = scheduleMicrotask,
     DateTime Function()? now,
@@ -29,6 +32,8 @@ final class HomeCoordinator {
   final Future<void> Function(FeatureId) retryMain;
   final Future<FeatureResult?> Function(DateTime)? readCachedWeek;
   final Future<FeatureResult?> Function(String)? readCachedDay;
+  final ({bool weekly, int revision}) Function()? readScheduleSource;
+  final bool Function()? scheduleRefreshDue;
   final void Function(Object?)? reportUserRejection;
   final void Function(void Function()) scheduleBackground;
   final VoidCallback changed;
@@ -45,23 +50,62 @@ final class HomeCoordinator {
   final _cachedDayTasks = <String, Future<void>>{};
   late String _observedToday = homeDateKey(homeCampusTime(clock()));
   Map<FeatureId, FeatureSnapshot> _snapshots = const {};
+  AccountScope _accountScope = AccountScope.initial;
   Object? _owner;
   Object? _contentScope;
   int _epoch = -1, _generation = 0, _agenda = -1;
   bool _active = false, _online = false, _blocked = false, _disposed = false;
   bool _readDays = false;
+  bool _weeklySchedule = false;
+  bool _ygdkAutoRetriedForWeek = false;
+  bool _recoveredWeekPending = false;
+  int _scheduleRevision = 0;
   bool _forceDayReads = false;
   bool _scheduled = false, _projecting = false, _dirtyProjection = false;
+  bool _inSchedule = false;
   bool _projected = false;
   List<HomeTodo> _todos = const [];
   Object? _projectionFailure;
   Timer? _timer, _projectionRetry;
   Future<void>? _refresh;
   YgdkReminderSettings _reminder = const YgdkReminderSettings(enabled: false);
+  YgdkReminderSettings get reminder => _reminder;
   late DateTime _now = clock();
   late HomeState _state = _compose();
   HomeState get state => _state;
   bool _offline = false;
+
+  bool get _canRefreshSchedule =>
+      _active &&
+      !_blocked &&
+      _weeklySchedule &&
+      !_supplementTasks.containsKey(HomeSupplement.currentWeek) &&
+      scheduleRefreshDue?.call() == true;
+
+  bool _supplementEnabled(HomeSupplement source) => switch (source) {
+    HomeSupplement.bykcChosen => featureAudience(
+      FeatureId.bykc,
+    ).matches(_accountScope),
+    HomeSupplement.cgyyOrders => featureAudience(
+      FeatureId.cgyy,
+    ).matches(_accountScope),
+    HomeSupplement.currentWeek => true,
+  };
+
+  void setAccountScope(AccountScope value) {
+    if (_disposed || value == _accountScope) return;
+    _accountScope = value;
+    for (final source in HomeSupplement.values) {
+      if (!_supplementEnabled(source)) {
+        _supplements.remove(source);
+        _supplementTimes.remove(source);
+        _supplementAttempts.remove(source);
+      }
+    }
+    _dirtyProjection = true;
+    _state = _compose();
+    _schedule();
+  }
 
   void update({
     required Object owner,
@@ -79,11 +123,12 @@ final class HomeCoordinator {
     if (_disposed) return;
     final offlineChanged = offline != _offline;
     _offline = offline;
+    final scheduleChanged = _updateScheduleSource();
     final newOwner = owner != _owner;
     final nextContentScope = contentScope ?? owner;
     final newContentScope = nextContentScope != _contentScope;
     final newEpoch = epoch != _epoch;
-    final contentChanged = !mapEquals(snapshots, _snapshots);
+    final contentChanged = !sameHomeInputs(_snapshots, snapshots);
     final signinChanged =
         snapshots[FeatureId.signin] != _snapshots[FeatureId.signin];
     final agendaChanged = agenda != _agenda;
@@ -126,9 +171,11 @@ final class HomeCoordinator {
       _todos = _todos.map((todo) => todo.withoutSigninAction()).toList();
     }
     _blocked = blocked;
-    _snapshots = Map.of(snapshots);
+    if (contentChanged) _snapshots = _copyHomeSnapshots(snapshots);
     if (newOwner || newEpoch) {
-      _forceDayReads = !newOwner;
+      _ygdkAutoRetriedForWeek = false;
+      _recoveredWeekPending = false;
+      _forceDayReads = _weeklySchedule ? _refresh != null : !newOwner;
       _epoch = epoch;
       // 新的一轮刷新重新核验展示日期；当前内容仍保留。
       _dayAttempts.clear();
@@ -141,38 +188,69 @@ final class HomeCoordinator {
       _timer = null;
     }
     if (newOwner || resumed) _restoreWeek();
-    if (_active && _readDays) _restoreVisibleDay();
-    if (newOwner ||
-        newEpoch ||
-        contentChanged ||
-        agendaChanged ||
-        resumed ||
-        unblocked) {
+    if (_active &&
+        _readDays &&
+        (newOwner ||
+            resumed ||
+            newEpoch ||
+            daysReady ||
+            scheduleChanged ||
+            contentChanged ||
+            _cachedDayTasks.isEmpty)) {
+      _restoreVisibleDay();
+    }
+    final projectionInputsChanged =
+        newOwner || newEpoch || contentChanged || agendaChanged || resumed;
+    if (projectionInputsChanged || unblocked) {
       _agenda = agenda;
       _dirtyProjection = true;
       // 其他来源重算不改变签到资格；读取范围或签到来源变化才撤销旧操作。
-      if ((newEpoch || signinChanged) &&
-          _todos.any((todo) => todo.signinAction != null)) {
-        _todos = _todos
-            .map(
-              (todo) =>
-                  todo.signinAction == null ? todo : todo.withoutSigninAction(),
-            )
-            .toList();
-      }
+      if (newEpoch || signinChanged) _clearTodoSigninActions();
     }
-    if (newOwner ||
-        newEpoch ||
-        contentChanged ||
-        agendaChanged ||
-        resumed ||
+    if (projectionInputsChanged ||
         blockingChanged ||
         ready ||
         daysReady ||
-        offlineChanged) {
+        offlineChanged ||
+        scheduleChanged ||
+        _canRefreshSchedule) {
       _state = _compose();
       _schedule();
     }
+  }
+
+  Map<FeatureId, FeatureSnapshot> _copyHomeSnapshots(
+    Map<FeatureId, FeatureSnapshot> snapshots,
+  ) => {
+    for (final feature in homeRelevantFeatures)
+      if (snapshots[feature] case final snapshot?) feature: snapshot,
+  };
+
+  void _clearTodoSigninActions() {
+    if (!_todos.any(
+      (todo) => todo.signinAction != null || todo.signin != null,
+    )) {
+      return;
+    }
+    _todos = _todos
+        .map(
+          (todo) => todo.signinAction == null && todo.signin == null
+              ? todo
+              : todo.withoutSigninAction(),
+        )
+        .toList();
+  }
+
+  bool _updateScheduleSource() {
+    final source = readScheduleSource?.call();
+    final weekly = source?.weekly ?? false;
+    final revision = source?.revision ?? 0;
+    if (weekly == _weeklySchedule && revision == _scheduleRevision)
+      return false;
+    _weeklySchedule = weekly;
+    _scheduleRevision = revision;
+    _cachedDayTasks.clear();
+    return true;
   }
 
   void setReminder(YgdkReminderSettings? value) {
@@ -200,21 +278,34 @@ final class HomeCoordinator {
       _scheduled = false;
       if (_disposed) return;
       _now = clock();
-      if (_active && !_blocked) {
-        if (_online) {
-          for (final source in HomeSupplement.values) {
-            if (_supplementAttempts.add(source)) unawaited(_load(source));
+      _inSchedule = true;
+      try {
+        if (_active && !_blocked) {
+          _syncRecoveredWeekIfOnline();
+          if (_canRefreshSchedule) {
+            unawaited(_load(HomeSupplement.currentWeek, force: true));
           }
+          if (_online) {
+            for (final source in HomeSupplement.values) {
+              if (!_supplementEnabled(source)) continue;
+              if (_weeklySchedule && source == HomeSupplement.currentWeek) {
+                continue;
+              }
+              if (_supplementAttempts.add(source)) unawaited(_load(source));
+            }
+          }
+          if (_readDays) _restoreVisibleDay();
+          if (_online && _readDays) {
+            for (final date in _scheduleDates()) {
+              if (_dayAttempts.add(date)) {
+                unawaited(_loadDay(date, force: _forceDayReads));
+              }
+            }
+          }
+          if (_dirtyProjection && !_projecting) unawaited(_project());
         }
-        final schedule = _scheduleState();
-        if (_readDays) _restoreVisibleDay();
-        if (_online &&
-            _readDays &&
-            schedule.remote &&
-            _dayAttempts.add(schedule.date)) {
-          unawaited(_loadDay(schedule.date, force: _forceDayReads));
-        }
-        if (_dirtyProjection && !_projecting) unawaited(_project());
+      } finally {
+        _inSchedule = false;
       }
       _publish();
     });
@@ -262,7 +353,9 @@ final class HomeCoordinator {
 
   void _publish() {
     if (_disposed) return;
-    _state = _compose();
+    final next = _compose();
+    if (sameHomeState(_state, next)) return;
+    _state = next;
     changed();
   }
 
@@ -281,7 +374,7 @@ final class HomeCoordinator {
           main,
           _refreshVisibleDay(generation, checkedDays),
           for (final source in HomeSupplement.values)
-            _report(_load(source, force: true)),
+            if (_supplementEnabled(source)) _report(_load(source, force: true)),
         ]);
         if (_disposed || generation != _generation || !_active) {
           complete.complete();
@@ -293,7 +386,10 @@ final class HomeCoordinator {
       } on Object catch (error, stack) {
         complete.completeError(error, stack);
       } finally {
-        if (identical(_refresh, complete.future)) _refresh = null;
+        if (identical(_refresh, complete.future)) {
+          _refresh = null;
+          if (_weeklySchedule) _forceDayReads = false;
+        }
         _publish();
       }
     }());
@@ -308,13 +404,37 @@ final class HomeCoordinator {
         await _report(_load(HomeSupplement.cgyyOrders, force: true));
       case FeatureId.schedule:
         final schedule = _scheduleState();
-        if (schedule.remote) {
-          await _report(_loadDay(schedule.date, force: true));
-        } else {
-          await retryMain(feature);
-        }
+        await Future.wait([
+          if (schedule.remote)
+            _report(_loadDay(schedule.date, force: true))
+          else
+            retryMain(feature),
+          if (_hasInvalidOrMissingWeek())
+            _report(_load(HomeSupplement.currentWeek, force: true)),
+        ]);
       default:
         await retryMain(feature);
+    }
+  }
+
+  void syncRecoveredWeek() {
+    if (_disposed ||
+        !_active ||
+        !_hasInvalidOrMissingWeek() ||
+        _supplementTasks.containsKey(HomeSupplement.currentWeek)) {
+      return;
+    }
+    // 教务页面关闭后，首页可从已更新的教学周缓存恢复。
+    _recoveredWeekPending = true;
+    _syncRecoveredWeekIfOnline();
+  }
+
+  void _syncRecoveredWeekIfOnline() {
+    if (!_recoveredWeekPending || !_active || _blocked || !_online) return;
+    _recoveredWeekPending = false;
+    if (_hasInvalidOrMissingWeek() &&
+        !_supplementTasks.containsKey(HomeSupplement.currentWeek)) {
+      unawaited(_load(HomeSupplement.currentWeek));
     }
   }
 

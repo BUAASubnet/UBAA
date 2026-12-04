@@ -4,6 +4,44 @@
 
 ## 当前规则
 
+### 2026-12-01 i 北航原生登录与 SSO 桥接（优先通道与回退）
+
+2026-12-01 校外 Direct 和 WebVPN 真实账号只读验证覆盖脱敏客户端信息、密码登录、TGT 换取新 ST、多次原生授权、通用 SSO 桥接及身份核验。后续由维护者确认：上游 i 北航原生会话为同端互斥（Windows 端之间互斥，新的 Windows 端登录会使旧 Windows 端原生会话及 TGT 失效；不影响官方手机端）。Core 回归使用合成响应和票据。
+
+| 对照项 | 证据与当前行为 |
+| --- | --- |
+| CAS/引导 URL 与 service | 原生企业入口为 `https://qywx.buaa.edu.cn`。通用桥接起点为 `https://sso.buaa.edu.cn/login`，不带 `service`。桥接完成后，沿用教务 service `https://byxt.buaa.edu.cn/jwapp/sys/homeapp/index.do?contextPath=/jwapp` 取一次性票据及 `/serviceValidate`。WebVPN 先按既有网关 CAS service `https://d.buaa.edu.cn/login?cas_login=true` 激活网关。 |
+| 重定向与最终 URL | `/clientredirect` 的 XML `redirect@url` 指向 `app.buaa.edu.cn/uc/api/oauth/index`，其 301 指向 `https://open.weixin.qq.com/connect/oauth2/authorize`。本地拦截该地址并交给直连原生命令 `131`，不向腾讯发送 HTTP。授权回调由 `app.buaa.edu.cn/uc/wap/qy-login/oauth-local` 经 301 返回 `/uc/api/oauth/index`，再经 302 转到 SSO `/login`。兼容 200 `/cas/redirect.html`，先发 XHR `GET /login`，再将回跳路径改为 `/login`，保留查询参数。CAS 302 指向 `uc.buaa.edu.cn` 时停止跟跳，直接进入既有验票流程。WebVPN 包装 XML、授权及回跳地址，先解包校验再按路线包装。桥接 HTTP 仅允许 HTTPS 默认端口的 SSO 和 App 主机，禁止 URL 用户信息。 |
+| Cookie/Session/Token 作用域 | 原生服务使用独立直连传输和原生密钥，不携带路线 Cookie。Direct 与 WebVPN 各自保存 CAS Cookie，WebVPN 另有网关 Cookie。CAS 回跳种下 `CASTGC`，最终验票并核对输入账号后保存主会话。桥接失败恢复进入桥接前的路线 Cookie，清除本轮新增或覆盖的 `PAC4JDELSESSION`、`CASTGC` 等状态。 |
+| HTTP 方法与参数 | 企业配置为 `GET /wework_admin/client_corp_conf?version=2&platform=windows&app_version=3.5.0.4370&agency=beihang&is_pad=0`。`5006`、`3004`、`10` 使用 `POST /cgi-bin/unkey?inputf=pb&outputf=pb`。`2251` 使用 `POST /cgi-bin/key?inputf=pb&outputf=pb`。`131` 使用 `POST /cgi-bin/?inputf=pb&outputf=pb`。桥接使用 GET，`/clientredirect` 参数为 `client_name=mc-wx&javax.faces.partial.ajax=true`，CAS 登录回跳携带上游发出的 `client_name`、`code`、`state`，验票沿用 `service`、`ticket`、`format=JSON`。 |
+| 请求头与正文编码 | 原生 POST 使用 `application/x-protobuf`、Base64 `HeadHex`、已知用户的 `uin` 和 `cgi_name`，命令按顺序对应 `ad_domain_login_task`、`get_st`、`get_hkey`、`check_login_status`、`check_oauth2`。帧为 `标记｜大端 uint32 头长度｜头｜正文｜标记`，明文外层标记 `0x1F`，加密头和正文标记 `0x2F`。`2251`、`131` 在正文超过 100 字节时用 zlib，头字段 `12=1`、`13` 为压缩位、`1003` 为 16 字节随机值；响应压缩位为头字段 `10`，解压限 1 MiB。桥接每个 GET 单次覆盖为 `Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36 (MicroMessenger/6.2) wxwork/3.5.0.4370 wxworklocal/3.5.0.4370 wwlocal/3.5.0.4370 WXWorklocalClientType/Windows WXWorkLocal/3.5.0.4370`。`clientredirect` 加 `X-Requested-With: XMLHttpRequest` 和路线登录页 `Referer`，HTML 回跳引导也加 XHR 头。验票及普通 SSO 沿用默认 UA。 |
+| 加密与签名常量 | 按 `&` 和第一个 `=` 拆分企业证书字段，保留 `corprsa` 的 Base64 加号，解码 DER 公钥。密码请求用 RSA-2048 PKCS#1 v1.5，每块最多 245 字节。AES-128-CBC 使用 16 字节随机 IV 前缀、PKCS#7 和 flags=3，尾部为小端随机 uint32、对正文及随机数计算的大端 FNV-1a uint32。FNV-1a 初值 `2166136261`，乘数 `16777619`。业务头用 HKey 加密，HTTP `HeadHex` 与帧内头独立加密，正文用会话密钥。实测 `st_reply` 字段 `1003` 为空，出现非空完整性密钥时停止原生流程。 |
+| DTO 与解析字段类型 | 企业配置 `corp_id` 为整数或数字字符串，`login_type.certificateinfo` 为含 `content` 的 JSON 字符串。`CliInfo` 使用 `local_ip=""`、`device_name="UBAA"`、`platform="Windows-10-10.0.19045-SP0"`、`version="3.5.0.4370"`。原生整数用 varint，字节串和嵌套消息用长度前缀。密码请求含企业 ID、账号、密码、16 字节非零响应密钥、客户端信息和 Unix 秒；响应解密后读取用户 ID、TGT 和 TGT 密钥。`3004` 请求携带用户 ID、TGT、加密的客户端信息及 `wework` 服务信息，主交换标志 `5=0,6=1,7=1,8=1`；成功响应含会话密钥、ST 和可选 `session_ticket`，实测字段 `3` 为空。`10` 交换携带 ST，响应挑战数必须等于请求随机数加一，字段 `3` 保存 HKey。`2251` 正文为客户端信息、`2=0`、`3=1`。`131` 请求字段 `1/2/3` 为完整授权 URL、请求 UUID、用户 ID，`6/7/8` 为零；响应先检查有符号 i32 结果码，再验字段 `2` 的授权状态为 `1`、字段 `1` 的 App HTTPS 回调含非空 `code`。 |
+| 缓存、并发、重试 | 企业配置进程内复用。双路线共享原生会话，各自执行 `131`。App 和命令运行时使用平台安全存储中的 `CacheKey`，在会话恢复前绑定账号与密钥，并在登录登记后保存当次同账号取得的票据。Core 将 TGT、TGT 密钥、用户 ID、企业 ID 和设备 UUID 用 AES-256-GCM 持久化到 `ibuaa_ticket.enc`，AAD 为 `ubaa.ibuaa.ticket.v1\0` 加去除首尾空白、按 ASCII 转大写的账号。新实例优先用 TGT 走 `3004 → 10 → 2251`。若内存会话的 `131` 受到业务拒绝，Core 只淘汰此次使用的会话，用保留的 TGT 续期并重试授权一次。明确的续期业务拒绝或本地票据不可用允许一次密码认证。续期传输错误保留原票据并回退普通 SSO。 |
+| 错误、退出与产品语义 | 不存在账号与错误密码的 `5006` 实测均为 `-2006`，不能据此判定普通 SSO 凭据失效。原生协议、网络、桥接和验票异常静默回退。取消、操作及会话所有权冲突、客户端关闭和学校请求门控直接返回。普通 SSO 确认密码错误时清理该账号的原生票据。退出和账号撤销按原账号归属删除票据并解绑密钥。平台密钥不可用时保留内存会话能力。诊断不保留原生头值、票据、密钥、凭据、授权码或上游错误正文。 |
+
+任务所需路线缺少有效 CAS 会话时，持有有效恢复许可的 App 或命令可仅凭已绑定票据恢复。Core 尝试一次原生恢复，沿用该路线的 CAS 验票，并保留原流程的取消与终止规则。票据不可用时仍按既有保存凭据规则处理，票据恢复本身不发送 `5006`。
+
+本机会话过期恢复与账号材料接线使用合成测试验证。本次 Direct 和 WebVPN 真实验证均未获授权。复测需明确授权两条路线，在已建立原生会话及应用重启后分别观察续期、授权与 CAS 验票。
+
+### 2026-12-04 扫码签到前的 i 北航原生会话重建（不触碰 CAS）
+
+因上游为同端互斥，另一台 Windows 端登录后会使本机已持久化的 i 北航原生会话与 TGT 一起失效，而所在路线的 CAS 会话仍有效。此时扫码准备 `prepare_signin_scan` 执行 `131` 与 `3004` 续期会先后被拒，但仅校验 CAS 的 `recover_required_session` 会视为已就绪。为此新增受控入口 `reauthenticate_ibuaa` 仅重建原生会话，不修改已有 CAS 会话。
+
+| 对照项 | 证据与当前行为 |
+| --- | --- |
+| CAS/引导 URL 与 service | 不访问 `sso.buaa.edu.cn`、`d.buaa.edu.cn` 或 `uc.buaa.edu.cn`；原生入口沿用既有的 `https://qywx.buaa.edu.cn`。 |
+| 重定向与最终 URL | 不触发 `mc-wx` SSO 桥接与 `131` 授权回调；只校验直连企业配置与原生命令返回地址。 |
+| Cookie/Session/Token 作用域 | 仅更新进程内 `IbuaaCoordinator` 原生会话及绑定同账号的 `ibuaa_ticket.enc`。Direct/WebVPN 的 CAS Cookie、`session.json`、认证代次、读恢复批次与业务会话缓存均保持不变。 |
+| HTTP 方法与参数 | 直接复用意向登录路径的 `GET /wework_admin/client_corp_conf`（按需）与 `POST /cgi-bin/unkey` / `POST /cgi-bin/key`，依次执行 `5006 → 3004 → 10 → 2251`。不预先发送必然失败的 `3004`。 |
+| 请求头与正文编码 | 完全沿用[2026-12-01 原生登录对照](#2026-12-01-i-北航原生登录与-sso-桥接优先通道与回退)的 Protobuf 帧、`HeadHex`、`uin` 与 `cgi_name`。 |
+| 加密与签名常量 | 完全沿用既有企业 RSA-2048 公钥、AES-128-CBC、FNV-1a 及 `ibuaa_ticket.enc` 的 AES-256-GCM 封包常量。 |
+| DTO 与解析字段类型 | 请求与响应沿用既有 `5006`、`3004`、`10`、`2251` 定义；若本地或票据已记录旧 `user_id`，新 `5006` 返回不同 `user_id` 时按身份不匹配拒绝。 |
+| 缓存、并发、重试 | 在 `authorize_oauth_url` 因原生会话或 TGT 不可用/被拒而失败时，附加诊断 `stage="ibuaa_native", reason="native_session_unavailable"`。Core、Bridge 与 Dart 均受共享账号归属、生命周期代次、自动登录许可与非“不记住密码本次会话”门控约束；具备许可时仅重认证一次并重新准备扫码一次，不循环。不回退普通 SSO。 |
+| 错误、退出与产品语义 | 重认证前再次核对输入账号与当前已核实路线账号一致。`5006` 被原生服务拒绝时返回 `authentication_required`（`ibuaa_native / native_reauth_rejected`），不映射为 `invalid_credentials`，不删除已保存密码或原 `ibuaa_ticket.enc`。`3004` 拒绝仍按既有无密码恢复合同保留原票据，仅在 `5006` 重建成功后覆盖落盘。未开启自动登录或处于不记住密码本次会话时直接报错提示重新登录。 |
+
+本次仅完成 Core、Bridge 与 Dart 的本地确定性合成测试，Direct 与 WebVPN 两条路线的真实账号验证均未获授权且未执行。复测须获维护者明确授权后，在两台同端设备互踢使 TGT 失效但 CAS 仍有效的状态下分别验证 Direct 和 WebVPN 的重建与扫码准备。
+
 ### 退出后回填已保存的登录表单
 
 2026-11-16 对照冻结旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 的 `AuthViewModel.kt` 和 `api/storage/CredentialStore.kt`，以及 buaa-api `a63712fa2ae0a6c8066197063ddee98e3a6b5b81` 的 `store/cred.rs` 和 `api/sso/auth.rs`。本次操作仅从设备安全存储回填表单，不修改学校认证协议。

@@ -3,22 +3,18 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/grades.dart' as fixtures;
 import 'package:ubaa_test_support/recovery.dart' as startup;
-import 'package:ubaa_test_support/privacy.dart';
+
+import '../../support/host_harness.dart';
 
 void main() {
   testWidgets('宿主刷新统计时先交付本地集合，恢复失败保留内容', (tester) async {
     final accounts = await startup.widgetAccounts(tester);
     final backend = _Backend();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
-        backend: backend,
-        localAccountStore: accounts,
-      ),
+      buildTestHost(backend: backend, localAccountStore: accounts),
     );
     await accounts.settle(tester);
     await backend.localHomeRead.future;
@@ -27,7 +23,8 @@ void main() {
     GradesAggregate? progress, result;
     final delivered = Completer<void>();
     final pending = shell
-        .onLoadAllGrades!(true, (value) {
+        .gradesAccess
+        .loadAllGrades!(true, (value) {
           progress = value;
           if (!delivered.isCompleted) delivered.complete();
         })

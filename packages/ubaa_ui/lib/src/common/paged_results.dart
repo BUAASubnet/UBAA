@@ -1,4 +1,5 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
+import '../shared/feature_catalog.dart' show uiFeatureRegistration;
 
 /// 当前导航帧的展示集合，不回写业务快照或改变写操作资格。
 class PagedResults {
@@ -17,16 +18,20 @@ class PagedResults {
   List<FeatureDetail> get details => List.unmodifiable(_details);
 
   static bool supports(FeatureId feature, FeatureQuery? query) =>
-      switch (feature) {
-        FeatureId.bykc =>
-          (query?.view ?? FeatureQueryView.summary) == FeatureQueryView.summary,
-        FeatureId.cgyy => query?.view == FeatureQueryView.cgyyOrders,
-        FeatureId.libbook => query?.view == FeatureQueryView.libbookBookings,
-        FeatureId.ygdk => query?.view == FeatureQueryView.ygdkRecords,
-        _ => false,
-      };
+      uiFeatureRegistration(feature).pagination.supports(query);
 
-  static int firstPage(FeatureId feature) => feature == FeatureId.cgyy ? 0 : 1;
+  static int firstPage(FeatureId feature) =>
+      uiFeatureRegistration(feature).pagination.firstPage;
+
+  static int? _resultPage(FeatureSnapshot result) {
+    final page = result.pagination?.page;
+    if (page != null || result.status != FeatureLoadStatus.empty) return page;
+    final read = result.readContext;
+    if (read == null) return null;
+    final first = firstPage(result.feature);
+    final requestPage = read.query?.page ?? first;
+    return requestPage <= first ? 1 : requestPage + 1 - first;
+  }
 
   bool get hasMore {
     final base = _base;
@@ -40,6 +45,7 @@ class PagedResults {
   }
 
   void cancelPending() {
+    final hadPending = _expected != null || _recovery != null;
     generation++;
     _expected = null;
     error = null;
@@ -54,7 +60,8 @@ class PagedResults {
         overview: readonlyFeatureOverview(base.overview),
       );
       _recoveryLastPage = base.pagination?.page ?? 1;
-      _recovery = _recoveryLastPage > 1 ? PagedResults() : null;
+      // 恢复可能先返回被撤销的续页；即使只展示过首页，也要从首页重建。
+      _recovery = _recoveryLastPage > 1 || hadPending ? PagedResults() : null;
       _recoveryQuery = null;
     }
   }
@@ -84,9 +91,7 @@ class PagedResults {
     if (!hasMore || _base?.pagination == null) return null;
     error = null;
     _expected = _base!.pagination!.page + 1;
-    return query.copyWith(
-      page: _expected! - (current.feature == FeatureId.cgyy ? 1 : 0),
-    );
+    return query.copyWith(page: _expected! - 1 + firstPage(current.feature));
   }
 
   void fail([String message = '加载更多失败，请重试']) {
@@ -119,10 +124,8 @@ class PagedResults {
     error = null;
     final requested = _recoveryQuery != null;
     _recoveryQuery ??= scope.copyWith(page: firstPage(incoming.feature));
-    final expectedPage =
-        _recoveryQuery!.page + (incoming.feature == FeatureId.cgyy ? 1 : 0);
-    if (incoming.pagination?.page != expectedPage &&
-        incoming.status != FeatureLoadStatus.empty) {
+    final expectedPage = _recoveryQuery!.page + 1 - firstPage(incoming.feature);
+    if (_resultPage(incoming) != expectedPage) {
       if (requested) fail('列表已变化，请刷新');
       return previous;
     }
@@ -131,7 +134,7 @@ class PagedResults {
       fail('刷新失败，已保留原列表');
       return previous;
     }
-    final next = (incoming.pagination?.page ?? 1) < _recoveryLastPage
+    final next = expectedPage < _recoveryLastPage
         ? recovery.begin(merged, _recoveryQuery!)
         : null;
     if (next != null) {
@@ -187,7 +190,7 @@ class PagedResults {
         fail();
         return previous;
       }
-      if (incoming.pagination?.page != _expected) {
+      if (_resultPage(incoming) != _expected) {
         fail('列表已更新，请刷新');
         return previous;
       }
@@ -208,13 +211,15 @@ class PagedResults {
         }
       }
       _expected = null;
-      final noNewCourses =
-          incoming.feature == FeatureId.bykc && _details.length == oldCount;
-      final page = incoming.pagination!;
+      // 空续页缺分页信息时，保留最后有分页信息的页，结束续载。
+      final page = incoming.pagination ?? previous.pagination!;
+      final endOfList =
+          incoming.pagination == null ||
+          (incoming.feature == FeatureId.bykc && _details.length == oldCount);
       _base = incoming.copyWith(
         details: details,
         status: _details.isEmpty ? incoming.status : FeatureLoadStatus.success,
-        pagination: noNewCourses
+        pagination: endOfList
             ? FeaturePagination(
                 page: page.page,
                 size: page.size,

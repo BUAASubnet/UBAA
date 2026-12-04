@@ -41,7 +41,8 @@ pub(super) fn check_gateway_session(
                 })
         })
     {
-        return Err(UbaaError::authentication_required("WebVPN 会话需要恢复"));
+        return Err(UbaaError::authentication_required("WebVPN 会话需要恢复")
+            .with_main_session_invalidated());
     }
     Ok(())
 }
@@ -114,7 +115,8 @@ pub(super) async fn ensure_token(runtime: &mut ClientRuntime) -> Result<String> 
                     && crate::upstream::extract_execution(&crate::features::body(&response))
                         .is_some()))
         {
-            return Err(UbaaError::authentication_required("SSO 会话需要恢复"));
+            return Err(UbaaError::authentication_required("SSO 会话需要恢复")
+                .with_main_session_invalidated());
         }
         if !(300..400).contains(&response.status) {
             return Err(auth_error());

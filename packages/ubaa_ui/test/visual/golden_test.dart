@@ -5,6 +5,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/features/grades/cards.dart';
 import 'package:ubaa_ui/src/features/schedule/content.dart';
+import '../support/home_shell_harness.dart';
 
 // 按不同布局选择代表，不为同一种通用详情卡遍历功能名和主题笛卡尔积。
 // 跨宽度的导航、筛选、语义和溢出行为继续由对应领域测试负责。
@@ -97,20 +98,35 @@ void _visual(
   });
 }
 
-Widget _menu() => UbaaMainShell(
+Widget _menu() => ShellFixture(
   user: const UserSummary(username: 'synthetic', displayName: '测试同学'),
   initialDestination: UiDestination.study,
+  courseHub: ValueNotifier(
+    CourseHubSnapshot(
+      termName: '合成学期',
+      courses: const [
+        CourseHubCourse(
+          key: 'kcid:synthetic',
+          name: '航空航天概论',
+          courseCode: null,
+          credit: null,
+          teachers: [],
+          slots: [],
+          nextClass: null,
+          spocCourses: [SpocCourse(courseId: 'synthetic', name: '航空航天概论')],
+          judgeLinks: [],
+          assignments: [],
+          exams: [],
+          grades: [],
+        ),
+      ],
+    ),
+  ),
   snapshots: {
     for (final feature in FeatureId.values)
       feature: FeatureSnapshot(feature: feature),
   },
-  routePolicy: RoutePolicy.auto,
-  onRefresh: () async {},
-  onRetryFeature: (_) async {},
-  onLogout: () async {},
-  onLogoutAndClearAccount: () async {},
-  onRoutePolicyChanged: (_) {},
-);
+).build();
 
 const _courses = [
   FeatureDetail(

@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/navigation.dart';
+import '../../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('不同领域的展示模型仍可通过通用详情读取原字段', (tester) async {
@@ -251,7 +252,7 @@ Future<void> _show(
         ).copyWith(textScaler: TextScaler.linear(textScale)),
         child: child!,
       ),
-      home: UbaaMainShell(
+      home: ShellFixture(
         initialDestination: UiDestination.forFeature(feature),
         user: const UserSummary(username: 'fixture-student'),
         snapshots: {
@@ -262,13 +263,7 @@ Future<void> _show(
               details: id == feature ? details : const [],
             ),
         },
-        routePolicy: RoutePolicy.auto,
-        onRefresh: () async {},
-        onRetryFeature: (_) async {},
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
-      ),
+      ).build(),
     ),
   );
   await tester.pumpAndSettle();

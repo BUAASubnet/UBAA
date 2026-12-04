@@ -83,7 +83,7 @@ async fn 云盘导航提示映射为不可重试_core_与_bridge_错误() {
     for error in [
         bridge.ihome_config().await.err().unwrap(),
         bridge.finance_incomes().await.err().unwrap(),
-        bridge.bhpan_login().await.err().unwrap(),
+        Box::pin(bridge.bhpan_login()).await.err().unwrap(),
     ] {
         assert_eq!(error.code, BridgeErrorCode::NetworkError);
         assert!(!error.retryable);
@@ -249,7 +249,7 @@ async fn dispose在等待读取时取消旧上传准备() {
     gate.entered.notified().await;
     let disposing_bridge = bridge.clone();
     let disposing = tokio::spawn(async move { disposing_bridge.dispose().await });
-    tokio::time::timeout(Duration::from_secs(2), async {
+    tokio::time::timeout(crate::TEST_HANG_TIMEOUT, async {
         while !bridge.is_disposed.load(Ordering::Acquire) {
             tokio::task::yield_now().await;
         }
@@ -456,7 +456,7 @@ async fn 云盘准备在外部退出换号与路线重开后均不得发送() {
             true,
         )
         .unwrap();
-        bridge.bind_shared_account(&scope).await.unwrap();
+        bridge.bind_shared_account(&scope, None).await.unwrap();
         match change {
             "退出" => std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap(),
             "换号" => {
@@ -553,4 +553,88 @@ async fn 普通上传秒传和下载在客户端锁排队期间取消立即结�
         drop(bridge);
         std::fs::remove_dir_all(root).unwrap();
     }
+}
+
+#[tokio::test]
+async fn inflight_bhpan_upload_does_not_block_reads_or_getters() {
+    use crate::api::read_pool::ReadGroup;
+    use futures_util::FutureExt;
+
+    let root = ubaa_test_support::test_temp_dir("ubaa_bhpan_concurrency").unwrap();
+    let mut bridge = Arc::new(BridgeClient::open(root.to_string_lossy().into_owned()).unwrap());
+    let store = FileSessionStore::new(&root).unwrap();
+    store
+        .save_dual(&DualSessionSnapshot::new(
+            Some(RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1000,
+                last_activity: 1001,
+            }),
+            None,
+        ))
+        .unwrap();
+    let count = Arc::new(AtomicUsize::new(0));
+    let gate = Arc::new(UploadGate {
+        entered: tokio::sync::Notify::new(),
+        released: tokio::sync::Notify::new(),
+    });
+    let transport = UploadTransport {
+        base: Transport(count),
+        gate: gate.clone(),
+    };
+    let core = UbaaClient::with_routing(
+        transport.clone(),
+        transport,
+        store,
+        RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+        NeverProbe,
+    )
+    .unwrap();
+    Arc::get_mut(&mut bridge).unwrap().close_control = core.close_control();
+    *bridge.inner.lock().await = Some(core);
+    let root_item = bridge
+        .bhpan_read(BridgeBhpanQuery {
+            view: BridgeBhpanReadView::PersonalRoot,
+            root: None,
+            target: None,
+            link: None,
+            password: None,
+        })
+        .await
+        .unwrap()
+        .items
+        .remove(0);
+    let path = root.join("upload.fixture");
+    std::fs::write(&path, b"hello").unwrap();
+    let transfer = Arc::new(BridgeBhpanTransfer::new());
+    let preparing_bridge = bridge.clone();
+    let preparing_transfer = transfer.clone();
+    let preparing = tokio::spawn(async move {
+        preparing_bridge
+            .bhpan_prepare_fast_upload(
+                root_item.handle,
+                path.to_string_lossy().into_owned(),
+                "notes.txt".into(),
+                &preparing_transfer,
+            )
+            .await
+    });
+    gate.entered.notified().await;
+
+    assert!(
+        bridge.has_saved_session().now_or_never().is_some(),
+        "has_saved_session must not block behind in-flight bhpan transfer"
+    );
+    let reader = bridge.inner.read(Some(ReadGroup::Academic)).now_or_never();
+    assert!(
+        reader.is_some(),
+        "ReadGroup::Academic must not block behind in-flight bhpan transfer"
+    );
+    drop(reader);
+
+    gate.released.notify_one();
+    assert!(preparing.await.unwrap().is_ok());
+    bridge.dispose().await.unwrap();
+    drop(bridge);
+    std::fs::remove_dir_all(root).unwrap();
 }

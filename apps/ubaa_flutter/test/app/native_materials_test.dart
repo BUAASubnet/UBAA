@@ -75,7 +75,7 @@ void main() {
   }
   for (final packageName in ['cn.edu.ubaa', '', 'cn.edu.ubaa.synthetic']) {
     test('Android拒绝未隔离包名=$packageName且默认配置和key不变', () async {
-      _packageIdentity(packageName);
+      await _packageIdentity(packageName);
       final root = await Directory.systemTemp.createTemp('ubaa_android_guard_');
       addTearDown(() => root.delete(recursive: true));
       debugDefaultTargetPlatformOverride = TargetPlatform.android;
@@ -117,7 +117,7 @@ void main() {
     });
   }
   test('Android独立包身份通过后插件Mock通道可写读重开删除', () async {
-    _packageIdentity('cn.edu.ubaa.synthetic.materials');
+    await _packageIdentity('cn.edu.ubaa.synthetic.materials');
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);
     final root = await Directory.systemTemp.createTemp('ubaa_android_private_');
@@ -197,7 +197,26 @@ class _Codec implements WindowsMaterialCodec {
   Uint8List encrypt(Uint8List bytes) => Uint8List.fromList([1, ...bytes]);
 }
 
-void _packageIdentity(String name) {
+Future<void> _packageIdentity(String name) async {
+  PackageInfo? previous;
+  try {
+    previous = await PackageInfo.fromPlatform();
+  } on MissingPluginException {
+    // 单元测试未注册安装包信息插件，复原时保留无包身份的状态。
+  }
+  addTearDown(
+    () => PackageInfo.setMockInitialValues(
+      appName: previous?.appName ?? '',
+      packageName: previous?.packageName ?? '',
+      version: previous?.version ?? '',
+      buildNumber: previous?.buildNumber ?? '',
+      buildSignature: previous?.buildSignature ?? '',
+      installerStore: previous?.installerStore,
+      installTime: previous?.installTime,
+      updateTime: previous?.updateTime,
+    ),
+  );
+
   PackageInfo.setMockInitialValues(
     appName: 'synthetic',
     packageName: name,

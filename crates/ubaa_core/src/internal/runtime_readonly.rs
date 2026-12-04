@@ -16,7 +16,8 @@ pub(super) struct ReadonlyOwner {
     business_cache_account: Option<String>,
     business_cache_stamp: Option<BusinessCacheStamp>,
     business_seeds: Box<BusinessSeeds>,
-    #[cfg(test)]
+    ygdk_login_revision: Option<u64>,
+    #[cfg(all(test, feature = "test-contract"))]
     invalidate_hook: Option<Arc<dyn Fn() + Send + Sync>>,
 }
 impl ReadonlyOwner {
@@ -24,7 +25,7 @@ impl ReadonlyOwner {
         if let Some(state) = self.state.upgrade()
             && state.lifecycle_generation() == self.generation
         {
-            #[cfg(test)]
+            #[cfg(all(test, feature = "test-contract"))]
             if let Some(hook) = &self.invalidate_hook {
                 hook();
             }
@@ -52,7 +53,8 @@ impl ClientRuntime {
             business_cache_account: None,
             business_cache_stamp: None,
             business_seeds: Box::default(),
-            #[cfg(test)]
+            ygdk_login_revision: None,
+            #[cfg(all(test, feature = "test-contract"))]
             invalidate_hook: None,
         });
         // Token 可能依赖业务 Cookie；两者一起留在同组，主写客户端独立激活。
@@ -61,7 +63,33 @@ impl ClientRuntime {
         child
     }
 
-    #[cfg(test)]
+    pub(crate) fn fork_primary_lane(&mut self) -> Self {
+        let mut child = self.fork_for_readonly_with_cookie_filter(|_| true);
+        child.readonly_generation = None;
+        child.is_primary_lane = true;
+        child.feature_state = Arc::clone(&self.feature_state);
+        child
+    }
+
+    pub(crate) fn synchronize_primary_lane(&mut self, parent: &Self) -> bool {
+        if !self.is_primary_lane
+            || parent.is_primary_lane
+            || self.mode != parent.mode
+            || self.authentication_generation != parent.authentication_generation
+            || !Self::same_shared_account_scope(
+                self.shared_account.as_ref(),
+                parent.shared_account.as_ref(),
+            )
+            || !Arc::ptr_eq(&self.feature_state, &parent.feature_state)
+        {
+            return false;
+        }
+        self.session_revision = parent.session_revision;
+        self.diagnostic_owner = parent.diagnostic_owner;
+        true
+    }
+
+    #[cfg(all(test, feature = "test-contract"))]
     pub(crate) fn set_readonly_invalidate_hook(&mut self, hook: Arc<dyn Fn() + Send + Sync>) {
         self.readonly_generation.as_mut().unwrap().invalidate_hook = Some(hook);
     }
@@ -76,6 +104,7 @@ impl ClientRuntime {
         }
         // 调用方持有认证与写入的排他边界。
         self.session_revision = parent.session_revision;
+        self.diagnostic_owner = parent.diagnostic_owner;
         self.synchronize_business_sessions(parent.business_session_account());
         true
     }
@@ -175,7 +204,26 @@ impl ClientRuntime {
             .is_none_or(crate::facade::SharedAccountGuard::retains_session)
     }
 
+    pub(crate) fn begin_ygdk_business_login(&mut self) {
+        if let (Some(cache), Some(owner)) = (&self.business_sessions, &mut self.readonly_generation)
+        {
+            owner.ygdk_login_revision = Some(cache.next_ygdk_login_revision());
+        }
+    }
+
     pub(crate) fn persist_business_session(&mut self) {
+        if let Some(owner) = &self.readonly_generation
+            && let Some(credential) = self.feature_state.signin.credential()
+            && owner.current()
+            && self.check_operation_controls().is_ok()
+            && self
+                .shared_account
+                .as_ref()
+                .is_none_or(|scope| scope.check().is_ok())
+            && let Some(parent) = owner.state.upgrade()
+        {
+            parent.seed_signin_if_generation(owner.generation, credential);
+        }
         let mode = self.mode();
         let (Some(cache), Some(owner)) = (&self.business_sessions, &self.readonly_generation)
         else {
@@ -213,15 +261,17 @@ impl ClientRuntime {
             tracing::warn!("业务会话缓存写回失败");
             return;
         };
-        let updated_scopes =
-            BusinessScope::ALL.map(|scope| changes.iter().any(|(key, _)| scope == *key));
         let store = Arc::clone(&self.store);
         let revision = self.session_revision;
         let lifecycle_generation = owner.generation;
-        let source = SeedSource(Weak::clone(&owner.state), lifecycle_generation);
+        let source = SeedSource {
+            state: Weak::clone(&owner.state),
+            lifecycle_generation,
+            ygdk_login_revision: owner.ygdk_login_revision,
+        };
         let revision_current = move || store.revision_matches_for_cache(revision).unwrap_or(false);
         let lifecycle_current = move || parent.lifecycle_generation() == lifecycle_generation;
-        if let Some(seeds) = cache.write_after_revision_check(
+        if let Some((seeds, updated_scopes)) = cache.write_after_revision_check(
             account,
             stamp,
             mode,
@@ -333,6 +383,7 @@ fn business_material(
             .map(BusinessMaterial::Identity),
         BusinessScope::Spoc => state.spoc.credential().map(BusinessMaterial::Spoc),
         BusinessScope::Ygdk => state.ygdk.credential().map(BusinessMaterial::Ygdk),
+        BusinessScope::Campus => state.cached_detected_campus().map(BusinessMaterial::Campus),
     }
 }
 
@@ -354,6 +405,10 @@ fn apply_business_seed(
             state.seed_academic_identity(Some(*kind));
         }
         (BusinessScope::Identity, None) => state.seed_academic_identity(None),
+        (BusinessScope::Campus, Some(BusinessMaterial::Campus(area))) => {
+            state.seed_detected_campus(Some(*area));
+        }
+        (BusinessScope::Campus, None) => state.seed_detected_campus(None),
         (BusinessScope::Spoc, Some(BusinessMaterial::Spoc(credential))) => {
             return state
                 .spoc

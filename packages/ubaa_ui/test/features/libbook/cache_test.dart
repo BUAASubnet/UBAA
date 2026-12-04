@@ -4,6 +4,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/features/libbook/reservation_flow.dart';
 import '../../support/navigation.dart';
+import '../../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('分区刷新期间不使用缓存日期查询座位，刷新成功后使用新日程', (tester) async {
@@ -106,9 +107,8 @@ Widget _schedulePage(FeatureLoadStatus status, List<FeatureQuery> queries) {
 }
 
 Widget _page(FeatureLoadStatus status) => MaterialApp(
-  home: UbaaMainShell(
+  home: ShellFixture(
     initialDestination: UiDestination.campus,
-    user: const UserSummary(username: 'synthetic'),
     snapshots: {
       for (final feature in FeatureId.values)
         feature: FeatureSnapshot(
@@ -161,10 +161,5 @@ Widget _page(FeatureLoadStatus status) => MaterialApp(
         ),
     },
     routePolicy: RoutePolicy.direct,
-    onRefresh: () async {},
-    onRetryFeature: (_) async {},
-    onLogout: () async {},
-    onLogoutAndClearAccount: () async {},
-    onRoutePolicyChanged: (_) {},
-  ),
+  ).build(),
 );

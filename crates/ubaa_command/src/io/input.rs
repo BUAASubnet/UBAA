@@ -164,7 +164,7 @@ pub(crate) fn build_ygdk_request(
     })
 }
 
-const MAX_YGDK_PHOTO_BYTES: u64 = 10 * 1024 * 1024;
+const MAX_YGDK_PHOTO_BYTES: u64 = YgdkPhotoUpload::MAX_BYTES as u64;
 
 struct ValidatedYgdkPhoto {
     metadata: std::fs::Metadata,
@@ -257,36 +257,13 @@ fn ygdk_photo_changed() -> UbaaError {
 }
 
 fn ygdk_photo_mime_type(extension: &str) -> Result<String> {
-    if extension.is_empty()
-        || !extension.is_ascii()
-        || !extension.bytes().all(is_http_token_character)
-    {
-        return Err(invalid_input("打卡照片扩展名无效"));
-    }
     let subtype = extension.to_ascii_lowercase();
     let subtype = if subtype == "jpg" { "jpeg" } else { &subtype };
-    Ok(format!("image/{subtype}"))
-}
-
-const fn is_http_token_character(value: u8) -> bool {
-    value.is_ascii_alphanumeric()
-        || matches!(
-            value,
-            b'!' | b'#'
-                | b'$'
-                | b'%'
-                | b'&'
-                | b'\''
-                | b'*'
-                | b'+'
-                | b'-'
-                | b'.'
-                | b'^'
-                | b'_'
-                | b'`'
-                | b'|'
-                | b'~'
-        )
+    let mime_type = format!("image/{subtype}");
+    if !YgdkPhotoUpload::is_valid_mime_type(&mime_type) {
+        return Err(invalid_input("打卡照片扩展名无效"));
+    }
+    Ok(mime_type)
 }
 
 fn validate_ygdk_time_shape(start_time: &str, end_time: &str) -> Result<()> {
@@ -349,14 +326,7 @@ const fn is_valid_gregorian_date(year: u16, month: u16, day: u16) -> bool {
 }
 
 fn validate_ygdk_photo_file_name(file_name: &str) -> Result<()> {
-    let character_count = file_name.chars().count();
-    if matches!(file_name, "." | "..")
-        || !(1..=128).contains(&character_count)
-        || file_name.trim() != file_name
-        || file_name
-            .chars()
-            .any(|character| character.is_control() || matches!(character, '/' | '\\' | '"'))
-    {
+    if !YgdkPhotoUpload::is_valid_file_name(file_name) {
         return Err(invalid_input("打卡照片文件名无效"));
     }
     Ok(())
@@ -390,11 +360,50 @@ mod tests {
         bytes_read: u64,
     }
 
+    #[test]
+    fn cli打卡照片限读及文件名复用各层共用边界样本() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/business_contracts/boundaries.json"
+        )))
+        .unwrap();
+        for row in fixture["photoBytes"].as_array().unwrap() {
+            let size = row[0].as_u64().unwrap();
+            let read = read_ygdk_photo_bytes(std::io::repeat(1).take(size));
+            assert_eq!(read.is_ok(), row[1].as_bool().unwrap(), "字节数 {size}");
+            if let Ok(bytes) = read {
+                assert_eq!(bytes.len() as u64, size);
+            }
+        }
+        for row in fixture["photoNameScalars"].as_array().unwrap() {
+            let size = row[0].as_u64().unwrap().try_into().unwrap();
+            assert_eq!(
+                validate_ygdk_photo_file_name(&"图".repeat(size)).is_ok(),
+                row[1].as_bool().unwrap()
+            );
+        }
+    }
+
     impl Read for CountingReader {
         fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
             buffer.fill(1);
             self.bytes_read += buffer.len() as u64;
             Ok(buffer.len())
+        }
+    }
+
+    #[test]
+    fn cli与core按同一组打卡时间边界预检() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/business_contracts/boundaries.json"
+        )))
+        .unwrap();
+        for row in fixture["ygdkTime"].as_array().unwrap() {
+            let accepted =
+                validate_ygdk_time_shape(row[0].as_str().unwrap(), row[1].as_str().unwrap())
+                    .is_ok();
+            assert_eq!(accepted, row[2].as_bool().unwrap(), "{row}");
         }
     }
 

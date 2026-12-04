@@ -1,3 +1,4 @@
+import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -24,27 +25,29 @@ void main() {
     expect(find.textContaining('暂无'), findsNothing);
   });
 
-  testWidgets('后台恢复中仍显示已保存考试内容和原时间', (tester) async {
-    await showFeature(
-      tester,
-      FeatureId.exam,
-      const [
-        FeatureDetail(
-          title: '已保存考试',
-          presentation: ExamPresentation(arranged: true, date: '2026-12-01'),
+  testWidgets('后台恢复中仍显示已保存考试内容和原时间', (tester) {
+    return withClock(Clock.fixed(DateTime.utc(2026, 11, 30)), () async {
+      await showFeature(
+        tester,
+        FeatureId.exam,
+        const [
+          FeatureDetail(
+            title: '已保存考试',
+            presentation: ExamPresentation(arranged: true, date: '2026-12-01'),
+          ),
+        ],
+        [],
+        status: FeatureLoadStatus.loading,
+        evidence: DataEvidence(
+          accountId: 'synthetic',
+          origin: DataOrigin.persisted,
+          fetchedAt: DateTime(2026, 9, 1),
+          complete: true,
+          savedForOffline: true,
         ),
-      ],
-      [],
-      status: FeatureLoadStatus.loading,
-      evidence: DataEvidence(
-        accountId: 'synthetic',
-        origin: DataOrigin.persisted,
-        fetchedAt: DateTime(2026, 9, 1),
-        complete: true,
-        savedForOffline: true,
-      ),
-    );
-    expect(find.text('已保存考试'), findsWidgets);
+      );
+      expect(find.text('已保存考试'), findsWidgets);
+    });
   });
 
   testWidgets('只有已结束考试时先说明暂无即将进行的考试', (tester) async {
@@ -206,11 +209,11 @@ void main() {
         ],
       ),
     ], []);
-    expect(find.text('已上课'), findsOneWidget);
+    expect(find.text('已签到'), findsOneWidget);
     expect(find.byType(Chip), findsNothing);
     expect(find.text('更多信息'), findsNothing);
     final title = tester.getRect(find.text('合成已上课课程'));
-    final icon = tester.getRect(find.text('已上课'));
+    final icon = tester.getRect(find.text('已签到'));
     expect(icon.left, greaterThan(title.left));
     expect((icon.center.dy - title.center.dy).abs(), lessThan(60));
     await tester.tap(find.byTooltip('课程详情'));

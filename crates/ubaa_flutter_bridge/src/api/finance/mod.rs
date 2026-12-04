@@ -75,12 +75,16 @@ pub struct BridgeCachedFinance {
 impl BridgeClient {
     pub async fn finance_incomes(&self) -> Result<BridgeFinanceResult, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Finance))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let value = client
                 .finance_incomes()
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(value.resolution.mode);
             Ok(BridgeFinanceResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -93,13 +97,17 @@ impl BridgeClient {
         cache: &BridgeOfflineCache,
     ) -> Result<BridgeFinanceRefresh, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Finance))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             self.ensure_recovery_allowed().await?;
             let value = client
                 .refresh_cached_finance(&cache.cache)
                 .await
                 .map_err(offline_read_error)?;
+            client.persist_business_session(value.result.resolution.mode);
             Ok(BridgeFinanceRefresh {
                 data: value.result.data.into(),
                 route: map_route(value.result.resolution),

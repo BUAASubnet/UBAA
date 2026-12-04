@@ -28,7 +28,7 @@ pub struct JudgeRefreshOptions {
     pub full_refresh: bool,
     /// 手动重新发现作业，仍允许复用有效详情。
     pub refresh_indices: bool,
-    /// 主动核验当前范围；有校历时使用本学期，否则沿用非历史范围。
+    /// 主动核验当前范围，按本学期完结状态或缺校历时的旧作业期限复用详情。
     pub detail_refresh: JudgeDetailRefresh,
     pub preferred_course: Option<String>,
     pub current_assignment: Option<JudgeAssignmentKey>,
@@ -84,7 +84,7 @@ impl UbaaClient {
         cache: &OfflineCache,
         options: JudgeRefreshOptions,
     ) -> Result<JudgeRefresh, OfflineReadError> {
-        self.begin_judge_refresh_with_ticket(cache, options, None)
+        self.begin_judge_refresh_with_ticket(cache, options, None, None)
             .await
     }
     async fn begin_judge_refresh_with_ticket(
@@ -92,6 +92,7 @@ impl UbaaClient {
         cache: &OfflineCache,
         options: JudgeRefreshOptions,
         ticket: Option<CacheReadTicket>,
+        cancellation: Option<JudgeScanCancellation>,
     ) -> Result<JudgeRefresh, OfflineReadError> {
         let mut scan = self
             .begin_judge_scan_with_ticket(
@@ -106,6 +107,9 @@ impl UbaaClient {
                 ticket,
             )
             .await?;
+        if let Some(cancellation) = cancellation {
+            scan.cancellation = cancellation;
+        }
         let now = chrono::Utc::now().timestamp();
         let mut save_error = None;
         if scan.course_ticket.is_none() {
@@ -151,7 +155,8 @@ impl UbaaClient {
             None
         } else {
             match semester::load(cache, scan.resolution.mode, now) {
-                Ok(value) => value,
+                Ok(Some(value)) => Some(value),
+                Ok(None) => self.fill_judge_calendar(&scan, now).await?,
                 Err(error) => {
                     remember_save(&mut save_error, Err::<(), _>(error))?;
                     None
@@ -214,26 +219,23 @@ impl UbaaClient {
             .repository(|repository| repository.renew_read(&mut refresh.scan.ticket))
             .map_err(OfflineReadError::Cache)?;
         history::renew(refresh)?;
-        let mut step = match self.read_judge_refresh_batch(refresh).await {
-            Ok(step) => step,
-            Err(error) => {
-                history::fail(refresh);
-                refresh.scan.cache.fail_scan(&refresh.scan.ticket, None);
-                return Err(error);
-            }
-        };
+        let result = self.read_judge_refresh_batch(refresh).await;
+        let mut step = finish_read(refresh, result)?;
         for index in 0..16 {
             self.validate_judge_scan(&refresh.scan)?;
-            progress::apply(refresh, &step, chrono::Utc::now().timestamp())?;
-            // 索引立即展示；只合并已经保存的连续详情，不追加网络等待。
+            let detail_in_summary =
+                progress::apply(refresh, &step, chrono::Utc::now().timestamp())?;
+            // 索引立即展示；只合并缓存和已就绪的预取详情。
+            // 摘要筛除的详情由 batch.detail 交付，供宿主移除索引占位。
             if index == 15
-                || !step.reused
                 || step.batch.kind != JudgeScanKind::Detail
+                || !detail_in_summary
                 || refresh.options.current_assignment.is_some()
             {
                 break;
             }
-            let Some(next) = read::next_reused_detail(refresh)? else {
+            let result = self.next_ready_judge_detail(refresh).await;
+            let Some(next) = finish_read(refresh, result)? else {
                 break;
             };
             step = next;
@@ -241,6 +243,16 @@ impl UbaaClient {
         progress::finish(refresh, step, chrono::Utc::now().timestamp())
     }
 }
+fn finish_read<T>(
+    refresh: &mut JudgeRefresh,
+    result: Result<T, OfflineReadError>,
+) -> Result<T, OfflineReadError> {
+    result.inspect_err(|_| {
+        history::fail(refresh);
+        refresh.scan.cache.fail_scan(&refresh.scan.ticket, None);
+    })
+}
+
 fn save_child(
     refresh: &mut JudgeRefresh,
     child: Option<&CacheReadTicket>,

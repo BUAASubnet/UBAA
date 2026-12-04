@@ -1,6 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import '../../features/cgyy/reservation_test.dart' show fixtureCgyyTextField;
+
+Finder fixtureCgyyTextField(String label) => find.byWidgetPredicate(
+  (widget) =>
+      widget is TextField &&
+      widget.decoration?.labelText?.contains(label) == true,
+  description: 'label 含“$label”的场馆表单输入框',
+);
 
 Future<void> fixtureFillCgyyForm(
   WidgetTester tester, {

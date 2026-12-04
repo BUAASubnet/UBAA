@@ -20,7 +20,10 @@ pub(crate) async fn fetch_captcha_frame(
     if response.status != 200 || response.final_url != target {
         return Err(invalid_image());
     }
-    decode_captcha_frame(&response.body)
+    let bytes = response.body;
+    tokio::task::spawn_blocking(move || decode_captcha_frame(&bytes))
+        .await
+        .map_err(|_| invalid_image())?
 }
 
 fn decode_captcha_frame(bytes: &[u8]) -> Result<CaptchaFrame> {

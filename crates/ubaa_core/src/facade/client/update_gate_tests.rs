@@ -361,6 +361,8 @@ fn assert_local_features(root: &Path) {
                 )),
                 all_day: false,
                 due: None,
+                course_key: None,
+                course_name: None,
             },
             now,
         ))

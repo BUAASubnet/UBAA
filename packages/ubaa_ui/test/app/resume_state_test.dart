@@ -5,38 +5,39 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../agenda/support.dart';
+import '../support/home_shell_harness.dart';
 
 Widget app({
   required UiDestination destination,
   AgendaService? agenda,
-  CloudPrintService? print,
-  Future<List<PrintSource>> Function()? pick,
+  CloudPrintAccess? print,
+  ValueChanged<String>? onFeatureOpened,
   bool connecting = false,
   ConnectionMode route = ConnectionMode.direct,
   String term = '2026-1',
   RoutePolicy policy = RoutePolicy.auto,
   String account = 'fixture',
-}) => MaterialApp(
-  theme: UbaaTheme.light(),
-  home: UbaaMainShell(
+  int agendaEpoch = 0,
+}) {
+  final shell = ShellFixture(
     user: null,
     cacheAccountId: account,
-    snapshots: const {},
     routePolicy: policy,
     activeRoutes: [route],
     agendaSchoolRoute: route,
     agenda: AgendaAccess(service: agenda, term: term),
+    agendaEpoch: agendaEpoch,
     cloudPrintService: print,
-    onPickPrintFiles: pick,
+    onFeatureOpened: onFeatureOpened,
     connecting: connecting,
     initialDestination: destination,
-    onRefresh: () async {},
-    onRetryFeature: (_) async {},
-    onLogout: () async {},
-    onLogoutAndClearAccount: () async {},
     onRoutePolicyChanged: (_) async {},
-  ),
-);
+  );
+  return MaterialApp(
+    theme: UbaaTheme.light(),
+    home: print == null ? shell.build() : HomeShellHarness(fixture: shell),
+  );
+}
 
 void main() {
   testWidgets('自动恢复路线和学期后保留新建日程草稿并可保存', (tester) async {
@@ -107,21 +108,37 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('保留的日程'), findsOneWidget);
-    backend.gate = Completer<AgendaQueryResult>();
-    await tester.pumpWidget(
-      app(
-        destination: UiDestination.agenda,
-        agenda: service,
-        route: ConnectionMode.webvpn,
-        term: '',
-      ),
+    final previous = await backend.query(backend.lastQuery!);
+    final older = Completer<AgendaQueryResult>();
+    final newer = Completer<AgendaQueryResult>();
+    Widget recovering({int agendaEpoch = 0}) => app(
+      destination: UiDestination.agenda,
+      agenda: service,
+      route: ConnectionMode.webvpn,
+      term: '',
+      agendaEpoch: agendaEpoch,
     );
-    await tester.pump();
-    expect(find.text('保留的日程'), findsOneWidget);
-    backend.gate!.complete(AgendaQueryResult(entries: [], sources: []));
-    await tester.pumpAndSettle();
-    expect(find.text('保留的日程'), findsNothing);
-    backend.gate = null;
+    try {
+      backend.gate = older;
+      await tester.pumpWidget(recovering());
+      final olderQuery = backend.lastQuery;
+      expect(olderQuery?.term, '');
+      expect(find.text('保留的日程'), findsOneWidget);
+      backend.gate = newer;
+      await tester.pumpWidget(recovering(agendaEpoch: 1));
+      expect(backend.lastQuery, isNot(same(olderQuery)));
+      newer.complete(AgendaQueryResult(entries: [], sources: []));
+      await tester.pumpAndSettle();
+      expect(find.text('保留的日程'), findsNothing);
+      older.complete(previous);
+      await tester.pumpAndSettle();
+      expect(find.text('保留的日程'), findsNothing);
+    } finally {
+      if (!newer.isCompleted) newer.complete(previous);
+      if (!older.isCompleted) older.complete(previous);
+      backend.gate = null;
+      await tester.pump();
+    }
     await tester.pumpWidget(
       app(destination: UiDestination.agenda, agenda: service),
     );
@@ -132,6 +149,84 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('保留的日程'), findsNothing);
+  });
+
+  testWidgets('同账号替换云打印服务时保留排序，旧列表不结束新读取', (tester) async {
+    final old = PrintService();
+    final next = PrintService()..readGate = Completer<List<PrintDocument>>();
+    final oldRead = Completer<List<PrintDocument>>();
+    Widget shell(PrintService service, {bool connecting = false}) => app(
+      destination: UiDestination.campus,
+      print: CloudPrintAccess(service: service),
+      connecting: connecting,
+    );
+    const oldFile = PrintDocument(
+      id: 'old',
+      name: '旧列表.pdf',
+      date: '20261129',
+      time: '100000',
+      expired: false,
+    );
+    const morning = PrintDocument(
+      id: 'morning',
+      name: '上午.pdf',
+      date: '20261130',
+      time: '100000',
+      expired: false,
+    );
+    const afternoon = PrintDocument(
+      id: 'afternoon',
+      name: '下午.pdf',
+      date: '20261130',
+      time: '150000',
+      expired: false,
+    );
+    try {
+      await tester.pumpWidget(shell(old));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('图书馆云打印'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('排序'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(CheckedPopupMenuItem<bool>, '从旧到新'));
+      await tester.pumpAndSettle();
+
+      old.readGate = oldRead;
+      await tester.tap(find.byTooltip('刷新列表'));
+      await tester.pump();
+      expect(old.documentReads, 2);
+      await tester.pumpWidget(shell(next, connecting: true));
+      await tester.pumpWidget(shell(next));
+      expect(next.documentReads, 1);
+      oldRead.complete([oldFile]);
+      await tester.pump();
+      expect(find.text(oldFile.name), findsNothing);
+      for (final label in ['选择文件', '刷新列表']) {
+        expect(
+          tester
+              .widget<IconButton>(
+                find.byWidgetPredicate(
+                  (w) => w is IconButton && w.tooltip == label,
+                ),
+              )
+              .onPressed,
+          isNull,
+        );
+      }
+
+      next.readGate!.complete([afternoon, morning]);
+      await tester.pumpAndSettle();
+      expect(find.text(oldFile.name), findsNothing);
+      expect(find.text(afternoon.name), findsOneWidget);
+      expect(
+        tester.getTopLeft(find.text(morning.name)).dy,
+        lessThan(tester.getTopLeft(find.text(afternoon.name)).dy),
+      );
+    } finally {
+      if (!oldRead.isCompleted) oldRead.complete([]);
+      if (!next.readGate!.isCompleted) next.readGate!.complete([]);
+      await tester.pump();
+    }
   });
 
   for (final (changeAccount, replaceService, label) in [
@@ -148,20 +243,25 @@ void main() {
       final restored = replaceService ? PrintService() : service;
       final selected = Completer<List<PrintSource>>();
       var released = 0;
+      final opened = <String>[];
       Future<List<PrintSource>> pick() => selected.future;
       await tester.pumpWidget(
-        app(destination: UiDestination.campus, print: service, pick: pick),
+        app(
+          destination: UiDestination.campus,
+          print: CloudPrintAccess(service: service, pickFiles: pick),
+          onFeatureOpened: opened.add,
+        ),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('图书馆云打印'));
       await tester.pumpAndSettle();
+      expect(opened, ['cloud_print']);
       await tester.tap(find.byTooltip('上传文件'));
       await tester.pump();
       await tester.pumpWidget(
         app(
           destination: UiDestination.campus,
-          print: restored,
-          pick: pick,
+          print: CloudPrintAccess(service: restored, pickFiles: pick),
           connecting: true,
           account: changeAccount ? 'other' : 'fixture',
         ),
@@ -170,8 +270,7 @@ void main() {
       await tester.pumpWidget(
         app(
           destination: UiDestination.campus,
-          print: restored,
-          pick: pick,
+          print: CloudPrintAccess(service: restored, pickFiles: pick),
           account: changeAccount ? 'other' : 'fixture',
         ),
       );
@@ -202,10 +301,17 @@ void main() {
 
 class PrintService implements CloudPrintService {
   int uploads = 0;
+  int documentReads = 0;
+  Completer<List<PrintDocument>>? readGate;
   @override
   bool get isCurrent => true;
   @override
-  Future<List<PrintDocument>> documents({required bool scans}) async => [];
+  Future<List<PrintDocument>> documents({required bool scans}) async {
+    documentReads++;
+    if (readGate case final gate?) return gate.future;
+    return [];
+  }
+
   @override
   Future<List<UiError?>> upload(
     List<PrintSource> sources,

@@ -3,7 +3,7 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_app/src/contracts/backend.dart';
 import 'package:ubaa_app/src/contracts/interactive_auth.dart';
 import '../lifecycle/app_service.dart' show ControllerAppService;
-import '../state/state.dart' show ControllerState;
+import '../state/state.dart' show AsyncOperationScope, ControllerState;
 import '../state/types.dart' show AppPhase;
 
 mixin ControllerFormActions on ControllerState, ControllerAppService {
@@ -92,24 +92,13 @@ mixin ControllerFormActions on ControllerState, ControllerAppService {
       ? Future.value()
       : internalUserSchoolAction(() async {
           if (internalDisposed) return;
-          if (internalAppServiceView.consent == AppServiceConsent.agreed &&
-              internalAppServiceView.update?.gateActive == true) {
-            final view = await internalReadAppService();
-            if (internalDisposed) return;
-            if (view != null &&
-                view.consent == AppServiceConsent.agreed &&
-                view.update?.gateActive == true) {
-              internalError = internalRecordFailure(
-                const BackendException(
-                  UbaaErrorCode.updateRequired,
-                  retryable: false,
-                ),
-                DiagnosticOperation.login,
-              );
-              internalNotify();
-              return;
-            }
-          }
+          final formRevision = internalLoginFormRevision;
+          final routePolicy = internalLoginForm.routePolicy;
+          final routeGeneration = internalRoutePolicyGeneration;
+          bool submissionIsCurrent() =>
+              formRevision == internalLoginFormRevision &&
+              routePolicy == internalLoginForm.routePolicy &&
+              routeGeneration == internalRoutePolicyGeneration;
           if (internalBackendNeedsRebuild) {
             final rebuilding = internalBackendRebuildCompletion;
             if (rebuilding != null) {
@@ -117,6 +106,7 @@ mixin ControllerFormActions on ControllerState, ControllerAppService {
             } else if (!await rebuildBackend()) {
               if (!internalDisposed &&
                   !internalIsSigningOut &&
+                  submissionIsCurrent() &&
                   internalError == null) {
                 internalError = internalRecordFailure(
                   const BackendException(
@@ -131,8 +121,31 @@ mixin ControllerFormActions on ControllerState, ControllerAppService {
             }
             if (internalDisposed ||
                 internalIsSigningOut ||
-                internalBackendNeedsRebuild)
+                internalBackendNeedsRebuild ||
+                !submissionIsCurrent())
               return;
+          }
+          if (internalAppServiceView.consent == AppServiceConsent.agreed &&
+              internalAppServiceView.update?.gateActive == true) {
+            final scope = AsyncOperationScope.capture(
+              this,
+              contextCurrent: submissionIsCurrent,
+            );
+            final view = await internalReadAppService();
+            if (!scope.isCurrent) return;
+            if (view != null &&
+                view.consent == AppServiceConsent.agreed &&
+                view.update?.gateActive == true) {
+              internalError = internalRecordFailure(
+                const BackendException(
+                  UbaaErrorCode.updateRequired,
+                  retryable: false,
+                ),
+                DiagnosticOperation.login,
+              );
+              internalNotify();
+              return;
+            }
           }
           if (internalBackend case final InteractiveLoginBackend backend) {
             if (internalDisposed ||

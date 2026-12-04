@@ -27,6 +27,7 @@ pub use crate::domain::bhpan::{
 };
 pub use operation_control::with_operation_control;
 mod shared_account;
+pub(crate) use shared_account::SharedAccountPermit;
 pub use shared_account::{ClientCloseControl, SharedAccountGuard};
 mod diagnostic;
 pub use crate::ports::diagnostics::RawDiagnostics;
@@ -54,7 +55,7 @@ pub use judge_scan::{
     JudgeOnlineOptions, JudgeOnlineProgress, JudgeOnlineScan, JudgeScan, JudgeScanBatch,
     JudgeScanCancellation, JudgeScanKind,
 };
-pub(super) use offline::begin_refresh;
+pub(super) use offline::begin_refresh_async;
 pub use offline::{CachedRefresh, OfflineCache, OfflineReadError, OfflineRefresh};
 #[path = "read/health_cloud.rs"]
 mod health_cloud;
@@ -78,6 +79,7 @@ mod types;
 mod write;
 
 pub use crate::domain::CgyyLockDisplay;
+pub use crate::domain::{AccountScope, CampusArea, CampusPreference, StudentKind, detect_campus};
 pub use crate::domain::{
     CampusAmount, CampusMetric, CampusMetrics, LibraryLoan, LibraryLoanRenewRequest,
     LibraryLoanRenewResult, LibraryLoanStatus, LibraryLoans, NetworkProductUsage, NetworkUsage,
@@ -94,6 +96,13 @@ pub use sensitive::CgyyLockDisplayLease;
 pub use types::{CallerPinned, Routed, RoutedError, RoutedResult};
 
 // 逐项列出宿主稳定合同，避免新增领域实现时被通配重导出意外纳入公共 API。
+pub use crate::domain::spoc_classroom::{
+    ClassChapter, ClassQuestion, ClassSlide, ClassSummary, ClassroomCatalog, ClassroomPeriod,
+    ClassroomSession, ClassroomSlideExportControl, ClassroomSlideExportItem,
+    ClassroomSlideExportPhase, ClassroomSlideExportPlan, ClassroomSlideExportProgress,
+    ClassroomSlidePdfReceipt, ClassroomStatus, PlaybackKind, PlaybackSource, SlideTimeline,
+    Transcript, TranscriptSegment,
+};
 pub use crate::domain::{
     ActionEligibility, Assignment, AuthStatus, BykcActionResult, BykcChosenCourse, BykcCourse,
     BykcCourseAttendanceDisplay, BykcCourseCatalogItem, BykcCourseCatalogPage, BykcCourseCategory,
@@ -115,8 +124,8 @@ pub use crate::domain::{
     LibBookCancelPreflight, LibBookCancelRequest, LibBookCancelResult, LibBookDaySchedule,
     LibBookLibrary, LibBookReservePreflight, LibBookReserveRequest, LibBookReserveResult,
     LibBookSeat, LibBookStorey, LibBookTimeSlot, LoginInput, LoginOutcome, LoginReadiness,
-    ReadonlyFeature, RouteLoginResult, RouteLoginState, RoutePolicy, SafeError, SecretValue,
-    SectionTime, SigninActionResult, SigninClass, SigninQr, SpocAssignmentDetail,
+    ReadonlyFeature, RouteLoginResult, RouteLoginState, RoutePolicy, SafeError, ScannedSigninQr,
+    SecretValue, SectionTime, SigninActionResult, SigninClass, SigninQr, SpocAssignmentDetail,
     SpocAssignmentSummary, SpocAssignments, SpocAssignmentsDiagnostics, SpocAttachment, SpocCourse,
     SpocCourseFile, SpocDownloadReceipt, SpocDownloadTarget, SpocSubmissionStatus,
     SpocSubmitAction, SpocSubmitReceipt, SpocSubmitSummary, SpocSubmittedFile, Term, TodayClass,
@@ -196,3 +205,5 @@ pub use crate::agenda::{
 pub use crate::agenda::{AgendaSyncItemDeletion, AgendaSyncOverlayDeletion};
 
 pub use crate::agenda::{AgendaSyncAction, AgendaSyncReport, AgendaSyncStatus};
+
+pub use write::PreparedSigninScan;

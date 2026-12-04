@@ -6,10 +6,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
-import 'package:ubaa_test_support/privacy.dart';
+
+import '../support/host_harness.dart';
 
 void main() {
   _registerRecoveryRegressions();
@@ -90,7 +90,7 @@ void main() {
     expect(find.text('登录失败'), findsNothing);
     expect(backend.loginCalls, 1);
     expect(vault.saveAttempts, 1);
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('刷新'));
     await tester.pumpAndSettle();
@@ -105,8 +105,7 @@ void main() {
     final vault = _FailingVault()..failSave = true;
     var factoryCalls = 0;
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backendFactory: () =>
             ++factoryCalls == 1 ? backend : _SignedInBackend(),
         credentialVault: vault,
@@ -138,7 +137,7 @@ void main() {
     expect(find.text('已登录，但账号密码未能保存，下次需要重新输入。'), findsOneWidget);
     expect(backend.loginCalls, 1);
     expect(vault.saveAttempts, 1);
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 6));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('刷新'));
     await tester.pumpAndSettle();
@@ -303,8 +302,7 @@ void _registerRecoveryRegressions() {
       )..failClear = true;
       var factories = 0;
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
+        buildTestHost(
           backendFactory: () =>
               ++factories == 1 ? first : _RecoveryBackend(state),
           credentialVault: vault,
@@ -357,8 +355,7 @@ void _registerRecoveryRegressions() {
         final grades = _RecordingGradeStore();
         var factories = 0;
         await tester.pumpWidget(
-          UbaaAppHost(
-            preferenceValues: acceptedPrivacyPreferences(),
+          buildTestHost(
             backendFactory: () =>
                 ++factories == 1 ? first : _RecoveryBackend(state),
             credentialVault: vault,
@@ -399,8 +396,7 @@ void _registerRecoveryRegressions() {
   testWidgets('R2：登录页改填账号后后台恢复保持新账号且不回填旧密码', (tester) async {
     final state = _RecoveryState();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backendFactory: () => _RecoveryBackend(state),
         credentialVault: MemoryCredentialVault(initial: _recoveryCredential),
         reminderStore: MemoryYgdkReminderStore(),
@@ -476,8 +472,7 @@ Widget _host(
   UbaaBackend? backend,
   CredentialVault? vault,
   GradeScoreStore? grades,
-}) => UbaaAppHost(
-  preferenceValues: acceptedPrivacyPreferences(),
+}) => buildTestHost(
   backend: backend ?? DemoBackend(loginDelay: Duration.zero),
   credentialVault: vault ?? MemoryCredentialVault(),
   gradeScoreStore: grades,

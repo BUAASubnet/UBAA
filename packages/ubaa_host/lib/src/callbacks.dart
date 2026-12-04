@@ -2,8 +2,8 @@ part of 'ubaa_app_host.dart';
 
 extension _UbaaAppHostCallbacks on _UbaaAppHostState {
   PermissionedPhotoPicker? get _photoPicker {
-    final picker = widget.photoPicker;
-    final permissions = widget.permissionGateway;
+    final picker = widget.media.photoPicker;
+    final permissions = widget.media.permissionGateway;
     if (picker == null || !picker.isAvailable || permissions == null) {
       return null;
     }
@@ -13,29 +13,12 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
   PlatformLocationProvider get _locationProvider =>
       PermissionedLocationProvider(
         permissions:
-            widget.permissionGateway ?? const UnavailablePermissionGateway(),
+            widget.media.permissionGateway ??
+            const UnavailablePermissionGateway(),
         provider:
-            widget.locationProvider ?? const UnavailableLocationProvider(),
+            widget.media.locationProvider ??
+            const UnavailableLocationProvider(),
       );
-
-  Future<WriteIntent> _prepareBykcSignWrite(BykcSignAction action) async {
-    final coordinator = _controller.writeCoordinator;
-    final coordinated = coordinator.state.phase == WritePhase.preparing;
-    PlatformLocation? location;
-    if (action.requiresCoordinates) {
-      location = await _locationProvider.currentLocation();
-    }
-    if (!identical(_controller.writeCoordinator, coordinator) ||
-        (coordinated && coordinator.state.phase != WritePhase.preparing)) {
-      throw UbaaErrorMapper.fromCode(UbaaErrorCode.operationConflict);
-    }
-    return _controller.prepareBykcSignWrite(
-      action.courseId,
-      action.signType,
-      lat: location?.lat,
-      lng: location?.lng,
-    );
-  }
 
   Future<WriteCommitResult> _commitWrite(String intentId) async {
     try {
@@ -47,39 +30,121 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
     }
   }
 
-  Widget _buildApplication() => AnimatedBuilder(
-    animation: Listenable.merge([_controller, _gradeWatch]),
-    builder: (context, _) => MaterialApp(
-      builder: (context, child) => UiDiagnosticsScope(
-        openFeedback: () => (widget.appInformation ?? SystemAppInformation())
-            .open(AppLink.feedback),
-        exportReport: (summary) => widget.diagnosticReportExporter.export(
-          _controller.exportFullDiagnostics(summary: summary),
+  Future<String?> _scanSigninQr() async {
+    try {
+      return await widget.media.qrScanner.scan();
+    } on PlatformQrScanException catch (error) {
+      final (code, message) = switch (error.failure) {
+        PlatformQrScanFailure.unavailable => (
+          UbaaErrorCode.unsupported,
+          '当前设备暂时无法扫码',
         ),
-        exportLabel: widget.diagnosticReportExporter.supportsSharing
-            ? '分享完整诊断'
-            : '保存完整诊断',
+        PlatformQrScanFailure.imageTooLarge => (
+          UbaaErrorCode.invalidInput,
+          '请选择不超过 16 MiB 的 PNG 或 JPEG 图片',
+        ),
+        PlatformQrScanFailure.unreadableImage => (
+          UbaaErrorCode.invalidInput,
+          '无法读取所选图片，请重新选择',
+        ),
+        PlatformQrScanFailure.invalidQrImage => (
+          UbaaErrorCode.invalidInput,
+          '无法从图片识别二维码，请选择二维码清晰的 PNG 或 JPEG 图片',
+        ),
+      };
+      throw UiError(code: code, title: '无法扫码', message: message);
+    }
+  }
+
+  Widget _buildApplication() => MaterialApp(
+    builder: (context, child) => UiDiagnosticsScope(
+      openFeedback: _openFeedbackCallback,
+      exportReport: _exportReportCallback,
+      exportLabel: _readyController == null
+          ? (widget.diagnosticReportExporter.supportsSharing
+                ? '分享诊断报告'
+                : '保存诊断报告')
+          : (widget.diagnosticReportExporter.supportsSharing
+                ? '分享完整诊断'
+                : '保存完整诊断'),
+      child: ValueListenableBuilder<AccountScopeControls>(
+        valueListenable: _accountScopeControls,
         child: child!,
+        builder: (_, controls, child) =>
+            AccountScopeScope(controls: controls, child: child!),
       ),
-      title: 'UBAA',
-      scaffoldMessengerKey: _messengerKey,
-      navigatorKey: _navigatorKey,
-      locale: UbaaTheme.locale,
-      supportedLocales: UbaaTheme.supportedLocales,
-      localizationsDelegates: UbaaTheme.localizationsDelegates,
-      debugShowCheckedModeBanner: false,
-      theme: UbaaTheme.light(accent: _accent),
-      darkTheme: UbaaTheme.dark(accent: _accent),
-      themeMode: _themeMode,
-      home: _buildHome(),
     ),
+    title: 'UBAA',
+    scaffoldMessengerKey: _messengerKey,
+    navigatorKey: _navigatorKey,
+    locale: UbaaTheme.locale,
+    supportedLocales: UbaaTheme.supportedLocales,
+    localizationsDelegates: UbaaTheme.localizationsDelegates,
+    debugShowCheckedModeBanner: false,
+    theme: UbaaTheme.light(accent: _accent),
+    darkTheme: UbaaTheme.dark(accent: _accent),
+    themeMode: _themeMode,
+    home: _readyController == null
+        ? _buildStartupHome()
+        : HostPhaseHome(
+            controller: _controller,
+            gradeWatch: _gradeWatch,
+            buildLogin: _buildLoginView,
+            buildShell: _buildMainShell,
+          ),
   );
 
-  Widget _buildHome() => switch (_controller.phase) {
-    AppPhase.splash || AppPhase.checkingSession => const UbaaSplashView(),
-    AppPhase.login || AppPhase.loggingIn => _buildLoginView(),
-    AppPhase.home => _buildMainShell(),
-  };
+  SigninDetailAccess _signinAccess(LocalDataOwnerScope owner) {
+    final canScan = _controller.canScanSignin;
+    final canFetch = _controller.canFetchSigninQr;
+    final canCheck = _controller.canCheckSigninStatus;
+    final canSave = widget.media.galleryImageSaver.isAvailable;
+    final qrScanner = widget.media.qrScanner;
+    final saver = widget.media.galleryImageSaver;
+    final key = (owner, canScan, canFetch, canCheck, canSave, qrScanner, saver);
+    final cached = _callbackCache.signin;
+    if (cached != null && cached.key == key) return cached.value;
+    final value = SigninDetailAccess(
+      scan: canScan
+          ? (target, confirmMismatch) async {
+              try {
+                owner.checkCurrent();
+              } on BackendException catch (error) {
+                throw UbaaErrorMapper.fromException(error);
+              }
+              return _controller.scanSignin(
+                actionTarget: target,
+                scan: _scanSigninQr,
+                confirmMismatch: confirmMismatch,
+              );
+            }
+          : null,
+      fetchQr: canFetch
+          ? (courseId, offset) async {
+              owner.checkCurrent();
+              return (await _controller.fetchSigninQr(
+                courseId,
+                offset,
+              )).content;
+            }
+          : null,
+      checkStatus: canCheck
+          ? (courseId) {
+              owner.checkCurrent();
+              return _controller.checkSigninSigned(courseId);
+            }
+          : null,
+      saveQr: canSave
+          ? (png, name) async {
+              owner.checkCurrent();
+              final result = await saver.save(png, name: name);
+              return result == GalleryImageSaveResult.saved;
+            }
+          : null,
+    );
+    _callbackCache.signin = (key: key, value: value);
+    return value;
+  }
 
   String? get _connectionStatus {
     if (!_controller.networkOnline) return '网络已断开，当前页面会保留';
@@ -99,85 +164,251 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
   SpocFilesAccess? get _spocFilesAccess {
     final service = _controller.spocFilesService;
     if (service == null) return null;
-    final delivery = SpocFilesDelivery(
-      service: service,
-      saver: widget.bhpanFileSaver,
-    );
-    return SpocFilesAccess(
+    final saver = widget.bhpanFileSaver;
+    final key = (service, saver);
+    final cached = _callbackCache.spocFiles;
+    if (cached != null && cached.key == key) return cached.value;
+    final delivery = SpocFilesDelivery(service: service, saver: saver);
+    final value = SpocFilesAccess(
       service: service,
       downloadFile: delivery.downloadAssignment,
       downloadCourseFile: delivery.downloadCourse,
     );
+    _callbackCache.spocFiles = (key: key, value: value);
+    return value;
   }
 
-  Future<WriteIntent> _prepareSpocSubmitWrite(SpocSubmitInput input) =>
-      _controller.prepareSpocSubmitAssignment(input.action, input.file.path);
+  SpocClassroomAccess? get _spocClassroomAccess {
+    final service = _controller.classroomService;
+    final files = _controller.spocFilesService;
+    if (service == null || files == null) return null;
+    final playback = widget.media.videoPlayback;
+    final saver = widget.bhpanFileSaver;
+    final urlOpener = widget.urlOpener;
+    final key = (service, files, playback, saver, urlOpener);
+    final cached = _callbackCache.spocClassroom;
+    if (cached != null && cached.key == key) return cached.value;
+    final value = SpocClassroomAccess(
+      service: service,
+      courses: files.courses,
+      openExternal: (url) =>
+          openExternally(url, opener: widget.openExternalUrl),
+      playback: playback,
+      exportSlides: (slides, {onProgress}) => prepareClassroomSlideExport(
+        slides: slides,
+        saver: saver,
+        onProgress: onProgress,
+      ),
+    );
+    _callbackCache.spocClassroom = (key: key, value: value);
+    return value;
+  }
+
+  CloudPrintAccess? get _cloudPrintAccess {
+    final service = _controller.cloudPrintService;
+    if (service == null) return null;
+    final cached = _callbackCache.cloudPrint;
+    if (cached != null && identical(cached.service, service)) {
+      return cached.value;
+    }
+    const files = SystemCloudPrintFiles();
+    final value = CloudPrintAccess(
+      service: service,
+      pickFiles: files.pick,
+      pickFolder: files.pickFolder,
+      renderPdf: files.canRenderPdf ? files.renderPdf : null,
+      previewPdf: files.canPreviewPdf ? files.previewPdf : null,
+    );
+    _callbackCache.cloudPrint = (service: service, value: value);
+    return value;
+  }
+
+  YgdkDetailAccess _ygdkAccess(LocalDataOwnerScope owner) {
+    final photoPicker = _photoPicker;
+    final canSubmit =
+        _controller.hasYgdkSubmissionBackendCapabilities && photoPicker != null;
+    final records = _controller.ygdkReadbackState.records;
+    final key = (
+      owner,
+      canSubmit,
+      widget.media.photoPicker,
+      widget.media.permissionGateway,
+      records,
+    );
+    final cached = _callbackCache.ygdk;
+    if (cached != null && cached.key == key) return cached.value;
+    final preferences = owner.accountKey.isEmpty
+        ? null
+        : YgdkReminderPreferences(
+            owner,
+            _reminderStore,
+            () => _localData.preferenceMigration,
+          );
+    final value = YgdkDetailAccess(
+      recordsReadback: records,
+      loadReminder: preferences?.read,
+      saveReminder: preferences?.save,
+      publishReminder: _controller.setHomeReminder,
+      prepareSubmit: canSubmit ? _controller.prepareYgdkWrite : null,
+      pickPhoto: canSubmit ? photoPicker.pickPhoto : null,
+      capturePhoto: canSubmit && photoPicker.canCapturePhoto
+          ? photoPicker.capturePhoto
+          : null,
+      refreshAfterWrite: canSubmit ? _controller.refreshYgdkAfterWrite : null,
+    );
+    _callbackCache.ygdk = (key: key, value: value);
+    return value;
+  }
+
+  CgyyDetailAccess _cgyyAccess(LocalDataOwnerScope owner) {
+    final cached = _callbackCache.cgyy;
+    if (cached != null && identical(cached.owner, owner)) return cached.value;
+    final preferences = owner.accountKey.isEmpty
+        ? null
+        : CgyyDefaultPreferences(
+            owner,
+            _cgyyDefaultsStore,
+            () => _localData.preferenceMigration,
+          );
+    final value = CgyyDetailAccess(
+      openLockDisplay: _controller.openLockDisplay,
+      readLockDisplay: _controller.readLockDisplay,
+      loadPurposes: _callbackCache.loadCgyyPurposes(
+        (force) => _controller.loadCgyyPurposes(forceRefresh: force),
+      ),
+      loadDefaults: preferences?.read,
+      saveDefaults: preferences?.save,
+      prepareCancel: _controller.prepareCgyyCancelWrite,
+      prepareSubmit: _controller.prepareCgyySubmitWrite,
+    );
+    _callbackCache.cgyy = (owner: owner, value: value);
+    return value;
+  }
+
+  OwnerBundle _ownerBundle() {
+    final current = _controller.localDataOwnerScope;
+    final user = _controller.user;
+    final key = (
+      current.accountKey,
+      _controller.cacheAccountId,
+      user?.accountScope,
+      user?.schoolId,
+      user?.username,
+      _controller.businessCacheEpoch,
+      _homeSessionEpoch,
+    );
+    final cached = _callbackCache.ownerBundle;
+    if (cached != null && cached.key == key) {
+      var ownerValid = true;
+      try {
+        cached.owner.checkCurrent();
+      } on BackendException {
+        ownerValid = false;
+      }
+      if (ownerValid) return cached;
+    }
+    final empty = current.accountKey.isEmpty;
+    final bundle = OwnerBundle(
+      key: key,
+      owner: current,
+      onSavePlacePreference: empty
+          ? null
+          : (placeKey, value) => _savePlace(current, placeKey, value),
+      onLoadBykcFilters: empty
+          ? null
+          : () => _localData.readBykcFilters(current),
+      onSaveBykcFilters: empty
+          ? null
+          : (value) => _localData.saveBykcFilters(current, value),
+      onLoadRecentFeatures: empty
+          ? null
+          : () => _localData.readRecentFeatures(current),
+      onSaveRecentFeatures: empty
+          ? null
+          : (value) => _localData.saveRecentFeatures(current, value),
+      onLogout: () => _localData.logoutLocalOwner(current),
+      onLogoutAndClearAccount: () =>
+          _localData.logoutAndClearLocalData(current),
+    );
+    _callbackCache.ownerBundle = bundle;
+    return bundle;
+  }
 
   Widget _buildMainShell() {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!_disposed && _controller.phase == AppPhase.home) {
-        _homeFrameReported = true;
-        _controller.onHomeFirstFrame();
-        _retryPendingRecovery();
-      }
-    });
-    final photoPicker = _photoPicker;
-    final hasYgdkSubmissionCapabilities =
-        _controller.hasYgdkSubmissionBackendCapabilities && photoPicker != null;
+    _syncHomeFrameCallback();
     final hasEvaluationSubmissionCapabilities =
         _controller.hasEvaluationSubmissionBackendCapabilities;
-    final localOwner = _controller.localDataOwnerScope;
-    final appInformation = widget.appInformation ?? SystemAppInformation();
+    final ownerBundle = _ownerBundle();
+    final localOwner = ownerBundle.owner;
+    final appInfo = _callbackCache.resolveAppInfo(widget.appInformation);
+    final spocFiles = _spocFilesAccess;
+    final spocClassroom = _spocClassroomAccess;
+    final assignmentAccess = _callbackCache.resolveAssignmentAccess(
+      spocFiles,
+      spocClassroom,
+      _controller.prepareSpocSubmitAssignment,
+      () => pickSpocSubmitFile(widget.bhpanFilePicker),
+    );
+    final agendaAccess = _callbackCache.resolveAgendaAccess(
+      service: _controller.agenda,
+      failure: _controller.localAgendaFailure,
+      term: _controller.currentAgendaTerm,
+      onChanged: _controller.notifyAgendaChanged,
+      prepareSync: _controller.prepareAgendaSync,
+      ensureSchedule: _controller.canSaveScheduleSemester
+          ? _controller.ensureAgendaSchedule
+          : null,
+      saver: widget.agendaFileSaver,
+    );
+    final examAccess = _callbackCache.resolveExamAccess(
+      _controller.loadAcademicTerms,
+    );
+    final scheduleAccess = _callbackCache.resolveScheduleAccess(
+      imports: _controller.scheduleImports,
+      canSave: _controller.canSaveScheduleSemester,
+      loadTerms: _controller.loadAcademicTerms,
+      loadWeeks: _controller.loadAcademicWeeks,
+      onSave: _controller.saveScheduleSemester,
+      onCancelImport: _controller.cancelScheduleImport,
+    );
+    final gradesAccess = _callbackCache.resolveGradesAccess(
+      loadAllGrades: _controller.loadAllGrades,
+      scoreNotice: _gradeWatch.notice,
+      checkRoute: _gradeWatch.checkedRoute,
+      consumeNotice: _gradeWatch.consumeNotice,
+    );
+    final appearance = _callbackCache.resolveAppearance(
+      themeMode: _themeMode,
+      accent: _accent,
+      onThemeModeChanged: _setThemeMode,
+      onAccentChanged: _setAccent,
+    );
+    final libbookAccess = _callbackCache.resolveLibbookAccess(
+      prepareReserve: _controller.prepareLibbookReserveWrite,
+      prepareCancel: _controller.prepareLibbookCancelWrite,
+    );
+    final evaluationAccess = _callbackCache.resolveEvaluationAccess(
+      canPrepare: hasEvaluationSubmissionCapabilities,
+      prepareWrite: _controller.prepareEvaluationWrite,
+    );
     return UbaaMainShell(
+      key: _shellKey,
+      courseHub: _courseHub,
+      onNeedCourseHub: _courseHub.ensureLoaded,
+      onLeaveCourseHub: _courseHub.leave,
+      onRefreshCourseHub: _courseHub.refresh,
+      onSetJudgeLink: _courseHub.setJudgeLink,
       agendaSchoolRoute: _controller.currentAgendaRoute,
-      agenda: AgendaAccess(
-        service: _controller.agenda,
-        failure: _controller.localAgendaFailure,
-        term: _controller.currentAgendaTerm,
-        onChanged: _controller.notifyAgendaChanged,
-        prepareSync: _controller.prepareAgendaSync,
-        ensureSchedule: _controller.canSaveScheduleSemester
-            ? () async {
-                await _controller.loadHomeSupplement(
-                  HomeSupplement.currentWeek,
-                );
-              }
-            : null,
-        saveFile: (result, name, current) async {
-          final saved = await widget.agendaFileSaver.save(
-            result.ics,
-            name,
-            current,
-          );
-          return switch (saved) {
-            AgendaFileResult.saved => '日历文件已保存',
-            AgendaFileResult.cancelled => '已取消保存',
-            AgendaFileResult.superseded => null,
-            AgendaFileResult.savedBeforeScopeChange => null,
-          };
-        },
-      ),
+      agenda: agendaAccess,
       placePreferences: _placePreferences,
-      onSavePlacePreference: localOwner.accountKey.isEmpty
-          ? null
-          : (key, value) => _savePlace(localOwner, key, value),
+      onSavePlacePreference: ownerBundle.onSavePlacePreference,
       ihomeService: _controller.ihomeService,
       healthCloudRead: _controller.healthCloudRead,
       financeService: _controller.financeService,
       campusAccountService: _controller.campusAccountService,
       bhpanService: _controller.bhpanService,
-      spocFilesAccess: _spocFilesAccess,
-      onPrepareSpocSubmitWrite: _prepareSpocSubmitWrite,
-      onPickSpocSubmitFile: _pickSpocSubmitFile,
-      cloudPrintService: _controller.cloudPrintService,
-      onPickPrintFiles: const SystemCloudPrintFiles().pick,
-      onPickPrintFolder: const SystemCloudPrintFiles().pickFolder,
-      onRenderScanPdf: const SystemCloudPrintFiles().canRenderPdf
-          ? const SystemCloudPrintFiles().renderPdf
-          : null,
-      onPreviewScanPdf: const SystemCloudPrintFiles().canPreviewPdf
-          ? const SystemCloudPrintFiles().previewPdf
-          : null,
+      assignmentAccess: assignmentAccess,
+      cloudPrintService: _cloudPrintAccess,
       onPickBhpanFile: widget.bhpanFilePicker.pick,
       onPickBhpanDownload: widget.bhpanFileSaver.select,
       onBhpanDeliveryFailure: _controller.recordBhpanDeliveryFailure,
@@ -196,13 +427,15 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       onDismissWriteReadback: _controller.canClearBusinessCache
           ? _controller.dismissWriteReadback
           : null,
-      onReconnect: () => unawaited(_controller.recoverSession()),
+      onReconnect: _callbackCache.resolveReconnect(
+        () => unawaited(_controller.recoverSession()),
+      ),
       onCompleteLogin:
           _controller.sessionRecoveryStatus == SessionRecoveryStatus.needsLogin
           ? _showInPlaceLogin
           : null,
-      onLoadAppVersion: appInformation.version,
-      onOpenAppLink: appInformation.open,
+      onLoadAppVersion: appInfo.loadVersion,
+      onOpenAppLink: appInfo.openLink,
       readLibraryLoans: _controller.canReadLibraryLoans
           ? _controller.readLibraryLoans
           : null,
@@ -213,36 +446,14 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       localPreferencesRevision: _preferenceRevision,
       cacheAccountId: _controller.cacheAccountId,
       canClearBusinessCache: _controller.canClearBusinessCache,
-      onReadCacheUsage: (id) => _controller.cacheUsage(accountId: id),
+      onReadCacheUsage: _callbackCache.resolveReadCacheUsage(
+        (id) => _controller.cacheUsage(accountId: id),
+      ),
       onClearBusinessCache: _clearCacheAndWidgets,
-      onLoadExamTerms: (forceRefresh) => _controller.loadAcademicTerms(
-        feature: FeatureId.exam,
-        forceRefresh: forceRefresh,
-      ),
-      onLoadAcademicTerms: (forceRefresh) =>
-          _controller.loadAcademicTerms(forceRefresh: forceRefresh),
-      scheduleImports: _controller.scheduleImports,
-      onSaveScheduleSemester: _controller.canSaveScheduleSemester
-          ? _controller.saveScheduleSemester
-          : null,
-      onCancelScheduleImport: _controller.cancelScheduleImport,
-      onLoadAcademicWeeks: (term, forceRefresh) =>
-          _controller.loadAcademicWeeks(term, forceRefresh: forceRefresh),
-      onLoadCgyyPurposes: (force) =>
-          _controller.loadCgyyPurposes(forceRefresh: force),
-      onLoadAllGrades: (forceRefresh, onProgress) => _controller.loadAllGrades(
-        forceRefresh: forceRefresh,
-        onProgress: onProgress,
-      ),
-      gradeScoreNotice: _gradeWatch.notice,
-      gradeCheckRoute: _gradeWatch.checkedRoute,
-      onConsumeGradeNotice: _gradeWatch.consumeNotice,
-      appearance: UiAppearanceSettings(
-        themeMode: _themeMode,
-        onThemeModeChanged: _setThemeMode,
-        accent: _accent,
-        onAccentChanged: _setAccent,
-      ),
+      examAccess: examAccess,
+      scheduleAccess: scheduleAccess,
+      gradesAccess: gradesAccess,
+      appearance: appearance,
       user: _controller.displayUser,
       snapshots: _controller.snapshots,
       homeState: _controller.homeState,
@@ -250,33 +461,12 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       onFeatureOpened: _controller.recordFeatureOpened,
       onRefreshHome: _controller.refreshHomePage,
       onRetryHomeSource: _controller.retryHomeSource,
-      onHomeReminderChanged: _controller.setHomeReminder,
       agendaEpoch: _controller.agendaProjectionEpoch,
-      onLoadYgdkReminder: localOwner.accountKey.isEmpty
-          ? null
-          : () => _readReminder(localOwner),
-      onSaveYgdkReminder: localOwner.accountKey.isEmpty
-          ? null
-          : (value) => _saveReminder(localOwner, value),
-      onLoadBykcFilters: localOwner.accountKey.isEmpty
-          ? null
-          : () => _readBykcFilters(localOwner),
-      onSaveBykcFilters: localOwner.accountKey.isEmpty
-          ? null
-          : (value) => _saveBykcFilters(localOwner, value),
-      onLoadCgyyDefaults: localOwner.accountKey.isEmpty
-          ? null
-          : () => _readCgyyDefaults(localOwner),
-      onSaveCgyyDefaults: localOwner.accountKey.isEmpty
-          ? null
-          : (value) => _saveCgyyDefaults(localOwner, value),
-      onLoadRecentFeatures: localOwner.accountKey.isEmpty
-          ? null
-          : () => _readRecentFeatures(localOwner),
-      onSaveRecentFeatures: localOwner.accountKey.isEmpty
-          ? null
-          : (value) => _saveRecentFeatures(localOwner, value),
-      ygdkRecordsReadback: _controller.ygdkReadbackState.records,
+      onLoadBykcFilters: ownerBundle.onLoadBykcFilters,
+      onSaveBykcFilters: ownerBundle.onSaveBykcFilters,
+      onLoadRecentFeatures: ownerBundle.onLoadRecentFeatures,
+      onSaveRecentFeatures: ownerBundle.onSaveRecentFeatures,
+      ygdkAccess: _ygdkAccess(localOwner),
       routePolicy: _controller.loginForm.routePolicy,
       activeRoutes: _controller.activeRoutes,
       onReadDiagnostics: _controller.exportDiagnostics,
@@ -289,77 +479,36 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       appNotices: _appServiceNotices,
       onRefresh: _controller.refreshSchoolAgenda,
       onRetryFeature: _controller.retryFeature,
-      onOpenLockDisplay: _controller.openLockDisplay,
-      onReadLockDisplay: _controller.readLockDisplay,
-      onFeatureQuery: (feature, query) {
-        return _controller.refreshFeatureQuery(feature, query);
-      },
-      onPrepareBykcWrite: (operation, courseId) =>
-          _controller.prepareBykcWrite(operation, courseId),
-      onPrepareBykcSignWrite: _prepareBykcSignWrite,
-      onPrepareSigninWrite: _controller.prepareSigninWrite,
-      onFetchSigninQr: _controller.canFetchSigninQr
-          ? (courseId, offset) async {
-              localOwner.checkCurrent();
-              return (await _controller.fetchSigninQr(
-                courseId,
-                offset,
-              )).content;
-            }
-          : null,
-      onCheckSigninStatus: _controller.canCheckSigninStatus
-          ? (courseId) {
-              localOwner.checkCurrent();
-              return _controller.checkSigninSigned(courseId);
-            }
-          : null,
-      onSaveSigninQr: widget.galleryImageSaver.isAvailable
-          ? (png, name) async {
-              localOwner.checkCurrent();
-              final result = await widget.galleryImageSaver.save(
-                png,
-                name: name,
-              );
-              return result == GalleryImageSaveResult.saved;
-            }
-          : null,
-      onPrepareCgyyCancelWrite: _controller.prepareCgyyCancelWrite,
-      onPrepareLibbookReserveWrite: _controller.prepareLibbookReserveWrite,
-      onPrepareLibbookCancelWrite: _controller.prepareLibbookCancelWrite,
+      cgyyAccess: _cgyyAccess(localOwner),
+      onFeatureQuery: _callbackCache.resolveFeatureQuery(
+        (feature, query) => _controller.refreshFeatureQuery(feature, query),
+      ),
+      onPrepareBykcWrite: _callbackCache.resolvePrepareBykcWrite(
+        (operation, courseId) =>
+            _controller.prepareBykcWrite(operation, courseId),
+      ),
+      onPrepareBykcSignWrite: _callbackCache.resolvePrepareBykcSignWrite(
+        (action) => _controller.prepareBykcSignAction(
+          action,
+          locate: () => _locationProvider.currentLocation(),
+        ),
+      ),
+      signinAccess: _signinAccess(localOwner),
+      libbookAccess: libbookAccess,
       onPrepareLibraryLoanRenewWrite: _controller.canPrepareLibraryLoanRenew
           ? _controller.prepareLibraryLoanRenew
           : null,
-      onPrepareCgyySubmitWrite: _controller.prepareCgyySubmitWrite,
-      onPrepareYgdkSubmitWrite: hasYgdkSubmissionCapabilities
-          ? _controller.prepareYgdkWrite
-          : null,
-      onCaptureYgdkPhoto:
-          hasYgdkSubmissionCapabilities && photoPicker.canCapturePhoto
-          ? photoPicker.capturePhoto
-          : null,
-      onPickYgdkPhoto: hasYgdkSubmissionCapabilities
-          ? photoPicker.pickPhoto
-          : null,
-      onPrepareEvaluationWrite: hasEvaluationSubmissionCapabilities
-          ? _controller.prepareEvaluationWrite
-          : null,
+      evaluationAccess: evaluationAccess,
       onDiscardWriteIntent: _controller.discardWriteIntent,
       onCommitWrite: _commitWrite,
-      onWriteSuccess: (operation, readbackQuery) =>
-          _controller.refreshAfterWrite(operation, readbackQuery),
-      onVerifyCgyyReceipt: _controller.matchesCgyyReceipt,
-      onVerifyCgyyCancellation: _controller.verifyCgyyCancellation,
-      onRefreshEvaluationAfterWrite: hasEvaluationSubmissionCapabilities
-          ? _controller.refreshEvaluationAfterWrite
-          : null,
-      onRefreshYgdkAfterWrite: hasYgdkSubmissionCapabilities
-          ? _controller.refreshYgdkAfterWrite
-          : null,
-      onLogout: () => _logoutLocalOwner(localOwner),
-      onLogoutAndClearAccount: () => _logoutAndClearLocalData(localOwner),
-      onRoutePolicyChanged: (value) {
+      onLogout: ownerBundle.onLogout,
+      onLogoutAndClearAccount: ownerBundle.onLogoutAndClearAccount,
+      onRoutePolicyChanged: _callbackCache.resolveRoutePolicyChanged((value) {
+        if (value == _controller.loginForm.routePolicy &&
+            !_controller.hasQueuedRouteSelection)
+          return;
         unawaited(_controller.setRoutePolicy(value));
-      },
+      }),
     );
   }
 }

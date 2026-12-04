@@ -1,4 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import 'display.dart' show BykcInfoLine;
 
 class BykcSection extends StatelessWidget {
   const BykcSection(this.title, this.children);
@@ -19,3 +22,8 @@ class BykcSection extends StatelessWidget {
     ),
   );
 }
+
+List<Widget> bykcCourseCountLines(BykcCoursePresentation course) => [
+  BykcInfoLine('已报名', course.courseCurrentCount?.toString()),
+  BykcInfoLine('人数上限', course.courseMaxCount?.toString()),
+];

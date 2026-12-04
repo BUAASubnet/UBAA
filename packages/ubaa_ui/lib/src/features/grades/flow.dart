@@ -5,6 +5,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../exam/timeline.dart' show uiAcademicSearchValues;
 import 'cards.dart' show GradeCard, GradeSummaryCard;
 import '../../common/state_panel.dart';
+import '../../shared/layout/period_switcher.dart' show UiPeriodSwitcher;
 
 /// 旧版两张统计卡和课程列表共用滚动区域，面板筛选不改变统计集合。
 class GradesFlow extends StatefulWidget {
@@ -177,95 +178,74 @@ class _GradesFlowState extends State<GradesFlow> {
           child: Text(snapshot.error!.message),
         ),
       if (widget.loader != null || hasTerms) ...[
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-            child: Row(
-              children: [
-                IconButton(
-                  icon: const Icon(Icons.chevron_left),
-                  tooltip: '上一学期',
-                  onPressed: canPrev
-                      ? () => setState(
-                          () => _selectedTermCode = terms[termIndex - 1].code,
+        UiPeriodSwitcher(
+          prevTooltip: '上一学期',
+          nextTooltip: '下一学期',
+          onPrev: canPrev
+              ? () => setState(
+                  () => _selectedTermCode = terms[termIndex - 1].code,
+                )
+              : null,
+          onNext: canNext
+              ? () => setState(
+                  () => _selectedTermCode = terms[termIndex + 1].code,
+                )
+              : null,
+          // 只包住学期名，菜单贴着文字弹出，而不是对齐整条的一端。
+          centerChild: PopupMenuButton<String>(
+            tooltip: '选择学期',
+            enabled: hasTerms,
+            initialValue: selectedCode,
+            onSelected: (code) => setState(() => _selectedTermCode = code),
+            itemBuilder: (context) => [
+              for (final term in terms)
+                PopupMenuItem(
+                  value: term.code,
+                  child: Row(
+                    children: [
+                      if (term.code == selectedCode)
+                        Icon(
+                          Icons.check,
+                          size: 18,
+                          color: theme.colorScheme.primary,
                         )
-                      : null,
-                ),
-                // 只包住学期名，菜单贴着文字弹出，而不是对齐整条的一端。
-                Expanded(
-                  child: Center(
-                    child: PopupMenuButton<String>(
-                      tooltip: '选择学期',
-                      enabled: hasTerms,
-                      initialValue: selectedCode,
-                      onSelected: (code) =>
-                          setState(() => _selectedTermCode = code),
-                      itemBuilder: (context) => [
-                        for (final term in terms)
-                          PopupMenuItem(
-                            value: term.code,
-                            child: Row(
-                              children: [
-                                if (term.code == selectedCode)
-                                  Icon(
-                                    Icons.check,
-                                    size: 18,
-                                    color: theme.colorScheme.primary,
-                                  )
-                                else
-                                  const SizedBox(width: 18),
-                                const SizedBox(width: 8),
-                                Text(term.name),
-                                if (term.code == current.termCode)
-                                  Text(
-                                    currentSuffix,
-                                    style: TextStyle(
-                                      color: theme.colorScheme.primary,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                              ],
-                            ),
+                      else
+                        const SizedBox(width: 18),
+                      const SizedBox(width: 8),
+                      Text(term.name),
+                      if (term.code == current.termCode)
+                        Text(
+                          currentSuffix,
+                          style: TextStyle(
+                            color: theme.colorScheme.primary,
+                            fontWeight: FontWeight.w500,
                           ),
-                      ],
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 8,
                         ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Flexible(
-                              child: Text(
-                                isCurrentTerm
-                                    ? '${activeTerm?.name ?? current.termCode}$currentSuffix'
-                                    : activeTerm.name,
-                                style: theme.textTheme.titleSmall?.copyWith(
-                                  fontWeight: FontWeight.w500,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 4),
-                            const Icon(Icons.arrow_drop_down, size: 20),
-                          ],
-                        ),
-                      ),
-                    ),
+                    ],
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.chevron_right),
-                  tooltip: '下一学期',
-                  onPressed: canNext
-                      ? () => setState(
-                          () => _selectedTermCode = terms[termIndex + 1].code,
-                        )
-                      : null,
-                ),
-              ],
+            ],
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      isCurrentTerm
+                          ? '${activeTerm?.name ?? current.termCode}$currentSuffix'
+                          : activeTerm.name,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w500,
+                      ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(Icons.arrow_drop_down, size: 20),
+                ],
+              ),
             ),
           ),
         ),

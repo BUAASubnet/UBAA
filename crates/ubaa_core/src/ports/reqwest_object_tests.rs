@@ -25,16 +25,17 @@ impl HttpTransferObserver for Progress {
     }
 }
 fn transport() -> ReqwestTransport {
-    ReqwestTransport {
-        fast_connect_client: reqwest::Client::builder().no_proxy().build().unwrap(),
-        client: reqwest::Client::builder().no_proxy().build().unwrap(),
-        object_client: reqwest::Client::builder()
+    ReqwestTransport::from_clients(
+        reqwest::Client::builder().no_proxy().build().unwrap(),
+        reqwest::Client::builder().no_proxy().build().unwrap(),
+        reqwest::Client::builder().no_proxy().build().unwrap(),
+        reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .gzip(false)
             .build()
             .unwrap(),
-    }
+    )
 }
 fn directory() -> crate::test_tmp::TestTempDir {
     crate::test_tmp::test_temp_dir("ubaa_core_ports_reqwest_object").unwrap()

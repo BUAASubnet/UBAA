@@ -2,6 +2,12 @@
 library;
 
 export 'src/backend.dart';
+export 'src/services/classroom_slide_export.dart';
+export 'src/services/spoc_files.dart';
+export 'src/services/ygdk_reminders.dart';
+export 'src/services/cgyy_defaults.dart';
+export 'src/presentation/course_hub.dart';
+export 'src/controller/course_hub.dart';
 export 'src/presentation/schedule_widget.dart';
 export 'src/controller/schedule_widget_publisher.dart';
 export 'src/bridge_backend.dart';

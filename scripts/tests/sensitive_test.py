@@ -3,10 +3,14 @@ from pathlib import Path
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 MARKER = "UBAA_TEST_" + "USERNAME=synthetic-check-only"
 
 
@@ -22,7 +26,7 @@ class SensitiveTest(unittest.TestCase):
         checker = ROOT / "scripts/check/sensitive.py"
         if checker.exists():
             shutil.copyfile(checker, self.root / "scripts/check/sensitive.py")
-        self.git("init", "-q")
+        init_git_fixture(self.root)
 
     def git(self, *arguments):
         return subprocess.run(["git", "-C", str(self.root), *arguments],

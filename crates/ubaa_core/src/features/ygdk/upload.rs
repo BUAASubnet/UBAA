@@ -42,19 +42,10 @@ pub(super) fn build_upload_body(
 }
 
 pub(super) fn validate_photo(photo: &YgdkPhotoUpload) -> Result<()> {
-    const MAX_PHOTO_BYTES: usize = 10 * 1024 * 1024;
-    if !(1..=MAX_PHOTO_BYTES).contains(&photo.bytes.len()) {
+    if !(1..=YgdkPhotoUpload::MAX_BYTES).contains(&photo.bytes.len()) {
         return Err(invalid_photo("打卡照片大小必须在 1 字节至 10 MiB 之间"));
     }
-    let file_name = photo.file_name.as_str();
-    let file_name_length = file_name.chars().count();
-    if file_name != file_name.trim()
-        || !(1..=128).contains(&file_name_length)
-        || matches!(file_name, "." | "..")
-        || file_name
-            .chars()
-            .any(|character| matches!(character, '/' | '\\' | '"') || character.is_control())
-    {
+    if !YgdkPhotoUpload::is_valid_file_name(&photo.file_name) {
         return Err(invalid_photo("打卡照片文件名无效"));
     }
     if photo.normalized_mime_type().is_none() {
@@ -107,7 +98,14 @@ pub(super) async fn upload_photo(
     if response.status != 200 || response.final_url != expected_final_url {
         return Err(upload_error());
     }
-    let value = parse_envelope(&super::super::body(&response)).map_err(|_| upload_error())?;
+    let value = parse_envelope(&super::super::body(&response)).map_err(|error| {
+        if error.is_business_authentication() {
+            super::read::reject_credential(runtime, credential);
+            error.with_diagnostic("ygdk_photo_upload", "ygdk_photo_upload_session_required")
+        } else {
+            upload_error()
+        }
+    })?;
     value
         .as_object()
         .and_then(|object| object.get("file_name"))
@@ -138,6 +136,44 @@ fn generate_boundary(photo: &[u8]) -> String {
             .any(|window| window == boundary.as_bytes())
         {
             return boundary;
+        }
+    }
+}
+
+#[cfg(test)]
+mod boundary_tests {
+    use super::*;
+
+    #[test]
+    fn 打卡照片读取各层共用的边界样本() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/business_contracts/boundaries.json"
+        )))
+        .unwrap();
+        for key in ["photoBytes", "photoNameScalars", "photoMime"] {
+            for row in fixture[key].as_array().unwrap() {
+                let mut photo = YgdkPhotoUpload {
+                    bytes: vec![1],
+                    file_name: "合成照片".into(),
+                    mime_type: "image/jpeg".into(),
+                };
+                match key {
+                    "photoBytes" => photo
+                        .bytes
+                        .resize(row[0].as_u64().unwrap().try_into().unwrap(), 1),
+                    "photoNameScalars" => {
+                        photo.file_name = "图".repeat(row[0].as_u64().unwrap().try_into().unwrap());
+                    }
+                    "photoMime" => photo.mime_type = row[0].as_str().unwrap().into(),
+                    _ => unreachable!("夹具键必须是已登记的照片边界"),
+                }
+                assert_eq!(
+                    validate_photo(&photo).is_ok(),
+                    row[1].as_bool().unwrap(),
+                    "{key}: {row}"
+                );
+            }
         }
     }
 }

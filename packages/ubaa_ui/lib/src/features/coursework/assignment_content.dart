@@ -1,5 +1,6 @@
 import 'package:ubaa_ui/src/theme.dart';
 import 'dart:async';
+import '../course_hub/entries.dart';
 import 'package:flutter/material.dart';
 import '../../common/detail_fields.dart' show DetailField;
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -7,13 +8,13 @@ import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart'
     show uiCampusNow, uiDeadlineHint, uiParseCampusTime, uiShortDateTime;
 import '../../common/tag.dart';
-import '../../shared/dialogs/form_page.dart' show showUiPage;
 import 'assignment_files.dart' show SpocAssignmentFiles;
 import 'assignment_submit.dart' show SpocSubmitBlock;
 import '../../write_callbacks.dart'
     show SpocSubmitFilePicker, SpocSubmitStarter;
-import 'course_files_view.dart' show CourseFilesView;
 import 'spoc_files_access.dart' show SpocFilesAccess;
+
+final _commaSplit = RegExp(r'\s*[,，]\s*');
 
 bool uiSupportsAssignmentContent(
   FeatureId feature,
@@ -105,34 +106,45 @@ class AssignmentContent extends StatelessWidget {
           final row = rows[index];
           if (row is String) {
             final group = groups[row] ?? const <FeatureDetail>[];
-            final course = group.isEmpty ? null : group.first.presentation;
-            final courseId = switch (course) {
-              SpocAssignmentPresentation p => uiNonBlank(p.courseId),
-              _ => null,
-            };
+            // 课件、课堂已移到课程主页；能对上课程时，整行标题可点进入课程。
+            final open = CourseHubEntries.of(context)?.group(group);
+            final theme = Theme.of(context);
+            final title = Text(
+              uiNonBlank(row) ?? '课程名称未提供',
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontWeight: FontWeight.w500,
+                color: open == null
+                    ? theme.colorScheme.onSurfaceVariant
+                    : theme.colorScheme.primary,
+              ),
+            );
             return Padding(
               // 组间多留一段，课程标题归属下方卡片而不是上一组。
               padding: EdgeInsets.only(top: index == 0 ? 0 : 12, bottom: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      uiNonBlank(row) ?? '课程名称未提供',
-                      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                        fontWeight: FontWeight.w500,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+              child: open == null
+                  ? title
+                  : Align(
+                      alignment: Alignment.centerLeft,
+                      child: InkWell(
+                        key: ValueKey('assignment-course-${uiNonBlank(row)}'),
+                        borderRadius: BorderRadius.circular(8),
+                        onTap: open,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(child: title),
+                              Icon(
+                                Icons.chevron_right,
+                                size: 18,
+                                color: theme.colorScheme.primary,
+                              ),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                  // 课件是整门课的资源，入口放在课程标题行而不是单份作业里。
-                  if (courseId != null && filesAccess?.canBrowseCourses == true)
-                    _CourseFilesButton(
-                      access: filesAccess!,
-                      courseId: courseId,
-                      courseName: row,
-                    ),
-                ],
-              ),
             );
           }
           return Padding(
@@ -153,37 +165,39 @@ class AssignmentContent extends StatelessWidget {
   );
 }
 
-/// 课程标题行右侧的课件入口：打开该课程的课程文件页。
-class _CourseFilesButton extends StatelessWidget {
-  const _CourseFilesButton({
-    required this.access,
-    required this.courseId,
-    required this.courseName,
-  });
-  final SpocFilesAccess access;
-  final String courseId, courseName;
+/// 作业详情里的课程名：能对上课程中心的课程时可点，进入课程主页看课件和课堂。
+class _CourseLink extends StatelessWidget {
+  const _CourseLink({required this.detail, required this.name});
+  final FeatureDetail detail;
+  final String? name;
 
   @override
-  Widget build(BuildContext context) => TextButton.icon(
-    style: TextButton.styleFrom(
-      visualDensity: VisualDensity.compact,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      padding: const EdgeInsets.symmetric(horizontal: 8),
-      minimumSize: const Size(0, 32),
-    ),
-    onPressed: () => showUiPage<void>(
-      context,
-      fixedHeight: true,
-      dialogWidth: 720,
-      builder: (_) => CourseFilesView(
-        access: access,
-        courseId: courseId,
-        courseName: courseName,
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final open = CourseHubEntries.of(context)?.group([detail]);
+    final text = Text(
+      uiNonBlank(name) ?? '课程名称未提供',
+      style: theme.textTheme.bodyMedium?.copyWith(
+        height: 1.5,
+        color: open == null
+            ? theme.colorScheme.onSurfaceVariant
+            : theme.colorScheme.primary,
       ),
-    ),
-    icon: const Icon(Icons.folder_open_outlined, size: 18),
-    label: const Text('课件'),
-  );
+    );
+    if (open == null) return text;
+    return InkWell(
+      key: const ValueKey('assignment-detail-course'),
+      borderRadius: BorderRadius.circular(8),
+      onTap: open,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(child: text),
+          Icon(Icons.chevron_right, size: 18, color: theme.colorScheme.primary),
+        ],
+      ),
+    );
+  }
 }
 
 class AssignmentCard extends StatelessWidget {
@@ -243,8 +257,8 @@ class AssignmentCard extends StatelessWidget {
       AssignmentSubmissionStatus.unknown => uiNonBlank(status),
     };
     final deadline = uiParseCampusTime(due);
-    final hint = deadline == null ? null : uiDeadlineHint(deadline);
     final now = uiCampusNow();
+    final hint = deadline == null ? null : uiDeadlineHint(deadline, now: now);
     final pending = state != AssignmentSubmissionStatus.submitted;
     // 已过截止仍未提交用错误色；三天内到期用警示橙色。
     final overdue = deadline != null && pending && !deadline.isAfter(now);
@@ -263,31 +277,16 @@ class AssignmentCard extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: scheme.onSurfaceVariant,
     );
-    final meta = switch (p) {
-      SpocAssignmentPresentation p => [
-        if (uiNonBlank(p.teacherName) case final t?)
-          t.replaceAll(RegExp(r'\s*[,，]\s*'), '、'),
-        if (uiNonBlank(p.score) case final s?) '分值 $s',
-      ],
-      JudgeAssignmentPresentation p => [
-        if (p.totalProblems > 0) '已交 ${p.submittedCount}/${p.totalProblems} 题',
-        // 满分为 0 的题集没有计分意义，不显示“得分 0/0”。
-        if (_scored(p.maxScore))
-          if (uiNonBlank(p.myScore) case final s?)
-            '得分 $s${uiNonBlank(p.maxScore) == null ? '' : '/${p.maxScore}'}'
-          else if (uiNonBlank(p.maxScore) case final m?)
-            '满分 $m',
-      ],
-      _ => const <String>[],
-    };
+    final meta = _cardMeta(p);
     return Card.outlined(
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
         side: BorderSide(color: scheme.outlineVariant),
       ),
-      clipBehavior: Clip.antiAlias,
+      clipBehavior: Clip.none,
       child: InkWell(
+        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
         onTap: canOpen ? () => onNavigate!(target) : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
@@ -329,7 +328,7 @@ class AssignmentCard extends StatelessWidget {
                     TextSpan(
                       text: uiNonBlank(due) == null
                           ? '截止时间未提供'
-                          : '截止 ${uiShortDateTime(due!)}',
+                          : '截止 ${uiShortDateTime(due!, now: now, parsed: deadline)}',
                     ),
                     if (hint != null)
                       TextSpan(
@@ -360,6 +359,27 @@ class AssignmentCard extends StatelessWidget {
       ),
     );
   }
+}
+
+List<String> _cardMeta(FeaturePresentation? p) {
+  return p is SpocAssignmentPresentation
+      ? [
+          if (uiNonBlank(p.teacherName) case final t?)
+            t.replaceAll(_commaSplit, '、'),
+          if (uiNonBlank(p.score) case final s?) '分值 $s',
+        ]
+      : p is JudgeAssignmentPresentation
+      ? [
+          if (p.totalProblems > 0)
+            '已交 ${p.submittedCount}/${p.totalProblems} 题',
+          // 满分为 0 的题集没有计分意义，不显示“得分 0/0”。
+          if (_scored(p.maxScore))
+            if (uiNonBlank(p.myScore) case final s?)
+              '得分 $s${uiNonBlank(p.maxScore) == null ? '' : '/${p.maxScore}'}'
+            else if (uiNonBlank(p.maxScore) case final m?)
+              '满分 $m',
+        ]
+      : const <String>[];
 }
 
 class _AssignmentDetail extends StatelessWidget {
@@ -448,30 +468,10 @@ class _AssignmentDetail extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  uiNonBlank(course) ?? '课程名称未提供',
-                  style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                    height: 1.5,
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
+                _CourseLink(detail: detail, name: course),
                 if (p is SpocAssignmentPresentation &&
                     uiNonBlank(p.teacherName) != null)
                   _assignmentLine(context, '教师：${p.teacherName}'),
-                if (filesAccess?.canBrowseCourses == true &&
-                    p is SpocAssignmentPresentation &&
-                    uiNonBlank(p.courseId) != null)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Align(
-                      alignment: Alignment.centerLeft,
-                      child: _CourseFilesButton(
-                        access: filesAccess!,
-                        courseId: p.courseId,
-                        courseName: course,
-                      ),
-                    ),
-                  ),
               ],
             ),
           ),

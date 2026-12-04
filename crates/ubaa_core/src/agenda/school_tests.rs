@@ -66,6 +66,27 @@ fn home_fixture_preserves_mixed_order_navigation_and_exact_times() {
     assert_eq!(rows[1].status_label, "状态待更新");
 }
 #[test]
+fn spoc_subtitle_keeps_only_course_name_without_teachers() {
+    let (mut records, ctx) = fixture();
+    if let CachePayload::SpocAssignments(v) = &mut records[1].payload {
+        v.assignments[0].teacher_name = Some("教师甲,教师乙,教师丙".into());
+    }
+    let spoc_row = home(&records, &ctx)
+        .into_iter()
+        .find(|v| v.key.source == "spoc")
+        .unwrap();
+    assert_eq!(spoc_row.subtitle, "合成课");
+
+    if let CachePayload::SpocAssignments(v) = &mut records[1].payload {
+        v.assignments[0].course_name = "   ".into();
+    }
+    let fallback_row = home(&records, &ctx)
+        .into_iter()
+        .find(|v| v.key.source == "spoc")
+        .unwrap();
+    assert_eq!(fallback_row.subtitle, "SPOC 作业");
+}
+#[test]
 fn urgency_is_strictly_future_and_at_most_48_hours() {
     let now = t("2026-10-25T12:00:00+08:00");
     for (seconds, soon) in [
@@ -139,7 +160,9 @@ fn signin_today_and_ten_minute_window_never_restore_write_authority() {
     for (start, end, status, visible) in [
         ("12:10", "13:00", Some(0), true),
         ("12:11", "13:00", Some(0), false),
-        ("11:00", "12:00", Some(0), false),
+        ("11:00", "12:00", Some(0), true),
+        ("11:00", "11:59", Some(0), false),
+        ("11:00", "12:00", Some(1), false),
         ("12:05", "13:00", None, false),
         ("25:00", "26:00", Some(0), false),
     ] {
@@ -153,7 +176,18 @@ fn signin_today_and_ten_minute_window_never_restore_write_authority() {
             home(&records, &ctx)
                 .iter()
                 .any(|v| v.key.source == "signin"),
-            visible
+            visible,
+            "{start}–{end}，状态 {status:?}"
+        );
+        let rows = project_home_agenda(&home_reads(&records), &ctx, None).unwrap();
+        let signin = rows.iter().find_map(|row| match &row.item {
+            AgendaEntryItem::School(item) if item.key.source == "signin" => Some(item),
+            AgendaEntryItem::School(_) | AgendaEntryItem::Local(_) => None,
+        });
+        assert_eq!(
+            signin.map(|item| item.status_label.as_str()),
+            visible.then_some("状态待更新"),
+            "{start}–{end}，状态 {status:?}"
         );
     }
     records[4] = original;
@@ -514,6 +548,61 @@ fn home_reads(records: &[CacheRecord]) -> Vec<HomeAgendaRead> {
         })
         .collect()
 }
+#[test]
+fn online_home_signin_rows_require_the_inclusive_qr_window() {
+    let (records, ctx) = fixture();
+    let CachePayload::SigninToday(classes) = &records[4].payload else {
+        unreachable!();
+    };
+    for (start, end, status, visible) in [
+        ("12:11", "13:00", Some(0), false),
+        ("12:10", "13:00", Some(0), true),
+        ("11:00", "12:00", Some(0), true),
+        ("11:00", "11:59", Some(0), false),
+        ("12:11", "13:00", Some(1), false),
+        ("12:10", "13:00", Some(1), true),
+        ("11:00", "12:00", Some(1), true),
+        ("11:00", "11:59", Some(1), false),
+        ("11:00", "13:00", None, false),
+        ("", "13:00", Some(0), false),
+        ("11:00", "25:00", Some(1), false),
+        ("12:05", "12:00", Some(1), false),
+    ] {
+        let mut class = classes[0].clone();
+        class.class_begin_time = start.into();
+        class.class_end_time = end.into();
+        class.sign_status = status;
+        let rows = project_home_agenda(
+            &[HomeAgendaRead::Signin {
+                date: ctx.now.datetime.date_naive(),
+                fresh: true,
+                classes: vec![class],
+            }],
+            &ctx,
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            rows.len(),
+            usize::from(visible),
+            "{start}–{end}，状态 {status:?}"
+        );
+        if let Some(row) = rows.first() {
+            let AgendaEntryItem::School(item) = &row.item else {
+                unreachable!();
+            };
+            assert_eq!(
+                item.status_label,
+                if status == Some(1) {
+                    "已签到"
+                } else {
+                    "未签到"
+                }
+            );
+        }
+    }
+}
+
 #[test]
 fn home_reads_match_seven_sources_without_cache_and_preserve_progressive_order() {
     let (records, ctx) = fixture();

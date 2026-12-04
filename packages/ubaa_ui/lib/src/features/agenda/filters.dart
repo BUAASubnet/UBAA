@@ -1,7 +1,21 @@
 part of 'view.dart';
 
 extension _AgendaFilters on AgendaViewState {
+  bool _sourceAllowed(String source, AccountScope scope) => switch (source) {
+    '博雅' => featureAudience(FeatureId.bykc).matches(scope),
+    '阳光打卡' => featureAudience(FeatureId.ygdk).matches(scope),
+    '研讨室' => featureAudience(FeatureId.cgyy).matches(scope),
+    _ => true,
+  };
+
+  void _syncFilterScope() {
+    if (!_sourceAllowed(filter, AccountScopeScope.effectiveScopeOf(context))) {
+      filter = '全部';
+    }
+  }
+
   Widget _buildFilters({VoidCallback? onUpdate}) {
+    final scope = AccountScopeScope.effectiveScopeOf(context);
     void apply(VoidCallback action) {
       update(action);
       onUpdate?.call();
@@ -27,11 +41,12 @@ extension _AgendaFilters on AgendaViewState {
               '阳光打卡',
               '我的',
             ])
-              ChoiceChip(
-                label: Text(source),
-                selected: filter == source,
-                onSelected: (_) => apply(() => filter = source),
-              ),
+              if (_sourceAllowed(source, scope))
+                ChoiceChip(
+                  label: Text(source),
+                  selected: filter == source,
+                  onSelected: (_) => apply(() => filter = source),
+                ),
           ],
         ),
         const SizedBox(height: 12),
@@ -89,39 +104,46 @@ extension _AgendaFilters on AgendaViewState {
     );
   }
 
-  Widget _buildQuickFilters() => SizedBox(
-    // 随系统字号增高，避免大字号下选项文字被裁切。
-    height: MediaQuery.textScalerOf(context).scale(40).clamp(40, 72),
-    child: ListView.separated(
-      key: const ValueKey('agenda-quick-filters'),
-      scrollDirection: Axis.horizontal,
-      padding: const EdgeInsets.symmetric(horizontal: 16),
-      itemCount: AgendaViewState._quickFilters.length,
-      separatorBuilder: (_, _) => const SizedBox(width: 6),
-      itemBuilder: (context, i) {
-        final name = AgendaViewState._quickFilters[i];
-        final selected = name == '待办'
-            ? todos
-            : name == '全部'
-            ? filter == '全部' && !todos
-            : filter == name;
-        return ChoiceChip(
-          label: Text(name),
-          selected: selected,
-          showCheckmark: false,
-          visualDensity: VisualDensity.compact,
-          onSelected: (_) => update(() {
-            if (name == '待办') {
-              todos = !todos;
-            } else if (name == '全部') {
-              filter = '全部';
-              todos = false;
-            } else {
-              filter = filter == name ? '全部' : name;
-            }
-          }),
-        );
-      },
-    ),
-  );
+  Widget _buildQuickFilters() {
+    final scope = AccountScopeScope.effectiveScopeOf(context);
+    final items = [
+      for (final name in AgendaViewState._quickFilters)
+        if (_sourceAllowed(name, scope)) name,
+    ];
+    return SizedBox(
+      // 随系统字号增高，避免大字号下选项文字被裁切。
+      height: MediaQuery.textScalerOf(context).scale(40).clamp(40, 72),
+      child: ListView.separated(
+        key: const ValueKey('agenda-quick-filters'),
+        scrollDirection: Axis.horizontal,
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        itemCount: items.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 6),
+        itemBuilder: (context, i) {
+          final name = items[i];
+          final selected = name == '待办'
+              ? todos
+              : name == '全部'
+              ? filter == '全部' && !todos
+              : filter == name;
+          return ChoiceChip(
+            label: Text(name),
+            selected: selected,
+            showCheckmark: false,
+            visualDensity: VisualDensity.compact,
+            onSelected: (_) => update(() {
+              if (name == '待办') {
+                todos = !todos;
+              } else if (name == '全部') {
+                filter = '全部';
+                todos = false;
+              } else {
+                filter = filter == name ? '全部' : name;
+              }
+            }),
+          );
+        },
+      ),
+    );
+  }
 }

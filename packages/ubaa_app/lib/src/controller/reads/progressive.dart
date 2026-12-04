@@ -7,7 +7,11 @@ import 'package:ubaa_app/src/contracts/progressive.dart';
 import 'package:ubaa_app/src/controller/read_scheduler.dart';
 import 'package:ubaa_app/src/contracts/query.dart';
 import '../state/models.dart'
-    show FeatureReadStart, ProgressiveScope, ReadPlanRestart;
+    show
+        FeatureReadStart,
+        ProgressiveScope,
+        ReadPlanRestart,
+        controllerSameJudgeRefreshTarget;
 import '../state/state.dart' show ControllerState;
 import '../state/types.dart' show AppPhase, SessionRecoveryStatus;
 import 'lanes.dart';
@@ -18,36 +22,33 @@ mixin ControllerProgressive on ControllerState {
     FeatureId feature,
     FeatureQuery? query, {
     bool firstBatch = false,
+    bool allowActiveFirstBatch = false,
   }) {
     if (internalBackend is! ProgressiveReadBackend) return null;
+    final activeDetails =
+        feature == FeatureId.judge &&
+        (internalSchoolPrompt != null ||
+            (query?.refreshActiveDetails ?? false) ||
+            (query?.fullRefresh ?? false));
     for (final scope in internalReadScopes) {
       if (scope.feature == feature &&
           scope.valid &&
-          FeatureReadContext(
-            query: scope.query,
-            requestRevision: 0,
-          ).hasSameQuery(query)) {
-        final activeDetails =
-            feature == FeatureId.judge &&
-            (internalSchoolPrompt != null ||
-                (query?.refreshActiveDetails ?? false) ||
-                (query?.fullRefresh ?? false));
+          scope.canDeliver &&
+          (FeatureReadContext(
+                query: scope.query,
+                requestRevision: 0,
+              ).hasSameQuery(query) ||
+              (activeDetails &&
+                  !scope.refreshActiveDetails &&
+                  controllerSameJudgeRefreshTarget(scope.query, query)))) {
         if (activeDetails && !scope.refreshActiveDetails) {
-          return scope.strongerRefresh ??= () async {
-            await scope.completion.future;
-            if (!scope.completed || !scope.current() || internalDisposed)
-              return;
-            if (query == null) {
-              await internalRefreshHome(only: [feature]);
-            } else {
-              await internalRefreshFeatureQuery(feature, query);
-            }
-          }();
+          scope.cancel();
+          return null;
         }
         if (internalSchoolPrompt case final report?) {
           scope.joinedSchoolPrompts.add(report);
         }
-        return firstBatch && !activeDetails
+        return firstBatch && (!activeDetails || allowActiveFirstBatch)
             ? scope.firstResult.future
             : scope.completion.future;
       }
@@ -98,6 +99,10 @@ mixin ControllerProgressive on ControllerState {
             internalSessionRecoveryStatus == SessionRecoveryStatus.idle))
       return false;
     if (priority == ReadPriority.writeReadback) return true;
+    if (internalSigninScanInFlight &&
+        priority.index >= ReadPriority.home.index) {
+      return false;
+    }
     if (internalNetworkChecking) return false;
     return internalAppForeground &&
         !internalWriteCoordinator.hasPendingOperation &&
@@ -156,39 +161,8 @@ mixin ControllerProgressive on ControllerState {
       final shared = internalReadSharedGradeQuery(query);
       if (shared != null) return shared;
     }
-    Future<FeatureResult> ordinary() {
-      if (writeReadback &&
-          feature == FeatureId.libbook &&
-          backend is LibbookReadbackBackend) {
-        return (backend as LibbookReadbackBackend).readLibbookAfterWrite(
-          query ?? const FeatureQuery(),
-        );
-      }
-      if (writeReadback &&
-          feature == FeatureId.cgyy &&
-          backend is CgyyReservationReadbackBackend) {
-        return (backend as CgyyReservationReadbackBackend).readCgyyAfterWrite(
-          query ?? const FeatureQuery(),
-        );
-      }
-      if (writeReadback &&
-          feature == FeatureId.bykc &&
-          backend is BykcReadbackBackend) {
-        return (backend as BykcReadbackBackend).readBykcAfterWrite(
-          query ?? const FeatureQuery(),
-        );
-      }
-      if (writeReadback &&
-          feature == FeatureId.signin &&
-          backend is SigninReadbackBackend) {
-        return (backend as SigninReadbackBackend).readSigninAfterWrite();
-      }
-      return switch ((backend, query)) {
-        (FeatureQueryBackend queries, final FeatureQuery value) =>
-          queries.loadFeatureQuery(feature, value),
-        _ => backend.loadFeature(feature),
-      };
-    }
+    Future<FeatureResult> ordinary() =>
+        _ordinaryFeatureRead(backend, feature, query, writeReadback);
 
     if (backend is! ProgressiveReadBackend) {
       if (internalInteractiveEngaged) {
@@ -196,6 +170,7 @@ mixin ControllerProgressive on ControllerState {
           ReadPriority.interactive,
           () => scope.valid,
           ordinary,
+          lane: controllerReadLane(backend, feature),
         );
       }
       return ordinary();
@@ -222,6 +197,8 @@ mixin ControllerProgressive on ControllerState {
             refreshActiveDetails: true,
           )
         : query;
+    // 缓存提前交付后仍安排少量首页批次，直到首次在线发布或用完预算。
+    var homeBootstrapBatches = query == null ? 3 : 0;
     var authenticationRetried = false;
     while (scope.valid) {
       scope.restartRequested = false;
@@ -267,11 +244,8 @@ mixin ControllerProgressive on ControllerState {
         if (scope.restartRequested) throw const ReadPlanRestart();
         if (activeTask == null) return start.result!;
         scope.task = activeTask;
-        // 首次结果之前允许少量准备步骤连续执行，避免空白作业区等待慢来源。
-        // 预算耗尽或已发布首批后让位，不能让异常计划一直占用首页队列。
-        var homeBootstrapBatches = scope.firstResult.isCompleted ? 0 : 3;
         while (scope.valid) {
-          final homeBootstrap = query == null && homeBootstrapBatches > 0;
+          final homeBootstrap = homeBootstrapBatches > 0;
           final batchPriority = query == null && !homeBootstrap
               ? ReadPriority.background
               : priority;
@@ -315,7 +289,9 @@ mixin ControllerProgressive on ControllerState {
             throw const ReadPlanRestart();
           }
           if (scope.restartRequested) throw const ReadPlanRestart();
-          homeBootstrapBatches = batch.publish ? 0 : homeBootstrapBatches - 1;
+          if (homeBootstrap) {
+            homeBootstrapBatches = batch.publish ? 0 : homeBootstrapBatches - 1;
+          }
           scope.route = batch.result.resolvedRoute ?? scope.route;
           if (batch.finished) return batch.result;
           if (batch.publish) onBatch(batch);
@@ -330,4 +306,43 @@ mixin ControllerProgressive on ControllerState {
     }
     throw const ReadCancelled();
   }
+}
+
+Future<FeatureResult> _ordinaryFeatureRead(
+  UbaaBackend backend,
+  FeatureId feature,
+  FeatureQuery? query,
+  bool writeReadback,
+) {
+  if (writeReadback &&
+      feature == FeatureId.libbook &&
+      backend is LibbookReadbackBackend) {
+    return (backend as LibbookReadbackBackend).readLibbookAfterWrite(
+      query ?? const FeatureQuery(),
+    );
+  }
+  if (writeReadback &&
+      feature == FeatureId.cgyy &&
+      backend is CgyyReservationReadbackBackend) {
+    return (backend as CgyyReservationReadbackBackend).readCgyyAfterWrite(
+      query ?? const FeatureQuery(),
+    );
+  }
+  if (writeReadback &&
+      feature == FeatureId.bykc &&
+      backend is BykcReadbackBackend) {
+    return (backend as BykcReadbackBackend).readBykcAfterWrite(
+      query ?? const FeatureQuery(),
+    );
+  }
+  if (writeReadback &&
+      feature == FeatureId.signin &&
+      backend is SigninReadbackBackend) {
+    return (backend as SigninReadbackBackend).readSigninAfterWrite();
+  }
+  return switch ((backend, query)) {
+    (FeatureQueryBackend queries, final FeatureQuery value) =>
+      queries.loadFeatureQuery(feature, value),
+    _ => backend.loadFeature(feature),
+  };
 }

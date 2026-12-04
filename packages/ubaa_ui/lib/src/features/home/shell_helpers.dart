@@ -1,6 +1,9 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:flutter/material.dart';
 import '../../shared/feedback.dart';
+import '../../shared/sync_status.dart' show uiFormatSyncTime, uiOldestUpdate;
+
+export 'package:ubaa_domain/ubaa_domain.dart' show agendaRoute;
 
 String? homeSyncNotice(HomeState? home) {
   if (home == null) return null;
@@ -21,7 +24,14 @@ String? homeSyncNotice(HomeState? home) {
     return null;
   if (evidence.any((e) => !e.complete)) return '部分数据未更新完整';
   if (snapshots.any((s) => s.status == FeatureLoadStatus.stale)) {
-    return '部分数据使用缓存';
+    final time =
+        uiOldestUpdate([
+          for (final s in snapshots)
+            if (s.status == FeatureLoadStatus.stale)
+              s.evidence?.fetchedAt ?? s.updatedAt,
+        ]) ??
+        home.updatedAt;
+    return time == null ? null : '更新于 ${uiFormatSyncTime(time, now: home.now)}';
   }
   return null;
 }
@@ -32,7 +42,12 @@ void showHomeSyncDetails(BuildContext context, HomeState home) {
     if (snapshot.status == FeatureLoadStatus.failure) return '更新失败';
     if (snapshot.refining || snapshot.status == FeatureLoadStatus.loading)
       return '正在更新';
+    if (snapshot.status == FeatureLoadStatus.idle) return '尚未更新';
     if (snapshot.evidence?.complete == false) return '部分数据未更新完整';
+    if (snapshot.status == FeatureLoadStatus.stale)
+      return snapshot.evidence?.origin == DataOrigin.persisted
+          ? '显示已保存数据'
+          : '显示上次数据';
     return switch (snapshot.evidence?.origin) {
       DataOrigin.persisted => '显示已保存数据',
       DataOrigin.mixed => '更新完成，包含有效缓存',
@@ -50,10 +65,10 @@ void showHomeSyncDetails(BuildContext context, HomeState home) {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            for (final snapshot in [
-              ...home.sources.values,
-              home.schedule.snapshot,
-            ])
+            for (final snapshot in {
+              for (final s in home.sources.values) s.feature: s,
+              FeatureId.schedule: home.schedule.snapshot,
+            }.values)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: Text('${snapshot.feature.title}：${status(snapshot)}'),
@@ -124,7 +139,8 @@ YgdkReminderSettings? observedReminderProgress(
   final weekDone =
       (overview.weekCount ?? -1) >= 4 && current.weekDoneKey != weekKey;
   final termDone =
-      overview.termCount >= 16 && current.termDoneKey != week.responseTerm;
+      (overview.termCount ?? 0) >= 16 &&
+      current.termDoneKey != week.responseTerm;
   return !weekDone && !termDone
       ? null
       : current.copyWith(
@@ -138,21 +154,6 @@ FeatureReadNavigation gradeNoticeTarget(GradeScoreNotice notice) =>
       feature: FeatureId.grades,
       query: FeatureQuery(term: notice.termCode),
     );
-ConnectionMode agendaRoute(
-  RoutePolicy policy,
-  List<ConnectionMode> active, {
-  ConnectionMode? schoolRoute,
-}) => switch (policy) {
-  RoutePolicy.direct => ConnectionMode.direct,
-  RoutePolicy.webvpn => ConnectionMode.webvpn,
-  RoutePolicy.auto =>
-    schoolRoute ??
-        (active.contains(ConnectionMode.direct)
-            ? ConnectionMode.direct
-            : active.contains(ConnectionMode.webvpn)
-            ? ConnectionMode.webvpn
-            : ConnectionMode.direct),
-};
 
 /// 体育课决定默认提醒，用户手动选择优先。
 YgdkReminderSettings effectiveYgdkReminder(

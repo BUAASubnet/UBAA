@@ -10,6 +10,9 @@ use crate::error::Result;
 
 use super::{RouteClient, invalid_input};
 
+#[cfg(all(test, feature = "test-contract"))]
+mod tests;
+
 impl RouteClient {
     /// 查询研讨室站点。
     ///

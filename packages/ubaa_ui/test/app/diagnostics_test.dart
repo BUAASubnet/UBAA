@@ -49,6 +49,34 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('系统分享能力不可用时，诊断导出显示平台提示', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: UiDiagnosticsScope(
+          exportLabel: '分享完整诊断',
+          exportReport: (_) async => throw const UiError(
+            code: UbaaErrorCode.unsupported,
+            title: '暂不支持',
+            message: '此功能暂不支持',
+          ),
+          child: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => uiShowDiagnosticsDialog(context, () => '{}'),
+                child: const Text('打开诊断'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('打开诊断'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('分享完整诊断'));
+    await tester.pumpAndSettle();
+    expect(find.text('此功能暂不支持'), findsOneWidget);
+  });
+
   testWidgets('错误卡展开后只显示编号并指引到设置分享，不导出记录', (tester) async {
     var exports = 0;
     await tester.pumpWidget(

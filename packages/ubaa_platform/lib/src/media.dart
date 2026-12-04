@@ -11,8 +11,9 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 part 'media/desktop_photo.dart';
 part 'media/plugin_photo.dart';
+part 'media/qr_scanner.dart';
 
-const maxPhotoBytes = 10 * 1024 * 1024;
+const maxPhotoBytes = YgdkPhotoInput.maxBytes;
 
 /// 宿主可能需要向系统申请的能力；具体平台插件不得把令牌或原始路径
 /// 暴露给应用层。
@@ -156,8 +157,8 @@ YgdkPhotoInput? _copyCanonicalPhotoInput({
       mimeType is! String ||
       bytes.isEmpty ||
       bytes.length > maxPhotoBytes ||
-      !_isCanonicalPhotoFileName(fileName) ||
-      !_isCanonicalPhotoMimeType(mimeType)) {
+      !YgdkPhotoInput.isValidFileName(fileName) ||
+      !YgdkPhotoInput.isValidMimeType(mimeType)) {
     return null;
   }
   final copiedBytes = Uint8List(bytes.length);
@@ -172,53 +173,6 @@ YgdkPhotoInput? _copyCanonicalPhotoInput({
     mimeType: mimeType,
   );
 }
-
-bool _isCanonicalPhotoFileName(String value) {
-  final characters = value.runes;
-  if (value != value.trim() ||
-      value == '.' ||
-      value == '..' ||
-      characters.isEmpty ||
-      characters.length > 128) {
-    return false;
-  }
-  return !characters.any(
-    (character) =>
-        character == 0x2f ||
-        character == 0x5c ||
-        character == 0x22 ||
-        character <= 0x1f ||
-        (character >= 0x7f && character <= 0x9f),
-  );
-}
-
-bool _isCanonicalPhotoMimeType(String value) {
-  if (value != value.trim() || !value.startsWith('image/')) return false;
-  final subtype = value.substring('image/'.length);
-  return subtype.isNotEmpty && subtype.codeUnits.every(_isHttpTokenCodeUnit);
-}
-
-bool _isHttpTokenCodeUnit(int value) =>
-    (value >= 0x30 && value <= 0x39) ||
-    (value >= 0x41 && value <= 0x5a) ||
-    (value >= 0x61 && value <= 0x7a) ||
-    const <int>{
-      0x21,
-      0x23,
-      0x24,
-      0x25,
-      0x26,
-      0x27,
-      0x2a,
-      0x2b,
-      0x2d,
-      0x2e,
-      0x5e,
-      0x5f,
-      0x60,
-      0x7c,
-      0x7e,
-    }.contains(value);
 
 /// 原生照片选择回调的稳定类型。
 typedef PlatformPhotoPickerCallback = Future<YgdkPhotoInput?> Function();

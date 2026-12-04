@@ -1,4 +1,4 @@
-use crate::domain::{CampusMetric, ConnectionMode};
+use crate::domain::{CampusMetric, ConnectionMode, StudentKind};
 use crate::error::{Result, UbaaError};
 use crate::ports::{HttpMethod, HttpRequest, HttpResponse, HttpTransport};
 use crate::runtime::ClientRuntime;
@@ -330,6 +330,10 @@ fn 门户引导成功后才能发布资料() {
         ];
         let (mut client, scenario, _) = runtime(ConnectionMode::Direct, steps);
         let profile = super::super::get_profile(&mut client).await.unwrap();
+        assert_eq!(
+            client.feature_state().cached_academic_identity(),
+            Some(StudentKind::Undergraduate)
+        );
         assert_eq!(profile.department, "示例学院");
         assert_eq!(scenario.lock().unwrap().steps.len(), 0);
     });
@@ -986,3 +990,8 @@ fn 借阅引导只接受嵌套图书馆入口的统一认证服务() {
         assert_eq!(scenario.lock().unwrap().requests.len(), 2);
     });
 }
+
+#[path = "request_tests/account_scope.rs"]
+mod account_scope;
+#[path = "request_tests/library_loan_auth.rs"]
+mod library_loan_auth;

@@ -55,6 +55,10 @@ Referer、每客户端一次且路线隔离的同步、尽力失败后的重试�
 
 ## 专项记录
 
+### 2026-11-29 本科教务认证兼容
+
+空教室的查询 HTTP 401、SSO 跳转和登录 HTML 按[空教室查询](#空教室查询)标记主会话失效。AAS 门户检查与课表、考试读取的认证失败沿用现有清槽行为，其中学期接口的裸 HTTP 401 有 `readonly/academic.rs` 回归覆盖。成绩入口及读取沿用相同的既有清槽行为。现有来源验证了错误分类，清槽沿用现有行为，待真实验证（Direct、WebVPN）。获得对应读取授权后，在原路线使用自然失效的会话，分别核对查询拒绝前后的槽位。主会话确已失效的正例使用独立 SSO 验票。
+
 ### 缓存周次浏览与日期表头（2026-11-13）
 
 已重新核对冻结旧版 `1f4b8f8412272b6a423d4ad92b396e3db721e6f3` 的 `ScheduleRepository.kt`、`SavedScheduleWeek.kt`、`ScheduleViewModel.kt`、`LocalScheduleApi.kt`、`model/dto/Schedule.kt` 和仓库测试，以及 buaa-api `a63712fa2ae0a6c8066197063ddee98e3a6b5b81` 的 `api/aas/{core,opt,data}.rs`。旧版普通读取先联网，离线入口直接选择已保存的周次和日期；本次按产品要求将切周浏览改为优先使用完整本地结果。buaa-api 没有对应的本地学期库或日期表头，不适用。

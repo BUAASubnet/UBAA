@@ -79,6 +79,7 @@ impl OfflineRepository {
                 account: &self.account,
                 limits: self.limits,
                 now: fetched_at,
+                pending_accessed: &self.pending_accessed,
             },
             &key,
             &CacheRecord {
@@ -96,6 +97,8 @@ impl OfflineRepository {
             },
             super::shared_read::ReadStamp::default(),
         )?;
+        self.pending_accessed.remove(&key);
+        super::flush_pending_accessed_in_tx(&tx, &mut self.pending_accessed)?;
         tx.commit().map_err(CacheError::from)?;
         Ok(CachePublication::Stored)
     }

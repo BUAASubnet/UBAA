@@ -17,11 +17,11 @@ mod store;
 mod types;
 
 pub use crypto::CacheKey;
-pub(crate) use store::SharedReadRecovery;
 pub use store::{
     CacheClearReport, CacheInvalidation, CacheInvalidationReport, CacheRecovery, CacheUsage,
     OfflineRepository, WriteReadbackHint, WriteReadbackOperation, WriteReadbackTicket,
 };
+pub(crate) use store::{ReadBatch, SharedReadRecovery};
 pub use types::*;
 
 #[cfg(test)]
@@ -50,6 +50,7 @@ pub use campus::{CachedCampusItem, CachedCampusMetrics};
 
 mod schedule;
 pub use schedule::CachedSemesterSchedule;
+pub(crate) use schedule::project_imported_schedule;
 
 #[path = "academic/baseline.rs"]
 mod grade_baseline;

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../../shared/loading.dart' show LoadingPlaceholder;
 import 'events.dart';
 import 'measurements.dart';
 import 'switches.dart';
@@ -62,6 +63,44 @@ class _HealthCloudViewState extends State<HealthCloudView> {
     } finally {
       if (mounted && request == _request) setState(() => _loading = false);
     }
+  }
+
+  Widget _buildReportBody(HealthCloudReport? report, double viewportHeight) {
+    if (_loading) {
+      return const KeyedSubtree(
+        key: ValueKey('health-loading'),
+        child: Padding(
+          padding: EdgeInsets.symmetric(vertical: 16),
+          child: LoadingPlaceholder(),
+        ),
+      );
+    }
+    if (_error != null) {
+      return Column(
+        key: const ValueKey('health-error'),
+        children: [
+          Text(_error!, textAlign: TextAlign.center),
+          TextButton(onPressed: _load, child: const Text('重试')),
+        ],
+      );
+    }
+    if (report == null) {
+      return const Center(
+        key: ValueKey('health-empty'),
+        child: Text('该年度暂无体测成绩'),
+      );
+    }
+    return _showEvents
+        ? HealthCloudEvents(
+            key: ValueKey(('events', _request)),
+            report: report,
+            viewportHeight: viewportHeight,
+          )
+        : HealthCloudMeasurements(
+            key: ValueKey(('measure', _request)),
+            report: report,
+            viewportHeight: viewportHeight,
+          );
   }
 
   @override
@@ -124,35 +163,10 @@ class _HealthCloudViewState extends State<HealthCloudView> {
                         constraints: const BoxConstraints(maxWidth: 900),
                         child: SizedBox(
                           width: double.infinity,
-                          child: _loading
-                              ? const Center(
-                                  child: Padding(
-                                    padding: EdgeInsets.all(32),
-                                    child: CircularProgressIndicator(),
-                                  ),
-                                )
-                              : _error != null
-                              ? Column(
-                                  children: [
-                                    Text(_error!, textAlign: TextAlign.center),
-                                    TextButton(
-                                      onPressed: _load,
-                                      child: const Text('重试'),
-                                    ),
-                                  ],
-                                )
-                              : report == null
-                              ? const Center(child: Text('该年度暂无体测成绩'))
-                              : _showEvents
-                              ? HealthCloudEvents(
-                                  report: report,
-                                  viewportHeight: viewport.maxHeight,
-                                )
-                              : HealthCloudMeasurements(
-                                  key: ValueKey(_request),
-                                  report: report,
-                                  viewportHeight: viewport.maxHeight,
-                                ),
+                          child: AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 200),
+                            child: _buildReportBody(report, viewport.maxHeight),
+                          ),
                         ),
                       ),
                     ),

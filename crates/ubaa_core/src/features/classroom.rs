@@ -123,6 +123,7 @@ pub(crate) async fn search(
     if session_expired(&response, &body) {
         feature_state.classroom.clear();
         return Err(authentication_required()
+            .with_main_session_invalidated()
             .with_diagnostic("response", "business_session_required")
             .with_response(&response.body, Some(response.status)));
     }

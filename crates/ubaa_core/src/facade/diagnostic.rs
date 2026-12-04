@@ -58,7 +58,7 @@ impl RouteClient {
         let Some(mode) = mode.or_else(|| sessions.active_routes().into_iter().next()) else {
             return Ok(None);
         };
-        Self::build_coordinated(mode, ReqwestTransport::new()?, sessions).map(Some)
+        Self::build_coordinated(mode, ReqwestTransport::new(), sessions).map(Some)
     }
 
     /// 在宿主选定的配置目录下构造生产客户端。
@@ -69,7 +69,7 @@ impl RouteClient {
     pub fn new(mode: ConnectionMode, config_dir: impl AsRef<Path>) -> Result<Self> {
         let store = FileSessionStore::new(config_dir)?;
         let sessions = DualSessionCoordinator::new(store)?;
-        Self::build_coordinated(mode, ReqwestTransport::new()?, sessions)
+        Self::build_coordinated(mode, ReqwestTransport::new(), sessions)
     }
 
     /// 使用注入的传输和持久化端口构造客户端。
@@ -447,11 +447,13 @@ impl RouteClient {
         Ok(crate::features::feature_result(&self.runtime, data))
     }
 
-    /// 执行指定课程的课堂签到。
+    /// 已弃用：2026-11-26 学校拒绝该接口，签到统一为二维码。
+    /// 见 `docs/protocol/parity/signin.md` 的 2026-11-26 记录。
     ///
     /// # Errors
     ///
     /// 会话所有权校验、网络写请求或上游响应处理失败时返回错误。
+    #[allow(deprecated, reason = "保留旧版直接签到兼容入口")]
     pub async fn signin_perform(
         &mut self,
         course_id: &str,

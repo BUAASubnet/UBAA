@@ -1,7 +1,10 @@
 part of 'shell.dart';
 
 extension UbaaShellReminders on _UbaaMainShellState {
-  YgdkReminderSettings? get _effectiveReminder => _reminderSettings == null
+  YgdkReminderSettings? get _effectiveReminder =>
+      !featureAudience(FeatureId.ygdk).matches(_accountScope)
+      ? const YgdkReminderSettings(enabled: false)
+      : _reminderSettings == null
       ? null
       : effectiveYgdkReminder(_reminderSettings!, _ygdkSchedule.hasPe);
 
@@ -19,7 +22,7 @@ extension UbaaShellReminders on _UbaaMainShellState {
       term: widget.agenda.term,
       now: (widget.homeClock ?? clock).now(),
       changed: () {
-        if (mounted) _changeNavigation(_publishReminder);
+        if (mounted) _updateShell(_publishReminder);
       },
     ),
   );
@@ -27,13 +30,27 @@ extension UbaaShellReminders on _UbaaMainShellState {
   void _publishReminder() {
     final value = _effectiveReminder;
     _publishedReminderEnabled = value?.enabled;
-    widget.onHomeReminderChanged?.call(value);
+    widget.ygdkAccess.publishReminder?.call(value);
+    if (value?.enabled == true) {
+      final weeks =
+          widget.homeState?.week?.details
+              .map((d) => d.presentation)
+              .whereType<WeekPresentation>()
+              .toList() ??
+          const [];
+      final ygdk = widget.homeState?.sources[FeatureId.ygdk];
+      if (weeks.length == 1 &&
+          ygdk?.status == FeatureLoadStatus.success &&
+          ygdk?.overview is YgdkOverview) {
+        _observeHomeProgress(weeks.single, ygdk!.overview! as YgdkOverview);
+      }
+    }
   }
 
   Future<void> _loadReminderSettings() async {
     final generation = _accountGeneration;
     final revision = _reminderRevision;
-    final load = widget.onLoadYgdkReminder;
+    final load = widget.ygdkAccess.loadReminder;
     if (load == null) {
       _reminderSettings = const YgdkReminderSettings();
       _publishReminder();
@@ -44,23 +61,23 @@ extension UbaaShellReminders on _UbaaMainShellState {
       if (mounted &&
           generation == _accountGeneration &&
           revision == _reminderRevision) {
-        _changeNavigation(() => _reminderSettings = value);
+        _updateShell(() => _reminderSettings = value);
         _publishReminder();
       }
     } on Object {
       if (mounted &&
           generation == _accountGeneration &&
           revision == _reminderRevision)
-        _changeNavigation(() => _reminderError = '提醒设置读取失败');
+        _updateShell(() => _reminderError = '提醒设置读取失败');
     }
   }
 
   Future<void> _saveReminderSettings(YgdkReminderSettings value) async {
-    final save = widget.onSaveYgdkReminder;
+    final save = widget.ygdkAccess.saveReminder;
     if (save == null) return;
     final before = _reminderSettings, generation = _accountGeneration;
     final revision = ++_reminderRevision;
-    _changeNavigation(() {
+    _updateShell(() {
       _reminderSettings = value;
       _publishReminder();
       _reminderError = null;
@@ -71,7 +88,7 @@ extension UbaaShellReminders on _UbaaMainShellState {
       if (mounted &&
           generation == _accountGeneration &&
           revision == _reminderRevision) {
-        _changeNavigation(() {
+        _updateShell(() {
           _reminderSettings = before;
           _publishReminder();
           _reminderError = '提醒设置保存失败，请重试';

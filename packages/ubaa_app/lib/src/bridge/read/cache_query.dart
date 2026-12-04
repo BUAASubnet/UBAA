@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/ubaa_platform.dart' show LocalAccount;
 import 'package:ubaa_app/src/backend.dart';
 import 'package:ubaa_app/src/bridge/context.dart';
 import '../assignments/projection.dart'
@@ -76,7 +77,9 @@ Future<OfflineQueryRead> bridgeReadCachedQuery(
       !ygdkRecords)
     return const OfflineQueryRead(null);
   final queryDate = bridgeDateOnly(query.date ?? DateTime.now());
-  const route = BridgeConnectionMode.direct;
+  final route = feature == FeatureId.schedule && policy == RoutePolicy.webvpn
+      ? BridgeConnectionMode.webVpn
+      : BridgeConnectionMode.direct;
   CachedFeatureProjection? value;
   BackendException? failure;
   try {
@@ -138,60 +141,16 @@ Future<OfflineQueryRead> bridgeReadCachedQuery(
         account,
         queryDate,
       );
-    } else if (today) {
-      final record = await cache.readToday(route: route);
-      if (record != null)
-        value = CachedFeatureProjection(
-          feature: feature,
-          query: query,
-          accountId: account.id,
-          route: bridgeToConnectionMode(record.sourceRoute),
-          fetchedAt: bridgeCacheTime(record.fetchedAt.toInt()),
-          complete: record.complete,
-          scopeDate: record.date,
-          details: record.data.map(bridgeTodayDetail),
-        );
-    } else if (summary) {
-      final record = await cache.readJudge(
-        route: route,
-        includeExpired: query.includeExpired,
-      );
-      if (record != null)
-        value = CachedFeatureProjection(
-          feature: feature,
-          query: query,
-          accountId: account.id,
-          route: bridgeToConnectionMode(record.sourceRoute),
-          fetchedAt: bridgeCacheTime(record.fetchedAt.toInt()),
-          complete: record.complete,
-          details: bridgeJudgeSummaryDetails(
-            record.data,
-            includeExpired: query.includeExpired,
-          ),
-        );
     } else {
-      final courseId = bridgeRequiredQueryValue(query.courseId, '课程编号');
-      final assignmentId = bridgeRequiredQueryValue(query.assignmentId, '作业编号');
-      final record = await cache.readJudgeDetail(
+      value = await _readScheduleOrJudgeCached(
+        cache: cache,
+        account: account,
+        feature: feature,
+        query: query,
         route: route,
-        courseId: courseId,
-        assignmentId: assignmentId,
+        today: today,
+        summary: summary,
       );
-      if (record != null) {
-        if (record.data.courseId != courseId ||
-            record.data.assignmentId != assignmentId) {
-          throw const BackendException(UbaaErrorCode.internalError);
-        }
-        value = CachedFeatureProjection(
-          feature: feature,
-          query: query,
-          accountId: account.id,
-          route: bridgeToConnectionMode(record.sourceRoute),
-          fetchedAt: bridgeCacheTime(record.fetchedAt.toInt()),
-          complete: record.complete,
-          details: [bridgeJudgeDetailPresentation(record.data)],
-        );
-      }
     }
   } on BridgeError catch (error) {
     failure ??= bridgeMapError(error);
@@ -199,4 +158,71 @@ Future<OfflineQueryRead> bridgeReadCachedQuery(
     failure ??= error;
   }
   return OfflineQueryRead(value, error: failure);
+}
+
+Future<CachedFeatureProjection?> _readScheduleOrJudgeCached({
+  required BridgeOfflineCache cache,
+  required LocalAccount account,
+  required FeatureId feature,
+  required FeatureQuery query,
+  required BridgeConnectionMode route,
+  required bool today,
+  required bool summary,
+}) async {
+  if (today) {
+    final record = await cache.readToday(route: route);
+    return record == null
+        ? null
+        : CachedFeatureProjection(
+            feature: feature,
+            query: query,
+            accountId: account.id,
+            route: bridgeToConnectionMode(record.sourceRoute),
+            fetchedAt: bridgeCacheTime(record.fetchedAt.toInt()),
+            complete: record.complete,
+            scopeDate: record.date,
+            details: record.data.map(bridgeTodayDetail),
+          );
+  }
+  if (summary) {
+    final record = await cache.readJudge(
+      route: route,
+      includeExpired: query.includeExpired,
+    );
+    return record == null
+        ? null
+        : CachedFeatureProjection(
+            feature: feature,
+            query: query,
+            accountId: account.id,
+            route: bridgeToConnectionMode(record.sourceRoute),
+            fetchedAt: bridgeCacheTime(record.fetchedAt.toInt()),
+            complete: record.complete,
+            details: bridgeJudgeSummaryDetails(
+              record.data,
+              includeExpired: query.includeExpired,
+            ),
+          );
+  }
+  final courseId = bridgeRequiredQueryValue(query.courseId, '课程编号');
+  final assignmentId = bridgeRequiredQueryValue(query.assignmentId, '作业编号');
+  final record = await cache.readJudgeDetail(
+    route: route,
+    courseId: courseId,
+    assignmentId: assignmentId,
+  );
+  if (record == null) return null;
+  if (record.data.courseId != courseId ||
+      record.data.assignmentId != assignmentId) {
+    throw const BackendException(UbaaErrorCode.internalError);
+  }
+  return CachedFeatureProjection(
+    feature: feature,
+    query: query,
+    accountId: account.id,
+    route: bridgeToConnectionMode(record.sourceRoute),
+    fetchedAt: bridgeCacheTime(record.fetchedAt.toInt()),
+    complete: record.complete,
+    details: [bridgeJudgeDetailPresentation(record.data)],
+  );
 }

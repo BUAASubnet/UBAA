@@ -169,20 +169,77 @@ async fn 重新登录在提交等待_core_锁时仍能失效旧意图() {
         .expect("准备写入");
 
     let inner_guard = client.inner.lock().await;
-    let mut commit = Box::pin(client.commit_write(intent.intent_id.clone()));
-    let waker = futures_util::task::noop_waker();
-    let mut context = Context::from_waker(&waker);
-    assert!(matches!(commit.as_mut().poll(&mut context), Poll::Pending));
-
-    // 模拟重新登录/路线重开在同一 Core 锁内使全部旧意图失效。
-    client.write_intents.lock().await.clear();
+    let releasing = client.release_shared_account_for_login();
+    tokio::pin!(releasing);
+    assert!(futures_util::poll!(releasing.as_mut()).is_pending());
+    let commit = client.commit_write(intent.intent_id);
+    tokio::pin!(commit);
+    assert!(futures_util::poll!(commit.as_mut()).is_pending());
     drop(inner_guard);
 
-    let error = commit.await.expect_err("被并发失效的旧意图不得继续提交");
+    let (released, committed) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(releasing, commit)
+    })
+    .await
+    .expect("换号与提交均须结束");
+    released.expect("解除旧账号绑定");
+    let error = committed.expect_err("被并发失效的旧意图不得继续提交");
     assert_eq!(error.code, BridgeErrorCode::IntentExpired);
     assert_eq!(direct.requests().expect("读取 Direct 请求").len(), 2);
     assert_eq!(webvpn.requests().expect("读取 WebVPN 请求").len(), 0);
     let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn 重建关闭旧后端时已在排队的意图不得发送() {
+    let root = test_root("intent-close-while-queued");
+    let store = seed_sessions(&root, true, false);
+    let direct =
+        MockTransport::with_sso_checks([bykc_login_request(), eligible_bykc_detail_request()]);
+    let webvpn = MockTransport::with_sso_checks([]);
+    let mut client = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
+    install_core(
+        &client,
+        store,
+        "[route]\ndefault = \"direct\"\n",
+        direct.clone(),
+        webvpn.clone(),
+    )
+    .await;
+    let close_control = client.inner.lock().await.as_ref().unwrap().close_control();
+    client.close_control = close_control;
+    let intent = client
+        .prepare_bykc_select_course(BridgeBykcCourseRequest { course_id: 42 })
+        .await
+        .unwrap();
+
+    let inner_guard = client.inner.lock().await;
+    let commit = client.commit_write(intent.intent_id.clone());
+    tokio::pin!(commit);
+    assert!(futures_util::poll!(commit.as_mut()).is_pending());
+    let closing = client.dispose();
+    tokio::pin!(closing);
+    assert!(futures_util::poll!(closing.as_mut()).is_pending());
+    drop(inner_guard);
+
+    let (committed, closed) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(commit, closing)
+    })
+    .await
+    .expect("关闭与提交均须结束");
+    closed.unwrap();
+    assert_eq!(committed.unwrap_err().code, BridgeErrorCode::ClientDisposed);
+    assert_eq!(
+        client
+            .commit_write(intent.intent_id)
+            .await
+            .unwrap_err()
+            .code,
+        BridgeErrorCode::IntentExpired,
+    );
+    assert_eq!(direct.requests().unwrap().len(), 2);
+    assert_eq!(webvpn.requests().unwrap().len(), 0);
+    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -263,7 +320,7 @@ async fn 外部共享代次撤销后旧意图不发送且原路线回读不恢�
         true,
     )
     .unwrap();
-    client.bind_shared_account(&scope).await.unwrap();
+    client.bind_shared_account(&scope, None).await.unwrap();
     let intent = client
         .prepare_bykc_select_course(BridgeBykcCourseRequest { course_id: 42 })
         .await

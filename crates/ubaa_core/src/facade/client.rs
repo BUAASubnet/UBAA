@@ -5,7 +5,7 @@ use std::sync::Arc;
 #[cfg(feature = "test-contract")]
 use std::time::Duration;
 
-use crate::auth::AuthWorkflow;
+use crate::auth::{AuthWorkflow, ibuaa::IbuaaCoordinator};
 use crate::config::RouteConfig;
 use crate::connection::{CachingGatewayProbe, GatewayProbe, SystemGatewayProbe};
 use crate::domain::{ConnectionMode, RoutePolicy};
@@ -15,7 +15,26 @@ use crate::runtime::ClientRuntime;
 use crate::session::business_cache::Invalidation;
 use crate::session::{DualSessionCoordinator, FileSessionStore};
 
+mod account_scope;
+mod ibuaa;
+mod spoc_classroom_export;
+
+#[cfg(test)]
+#[path = "client/account_scope_tests.rs"]
+mod account_scope_tests;
+
+#[cfg(test)]
+#[path = "client/paging_tests.rs"]
+mod paging_tests;
+
+pub(super) fn next_client_instance_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 pub struct UbaaClient {
+    pub(super) instance_id: u64,
+    pub(super) parent_instance_id: u64,
     pub(super) raw_diagnostics: super::RawDiagnostics,
     pub(super) network: super::ClientNetworkControl,
     pub(super) read_recovery_batch: super::required_recovery::ReadRecoveryBatch,
@@ -28,6 +47,7 @@ pub struct UbaaClient {
     pub(super) probe: Arc<CachingGatewayProbe<Box<dyn GatewayProbe>>>,
     pub(super) direct_runtime: ClientRuntime,
     pub(super) webvpn_runtime: ClientRuntime,
+    pub(super) ibuaa: Arc<IbuaaCoordinator>,
     pub(super) direct_auth: AuthWorkflow,
     pub(super) webvpn_auth: AuthWorkflow,
     pub(super) sessions: DualSessionCoordinator,
@@ -79,15 +99,35 @@ impl UbaaClient {
     }
     /// 绑定已捕获的本机撤销版本，不采用或恢复新会话。
     pub fn bind_shared_account(&mut self, guard: Option<super::SharedAccountGuard>) {
+        self.bind_shared_account_with_diagnostics(guard, None);
+    }
+
+    /// 同时传入诊断所需的账号名。首次绑定时可保留该账号已核验的原生会话。
+    pub fn bind_shared_account_with_diagnostics(
+        &mut self,
+        guard: Option<super::SharedAccountGuard>,
+        username: Option<String>,
+    ) {
         let same = match (&self.direct_runtime.shared_account, &guard) {
             (Some(previous), Some(next)) => previous.same_scope(next),
             (None, None) => true,
             _ => false,
         };
+        if !same || guard.is_none() {
+            self.reset_campus_preference();
+            let adopting_account = username
+                .as_deref()
+                .filter(|_| self.direct_runtime.shared_account.is_none() && guard.is_some());
+            self.ibuaa.reset_scope(adopting_account);
+        }
         if !same {
             self.invalidate_read_recovery_batch();
+            self.direct_runtime.reset_msa();
+            self.webvpn_runtime.reset_msa();
             self.cloud_print = None;
         }
+        self.raw_diagnostics
+            .bind_shared_account(guard.clone(), username);
         self.direct_runtime.shared_account.clone_from(&guard);
         self.webvpn_runtime.shared_account = guard;
     }
@@ -114,11 +154,21 @@ impl UbaaClient {
         reopened.direct_runtime.consumer_closed = self.direct_runtime.consumer_closed.clone();
         reopened.webvpn_runtime.consumer_closed = self.webvpn_runtime.consumer_closed.clone();
         reopened.bind_shared_account(self.shared_account_guard());
+        let preference = &self.direct_runtime.campus_preference;
+        reopened.direct_runtime.campus_preference = Arc::clone(preference);
+        reopened.webvpn_runtime.campus_preference = Arc::clone(preference);
+        reopened.ibuaa.clone_from(&self.ibuaa);
         if let Some(service) = &self.direct_runtime.app_service {
             reopened.bind_app_service(service.clone());
         }
         reopened.direct_runtime.ensure_session_revision()?;
         reopened.webvpn_runtime.ensure_session_revision()?;
+        reopened
+            .direct_runtime
+            .inherit_diagnostic_owner(&self.direct_runtime);
+        reopened
+            .webvpn_runtime
+            .inherit_diagnostic_owner(&self.webvpn_runtime);
         Ok(reopened)
     }
 
@@ -138,14 +188,9 @@ impl UbaaClient {
         let config = RouteConfig::load(config_dir).map_err(|error| {
             error.with_initialization_failure(InitializationFailure::Configuration)
         })?;
-        let transport = || {
-            ReqwestTransport::new().map_err(|error| {
-                error.with_initialization_failure(InitializationFailure::ComponentUnavailable)
-            })
-        };
         let mut client = Self::build_with_routing(
-            transport()?,
-            transport()?,
+            ReqwestTransport::new(),
+            ReqwestTransport::new(),
             FileSessionStore::new(config_dir).map_err(|error| {
                 error.with_initialization_failure(InitializationFailure::Session)
             })?,
@@ -155,6 +200,12 @@ impl UbaaClient {
         )
         .map_err(|error| error.with_initialization_failure(InitializationFailure::Session))?;
         client.config_dir = Some(config_dir.to_path_buf());
+        let ibuaa_transport = Arc::new(ReqwestTransport::new());
+        let ibuaa_reset = Arc::clone(&ibuaa_transport);
+        client.network.on_network_change(Arc::new(move || {
+            HttpTransport::reset_connections(ibuaa_reset.as_ref());
+        }));
+        client.ibuaa = Arc::new(IbuaaCoordinator::new(ibuaa_transport, config_dir));
         client.domain_routes = Arc::new(std::sync::Mutex::new(
             super::routing::domains::DomainRoutes::load(config_dir),
         ));
@@ -286,7 +337,10 @@ impl UbaaClient {
         );
         let sessions = DualSessionCoordinator::new(store)?.with_business_cache(&business_sessions);
         let probe = Arc::new(probe);
+        let instance_id = next_client_instance_id();
         let mut client = Self {
+            instance_id,
+            parent_instance_id: instance_id,
             raw_diagnostics: diagnostics.clone(),
             network: super::ClientNetworkControl::new(probe.clone()),
             read_recovery_batch: super::required_recovery::ReadRecoveryBatch::default(),
@@ -310,11 +364,12 @@ impl UbaaClient {
                 ConnectionMode::WebVpn,
                 crate::ports::diagnostics::RecordingTransport {
                     inner: webvpn_transport,
-                    diagnostics,
+                    diagnostics: diagnostics.clone(),
                     route: ConnectionMode::WebVpn,
                 },
                 &sessions,
             )?,
+            ibuaa: Arc::new(IbuaaCoordinator::disabled()),
             direct_auth: AuthWorkflow::default(),
             webvpn_auth: AuthWorkflow::default(),
             sessions,
@@ -324,8 +379,18 @@ impl UbaaClient {
             bhpan: Box::default(),
             cloud_print: None,
         };
+        client.direct_runtime.diagnostics = diagnostics.clone();
+        client.webvpn_runtime.diagnostics = diagnostics;
+        client.webvpn_runtime.campus_preference =
+            Arc::clone(&client.direct_runtime.campus_preference);
         client.direct_runtime.business_sessions = Some(Arc::clone(&client.business_sessions));
         client.webvpn_runtime.business_sessions = Some(Arc::clone(&client.business_sessions));
+        let direct_reset = client.direct_runtime.transport();
+        let webvpn_reset = client.webvpn_runtime.transport();
+        client.network.on_network_change(Arc::new(move || {
+            direct_reset.reset_connections();
+            webvpn_reset.reset_connections();
+        }));
         Ok(client)
     }
 
@@ -347,6 +412,12 @@ impl UbaaClient {
     ///
     /// 客户端没有配置目录或替换后的路线配置无法持久化时返回错误。
     pub fn set_default_route_policy(&mut self, policy: RoutePolicy) -> Result<()> {
+        self.save_default_route_policy(policy)?;
+        self.clear_interactive_context();
+        Ok(())
+    }
+
+    pub(super) fn save_default_route_policy(&mut self, policy: RoutePolicy) -> Result<()> {
         self.direct_runtime.ensure_primary_client()?;
         let Some(config_dir) = self.config_dir.as_ref() else {
             return Err(UbaaError::new(
@@ -368,6 +439,7 @@ impl UbaaClient {
             )
         })?;
         replacement.save(config_dir)?;
+        self.invalidate_read_recovery_batch();
         self.route_generation = generation;
         *self.bhpan = super::bhpan::state::BhpanState::default();
         self.cloud_print = None;
@@ -380,7 +452,6 @@ impl UbaaClient {
         {
             tracing::warn!("全量撤销业务会话缓存失败");
         }
-        self.clear_interactive_context();
         Ok(())
     }
 }

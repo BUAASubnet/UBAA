@@ -1,4 +1,4 @@
-//! 已验证的 SSO 与用户中心地址、表单解析和响应映射。
+//! 已验证的上游地址、SSO 表单解析和用户中心响应映射。
 
 use scraper::{Html, Selector};
 pub(crate) mod interactive_auth;
@@ -18,6 +18,10 @@ pub const UC_ACTIVATE_URL: &str =
     "https://uc.buaa.edu.cn/api/login?target=https%3A%2F%2Fuc.buaa.edu.cn%2F%23%2Fuser%2Flogin";
 /// 冻结的用户中心资料地址。
 pub const UC_USERINFO_URL: &str = "https://uc.buaa.edu.cn/api/uc/userinfo";
+pub(crate) const SIGNIN_SECRET_URL: &str =
+    "https://iclass.buaa.edu.cn:8346/app/course/get_sign_secret.action";
+pub(crate) const SIGNIN_SCAN_URL: &str =
+    "https://iclass.buaa.edu.cn:8346/app/course/stu_scan_sign.action";
 
 /// 按冻结协议构造验证码请求地址。
 pub(crate) fn sso_captcha_url(id: &str) -> String {

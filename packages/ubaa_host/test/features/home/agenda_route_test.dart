@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
-import 'package:ubaa_test_support/privacy.dart';
+
+import '../../support/host_harness.dart';
 
 void main() {
   for (final (from, to) in [
@@ -19,12 +19,7 @@ void main() {
         tester,
       ) async {
         final backend = _Backend(from);
-        await tester.pumpWidget(
-          UbaaAppHost(
-            preferenceValues: acceptedPrivacyPreferences(),
-            backend: backend,
-          ),
-        );
+        await tester.pumpWidget(buildTestHost(backend: backend));
         await tester.pumpAndSettle();
         UbaaMainShell shell() =>
             tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));

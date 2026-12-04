@@ -9,12 +9,14 @@ use crate::domain::{
     LoginReadiness, SafeError, UserProfile,
 };
 use crate::error::UbaaError;
+use crate::ports::diagnostics::DiagnosticAttempt;
 use crate::upstream::interactive_auth::ImageCaptchaPage;
 
 pub(crate) struct InteractiveAuthState {
     pub(crate) cancellation: InteractiveLoginCancellation,
     pub(crate) context: Option<InteractiveContext>,
     pub(crate) current_login: Option<InteractiveLoginHandle>,
+    pub(crate) pending_diagnostics: Option<Box<PendingLoginDiagnostics>>,
     pub(crate) clock: Arc<dyn Fn() -> Instant + Send + Sync>,
     pub(crate) next_challenge: u64,
 }
@@ -25,10 +27,16 @@ impl Default for InteractiveAuthState {
             cancellation: InteractiveLoginCancellation::default(),
             context: None,
             current_login: None,
+            pending_diagnostics: None,
             clock: Arc::new(Instant::now),
             next_challenge: 0,
         }
     }
+}
+
+pub(crate) struct PendingLoginDiagnostics {
+    pub(crate) generation: u64,
+    pub(crate) routes: [Option<(UserProfile, Option<DiagnosticAttempt>)>; 2],
 }
 
 pub(crate) struct PendingCaptcha {
@@ -42,6 +50,7 @@ pub(crate) struct StoredRoute {
     pub(crate) error: Option<SafeError>,
     pub(crate) profile: Option<UserProfile>,
     pub(crate) automatic_attempted: bool,
+    pub(crate) diagnostics: Option<crate::ports::diagnostics::DiagnosticAttempt>,
 }
 
 impl Default for StoredRoute {
@@ -52,18 +61,30 @@ impl Default for StoredRoute {
             error: None,
             profile: None,
             automatic_attempted: false,
+            diagnostics: None,
         }
     }
 }
 
 pub(crate) struct InteractiveContext {
     pub(crate) login: InteractiveLoginHandle,
+    pub(crate) diagnostic_generation: u64,
     pub(crate) routes: [StoredRoute; 2],
     pub(crate) required_route: Option<ConnectionMode>,
     pub(crate) keep_route_policy: bool,
 }
 
 impl InteractiveContext {
+    pub(super) fn route_diagnostics(
+        &mut self,
+        index: usize,
+        runtime: &mut crate::runtime::ClientRuntime,
+    ) -> &crate::ports::diagnostics::DiagnosticAttempt {
+        self.routes[index].diagnostics.get_or_insert_with(|| {
+            runtime.begin_diagnostic_verification(self.diagnostic_generation)
+        })
+    }
+
     pub(crate) fn outcome(
         &self,
         mut frames: [Option<CaptchaFrame>; 2],

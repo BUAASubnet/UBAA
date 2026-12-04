@@ -24,6 +24,7 @@ pub(super) fn envelope(bytes: &[u8], stage: &'static str) -> Result<Value> {
                 false,
                 "财务登录已失效",
             )
+            .with_business_authentication()
             .with_diagnostic(stage, "business_session_required")),
             Some(_) => Err(failure(stage, "business_rejected")),
             None => Err(failure(stage, "business_code_invalid")),

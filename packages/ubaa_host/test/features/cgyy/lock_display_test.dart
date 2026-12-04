@@ -2,9 +2,9 @@ import 'package:ubaa_ui/ubaa_ui.dart' show UiDestination;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_test_support/lock_display.dart' as synthetic;
-import 'package:ubaa_test_support/privacy.dart';
+
+import '../../support/host_harness.dart';
 
 void main() {
   for (final size in [const Size(390, 844), const Size(1024, 900)]) {
@@ -15,8 +15,7 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final backend = synthetic.SyntheticLockBackend();
       await tester.pumpWidget(
-        UbaaAppHost(
-          preferenceValues: acceptedPrivacyPreferences(),
+        buildTestHost(
           backend: backend,
           initialDestination: UiDestination.campus,
         ),

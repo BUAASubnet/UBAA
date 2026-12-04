@@ -1,4 +1,4 @@
-import 'package:clock/clock.dart' show clock;
+import 'package:clock/clock.dart' show Clock, clock;
 import '../../shared/dialogs/sheet.dart'
     show showUiSheet, UiSheetBody, UiInfoRow;
 import '../../shared/dialogs/confirmation.dart' show uiDangerButtonStyle;
@@ -14,7 +14,8 @@ import 'format.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/dialogs/date_range.dart';
 import '../../shared/dialogs/form_page.dart' show showUiPage;
-import 'cache_status.dart';
+import 'page/data_sheet.dart';
+import 'page/layout.dart';
 import 'calendar_values.dart';
 import 'month_calendar.dart';
 import 'calendar/month_grid.dart';
@@ -22,20 +23,29 @@ import 'week_content.dart';
 import 'list_content.dart';
 import 'sync_status.dart';
 import 'detail_content.dart';
-import '../../shared/create_button.dart';
-import '../../shared/loading.dart';
 import '../../shared/refresh.dart';
 import '../../shared/layout/page_transition.dart' show UiPageTransition;
 import '../../shared/sync_status.dart' show UiSyncStatus;
 import '../../common/state_panel.dart';
+import '../../common/tag.dart';
+import '../signin/access.dart';
+import '../coursework/signin_qr_button.dart';
+import '../coursework/signin_qr_sheet.dart' show showSigninQrSheet;
+import '../course_hub/entries.dart';
+import '../../app/account/account_scope.dart' show AccountScopeScope;
 import '../../theme.dart';
 part 'details.dart';
 part 'export.dart';
 part 'filters.dart';
 part 'toolbar.dart';
-part 'data_sheet.dart';
+part 'signin.dart';
 
 enum AgendaViewMode { list, week, month }
+
+final class _SheetTickNotifier extends ValueNotifier<int> {
+  _SheetTickNotifier() : super(0);
+  bool get listening => hasListeners;
+}
 
 class AgendaView extends StatefulWidget {
   const AgendaView({
@@ -50,15 +60,9 @@ class AgendaView extends StatefulWidget {
     required this.onOpenSchool,
     this.onSaveFile,
     this.onChanged,
-    this.todoRequest = 0,
-    this.visible = true,
     this.reminder,
-    this.now,
-    this.failure,
-    this.onRefreshSchool,
-    this.prepareSync,
-    this.onImportSchedule,
-    this.onEnsureSchedule,
+    this.display = const AgendaDisplayOptions(),
+    this.school = const AgendaSchoolOptions(),
   });
   final AgendaService? service;
   final bool signedIn;
@@ -75,15 +79,23 @@ class AgendaView extends StatefulWidget {
   )?
   onSaveFile;
   final VoidCallback? onChanged;
-  final int todoRequest;
-  final bool visible;
   final YgdkReminderSettings? reminder;
-  final DateTime? now;
-  final AgendaFailure? failure;
-  final Future<void> Function()? onRefreshSchool;
-  final AgendaSyncPrepare? prepareSync;
-  final VoidCallback? onImportSchedule;
-  final Future<void> Function()? onEnsureSchedule;
+  final AgendaDisplayOptions display;
+  final AgendaSchoolOptions school;
+
+  int get todoRequest => display.todoRequest;
+  DateTime? get initialDate => display.initialDate;
+  int get dateRequest => display.dateRequest;
+  bool get visible => display.visible;
+  DateTime? get now => display.now;
+  Clock? get agendaClock => display.agendaClock;
+  FeatureSnapshot? get signinSnapshot => school.signinSnapshot;
+  SigninDetailAccess get signinAccess => school.signinAccess;
+  AgendaFailure? get failure => school.failure;
+  Future<void> Function()? get onRefreshSchool => school.onRefreshSchool;
+  AgendaSyncPrepare? get prepareSync => school.prepareSync;
+  VoidCallback? get onImportSchedule => school.onImportSchedule;
+  Future<void> Function()? get onEnsureSchedule => school.onEnsureSchedule;
   @override
   State<AgendaView> createState() => AgendaViewState();
 }
@@ -112,14 +124,16 @@ class AgendaViewState extends State<AgendaView> {
   final editorGeneration = ValueNotifier<int>(0);
 
   /// 每次日程页重建后递增，供打开中的底部面板同步刷新。
-  final sheetTick = ValueNotifier<int>(0);
+  final _SheetTickNotifier sheetTick = _SheetTickNotifier();
   StreamSubscription<AgendaSyncState>? _syncSubscription;
   Object? _lastSyncKey;
   late Object _scope;
   late Object _contentScope;
   String? _contentAccount;
   bool _projectionDirty = false;
-
+  bool _widgetDateActive = false;
+  Timer? _signinTick;
+  bool _tickerEnabled = true;
   Object get _liveScope => (
     widget.service,
     widget.service?.accountGeneration,
@@ -204,16 +218,12 @@ class AgendaViewState extends State<AgendaView> {
     );
   }
 
-  DateTime get now {
-    final value = widget.now ?? campusDate(clock.now());
-    return DateTime.utc(
-      value.year,
-      value.month,
-      value.day,
-      value.hour,
-      value.minute,
-      value.second,
-    );
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _syncFilterScope();
+    _tickerEnabled = TickerMode.of(context);
+    _updateSigninTick();
   }
 
   AgendaService get service => widget.service!;
@@ -223,8 +233,9 @@ class AgendaViewState extends State<AgendaView> {
   @override
   void initState() {
     super.initState();
-    todos = widget.todoRequest > 0;
-    focusDate = agendaDay(now);
+    todos = widget.todoRequest > 0 && widget.initialDate == null;
+    _widgetDateActive = widget.initialDate != null;
+    focusDate = agendaDay(widget.initialDate ?? now);
     alignRange();
     _scope = _liveScope;
     _contentAccount = widget.service?.accountId;
@@ -238,16 +249,39 @@ class AgendaViewState extends State<AgendaView> {
   @override
   void didUpdateWidget(covariant AgendaView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    _updateSigninTick();
     final becameVisible = !oldWidget.visible && widget.visible;
     if (becameVisible) _lastSyncKey = null;
     if (oldWidget.service != widget.service) _listenSync();
     final scopeChanged = _refreshScope();
-    if (scopeChanged || oldWidget.projectionKey != widget.projectionKey) {
+    if (widget.visible &&
+        widget.initialDate != null &&
+        (becameVisible ||
+            widget.dateRequest != oldWidget.dateRequest ||
+            widget.initialDate != oldWidget.initialDate)) {
+      _widgetDateActive = true;
+      todos = false;
+      filter = '全部';
+      search = '';
+      searchField.clear();
+      searchVisible = false;
+      mode = AgendaViewMode.list;
+      selectedKey = null;
+      goDate(widget.initialDate!);
+    } else if (oldWidget.todoRequest != widget.todoRequest) {
+      _showAllTodos();
+    } else if (oldWidget.visible && !widget.visible && _widgetDateActive) {
+      _widgetDateActive = false;
+      focusDate = agendaDay(now);
+      customRange = false;
+      alignRange();
+      _invalidateProjection();
+    } else if (scopeChanged ||
+        oldWidget.projectionKey != widget.projectionKey) {
       _invalidateProjection();
     } else if (becameVisible && (_projectionDirty || result == null)) {
       unawaited(load());
     }
-    if (oldWidget.todoRequest != widget.todoRequest) _showAllTodos();
     _pullSync();
     if (becameVisible ||
         scopeChanged ||
@@ -278,6 +312,7 @@ class AgendaViewState extends State<AgendaView> {
 
   /// 首页「查看全部」：清除遗留筛选与搜索，回到列表并显示全部待办。
   void _showAllTodos() {
+    _widgetDateActive = false;
     todos = true;
     filter = '全部';
     search = '';
@@ -292,6 +327,7 @@ class AgendaViewState extends State<AgendaView> {
 
   @override
   void dispose() {
+    _signinTick?.cancel();
     generation.value++;
     editorGeneration.value++;
     sheetTick.dispose();
@@ -403,6 +439,8 @@ class AgendaViewState extends State<AgendaView> {
     if (busy || !available) return;
     final token = editorGeneration.value;
     final initialService = service;
+    final entries = CourseHubEntries.of(context);
+    entries?.ensureLoaded?.call();
     bool editingCurrent() =>
         mounted &&
         token == editorGeneration.value &&
@@ -420,22 +458,28 @@ class AgendaViewState extends State<AgendaView> {
           occurrence: occurrence,
           scope: scope,
           now: now,
+          courseHub: entries?.source,
           findConflicts: (content) async {
-            final start = agendaValue(content.start),
-                end = agendaValue(content.end);
+            final start = agendaCachedValue(content.start),
+                end = agendaCachedValue(content.end);
             if (start == null || end == null) return [];
             final queryToken = generation.value;
-            final value = await service.query(
-              query(
-                start: agendaDay(start),
-                end: agendaDay(end).add(const Duration(days: 1)),
-                hidden: true,
-              ),
-            );
-            if (!current(queryToken)) {
-              throw const AgendaException(AgendaFailure.superseded);
+            try {
+              final value = await service.query(
+                query(
+                  start: agendaDay(start),
+                  end: agendaDay(end).add(const Duration(days: 1)),
+                  hidden: true,
+                ),
+              );
+              if (current(queryToken)) {
+                return agendaContentConflicts(content, value.entries);
+              }
+            } on Object {
+              if (current(queryToken)) rethrow;
             }
-            return agendaContentConflicts(content, value.entries);
+            // 已确认查询作用域变化，保留草稿并结束本次保存。
+            return null;
           },
         ),
       ),
@@ -459,7 +503,7 @@ class AgendaViewState extends State<AgendaView> {
     if (filter != '全部' &&
         !(filter == '作业' ? source.contains('作业') : filter == source))
       return false;
-    return '${agendaTitle(e)} ${e.note ?? ''} ${e.school?.subtitle ?? ''}'
+    return '${agendaTitle(e)} ${e.note ?? ''} ${e.local?.content.courseName ?? ''} ${e.school?.subtitle ?? ''}'
         .toLowerCase()
         .contains(search.toLowerCase());
   }
@@ -521,12 +565,6 @@ class AgendaViewState extends State<AgendaView> {
     });
     unawaited(load());
   }
-
-  int get selectedFilterCount =>
-      (filter == '全部' ? 0 : 1) +
-      (todos ? 1 : 0) +
-      (includeCompleted ? 0 : 1) +
-      (includeHidden ? 1 : 0);
 
   Widget filters({VoidCallback? onUpdate}) => _buildFilters(onUpdate: onUpdate);
 
@@ -597,9 +635,28 @@ class AgendaViewState extends State<AgendaView> {
 
   Widget quickFilters() => _buildQuickFilters();
 
-  Future<void> dataSheet() => _showDataSheet();
+  Future<void> dataSheet() => showUiSheet<void>(
+    context,
+    builder: (_) => bound(
+      // 跟随日程页重建，刷新完成后面板内容同步更新。
+      ValueListenableBuilder<int>(
+        valueListenable: sheetTick,
+        builder: (_, _, _) => AgendaDataSheet(
+          data: result,
+          syncStatus: available && service.supportsSync
+              ? _syncStatusCard()
+              : null,
+          now: agendaTime(now),
+          available: available,
+          schoolRefreshing: schoolRefreshing,
+          onRefreshSchool: refreshSchool,
+          onImportSchedule: importSchedule,
+        ),
+      ),
+    ),
+  );
 
-  Widget statusLine() => _buildStatusLine();
+  Widget statusLine() => AgendaDataNotice(data: result, onOpen: dataSheet);
 
   List<Widget> notices() => [
     if (!available && result == null)
@@ -622,9 +679,11 @@ class AgendaViewState extends State<AgendaView> {
 
   @override
   Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) sheetTick.value++;
-    });
+    if (sheetTick.listening) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && sheetTick.listening) sheetTick.value++;
+      });
+    }
     return _buildView(context);
   }
 
@@ -677,7 +736,7 @@ class AgendaViewState extends State<AgendaView> {
         final visible = filtered.where((entry) {
           final date = agendaEntryDate(entry);
           if (date == null) return true;
-          final end = agendaEnd(entry), start = agendaStart(entry);
+          final end = agendaCachedEnd(entry), start = agendaCachedStart(entry);
           return start != null && end != null
               ? agendaOverlaps(start, end, from, to)
               : !date.isBefore(from) && date.isBefore(to);
@@ -705,43 +764,7 @@ class AgendaViewState extends State<AgendaView> {
                     : list)
                 .where((e) => agendaEntryKey(e) == selectedKey)
                 .firstOrNull;
-        final header = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (searchVisible)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: UiSearchField(
-                  key: const ValueKey('agenda-search'),
-                  controller: searchField,
-                  focusNode: searchFocus,
-                  hintText: '搜索标题、备注或地点',
-                  onChanged: (value) => setState(() => search = value),
-                ),
-              ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: viewControls(),
-            ),
-            if (!wide && mode == AgendaViewMode.list)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
-                child: AgendaDateStrip(
-                  date: focusDate,
-                  today: agendaDay(now),
-                  entries: filtered,
-                  onSelected: goDate,
-                  onSwipe: move,
-                  colorOf: (e) =>
-                      agendaSourceColor(e, Theme.of(context).colorScheme),
-                ),
-              ),
-            if (available) statusLine(),
-            ...notices(),
-            // 读取进度统一显示在标题栏右上角，内容区不再画进度条。
-            const SizedBox(height: 8),
-          ],
-        );
+        final header = _buildAgendaHeader(wide: wide, filtered: filtered);
         final fillsWeek = constraints.maxHeight >= 640;
         final week = AgendaWeekContent(
           key: const ValueKey('agenda-week-content'),
@@ -821,18 +844,21 @@ class AgendaViewState extends State<AgendaView> {
                     entries: list,
                     allEntries: all,
                     now: now,
-                    busy: busy,
                     onOpen: open,
                     onComplete: (e, v) => unawaited(complete(e, v)),
-                    onCreate: available && !busy ? () => edit() : null,
-                    compactEmpty: mode == AgendaViewMode.month
-                        ? '${agendaMonthDay(focusDate)} 没有安排'
-                        : null,
-                    search: search,
-                    onClearSearch: () {
-                      searchField.clear();
-                      setState(() => search = '');
-                    },
+                    options: (
+                      signinAction: _signinAction,
+                      onCreate: available && !busy ? () => edit() : null,
+                      busy: busy,
+                      compactEmpty: mode == AgendaViewMode.month
+                          ? '${agendaMonthDay(focusDate)} 没有安排'
+                          : null,
+                      search: search,
+                      onClearSearch: () {
+                        searchField.clear();
+                        setState(() => search = '');
+                      },
+                    ),
                   ),
                 ],
                 if (!(fillsWeek && (mode == AgendaViewMode.week || monthGrid)))
@@ -841,88 +867,35 @@ class AgendaViewState extends State<AgendaView> {
             ),
           ),
         );
-        return Column(
-          children: [
-            toolbar(wide: wide),
-            Expanded(
-              child: Stack(
-                children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      if (wide) ...[
-                        SizedBox(
-                          width: 296 * scale,
-                          key: const ValueKey('agenda-sidebar'),
-                          child: ListView(
-                            padding: EdgeInsets.fromLTRB(
-                              UbaaTheme.pagePadding(
-                                MediaQuery.sizeOf(context).width,
-                              ),
-                              8,
-                              16,
-                              16,
-                            ),
-                            children: [
-                              AgendaMonthCalendar(
-                                date: focusDate,
-                                entries: filtered,
-                                onSelected: goDate,
-                                today: agendaDay(now),
-                                colorOf: (e) => agendaSourceColor(
-                                  e,
-                                  Theme.of(context).colorScheme,
-                                ),
-                              ),
-                              const SizedBox(height: 16),
-                              filters(),
-                            ],
-                          ),
-                        ),
-                        const VerticalDivider(width: 1),
-                      ],
-                      Expanded(
-                        // 日程内左右滑动切换日期范围，不交给外层分页切换底栏页面。
-                        child: GestureDetector(
-                          key: const ValueKey('agenda-swipe'),
-                          behavior: HitTestBehavior.translucent,
-                          onHorizontalDragEnd: (details) {
-                            final v = details.primaryVelocity ?? 0;
-                            if (v.abs() > 200) move(v < 0 ? 1 : -1);
-                          },
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              header,
-                              Expanded(child: content),
-                            ],
-                          ),
-                        ),
-                      ),
-                      if (detailPane) ...[
-                        const VerticalDivider(width: 1),
-                        SizedBox(
-                          width: 320 * scale,
-                          key: const ValueKey('agenda-detail-pane'),
-                          child: selected == null
-                              ? const Center(child: Text('选择事项查看详情'))
-                              : detailContent(
-                                  selected,
-                                  () => setState(() => selectedKey = null),
-                                ),
-                        ),
-                      ],
-                    ],
+        return AgendaPageLayout(
+          scale: scale,
+          toolbar: toolbar(wide: wide),
+          header: header,
+          content: content,
+          onMove: move,
+          onCreate: !available || busy ? null : () => edit(),
+          sidebar: wide
+              ? [
+                  AgendaMonthCalendar(
+                    date: focusDate,
+                    entries: filtered,
+                    onSelected: goDate,
+                    today: agendaDay(now),
+                    colorOf: (e) =>
+                        agendaSourceColor(e, Theme.of(context).colorScheme),
                   ),
-                  ubaaPositionedCreateButton(
-                    key: const ValueKey('agenda-create'),
-                    tooltip: '新建事项',
-                    onPressed: !available || busy ? null : () => edit(),
-                  ),
-                ],
-              ),
-            ),
-          ],
+                  const SizedBox(height: 16),
+                  filters(),
+                ]
+              : null,
+          detail: !detailPane
+              ? null
+              : selected == null
+              ? const Center(child: Text('选择事项查看详情'))
+              : detailContent(
+                  selected,
+                  () => setState(() => selectedKey = null),
+                ),
         );
       },
     ),

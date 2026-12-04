@@ -38,6 +38,16 @@ impl PreparedDetail {
             && self.key.1 == assignment.assignment_id
     }
 
+    pub(crate) fn requires_network(
+        &self,
+        may_fallback: impl FnOnce(&Result<JudgeAssignmentDetail>, Option<&str>) -> bool,
+    ) -> bool {
+        self.result
+            .as_ref()
+            .is_err_and(|error| error.code == crate::error::ErrorCode::AuthenticationRequired)
+            || may_fallback(&self.result, self.failure_domain.as_deref())
+    }
+
     pub(crate) async fn finish(
         self,
         runtime: &mut ClientRuntime,
@@ -58,26 +68,38 @@ pub(crate) async fn read_same_course_details(
         Err(error) => vec![Err(error); assignments.len()],
     };
     let state = runtime.feature_state();
-    let mut results = Vec::with_capacity(assignments.len());
-    for (assignment, response) in assignments.iter().zip(responses) {
-        let checked = response.and_then(|response| {
-            if (300..400).contains(&response.status) {
-                return Err(crate::error::UbaaError::new(
-                    crate::error::ErrorCode::AuthenticationRequired,
-                    crate::error::ErrorKind::Authentication,
-                    false,
-                    "希冀详情需要串行处理重定向",
-                ));
-            }
-            super::service::check_judge_response(&response)?;
-            super::parse_detail(
-                &crate::features::body(&response),
-                &assignment.course_id,
-                &assignment.course_name,
-                &assignment.assignment_id,
-                &assignment.title,
-            )
-        });
+    let parse_inputs: Vec<(Assignment, crate::error::Result<crate::ports::HttpResponse>)> =
+        assignments.iter().cloned().zip(responses).collect();
+    let parsed_batch = tokio::task::spawn_blocking(move || {
+        parse_inputs
+            .into_iter()
+            .map(|(assignment, response)| {
+                let checked = response.and_then(|response| {
+                    if (300..400).contains(&response.status) {
+                        return Err(crate::error::UbaaError::new(
+                            crate::error::ErrorCode::AuthenticationRequired,
+                            crate::error::ErrorKind::Authentication,
+                            false,
+                            "希冀详情需要串行处理重定向",
+                        ));
+                    }
+                    super::service::check_judge_response(&response)?;
+                    super::parse_detail(
+                        &crate::features::body(&response),
+                        &assignment.course_id,
+                        &assignment.course_name,
+                        &assignment.assignment_id,
+                        &assignment.title,
+                    )
+                });
+                (assignment, checked)
+            })
+            .collect::<Vec<_>>()
+    })
+    .await
+    .map_err(|_| crate::error::UbaaError::upstream_changed("希冀批量详情解析任务未完成"))?;
+    let mut results = Vec::with_capacity(parsed_batch.len());
+    for (assignment, checked) in parsed_batch {
         let result = match checked {
             Err(error) if error.code == crate::error::ErrorCode::AuthenticationRequired => {
                 // 全部并发请求已收尾，恢复流程才可改变共享选课状态。
@@ -86,7 +108,7 @@ pub(crate) async fn read_same_course_details(
                     runtime,
                     &state,
                     state.judge.generation(),
-                    assignment,
+                    &assignment,
                     &mut true,
                     true,
                 )

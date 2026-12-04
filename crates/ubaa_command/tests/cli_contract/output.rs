@@ -16,7 +16,7 @@ use crate::common::{FakeRoutedBackend, assert_cli_schema, profile, route_resolut
 mod output_helpers;
 
 use output_helpers::{
-    assert_all_routed_features_validate, assert_schema_rejects_invalid_envelopes,
+    assert_all_routed_commands_validate, assert_schema_rejects_invalid_envelopes,
     assert_schema_rejects_invalid_routed_data,
 };
 
@@ -158,8 +158,8 @@ fn spoc_detail_cli_json_exposes_plain_text_but_never_raw_html() {
     assert!(value["data"].get("contentHtml").is_none());
 }
 
-#[test]
-fn serialized_envelopes_match_the_cli_json_schema() {
+#[tokio::test]
+async fn serialized_envelopes_match_the_cli_json_schema() {
     let schema: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../docs/contracts/cli-json.schema.json"
     ))
@@ -239,7 +239,7 @@ fn serialized_envelopes_match_the_cli_json_schema() {
     assert!(validator.is_valid(&logout));
     assert!(!validator.is_valid(&resolved_missing_network));
 
-    assert_all_routed_features_validate(&validator, direct_resolution);
+    assert_all_routed_commands_validate(&schema, &validator, direct_resolution).await;
 
     assert_schema_rejects_invalid_envelopes(
         &validator,
@@ -675,6 +675,9 @@ async fn 研究生概览和独立考试学期命令保留路线并满足schema()
         let value: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
         assert_cli_schema(&value);
         assert_eq!(value["meta"]["resolvedRoute"], "direct");
+        if args[2] == "grades" {
+            assert_eq!(value["data"]["terms"][0]["termCode"], "2025-2026-1");
+        }
         assert_eq!(stderr.len(), 0);
     }
 }

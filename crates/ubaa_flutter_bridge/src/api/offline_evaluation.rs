@@ -93,13 +93,17 @@ impl BridgeClient {
         cache: &BridgeOfflineCache,
     ) -> Result<BridgeEvaluationRefresh, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Evaluation))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             self.ensure_recovery_allowed().await?;
             let value = client
                 .refresh_cached_evaluation(&cache.cache)
                 .await
                 .map_err(offline_read_error)?;
+            client.persist_business_session(value.result.resolution.mode);
             Ok(BridgeEvaluationRefresh {
                 data: map_evaluation(value.result.data),
                 route: map_route(value.result.resolution),
@@ -168,7 +172,7 @@ mod tests {
         .unwrap();
         let guard = client.inner.lock().await;
         let record = tokio::time::timeout(
-            std::time::Duration::from_secs(1),
+            crate::TEST_HANG_TIMEOUT,
             cache.read_evaluation(BridgeConnectionMode::Direct),
         )
         .await

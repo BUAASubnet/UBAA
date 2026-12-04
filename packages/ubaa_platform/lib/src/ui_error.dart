@@ -470,6 +470,35 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
   UiErrorKind kind,
   ErrorDiagnostic? diagnostic,
 ) => switch ((code, diagnostic?.reason)) {
+  (
+    UbaaErrorCode.authenticationRequired,
+    'ygdk_photo_upload_session_required',
+  ) =>
+    (
+      title: '阳光打卡会话已失效',
+      message: '阳光打卡会话已失效，打卡未提交，请刷新打卡页面后重新操作',
+      actionLabel: null,
+    ),
+  (UbaaErrorCode.unsupported, 'role_teacher_unsupported') => (
+    title: '暂不支持',
+    message: '暂不支持教师身份',
+    actionLabel: null,
+  ),
+  (UbaaErrorCode.unsupported, 'role_unsupported' || 'role_shape') => (
+    title: '暂不支持',
+    message: '暂不支持当前身份',
+    actionLabel: null,
+  ),
+  (UbaaErrorCode.businessUnavailable, 'bind_id_missing') => (
+    title: '课堂未开通',
+    message: '该课程未开通课堂直录播',
+    actionLabel: null,
+  ),
+  (UbaaErrorCode.businessUnavailable, 'mapping_unbound_page') => (
+    title: '课堂未开通',
+    message: '该课程暂未在智学北航开通课堂',
+    actionLabel: null,
+  ),
   (UbaaErrorCode.invalidInput, 'spoc_file_changed') => (
     title: '文件已变化',
     message: '请重新选择文件并准备提交',
@@ -501,6 +530,11 @@ ConnectionMode? _parseRoute(Object? value) => switch (value) {
   (UbaaErrorCode.upstreamUnavailable, 'http_rate_limited') => (
     title: '学校服务限制请求频率',
     message: '请稍后再次操作',
+    actionLabel: '重试',
+  ),
+  (UbaaErrorCode.networkError, 'campus_network_required') => (
+    title: '该服务仅限校园网访问',
+    message: '请切换到 WebVPN 后重试',
     actionLabel: '重试',
   ),
   (UbaaErrorCode.permissionDenied, 'http_forbidden') => (

@@ -1,5 +1,16 @@
-//! 课堂签到只读查询的冻结响应解析。
+//! 课堂签到查询、二维码生成与提交。
 #![allow(clippy::missing_errors_doc)]
+
+#[path = "signin/qr.rs"]
+mod qr;
+#[path = "signin/scan.rs"]
+mod scan;
+pub(crate) use qr::{decode_qr_image, parse_scan_qr};
+pub(crate) use scan::{PreparedScan, commit_scan_signin, prepare_scan_signin};
+
+#[cfg(test)]
+#[path = "signin/scan_tests.rs"]
+mod scan_tests;
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -110,7 +121,11 @@ pub(crate) async fn preflight_signin(
     }
 }
 
-/// 提交课堂签到请求。该接口有意保持低层；宿主调用前必须要求显式写操作确认。
+/// 已弃用：2026-11-26 学校拒绝该接口，签到统一为二维码。
+/// 见 `docs/protocol/parity/signin.md` 的 2026-11-26 记录。
+#[deprecated(
+    note = "2026-11-26 学校拒绝该接口，签到统一为二维码；见 docs/protocol/parity/signin.md"
+)]
 pub(crate) async fn perform_signin(
     runtime: &mut crate::runtime::ClientRuntime,
     course_id: &str,

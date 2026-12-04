@@ -6,6 +6,68 @@ import 'package:ubaa_test_support/recovery.dart' as support;
 import 'progressive_test.dart' show until;
 
 void main() {
+  for (final (preparations, batchPriorities) in [
+    (1, [ReadPriority.home, ReadPriority.home, ReadPriority.background]),
+    (
+      3,
+      [
+        ReadPriority.home,
+        ReadPriority.home,
+        ReadPriority.home,
+        ReadPriority.background,
+        ReadPriority.background,
+      ],
+    ),
+  ]) {
+    test('首页希冀有缓存时仍使用引导预算：准备批次=$preparations', () async {
+      final backend = _Backend(true, false, preparations: preparations);
+      final priorities = <ReadPriority>[];
+      final controller = AppController(
+        backend: backend,
+        onReadSchedulerTrace: (trace) {
+          if (trace.kind == ReadSchedulerTraceKind.started &&
+              trace.lane == ReadLane.judge &&
+              trace.operation == ReadOperation.read) {
+            priorities.add(trace.priority);
+          }
+        },
+      );
+      addTearDown(controller.dispose);
+      addTearDown(() {
+        if (!backend.release.isCompleted) backend.release.complete();
+      });
+      await controller.initialize();
+      await controller.refreshHome(only: [FeatureId.judge]);
+      priorities.clear();
+      backend.gated = true;
+
+      await controller.internalAutomaticSchoolAction(
+        () => controller.internalRefreshHome(
+          only: [FeatureId.judge],
+          firstBatch: true,
+        ),
+      );
+      await backend.entered.future;
+      expect(
+        controller.homeSnapshots[FeatureId.judge]!.details.single.title,
+        '缓存作业',
+      );
+      expect(priorities, [ReadPriority.home]);
+
+      backend.release.complete();
+      await until(
+        () =>
+            controller.homeSnapshots[FeatureId.judge]!.status ==
+            FeatureLoadStatus.success,
+      );
+      expect(priorities, [ReadPriority.home, ...batchPriorities]);
+      expect(
+        controller.homeSnapshots[FeatureId.judge]!.details.single.title,
+        '在线作业',
+      );
+    });
+  }
+
   for (final (cached, failed) in [
     (false, false),
     (true, false),
@@ -61,9 +123,10 @@ void main() {
 
 class _Backend extends support.FakeRecoveryBackend
     implements ProgressiveReadBackend, ConcurrentReadBackend {
-  _Backend(this.cached, this.failed);
+  _Backend(this.cached, this.failed, {this.preparations = 0});
   final bool cached;
   final bool failed;
+  final int preparations;
   final old = DateTime.utc(2026, 11, 1);
   final entered = Completer<void>();
   final release = Completer<void>();
@@ -112,6 +175,7 @@ class _Backend extends support.FakeRecoveryBackend
               ),
             )
           : result('在线作业'),
+      preparations,
     );
   }
 
@@ -123,11 +187,26 @@ class _Backend extends support.FakeRecoveryBackend
 }
 
 class _Task implements FeatureReadTask {
-  _Task(this.result);
+  _Task(this.result, this.preparations);
   final FeatureResult result;
+  final int preparations;
+  int _calls = 0;
   @override
-  Future<FeatureReadBatch> next() async =>
-      FeatureReadBatch(result, finished: true);
+  Future<FeatureReadBatch> next() async {
+    _calls++;
+    if (_calls <= preparations) {
+      return const FeatureReadBatch(
+        FeatureResult.empty(),
+        finished: false,
+        publish: false,
+      );
+    }
+    return FeatureReadBatch(
+      result,
+      finished: preparations == 0 || _calls > preparations + 1,
+    );
+  }
+
   @override
   void cancel() {}
 }

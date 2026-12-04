@@ -335,7 +335,7 @@ fn read_saved_record(
     let Some(body) = load_body(db, key)? else {
         return Ok(None);
     };
-    let plaintext = crypto.open_json(&body, key)?;
+    let plaintext = crypto.open_bytes(&body, key)?;
     let record: CacheRecord =
         serde_json::from_slice(&plaintext).map_err(|_| CacheError::Corrupt)?;
     if record.scope.query != *query || !record.payload.matches(query) {
@@ -369,7 +369,7 @@ fn read_imported_candidate(
         return Err(CacheError::Corrupt);
     }
     crate::cache::schedule::project_imported_schedule(
-        record,
+        &record,
         scope.clone(),
         chrono::Utc::now().timestamp(),
     )

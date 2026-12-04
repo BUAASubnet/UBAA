@@ -21,7 +21,7 @@ const LOCK: &str = ".business_session.lock";
 const MAX_BYTES: u64 = 256 * 1024;
 const SCHEMA: u32 = 2;
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Document {
     schema: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -34,7 +34,7 @@ pub(super) struct Document {
     content_versions: ContentVersions,
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 struct Routes {
     direct: BTreeMap<BusinessScope, Entry>,
     webvpn: BTreeMap<BusinessScope, Entry>,
@@ -46,7 +46,7 @@ impl Routes {
     }
 }
 
-#[derive(Default, Deserialize, Serialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 struct ClearNonces {
     direct: Option<ClearNonce>,
     webvpn: Option<ClearNonce>,
@@ -58,7 +58,7 @@ impl ClearNonces {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 struct ContentVersions {
     #[serde(default = "rand::random")]
     direct: ContentVersion,
@@ -75,10 +75,28 @@ impl Default for ContentVersions {
     }
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Clone, Deserialize, Serialize)]
 pub(super) struct Entry {
     pub(super) saved_at: i64,
     pub(super) material: BusinessMaterial,
+}
+
+#[derive(Clone, PartialEq, Eq)]
+pub(super) enum FileStamp {
+    Missing,
+    Present {
+        len: u64,
+        modified: Option<std::time::SystemTime>,
+        #[cfg(unix)]
+        ino: u64,
+        #[cfg(unix)]
+        mode: u32,
+    },
+}
+
+pub(super) enum CachedRead {
+    Unchanged,
+    Updated(FileStamp, Option<Document>),
 }
 
 impl Default for Document {
@@ -146,12 +164,65 @@ pub(super) struct BusinessSessionFile {
     path: PathBuf,
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_FILE_READ_PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn file_read_parse_calls() -> usize {
+    TEST_FILE_READ_PARSES.with(std::cell::Cell::get)
+}
+
 impl BusinessSessionFile {
     pub(super) fn new(directory: &Path) -> Self {
         Self {
             directory: directory.to_owned(),
             path: directory.join(FILE),
         }
+    }
+
+    pub(super) fn read_if_changed(&self, previous: Option<&FileStamp>) -> Result<CachedRead> {
+        validate_directory(&self.directory)?;
+        let meta = match fs::symlink_metadata(&self.path) {
+            Ok(meta) => meta,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                return Ok(if previous == Some(&FileStamp::Missing) {
+                    CachedRead::Unchanged
+                } else {
+                    CachedRead::Updated(FileStamp::Missing, None)
+                });
+            }
+            Err(_) => return Err(session_error("业务会话缓存读取失败")),
+        };
+        if meta.file_type().is_symlink() || !meta.file_type().is_file() {
+            return Err(session_error("业务会话缓存要求普通文件"));
+        }
+        #[cfg(unix)]
+        let stamp = {
+            use std::os::unix::fs::MetadataExt;
+            FileStamp::Present {
+                len: meta.len(),
+                modified: meta.modified().ok(),
+                ino: meta.ino(),
+                mode: meta.mode() & 0o777,
+            }
+        };
+        #[cfg(not(unix))]
+        let stamp = FileStamp::Present {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+        };
+        #[cfg(unix)]
+        let can_skip =
+            previous == Some(&stamp) && matches!(stamp, FileStamp::Present { mode: 0o600, .. });
+        #[cfg(not(unix))]
+        let can_skip = previous == Some(&stamp);
+        if can_skip {
+            return Ok(CachedRead::Unchanged);
+        }
+        let doc = self.read()?;
+        Ok(CachedRead::Updated(stamp, doc))
     }
 
     pub(super) fn read(&self) -> Result<Option<Document>> {
@@ -170,6 +241,8 @@ impl BusinessSessionFile {
         if contents.len() as u64 > MAX_BYTES {
             return Ok(None);
         }
+        #[cfg(test)]
+        TEST_FILE_READ_PARSES.with(|count| count.set(count.get() + 1));
         Ok(serde_json::from_slice::<Document>(&contents)
             .ok()
             .filter(|document| document.schema == SCHEMA))

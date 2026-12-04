@@ -6,12 +6,22 @@ Flutter 与 OHOS 宿主通过 FRB 的 typed 接口调用 Rust Core facade。Brid
 
 ## 不变量
 
-- **版本协商。** Core 导出的版本以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，宿主只接受 [`bridge_backend.dart`](../../packages/ubaa_app/lib/src/bridge/bridge_backend.dart) 明确列出的版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式和 CLI 输出版本独立。
+- **版本协商。** Core 导出的版本以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)。图形宿主也接受 [`bridge_backend.dart`](../../packages/ubaa_app/lib/src/bridge/bridge_backend.dart) 明确列出的兼容版本。命令宿主在共享绑定前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式和 CLI 输出版本独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、短期锁码和主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
+- **本机退出。** 宿主通过同步的 `end_local_session` 清空并暂停原始诊断采集。调用无需等待在途请求或取得共享账号清理票据。远端退出仍由原有注销入口处理。
+- **课堂 PPT 清洗与 PDF 导出。** Bridge v97 的 `BridgeClient.prepareClassroomSlideExport` 与 `BridgeClient.exportClassroomSlidesPdf` 仅对已返回的受信任课堂 PPT 图片地址执行本地并发下载、签到/黑屏/连续重复识别与无损 PDF 打包，不暴露凭据、Cookie 或学校会话。
+- **账号作用域。** Bridge v96 的 `BridgeClient.accountScope` 和 `setCampusPreference` 都返回 `BridgeAccountScope`，包含可空的学段与识别校区、校区偏好和生效校区。宿主可用 `BridgeCampusPreference` 选择自动、北京或杭州，返回值仅包含学段和校区相关枚举，不暴露原始院系名、学号或凭据。
+- **扫码准备句柄。** Bridge v95 使用 `BridgeClient.prepareSigninScan` 在打开扫码界面前完成签名准备，并返回不透明的 `BridgeSigninScanPreparation`。宿主在扫码后通过 `commitSigninScan` 消费该句柄，结束时调用 `cancel` 释放材料。Core 将提交绑定到准备时的账号和路线，不向 Dart 暴露授权码、密钥或签名。准备失败不打开扫码，提交不重试。
+- **日程/待办课程关联。** Bridge v94 的 `BridgeAgendaContent` 扩展可空的 `course_key` 与 `course_name` 字段，支持在创建和编辑本机日程与待办时关联本学期课程。
+- **iClass 扫码签到。** Bridge v93 的 `BridgeClient.decodeQrImage` 本地解码图片，`BridgeClient.parseSigninScanQr` 返回课程安排标识和毫秒时间戳字符串，供宿主核对课程。准备与提交入口见上文 Bridge v95。Core 处理当前账号、路线、原生 OAuth 和签名。确定的业务响应返回 `BridgeSigninActionResult`，发送后无法确认时返回 `OutcomeUnknown`，由宿主提示在原路线核对。协议见 [iClass 签到对照](../protocol/parity/signin.md)。
+- **i 北航原生票据。** Bridge v92 接收当前账号标识和平台安全存储提供的 32 字节密钥，由 Core 保存、恢复和清理加密票据。显式登录可凭当前撤销票据清理旧账号材料，图形与命令宿主均无需读取原生票据。
+- **命令日程库打开错误。** Bridge v91 将打开阶段的本机日程错误按类型交给命令运行时，使用与本机日程执行阶段相同的错误映射。
+- **阳光打卡学期次数。** Bridge v90 的概览学期次数允许为空。普通及固定路线读取在未观察到次数时返回空值，上游明确返回零次时返回 0。分类和项目仍可使用。
+- **诊断归属。** Bridge v89 的共享绑定入口把现有绑定的账号名交给 Core。显式交互登录的暂存记录由宿主在接纳账号后通过 `finish_interactive_login_diagnostics` 确认。账号名和确认入口均不签发会话恢复或读写资格。
 
 <a id="2-生命周期与并发"></a>
 
-- **生命周期和并发。** 同组读串行，独立组可并行；认证恢复、路线切换和学校写入独占相关资源，已排队的独占操作不被新读插队。派生读组绑定账号、路线和会话代次，不提交凭据、不写学校、不竞争持久会话。普通读取可取消并释放占用；换网观察不等待业务锁。释放句柄使 intent 失效，等待中的旧结果不得进入新界面。重建必须重新打开，不能复用旧句柄或覆盖尚未收尾的初始化。
+- **生命周期和并发。** 同组读取串行，独立组可并行。扫码准备、扫码提交和首页恢复批次的管理使用主客户端，可与已开始的读取并行。主会话恢复、登录、注销、路线切换、销毁和其他学校写入仍独占客户端，已排队的独占操作优先于后续读取。派生读组绑定账号、路线和会话代次，不提交凭据、不写学校、不竞争持久会话。普通读取可取消并释放占用。换网观察不等待业务锁。释放句柄使 intent 失效，等待中的旧结果不得进入新界面。重建必须重新打开，不能复用旧句柄或覆盖尚未收尾的初始化。
 - **恢复和投影。** 只核验目标路线，单次恢复受取消和期限控制；期限约束等待和后续请求资格，不保证同步文件操作立即返回，也不因取消回滚已保存会话。读取保留实际路线和精确查询范围，本地缓存不得授予写资格。首页纯投影复用已取得结果，不能为此重读学校或刷新缓存时间；请求代次变化时撤掉旧上课动作，仅用新鲜在线结果恢复资格。独立日程、业务缓存和网络会话各自拥有生命周期，见[日程合同](agenda.md)和[缓存合同](offline-cache-and-recovery.md)。
 
 <a id="6-写-intent"></a>

@@ -318,40 +318,42 @@ class _ScheduleAxis extends StatelessWidget {
     top: 0,
     bottom: 0,
     width: width,
-    child: Column(
-      children: [
-        for (var section = 1; section <= periods; section++)
-          SizedBox(
-            height: rowHeight,
-            child: Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    '$section',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
+    child: RepaintBoundary(
+      child: Column(
+        children: [
+          for (var section = 1; section <= periods; section++)
+            SizedBox(
+              height: rowHeight,
+              child: Center(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text(
+                      '$section',
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
-                  ),
-                  // 时间段：开始与结束上下排列。
-                  Text(
-                    section <= times.length
-                        ? '${times[section - 1].start ?? '--:--'}\n'
-                              '${times[section - 1].end ?? '--:--'}'
-                        : '--:--',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 10,
-                      height: 1.3,
-                      color: Theme.of(context).colorScheme.onSurfaceVariant,
+                    // 时间段：开始与结束上下排列。
+                    Text(
+                      section <= times.length
+                          ? '${times[section - 1].start ?? '--:--'}\n'
+                                '${times[section - 1].end ?? '--:--'}'
+                          : '--:--',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 10,
+                        height: 1.3,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
-          ),
-      ],
+        ],
+      ),
     ),
   );
 }
@@ -379,8 +381,8 @@ class _ScheduleCell extends StatelessWidget {
       child: Material(
         color: background,
         borderRadius: BorderRadius.circular(6),
-        clipBehavior: Clip.antiAlias,
         child: InkWell(
+          borderRadius: BorderRadius.circular(6),
           onTap: () => multiple
               ? uiShowScheduleGroup(context, group.details)
               : uiShowScheduleDetails(context, detail),
@@ -434,6 +436,9 @@ class _ScheduleCell extends StatelessWidget {
   }
 }
 
+final _scheduleHmPattern = RegExp(r'^(\d{1,2}):(\d{2})');
+final _scheduleMonthDayPattern = RegExp(r'^(\d{1,2})-(\d{1,2})$');
+
 /// 当前时刻在节次网格中的纵向位置；不在任何节次或课间范围内时不画。
 double? _nowOffset(
   DateTime now,
@@ -441,7 +446,7 @@ double? _nowOffset(
   double rowHeight,
 ) {
   int? minutes(String? value) {
-    final match = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(value ?? '');
+    final match = _scheduleHmPattern.firstMatch(value ?? '');
     if (match == null) return null;
     return int.parse(match[1]!) * 60 + int.parse(match[2]!);
   }
@@ -460,7 +465,7 @@ double? _nowOffset(
 
 /// 表头日期来自“月-日”；解析失败时原样显示。
 (int, int)? _monthDay(String? label) {
-  final match = RegExp(r'^(\d{1,2})-(\d{1,2})$').firstMatch(label ?? '');
+  final match = _scheduleMonthDayPattern.firstMatch(label ?? '');
   return match == null ? null : (int.parse(match[1]!), int.parse(match[2]!));
 }
 

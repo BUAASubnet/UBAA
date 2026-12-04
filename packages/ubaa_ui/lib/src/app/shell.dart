@@ -1,39 +1,60 @@
 import 'dart:async';
+import 'package:flutter/foundation.dart' show ValueListenable;
+import '../features/course_hub/pages.dart';
+import '../features/course_hub/navigation.dart';
+import '../features/course_hub/entries.dart';
 import '../features/bykc/agenda_conflicts.dart';
+import '../features/bykc/detail_access.dart';
+import '../features/bykc/detail_view.dart';
 import '../shared/layout/rail_identity.dart';
 import '../shared/dialogs/confirmation.dart';
-import '../shared/layout/connection_status.dart' show UiConnectionStatusButton;
+import 'navigation/layers.dart';
 import '../features/bhpan/write_flow.dart';
-import '../features/bhpan/view.dart';
-import '../features/cloud_print/view.dart';
+import '../features/bhpan/view.dart' show BhpanAccess, BhpanBackHandle;
+import '../features/cloud_print/access.dart';
 import '../features/agenda/view.dart';
-import '../features/agenda/format.dart' show campusDate, AgendaAccess;
+import '../features/agenda/format.dart' show AgendaAccess;
 import '../shared/tab_navigation.dart' show TabPager, currentTabPager;
-import '../features/ihome/view.dart';
-import '../features/health_cloud/view.dart';
-import '../features/finance/view.dart';
-import '../features/library_loans/view.dart';
+import '../features/health_cloud/view.dart' show healthCloudTitle;
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import '../shared/app_bar_slot.dart' show UiAppBarSlot;
-import '../shared/layout/page_transition.dart' show UiPageTransition;
+import '../shared/create_button.dart' show UiCreateButtonHost;
 import '../shared/loading.dart' show UiBusyRegistry, UiBusyScope;
 import '../shared/place_memory.dart' show UiPlaceMemory, UiPlaceKeys;
 import '../shared/layout/refresh_shortcuts.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/write_callbacks.dart';
-import '../shared/sync_status.dart'
-    show UiSyncStatus, uiIsTouchPlatform, uiOldestUpdate;
+import '../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../shared/feedback.dart';
 import '../shared/refresh.dart' show PullToRefresh;
-import '../shared/scroll_gutters.dart' show ScrollGutters;
 import 'about.dart' show AboutView;
-import 'home.dart' show FeatureGridView, HomeView, HomeViewState;
-import 'destination.dart';
+import 'home.dart'
+    show FeatureGridView, HomeView, HomeViewState, uiBuildCampusTab;
+import '../shared/feature_catalog.dart' show UiDestination;
 import 'navigation/rail.dart' show uiShellRail;
 import 'navigation/bottom_bar.dart' show uiShellBottomBar;
+import 'navigation/sync.dart';
 import '../features/home/shell_helpers.dart';
+import '../features/home/shortcuts.dart';
+import '../features/course_hub/study_root.dart';
 import '../features/home/ygdk_schedule.dart';
+import '../features/schedule/access.dart' show ScheduleDetailAccess;
+import '../features/schedule/detail_view.dart' show ScheduleDetailView;
+import '../features/ygdk/access.dart' show YgdkDetailAccess;
+import '../features/ygdk/detail_view.dart' show YgdkDetailView;
+import '../features/cgyy/access.dart' show CgyyDetailAccess;
+import '../features/cgyy/detail_view.dart' show CgyyDetailView;
+import '../features/libbook/access.dart' show LibbookDetailAccess;
+import '../features/libbook/detail_view.dart' show LibbookDetailView;
+import '../features/exam/access.dart' show ExamDetailAccess;
+import '../features/exam/detail_view.dart' show ExamDetailView;
+import '../features/grades/access.dart' show GradesDetailAccess;
+import '../features/grades/detail_view.dart' show GradesDetailView;
+import '../features/evaluation/access.dart' show EvaluationDetailAccess;
+import '../features/evaluation/detail_view.dart' show EvaluationDetailView;
+import '../features/signin/access.dart' show SigninDetailAccess;
+import '../features/signin/detail_view.dart' show SigninDetailView;
 import '../theme.dart';
 import 'account/me.dart' show MeView;
 import 'profile.dart' show ProfileView;
@@ -41,20 +62,23 @@ import 'app_service/notices.dart' show AppServiceNotices;
 import 'app_service/settings.dart' show AppServiceControls;
 import 'write_readback_notice.dart' show WriteReadbackNotice;
 import '../common/feature_detail.dart' show FeatureDetailView;
-import '../features/coursework/spoc_files_access.dart' show SpocFilesAccess;
+import '../features/coursework/assignment_access.dart'
+    show AssignmentDetailAccess;
+import '../features/coursework/assignment_view.dart' show AssignmentDetailView;
 import '../common/read_navigator.dart'
-    show FeatureReadNavigator, FeatureReadNavigatorState;
+    show FeatureReadNavigator, FeatureReadNavigatorState, FeatureReadPage;
 import 'account/campus_account_loader.dart';
+import 'account/account_scope.dart' show AccountScopeScope;
+import 'bykc_preferences.dart';
+import 'preferences/places.dart';
+import 'preferences/recent_features.dart';
 
 part 'shell_write.dart';
 part 'shell_navigation.dart';
+part 'shell_course_hub.dart';
 part 'shell_reminders.dart';
 part 'shell_feature_pages.dart';
-
 part 'shell_sync.dart';
-part 'bykc_preferences.dart';
-part 'preferences/recent_features.dart';
-part 'preferences/places.dart';
 
 /// 主界面容器：窄屏使用底部导航，桌面宽屏使用侧边导航。
 class UbaaMainShell extends StatefulWidget {
@@ -73,10 +97,6 @@ class UbaaMainShell extends StatefulWidget {
     this.campusAccountService,
     this.bhpanService,
     this.cloudPrintService,
-    this.onPickPrintFiles,
-    this.onPickPrintFolder,
-    this.onPreviewScanPdf,
-    this.onRenderScanPdf,
     this.onPickBhpanFile,
     this.onPickBhpanDownload,
     this.onPreviewBhpanFile,
@@ -98,15 +118,8 @@ class UbaaMainShell extends StatefulWidget {
     this.canClearBusinessCache = true,
     this.onReadCacheUsage,
     this.onClearBusinessCache,
-    this.onLoadAcademicTerms,
-    this.onLoadExamTerms,
-    this.onLoadAcademicWeeks,
-    this.scheduleImports = const {},
-    this.onSaveScheduleSemester,
-    this.onCancelScheduleImport,
-    this.onLoadCgyyPurposes,
-    this.onLoadCgyyDefaults,
-    this.onSaveCgyyDefaults,
+    this.examAccess = const ExamDetailAccess(),
+    ScheduleDetailAccess scheduleAccess = const ScheduleDetailAccess(),
     this.onLoadAppVersion,
     this.ihomeService,
     this.healthCloudRead,
@@ -115,21 +128,15 @@ class UbaaMainShell extends StatefulWidget {
     this.readLibraryLoans,
     this.pendingLibraryLoans = const {},
     this.onRecheckLibraryLoan,
-    this.onLoadAllGrades,
-    this.gradeScoreNotice,
-    this.gradeCheckRoute,
-    this.onConsumeGradeNotice,
-    this.ygdkRecordsReadback,
+    this.gradesAccess = const GradesDetailAccess(),
+    YgdkDetailAccess ygdkAccess = const YgdkDetailAccess(),
     this.homeState,
     this.onRefreshHome,
     this.onRetryHomeSource,
-    this.onHomeReminderChanged,
     this.onHomeVisibilityChanged,
     this.agendaEpoch = 0,
     this.agendaSchoolRoute,
     this.agenda = const AgendaAccess(),
-    this.onLoadYgdkReminder,
-    this.onSaveYgdkReminder,
     this.onLoadBykcFilters,
     this.onSaveBykcFilters,
     this.placePreferences = const {},
@@ -144,49 +151,39 @@ class UbaaMainShell extends StatefulWidget {
     this.onCancelWrite,
     this.onConfirmWrite,
     this.onFeatureQuery,
-    this.onOpenLockDisplay,
-    this.onReadLockDisplay,
+    CgyyDetailAccess cgyyAccess = const CgyyDetailAccess(),
     this.onPrepareBykcWrite,
     this.onPrepareBykcSignWrite,
-    this.onPrepareSigninWrite,
-    this.onFetchSigninQr,
-    this.onSaveSigninQr,
-    this.onCheckSigninStatus,
-    this.onPrepareCgyyCancelWrite,
-    this.onPrepareLibbookReserveWrite,
-    this.onPrepareLibbookCancelWrite,
+    this.signinAccess = const SigninDetailAccess(),
+    LibbookDetailAccess libbookAccess = const LibbookDetailAccess(),
     this.onPrepareLibraryLoanRenewWrite,
-    this.onPrepareCgyySubmitWrite,
-    this.onPrepareEvaluationWrite,
-    this.onPrepareYgdkSubmitWrite,
-    this.onPrepareSpocSubmitWrite,
-    this.onPickSpocSubmitFile,
-    this.onPickYgdkPhoto,
-    this.onCaptureYgdkPhoto,
-    this.spocFilesAccess,
+    this.evaluationAccess = const EvaluationDetailAccess(),
+    AssignmentDetailAccess assignmentAccess = const AssignmentDetailAccess(),
+    this.courseHub,
+    this.onNeedCourseHub,
+    this.onLeaveCourseHub,
+    this.onRefreshCourseHub,
+    this.onSetJudgeLink,
     this.onDiscardWriteIntent,
     this.onCommitWrite,
-    this.onWriteSuccess,
-    this.onVerifyCgyyReceipt,
-    this.onVerifyCgyyCancellation,
-    this.onRefreshEvaluationAfterWrite,
-    this.onRefreshYgdkAfterWrite,
     super.key,
-  });
+  }) : scheduleAccess = scheduleAccess,
+       assignmentAccess = assignmentAccess,
+       libbookAccess = libbookAccess,
+       ygdkAccess = ygdkAccess,
+       cgyyAccess = cgyyAccess;
   final UserSummary? user;
   final Clock? homeClock;
   final Map<FeatureId, FeatureSnapshot> snapshots;
-  final FeatureSnapshot? ygdkRecordsReadback;
+  final YgdkDetailAccess ygdkAccess;
+  final CgyyDetailAccess cgyyAccess;
   final HomeState? homeState;
   final ValueChanged<bool>? onHomeVisibilityChanged;
   final Future<void> Function()? onRefreshHome;
   final Future<void> Function(FeatureId)? onRetryHomeSource;
-  final ValueChanged<YgdkReminderSettings?>? onHomeReminderChanged;
   final int agendaEpoch;
   final ConnectionMode? agendaSchoolRoute;
   final AgendaAccess agenda;
-  final Future<YgdkReminderSettings> Function()? onLoadYgdkReminder;
-  final Future<void> Function(YgdkReminderSettings)? onSaveYgdkReminder;
   final Future<BykcCourseFilters?> Function()? onLoadBykcFilters;
   final Future<void> Function(BykcCourseFilters)? onSaveBykcFilters;
   final Map<String, String> placePreferences;
@@ -208,12 +205,7 @@ class UbaaMainShell extends StatefulWidget {
 
   final CampusAccountService? campusAccountService;
   final BhpanService? bhpanService;
-  final CloudPrintService? cloudPrintService;
-  final Future<List<PrintSource>> Function()? onPickPrintFiles;
-  final Future<PrintDownloadFolder?> Function(bool Function())?
-  onPickPrintFolder;
-  final PrintPdfPreview? onPreviewScanPdf;
-  final PrintPdfRenderer? onRenderScanPdf;
+  final CloudPrintAccess? cloudPrintService;
   final Future<BhpanLocalFile?> Function()? onPickBhpanFile;
   final Future<BhpanDownloadDestination?> Function(String, bool Function())?
   onPickBhpanDownload;
@@ -240,16 +232,8 @@ class UbaaMainShell extends StatefulWidget {
   final bool canClearBusinessCache;
   final Future<CacheUsageSummary> Function(String)? onReadCacheUsage;
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
-  final Future<FeatureResult> Function(bool forceRefresh)? onLoadAcademicTerms;
-  final Future<FeatureResult> Function(bool forceRefresh)? onLoadExamTerms;
-  final Future<FeatureResult> Function(String term, bool forceRefresh)?
-  onLoadAcademicWeeks;
-  final Map<String, ScheduleImportState> scheduleImports;
-  final Future<void> Function(String)? onSaveScheduleSemester;
-  final ValueChanged<String>? onCancelScheduleImport;
-  final Future<FeatureResult> Function(bool forceRefresh)? onLoadCgyyPurposes;
-  final Future<CgyyReservationDefaults?> Function()? onLoadCgyyDefaults;
-  final Future<void> Function(CgyyReservationDefaults)? onSaveCgyyDefaults;
+  final ExamDetailAccess examAccess;
+  final ScheduleDetailAccess scheduleAccess;
   final Future<String?> Function()? onLoadAppVersion;
   final IhomeService? ihomeService;
   final ReadHealthCloud? healthCloudRead;
@@ -260,15 +244,10 @@ class UbaaMainShell extends StatefulWidget {
   final LibraryLoansReader? readLibraryLoans;
   final Set<String> pendingLibraryLoans;
   final LibraryLoanRenewStarter? onRecheckLibraryLoan;
-  final GradesAggregateLoader? onLoadAllGrades;
-  final GradeScoreNotice? gradeScoreNotice;
-  final ConnectionMode? gradeCheckRoute;
-  final VoidCallback? onConsumeGradeNotice;
+  final GradesDetailAccess gradesAccess;
   final List<ConnectionMode> activeRoutes;
 
   final String Function()? onReadDiagnostics;
-  final CgyyLockDisplayOpen? onOpenLockDisplay;
-  final CgyyLockDisplayRead? onReadLockDisplay;
   final WriteState writeState;
   final WritePreparationRunner? onRunWritePrepare;
   final WriteCancellationRunner? onCancelWrite;
@@ -278,40 +257,68 @@ class UbaaMainShell extends StatefulWidget {
   final Future<WriteIntent> Function(WriteOperation operation, int courseId)?
   onPrepareBykcWrite;
   final BykcSignPreparer? onPrepareBykcSignWrite;
-  final SigninPreparer? onPrepareSigninWrite;
-  final SigninCourseQrFetcher? onFetchSigninQr;
-  final SigninQrImageSaver? onSaveSigninQr;
-  final SigninStatusChecker? onCheckSigninStatus;
-  final CgyyCancelPreparer? onPrepareCgyyCancelWrite;
-  final LibbookReservePreparer? onPrepareLibbookReserveWrite;
-  final LibbookCancelPreparer? onPrepareLibbookCancelWrite;
+  final SigninDetailAccess signinAccess;
+  final LibbookDetailAccess libbookAccess;
   final LibraryLoanRenewPreparer? onPrepareLibraryLoanRenewWrite;
-  final CgyyReservationPreparer? onPrepareCgyySubmitWrite;
-  final EvaluationSubmitPreparer? onPrepareEvaluationWrite;
-  final YgdkSubmitPreparer? onPrepareYgdkSubmitWrite;
-  final SpocSubmitPreparer? onPrepareSpocSubmitWrite;
-  final SpocSubmitFilePicker? onPickSpocSubmitFile;
-  final YgdkPhotoPicker? onPickYgdkPhoto;
+  final EvaluationDetailAccess evaluationAccess;
+  final AssignmentDetailAccess assignmentAccess;
 
-  /// SPOC 附件、我的提交与课件的读取和下载；未接线的宿主为 null。
-  final SpocFilesAccess? spocFilesAccess;
-  final YgdkPhotoPicker? onCaptureYgdkPhoto;
+  final ValueListenable<CourseHubSnapshot>? courseHub;
+  final VoidCallback? onNeedCourseHub;
+  final VoidCallback? onLeaveCourseHub;
+  final Future<void> Function()? onRefreshCourseHub;
+  final SetJudgeLink? onSetJudgeLink;
   final WriteIntentDiscarder? onDiscardWriteIntent;
   final Future<WriteCommitResult> Function(String intentId)? onCommitWrite;
-  final WriteSuccessHandler? onWriteSuccess;
-
-  final CgyyReceiptVerifier? onVerifyCgyyReceipt;
-  final CgyyCancellationVerifier? onVerifyCgyyCancellation;
-  final EvaluationSubmissionRefresher? onRefreshEvaluationAfterWrite;
-  final YgdkSubmissionRefresher? onRefreshYgdkAfterWrite;
 
   @override
   State<UbaaMainShell> createState() => _UbaaMainShellState();
 }
 
-class _UbaaMainShellState extends State<UbaaMainShell> {
+abstract class WidgetNavigationState extends State<UbaaMainShell> {
+  Future<void> openWidget(
+    WidgetLaunch target,
+    Future<WeekPresentation?> Function(DateTime) weekOn,
+    bool Function() isCurrent,
+  );
+}
+
+class _UbaaMainShellState extends WidgetNavigationState {
+  @override
+  Future<void> openWidget(
+    WidgetLaunch target,
+    Future<WeekPresentation?> Function(DateTime) weekOn,
+    bool Function() isCurrent,
+  ) async {
+    final scope = _contentEpoch;
+    final navigation = ++_navigationGeneration;
+    bool current() =>
+        mounted &&
+        isCurrent() &&
+        scope == _contentEpoch &&
+        navigation == _navigationGeneration &&
+        !_writeBusy;
+    if (!current() || target.target == 'home') return;
+    switch (target.target) {
+      case 'schedule' || 'feature':
+        final nav =
+            target.navigation ?? await target.scheduleNavigation(weekOn);
+        if (!current()) return;
+        _utilityPage = null;
+        _hubPage = null;
+        if (nav != null) {
+          _openHomeNavigation(nav);
+        } else {
+          _openFeatureList(FeatureId.schedule);
+        }
+      case 'agendaTodo' || 'agenda':
+        _openAgenda(target.date);
+    }
+  }
+
   // 页面内容只随账号、路线策略和明确清理变化；网络请求代次独立推进。
   int _contentEpoch = 0;
+  int _navigationGeneration = 0;
   Object get _pageContentScope => (
     widget.cacheAccountId ?? widget.user?.accountScope ?? widget.user?.username,
     widget.routePolicy,
@@ -323,20 +330,75 @@ class _UbaaMainShellState extends State<UbaaMainShell> {
     setState(() => _recentFeatures = value);
   }
 
+  Future<void> _loadRecentFeatures() {
+    final generation = _accountGeneration;
+    final revision = _recentRevision;
+    return loadShellRecentFeatures(
+      load: widget.onLoadRecentFeatures,
+      save: widget.onSaveRecentFeatures,
+      isCurrent: () =>
+          mounted &&
+          generation == _accountGeneration &&
+          revision == _recentRevision,
+      currentFeatures: () => _recentFeatures,
+      apply: _setRecentFeatures,
+    );
+  }
+
+  void _recordFeatureVisit(FeatureId feature) => recordShellFeatureVisit(
+    feature: feature,
+    currentFeatures: _recentFeatures,
+    apply: _setRecentFeatures,
+    save: widget.onSaveRecentFeatures,
+  );
+
+  void _updatePlaces(UbaaMainShell oldWidget, bool accountChanged) =>
+      syncShellPlaces(
+        _places,
+        widget.placePreferences,
+        reset:
+            accountChanged ||
+            oldWidget.placePreferences != widget.placePreferences,
+      );
+
+  void _savePlace(String key, String value) =>
+      saveShellPlace(_places, widget.onSavePlacePreference, key, value);
+
+  void _saveHomeShortcuts(String value) {
+    if (!mounted) return;
+    setState(() => _savePlace(UiPlaceKeys.homeShortcuts, value));
+  }
+
   YgdkReminderSettings? _reminderSettings;
   final _ygdkSchedule = YgdkScheduleCheck();
   bool? _publishedReminderEnabled;
+  AccountScope _accountScope = AccountScope.initial;
 
   String? _reminderError;
   int _reminderRevision = 0;
-  BykcCourseFilters _bykcFilters = const BykcCourseFilters.defaults();
-  String? _bykcFilterError;
-  int _bykcFilterRevision = 0;
-  void _setBykcFilterState(BykcCourseFilters value, String? error) {
-    setState(() {
-      _bykcFilters = value;
-      _bykcFilterError = error;
-    });
+  final _bykcPrefs = BykcFilterPreferences();
+
+  Future<void> _loadBykcFilters() {
+    final generation = _accountGeneration;
+    return _bykcPrefs.load(
+      reader: widget.onLoadBykcFilters,
+      isCurrentAccount: () => mounted && generation == _accountGeneration,
+      notify: () {
+        if (mounted) setState(() {});
+      },
+    );
+  }
+
+  Future<void> _saveBykcFilters(BykcCourseFilters value) {
+    final generation = _accountGeneration;
+    return _bykcPrefs.save(
+      next: value,
+      writer: widget.onSaveBykcFilters,
+      isCurrentAccount: () => mounted && generation == _accountGeneration,
+      notify: () {
+        if (mounted) setState(() {});
+      },
+    );
   }
 
   late int _selectedIndex;
@@ -354,6 +416,7 @@ class _UbaaMainShellState extends State<UbaaMainShell> {
   late final _places = <String, String>{...widget.placePreferences};
   bool _cgyyOnlyAvailable = true;
   final Set<FeatureId> _visitedFeatures = <FeatureId>{};
+  FeatureId? _lastOpenedFeature;
   int _accountGeneration = 0;
   final _bhpanModalScope = ValueNotifier<int>(0);
   final _bhpanBack = BhpanBackHandle();
@@ -372,41 +435,56 @@ class _UbaaMainShellState extends State<UbaaMainShell> {
   late final _campusLoader = CampusAccountLoader(
     service: widget.campusAccountService,
     now: () => (widget.homeClock ?? clock).now(),
-    changed: () {
-      if (mounted) setState(() {});
-    },
+    changed: () => mounted ? setState(() {}) : null,
   );
+  void _updateShell(VoidCallback change) => setState(change);
+  CourseHubPage? _hubPage;
+  String? _courseKey, _courseTerm;
+  bool get _hubVisible =>
+      _selectedIndex == UiDestination.study.index &&
+      _utilityPage == null &&
+      _openedFeature == null;
+
   void _changeNavigation(VoidCallback change, {String? openedFeature}) {
-    setState(change);
+    _navigationGeneration++;
+    _widgetAgendaDate = null;
+    final wasVisible = _hubVisible;
+    _updateShell(change);
+    if (wasVisible != _hubVisible) {
+      (_hubVisible ? widget.onNeedCourseHub : widget.onLeaveCourseHub)?.call();
+    }
     if (openedFeature != null) widget.onFeatureOpened?.call(openedFeature);
   }
 
   int _lockRefreshRevision = 0;
   void _refreshLockDisplay() => setState(() => _lockRefreshRevision++);
   final Map<FeatureId, GlobalKey<FeatureReadNavigatorState>> _readPageKeys = {};
-  bool _homeSigninActive = false;
   WriteOperation? _directWriteActive;
   void _setDirectWriteActive(WriteOperation? operation) =>
       setState(() => _directWriteActive = operation);
   (WriteOperation, int)? _bykcWriteActive;
   void _setBykcWriteActive((WriteOperation, int)? action) =>
       setState(() => _bykcWriteActive = action);
-  void _setHomeSigninActive(bool active) =>
-      setState(() => _homeSigninActive = active);
   @override
   void initState() {
     super.initState();
     _selectedIndex = widget.initialDestination.index;
+    if (_selectedIndex == UiDestination.study.index)
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _hubVisible) widget.onNeedCourseHub?.call();
+      });
     _tabPager = PageController(keepPage: false);
     _checkYgdkSchedule();
     unawaited(_loadReminderSettings());
     unawaited(_loadBykcFilters());
     unawaited(_loadRecentFeatures());
-    if (_onMeTab) {
-      WidgetsBinding.instance.addPostFrameCallback(
-        (_) => mounted ? _ensureCampusAccountLoaded() : null,
-      );
-    }
+    if (_onMeTab) _afterCampusFrame(_ensureCampusAccountLoaded);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _updateCampusArea();
   }
 
   @override
@@ -434,32 +512,23 @@ class _UbaaMainShellState extends State<UbaaMainShell> {
         oldWidget.routePolicy != widget.routePolicy ||
         !identical(oldWidget.bhpanService, widget.bhpanService))
       _bhpanModalScope.value++;
-    if (accountChanged ||
-        oldWidget.routePolicy != widget.routePolicy ||
-        oldWidget.businessCacheEpoch != widget.businessCacheEpoch ||
-        !identical(
-          oldWidget.campusAccountService,
-          widget.campusAccountService,
-        )) {
-      _resetCampusAccount(keepContent: !contentChanged);
-      if (_onMeTab) {
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => mounted ? _ensureCampusAccountLoaded() : null,
-        );
-      }
+    final oldCampus = oldWidget.campusAccountService;
+    final campusChanged =
+        contentChanged || !identical(oldCampus, widget.campusAccountService);
+    if (campusChanged) _resetCampusAccount(keepContent: !contentChanged);
+    if ((_onMeTab || _campusLoader.campusRefreshPending) &&
+        (campusChanged || oldWidget.connecting && !widget.connecting)) {
+      _afterCampusFrame(_ensureCampusAccountLoaded);
     }
-    if (oldWidget.connecting && !widget.connecting && _onMeTab) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _ensureCampusAccountLoaded();
-      });
-    }
-    if (accountChanged ||
-        oldWidget.routePolicy != widget.routePolicy ||
-        oldWidget.businessCacheEpoch != widget.businessCacheEpoch) {
+    if (contentChanged) {
+      _hubPage = null;
       _refreshes.clear();
       _readPageKeys[FeatureId.bykc]?.currentState?.cancelBykcCourseWrite();
     }
     if (accountChanged) {
+      _widgetAgendaDate = null;
+      _widgetDateRequest = 0;
+      _agendaTodoRequest = 0;
       _tabPager.dispose();
       _tabPager = PageController(initialPage: _selectedIndex, keepPage: false);
       _accountGeneration++;
@@ -468,24 +537,25 @@ class _UbaaMainShellState extends State<UbaaMainShell> {
       _reminderRevision++;
       unawaited(_loadReminderSettings());
       _visitedFeatures.clear();
+      _lastOpenedFeature = null;
       _readPageKeys.clear();
       _readDepths.clear();
       _openedFeature = null;
       _utilityPage = null;
       _visiblePage.value = null;
-    }
-    if (accountChanged) {
+      if (_hubVisible)
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _hubVisible) widget.onNeedCourseHub?.call();
+        });
       _recentRevision++;
       _recentFeatures = [];
       unawaited(_loadRecentFeatures());
-      _bykcFilters = const BykcCourseFilters.defaults();
-      _bykcFilterError = null;
-      _bykcFilterRevision++;
+      _bykcPrefs.reset();
       unawaited(_loadBykcFilters());
     } else if (oldWidget.localPreferencesRevision !=
         widget.localPreferencesRevision) {
       _recentRevision++;
-      _bykcFilterRevision++;
+      _bykcPrefs.bumpRevision();
       _reminderRevision++;
       unawaited(_loadRecentFeatures());
       unawaited(_loadBykcFilters());
@@ -498,9 +568,9 @@ class _UbaaMainShellState extends State<UbaaMainShell> {
   }
 
   void _openGradeNotice() {
-    final notice = widget.gradeScoreNotice;
+    final notice = widget.gradesAccess.scoreNotice;
     if (notice == null) return;
-    widget.onConsumeGradeNotice?.call();
+    widget.gradesAccess.consumeNotice?.call();
     _openHomeNavigation(gradeNoticeTarget(notice));
   }
 
@@ -524,6 +594,7 @@ class _UbaaMainShellState extends State<UbaaMainShell> {
 
   @override
   void dispose() {
+    if (_hubVisible) widget.onLeaveCourseHub?.call();
     _ygdkSchedule.dispose();
     _campusLoader.dispose();
     _bhpanModalScope.value++;
@@ -537,191 +608,40 @@ class _UbaaMainShellState extends State<UbaaMainShell> {
   }
 
   int _agendaTodoRequest = 0;
+  DateTime? _widgetAgendaDate;
+  int _widgetDateRequest = 0;
   static const _tabs = UiDestination.values;
 
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 600;
-    const maxContentWidth = UbaaTheme.pageMaxWidth;
-    if (_openedFeature case final feature?) _visitedFeatures.add(feature);
-    final pages = _visitedFeatures.toList(growable: false);
-    final body = IndexedStack(
-      key: ValueKey<int>(_accountGeneration),
-      index: _openedFeature == null ? 0 : pages.indexOf(_openedFeature!) + 1,
-      children: <Widget>[
-        TickerMode(enabled: _openedFeature == null, child: _buildTab(context)),
-        for (final feature in pages)
-          TickerMode(
-            key: ValueKey<FeatureId>(feature),
-            enabled: _openedFeature == feature,
-            child: TooltipVisibility(
-              visible: _openedFeature == feature,
-              child: _buildFeaturePage(feature),
-            ),
-          ),
-      ],
-    );
     final touchRefresh = uiIsTouchPlatform(context);
-    final refreshPage = _openedFeature != null
-        ? () => _refreshFeature(_openedFeature!)
-        : _utilityPage == null && _selectedIndex == 0
-        ? _refreshHome
-        : _onMeTab && widget.campusAccountService != null
-        ? _refreshCampusAccount
-        : null;
-    // 宽屏侧栏直接列出“关于”，它与分类同级，不显示返回。
-    final atRoot =
-        _openedFeature == null &&
-        (_utilityPage == null || (wide && _utilityPage == '关于'));
-    final header = AppBar(
-      centerTitle: false,
-      toolbarHeight: wide ? 72 : 64,
-      // 分类根页用大标题；进入功能、详情等下一级后标题小一号，层级更清楚，
-      // 也给右上角的校区切换与更新状态留出空间。
-      titleTextStyle: atRoot
-          ? null
-          : Theme.of(
-              context,
-            ).appBarTheme.titleTextStyle?.copyWith(fontSize: 20),
-      automaticallyImplyLeading: false,
-      // 下一级页面的标题紧跟返回箭头。
-      titleSpacing: !atRoot
-          ? 4
-          : wide
-          ? UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width)
-          : null,
-      title: ValueListenableBuilder<(FeatureSnapshot, String)?>(
-        valueListenable: _visiblePage,
-        builder: (context, page, _) => Text(
-          _openedFeature == FeatureId.schedule
-              ? '课表'
-              : _openedFeature != null
-              ? (page?.$1.feature == _openedFeature
-                    ? page!.$2
-                    : _openedFeature!.title)
-              : (_utilityPage ??
-                    (_selectedIndex == 0 ? '首页' : _tabs[_selectedIndex].label)),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-      ),
-      leading: !atRoot
-          ? IconButton(
-              tooltip: '返回',
-              onPressed: _goBack,
-              icon: const Icon(Icons.arrow_back),
-            )
-          : null,
-      actions: <Widget>[
-        if (widget.connectionStatus != null || widget.onCompleteLogin != null)
-          UiConnectionStatusButton(
-            status: widget.connectionStatus,
-            onReconnect: widget.onReconnect,
-            onCompleteLogin: widget.onCompleteLogin,
-          ),
-        if (_openedFeature case final feature?)
-          ValueListenableBuilder<Map<FeatureId, Widget>>(
-            valueListenable: _appBarSlot,
-            builder: (context, slots, _) =>
-                slots[feature] ?? const SizedBox.shrink(),
-          ),
-        if (_openedFeature == FeatureId.schedule)
-          // 文字按钮比日历图标更不易被误认为“选日期”。
-          Tooltip(
-            message: '选择学期',
-            child: TextButton.icon(
-              onPressed: () => _readPageKeys[FeatureId.schedule]?.currentState
-                  ?.selectScheduleTerm(),
-              iconAlignment: IconAlignment.end,
-              icon: const Icon(Icons.arrow_drop_down),
-              label: const Text('学期'),
-            ),
-          ),
-        _buildSyncStatus(touchRefresh ? null : refreshPage),
-      ],
-    );
+    final refreshPage = _currentRefreshAction();
     final shell = PopScope<void>(
-      canPop: _openedFeature == null && _utilityPage == null,
+      canPop:
+          _openedFeature == null && _utilityPage == null && _hubPage == null,
       onPopInvokedWithResult: (didPop, _) {
         if (!didPop) _goBack();
       },
-      child: Scaffold(
-        // 保持内容父层级与 key 稳定，宽窄切换不销毁已访问页面。
-        body: UiAppBarSlot(
+      // 创建按钮叠在页面里；占位让浮动提示排在当前可见的创建按钮上方。
+      child: UiCreateButtonHost(
+        builder: (_, createButton) => UiAppBarSlot(
           slot: _appBarSlot,
+          isAlive: () => mounted,
           child: UiBusyScope(
             busy: _pageBusy,
             child: UiPlaceMemory(
               values: _places,
               onChanged: _savePlace,
-              child: Row(
-                children: <Widget>[
-                  if (wide) homeRailScroll(context, _buildRailContent(context)),
-                  Expanded(
-                    key: const ValueKey<String>('feature-pages'),
-                    child: Column(
-                      children: [
-                        if (_selectedIndex != UiDestination.agenda.index ||
-                            _openedFeature != null ||
-                            _utilityPage != null)
-                          Center(
-                            child: ConstrainedBox(
-                              constraints: BoxConstraints(
-                                maxWidth: maxContentWidth,
-                              ),
-                              child: header,
-                            ),
-                          ),
-                        Expanded(
-                          child: ScrollGutters(
-                            maxWidth: maxContentWidth,
-                            child: SafeArea(
-                              top: false,
-                              bottom: wide,
-                              child: ValueListenableBuilder<int>(
-                                valueListenable: _depthRevision,
-                                child: body,
-                                builder: (context, _, child) {
-                                  final depth = atRoot
-                                      ? 0
-                                      : _utilityPage != null
-                                      ? 1
-                                      : _readDepths[_openedFeature] ?? 1;
-                                  return UiPageTransition(
-                                    pageKey: (
-                                      _openedFeature,
-                                      _utilityPage,
-                                      depth,
-                                    ),
-                                    order: depth,
-                                    onBack:
-                                        touchRefresh &&
-                                            !atRoot &&
-                                            widget.writeState.intent == null
-                                        ? _goBack
-                                        : null,
-                                    child: child!,
-                                  );
-                                },
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
+              child: _buildTwoLayerShell(
+                context,
+                wide: wide,
+                touchRefresh: touchRefresh,
+                createButton: createButton,
               ),
             ),
           ),
         ),
-        bottomNavigationBar: wide
-            ? null
-            : uiShellBottomBar(
-                context,
-                selectedIndex: _selectedIndex,
-                onSelectTab: _selectTab,
-              ),
       ),
     );
     return touchRefresh ? shell : withRefreshShortcuts(shell, refreshPage);

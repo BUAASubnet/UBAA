@@ -14,6 +14,7 @@ mod lifecycle;
 pub(crate) mod preparation_error;
 mod prepare;
 pub mod readback;
+pub mod signin;
 pub mod spoc;
 mod support;
 

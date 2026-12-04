@@ -426,22 +426,18 @@ pub(super) fn validate_bykc_sign_request(
     request: &BridgeBykcSignCourseRequest,
 ) -> Result<(), BridgeError> {
     validate_id(request.course_id)?;
-    if !matches!(request.sign_type, 1 | 2) {
+    if !matches!(
+        request.sign_type,
+        domain::BykcSignRequest::SIGN_IN | domain::BykcSignRequest::SIGN_OUT
+    ) {
         return Err(invalid_input("sign type must be 1 or 2"));
     }
-    match (request.lat, request.lng) {
-        (None, None) => Ok(()),
-        (Some(lat), Some(lng))
-            if lat.is_finite()
-                && lng.is_finite()
-                && (-90.0..=90.0).contains(&lat)
-                && (-180.0..=180.0).contains(&lng) =>
-        {
-            Ok(())
-        }
-        _ => Err(invalid_input(
+    if domain::BykcSignRequest::valid_coordinates(request.lat, request.lng) {
+        Ok(())
+    } else {
+        Err(invalid_input(
             "latitude and longitude must be supplied together and be valid",
-        )),
+        ))
     }
 }
 
@@ -656,7 +652,7 @@ pub(super) fn validate_ygdk_request(request: &BridgeYgdkSubmitRequest) -> Result
     if photo.bytes.is_empty() {
         return Err(invalid_input("photo is empty"));
     }
-    if photo.bytes.len() > 10 * 1024 * 1024 {
+    if photo.bytes.len() > domain::YgdkPhotoUpload::MAX_BYTES {
         return Err(invalid_input("photo exceeds the 10 MiB limit"));
     }
     validate_photo_file_name(&photo.file_name)?;
@@ -667,14 +663,7 @@ pub(super) fn validate_ygdk_request(request: &BridgeYgdkSubmitRequest) -> Result
 }
 
 fn validate_photo_file_name(value: &str) -> Result<(), BridgeError> {
-    if value != value.trim()
-        || value.is_empty()
-        || value.chars().count() > 128
-        || matches!(value, "." | "..")
-        || value
-            .chars()
-            .any(|ch| ch.is_control() || matches!(ch, '/' | '\\' | '"'))
-    {
+    if !domain::YgdkPhotoUpload::is_valid_file_name(value) {
         return Err(invalid_input("photo file name is invalid"));
     }
     Ok(())
@@ -688,30 +677,7 @@ fn validate_photo_mime_type(value: &str) -> Result<(), BridgeError> {
 }
 
 pub(super) fn is_valid_photo_mime_type(value: &str) -> bool {
-    value
-        .strip_prefix("image/")
-        .is_some_and(|subtype| !subtype.is_empty() && subtype.bytes().all(is_http_token_byte))
-}
-
-fn is_http_token_byte(value: u8) -> bool {
-    value.is_ascii_alphanumeric()
-        || matches!(
-            value,
-            b'!' | b'#'
-                | b'$'
-                | b'%'
-                | b'&'
-                | b'\''
-                | b'*'
-                | b'+'
-                | b'-'
-                | b'.'
-                | b'^'
-                | b'_'
-                | b'`'
-                | b'|'
-                | b'~'
-        )
+    domain::YgdkPhotoUpload::is_valid_mime_type(value)
 }
 
 pub(super) fn map_ygdk_request(
@@ -742,7 +708,7 @@ pub(super) fn validate_cgyy_request(
     if request.selections.is_empty() {
         return Err(invalid_input("至少选择一个预约时段"));
     }
-    if request.selections.len() > 2 {
+    if request.selections.len() > domain::CgyyReservationSubmitRequest::MAX_SELECTIONS {
         return Err(invalid_input("同次预约最多选择两个时段"));
     }
     let first_space = request.selections[0].space_id;

@@ -91,6 +91,11 @@ pub struct BhpanShareSettings {
     pub permissions: Vec<BhpanPermission>,
 }
 
+impl BhpanShareSettings {
+    /// 来源用此值表示访问次数不限。
+    pub const UNLIMITED_TIMES: i64 = -1;
+}
+
 /// 分享的安全投影。链接只由显式交付方法取得。
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct BhpanShare {

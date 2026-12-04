@@ -11,6 +11,8 @@ void _registerBootstrapTests() {
     final events = <String>[];
     final vault = MemoryCredentialVault();
     final picker = MemoryPhotoPicker();
+    final scanner = MemoryQrScanner();
+    GlobalKey<NavigatorState>? navigatorKey;
     final permissions = MemoryPermissionGateway();
     final locations = MemoryLocationProvider();
     Widget? launched;
@@ -27,13 +29,15 @@ void _registerBootstrapTests() {
         events.add('hello');
         return 'UBAA FRB 2.13.0 ready';
       },
-      createCapabilities: () async {
+      createCapabilities: (key) async {
+        navigatorKey = key;
         events.add('capabilities:start');
         await Future<void>.delayed(Duration.zero);
         events.add('capabilities:end');
         return PlatformCapabilities(
           credentialVault: vault,
           photoPicker: picker,
+          qrScanner: scanner,
           permissionGateway: permissions,
           locationProvider: locations,
         );
@@ -56,9 +60,12 @@ void _registerBootstrapTests() {
     ]);
     final host = launched! as UbaaAppHost;
     expect(host.credentialVault, same(vault));
-    expect(host.photoPicker, same(picker));
-    expect(host.permissionGateway, same(permissions));
-    expect(host.locationProvider, same(locations));
+    expect(host.media.photoPicker, same(picker));
+    expect(host.media.qrScanner, same(scanner));
+    expect(navigatorKey, isNotNull);
+    expect(host.navigatorKey, same(navigatorKey));
+    expect(host.media.permissionGateway, same(permissions));
+    expect(host.media.locationProvider, same(locations));
   });
 
   test('SDK 初始化失败时不探测 hello、不创建能力并向上传播', () async {
@@ -77,7 +84,7 @@ void _registerBootstrapTests() {
           events.add('hello');
           return 'UBAA FRB 2.13.0 ready';
         },
-        createCapabilities: () async {
+        createCapabilities: (_) async {
           events.add('capabilities');
           return fixtureCapabilities();
         },
@@ -100,7 +107,7 @@ void _registerBootstrapTests() {
           events.add('hello');
           return 'unexpected';
         },
-        createCapabilities: () async {
+        createCapabilities: (_) async {
           events.add('capabilities');
           return fixtureCapabilities();
         },
@@ -123,7 +130,7 @@ void main() {
       ensureFlutterInitialized: () {},
       initializeSdk: () => gate.future,
       debugHello: () => 'UBAA FRB 2.13.0 ready',
-      createCapabilities: () async {
+      createCapabilities: (_) async {
         capabilities++;
         return fixtureCapabilities();
       },
@@ -153,7 +160,7 @@ void main() {
             if (phase == 'Bridge 自检') throw failure;
             return 'UBAA FRB 2.13.0 ready';
           },
-          createCapabilities: () async {
+          createCapabilities: (_) async {
             if (phase == '平台能力初始化') throw failure;
             return fixtureCapabilities();
           },
@@ -182,7 +189,7 @@ void main() {
         ensureFlutterInitialized: () {},
         initializeSdk: () async => sdkCalls++,
         debugHello: () => 'UBAA FRB 2.13.0 ready',
-        createCapabilities: () async {
+        createCapabilities: (_) async {
           if (++capabilityCalls == 1) throw const SecureMaterialException();
           final base = fixtureCapabilities();
           return PlatformCapabilities(
@@ -216,7 +223,7 @@ void main() {
         ensureFlutterInitialized: () {},
         initializeSdk: () async {},
         debugHello: () => 'UBAA FRB 2.13.0 ready',
-        createCapabilities: () async =>
+        createCapabilities: (_) async =>
             throw const MaterialTransactionUnrecoverable(),
         runApplication: apps.add,
       ),

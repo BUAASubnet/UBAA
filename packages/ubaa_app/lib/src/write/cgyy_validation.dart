@@ -32,7 +32,7 @@ CgyySubmitInput validateCgyySubmitInput(CgyySubmitInput input) {
 List<CgyyReserveAction> _validateCgyyReserveActions(
   List<CgyyReserveAction> actions,
 ) {
-  if (actions.isEmpty || actions.length > 2) {
+  if (actions.isEmpty || actions.length > CgyySubmitInput.maxSelections) {
     throw const BackendException(UbaaErrorCode.invalidInput);
   }
   final normalized = actions
@@ -61,13 +61,7 @@ List<CgyyReserveAction> _validateCgyyReserveActions(
     throw const BackendException(UbaaErrorCode.invalidInput);
   }
   final first = normalized.first;
-  if (normalized.any(
-    (action) =>
-        action.venueSiteId != first.venueSiteId ||
-        action.reservationDate != first.reservationDate ||
-        action.spaceId != first.spaceId ||
-        action.venueSpaceGroupId != first.venueSpaceGroupId,
-  )) {
+  if (normalized.any((action) => !first.sameReservationTarget(action))) {
     throw const BackendException(UbaaErrorCode.invalidInput);
   }
   final timeIds = normalized.map((action) => action.timeId).toSet();

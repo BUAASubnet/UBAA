@@ -1,0 +1,83 @@
+//! 单次扫码准备材料，仅在 Core 内存中保留。
+use super::super::{
+    RouteResolution, Routed, RoutedError, RoutedResult, SharedAccountGuard, UbaaClient,
+};
+use crate::{domain::ReadonlyFeature, error::UbaaError, features::signin};
+
+/// 绑定准备时账号、认证代次及路线的单次扫码材料。丢弃即释放。
+pub struct PreparedSigninScan {
+    material: signin::PreparedScan,
+    resolution: RouteResolution,
+    route_generation: u64,
+    authentication_generation: uuid::Uuid,
+    account: Option<SharedAccountGuard>,
+}
+
+impl std::fmt::Debug for PreparedSigninScan {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PreparedSigninScan").finish_non_exhaustive()
+    }
+}
+
+impl UbaaClient {
+    /// 打开扫码界面前完成原生授权、业务登录和签名材料准备。
+    /// # Errors
+    /// 路线、账号或上游准备失败时不签发材料。
+    pub async fn prepare_signin_scan(&mut self) -> RoutedResult<PreparedSigninScan> {
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Signin, None)
+            .await?;
+        let ibuaa = self.ibuaa.clone();
+        let runtime = self.runtime_for(resolution.mode);
+        let result = signin::prepare_scan_signin(runtime, &ibuaa).await;
+        let authentication_generation = runtime.authentication_generation();
+        let material = self.finish_routed(resolution, result)?.data;
+        let prepared = PreparedSigninScan {
+            material,
+            resolution,
+            authentication_generation,
+            route_generation: self.route_generation,
+            account: self.shared_account_guard(),
+        };
+        Ok(Routed {
+            data: prepared,
+            resolution,
+        })
+    }
+
+    /// 消费本次准备材料，按原账号与路线提交一次；不重新取材料。
+    /// # Errors
+    /// 准备后的账号、认证或路线变化会阻止发送。发送后失败不重试。
+    pub async fn commit_signin_scan(
+        &mut self,
+        prepared: PreparedSigninScan,
+        qr_content: &str,
+    ) -> RoutedResult<crate::domain::SigninActionResult> {
+        let resolution = prepared.resolution;
+        let invalid = || RoutedError {
+            error: UbaaError::invalid_input("扫码准备已失效，请重新打开扫码"),
+            resolution: Some(resolution),
+        };
+        let same_account = match (&prepared.account, &self.shared_account_guard()) {
+            (None, None) => true,
+            (Some(old), Some(current)) => old.same_scope(current),
+            _ => false,
+        };
+        if self.route_generation != prepared.route_generation || !same_account {
+            return Err(invalid());
+        }
+        self.resolve_write_route(ReadonlyFeature::Signin, Some(resolution.mode))
+            .await?;
+        let qr = Self::parse_signin_scan_qr(qr_content).map_err(|error| RoutedError {
+            error,
+            resolution: Some(resolution),
+        })?;
+        let runtime = self.runtime_for(resolution.mode);
+        if runtime.authentication_generation() != prepared.authentication_generation {
+            return Err(invalid());
+        }
+        runtime.begin_non_idempotent_operation();
+        let result = signin::commit_scan_signin(runtime, prepared.material, &qr).await;
+        self.finish_routed_write(resolution, result)
+    }
+}

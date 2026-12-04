@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:clock/clock.dart';
 import 'package:flutter/foundation.dart';
 import 'package:meta/meta.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -24,15 +25,13 @@ mixin ControllerHomeSources on ControllerState {
   Future<FeatureResult?> internalReadCachedHomeDay(String date) async {
     final day = homeParseDate(date);
     if (day == null) return null;
-    return _cachedHomeCalendar(this, day, includeCourses: true);
+    return _liveHomeScheduleDay(this, day) ??
+        await _cachedHomeCalendar(this, day, includeCourses: true);
   }
 
   @internal
   Future<void> internalWaitHomeSchoolCache() async {
-    await internalReadCaches
-        .home
-        ?.entries[HomeSupplement.currentWeek]
-        ?.schoolCacheCompletion;
+    await internalReadCaches.homeSchoolCacheCompletion;
   }
 
   @internal
@@ -66,24 +65,22 @@ mixin ControllerHomeSources on ControllerState {
         ),
       );
     }
-    var cache = internalReadCaches.home;
-    if (cache == null ||
-        !identical(cache.backend, backend) ||
-        cache.lifecycle != internalLifecycleEpoch ||
-        cache.epoch != internalReadCacheEpoch) {
-      cache = HomeSupplementCache(
-        backend,
-        internalLifecycleEpoch,
-        internalReadCacheEpoch,
-      );
-      internalReadCaches.home = cache;
-    }
+    final cache = internalReadCaches.homeFor(
+      backend,
+      internalLifecycleEpoch,
+      internalReadCacheEpoch,
+    );
     final previous = cache.entries[source];
-    if (previous != null && (previous.pending || !forceRefresh)) {
+    // 失败和缺失当前周的结果仍可从教务选项恢复。
+    if (previous != null &&
+        (previous.pending || (!forceRefresh && previous.result != null))) {
       return previous.completer.future;
     }
     final entry = HomeSupplementEntry();
     cache.entries[source] = entry;
+    if (source == HomeSupplement.currentWeek) {
+      internalScheduleRefreshAttemptedAt = clock.now();
+    }
     unawaited(
       internalFetchHomeSupplement(
         cache,
@@ -108,7 +105,7 @@ mixin ControllerHomeSources on ControllerState {
         !internalDisposed &&
         internalPhase == AppPhase.home &&
         identical(internalBackend, cache.backend) &&
-        identical(internalReadCaches.home, cache) &&
+        internalReadCaches.ownsHome(cache) &&
         cache.lifecycle == internalLifecycleEpoch &&
         cache.epoch == internalReadCacheEpoch &&
         identical(cache.entries[source], entry);
@@ -151,6 +148,7 @@ mixin ControllerHomeSources on ControllerState {
         result = await internalLoadAcademicWeeks(
           term,
           forceRefresh: forceRefresh,
+          priority: ReadPriority.home,
         );
         if (result.error == null && result.evidence?.complete != false) {
           if (current()) {
@@ -173,24 +171,7 @@ mixin ControllerHomeSources on ControllerState {
               }
             }
           }
-          final weeks = result.details.where((d) {
-            final p = d.presentation;
-            return p is WeekPresentation &&
-                p.current &&
-                p.number > 0 &&
-                p.requestTerm == term &&
-                p.responseTerm == term;
-          }).toList();
-          result = weeks.length == 1
-              ? FeatureResult.success(
-                  details: List.unmodifiable(weeks),
-                  resolvedRoute: result.resolvedRoute,
-                  evidence: result.evidence,
-                )
-              : FeatureResult.empty(
-                  resolvedRoute: result.resolvedRoute,
-                  evidence: result.evidence,
-                );
+          result = _selectCurrentWeekResult(result, term);
         }
       } else {
         result = await internalScheduleAuxiliaryRead(
@@ -238,21 +219,25 @@ mixin ControllerHomeSources on ControllerState {
                 resolvedRoute: result.resolvedRoute,
                 pagination: result.pagination,
               );
-        entry.result = stable;
+        final week =
+            source == HomeSupplement.currentWeek &&
+                stable.evidence?.complete != false
+            ? stable.details.singleOrNull?.presentation
+            : null;
+        if (source != HomeSupplement.currentWeek || week is WeekPresentation) {
+          entry.result = stable;
+        }
         entry.completer.complete(stable);
-        if (source == HomeSupplement.currentWeek &&
-            stable.evidence?.complete != false &&
-            stable.details.length == 1) {
-          final week = stable.details.single.presentation;
-          if (week is WeekPresentation && !canSaveScheduleSemester) {
-            entry.schoolCacheCompletion = _cacheHomeWeek(
+        if (week is WeekPresentation && !canSaveScheduleSemester) {
+          entry.schoolCacheCompletion = Future.microtask(
+            () => _cacheHomeWeek(
               this,
               week,
               stable.resolvedRoute,
               forceRefresh,
               current,
-            );
-          }
+            ),
+          );
         }
         internalAgendaEpoch++;
         internalNotify();
@@ -345,4 +330,23 @@ mixin ControllerHomeSources on ControllerState {
       readContext: context,
     );
   }
+}
+
+FeatureResult _selectCurrentWeekResult(FeatureResult result, String term) {
+  final weeks = result.details.where((d) {
+    final p = d.presentation;
+    if (p is! WeekPresentation || !p.current) return false;
+    final start = homeParseDate(p.startDate);
+    return start != null && homeWeekOn([p], start, term: term) != null;
+  }).toList();
+  return weeks.length == 1
+      ? FeatureResult.success(
+          details: List.unmodifiable(weeks),
+          resolvedRoute: result.resolvedRoute,
+          evidence: result.evidence,
+        )
+      : FeatureResult.empty(
+          resolvedRoute: result.resolvedRoute,
+          evidence: result.evidence,
+        );
 }

@@ -18,6 +18,7 @@ class AgendaDetailContent extends StatefulWidget {
     required this.onSaveNote,
     required this.onHide,
     required this.onOpenSchool,
+    this.onOpenCourse,
     this.busy = false,
     this.modal = false,
     this.displayEnd,
@@ -36,6 +37,7 @@ class AgendaDetailContent extends StatefulWidget {
       onComplete,
       onHide,
       onOpenSchool;
+  final VoidCallback? onOpenCourse;
   final ValueChanged<String> onSaveNote;
   final bool busy;
   @override
@@ -48,8 +50,8 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
   late bool editingNote = savedNote.isNotEmpty;
 
   String when(AgendaEntry entry) {
-    final start = agendaStart(entry),
-        end = widget.displayEnd ?? agendaEnd(entry);
+    final start = agendaCachedStart(entry),
+        end = widget.displayEnd ?? agendaCachedEnd(entry);
     if (entry.timing.kind != AgendaTimingKind.period || start == null)
       return agendaWhen(entry);
     return '${agendaHm(start)} — ${end == null ? '结束时间待定' : agendaHm(end)}';
@@ -81,6 +83,7 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final date = agendaEntryDate(entry);
+    final course = entry.local?.content.courseName?.trim();
     final location = entry.local?.content.location ?? school?.location;
     final (weeks, teacher, other) = school == null
         ? (null, null, null)
@@ -93,7 +96,6 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
         school?.navigation.feature != AgendaFeature.schedule &&
         school?.navigation.feature != AgendaFeature.exam;
     final busy = widget.busy;
-    final danger = OutlinedButton.styleFrom(foregroundColor: colors.error);
     return UiSheetBody(
       title: agendaTitle(entry),
       subtitle: [source, ?weeks].join(' · '),
@@ -107,6 +109,8 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
             when(entry),
           ].join(' · '),
         ),
+        if (course != null && course.isNotEmpty)
+          UiInfoRow(icon: Icons.book_outlined, text: course),
         if (location != null && location.isNotEmpty)
           UiInfoRow(icon: Icons.place_outlined, text: location),
         if (teacher != null)
@@ -154,28 +158,7 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
             ),
         ],
       ],
-      actions: [
-        if (school != null) ...[
-          OutlinedButton(
-            onPressed: busy ? null : widget.onOpenSchool,
-            child: const Text('查看原页面'),
-          ),
-          OutlinedButton(
-            onPressed: busy ? null : widget.onHide,
-            child: Text(entry.hidden ? '恢复显示' : '隐藏事项'),
-          ),
-        ] else ...[
-          OutlinedButton(
-            onPressed: busy ? null : widget.onEdit,
-            child: const Text('编辑事项'),
-          ),
-          OutlinedButton(
-            style: danger,
-            onPressed: busy ? null : widget.onDelete,
-            child: const Text('删除事项'),
-          ),
-        ],
-      ],
+      actions: _buildActions(busy, school, colors),
       primaryAction: completable
           ? FilledButton(
               onPressed: busy ? null : widget.onComplete,
@@ -183,5 +166,42 @@ class _AgendaDetailContentState extends State<AgendaDetailContent> {
             )
           : null,
     );
+  }
+
+  List<Widget> _buildActions(
+    bool busy,
+    SchoolAgendaItem? school,
+    ColorScheme colors,
+  ) {
+    final entry = widget.entry;
+    final danger = OutlinedButton.styleFrom(foregroundColor: colors.error);
+    if (school != null) {
+      return [
+        OutlinedButton(
+          onPressed: busy ? null : widget.onOpenSchool,
+          child: const Text('查看原页面'),
+        ),
+        OutlinedButton(
+          onPressed: busy ? null : widget.onHide,
+          child: Text(entry.hidden ? '恢复显示' : '隐藏事项'),
+        ),
+      ];
+    }
+    return [
+      if (widget.onOpenCourse != null)
+        OutlinedButton(
+          onPressed: busy ? null : widget.onOpenCourse,
+          child: const Text('进入课程'),
+        ),
+      OutlinedButton(
+        onPressed: busy ? null : widget.onEdit,
+        child: const Text('编辑事项'),
+      ),
+      OutlinedButton(
+        style: danger,
+        onPressed: busy ? null : widget.onDelete,
+        child: const Text('删除事项'),
+      ),
+    ];
   }
 }

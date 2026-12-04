@@ -43,7 +43,8 @@ final class YgdkOverview extends FeatureOverview {
     this.goodCount,
     this.records,
   });
-  final int termCount, classifyId, defaultItemId;
+  final int classifyId, defaultItemId;
+  final int? termCount;
   final String classifyName, defaultItemName;
   final int? termId, termTarget, weekCount, weekTarget;
   final int? monthCount, monthTarget, dayCount, goodCount;

@@ -1,0 +1,269 @@
+part of 'detail_list.dart';
+
+extension BykcDetails on _BykcDetailListState {
+  Widget _bykcCourseDetails(
+    BuildContext context,
+    FeatureDetail detail,
+    BykcCoursePresentation course,
+  ) {
+    final theme = Theme.of(context);
+    final select = detail.action<BykcSelectAction>();
+    final deselect = detail.action<BykcDeselectAction>();
+    final status = uiBykcDisplayStatus(course);
+    final canSelect =
+        select?.eligibility == ActionEligibility.allowed &&
+        select!.courseId > 0;
+    final canDeselect =
+        deselect?.eligibility == ActionEligibility.allowed &&
+        deselect!.courseId > 0;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _courseHeading(theme, course, status),
+        ..._courseInformation(course),
+        if (course.selected == true &&
+            detail.actions.isNotEmpty &&
+            detail.readNavigation != null &&
+            widget.onNavigate != null) ...[
+          const SizedBox(height: 12),
+          OutlinedButton.icon(
+            onPressed: !widget.writesEnabled
+                ? null
+                : () => widget.onNavigate!(detail.readNavigation!),
+            icon: const Icon(Icons.fact_check_outlined),
+            label: const Text('查看上课与下课'),
+          ),
+        ],
+        if (widget.onWrite != null) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (select != null && (course.selected != true || canSelect))
+                OutlinedButton.icon(
+                  onPressed: !widget.writesEnabled
+                      ? null
+                      : canSelect
+                      ? () => widget.onWrite!(select.operation, select.courseId)
+                      : null,
+                  icon: _bykcWriteIcon(select.operation, select.courseId),
+                  label: Text(
+                    _bykcWriteLabel(select.operation, select.courseId),
+                  ),
+                ),
+              if (deselect != null && (course.selected != false || canDeselect))
+                OutlinedButton.icon(
+                  onPressed: !widget.writesEnabled
+                      ? null
+                      : canDeselect
+                      ? () => widget.onWrite!(
+                          deselect.operation,
+                          deselect.courseId,
+                        )
+                      : null,
+                  icon: _bykcWriteIcon(deselect.operation, deselect.courseId),
+                  label: Text(
+                    _bykcWriteLabel(deselect.operation, deselect.courseId),
+                  ),
+                ),
+            ],
+          ),
+          if (!canSelect && !canDeselect && status == BykcCourseStatus.full)
+            const Padding(
+              padding: EdgeInsets.only(top: 8),
+              child: Text('该课程人数已满，当前不可选择。'),
+            ),
+        ],
+      ],
+    );
+  }
+
+  Widget _courseHeading(
+    ThemeData theme,
+    BykcCoursePresentation course,
+    BykcCourseStatus status,
+  ) => Card(
+    color: theme.colorScheme.primaryContainer,
+    child: Padding(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            course.courseName,
+            style: theme.textTheme.headlineSmall?.copyWith(
+              color: theme.colorScheme.onPrimaryContainer,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
+          const SizedBox(height: 8),
+          BykcStatusChip(status),
+        ],
+      ),
+    ),
+  );
+
+  List<Widget> _courseInformation(BykcCoursePresentation course) => [
+    const SizedBox(height: 12),
+    BykcSection('基本信息', [
+      BykcInfoLine('教师', course.courseTeacher),
+      BykcInfoLine('地点', course.coursePosition),
+      ...bykcCourseCountLines(course),
+      BykcInfoLine('类别', course.categoryDisplayName),
+      ...uiBykcContactFields(course.supplement),
+    ]),
+    const SizedBox(height: 12),
+    BykcSection('时间安排', [
+      BykcInfoLine(
+        '上课',
+        uiBykcRange(course.courseStartDate, course.courseEndDate),
+      ),
+      BykcInfoLine(
+        '选课',
+        uiBykcRange(course.courseSelectStartDate, course.courseSelectEndDate),
+      ),
+      BykcInfoLine(
+        '退选截止',
+        course.courseCancelEndDate == null
+            ? null
+            : uiBykcDate(course.courseCancelEndDate!),
+      ),
+    ]),
+    ...uiBykcSupplementSections(course),
+    if (course.supplement case final supplement?
+        when supplement.signConfig != null ||
+            supplement.attendance != null) ...[
+      const SizedBox(height: 12),
+      BykcSection('上课信息', [
+        if (supplement.attendance != null)
+          BykcInfoLine(
+            '考勤',
+            uiBykcCheckinLabel(supplement.attendance?.checkin),
+          ),
+        if (supplement.attendance != null)
+          BykcInfoLine(
+            '考核',
+            supplement.attendance?.pass == null
+                ? '考核未知'
+                : uiBykcPassLabel(supplement.attendance!.pass),
+          ),
+        if (supplement.signConfig != null)
+          ...uiBykcDisplaySignFields(supplement.signConfig),
+      ]),
+    ],
+  ];
+
+  Widget _bykcChosenDetails(
+    BuildContext context,
+    FeatureDetail detail,
+    BykcChosenPresentation course,
+  ) {
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Card(
+          color: theme.colorScheme.primaryContainer,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text(
+              course.courseName,
+              style: theme.textTheme.headlineSmall?.copyWith(
+                color: theme.colorScheme.onPrimaryContainer,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+        BykcSection('基本信息', [
+          BykcInfoLine('教师', course.courseTeacher),
+          BykcInfoLine('地点', course.coursePosition),
+          BykcInfoLine(
+            '分类',
+            [
+              course.category,
+              course.subCategory,
+            ].whereType<String>().join(' / '),
+          ),
+          ...uiBykcContactFields(course.fullDetail?.supplement),
+        ]),
+        const SizedBox(height: 12),
+        BykcSection('时间安排', [
+          BykcInfoLine(
+            '上课',
+            uiBykcRange(course.courseStartDate, course.courseEndDate),
+          ),
+          BykcInfoLine(
+            '选课时间',
+            course.selectDate == null ? null : uiBykcDate(course.selectDate!),
+          ),
+          BykcInfoLine(
+            '退选截止',
+            course.courseCancelEndDate == null
+                ? null
+                : uiBykcDate(course.courseCancelEndDate!),
+          ),
+        ]),
+        const SizedBox(height: 12),
+        if (course.fullDetail case final fullDetail?)
+          ...uiBykcSupplementSections(fullDetail),
+        BykcSection('上课信息', [
+          BykcInfoLine('考勤', uiBykcCheckinLabel(course.checkin)),
+          BykcInfoLine('考核', uiBykcPassLabel(course.pass)),
+          BykcInfoLine('成绩', course.score == null ? null : '${course.score} 分'),
+          ...uiBykcDisplaySignFields(course.fullDetail?.supplement?.signConfig),
+        ]),
+        const SizedBox(height: 12),
+        _chosenActions(detail),
+      ],
+    );
+  }
+
+  Widget _chosenActions(FeatureDetail detail) {
+    final signIn = _bykcSignAction(detail, BykcSignKind.signIn);
+    final signOut = _bykcSignAction(detail, BykcSignKind.signOut);
+    final deselect = detail.action<BykcDeselectAction>();
+    bool canSign(BykcSignAction? action) =>
+        action != null &&
+        action.eligibility == ActionEligibility.allowed &&
+        action.courseId > 0;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (signIn != null && widget.access.sign != null)
+          OutlinedButton.icon(
+            onPressed: !widget.writesEnabled
+                ? null
+                : canSign(signIn)
+                ? () => widget.access.sign!(signIn)
+                : null,
+            icon: const Icon(Icons.login),
+            label: const Text('博雅上课'),
+          ),
+        if (signOut != null && widget.access.sign != null)
+          OutlinedButton.icon(
+            onPressed: !widget.writesEnabled
+                ? null
+                : canSign(signOut)
+                ? () => widget.access.sign!(signOut)
+                : null,
+            icon: const Icon(Icons.logout),
+            label: const Text('博雅下课'),
+          ),
+        if (deselect != null && widget.onWrite != null)
+          OutlinedButton.icon(
+            onPressed: !widget.writesEnabled
+                ? null
+                : deselect.eligibility == ActionEligibility.allowed &&
+                      deselect.courseId > 0
+                ? () => widget.onWrite!(deselect.operation, deselect.courseId)
+                : null,
+            icon: _bykcWriteIcon(deselect.operation, deselect.courseId),
+            label: Text(_bykcWriteLabel(deselect.operation, deselect.courseId)),
+          ),
+      ],
+    );
+  }
+}

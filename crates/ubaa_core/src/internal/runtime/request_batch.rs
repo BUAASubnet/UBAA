@@ -16,19 +16,16 @@ impl ClientRuntime {
             self.prepare_request_cookie(&mut request, now)?;
         }
         self.check_authentication_scope()?;
-        self.ensure_session_revision()?;
+        let permit = self.ensure_session_revision_with_permit()?;
         let url = request.url.clone();
-        let permit = self
-            .shared_account
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()?;
-        self.check_school_requests()?;
+        self.check_school_requests_async().await?;
         let pending = self.transport.download_stream(request, &mut sink);
         drop(permit);
-        let result = pending.await;
+        let result = self.capture_transport(pending).await;
         let head = self.finish_request_response(result, &url, session_cookies.then_some(now))?;
-        self.ensure_session_revision()?;
+        if self.readonly_generation.is_none() {
+            self.ensure_session_revision_skipping_shared_account()?;
+        }
         let deliver = || {
             self.ensure_readonly_generation()?;
             self.check_operation_controls()?;
@@ -52,27 +49,27 @@ impl ClientRuntime {
         Ok(())
     }
 
-    pub(super) fn send_prepared_request(
+    pub(super) async fn send_prepared_request_async(
         &self,
         request: HttpRequest,
     ) -> Result<futures_util::future::BoxFuture<'_, Result<HttpResponse>>> {
         self.check_authentication_scope()?;
-        if self.readonly_generation.is_some() {
-            self.ensure_session_revision()?;
-        }
-        let permit = self
-            .shared_account
-            .as_ref()
-            .map(crate::facade::SharedAccountGuard::acquire)
-            .transpose()?;
-        self.check_school_requests()?;
+        let permit = if self.readonly_generation.is_some() {
+            self.ensure_session_revision_with_permit()?
+        } else {
+            self.shared_account
+                .as_ref()
+                .map(crate::facade::SharedAccountGuard::acquire)
+                .transpose()?
+        };
+        self.check_school_requests_async().await?;
         let pending = if crate::facade::operation_control::fast_connect() {
             self.transport.execute_with_fast_connect(request)
         } else {
             self.transport.execute(request)
         };
         drop(permit);
-        Ok(pending)
+        Ok(self.capture_transport(pending))
     }
 
     pub(super) fn finish_request_response(
@@ -88,11 +85,10 @@ impl ClientRuntime {
             self.network_failure_domain = Some(domain);
         }
         let response = result?;
-        if let Some(scope) = &self.shared_account {
-            scope.check()?;
-        }
         if self.readonly_generation.is_some() {
             self.ensure_session_revision()?;
+        } else if let Some(scope) = &self.shared_account {
+            scope.check()?;
         }
         self.check_authentication_scope()?;
         let response = self.check_campus_network_page(response, request_url)?;
@@ -157,18 +153,13 @@ impl ClientRuntime {
             self.prepare_request_cookie(request, now)?;
         }
         let urls: Vec<_> = requests.iter().map(|r| r.url.clone()).collect();
-        let responses = futures_util::future::join_all(
-            requests
-                .into_iter()
-                .map(|request| self.send_prepared_request(request))
-                .map(|pending| async move {
-                    match pending {
-                        Ok(future) => future.await,
-                        Err(error) => Err(error),
-                    }
-                }),
-        )
-        .await;
+        let this: &Self = self;
+        let responses =
+            futures_util::future::join_all(requests.into_iter().map(|request| async move {
+                let pending = this.send_prepared_request_async(request).await?;
+                pending.await
+            }))
+            .await;
         Ok(responses
             .into_iter()
             .zip(urls)

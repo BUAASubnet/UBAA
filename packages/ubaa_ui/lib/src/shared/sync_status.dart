@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:clock/clock.dart' show clock;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'loading.dart' show LoadingGlyph;
 
 /// 触屏平台用下拉刷新；鸿蒙版 Flutter 的平台枚举值为 `ohos`，官方 SDK 没有该常量，按名称识别。
 bool uiIsTouchPlatform(BuildContext context) =>
@@ -53,6 +54,7 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
   Timer? _timer;
   bool _showBusy = false;
   bool _manual = false;
+  bool _tickerEnabled = true;
 
   bool get _busy => widget.busy || _manual;
 
@@ -63,13 +65,23 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (enabled != _tickerEnabled) {
+      _tickerEnabled = enabled;
+      _sync();
+    }
+  }
+
+  @override
   void didUpdateWidget(covariant UiSyncStatus oldWidget) {
     super.didUpdateWidget(oldWidget);
     _sync();
   }
 
   void _sync() {
-    if (!_busy) {
+    if (!_busy || !_tickerEnabled) {
       _timer?.cancel();
       _timer = null;
       _showBusy = false;
@@ -112,17 +124,7 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
     super.dispose();
   }
 
-  static String _format(DateTime time) {
-    final local = time.toLocal();
-    final now = clock.now().toLocal();
-    String two(int v) => v.toString().padLeft(2, '0');
-    final label = '${two(local.hour)}:${two(local.minute)}';
-    final sameDay =
-        local.year == now.year &&
-        local.month == now.month &&
-        local.day == now.day;
-    return sameDay ? label : '${local.month}月${local.day}日 $label';
-  }
+  static String _format(DateTime time) => uiFormatSyncTime(time);
 
   @override
   Widget build(BuildContext context) {
@@ -131,23 +133,22 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
     final style = theme.textTheme.labelMedium?.copyWith(color: color);
     final updatedAt = widget.updatedAt;
     final Widget label;
-    // 登录或筛选面板覆盖当前路由时暂停不可见的忙碌动画。
-    if (_showBusy && (ModalRoute.of(context)?.isCurrent ?? true)) {
+    // 登录或筛选面板覆盖当前路由、或子树离屏（TickerMode 关闭）时暂停不可见的忙碌动画。
+    if (_showBusy &&
+        _tickerEnabled &&
+        (ModalRoute.of(context)?.isCurrent ?? true)) {
       label = Row(
         key: const ValueKey('sync-busy'),
         mainAxisSize: MainAxisSize.min,
         children: [
-          SizedBox.square(
-            dimension: 14,
-            child: CircularProgressIndicator(strokeWidth: 2, color: color),
-          ),
+          LoadingGlyph(dimension: 14, color: color),
           const SizedBox(width: 6),
           Text('更新中', style: style),
         ],
       );
     } else if (widget.notice case final notice?) {
       label = Tooltip(
-        message: updatedAt == null
+        message: updatedAt == null || notice.startsWith('更新于 ')
             ? notice
             : '$notice\n最近取得数据：${_format(updatedAt)}',
         child: GestureDetector(
@@ -157,10 +158,13 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
       );
     } else if (updatedAt != null &&
         clock.now().difference(updatedAt) >= _staleAfter) {
-      label = Text(
-        '更新于 ${_format(updatedAt)}',
-        key: ValueKey(updatedAt),
-        style: style,
+      label = GestureDetector(
+        onTap: widget.onShowDetails,
+        child: Text(
+          '更新于 ${_format(updatedAt)}',
+          key: ValueKey(updatedAt),
+          style: style,
+        ),
       );
     } else {
       label = const SizedBox.shrink(key: ValueKey('sync-none'));
@@ -186,6 +190,19 @@ class _UiSyncStatusState extends State<UiSyncStatus> {
       ],
     );
   }
+}
+
+/// 格式化同步时间标签：当天显示 `HH:mm`，跨天显示 `M月D日 HH:mm`。
+String uiFormatSyncTime(DateTime time, {DateTime? now}) {
+  final local = time.toLocal();
+  final ref = (now ?? clock.now()).toLocal();
+  String two(int v) => v.toString().padLeft(2, '0');
+  final label = '${two(local.hour)}:${two(local.minute)}';
+  final sameDay =
+      local.year == ref.year &&
+      local.month == ref.month &&
+      local.day == ref.day;
+  return sameDay ? label : '${local.month}月${local.day}日 $label';
 }
 
 /// 多个独立来源共同展示时，取最早的有效更新时间。

@@ -272,6 +272,56 @@ async fn 修复二_f2_同账号单路线登录只拦目标路线的在途写回(
 }
 
 #[tokio::test]
+async fn 同路线重新登录后旧写回不能覆盖继任读组的材料() {
+    let path = root("queued-write-after-relogin");
+    let store = FileSessionStore::new(&path).unwrap();
+    let old = Arc::new(cache(&path));
+    let mut first = main_runtime_with_cache(&store, ACCOUNT, Arc::clone(&old));
+    first.refresh_authentication(&mut || {}).unwrap();
+    first.remember_account_name(Some(ACCOUNT));
+
+    let mut stale = first.fork_parallel_readonly();
+    stale
+        .feature_state()
+        .seed_academic_identity(Some(StudentKind::Undergraduate));
+    let (wait, resume) = pause_file_job(&old);
+    stale.persist_business_session();
+    wait_for_file_job(&wait);
+
+    let current = Arc::new(cache(&path));
+    let mut second = main_runtime_with_cache(&store, ACCOUNT, Arc::clone(&current));
+    second.remember_account_name(Some(ACCOUNT));
+    AuthWorkflow::default()
+        .login_automatically(
+            &mut second,
+            LoginInput {
+                username: ACCOUNT.into(),
+                password: SecretValue::new("fixture-input"),
+            },
+        )
+        .await
+        .unwrap();
+    let mut successor = second.fork_parallel_readonly();
+    successor
+        .feature_state()
+        .seed_academic_identity(Some(StudentKind::Graduate));
+    successor.persist_business_session();
+    current.lock().writer.drain();
+
+    drop(resume);
+    old.lock().writer.drain();
+    let mut reopened = main_runtime_with_cache(&store, ACCOUNT, Arc::new(cache(&path)));
+    reopened.remember_account_name(Some(ACCOUNT));
+    assert_eq!(
+        reopened
+            .fork_parallel_readonly()
+            .feature_state()
+            .cached_academic_identity(),
+        Some(StudentKind::Graduate),
+    );
+}
+
+#[tokio::test]
 async fn 修复二_f2_先前账号未知时换号拦两条路线含无文件及墓碑() {
     for tombstone in [false, true] {
         for route in [ConnectionMode::WebVpn, ConnectionMode::Direct] {
@@ -413,6 +463,25 @@ fn 修复二_f2_迟到拒绝不删除清理后写入的同值条目() {
         material(&cache(&path), ConnectionMode::Direct).as_ref(),
         Some(&old)
     ));
+    std::fs::remove_dir_all(path).unwrap();
+}
+
+#[test]
+fn repeated_seeds_without_disk_change_skips_json_reparse() {
+    let path = root("cached-seeds");
+    let persisted = cache(&path);
+    write_route(&persisted, ConnectionMode::Direct);
+    let _ = persisted.seeds(ACCOUNT, ConnectionMode::Direct, NOW);
+
+    let before = crate::session::business_cache::file::file_read_parse_calls();
+    for _ in 0..5 {
+        let _ = persisted.seeds(ACCOUNT, ConnectionMode::Direct, NOW + 1);
+    }
+    assert_eq!(
+        crate::session::business_cache::file::file_read_parse_calls() - before,
+        0,
+        "repeated seeds() without disk change must not reopen/reparse business_session.json"
+    );
     std::fs::remove_dir_all(path).unwrap();
 }
 

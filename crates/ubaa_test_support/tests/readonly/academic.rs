@@ -1,7 +1,12 @@
 const PORTAL_READY: &str = r#"{"code":"0","datas":{"userId":"synthetic-user"}}"#;
 
-use ubaa_core::facade::testing::{HttpMethod, HttpResponse, to_webvpn_url};
-use ubaa_core::facade::{ConnectionMode, ErrorCode, RouteClient};
+use ubaa_core::facade::testing::{
+    FileSessionStore, GatewayProbe, HttpMethod, HttpRequest, HttpResponse, RouteConfig,
+    SessionStore, to_webvpn_url,
+};
+use ubaa_core::facade::{
+    ConnectionMode, ErrorCode, NetworkState, RouteClient, RoutePolicy, UbaaClient,
+};
 use ubaa_test_support::{ExpectedRequest, MockTransport, readonly_fixture};
 
 use crate::common::{expected_get, redirect_from, response, session_store, session_store_for};
@@ -18,6 +23,60 @@ const EXAM_URL: &str = "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/api/home/stud
 const GRADES_URL: &str = "https://app.buaa.edu.cn/buaascore/wap/default/index";
 const CLASSROOM_URL: &str = "https://app.buaa.edu.cn/buaafreeclass/wap/default/search1";
 const CLASSROOM_SYNC_URL: &str = "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fapp.buaa.edu.cn%2Fa_buaa%2Fapi%2Fcas%2Findex%3Fredirect%3Dhttps%253A%252F%252Fapp.buaa.edu.cn%252Fsite%252FclassRoomQuery%252Findex%26from%3Dwap%26login_from%3D&noAutoRedirect=1";
+
+#[tokio::test]
+async fn 校外自动课表直连使用快速入口且显式直连使用普通入口() {
+    struct OffCampus;
+    impl GatewayProbe for OffCampus {
+        fn probe(&self, _: std::time::Duration) -> NetworkState {
+            NetworkState::OffCampus
+        }
+    }
+
+    for (policy, expected_fast) in [(RoutePolicy::Auto, true), (RoutePolicy::Direct, false)] {
+        let direct = academic_transport(
+            false,
+            [
+                expected_get(CURRENT_USER_URL, PORTAL_READY),
+                expected_get(TERMS_URL, readonly_fixture("schedule-terms.json").unwrap()),
+            ],
+        );
+        let webvpn = MockTransport::new([]);
+        let mut route_config = RouteConfig::default();
+        route_config.default = policy;
+        let root = ubaa_test_support::test_temp_dir("ubaa-fast-connect").unwrap();
+        let store = FileSessionStore::new(&root).unwrap();
+        store
+            .save(&session_store().snapshot().unwrap().unwrap())
+            .unwrap();
+        let mut client = UbaaClient::with_routing(
+            direct.clone(),
+            webvpn.clone(),
+            store,
+            route_config,
+            OffCampus,
+        )
+        .unwrap();
+
+        let outcome = client.schedule_terms().await.unwrap();
+        assert_eq!(outcome.data.len(), 1);
+        assert_eq!(outcome.resolution.mode, ConnectionMode::Direct);
+        direct.assert_exhausted().unwrap();
+        assert_eq!(webvpn.requests().unwrap(), [] as [HttpRequest; 0]);
+        let fast = direct.fast_connect_requests().unwrap();
+        assert_eq!(
+            fast.iter()
+                .map(|request| request.url.as_str())
+                .filter(|url| [CURRENT_USER_URL, TERMS_URL].contains(url))
+                .collect::<Vec<_>>(),
+            if expected_fast {
+                vec![CURRENT_USER_URL, TERMS_URL]
+            } else {
+                vec![]
+            }
+        );
+    }
+}
 
 #[tokio::test]
 async fn schedule_and_exam_use_verified_requests_and_sanitized_fixtures() {

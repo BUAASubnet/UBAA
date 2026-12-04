@@ -83,49 +83,53 @@ FeatureDetail bridgeJudgeDetailPresentation(
   ]),
 );
 
+FeatureDetail bridgeJudgeSummaryDetail(
+  BridgeJudgeAssignmentSummary item, {
+  required bool includeExpired,
+}) => FeatureDetail(
+  title: item.title,
+  subtitle: item.courseName,
+  presentation: JudgeAssignmentPresentation(
+    courseId: item.courseId,
+    courseName: item.courseName,
+    assignmentId: item.assignmentId,
+    startTime: item.startTime,
+    dueTime: item.dueTime,
+    maxScore: item.maxScore,
+    myScore: item.myScore,
+    totalProblems: item.totalProblems,
+    submittedCount: item.submittedCount,
+    status: _judgeStatus(item.submissionStatus),
+    statusText: item.submissionStatusText,
+  ),
+  readNavigation:
+      item.courseId.trim().isEmpty || item.assignmentId.trim().isEmpty
+      ? null
+      : FeatureReadNavigation(
+          feature: FeatureId.judge,
+          query: FeatureQuery(
+            view: FeatureQueryView.judgeDetail,
+            includeExpired: includeExpired,
+            courseId: item.courseId,
+            assignmentId: item.assignmentId,
+          ),
+        ),
+  fields: bridgeCompactFields(<FeatureField?>[
+    bridgeField('课程编号', item.courseId),
+    bridgeField('作业编号', item.assignmentId),
+    bridgeField('开始', item.startTime),
+    bridgeField('截止', item.dueTime),
+    bridgeField('状态', item.submissionStatusText),
+    bridgeField('进度', '${item.submittedCount}/${item.totalProblems}'),
+    bridgeField('我的得分', item.myScore),
+    bridgeField('满分', item.maxScore),
+  ]),
+);
+
 List<FeatureDetail> bridgeJudgeSummaryDetails(
   List<BridgeJudgeAssignmentSummary> data, {
   required bool includeExpired,
-}) => data
-    .map(
-      (item) => FeatureDetail(
-        title: item.title,
-        subtitle: item.courseName,
-        presentation: JudgeAssignmentPresentation(
-          courseId: item.courseId,
-          courseName: item.courseName,
-          assignmentId: item.assignmentId,
-          startTime: item.startTime,
-          dueTime: item.dueTime,
-          maxScore: item.maxScore,
-          myScore: item.myScore,
-          totalProblems: item.totalProblems,
-          submittedCount: item.submittedCount,
-          status: _judgeStatus(item.submissionStatus),
-          statusText: item.submissionStatusText,
-        ),
-        readNavigation:
-            item.courseId.trim().isEmpty || item.assignmentId.trim().isEmpty
-            ? null
-            : FeatureReadNavigation(
-                feature: FeatureId.judge,
-                query: FeatureQuery(
-                  view: FeatureQueryView.judgeDetail,
-                  includeExpired: includeExpired,
-                  courseId: item.courseId,
-                  assignmentId: item.assignmentId,
-                ),
-              ),
-        fields: bridgeCompactFields(<FeatureField?>[
-          bridgeField('课程编号', item.courseId),
-          bridgeField('作业编号', item.assignmentId),
-          bridgeField('开始', item.startTime),
-          bridgeField('截止', item.dueTime),
-          bridgeField('状态', item.submissionStatusText),
-          bridgeField('进度', '${item.submittedCount}/${item.totalProblems}'),
-          bridgeField('我的得分', item.myScore),
-          bridgeField('满分', item.maxScore),
-        ]),
-      ),
-    )
-    .toList(growable: false);
+}) => [
+  for (final item in data)
+    bridgeJudgeSummaryDetail(item, includeExpired: includeExpired),
+];

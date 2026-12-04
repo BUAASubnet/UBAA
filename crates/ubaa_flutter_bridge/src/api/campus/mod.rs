@@ -1,4 +1,4 @@
-//! 门户资料、校园账户指标与网费流量的类型化只读绑定。
+//! 账号作用域、门户资料、校园账户指标与网费流量的类型化绑定。
 #![allow(clippy::missing_errors_doc)]
 use super::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeErrorCode, BridgeRouteDecision,
@@ -8,6 +8,95 @@ use super::offline::{
     BridgeCacheFailure, BridgeOfflineCache, cache_error, local_task, offline_read_error,
 };
 use ubaa_core::facade as domain;
+
+/// 账号的学段。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BridgeStudentKind {
+    Undergraduate,
+    Graduate,
+}
+
+impl From<domain::StudentKind> for BridgeStudentKind {
+    fn from(value: domain::StudentKind) -> Self {
+        match value {
+            domain::StudentKind::Undergraduate => Self::Undergraduate,
+            domain::StudentKind::Graduate => Self::Graduate,
+        }
+    }
+}
+
+impl From<BridgeStudentKind> for domain::StudentKind {
+    fn from(value: BridgeStudentKind) -> Self {
+        match value {
+            BridgeStudentKind::Undergraduate => Self::Undergraduate,
+            BridgeStudentKind::Graduate => Self::Graduate,
+        }
+    }
+}
+
+/// 账号所属或业务当前使用的校区。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BridgeCampusArea {
+    Beijing,
+    Hangzhou,
+}
+
+impl From<domain::CampusArea> for BridgeCampusArea {
+    fn from(value: domain::CampusArea) -> Self {
+        match value {
+            domain::CampusArea::Beijing => Self::Beijing,
+            domain::CampusArea::Hangzhou => Self::Hangzhou,
+        }
+    }
+}
+
+/// 用户选择的校区。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BridgeCampusPreference {
+    Auto,
+    Beijing,
+    Hangzhou,
+}
+
+impl From<domain::CampusPreference> for BridgeCampusPreference {
+    fn from(value: domain::CampusPreference) -> Self {
+        match value {
+            domain::CampusPreference::Auto => Self::Auto,
+            domain::CampusPreference::Beijing => Self::Beijing,
+            domain::CampusPreference::Hangzhou => Self::Hangzhou,
+        }
+    }
+}
+
+impl From<BridgeCampusPreference> for domain::CampusPreference {
+    fn from(value: BridgeCampusPreference) -> Self {
+        match value {
+            BridgeCampusPreference::Auto => Self::Auto,
+            BridgeCampusPreference::Beijing => Self::Beijing,
+            BridgeCampusPreference::Hangzhou => Self::Hangzhou,
+        }
+    }
+}
+
+/// 当前账号的学段、校区及生效的校区。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BridgeAccountScope {
+    pub academic: Option<BridgeStudentKind>,
+    pub detected_campus: Option<BridgeCampusArea>,
+    pub campus_preference: BridgeCampusPreference,
+    pub effective_campus: BridgeCampusArea,
+}
+
+impl From<domain::AccountScope> for BridgeAccountScope {
+    fn from(value: domain::AccountScope) -> Self {
+        Self {
+            academic: value.academic.map(Into::into),
+            detected_campus: value.detected_campus.map(Into::into),
+            campus_preference: value.campus_preference.into(),
+            effective_campus: value.effective_campus().into(),
+        }
+    }
+}
 
 /// 门户身份与学院，仅用于资料展示。
 #[derive(Clone, Debug)]
@@ -187,15 +276,42 @@ pub struct BridgeNetworkUsageResult {
 }
 
 impl BridgeClient {
+    /// 读取当前账号的学段与校区作用域。
+    pub async fn account_scope(&self) -> Result<BridgeAccountScope, BridgeError> {
+        catch_panic(async {
+            let guard = self.inner.read_primary().await;
+            let client = guard.as_ref().ok_or_else(disposed_error)?;
+            Ok(client.account_scope().into())
+        })
+        .await
+    }
+
+    /// 更新当前账号的校区偏好并返回更新后的作用域。
+    pub async fn set_campus_preference(
+        &self,
+        preference: BridgeCampusPreference,
+    ) -> Result<BridgeAccountScope, BridgeError> {
+        catch_panic(async {
+            let mut guard = self.inner.lock().await;
+            let client = guard.as_mut().ok_or_else(disposed_error)?;
+            Ok(client.set_campus_preference(preference.into()).into())
+        })
+        .await
+    }
+
     /// 在线读取门户身份与学院，不写业务缓存。
     pub async fn portal_profile(&self) -> Result<BridgePortalProfileResult, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Campus))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let value = client
                 .portal_profile()
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(value.resolution.mode);
             Ok(BridgePortalProfileResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -207,12 +323,16 @@ impl BridgeClient {
     /// 在线读取五项校园账户指标；单项失败保留在对应项中。
     pub async fn campus_metrics(&self) -> Result<BridgeCampusMetricsResult, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Campus))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let value = client
                 .campus_metrics()
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(value.resolution.mode);
             Ok(BridgeCampusMetricsResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -224,12 +344,16 @@ impl BridgeClient {
     /// 在线读取网络产品流量，保留原始单位。
     pub async fn network_usage(&self) -> Result<BridgeNetworkUsageResult, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Campus))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let value = client
                 .network_usage()
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(value.resolution.mode);
             Ok(BridgeNetworkUsageResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -435,13 +559,17 @@ impl BridgeClient {
         query: BridgeCampusCacheQuery,
     ) -> Result<BridgeCampusRefresh, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Campus))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             self.ensure_recovery_allowed().await?;
             let value = client
                 .refresh_cached_campus(&cache.cache, query.into())
                 .await
                 .map_err(offline_read_error)?;
+            client.persist_business_session(value.result.resolution.mode);
             let data = match value.result.data {
                 domain::CampusReadData::Profile(v) => BridgeCampusSection::profile(v.into()),
                 domain::CampusReadData::Metrics(read) => {
@@ -467,6 +595,49 @@ impl BridgeClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn account_scope_projects_campus_preference_and_rejects_disposed_clients() {
+        let root =
+            std::env::temp_dir().join(format!("ubaa-bridge-account-scope-{}", std::process::id()));
+        let client = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
+
+        assert_eq!(
+            client.contract_version(),
+            crate::api::client::BRIDGE_CONTRACT_VERSION
+        );
+        assert_eq!(
+            client.account_scope().await.unwrap(),
+            BridgeAccountScope {
+                academic: None,
+                detected_campus: None,
+                campus_preference: BridgeCampusPreference::Auto,
+                effective_campus: BridgeCampusArea::Beijing,
+            }
+        );
+        let changed = client
+            .set_campus_preference(BridgeCampusPreference::Hangzhou)
+            .await
+            .unwrap();
+        assert_eq!(changed.campus_preference, BridgeCampusPreference::Hangzhou);
+        assert_eq!(changed.effective_campus, BridgeCampusArea::Hangzhou);
+        assert_eq!(client.account_scope().await.unwrap(), changed);
+
+        client.dispose().await.unwrap();
+        assert_eq!(
+            client.account_scope().await.unwrap_err().code,
+            BridgeErrorCode::ClientDisposed
+        );
+        assert_eq!(
+            client
+                .set_campus_preference(BridgeCampusPreference::Auto)
+                .await
+                .unwrap_err()
+                .code,
+            BridgeErrorCode::ClientDisposed
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     fn amount(value: &str) -> domain::CampusAmount {
         domain::CampusAmount {
@@ -644,7 +815,7 @@ mod tests {
         .unwrap();
         let guard = client.inner.lock().await;
         let value = tokio::time::timeout(
-            std::time::Duration::from_secs(1),
+            crate::TEST_HANG_TIMEOUT,
             cache.read_campus(
                 BridgeConnectionMode::Direct,
                 BridgeCampusCacheQuery::Metrics,
@@ -755,12 +926,16 @@ impl BridgeClient {
     /// 在线读取当前账号、当前路线的完整当前借阅范围。
     pub async fn current_library_loans(&self) -> Result<BridgeLibraryLoansResult, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Campus))
+                .await?;
             let client = guard.as_mut().ok_or_else(disposed_error)?;
             let value = client
                 .current_library_loans()
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(value.resolution.mode);
             Ok(BridgeLibraryLoansResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),

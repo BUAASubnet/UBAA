@@ -654,6 +654,8 @@ async fn 业务会话_阳光提交不复用或保存旁车材料且被拒不重�
             })
             .await
             .unwrap();
+        let session = fixture.1.load_dual_versioned().unwrap();
+        assert!(session.snapshot.as_ref().unwrap().direct().is_some());
         write.calls.reject_classify.store(rejected, SeqCst);
         let result = bridge.commit_write(intent.intent_id).await;
         if rejected {
@@ -676,27 +678,11 @@ async fn 业务会话_阳光提交不复用或保存旁车材料且被拒不重�
             write.calls.ygdk_submissions.load(SeqCst),
             usize::from(!rejected)
         );
-        if rejected {
-            // 原提交收尾会撤销 Direct 主会话槽，旁车随之只保留清理令牌。
-            let before: Value = serde_json::from_str(&prior).unwrap();
-            let after: Value = serde_json::from_str(&fixture.contents()).unwrap();
-            assert_eq!(after["schema"], 2);
-            assert!(after.get("account").is_none() && after.get("routes").is_none());
-            assert_eq!(
-                after["clear_nonces"]["direct"].as_array().unwrap().len(),
-                16
-            );
-            assert_ne!(
-                before["clear_nonces"]["direct"],
-                after["clear_nonces"]["direct"]
-            );
-            assert_eq!(
-                before["clear_nonces"]["webvpn"],
-                after["clear_nonces"]["webvpn"]
-            );
-        } else {
-            assert!(prior == fixture.contents(), "主客户端不得写回业务材料");
-        }
+        assert!(
+            prior == fixture.contents(),
+            "提交不得改写其他凭据对应的旁车材料"
+        );
+        assert_eq!(session, fixture.1.load_dual_versioned().unwrap());
     }
 }
 
@@ -750,8 +736,8 @@ async fn 业务会话_日志与普通诊断隐藏令牌且完整诊断不收集�
     assert!(prior == fixture.contents(), "告警后旁车内容保持不变");
     assert!(full_report.contains("/Clockin/getList"));
     assert!(
-        full_report.contains(YGDK_OLD),
-        "完整诊断仍保留 HTTP 响应正文"
+        !full_report.contains(YGDK_OLD),
+        "完整诊断遮蔽 HTTP 响应正文里的旧令牌"
     );
     assert!(!full_report.contains(SPOC_OLD) && !full_report.contains(super::SIDE_CAR));
 }
@@ -941,7 +927,7 @@ async fn spoc_refresh_reuses_offline_last_batch(detail: bool) {
             }
         }
     });
-    tokio::time::timeout(std::time::Duration::from_secs(5), pause.0.notified())
+    tokio::time::timeout(crate::TEST_HANG_TIMEOUT, pause.0.notified())
         .await
         .unwrap();
     assert_eq!(slow.calls.spoc_terms.load(SeqCst), 1);

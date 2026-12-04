@@ -16,23 +16,41 @@ use uuid::Uuid;
 pub(super) const SCHEMA: i64 = 4;
 const RECORD_LIMIT: usize = 16 * 1024 * 1024;
 
-pub(super) fn open(root: &Path, account: &str) -> CacheResult<Connection> {
+#[cfg(test)]
+thread_local! {
+    static TEST_AGENDA_SQLITE_LOADS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn sqlite_load_count() -> usize {
+    TEST_AGENDA_SQLITE_LOADS.with(std::cell::Cell::get)
+}
+
+pub(super) fn open(
+    root: &Path,
+    account: &str,
+) -> CacheResult<(Connection, Option<(i64, AgendaData)>)> {
     let (path, created) = database_path(root, account)?;
+    let mut checked: Option<(u32, AgendaData)> = None;
     if !created {
         // 先用只读连接检查，旧版、未知版及损坏库不执行配置、建表或写入。
         let mut check = crate::internal::sqlite::open(&path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         let tx = check.transaction_with_behavior(TransactionBehavior::Deferred)?;
-        load_existing(&tx, account)?;
+        let data = load_existing(&tx, account)?;
         let result: String = tx
             .query_row("PRAGMA quick_check(1)", [], |r| r.get(0))
             .map_err(|e| read_error(&e))?;
         if result != "ok" {
             return Err(CacheError::Corrupt);
         }
+        let change_counter = file_change_counter(&path);
         tx.commit()?;
+        if let Some(counter) = change_counter {
+            checked = Some((counter, data));
+        }
     }
     let mut db = crate::internal::sqlite::open(&path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
-    if created {
+    let data = if created {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         tx.execute_batch("CREATE TABLE agenda_meta(id INTEGER PRIMARY KEY CHECK(id=1),schema_version INTEGER NOT NULL,account_alias TEXT NOT NULL,active INTEGER NOT NULL CHECK(active IN (0,1)));
             CREATE TABLE agenda_items(id TEXT PRIMARY KEY NOT NULL,body TEXT NOT NULL);
@@ -44,11 +62,12 @@ pub(super) fn open(root: &Path, account: &str) -> CacheResult<Connection> {
         super::sync::sqlite::initialize(&tx, &AgendaData::default())?;
         tx.pragma_update(None, "user_version", SCHEMA)?;
         tx.commit()?;
+        None
     } else {
         // 重新检查打开窗口内的替换或版本变化；仍未执行持久配置。
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version: i64 = tx.pragma_query_value(None, "user_version", |r| r.get(0))?;
-        if version == 2 {
+        let data = if version == 2 {
             let legacy = load_version(&tx, account, 2)?;
             super::sync::sqlite::initialize(&tx, &legacy)?;
             tx.execute(
@@ -56,6 +75,7 @@ pub(super) fn open(root: &Path, account: &str) -> CacheResult<Connection> {
                 [SCHEMA],
             )?;
             tx.pragma_update(None, "user_version", SCHEMA)?;
+            Some(load(&tx, account)?)
         } else if version == 3 {
             let mut legacy = load_version(&tx, account, 3)?;
             super::sync::sqlite::upgrade(&tx, &mut legacy)?;
@@ -64,15 +84,60 @@ pub(super) fn open(root: &Path, account: &str) -> CacheResult<Connection> {
                 [SCHEMA],
             )?;
             tx.pragma_update(None, "user_version", SCHEMA)?;
-        }
-        load(&tx, account)?;
+            Some(load(&tx, account)?)
+        } else if version == SCHEMA {
+            verify_meta(&tx, account, SCHEMA)?;
+            if let (Some((prev_counter, data)), Some(now_counter)) =
+                (checked, file_change_counter(&path))
+                && prev_counter == now_counter
+            {
+                Some(data)
+            } else {
+                Some(load(&tx, account)?)
+            }
+        } else {
+            return Err(CacheError::UnsupportedVersion);
+        };
+        let data_version: i64 = tx.pragma_query_value(None, "data_version", |r| r.get(0))?;
         tx.commit()?;
-    }
+        data.map(|data| (data_version, data))
+    };
     // 不改变已有库的 journal_mode；这些设置只作用于当前连接。
     crate::internal::sqlite::configure_private_store(&db)?;
-    Ok(db)
+    Ok((db, data))
+}
+
+fn file_change_counter(path: &Path) -> Option<u32> {
+    use std::io::Read as _;
+    let mut header = [0u8; 28];
+    let mut file = fs::File::open(path).ok()?;
+    file.read_exact(&mut header).ok()?;
+    Some(u32::from_be_bytes([
+        header[24], header[25], header[26], header[27],
+    ]))
+}
+
+fn verify_meta(tx: &Transaction<'_>, account: &str, expected: i64) -> CacheResult<()> {
+    let metadata: Option<(i64, String, i64)> = tx
+        .query_row(
+            "SELECT schema_version,account_alias,active FROM agenda_meta WHERE id=1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )
+        .optional()
+        .map_err(|e| read_error(&e))?;
+    let (schema, alias, active) = metadata.ok_or(CacheError::Corrupt)?;
+    let count: i64 = tx
+        .query_row("SELECT count(*) FROM agenda_meta", [], |r| r.get(0))
+        .map_err(|e| read_error(&e))?;
+    if schema != expected || alias != account || !matches!(active, 0 | 1) || count != 1 {
+        return Err(CacheError::Corrupt);
+    }
+    Ok(())
 }
 pub(super) fn load(tx: &Transaction<'_>, account: &str) -> CacheResult<AgendaData> {
+    #[cfg(test)]
+    TEST_AGENDA_SQLITE_LOADS.with(|count| count.set(count.get() + 1));
     let mut data = load_version(tx, account, SCHEMA)?;
     super::sync::sqlite::load(tx, &mut data)?;
     Ok(data)

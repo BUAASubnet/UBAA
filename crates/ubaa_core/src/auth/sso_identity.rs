@@ -4,7 +4,7 @@ use serde_json::Value;
 use url::Url;
 
 use crate::domain::{AuthStatus, UserProfile};
-use crate::error::{ErrorCode, Result, UbaaError};
+use crate::error::{AuthReason, ErrorCode, Result, UbaaError};
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 
@@ -15,7 +15,31 @@ pub(crate) async fn validate_status(
     runtime: &mut ClientRuntime,
     clear_workflow: &mut (dyn FnMut() + Send),
 ) -> Result<AuthStatus> {
-    validate(runtime, clear_workflow, false).await
+    let attempt = runtime
+        .diagnostics
+        .pending(runtime.diagnostics.generation());
+    let mut diagnostics = runtime.stage_status_diagnostics();
+    match attempt
+        .scope(validate(diagnostics.runtime, clear_workflow, false))
+        .await
+    {
+        Ok(status) => {
+            diagnostics.discard_previous();
+            diagnostics
+                .runtime
+                .confirm_diagnostic_identity(attempt, &status.user, || true);
+            Ok(status)
+        }
+        Err(error) => {
+            if !matches!(
+                error.code,
+                ErrorCode::Timeout | ErrorCode::NetworkError | ErrorCode::UpstreamUnavailable
+            ) {
+                diagnostics.discard_previous();
+            }
+            Err(error)
+        }
+    }
 }
 
 pub(super) async fn validate_login(
@@ -23,6 +47,40 @@ pub(super) async fn validate_login(
     clear_workflow: &mut (dyn FnMut() + Send),
 ) -> Result<AuthStatus> {
     validate(runtime, clear_workflow, true).await
+}
+
+pub(super) async fn validate_ibuaa_login(
+    runtime: &mut ClientRuntime,
+    clear_workflow: &mut (dyn FnMut() + Send),
+    account: &str,
+) -> Result<AuthStatus> {
+    let user = identity(runtime).await?;
+    super::ibuaa::check_scope(runtime)?;
+    let matches = |expected: &str| {
+        [user.school_id.as_deref(), user.username.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(|id| id.eq_ignore_ascii_case(expected))
+    };
+    if !matches(account)
+        || runtime
+            .account_name()
+            .is_some_and(|previous| !matches(previous))
+    {
+        return Err(
+            UbaaError::authentication_required("i 北航桥接身份与登录账号不匹配")
+                .with_auth_reason(AuthReason::IdentityMismatch),
+        );
+    }
+    let (authenticated_at, last_activity) = runtime.refresh_authentication_for_login(
+        clear_workflow,
+        user.school_id.as_deref().or(user.username.as_deref()),
+    )?;
+    Ok(AuthStatus {
+        user,
+        authenticated_at,
+        last_activity,
+    })
 }
 
 async fn validate(
@@ -34,17 +92,21 @@ async fn validate(
     let user = match result {
         Err(error) if error.code == ErrorCode::AuthenticationRequired => {
             runtime.clear_with(clear_workflow)?;
-            return Err(error);
+            return Err(error.with_main_session_invalidated());
         }
         result => result?,
     };
     if runtime.account_name().is_some_and(|expected| {
         user.school_id.as_deref() != Some(expected) && user.username.as_deref() != Some(expected)
     }) {
-        runtime.clear_with(clear_workflow)?;
-        return Err(UbaaError::authentication_required(
-            "SSO 身份已变化，请重新登录",
-        ));
+        runtime
+            .clear_with(clear_workflow)
+            .map_err(|error| error.with_auth_reason(AuthReason::IdentityMismatch))?;
+        return Err(
+            UbaaError::authentication_required("SSO 身份已变化，请重新登录")
+                .with_main_session_invalidated()
+                .with_auth_reason(AuthReason::IdentityMismatch),
+        );
     }
     let (authenticated_at, last_activity) = if login {
         runtime.refresh_authentication_for_login(
@@ -62,7 +124,7 @@ async fn validate(
     })
 }
 
-async fn identity(runtime: &mut ClientRuntime) -> Result<UserProfile> {
+pub(crate) async fn identity(runtime: &mut ClientRuntime) -> Result<UserProfile> {
     let login = runtime.url(crate::features::schedule::AAS_LOGIN_URL)?;
     let response = runtime.request(HttpRequest::get(&login)).await?;
     if response.final_url != login {

@@ -143,6 +143,39 @@ class _ClassroomContentState extends State<ClassroomContent> {
         ? const Color(0xFF3F7A5A)
         : const Color(0xFFBFE0C6);
     _restore(campus, dateObj, availableBuildings);
+    _publishCampusPicker(context, campus, dateObj);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _buildFilters(
+          context,
+          dateObj,
+          queryDate,
+          campus,
+          availableBuildings,
+          current,
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) => _buildTable(
+              context,
+              constraints,
+              gutter,
+              availableColor,
+              current,
+              filteredDetails,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  void _publishCampusPicker(
+    BuildContext context,
+    int campus,
+    DateTime dateObj,
+  ) {
     UiAppBarSlot.publish(
       context,
       FeatureId.classroom,
@@ -168,296 +201,297 @@ class _ClassroomContentState extends State<ClassroomContent> {
               },
       ),
     );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        // 校区很少切换，放到顶栏右上角；日期与楼栋、此刻空闲同一行。
-        SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          padding: UbaaTheme.pageInsets(context, top: 4, bottom: 4),
-          child: Row(
-            children: [
-              // 与楼栋芯片同高，避免一行内高低不齐。
-              ActionChip(
-                avatar: const Icon(Icons.date_range, size: 18),
-                label: Text(queryDate),
-                onPressed: widget.onQuery == null
-                    ? null
-                    : () => _pickDate(context, dateObj, campus),
+  }
+
+  Widget _buildFilters(
+    BuildContext context,
+    DateTime dateObj,
+    String queryDate,
+    int campus,
+    List<String> availableBuildings,
+    int? current,
+  ) {
+    return SingleChildScrollView(
+      scrollDirection: Axis.horizontal,
+      padding: UbaaTheme.pageInsets(context, top: 4, bottom: 4),
+      child: Row(
+        children: [
+          // 与楼栋芯片同高，避免一行内高低不齐。
+          ActionChip(
+            avatar: const Icon(Icons.date_range, size: 18),
+            label: Text(queryDate),
+            onPressed: widget.onQuery == null
+                ? null
+                : () => _pickDate(context, dateObj, campus),
+          ),
+          const SizedBox(width: 8),
+          if (current != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: FilterChip(
+                label: const Text('此刻空闲'),
+                selected: _freeNow,
+                onSelected: (value) => setState(() => _freeNow = value),
               ),
-              const SizedBox(width: 8),
-              if (current != null)
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: FilterChip(
-                    label: const Text('此刻空闲'),
-                    selected: _freeNow,
-                    onSelected: (value) => setState(() => _freeNow = value),
+            ),
+          for (final building in availableBuildings)
+            Padding(
+              padding: const EdgeInsets.only(right: 6),
+              child: FilterChip(
+                label: Text(building),
+                selected: _selectedBuilding == building,
+                onSelected: (selected) =>
+                    _selectBuilding(selected ? building : null),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildTable(
+    BuildContext context,
+    BoxConstraints constraints,
+    double gutter,
+    Color availableColor,
+    int? current,
+    List<FeatureDetail> filteredDetails,
+  ) {
+    final scale = MediaQuery.textScalerOf(context).scale(11) / 11;
+    final visibleWidth = math.max(0.0, constraints.maxWidth - gutter * 2);
+    final width = math.max(visibleWidth, 324 * scale);
+    final rowHeight = 44 * scale;
+    final groups = <String, List<(int, FeatureDetail)>>{};
+    for (final (index, detail) in filteredDetails.indexed) {
+      final p = detail.presentation! as ClassroomPresentation;
+      (groups[p.floorName] ??= []).add((index, detail));
+    }
+    final entries = <({String? group, (int, FeatureDetail)? item})>[
+      for (final group in groups.entries) ...[
+        (group: group.key, item: null),
+        for (final item in group.value) (group: null, item: item),
+      ],
+    ];
+    return Padding(
+      padding: EdgeInsets.symmetric(horizontal: gutter),
+      child: Scrollbar(
+        controller: _horizontal,
+        thumbVisibility: width > visibleWidth,
+        notificationPredicate: (notification) =>
+            notification.metrics.axis == Axis.horizontal,
+        child: SingleChildScrollView(
+          controller: _horizontal,
+          scrollDirection: Axis.horizontal,
+          child: SizedBox(
+            width: width,
+            height: constraints.maxHeight,
+            child: CustomScrollView(
+              key: const ValueKey('classroom-table-scroll'),
+              slivers: [
+                SliverToBoxAdapter(
+                  child: _buildLegend(
+                    context,
+                    visibleWidth,
+                    current,
+                    availableColor,
                   ),
                 ),
-              for (final building in availableBuildings)
-                Padding(
-                  padding: const EdgeInsets.only(right: 6),
-                  child: FilterChip(
-                    label: Text(building),
-                    selected: _selectedBuilding == building,
-                    onSelected: (selected) =>
-                        _selectBuilding(selected ? building : null),
+                SliverPersistentHeader(
+                  pinned: true,
+                  delegate: _ClassroomTableHeader(
+                    height: 40 * scale,
+                    controller: _horizontal,
+                    nameWidth: width * 22 / 162,
+                    theme: Theme.of(context),
+                    current: current,
                   ),
                 ),
-            ],
+                SliverList.builder(
+                  itemCount: entries.length,
+                  itemBuilder: (context, index) {
+                    final entry = entries[index];
+                    if (entry.group case final name?) {
+                      return _buildGroupTitle(context, visibleWidth, name);
+                    }
+                    final (rowIndex, detail) = entry.item!;
+                    return _buildRoomRow(
+                      context,
+                      rowIndex,
+                      detail,
+                      rowHeight,
+                      width,
+                      current,
+                      availableColor,
+                    );
+                  },
+                ),
+                const SliverToBoxAdapter(child: SizedBox(height: 16)),
+              ],
+            ),
           ),
         ),
-        // 第四行：主体表格
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final scale = MediaQuery.textScalerOf(context).scale(11) / 11;
-              final visibleWidth = math.max(
-                0.0,
-                constraints.maxWidth - gutter * 2,
-              );
-              final width = math.max(visibleWidth, 324 * scale);
-              final rowHeight = 44 * scale;
-              final groups = <String, List<(int, FeatureDetail)>>{};
-              for (final (index, detail) in filteredDetails.indexed) {
-                final p = detail.presentation! as ClassroomPresentation;
-                (groups[p.floorName] ??= []).add((index, detail));
-              }
-              final entries = <({String? group, (int, FeatureDetail)? item})>[
-                for (final group in groups.entries) ...[
-                  (group: group.key, item: null),
-                  for (final item in group.value) (group: null, item: item),
-                ],
-              ];
-              return Padding(
-                padding: EdgeInsets.symmetric(horizontal: gutter),
-                child: Scrollbar(
-                  controller: _horizontal,
-                  thumbVisibility: width > visibleWidth,
-                  notificationPredicate: (notification) =>
-                      notification.metrics.axis == Axis.horizontal,
-                  child: SingleChildScrollView(
-                    controller: _horizontal,
-                    scrollDirection: Axis.horizontal,
-                    child: SizedBox(
-                      width: width,
-                      height: constraints.maxHeight,
-                      child: CustomScrollView(
-                        key: const ValueKey('classroom-table-scroll'),
-                        slivers: [
-                          SliverToBoxAdapter(
-                            child: _fixedColumn(
-                              visibleWidth,
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  vertical: 8,
-                                ),
-                                child: Wrap(
-                                  spacing: 12,
-                                  runSpacing: 4,
-                                  crossAxisAlignment: WrapCrossAlignment.center,
-                                  children: [
-                                    Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Container(
-                                          width: 12,
-                                          height: 12,
-                                          color: availableColor,
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          '空闲',
-                                          style: Theme.of(
-                                            context,
-                                          ).textTheme.labelSmall,
-                                        ),
-                                      ],
-                                    ),
-                                    if (current != null)
-                                      Text(
-                                        '当前第 $current 节',
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelSmall
-                                            ?.copyWith(
-                                              color: Theme.of(
-                                                context,
-                                              ).colorScheme.primary,
-                                            ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            ),
-                          ),
-                          SliverPersistentHeader(
-                            pinned: true,
-                            delegate: _ClassroomTableHeader(
-                              height: 40 * scale,
-                              controller: _horizontal,
-                              nameWidth: width * 22 / 162,
-                              theme: Theme.of(context),
-                              current: current,
-                            ),
-                          ),
-                          SliverList.builder(
-                            itemCount: entries.length,
-                            itemBuilder: (context, index) {
-                              final entry = entries[index];
-                              if (entry.group case final name?) {
-                                return _fixedColumn(
-                                  visibleWidth,
-                                  Padding(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 12,
-                                    ),
-                                    // 与作业等列表的分组标题一致：左对齐的次要色小标题，不像可点的芯片。
-                                    child: Text(
-                                      name.isEmpty ? '楼栋未说明' : name,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleSmall
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w500,
-                                            color: Theme.of(
-                                              context,
-                                            ).colorScheme.onSurfaceVariant,
-                                          ),
-                                    ),
-                                  ),
-                                );
-                              }
-                              final (rowIndex, detail) = entry.item!;
-                              final p =
-                                  detail.presentation! as ClassroomPresentation;
-                              final free = p.sectionTokens
-                                  .map(int.tryParse)
-                                  .whereType<int>()
-                                  .where((n) => n >= 1 && n <= 14)
-                                  .toSet();
-                              return SizedBox(
-                                key: ValueKey('classroom-row-$rowIndex'),
-                                height: rowHeight,
-                                child: Stack(
-                                  children: [
-                                    // 底层：细网格与当前节次列，逐节保留读屏说明。
-                                    Row(
-                                      children: [
-                                        const Expanded(
-                                          flex: 22,
-                                          child: SizedBox(),
-                                        ),
-                                        for (
-                                          var section = 1;
-                                          section <= 14;
-                                          section++
-                                        )
-                                          Expanded(
-                                            flex: 10,
-                                            child: Semantics(
-                                              container: true,
-                                              label:
-                                                  '第$section节${free.contains(section) ? '空闲' : '未列为空闲'}',
-                                              child: _ClassroomCell(
-                                                color: section == current
-                                                    ? Theme.of(context)
-                                                          .colorScheme
-                                                          .primary
-                                                          .withValues(
-                                                            alpha: .06,
-                                                          )
-                                                    : null,
-                                              ),
-                                            ),
-                                          ),
-                                      ],
-                                    ),
-                                    // 上层：连续空闲节次合成一段圆角条，读起来像时间轴。
-                                    Positioned.fill(
-                                      child: ExcludeSemantics(
-                                        child: Row(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.stretch,
-                                          children: [
-                                            const Expanded(
-                                              flex: 22,
-                                              child: SizedBox(),
-                                            ),
-                                            for (final run in _classroomRuns(
-                                              free,
-                                            ))
-                                              Expanded(
-                                                flex: 10 * run.length,
-                                                child: run.free
-                                                    ? Padding(
-                                                        padding:
-                                                            const EdgeInsets.symmetric(
-                                                              horizontal: 2,
-                                                              vertical: 11,
-                                                            ),
-                                                        child: DecoratedBox(
-                                                          decoration: BoxDecoration(
-                                                            color:
-                                                                availableColor,
-                                                            borderRadius:
-                                                                BorderRadius.circular(
-                                                                  8,
-                                                                ),
-                                                          ),
-                                                        ),
-                                                      )
-                                                    : const SizedBox(),
-                                              ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                    _ClassroomPinnedName(
-                                      controller: _horizontal,
-                                      width: width * 22 / 162,
-                                      child: _ClassroomCell(
-                                        child: InkWell(
-                                          onTap: () => _showClassroomDetails(
-                                            context,
-                                            detail,
-                                          ),
-                                          child: Center(
-                                            child: Text(
-                                              detail.title,
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              textAlign: TextAlign.center,
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                height: 12 / 11,
-                                                color: Theme.of(
-                                                  context,
-                                                ).colorScheme.primary,
-                                                fontWeight: FontWeight.w500,
-                                              ),
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              );
-                            },
-                          ),
-                          const SliverToBoxAdapter(child: SizedBox(height: 16)),
-                        ],
-                      ),
+      ),
+    );
+  }
+
+  Widget _buildLegend(
+    BuildContext context,
+    double visibleWidth,
+    int? current,
+    Color availableColor,
+  ) {
+    return _fixedColumn(
+      visibleWidth,
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Wrap(
+          spacing: 12,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(width: 12, height: 12, color: availableColor),
+                const SizedBox(width: 4),
+                Text('空闲', style: Theme.of(context).textTheme.labelSmall),
+              ],
+            ),
+            if (current != null)
+              Text(
+                '当前第 $current 节',
+                style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                  color: Theme.of(context).colorScheme.primary,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildGroupTitle(
+    BuildContext context,
+    double visibleWidth,
+    String name,
+  ) {
+    return _fixedColumn(
+      visibleWidth,
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        // 与作业等列表的分组标题一致：左对齐的次要色小标题，不像可点的芯片。
+        child: Text(
+          name.isEmpty ? '楼栋未说明' : name,
+          style: Theme.of(context).textTheme.titleSmall?.copyWith(
+            fontWeight: FontWeight.w500,
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRoomRow(
+    BuildContext context,
+    int rowIndex,
+    FeatureDetail detail,
+    double rowHeight,
+    double width,
+    int? current,
+    Color availableColor,
+  ) {
+    final p = detail.presentation! as ClassroomPresentation;
+    final free = p.sectionTokens
+        .map(int.tryParse)
+        .whereType<int>()
+        .where((n) => n >= 1 && n <= 14)
+        .toSet();
+    return SizedBox(
+      key: ValueKey('classroom-row-$rowIndex'),
+      height: rowHeight,
+      child: Stack(
+        children: [
+          _buildSectionCells(context, free, current),
+          _buildAvailabilityBars(free, availableColor),
+          _ClassroomPinnedName(
+            controller: _horizontal,
+            width: width * 22 / 162,
+            child: _ClassroomCell(
+              child: InkWell(
+                onTap: () => _showClassroomDetails(context, detail),
+                child: Center(
+                  child: Text(
+                    detail.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11,
+                      height: 12 / 11,
+                      color: Theme.of(context).colorScheme.primary,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
                 ),
-              );
-            },
+              ),
+            ),
           ),
-        ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSectionCells(BuildContext context, Set<int> free, int? current) {
+    return Row(
+      children: [
+        const Expanded(flex: 22, child: SizedBox()),
+        for (var section = 1; section <= 14; section++)
+          Expanded(
+            flex: 10,
+            child: Semantics(
+              container: true,
+              label: '第$section节${free.contains(section) ? '空闲' : '未列为空闲'}',
+              child: _ClassroomCell(
+                color: section == current
+                    ? Theme.of(
+                        context,
+                      ).colorScheme.primary.withValues(alpha: .06)
+                    : null,
+              ),
+            ),
+          ),
       ],
+    );
+  }
+
+  Widget _buildAvailabilityBars(Set<int> free, Color availableColor) {
+    return Positioned.fill(
+      child: ExcludeSemantics(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Expanded(flex: 22, child: SizedBox()),
+            for (final run in _classroomRuns(free))
+              Expanded(
+                flex: 10 * run.length,
+                child: run.free
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 2,
+                          vertical: 11,
+                        ),
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: availableColor,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                        ),
+                      )
+                    : const SizedBox(),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -496,24 +530,31 @@ class _ClassroomCell extends StatelessWidget {
   );
 }
 
-class _ClassroomPinnedName extends AnimatedWidget {
+class _ClassroomPinnedName extends StatelessWidget {
   const _ClassroomPinnedName({
     required this.controller,
     required this.width,
     required this.child,
-  }) : super(listenable: controller);
+  });
   final ScrollController controller;
   final double width;
   final Widget child;
   @override
   Widget build(BuildContext context) => Positioned(
-    left: controller.hasClients ? controller.offset : 0,
+    left: 0,
     top: 0,
     bottom: 0,
     width: width,
-    child: ColoredBox(
-      color: Theme.of(context).colorScheme.surface,
-      child: child,
+    child: AnimatedBuilder(
+      animation: controller,
+      builder: (context, child) => Transform.translate(
+        offset: Offset(controller.hasClients ? controller.offset : 0, 0),
+        child: child,
+      ),
+      child: ColoredBox(
+        color: Theme.of(context).colorScheme.surface,
+        child: child,
+      ),
     ),
   );
 }
@@ -627,10 +668,12 @@ extension on String {
   String? get ifEmptyNull => isEmpty ? null : this;
 }
 
+final _classroomHmPattern = RegExp(r'^(\d{1,2}):(\d{2})');
+
 /// 当前所在节次；课间返回下一节，晚于最后一节返回 null。
 int? _currentSection(DateTime now) {
   int? minutes(String? value) {
-    final match = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(value ?? '');
+    final match = _classroomHmPattern.firstMatch(value ?? '');
     if (match == null) return null;
     return int.parse(match[1]!) * 60 + int.parse(match[2]!);
   }

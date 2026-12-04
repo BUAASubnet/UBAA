@@ -12,9 +12,9 @@ pub enum IhomeCommand {
     List {
         #[arg(long, value_enum, default_value = "public")]
         scope: Scope,
-        #[arg(long, default_value_t = 1)]
+        #[arg(long, default_value_t = IhomeQuery::default().page)]
         page: i32,
-        #[arg(long, default_value_t = 15)]
+        #[arg(long, default_value_t = IhomeQuery::default().limit)]
         limit: i32,
         #[arg(long, default_value = "")]
         keyword: String,

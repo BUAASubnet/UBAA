@@ -7,12 +7,12 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/write_callbacks.dart';
 import '../../shared/loading.dart' show LoadingPlaceholder, UiReportBusy;
 import '../../common/error_card.dart' show FriendlyErrorCard;
-import 'reservation_table.dart' show CgyyTableHeader;
 import '../../write/cgyy/draft.dart' show CgyyFormContext;
 import '../../write/cgyy/form.dart'
     show uiCgyyActionKey, uiCollectCgyyReservation, uiSelectCgyyAction;
 import '../../common/state_panel.dart';
 import '../../common/chip_strip.dart';
+import '../../shared/layout/page_transition.dart' show UiSecondaryRouteLayer;
 part 'table.dart';
 part 'choices.dart';
 part 'selection_bar.dart';
@@ -55,6 +55,7 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
   // 切换日期或楼层时保留上一张表，避免整页闪成加载圈。
   FeatureSnapshot? _lastDaySnapshot;
   FeatureSnapshot? _consumed;
+  _CgyyDayIndex? _dayIndex;
   int _generation = 0;
   int? _afterRevision;
   bool _pending = false;
@@ -62,6 +63,7 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
   final _bodyTimes = ScrollController();
   bool _syncingTimes = false;
   late bool _onlyAvailable = widget.onlyAvailable;
+  bool _readyAfterTransition = false;
 
   void _showAll() {
     _change(() => _onlyAvailable = false);
@@ -134,11 +136,25 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
   CgyyDayPresentation? get _day => _dayOf(_view);
 
   static CgyyDayPresentation? _dayOf(FeatureSnapshot snapshot) {
-    final days = snapshot.details
-        .map((d) => d.presentation)
-        .whereType<CgyyDayPresentation>()
-        .toList();
-    return days.length == 1 ? days.single : null;
+    CgyyDayPresentation? found;
+    for (final detail in snapshot.details) {
+      final p = detail.presentation;
+      if (p is CgyyDayPresentation) {
+        if (found != null) return null;
+        found = p;
+      }
+    }
+    return found;
+  }
+
+  _CgyyDayIndex _indexFor(FeatureSnapshot view, CgyyDayPresentation day) {
+    final cached = _dayIndex;
+    if (cached != null &&
+        identical(cached.view, view) &&
+        identical(cached.day, day)) {
+      return cached;
+    }
+    return _dayIndex = _CgyyDayIndex(view, day);
   }
 
   bool get _busy =>
@@ -192,14 +208,19 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
     _selected.removeWhere((key) => !valid.contains(key));
   }
 
-  List<CgyySitePresentation> get _visibleSites => _sites
-      .where(
-        (s) =>
-            s.id > 0 &&
+  List<CgyySitePresentation> get _visibleSites {
+    final counts = <int, int>{};
+    for (final site in _sites) {
+      counts[site.id] = (counts[site.id] ?? 0) + 1;
+    }
+    return [
+      for (final s in _sites)
+        if (s.id > 0 &&
             (_campus == '全部' || s.campusName == _campus) &&
-            _sites.where((other) => other.id == s.id).length == 1,
-      )
-      .toList();
+            counts[s.id] == 1)
+          s,
+    ];
+  }
 
   Future<void> _selectSite(int id, DateTime? date) async {
     if (widget.onQuery == null) return;
@@ -234,7 +255,8 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
   Widget build(BuildContext context) {
     final snapshot = widget.snapshot;
     if (_dayOf(snapshot) != null) _lastDaySnapshot = snapshot;
-    final day = _day;
+    final view = _view;
+    final day = _dayOf(view);
     if ((_sites.isEmpty || snapshot.evidence?.origin == DataOrigin.persisted) &&
         day == null)
       // 缓存楼层先于网络到达；加载期间显示加载而不是通用列表，离线时才保留只读列表。
@@ -248,7 +270,10 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
           d.presentation is! CgyySlotPresentation,
     ))
       return widget.fallback;
-    final actions = _actions;
+    final dayIndex = day == null ? null : _indexFor(view, day);
+    final actions = _busy || dayIndex == null
+        ? const <String, CgyyReserveAction>{}
+        : dayIndex.eligibleActions;
     return Column(
       children: [
         buildInlineChips(context),
@@ -271,7 +296,24 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
                 )
               : Padding(
                   padding: UbaaTheme.pageInsets(context, top: 0, bottom: 0),
-                  child: _table(context, day),
+                  child:
+                      !_readyAfterTransition &&
+                          UiSecondaryRouteLayer.isRouteEnteringOf(context)
+                      ? const LoadingPlaceholder()
+                      : Builder(
+                          builder: (context) {
+                            _readyAfterTransition = true;
+                            return RepaintBoundary(
+                              child: _table(
+                                context,
+                                view,
+                                day,
+                                dayIndex!,
+                                actions,
+                              ),
+                            );
+                          },
+                        ),
                 ),
         ),
         if (_selected.isNotEmpty) _selectionBar(context, actions),
@@ -312,10 +354,12 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
         uiSelectCgyyAction(_selected, actions, key);
       });
 
+  static final _venueSuffixPattern = RegExp(r'研讨室$');
+
   String _siteLabel(CgyySitePresentation site) {
     final venue = site.venueName.trim();
     final floor = site.siteName.trim();
-    final short = venue.replaceFirst(RegExp(r'研讨室$'), '');
+    final short = venue.replaceFirst(_venueSuffixPattern, '');
     return [
       short.isEmpty ? venue : short,
       if (floor != venue) floor,

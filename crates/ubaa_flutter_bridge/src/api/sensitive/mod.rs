@@ -47,7 +47,8 @@ impl BridgeClient {
             let mut guard = self.inner.lock().await;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             client
-                .open_cgyy_lock_display()
+                .open_cgyy_lock_display_async()
+                .await
                 .map(|inner| BridgeCgyyLockDisplayLease { inner })
                 .map_err(|e| BridgeError::from_core(e, None))
         })
@@ -64,7 +65,11 @@ impl BridgeClient {
             if self.is_disposed.load(Ordering::SeqCst) {
                 return Err(disposed_error());
             }
-            let mut guard = self.inner.lock().await;
+            let mut guard = tokio::select! {
+                biased;
+                error = lease.inner.interrupted() => return Err(BridgeError::from_core(error, None)),
+                guard = self.inner.lock() => guard,
+            };
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let value = client
                 .read_cgyy_lock_display(&lease.inner)

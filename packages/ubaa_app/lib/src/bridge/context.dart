@@ -10,6 +10,57 @@ class BridgeContext {
   SharedAccountBinding? sharedAccount;
   BridgeSharedAccount? nativeAccount;
   bool closed = false;
+  void Function(bool?)? onAcademicIdentity;
+  ({String? accountId, bool graduate})? academicIdentity;
+
+  AccountScope knownAccountScope = AccountScope.initial;
+  int accountScopeGeneration = 0;
+  String? _scopeUsername;
+
+  void selectAccountScopeOwner(String username) {
+    if (_scopeUsername != null &&
+        _scopeUsername!.toLowerCase() != username.trim().toLowerCase()) {
+      resetAccountScope();
+    }
+    _scopeUsername = username.trim();
+  }
+
+  void resetAccountScope() {
+    accountScopeGeneration++;
+    knownAccountScope = AccountScope.initial;
+    academicIdentity = null;
+    _scopeUsername = null;
+  }
+
+  void recordCampusProfile({
+    required String? identity,
+    required String? department,
+  }) {
+    final name = department?.trim();
+    final campus = name == null || name.isEmpty
+        ? null
+        : const ['杭州', '中法航空', '中法未来'].any(name.contains)
+        ? CampusArea.hangzhou
+        : CampusArea.beijing;
+    if (campus != null) {
+      knownAccountScope = knownAccountScope.copyWith(detectedCampus: campus);
+    }
+    final graduate = switch (identity?.trim()) {
+      '本科生' => false,
+      '研究生' || '硕士研究生' || '博士研究生' => true,
+      _ => null,
+    };
+    if (graduate != null) recordAcademicIdentity(graduate);
+  }
+
+  void recordAcademicIdentity(bool value) {
+    knownAccountScope = knownAccountScope.copyWith(
+      academic: value ? StudentKind.graduate : StudentKind.undergraduate,
+    );
+    academicIdentity = (accountId: cache.account?.id, graduate: value);
+    onAcademicIdentity?.call(value);
+  }
+
   final cache = BridgeCacheState();
   final authentication = BridgeAuthenticationState();
 }

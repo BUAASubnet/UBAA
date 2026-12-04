@@ -18,7 +18,7 @@ const MAX_RENEW: &str = "https://space.lib.buaa.edu.cn/meta-local/opac/users/loa
 const RENEW: &str = "https://space.lib.buaa.edu.cn/meta-local/opac/users/batch_renew";
 const PAGE_SIZE: u32 = 20;
 const MAX_TOTAL: u32 = 10_000;
-const MAX_ID: usize = 256;
+const MAX_ID: usize = LibraryLoanRenewRequest::MAX_ID_BYTES;
 
 fn invalid() -> UbaaError {
     UbaaError::upstream_changed("图书馆借阅响应与已验证版本不一致")
@@ -114,15 +114,21 @@ async fn activate(runtime: &mut ClientRuntime) -> Result<()> {
             current = target(next.as_str(), runtime.mode())?;
             continue;
         }
+        let reached_sso_login = current_target.host_str() == Some("sso.buaa.edu.cn");
         if matches!(response.status, 401 | 403) {
-            return Err(needs_session());
+            let error = needs_session();
+            return Err(if reached_sso_login {
+                error.with_main_session_invalidated()
+            } else {
+                error
+            });
         }
         if response.status == 200 {
             if is_entry(&current_target) {
                 return Ok(());
             }
-            if current_target.host_str() == Some("sso.buaa.edu.cn") {
-                return Err(needs_session());
+            if reached_sso_login {
+                return Err(needs_session().with_main_session_invalidated());
             }
             return Err(invalid());
         }
@@ -281,7 +287,7 @@ async fn max_renew_times(
         result => result?,
     };
     if matches!(response.status, 401 | 403) {
-        return Err(needs_session());
+        return Err(needs_session().with_business_authentication());
     }
     let missing = || {
         if require_conditions {
@@ -330,7 +336,7 @@ async fn list_all(runtime: &mut ClientRuntime, require_conditions: bool) -> Resu
         let url = format!("{LIST}?page={page_number}&pageSize={PAGE_SIZE}");
         let response = get(runtime, &url, true).await?;
         if matches!(response.status, 401 | 403) {
-            return Err(needs_session());
+            return Err(needs_session().with_business_authentication());
         }
         if response.status >= 500 {
             return Err(UbaaError::upstream_unavailable("图书馆服务暂时不可用"));
@@ -387,24 +393,23 @@ async fn read_loans(runtime: &mut ClientRuntime, require_conditions: bool) -> Re
         Ok(value) => Ok(value),
         Err(error) if error.code == ErrorCode::AuthenticationRequired => {
             activate(runtime).await?;
-            list_all(runtime, require_conditions).await
+            let result = list_all(runtime, require_conditions).await;
+            if result
+                .as_ref()
+                .is_err_and(UbaaError::is_business_authentication)
+            {
+                runtime.discard_library_loan_cookies()?;
+            }
+            result
         }
         Err(error) => Err(error),
     }
 }
 
 fn normalize_id(raw: &str) -> Result<String> {
-    let value = raw.trim();
-    if value.is_empty()
-        || value.len() > MAX_ID
-        || value.chars().any(char::is_control)
-        || value.chars().any(char::is_whitespace)
-    {
-        return Err(UbaaError::invalid_input(
-            "续借目标无效，请刷新借阅记录后重试",
-        ));
-    }
-    Ok(value.into())
+    LibraryLoanRenewRequest::normalized_id(raw)
+        .map(str::to_owned)
+        .ok_or_else(|| UbaaError::invalid_input("续借目标无效，请刷新借阅记录后重试"))
 }
 
 pub(crate) async fn renew_preflight(
@@ -515,5 +520,24 @@ fn renew_rejection(reason: Option<&Value>) -> UbaaError {
             .with_diagnostic("response", "library_renew_rejected_with_message")
             .with_private_display_message("尚未进入续借窗口，请稍后再试".to_owned()),
         _ => error.with_diagnostic("response", "library_renew_rejected"),
+    }
+}
+
+#[cfg(test)]
+mod id_contract {
+    use super::normalize_id;
+
+    #[test]
+    fn 借阅标识按去除两端空白后的utf8字节数校验() {
+        let max = "图".repeat(85) + "a";
+        for (value, expected) in [
+            (format!(" {max} "), Some(max.as_str())),
+            (max.clone() + "a", None),
+            (String::new(), None),
+            ("图 书".into(), None),
+            ("a\nb".into(), None),
+        ] {
+            assert_eq!(normalize_id(&value).as_deref().ok(), expected);
+        }
     }
 }

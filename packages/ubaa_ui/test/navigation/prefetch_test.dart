@@ -32,9 +32,9 @@ void main() {
               onRetry: () async {},
               onVisibleSnapshot: (_, __) {},
               pageBuilder: (page) {
-                loadMore = page.onLoadMore;
-                moreError = page.moreError;
-                loading = page.loadingMore;
+                loadMore = page.paging.onLoadMore;
+                moreError = page.paging.error;
+                loading = page.paging.loading;
                 shown = page.snapshot.details.map((d) => d.title).toList();
                 return const SizedBox();
               },
@@ -116,7 +116,7 @@ void main() {
                 onRetry: () async {},
                 onVisibleSnapshot: (_, _) {},
                 pageBuilder: (page) {
-                  loadMore = page.onLoadMore;
+                  loadMore = page.paging.onLoadMore;
                   return const SizedBox();
                 },
                 onQuery: (query) async {

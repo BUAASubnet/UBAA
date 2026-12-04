@@ -18,6 +18,9 @@ class CampusAccountLoader {
   final DateTime Function() _now;
   bool _disposed = false;
   bool _online = true;
+  CampusArea? _campus;
+  bool _campusRefreshPending = false;
+  bool get campusRefreshPending => _campusRefreshPending;
   CampusAccountOverview? _campusOverview;
   CampusAccountOverview? get overview => _campusOverview;
   Future<void>? _campusRefresh;
@@ -40,15 +43,33 @@ class CampusAccountLoader {
   void bind(CampusAccountService? service, {bool keepContent = false}) {
     _service = service;
     _campusRevision++;
-    if (!keepContent) _campusOverview = null;
+    if (!keepContent) {
+      _campusOverview = null;
+      _campusRefreshPending = false;
+    }
     _campusRefresh = null;
     _campusRefreshedAt = null;
+  }
+
+  /// 首次绑定无需重读；切换时撤销上一校区的读取和展示结果。
+  bool bindCampus(CampusArea campus, {required bool visible}) {
+    final previous = _campus;
+    _campus = campus;
+    if (previous == null || previous == campus) return false;
+    final refresh = _campusRefreshPending || _campusOverview != null || visible;
+    bind(_service);
+    _campusRefreshPending = refresh;
+    return refresh;
   }
 
   void ensure({bool online = true}) {
     _online = online;
     final service = _service;
     if (service == null || _campusRefresh != null) return;
+    if (_campusRefreshPending) {
+      if (online) unawaited(refresh());
+      return;
+    }
     if (_campusOverview == null) {
       unawaited(_loadCampusAccount(service));
       return;
@@ -106,6 +127,7 @@ class CampusAccountLoader {
     if (pending != null) return pending;
     final service = _service;
     if (service == null) return Future<void>.value();
+    _campusRefreshPending = false;
     final revision = _campusRevision;
     final previous = _campusOverview ?? const CampusAccountOverview();
     _setCampusOverview(

@@ -373,6 +373,24 @@ pub(super) struct CourseRaw {
     pub(super) kcmc: String,
     #[serde(default)]
     pub(super) skjs: Option<String>,
+    #[serde(default, deserialize_with = "deserialize_course_code")]
+    pub(super) jw_kcdm: Option<String>,
+}
+
+fn deserialize_course_code<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<String>, D::Error> {
+    let Some(raw) = Option::<String>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    let code = raw.trim();
+    if code.is_empty() {
+        return Ok(None);
+    }
+    if raw.chars().any(char::is_control) || code.chars().count() > 64 {
+        return Err(serde::de::Error::custom("SPOC 教务课程代码无效"));
+    }
+    Ok(Some(code.to_owned()))
 }
 
 #[derive(Debug, Deserialize)]
@@ -409,8 +427,6 @@ pub(super) struct AssignmentRaw {
     pub(super) zymc: String,
     #[serde(default)]
     pub(super) sskcid: Option<String>,
-    // 为严格解析冻结线协议而保留；外层响应已提供 term_code。
-    #[allow(dead_code)]
     #[serde(default)]
     pub(super) xnxq: Option<String>,
     #[serde(default)]
@@ -435,8 +451,7 @@ pub(super) struct DetailRaw {
     sfcjzy: Option<String>,
     cjzysj: Option<String>,
     pub(super) id: String,
-    // 线协议要求该字段，但权威列表摘要仍是公开身份信息。
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "详情响应必须携带标题，公开身份信息沿用列表摘要")]
     pub(super) zymc: String,
     #[serde(default)]
     pub(super) zynr: Option<String>,
@@ -447,7 +462,6 @@ pub(super) struct DetailRaw {
     #[serde(default)]
     pub(super) zyjzsj: Option<String>,
     #[serde(default)]
-    #[allow(dead_code)]
     pub(super) sskcid: Option<String>,
 }
 

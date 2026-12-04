@@ -415,3 +415,176 @@ fn 网关包装不能绕过认证目标主机和协议白名单() {
         }
     }
 }
+
+#[test]
+fn gateway_probe_does_not_hold_cache_lock_across_slow_probe() {
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    };
+
+    struct SequenceProbe {
+        calls: AtomicUsize,
+        first_entered_tx: std::sync::Mutex<Option<mpsc::Sender<()>>>,
+        release_first_rx: std::sync::Mutex<Option<mpsc::Receiver<()>>>,
+    }
+
+    impl GatewayProbe for SequenceProbe {
+        fn probe(&self, _budget: Duration) -> NetworkState {
+            let idx = self.calls.fetch_add(1, Ordering::SeqCst);
+            if idx == 0 {
+                if let Some(tx) = self.first_entered_tx.lock().unwrap().take() {
+                    let _ = tx.send(());
+                }
+                if let Some(rx) = self.release_first_rx.lock().unwrap().take() {
+                    let _ = rx.recv_timeout(Duration::from_secs(2));
+                }
+                NetworkState::OffCampus
+            } else {
+                NetworkState::Campus
+            }
+        }
+    }
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+    let probe = Arc::new(CachingGatewayProbe::new(
+        SequenceProbe {
+            calls: AtomicUsize::new(0),
+            first_entered_tx: std::sync::Mutex::new(Some(entered_tx)),
+            release_first_rx: std::sync::Mutex::new(Some(release_rx)),
+        },
+        Duration::from_secs(1),
+    ));
+
+    let probe_first = Arc::clone(&probe);
+    let first = std::thread::spawn(move || probe_first.probe(Duration::from_millis(500)));
+    entered_rx
+        .recv_timeout(Duration::from_secs(1))
+        .expect("first probe should enter inner.probe");
+
+    probe.invalidate();
+
+    let (second_done_tx, second_done_rx) = mpsc::channel();
+    let probe_second = Arc::clone(&probe);
+    let second = std::thread::spawn(move || {
+        let state = probe_second.probe(Duration::from_millis(500));
+        let _ = second_done_tx.send(state);
+        state
+    });
+
+    // 第二次探测发生在 invalidate 之后，不应被第一次探测持有的缓存锁阻塞。
+    let second_state = second_done_rx
+        .recv_timeout(Duration::from_millis(200))
+        .expect("probe after invalidate must not block behind in-flight probe mutex");
+    assert_eq!(second_state, NetworkState::Campus);
+
+    let _ = release_tx.send(());
+    assert_eq!(first.join().unwrap(), NetworkState::Unknown);
+    assert_eq!(second.join().unwrap(), NetworkState::Campus);
+    // 确认第一次慢探测结束后不会用过时结果覆盖新缓存。
+    assert_eq!(
+        probe.probe(Duration::from_millis(500)),
+        NetworkState::Campus
+    );
+}
+
+#[test]
+fn probe_async_runs_off_tokio_worker_and_is_cancellation_safe() {
+    use std::sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use tokio::sync::Notify;
+
+    struct BlockingThreadProbe {
+        calls: AtomicUsize,
+        worker_threads: Mutex<Vec<std::thread::ThreadId>>,
+        entered: Arc<Notify>,
+        release: Arc<std::sync::Condvar>,
+        released: Arc<Mutex<bool>>,
+    }
+
+    impl GatewayProbe for BlockingThreadProbe {
+        fn probe(&self, _budget: Duration) -> NetworkState {
+            self.calls.fetch_add(1, Ordering::SeqCst);
+            self.worker_threads
+                .lock()
+                .unwrap()
+                .push(std::thread::current().id());
+            self.entered.notify_waiters();
+            let mut flag = self.released.lock().unwrap();
+            while !*flag {
+                flag = self.release.wait(flag).unwrap();
+            }
+            NetworkState::Campus
+        }
+    }
+
+    struct ArcProbe(Arc<BlockingThreadProbe>);
+    impl GatewayProbe for ArcProbe {
+        fn probe(&self, budget: Duration) -> NetworkState {
+            self.0.probe(budget)
+        }
+    }
+
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+
+    rt.block_on(async move {
+        let tokio_thread = std::thread::current().id();
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(std::sync::Condvar::new());
+        let released = Arc::new(Mutex::new(false));
+
+        let inner = Arc::new(BlockingThreadProbe {
+            calls: AtomicUsize::new(0),
+            worker_threads: Mutex::new(Vec::new()),
+            entered: Arc::clone(&entered),
+            release: Arc::clone(&release),
+            released: Arc::clone(&released),
+        });
+
+        let probe = Arc::new(CachingGatewayProbe::new(
+            ArcProbe(Arc::clone(&inner)),
+            Duration::from_secs(5),
+        ));
+
+        let p1 = Arc::clone(&probe);
+        let h1 = tokio::spawn(async move { p1.probe_async(Duration::from_millis(500)).await });
+        entered.notified().await;
+
+        let p2 = Arc::clone(&probe);
+        let h2 = tokio::spawn(async move { p2.probe_async(Duration::from_millis(500)).await });
+        tokio::task::yield_now().await;
+
+        // 在单线程 Tokio 运行时上，其它异步任务不会被正在进行的网关探测卡死。
+        let tick_completed = Arc::new(AtomicUsize::new(0));
+        let tick_clone = Arc::clone(&tick_completed);
+        let ticker = tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            tick_clone.fetch_add(1, Ordering::SeqCst);
+        });
+        ticker.await.unwrap();
+        assert_eq!(tick_completed.load(Ordering::SeqCst), 1);
+
+        // 取消首个领导者任务，验证后续等待者不会挂死。
+        h1.abort();
+        let _ = h1.await;
+
+        *released.lock().unwrap() = true;
+        release.notify_all();
+
+        assert_eq!(h2.await.unwrap(), NetworkState::Campus);
+        assert_eq!(inner.calls.load(Ordering::SeqCst), 1);
+        let threads = inner.worker_threads.lock().unwrap();
+        assert_eq!(threads.len(), 1);
+        assert_ne!(
+            threads[0], tokio_thread,
+            "gateway probe must execute on blocking pool, not Tokio worker thread"
+        );
+    });
+}

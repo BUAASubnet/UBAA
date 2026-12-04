@@ -179,7 +179,10 @@ impl BridgeClient {
                         remote: None,
                     },
                 )?;
-        let mut guard = self.inner.lock().await;
+        let mut guard = self
+            .inner
+            .lane(crate::api::read_pool::PrimaryLane::AgendaSync)
+            .await?;
         if self.is_disposed.load(Ordering::SeqCst) {
             return Err(disposed_error().into());
         }

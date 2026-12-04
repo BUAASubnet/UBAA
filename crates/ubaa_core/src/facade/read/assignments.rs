@@ -16,7 +16,9 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn signin_today(&mut self) -> RoutedResult<Vec<SigninClass>> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Signin))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Signin))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -30,7 +32,9 @@ impl UbaaClient {
     /// # Errors
     /// 课程安排标识、时间偏移、路线、会话或上游响应无效时返回错误。
     pub async fn signin_qr(&mut self, course_id: &str, offset_ms: u32) -> RoutedResult<SigninQr> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Signin))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Signin))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -50,7 +54,9 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn spoc_assignments(&mut self) -> RoutedResult<SpocAssignments> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -67,7 +73,9 @@ impl UbaaClient {
     pub async fn spoc_assignments_diagnostics(
         &mut self,
     ) -> RoutedResult<SpocAssignmentsDiagnostics> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -86,7 +94,9 @@ impl UbaaClient {
         &mut self,
         assignment_id: &str,
     ) -> RoutedResult<SpocAssignmentDetail> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -108,7 +118,9 @@ impl UbaaClient {
         &mut self,
         include_expired: bool,
     ) -> RoutedResult<Vec<JudgeAssignmentSummary>> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Judge))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Judge))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -130,7 +142,9 @@ impl UbaaClient {
         &mut self,
         include_expired: bool,
     ) -> RoutedResult<JudgeAssignmentsDiagnostics> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Judge))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Judge))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -153,7 +167,9 @@ impl UbaaClient {
         course_id: &str,
         assignment_id: &str,
     ) -> RoutedResult<JudgeAssignmentDetail> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Judge))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Judge))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -176,7 +192,9 @@ impl UbaaClient {
         &mut self,
         keys: &[JudgeAssignmentKey],
     ) -> RoutedResult<Vec<JudgeAssignmentDetail>> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Judge))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Judge))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,

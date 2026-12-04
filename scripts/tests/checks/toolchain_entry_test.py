@@ -5,23 +5,31 @@ import os
 import shutil
 import subprocess
 import tempfile
-import textwrap
 import unittest
 import sys
 from unittest.mock import patch
+
+import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'lib'))
 import toolchain
 
 ROOT = Path(__file__).resolve().parents[3]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 
 
 class ToolchainEntryTest(unittest.TestCase):
     def test_Gradle准备仅重试下载且保留最后一次失败(self):
-        workflow = (ROOT / '.github/workflows/flutter-platforms.yml').read_text()
-        step = workflow.split('      - name: 准备 Gradle Wrapper\n', 1)[1]
-        step = step.split('\n      - name:', 1)[0]
-        command = textwrap.dedent(step.split('        run: |\n', 1)[1])
+        workflow = ROOT / '.github/workflows/flutter-platforms.yml'
+        jobs = yaml.safe_load(workflow.read_text(encoding='utf-8'))['jobs']
+        commands = [
+            step['run'] for step in jobs['native-debug']['steps']
+            if './gradlew --version' in step.get('run', '')
+        ]
+        self.assertEqual(len(commands), 1)
+        command, = commands
         fakebin = self.root / 'gradle-bin'
         fakebin.mkdir()
         sleeper = fakebin / 'sleep'
@@ -571,7 +579,7 @@ exit 73
             destination = self.root / name
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(ROOT / name, destination)
-        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
+        init_git_fixture(self.root)
         quality = self.root / 'quality tools'
         with (self.root / '.env').open('a') as stream:
             stream.write(f'UBAA_QUALITY_TOOLS_DIR="{quality}"\n'

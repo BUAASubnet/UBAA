@@ -17,16 +17,49 @@ mixin ControllerLocalData on ControllerState {
 }
 
 mixin ControllerLogout on ControllerState {
+  @override
+  @internal
+  Future<void> internalRevokeAccountForLogin(bool Function() current) async {
+    final accounts = internalLocalAccountStore;
+    final backend = internalBackend;
+    if (accounts is SecureLocalAccountStore &&
+        backend is SharedAccountReleaseBackend) {
+      final snapshot =
+          internalSharedAccountSnapshot ?? await accounts.capture();
+      if (!current()) return;
+      if (snapshot?.state.account != null) {
+        final SharedAccountBinding revoked;
+        try {
+          revoked = await accounts.revokeBinding(snapshot!);
+        } on LocalAccountConflict {
+          if (current() && identical(internalSharedAccountSnapshot, snapshot)) {
+            internalSharedAccountSnapshot = null;
+          }
+          rethrow;
+        }
+        if (current()) internalSharedAccountSnapshot = revoked.snapshot;
+        await (backend as SharedAccountReleaseBackend).releaseSharedAccount(
+          revoked,
+        );
+        return;
+      }
+    }
+    if (current()) await accounts?.signOut();
+  }
+
   @internal
   Future<void> internalLogoutController({
     required bool clearSavedCredential,
     Future<void> Function()? clearLocalData,
   }) async {
     if (internalDisposed || internalIsSigningOut) {
-      if (clearSavedCredential) {
+      if (clearSavedCredential)
         throw const BackendException(UbaaErrorCode.operationConflict);
-      }
       return;
+    }
+    final localBackend = internalBackend;
+    if (localBackend is RawDiagnosticsLifecycle) {
+      (localBackend as RawDiagnosticsLifecycle).endLocalSession();
     }
     internalClearCurrentSessionGrant();
     internalCancelLoginVerification(notify: false);
@@ -54,6 +87,7 @@ mixin ControllerLogout on ControllerState {
         await action();
       } on Object catch (error, stackTrace) {
         failure ??= (error, stackTrace);
+        if (internalDisposed) return;
         internalError = internalRecordFailure(
           error,
           DiagnosticOperation.logout,
@@ -66,7 +100,6 @@ mixin ControllerLogout on ControllerState {
     final agendaClosed = attempt(internalCloseAgenda);
     var ownsCleanup = true;
     SharedAccountBinding? revokedBinding;
-    LocalAccountSnapshot? cleanupSnapshot;
     final indexClosed = attempt(() async {
       final accounts = internalLocalAccountStore;
       final backend = internalBackend;
@@ -118,45 +151,17 @@ mixin ControllerLogout on ControllerState {
           throw const CredentialVaultException(
             CredentialVaultErrorCode.storageFailure,
           );
-        await attempt(
-          () => internalMutateCredential(internalLifecycleEpoch, () async {
-            final accounts = internalLocalAccountStore;
-            final snapshot = revokedBinding?.snapshot;
-            if (accounts is SecureLocalAccountStore &&
-                internalBackend is SharedAccountBackend) {
-              if (snapshot == null) throw const LocalAccountConflict();
-              await accounts.materials.coordinate(() async {
-                if (!await accounts.validate(snapshot, requireRestore: false))
-                  throw const LocalAccountConflict();
-                await internalCredentialVault.clear();
-                cleanupSnapshot = await accounts.capture();
-              });
-            } else {
-              await internalCredentialVault.clear();
-            }
-          }),
+        final cleanupSnapshot = await _clearSavedCredential(
+          revokedBinding?.snapshot,
+          attempt,
         );
         if (internalDisposed)
           throw const CredentialVaultException(
             CredentialVaultErrorCode.storageFailure,
           );
-        if (clearLocalData != null)
-          await attempt(() async {
-            final accounts = internalLocalAccountStore;
-            final snapshot = cleanupSnapshot;
-            if (accounts is SecureLocalAccountStore &&
-                internalBackend is SharedAccountBackend) {
-              if (snapshot == null) throw const LocalAccountConflict();
-              // Core 缓存已在前段清理；这里仅执行账号固定的本机偏好回调。
-              await accounts.materials.coordinate(() async {
-                if (!await accounts.validate(snapshot, requireRestore: false))
-                  throw const LocalAccountConflict();
-                await clearLocalData();
-              });
-            } else {
-              await clearLocalData();
-            }
-          });
+        if (clearLocalData != null) {
+          await _runLocalDataCleanup(cleanupSnapshot, clearLocalData, attempt);
+        }
       }
       if (!internalDisposed) {
         internalUser = null;
@@ -191,4 +196,49 @@ mixin ControllerLogout on ControllerState {
       internalEndOperationTransition(activity);
     }
   }
+
+  Future<LocalAccountSnapshot?> _clearSavedCredential(
+    LocalAccountSnapshot? snapshot,
+    Future<void> Function(Future<void> Function()) attempt,
+  ) async {
+    LocalAccountSnapshot? cleanupSnapshot;
+    await attempt(
+      () => internalMutateCredential(internalLifecycleEpoch, () async {
+        final accounts = internalLocalAccountStore;
+        if (accounts is SecureLocalAccountStore &&
+            internalBackend is SharedAccountBackend) {
+          if (snapshot == null) throw const LocalAccountConflict();
+          await accounts.materials.coordinate(() async {
+            if (!await accounts.validate(snapshot, requireRestore: false))
+              throw const LocalAccountConflict();
+            await internalCredentialVault.clear();
+            cleanupSnapshot = await accounts.capture();
+          });
+        } else {
+          await internalCredentialVault.clear();
+        }
+      }),
+    );
+    return cleanupSnapshot;
+  }
+
+  Future<void> _runLocalDataCleanup(
+    LocalAccountSnapshot? cleanupSnapshot,
+    Future<void> Function() clearLocalData,
+    Future<void> Function(Future<void> Function()) attempt,
+  ) => attempt(() async {
+    final accounts = internalLocalAccountStore;
+    if (accounts is SecureLocalAccountStore &&
+        internalBackend is SharedAccountBackend) {
+      if (cleanupSnapshot == null) throw const LocalAccountConflict();
+      // Core 缓存已在前段清理；这里仅执行账号固定的本机偏好回调。
+      await accounts.materials.coordinate(() async {
+        if (!await accounts.validate(cleanupSnapshot, requireRestore: false))
+          throw const LocalAccountConflict();
+        await clearLocalData();
+      });
+    } else {
+      await clearLocalData();
+    }
+  });
 }

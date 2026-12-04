@@ -1,11 +1,15 @@
 import 'dart:async';
-import 'paged_results.dart';
+
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'feature_detail.dart'
-    show FeatureDetailViewState, uiReadableCachedContent;
+import '../shared/schedule_values.dart' show uiIsWeeklyScheduleQuery;
+import 'detail_paging.dart';
+import 'feature_detail.dart' show uiReadableCachedContent;
 import 'landing_menu.dart'
     show uiHasLandingMenu, uiReadPageTitle, uiShowsFeatureTabs;
+import 'paged_results.dart';
+import 'read_frame.dart';
+export 'read_frame.dart' show FeatureReadPage;
 
 /// 父页只保存展示快照，不回写 AppController 或作为写入核对依据。
 class FeatureReadNavigator extends StatefulWidget {
@@ -35,19 +39,25 @@ class FeatureReadNavigator extends StatefulWidget {
 
   /// 页面层数变化（进入下一层或返回）时同步通知，外壳据此播放页面过渡。
   final ValueChanged<int>? onDepthChanged;
-  final Widget Function(_ReadPage) pageBuilder;
+  final Widget Function(FeatureReadPage) pageBuilder;
   @override
   State<FeatureReadNavigator> createState() => FeatureReadNavigatorState();
 }
 
 class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
-  final List<_ReadFrame> _frames = [];
+  final List<ReadFrame> _frames = [];
   int _nextId = 0;
   int _reportedDepth = 1;
+  bool _tickerEnabled = true;
+  Widget? _cachedOffscreenChild;
+  (FeatureSnapshot, String)? _lastReportedVisible;
 
   @override
   void setState(VoidCallback fn) {
+    _cachedOffscreenChild = null;
+    if (_frames.isNotEmpty) _current.cachedChild = null;
     super.setState(fn);
+    if (_frames.isNotEmpty) _current.cachedChild = null;
     if (_frames.length != _reportedDepth) {
       _reportedDepth = _frames.length;
       widget.onDepthChanged?.call(_reportedDepth);
@@ -59,7 +69,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
 
   /// 从首页直接打开的详情返回时回到首页，而不是功能列表。
   bool _returnToHome = false;
-  _ReadFrame? _bykcWriteFrame;
+  ReadFrame? _bykcWriteFrame;
   FeatureQuery? _bykcRefreshQuery;
   FeatureSnapshot? _bykcRefreshSnapshot;
 
@@ -183,8 +193,8 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
     message: '请刷新后重试。',
     retryable: true,
   );
-  _ReadFrame get currentFrame => _current;
-  _ReadFrame get _current => _frames.last;
+  ReadFrame get currentFrame => _current;
+  ReadFrame get _current => _frames.last;
   @override
   void initState() {
     super.initState();
@@ -200,7 +210,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
       return;
     }
     _frames.add(
-      _ReadFrame(
+      ReadFrame(
         _nextId++,
         widget.snapshot,
         widget.snapshot.readContext?.query,
@@ -223,15 +233,30 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
   }
 
   @override
-  void didUpdateWidget(covariant FeatureReadNavigator oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final incoming = widget.snapshot;
-    final context = incoming.readContext;
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final enabled = TickerMode.valuesOf(context).enabled;
+    if (enabled != _tickerEnabled) {
+      _tickerEnabled = enabled;
+      _cachedOffscreenChild = null;
+      if (enabled) {
+        _lastReportedVisible = null;
+        if (_frames.isNotEmpty) _current.cachedChild = null;
+      }
+    }
+    if (_tickerEnabled) {
+      _scheduleRecoveryRead(_current);
+    }
+  }
+
+  void _applyEpochInvalidation(FeatureReadNavigator oldWidget) {
     if (oldWidget.businessCacheEpoch != widget.businessCacheEpoch) {
       _bykcWriteFrame = null;
+      _cachedOffscreenChild = null;
       // 清理内容但保留返回路径、查询参数和当前页面key。
       for (final frame in _frames) {
         frame.bykcCatalog = null;
+        frame.cachedChild = null;
         frame.resetFeed();
         frame.needsReload = false;
         frame.snapshot = FeatureSnapshot(
@@ -245,7 +270,13 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
       for (final frame in _frames) {
         frame.bykcCatalog = null;
         if (identical(frame, _bykcWriteFrame)) continue;
+        if (frame.snapshot.feature == FeatureId.schedule &&
+            uiIsWeeklyScheduleQuery(frame.query) &&
+            frame.snapshot.evidence?.complete == true) {
+          continue;
+        }
         frame.feed.cancelPending();
+        frame.cachedChild = null;
         frame.snapshot = frame.snapshot.copyWith(
           status:
               frame.snapshot.details.isNotEmpty ||
@@ -257,17 +288,25 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
         );
         // 当前查询由 App 接续；返回旧父页时重新核对，保留导航和已显示内容。
         if (!frame.isLanding &&
-            (!identical(frame, _current) ||
-                !TickerMode.valuesOf(this.context).enabled))
+            (!identical(frame, _current) || !_tickerEnabled))
           frame.needsReload = true;
       }
       _externalAfterRevision =
           oldWidget.snapshot.readContext?.requestRevision ?? -1;
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant FeatureReadNavigator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final incoming = widget.snapshot;
+    final context = incoming.readContext;
+    _applyEpochInvalidation(oldWidget);
     if (_current.isLanding) {
       if (_externalAfterRevision == null ||
           (context?.requestRevision ?? -1) > _externalAfterRevision!) {
         _current.snapshot = incoming;
+        _current.cachedChild = null;
       }
       return;
     }
@@ -290,11 +329,12 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
         context.requestRevision > _externalAfterRevision!) {
       _externalAfterRevision = null;
       if (!context.hasSameQuery(_current.query)) {
-        _frames[_frames.length - 1] = _ReadFrame(
+        _frames[_frames.length - 1] = ReadFrame(
           _nextId++,
           incoming,
           context.query,
         );
+        if (_tickerEnabled) _cachedOffscreenChild = null;
         return;
       }
     }
@@ -307,6 +347,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
             context.hasSameQuery(_current.query) ||
             isChosenParentRead)) {
       _current.needsReload = false;
+      _current.cachedChild = null;
       _current.snapshot =
           incoming.feature == FeatureId.bykc &&
               context?.query?.view == FeatureQueryView.bykcDetail &&
@@ -325,6 +366,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
               (context.hasSameQuery(frame.query) ||
                   frame.id == _current.bykcChosenParentId)) {
             frame.snapshot = incoming;
+            frame.cachedChild = null;
           }
         }
       }
@@ -335,7 +377,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
       widget.snapshot.feature == FeatureId.spoc ||
       widget.snapshot.feature == FeatureId.judge;
 
-  bool _isAssignmentDetail(_ReadFrame frame) =>
+  bool _isAssignmentDetail(ReadFrame frame) =>
       _isAssignmentFeature &&
       (const {
             FeatureQueryView.spocDetail,
@@ -350,9 +392,9 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
             },
           ));
 
-  _ReadFrame _assignmentList() {
+  ReadFrame _assignmentList() {
     if (!_isAssignmentDetail(_frames.first)) return _frames.first;
-    return _ReadFrame(
+    return ReadFrame(
       _nextId++,
       FeatureSnapshot(feature: widget.snapshot.feature),
       const FeatureQuery(),
@@ -367,7 +409,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
       if (_current.isLanding) return;
       final landing = _frames.first.isLanding
           ? _frames.first
-          : _ReadFrame(_nextId++, widget.snapshot, null, isLanding: true);
+          : ReadFrame(_nextId++, widget.snapshot, null, isLanding: true);
       setState(() {
         _frames
           ..clear()
@@ -382,7 +424,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
     // 首页直达的博雅课程详情没有父列表，功能入口要换成选课第一页。
     final parent = _isAssignmentFeature
         ? _assignmentList()
-        : _ReadFrame(
+        : ReadFrame(
             _nextId++,
             FeatureSnapshot(feature: widget.snapshot.feature),
             const FeatureQuery(),
@@ -412,14 +454,14 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
     await widget.onQuery!(target.query);
   }
 
-  _ReadFrame _homeTargetFrame(FeatureReadNavigation target) => _ReadFrame(
+  ReadFrame _homeTargetFrame(FeatureReadNavigation target) => ReadFrame(
     _nextId++,
     FeatureSnapshot(feature: target.feature, status: FeatureLoadStatus.loading),
     target.query,
   );
 
   void selectScheduleTerm() =>
-      _current.pageKey.currentState?.selectScheduleTerm();
+      _current.scheduleFlowKey.currentState?.selectTerm();
 
   void goBack() {
     if (_frames.length == 1) {
@@ -450,8 +492,8 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
 
   Future<void> refreshCurrent() {
     if (_bykcWriteFrame != null) return Future.value();
-    final library = _current.pageKey.currentState?.refreshLibrary();
-    if (library != null) return library;
+    final detailsRefresh = _current.pageKey.currentState?.refreshDetails();
+    if (detailsRefresh != null) return detailsRefresh;
     if (!_current.isLanding &&
         widget.onQuery != null &&
         PagedResults.supports(widget.snapshot.feature, _current.query)) {
@@ -469,7 +511,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
         : _query(_current, _current.query!);
   }
 
-  Future<void> _query(_ReadFrame frame, FeatureQuery query) async {
+  Future<void> _query(ReadFrame frame, FeatureQuery query) async {
     if (widget.onQuery == null ||
         !identical(frame, _current) ||
         identical(frame, _bykcWriteFrame))
@@ -514,7 +556,11 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
         frame.feed.cancelPending();
         frame.snapshot = frame.feed.snapshot!;
       } else {
-        frame.resetFeed();
+        final switchingScheduleWeek =
+            frame.snapshot.feature == FeatureId.schedule &&
+            uiIsWeeklyScheduleQuery(previousQuery) &&
+            uiIsWeeklyScheduleQuery(query);
+        frame.resetFeed(preservePosition: switchingScheduleWeek);
       }
       frame.needsReload = false;
       if (frame.query == null || !query.hasSameParameters(frame.query!))
@@ -526,7 +572,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
     await widget.onQuery!(query);
   }
 
-  bool _canLoadMore(_ReadFrame frame) {
+  bool _canLoadMore(ReadFrame frame) {
     if (frame.feed.snapshot != null) return frame.feed.hasMore;
     final snapshot = frame.snapshot;
     final page = snapshot.pagination;
@@ -538,7 +584,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
   }
 
   /// 只继续复核已经显示过的分页范围；新页由列表按需请求。
-  void _scheduleRecoveryRead(_ReadFrame frame) {
+  void _scheduleRecoveryRead(ReadFrame frame) {
     if (frame.feed.recoveryQuery == null) return;
     final generation = frame.feed.generation;
     final query = frame.query;
@@ -563,7 +609,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
     });
   }
 
-  Future<void> _loadMore(_ReadFrame frame) async {
+  Future<void> _loadMore(ReadFrame frame) async {
     if (!mounted ||
         widget.onQuery == null ||
         !identical(frame, _current) ||
@@ -578,7 +624,8 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
     if (next == null) return;
     final generation = frame.feed.generation;
     setState(() {
-      frame.requestingMore = true;
+      frame.requestingMoreGeneration = generation;
+      frame.moreInterrupted = false;
       frame.query = next;
     });
     try {
@@ -591,21 +638,19 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
     } finally {
       // 宿主状态通知在下一帧传入，不能把尚未构建的成功响应当成失败。
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+        if (!mounted || generation != frame.feed.generation) return;
         setState(() {
-          frame.requestingMore = false;
+          frame.requestingMoreGeneration = null;
           final interrupted = frame.moreInterrupted;
           frame.moreInterrupted = false;
-          if (generation == frame.feed.generation && frame.feed.loading) {
+          if (frame.feed.loading) {
             // 被选退课打断的续载不算失败；列表回到续载前的内容。
             interrupted ? frame.feed.abandon() : frame.feed.fail();
             if (frame.feed.snapshot != null)
               frame.snapshot = frame.feed.snapshot!;
           }
         });
-        if (generation == frame.feed.generation &&
-            frame.feed.recoveryQuery != null)
-          _scheduleRecoveryRead(frame);
+        if (frame.feed.recoveryQuery != null) _scheduleRecoveryRead(frame);
       });
       if (mounted) setState(() {});
     }
@@ -634,7 +679,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
       setState(() {
         _externalAfterRevision = null;
         _frames.add(
-          _ReadFrame(
+          ReadFrame(
             _nextId++,
             cached,
             cached.readContext?.query,
@@ -644,7 +689,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
       });
       return;
     }
-    final frame = _ReadFrame(
+    final frame = ReadFrame(
       _nextId++,
       FeatureSnapshot(
         feature: target.feature,
@@ -685,7 +730,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
     );
     setState(
       () => _frames.add(
-        _ReadFrame(
+        ReadFrame(
           _nextId++,
           parent.snapshot.copyWith(
             status: FeatureLoadStatus.loading,
@@ -743,23 +788,34 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
 
   @override
   Widget build(BuildContext context) {
-    _scheduleInvalidatedReload();
-    final visible = _current.visibleSnapshot;
-    final title = _current.bykcChosenKey != null
-        ? '课程详情'
-        : visible.feature == FeatureId.schedule
-        ? '课表'
-        : _current.scheduleTitle ??
-              uiReadPageTitle(
-                visible.feature,
-                _current.query ?? _current.navigationQuery,
-                _current.isLanding,
-              );
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted && identical(visible, _current.visibleSnapshot))
-        widget.onVisibleSnapshot(visible, title);
-    });
-    return IndexedStack(
+    if (_tickerEnabled) {
+      _scheduleInvalidatedReload();
+      final visible = _current.visibleSnapshot;
+      final title = _current.bykcChosenKey != null
+          ? '课程详情'
+          : visible.feature == FeatureId.schedule
+          ? '课表'
+          : _current.scheduleTitle ??
+                uiReadPageTitle(
+                  visible.feature,
+                  _current.query ?? _current.navigationQuery,
+                  _current.isLanding,
+                );
+      if (!identical(_lastReportedVisible?.$1, visible) ||
+          _lastReportedVisible?.$2 != title) {
+        _lastReportedVisible = (visible, title);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted &&
+              _tickerEnabled &&
+              identical(visible, _current.visibleSnapshot)) {
+            widget.onVisibleSnapshot(visible, title);
+          }
+        });
+      }
+    } else if (_cachedOffscreenChild case final cached?) {
+      return cached;
+    }
+    final stack = IndexedStack(
       index: _frames.length - 1,
       children: [
         for (final frame in _frames)
@@ -768,216 +824,74 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
             excluding: !identical(frame, _current),
             child: TickerMode(
               enabled: identical(frame, _current),
-              child: widget.pageBuilder(
-                _ReadPage(
-                  pageKey: frame.pageKey,
-                  paginationGeneration: frame.paginationGeneration,
-                  loadingMore: frame.feed.loading || frame.requestingMore,
-                  moreError: frame.feed.error,
-                  hasMore: _canLoadMore(frame),
-                  onLoadMore:
-                      widget.onQuery == null ||
-                          !PagedResults.supports(
-                            frame.snapshot.feature,
-                            frame.query,
-                          )
-                      ? null
-                      : () => _loadMore(frame),
-                  onScheduleTitle: (title) {
-                    if (!mounted ||
-                        !identical(frame, _current) ||
-                        frame.scheduleTitle == title)
-                      return;
-                    setState(() => frame.scheduleTitle = title);
-                  },
-                  isLanding: frame.isLanding,
-                  isCurrent: identical(frame, _current),
-                  snapshot: frame.bykcChosenKey == null
-                      ? frame.snapshot
-                      : frame.visibleSnapshot,
-                  isBykcChosenDetail: frame.bykcChosenKey != null,
-                  bykcListCourse: frame.bykcListCourse,
-                  onOpenBykcChosen: _openBykcChosen,
-                  query: frame.query,
-                  backLabel: _frames.indexOf(frame) == 0 ? '返回功能列表' : '返回上一层',
-                  onBack: goBack,
-                  onRetry: () => frame.query == null || widget.onQuery == null
-                      ? widget.onRetry()
-                      : _query(frame, frame.query!),
-                  onQuery: widget.onQuery == null
-                      ? null
-                      : (query) => _query(frame, query),
-                  onNavigate: widget.onQuery == null ? null : _navigate,
-                  onSwitchView:
-                      widget.onQuery == null ||
-                          _frames.indexOf(frame) != 0 ||
-                          frame.bykcChosenKey != null ||
-                          !uiShowsFeatureTabs(
-                            frame.snapshot.feature,
-                            frame.query ?? frame.navigationQuery,
-                          )
-                      ? null
-                      : (view) => openFromHome(
-                          FeatureReadNavigation(
-                            feature: frame.snapshot.feature,
-                            query: FeatureQuery(view: view),
-                          ),
-                        ),
-                ),
-              ),
+              child: identical(frame, _current)
+                  ? _buildFramePage(frame)
+                  : (frame.cachedChild ??= _buildFramePage(frame)),
             ),
           ),
       ],
     );
-  }
-}
-
-class _ReadFrame {
-  _ReadFrame(
-    this.id,
-    this.snapshot,
-    this.query, {
-    this.isLanding = false,
-    this.navigationQuery,
-    this.bykcChosenKey,
-    this.bykcChosenParentId,
-    this.bykcCatalog,
-  }) : menuSnapshot = FeatureSnapshot(feature: snapshot.feature);
-  FeatureSnapshot? bykcCatalog;
-  BykcCoursePresentation? get bykcListCourse {
-    final catalog = bykcCatalog;
-    if (catalog == null ||
-        catalog.status != FeatureLoadStatus.success ||
-        catalog.evidence?.origin == DataOrigin.persisted ||
-        catalog.resolvedRoute == null ||
-        catalog.resolvedRoute != snapshot.resolvedRoute)
-      return null;
-    final matches = catalog.details
-        .map((detail) => detail.presentation)
-        .whereType<BykcCoursePresentation>()
-        .where((course) => '${course.id}' == query?.courseId)
-        .toList();
-    return matches.length == 1 ? matches.single : null;
-  }
-
-  final bool isLanding;
-
-  /// 进行中的续载被选退课打断。
-  bool moreInterrupted = false;
-  String? scheduleTitle;
-  final FeatureQuery? navigationQuery;
-  final FeatureSnapshot menuSnapshot;
-  (int, int)? bykcChosenKey;
-  final int? bykcChosenParentId;
-  FeatureSnapshot? _chosenSource, _chosenSnapshot;
-  FeatureSnapshot get visibleSnapshot {
-    if (isLanding) return menuSnapshot;
-    final key = bykcChosenKey;
-    if (key == null) return snapshot;
-    if (!identical(_chosenSource, snapshot)) {
-      final matches = snapshot.details
-          .where(
-            (d) =>
-                d.presentation is BykcChosenPresentation &&
-                (
-                      (d.presentation! as BykcChosenPresentation).recordId,
-                      (d.presentation! as BykcChosenPresentation).courseId,
-                    ) ==
-                    key,
-          )
-          .toList();
-      final unique = matches.length == 1;
-      final full = unique
-          ? (matches.single.presentation! as BykcChosenPresentation).fullDetail
-          : null;
-      final complete = full?.id == key.$2 && full?.supplement != null;
-      _chosenSource = snapshot;
-      if (unique && snapshot.status == FeatureLoadStatus.success && !complete) {
-        _chosenSnapshot = snapshot.copyWith(
-          status: FeatureLoadStatus.failure,
-          clearDetails: true,
-          clearPagination: true,
-          error:
-              snapshot.error ??
-              const UiError(
-                code: UbaaErrorCode.upstreamChanged,
-                title: '详情读取失败',
-                message: '详情未加载，请刷新。',
-                retryable: true,
-              ),
-        );
-        return _chosenSnapshot!;
-      }
-      _chosenSnapshot = snapshot.copyWith(
-        details: unique
-            ? snapshot.status == FeatureLoadStatus.stale
-                  ? readonlyFeatureDetails(matches)
-                  : matches
-            : const [],
-        clearPagination: true,
-        status: !unique && snapshot.status == FeatureLoadStatus.success
-            ? FeatureLoadStatus.empty
-            : snapshot.status,
-      );
+    if (!_tickerEnabled) {
+      _cachedOffscreenChild = stack;
     }
-    return _chosenSnapshot!;
+    return stack;
   }
 
-  final feed = PagedResults();
-  int paginationGeneration = 0;
-  void resetFeed({bool preservePosition = false}) {
-    feed.reset();
-    if (!preservePosition) paginationGeneration++;
-  }
-
-  bool requestingMore = false;
-  bool needsReload = false;
-  final pageKey = GlobalKey<FeatureDetailViewState>();
-  final int id;
-  FeatureSnapshot snapshot;
-  FeatureQuery? query;
-}
-
-class _ReadPage {
-  const _ReadPage({
-    required this.pageKey,
-    this.paginationGeneration = 0,
-    this.loadingMore = false,
-    this.moreError,
-    this.hasMore = false,
-    this.onLoadMore,
-    required this.isLanding,
-    required this.isCurrent,
-    required this.snapshot,
-    required this.query,
-    required this.backLabel,
-    required this.onBack,
-    required this.onRetry,
-    this.onQuery,
-    this.onNavigate,
-    this.isBykcChosenDetail = false,
-    this.bykcListCourse,
-    this.onOpenBykcChosen,
-    this.onScheduleTitle,
-    this.onSwitchView,
-  });
-  final ValueChanged<String?>? onScheduleTitle;
-  final ValueChanged<FeatureQueryView>? onSwitchView;
-  final int paginationGeneration;
-  final bool loadingMore, hasMore;
-  final String? moreError;
-  final Future<void> Function()? onLoadMore;
-  final bool isBykcChosenDetail;
-  final BykcCoursePresentation? bykcListCourse;
-  final ValueChanged<FeatureDetail>? onOpenBykcChosen;
-  final GlobalKey<FeatureDetailViewState> pageKey;
-  final bool isLanding;
-  final bool isCurrent;
-  final FeatureSnapshot snapshot;
-  final FeatureQuery? query;
-  final String backLabel;
-  final VoidCallback onBack;
-  final Future<void> Function() onRetry;
-  final Future<void> Function(FeatureQuery)? onQuery;
-  final Future<void> Function(FeatureReadNavigation)? onNavigate;
+  Widget _buildFramePage(ReadFrame frame) => widget.pageBuilder(
+    FeatureReadPage(
+      pageKey: frame.pageKey,
+      paging: FeatureDetailPaging(
+        generation: frame.paginationGeneration,
+        loading: frame.feed.loading || frame.requestingMore,
+        error: frame.feed.error,
+        hasMore: _canLoadMore(frame),
+        onLoadMore:
+            widget.onQuery == null ||
+                !PagedResults.supports(frame.snapshot.feature, frame.query)
+            ? null
+            : () => _loadMore(frame),
+      ),
+      scheduleFlowKey: frame.scheduleFlowKey,
+      onScheduleTitle: (title) {
+        if (!mounted ||
+            !identical(frame, _current) ||
+            frame.scheduleTitle == title)
+          return;
+        setState(() => frame.scheduleTitle = title);
+      },
+      isLanding: frame.isLanding,
+      isCurrent: identical(frame, _current),
+      snapshot: frame.bykcChosenKey == null
+          ? frame.snapshot
+          : frame.visibleSnapshot,
+      bykc: (
+        chosenDetail: frame.bykcChosenKey != null,
+        listCourse: frame.bykcListCourse,
+        openChosen: _openBykcChosen,
+      ),
+      query: frame.query,
+      backLabel: _frames.indexOf(frame) == 0 ? '返回功能列表' : '返回上一层',
+      onBack: goBack,
+      onRetry: () => frame.query == null || widget.onQuery == null
+          ? widget.onRetry()
+          : _query(frame, frame.query!),
+      onQuery: widget.onQuery == null ? null : (query) => _query(frame, query),
+      onNavigate: widget.onQuery == null ? null : _navigate,
+      onSwitchView:
+          widget.onQuery == null ||
+              _frames.indexOf(frame) != 0 ||
+              frame.bykcChosenKey != null ||
+              !uiShowsFeatureTabs(
+                frame.snapshot.feature,
+                frame.query ?? frame.navigationQuery,
+              )
+          ? null
+          : (view) => openFromHome(
+              FeatureReadNavigation(
+                feature: frame.snapshot.feature,
+                query: FeatureQuery(view: view),
+              ),
+            ),
+    ),
+  );
 }

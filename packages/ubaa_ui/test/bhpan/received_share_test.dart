@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -17,6 +19,7 @@ const received = BhpanItem(
 
 class ReceivedFiles extends Files {
   bool denied = false;
+  Completer<BhpanPage>? pendingShare;
   @override
   Future<BhpanPage> read(BhpanRead query) async {
     if (query.view == BhpanReadView.receivedShare) {
@@ -28,6 +31,7 @@ class ReceivedFiles extends Files {
           message: '分享授权不可用，请检查密码、有效期和权限',
         );
       }
+      if (pendingShare case final pending?) return pending.future;
       return page([received]);
     }
     return super.read(query);
@@ -54,18 +58,82 @@ Future<void> openReceived(
     ),
   );
   await tester.pumpAndSettle();
-  await openPlace(tester, '打开分享链接');
-  await tester.enterText(
-    find.widgetWithText(TextField, '分享链接'),
-    'https://bhpan.synthetic/share/fixture 提取码：fixturepassword',
-  );
-  await tester.tap(find.widgetWithText(TextField, '提取码（没有可不填）'));
-  await tester.testTextInput.receiveAction(TextInputAction.done);
+  await enterReceived(tester, 'fixture');
   await tester.pumpAndSettle();
   expect(find.text('分享文件.txt'), findsOneWidget);
 }
 
+Future<void> enterReceived(WidgetTester tester, String share) async {
+  await openPlace(tester, '打开分享链接');
+  await tester.enterText(
+    find.widgetWithText(TextField, '分享链接'),
+    'https://bhpan.synthetic/share/$share 提取码：fixturepassword',
+  );
+  await tester.tap(find.widgetWithText(TextField, '提取码（没有可不填）'));
+  await tester.testTextInput.receiveAction(TextInputAction.done);
+}
+
 void main() {
+  testWidgets('换号后先完成新分享，迟到的旧单文件分享不污染结果和刷新', (tester) async {
+    tester.view.physicalSize = const Size(1000, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final pending = Completer<BhpanPage>();
+    final old = ReceivedFiles()..pendingShare = pending;
+    final next = ReceivedFiles();
+    Future<void> mount(ReceivedFiles files, String account) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UbaaTheme.light(),
+          home: Scaffold(
+            body: BhpanView(
+              scopeKey: account,
+              access: BhpanAccess(service: files),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await mount(old, 'fixture-old-account');
+    try {
+      await enterReceived(tester, 'old');
+      await tester.pump();
+      expect(old.reads.last.link, 'https://bhpan.synthetic/share/old');
+      expect(find.text('分享文件.txt'), findsNothing);
+      await mount(next, 'fixture-next-account');
+      expect(next.reads.map((query) => query.view), [
+        BhpanReadView.personalRoot,
+        BhpanReadView.directory,
+      ]);
+      await enterReceived(tester, 'new');
+      await tester.pumpAndSettle();
+      expect(find.text('分享文件.txt'), findsOneWidget);
+    } finally {
+      pending.complete(
+        page(const [
+          BhpanItem(
+            handle: 'fixture-old-share',
+            name: '旧分享文件.txt',
+            kind: BhpanItemKind.file,
+            scope: BhpanScope.receivedShare,
+          ),
+        ]),
+      );
+      await tester.pumpAndSettle();
+    }
+    expect(find.text('旧分享文件.txt'), findsNothing);
+    expect(find.text('分享文件.txt'), findsOneWidget);
+    await pullToRefresh(tester, find.text('分享文件.txt'));
+    expect(next.reads.last.link, 'https://bhpan.synthetic/share/new');
+    expect(
+      old.reads.where((query) => query.view == BhpanReadView.receivedShare),
+      hasLength(1),
+    );
+  });
+
   testWidgets('单文件分享刷新保留来源，明确切库后读取个人目录', (tester) async {
     final files = ReceivedFiles();
     await openReceived(tester, files);

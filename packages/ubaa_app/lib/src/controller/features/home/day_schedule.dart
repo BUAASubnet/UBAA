@@ -27,30 +27,22 @@ Future<FeatureResult> _loadHomeDay(
       ),
     );
   }
-  var cache = owner.internalReadCaches.home;
-  if (cache == null ||
-      !identical(cache.backend, backend) ||
-      cache.lifecycle != owner.internalLifecycleEpoch ||
-      cache.epoch != owner.internalReadCacheEpoch) {
-    cache = HomeSupplementCache(
-      backend,
-      owner.internalLifecycleEpoch,
-      owner.internalReadCacheEpoch,
-    );
-    owner.internalReadCaches.home = cache;
-  }
+  final cache = owner.internalReadCaches.homeFor(
+    backend,
+    owner.internalLifecycleEpoch,
+    owner.internalReadCacheEpoch,
+  );
   final previous = cache.days[date];
   if (previous != null && (previous.pending || !force))
     return previous.completer.future;
   final entry = HomeSupplementEntry();
   cache.days[date] = entry;
-  final activeCache = cache;
   final scope = owner.internalCaptureReadScope();
   bool current() =>
       scope.isCurrent &&
       owner.internalPhase == AppPhase.home &&
-      identical(owner.internalReadCaches.home, activeCache) &&
-      identical(activeCache.days[date], entry);
+      owner.internalReadCaches.ownsHome(cache) &&
+      identical(cache.days[date], entry);
   unawaited(() async {
     try {
       var result = await _fetchHomeDay(owner, day, force, current);
@@ -92,6 +84,8 @@ Future<FeatureResult> _fetchHomeDay(
   bool force,
   bool Function() current,
 ) async {
+  final live = force ? null : _liveHomeScheduleDay(owner, day);
+  if (live != null) return live;
   final terms = await _homeCalendarRead(
     owner,
     const FeatureQuery(view: FeatureQueryView.scheduleTerms),
@@ -125,16 +119,15 @@ Future<FeatureResult> _fetchHomeDay(
     term: term,
   );
   if (week == null) return _homeCalendarUnknown('该日期的教学周未确定');
-  final weekly = await _homeCalendarRead(
-    owner,
-    FeatureQuery(
-      view: FeatureQueryView.scheduleWeek,
-      term: term,
-      week: week.number,
-    ),
-    force,
-    current,
+  final query = FeatureQuery(
+    view: FeatureQueryView.scheduleWeek,
+    term: term,
+    week: week.number,
   );
+  final shared = force ? null : await owner.internalReadLiveScheduleWeek(query);
+  if (!current()) return owner.internalAcademicTermsConflict();
+  final weekly =
+      shared ?? await _homeCalendarRead(owner, query, force, current);
   if (!current()) return owner.internalAcademicTermsConflict();
   if (weekly.error != null) return weekly;
   if (weekly.evidence?.complete == false)
@@ -165,59 +158,15 @@ Future<FeatureResult> _homeCalendarRead(
     ConnectionMode.webvpn => RoutePolicy.webvpn,
     null => owner.internalLoginForm.routePolicy,
   };
-  Future<FeatureResult?> saved() async {
-    if (backend is! OfflineQueryBackend || account == null) return null;
-    try {
-      await owner.internalOfflineOpenFuture;
-      if (!current()) return null;
-      final read = await (backend as OfflineQueryBackend).readCachedQuery(
-        FeatureId.schedule,
-        query,
-        policy,
-      );
-      if (!current()) return null;
-      if (read.error != null)
-        owner.internalRecordFailure(
-          read.error!,
-          DiagnosticOperation.read,
-          feature: FeatureId.schedule,
-        );
-      final p = read.projection;
-      if (p == null ||
-          !p.complete ||
-          p.accountId != account.id ||
-          p.feature != FeatureId.schedule ||
-          !p.readContext.hasSameQuery(query) ||
-          (policy == RoutePolicy.direct && p.route != ConnectionMode.direct) ||
-          (policy == RoutePolicy.webvpn && p.route != ConnectionMode.webvpn))
-        return null;
-      final evidence = p.toSnapshot().evidence;
-      return p.details.isEmpty
-          ? FeatureResult.empty(
-              overview: p.overview,
-              evidence: evidence,
-              resolvedRoute: p.route,
-            )
-          : FeatureResult.success(
-              details: p.details,
-              overview: p.overview,
-              evidence: evidence,
-              resolvedRoute: p.route,
-            );
-    } on Object catch (error, stack) {
-      if (current())
-        owner.internalRecordFailure(
-          error,
-          DiagnosticOperation.read,
-          feature: FeatureId.schedule,
-          stackTrace: stack,
-        );
-      return null;
-    }
-  }
-
-  if (!force) {
-    final local = await saved();
+  if (!force && backend is OfflineQueryBackend && account != null) {
+    final local = await _readCachedHomeCalendarQuery(
+      owner,
+      backend as OfflineQueryBackend,
+      account,
+      policy,
+      query,
+      current,
+    );
     if (local != null) return local;
   }
   if (!current()) return owner.internalAcademicTermsConflict();
@@ -229,6 +178,7 @@ Future<FeatureResult> _homeCalendarRead(
     FeatureQueryView.scheduleWeeks => await owner.internalLoadAcademicWeeks(
       query.term!,
       forceRefresh: force,
+      priority: ReadPriority.home,
     ),
     _ => await owner.internalScheduleAuxiliaryRead(
       backend,
@@ -276,6 +226,34 @@ Future<void> _cacheHomeWeek(
       return;
     }
     if (route != null && result.resolvedRoute != route) return;
+    if (owner.internalUsesWeeklyHomeSchedule &&
+        result.evidence?.complete != false) {
+      // 无法导入整学期时，把本次周课表同时交付给首页和正在查看该周的学习页。
+      owner.internalInvalidateHomeSchedule(
+        liveWeek: (week: week, schedule: result),
+      );
+      final previous = owner.internalSnapshots[FeatureId.schedule]!;
+      final query = previous.readContext?.query;
+      if (previous.status != FeatureLoadStatus.loading &&
+          query?.term == week.responseTerm &&
+          query?.week == week.number &&
+          (query?.view == FeatureQueryView.scheduleWeek ||
+              query?.view == FeatureQueryView.summary)) {
+        owner.internalSnapshots[FeatureId.schedule] = FeatureSnapshot(
+          feature: FeatureId.schedule,
+          status: result.isEmpty
+              ? FeatureLoadStatus.empty
+              : FeatureLoadStatus.success,
+          summary: result.summary,
+          details: result.details,
+          overview: result.overview,
+          resolvedRoute: result.resolvedRoute,
+          readContext: previous.readContext,
+          evidence: result.evidence,
+          updatedAt: result.evidence?.fetchedAt ?? clock.now(),
+        );
+      }
+    }
     owner.internalAgendaEpoch++;
     owner.internalNotify();
   } on Object catch (error, stack) {

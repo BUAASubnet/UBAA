@@ -31,7 +31,7 @@ fn cgyy_webvpn_uses_webvpn_business_transport_after_route_resolution() {
             calls: webvpn_calls.clone(),
             status: 401,
         },
-        store,
+        store.clone(),
         config,
         NeverProbe,
     )
@@ -46,6 +46,7 @@ fn cgyy_webvpn_uses_webvpn_business_transport_after_route_resolution() {
     assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
     assert_eq!(direct_calls.load(Ordering::SeqCst), 0);
     assert_eq!(webvpn_calls.load(Ordering::SeqCst), 1);
+    assert!(store.load_dual().unwrap().unwrap().webvpn().is_some());
     let _ = std::fs::remove_dir_all(root);
 }
 

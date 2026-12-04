@@ -99,6 +99,10 @@ abstract interface class SpocFilesBackend {
   SpocFilesService? get spocFiles;
 }
 
+abstract interface class ClassroomBackend {
+  ClassroomService? get classroom;
+}
+
 abstract interface class HealthCloudBackend {
   ReadHealthCloud? get healthCloud;
 }
@@ -106,6 +110,12 @@ abstract interface class HealthCloudBackend {
 /// 门户资料、校园账户指标与网费流量的在线只读能力。
 abstract interface class CampusAccountBackend {
   CampusAccountService get campusAccount;
+}
+
+/// 当前账号的学段、校区识别与本次会话校区偏好。
+abstract interface class AccountScopeBackend {
+  Future<AccountScope> accountScope();
+  Future<AccountScope> setCampusPreference(CampusPreference preference);
 }
 
 abstract interface class FinanceBackend {

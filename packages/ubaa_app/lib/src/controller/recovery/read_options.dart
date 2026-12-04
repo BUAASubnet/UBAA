@@ -14,14 +14,15 @@ mixin ControllerLocalReadOptions on ControllerState {
     bool forceRefresh,
     Future<FeatureResult> Function() read, {
     FeatureId feature = FeatureId.schedule,
-  }) {
-    if (internalClearingBusinessCache)
-      return Future.value(internalAcademicTermsConflict());
-    final online = read();
+  }) async {
+    if (internalClearingBusinessCache) {
+      return internalAcademicTermsConflict();
+    }
     if (forceRefresh ||
         internalBackend is! OfflineQueryBackend ||
-        internalLocalAccount == null)
-      return online;
+        internalLocalAccount == null) {
+      return read();
+    }
     final backend = internalBackend;
     final account = internalLocalAccount!;
     final lifecycle = internalLifecycleEpoch, epoch = internalReadCacheEpoch;
@@ -39,19 +40,20 @@ mixin ControllerLocalReadOptions on ControllerState {
       try {
         await internalOfflineOpenFuture;
         if (!current()) return null;
-        final read = await (backend as OfflineQueryBackend).readCachedQuery(
+        final cached = await (backend as OfflineQueryBackend).readCachedQuery(
           feature,
           query,
           policy,
         );
         if (!current()) return null;
-        if (read.error != null)
+        if (cached.error != null) {
           internalLocalCacheError = internalRecordFailure(
-            read.error!,
+            cached.error!,
             DiagnosticOperation.read,
             feature: feature,
           );
-        final value = read.projection;
+        }
+        final value = cached.projection;
         if (value == null ||
             value.accountId != account.id ||
             value.feature != feature ||
@@ -59,8 +61,9 @@ mixin ControllerLocalReadOptions on ControllerState {
             (policy == RoutePolicy.direct &&
                 value.route != ConnectionMode.direct) ||
             (policy == RoutePolicy.webvpn &&
-                value.route != ConnectionMode.webvpn))
+                value.route != ConnectionMode.webvpn)) {
           return null;
+        }
         final snapshot = value.toSnapshot();
         return snapshot.details.isEmpty
             ? FeatureResult.empty(
@@ -73,24 +76,31 @@ mixin ControllerLocalReadOptions on ControllerState {
                 evidence: snapshot.evidence,
               );
       } on Object catch (error, stackTrace) {
-        if (current())
+        if (current()) {
           internalLocalCacheError = internalRecordFailure(
             error,
             DiagnosticOperation.read,
             feature: feature,
             stackTrace: stackTrace,
           );
+        }
         return null;
       }
     }
 
-    final local = localRead();
-    // 在线任务继续更新原内存与持久范围；只读选项不需要等它完成。
-    return Future.any([
-      local.then((value) => value ?? online),
-      online.then(
-        (value) async => value.error == null ? value : await local ?? value,
-      ),
-    ]);
+    // 先检查本地缓存，避免缓存命中时重复读盘或立刻启动无谓的在线请求。
+    final local = await localRead();
+    if (local != null) {
+      final completeWeeksHit =
+          feature == FeatureId.schedule &&
+          query.view == FeatureQueryView.scheduleWeeks &&
+          local.evidence?.complete == true;
+      if (!completeWeeksHit) {
+        // 在线任务继续更新原内存与持久范围；只读选项不需要等它完成。
+        unawaited(read().then((_) {}, onError: (_) {}));
+      }
+      return local;
+    }
+    return read();
   }
 }

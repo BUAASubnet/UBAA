@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:meta/meta.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_app/src/contracts/lifecycle.dart';
 import 'package:ubaa_app/src/contracts/offline.dart';
 import '../state/models.dart' show controllerHomeDefaultFeatures;
 import '../state/state.dart' show ControllerState;
@@ -42,6 +43,7 @@ mixin ControllerOfflineCache on ControllerState {
       if (!current()) return;
       unawaited(internalLoadWriteReadbacks());
       final profileEpoch = internalLifecycleEpoch;
+      final campus = accountScope.effectiveCampus;
       unawaited(internalRestoreCachedProfile(backend, account, profileEpoch));
       final read = await internalReadCurrentCachedHome(offline, current);
       if (read == null || !current()) return;
@@ -56,43 +58,7 @@ mixin ControllerOfflineCache on ControllerState {
         (backend as ConfirmedAppServiceAccountBackend)
             .confirmAppServiceAccount();
       }
-      for (final projection in projections) {
-        final supplement =
-            (projection.feature == FeatureId.bykc &&
-                projection.readContext.query?.view ==
-                    FeatureQueryView.bykcChosenCourses) ||
-            (projection.feature == FeatureId.cgyy &&
-                projection.readContext.query?.view ==
-                    FeatureQueryView.cgyyOrders);
-        if (projection.accountId != account.id ||
-            (!controllerHomeDefaultFeatures.contains(projection.feature) &&
-                !supplement))
-          continue;
-        final previous = internalHomeDefaults[projection.feature]!;
-        // 磁盘慢于网络时不能倒退；当前查询面板不接收首页默认查询的数据。
-        if ((previous.evidence != null &&
-                previous.evidence!.origin != DataOrigin.persisted) ||
-            previous.status == FeatureLoadStatus.success ||
-            previous.status == FeatureLoadStatus.empty)
-          continue;
-        final snapshot = projection.toSnapshot().copyWith(
-          readContext: supplement
-              ? projection.readContext
-              : previous.readContext,
-        );
-        internalHomeDefaults[projection.feature] = snapshot;
-        if (supplement) continue;
-        final visible = internalSnapshots[projection.feature]!;
-        if (visible.readContext?.query == null &&
-            (visible.evidence == null ||
-                visible.evidence!.origin == DataOrigin.persisted) &&
-            visible.status != FeatureLoadStatus.success &&
-            visible.status != FeatureLoadStatus.empty) {
-          internalSnapshots[projection.feature] = snapshot.copyWith(
-            readContext: visible.readContext,
-          );
-        }
-      }
+      _restoreCachedProjections(projections, account, campus);
       internalLocalCacheError = projections.error == null
           ? null
           : internalRecordFailure(
@@ -114,6 +80,52 @@ mixin ControllerOfflineCache on ControllerState {
     }
   }
 
+  void _restoreCachedProjections(
+    OfflineHomeRead projections,
+    LocalAccount account,
+    CampusArea campus,
+  ) {
+    for (final projection in projections) {
+      final feature = projection.feature;
+      if (!featureAudience(feature).matches(accountScope)) continue;
+      if (feature == FeatureId.cgyy && campus != accountScope.effectiveCampus) {
+        continue;
+      }
+      final view = projection.readContext.query?.view;
+      final supplement =
+          (feature == FeatureId.bykc &&
+              view == FeatureQueryView.bykcChosenCourses) ||
+          (feature == FeatureId.cgyy && view == FeatureQueryView.cgyyOrders);
+      if (projection.accountId != account.id ||
+          (feature == FeatureId.schedule && internalUsesWeeklyHomeSchedule) ||
+          (!controllerHomeDefaultFeatures.contains(feature) && !supplement)) {
+        continue;
+      }
+      final previous = internalHomeDefaults[feature]!;
+      // 磁盘慢于网络时不能倒退；当前查询面板不接收首页默认查询的数据。
+      if ((previous.evidence != null &&
+              previous.evidence!.origin != DataOrigin.persisted) ||
+          previous.status == FeatureLoadStatus.success ||
+          previous.status == FeatureLoadStatus.empty)
+        continue;
+      final snapshot = projection.toSnapshot().copyWith(
+        readContext: supplement ? projection.readContext : previous.readContext,
+      );
+      internalHomeDefaults[feature] = snapshot;
+      if (supplement) continue;
+      final visible = internalSnapshots[feature]!;
+      if (visible.readContext?.query == null &&
+          (visible.evidence == null ||
+              visible.evidence!.origin == DataOrigin.persisted) &&
+          visible.status != FeatureLoadStatus.success &&
+          visible.status != FeatureLoadStatus.empty) {
+        internalSnapshots[feature] = snapshot.copyWith(
+          readContext: visible.readContext,
+        );
+      }
+    }
+  }
+
   @internal
   Future<(OfflineHomeRead, RoutePolicy, int)?> internalReadCurrentCachedHome(
     OfflineCacheBackend offline,
@@ -124,7 +136,13 @@ mixin ControllerOfflineCache on ControllerState {
       final epoch = internalLifecycleEpoch,
           policy = internalLoginForm.routePolicy;
       try {
-        final result = await offline.readCachedHome(policy);
+        final result = offline is HomeCachedReadBackend
+            ? await (offline as HomeCachedReadBackend)
+                  .readCachedHomeForScheduleMode(
+                    policy,
+                    includeToday: !internalUsesWeeklyHomeSchedule,
+                  )
+            : await offline.readCachedHome(policy);
         if (!ownsAccount()) return null;
         if (epoch != internalLifecycleEpoch ||
             policy != internalLoginForm.routePolicy)
@@ -163,6 +181,9 @@ mixin ControllerOfflineCache on ControllerState {
 
   @internal
   Future<void> internalRejectMismatchedAccount() async {
+    if (internalBackend case final RawDiagnosticsLifecycle backend) {
+      backend.endLocalSession();
+    }
     internalClearCurrentSessionGrant();
     internalLocalDataGeneration++;
     internalSessionLifecycle.invalidate();
@@ -174,12 +195,28 @@ mixin ControllerOfflineCache on ControllerState {
     internalSetPhase(AppPhase.login);
     final scope = internalCaptureSessionScope();
     final formRevision = internalLoginCredentialRevision;
+    final accounts = internalLocalAccountStore;
+    final snapshot = internalSharedAccountSnapshot;
+    Future<void> revokeAccount() async {
+      if (accounts is SecureLocalAccountStore &&
+          scope.backend is SharedAccountReleaseBackend) {
+        if (snapshot == null) return;
+        try {
+          final revoked = await accounts.revokeBinding(snapshot);
+          if (scope.isCurrent) internalSharedAccountSnapshot = revoked.snapshot;
+          await (scope.backend as SharedAccountReleaseBackend)
+              .releaseSharedAccount(revoked);
+        } on LocalAccountConflict {
+          // 其他进程已取代原快照，不清理新账号的票据。
+        }
+      } else {
+        await accounts?.signOut();
+      }
+    }
+
     try {
       // 同步入队两个关闭动作，不能在等待安全索引时让新登录先启用缓存。
-      await Future.wait<void>([
-        internalLocalAccountStore?.signOut() ?? Future<void>.value(),
-        internalCloseOfflineAccount(),
-      ]);
+      await Future.wait<void>([revokeAccount(), internalCloseOfflineAccount()]);
     } on Object catch (error, stackTrace) {
       if (!scope.isCurrent || formRevision != internalLoginCredentialRevision)
         return;

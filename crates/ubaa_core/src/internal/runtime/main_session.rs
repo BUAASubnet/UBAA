@@ -10,7 +10,37 @@ use super::{ClientRuntime, now_seconds_at, session_conflict};
 
 const SESSION_ACTIVITY_SAVE_INTERVAL_SECS: i64 = 60;
 
+pub(crate) struct AuthCookieRollback<'a> {
+    pub(crate) runtime: &'a mut ClientRuntime,
+    original: Option<crate::session::CookieJar>,
+    generation: uuid::Uuid,
+}
+
+impl AuthCookieRollback<'_> {
+    pub(crate) fn commit(mut self) {
+        self.original = None;
+    }
+}
+
+impl Drop for AuthCookieRollback<'_> {
+    fn drop(&mut self) {
+        if self.runtime.authentication_generation() == self.generation
+            && let Some(original) = self.original.take()
+        {
+            self.runtime.jar = original;
+        }
+    }
+}
+
 impl ClientRuntime {
+    pub(crate) fn begin_auth_cookie_rollback(&mut self) -> AuthCookieRollback<'_> {
+        AuthCookieRollback {
+            original: Some(self.jar.clone()),
+            generation: self.authentication_generation(),
+            runtime: self,
+        }
+    }
+
     pub(crate) fn refresh_authentication(
         &mut self,
         clear_workflow: &mut (dyn FnMut() + Send),
@@ -43,7 +73,7 @@ impl ClientRuntime {
         let authenticated_at = self.authenticated_at.unwrap_or(now);
         self.authenticated_at = Some(authenticated_at);
         self.last_activity = Some(now);
-        if self.readonly_generation.is_some() {
+        if self.readonly_generation.is_some() || self.is_primary_lane {
             self.ensure_session_revision()?;
             return Ok((authenticated_at, now));
         }
@@ -132,10 +162,32 @@ impl ClientRuntime {
         Ok(())
     }
 
+    pub(crate) fn discard_library_loan_cookies(&mut self) -> Result<()> {
+        let before = self.jar.cookies().len();
+        self.jar.retain(|cookie| {
+            cookie.domain != "space.lib.buaa.edu.cn"
+                || !matches!(cookie.name.as_str(), "meta-opac.session" | "_zte_sid_")
+        });
+        if self.jar.cookies().len() == before {
+            return Ok(());
+        }
+        self.refresh_authentication(&mut || {}).map(|_| ())
+    }
+
+    pub(crate) fn clear_cookie_if_matches(
+        &mut self,
+        name: &str,
+        request_url: &str,
+        expected: &str,
+    ) -> Result<bool> {
+        self.jar
+            .remove_if_matches(name, request_url, expected, self.now())
+    }
+
     pub(crate) fn clear_with(&mut self, clear_workflow: impl FnOnce()) -> Result<()> {
         self.clear_memory();
         clear_workflow();
-        if self.readonly_generation.is_some() {
+        if self.readonly_generation.is_some() || self.is_primary_lane {
             return Ok(());
         }
         let _permit = self

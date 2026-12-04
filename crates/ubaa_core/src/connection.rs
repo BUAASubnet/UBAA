@@ -7,12 +7,13 @@
 
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::{
-    Mutex,
+    Arc, Condvar, Mutex,
     atomic::{AtomicU64, Ordering},
 };
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use tokio::sync::watch;
 use url::Url;
 
 use crate::config::FeatureRouteConfig;
@@ -20,7 +21,7 @@ use crate::connection_codec::{decrypt_host, encrypt_host};
 use crate::domain::{ConnectionMode, RoutePolicy};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 
-const WEBVPN_HOST: &str = "d.buaa.edu.cn";
+pub(crate) const WEBVPN_HOST: &str = "d.buaa.edu.cn";
 const GATEWAY_HOST: &str = "gw.buaa.edu.cn";
 const GATEWAY_PORT: u16 = 80;
 pub(crate) mod control;
@@ -130,11 +131,42 @@ fn is_campus_gateway_address(address: &SocketAddr) -> bool {
     matches!(address.ip(), IpAddr::V4(ip) if ip.octets()[0] == 10)
 }
 
+struct InFlightProbe {
+    revision: u64,
+    watch_tx: watch::Sender<Option<NetworkState>>,
+    sync_done: (Mutex<Option<NetworkState>>, Condvar),
+}
+
+struct ProbeCacheState {
+    cached: Option<(Instant, NetworkState, u64)>,
+    in_flight: Option<Arc<InFlightProbe>>,
+}
+
+enum ProbeStep {
+    Hit(NetworkState),
+    Join(Arc<InFlightProbe>, watch::Receiver<Option<NetworkState>>),
+    Lead(Arc<InFlightProbe>),
+}
+
+struct SlotFinishGuard<'a, P> {
+    probe: &'a CachingGatewayProbe<P>,
+    slot: &'a Arc<InFlightProbe>,
+    finished: bool,
+}
+
+impl<P> Drop for SlotFinishGuard<'_, P> {
+    fn drop(&mut self) {
+        if !self.finished {
+            let _ = self.probe.finish_slot(self.slot, NetworkState::Unknown);
+        }
+    }
+}
+
 /// 进程内网关结果缓存，生产 TTL 为 3 秒。
 pub struct CachingGatewayProbe<P> {
     inner: P,
     ttl: Duration,
-    cached: Mutex<Option<(Instant, NetworkState, u64)>>,
+    state: Mutex<ProbeCacheState>,
     revision: AtomicU64,
 }
 
@@ -145,7 +177,10 @@ impl<P> CachingGatewayProbe<P> {
         Self {
             inner,
             ttl,
-            cached: Mutex::new(None),
+            state: Mutex::new(ProbeCacheState {
+                cached: None,
+                in_flight: None,
+            }),
             revision: AtomicU64::new(0),
         }
     }
@@ -159,27 +194,136 @@ impl<P> CachingGatewayProbe<P> {
     pub fn with_default_ttl(inner: P) -> Self {
         Self::new(inner, DEFAULT_GATEWAY_CACHE_TTL)
     }
+
+    fn begin_probe(&self) -> Option<ProbeStep> {
+        let now = Instant::now();
+        let mut guard = self.state.lock().ok()?;
+        let revision = self.revision.load(Ordering::SeqCst);
+        if let Some((at, state, cached_revision)) = guard.cached
+            && revision == cached_revision
+            && now.saturating_duration_since(at) < self.ttl
+        {
+            return Some(ProbeStep::Hit(state));
+        }
+        if let Some(slot) = &guard.in_flight
+            && slot.revision == revision
+        {
+            return Some(ProbeStep::Join(Arc::clone(slot), slot.watch_tx.subscribe()));
+        }
+        let (watch_tx, _rx) = watch::channel(None);
+        let slot = Arc::new(InFlightProbe {
+            revision,
+            watch_tx,
+            sync_done: (Mutex::new(None), Condvar::new()),
+        });
+        guard.in_flight = Some(Arc::clone(&slot));
+        Some(ProbeStep::Lead(slot))
+    }
+
+    fn finish_slot(&self, slot: &Arc<InFlightProbe>, raw_state: NetworkState) -> NetworkState {
+        let resolved = if let Ok(mut guard) = self.state.lock() {
+            if guard
+                .in_flight
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, slot))
+            {
+                guard.in_flight = None;
+            }
+            if slot.revision == self.revision.load(Ordering::SeqCst) {
+                guard.cached = Some((Instant::now(), raw_state, slot.revision));
+                raw_state
+            } else {
+                NetworkState::Unknown
+            }
+        } else {
+            NetworkState::Unknown
+        };
+        if let Ok(mut done) = slot.sync_done.0.lock() {
+            *done = Some(resolved);
+            slot.sync_done.1.notify_all();
+        }
+        let _ = slot.watch_tx.send(Some(resolved));
+        resolved
+    }
+}
+
+impl<P: GatewayProbe + 'static> CachingGatewayProbe<P> {
+    /// 在不阻塞 Tokio 工作线程的前提下执行缓存/合并网关探测。
+    pub(crate) async fn probe_async(self: &Arc<Self>, budget: Duration) -> NetworkState {
+        match self.begin_probe() {
+            None => NetworkState::Unknown,
+            Some(ProbeStep::Hit(state)) => state,
+            Some(ProbeStep::Join(_slot, mut rx)) => loop {
+                if let Some(state) = *rx.borrow_and_update() {
+                    return state;
+                }
+                if rx.changed().await.is_err() {
+                    return NetworkState::Unknown;
+                }
+            },
+            Some(ProbeStep::Lead(slot)) => {
+                if tokio::runtime::Handle::try_current().is_err() {
+                    let mut guard = SlotFinishGuard {
+                        probe: self,
+                        slot: &slot,
+                        finished: false,
+                    };
+                    let raw = self.inner.probe(budget);
+                    let resolved = self.finish_slot(&slot, raw);
+                    guard.finished = true;
+                    return resolved;
+                }
+                let probe = Arc::clone(self);
+                let slot_for_task = Arc::clone(&slot);
+                tokio::task::spawn_blocking(move || {
+                    let mut guard = SlotFinishGuard {
+                        probe: &probe,
+                        slot: &slot_for_task,
+                        finished: false,
+                    };
+                    let raw = probe.inner.probe(budget);
+                    let resolved = probe.finish_slot(&slot_for_task, raw);
+                    guard.finished = true;
+                    resolved
+                })
+                .await
+                .unwrap_or(NetworkState::Unknown)
+            }
+        }
+    }
 }
 
 impl<P: GatewayProbe> GatewayProbe for CachingGatewayProbe<P> {
     fn probe(&self, budget: Duration) -> NetworkState {
-        let now = Instant::now();
-        let Ok(mut cached) = self.cached.lock() else {
-            return NetworkState::Unknown;
-        };
-        let revision = self.revision.load(Ordering::SeqCst);
-        if let Some((at, state, cached_revision)) = *cached
-            && revision == cached_revision
-            && now.saturating_duration_since(at) < self.ttl
-        {
-            return state;
-        }
-        let state = self.inner.probe(budget);
-        if revision == self.revision.load(Ordering::SeqCst) {
-            *cached = Some((Instant::now(), state, revision));
-            state
-        } else {
-            NetworkState::Unknown
+        match self.begin_probe() {
+            None => NetworkState::Unknown,
+            Some(ProbeStep::Hit(state)) => state,
+            Some(ProbeStep::Join(slot, _rx)) => {
+                let (lock, condvar) = &slot.sync_done;
+                let Ok(mut done) = lock.lock() else {
+                    return NetworkState::Unknown;
+                };
+                loop {
+                    if let Some(state) = *done {
+                        return state;
+                    }
+                    let Ok(next) = condvar.wait(done) else {
+                        return NetworkState::Unknown;
+                    };
+                    done = next;
+                }
+            }
+            Some(ProbeStep::Lead(slot)) => {
+                let mut guard = SlotFinishGuard {
+                    probe: self,
+                    slot: &slot,
+                    finished: false,
+                };
+                let state = self.inner.probe(budget);
+                let resolved = self.finish_slot(&slot, state);
+                guard.finished = true;
+                resolved
+            }
         }
     }
 }
@@ -246,6 +390,28 @@ pub(crate) fn resolve_route<P: GatewayProbe + ?Sized>(
         policy: effective_policy,
         diagnostic: RouteDiagnostic::new(network, mode),
     }
+}
+
+struct FixedProbe(NetworkState);
+
+impl GatewayProbe for FixedProbe {
+    fn probe(&self, _budget: Duration) -> NetworkState {
+        self.0
+    }
+}
+
+/// 在异步路径把必要的网关探测卸载到阻塞线程池后，委托唯一共享路线算法决策。
+pub(crate) async fn resolve_route_async<P: GatewayProbe + 'static>(
+    effective_policy: RoutePolicy,
+    row: FeatureRouteConfig,
+    probe: &Arc<CachingGatewayProbe<P>>,
+) -> RouteResolution {
+    let network = if effective_policy == RoutePolicy::Auto {
+        probe.probe_async(Duration::from_millis(500)).await
+    } else {
+        NetworkState::Unknown
+    };
+    resolve_route(effective_policy, row, &FixedProbe(network))
 }
 
 /// 冻结 SSO/用户中心认证流程中观察到的主机。
@@ -395,38 +561,49 @@ pub fn to_webvpn_url(url: &str) -> Result<String> {
 ///
 /// # Errors
 ///
-/// 有效网关载荷无法解码时返回上游协议错误。
+/// 网关地址或已解码的包装无效时返回错误。
 pub fn from_webvpn_url(url: &str) -> Result<String> {
     let Ok(parsed) = Url::parse(url) else {
         return Ok(url.to_string());
     };
+    match decode_webvpn_address(&parsed)? {
+        WebVpnAddress::Original | WebVpnAddress::InvalidWrapper => Ok(url.to_string()),
+        WebVpnAddress::Upstream(direct) => Ok(direct),
+    }
+}
+
+pub(crate) enum WebVpnAddress {
+    Original,
+    InvalidWrapper,
+    Upstream(String),
+}
+
+pub(crate) fn decode_webvpn_address(parsed: &Url) -> Result<WebVpnAddress> {
     if !parsed
         .host_str()
         .is_some_and(|host| host.eq_ignore_ascii_case(WEBVPN_HOST))
     {
-        return Ok(url.to_string());
+        return Ok(WebVpnAddress::Original);
     }
-    if !is_valid_webvpn_gateway(&parsed) {
+    if !is_valid_webvpn_gateway(parsed) {
         return Err(permission_error(
             "WebVPN 网关必须使用 HTTPS 默认端口且不得包含用户信息",
         ));
     }
 
-    let segments: Vec<&str> = parsed
-        .path()
-        .split('/')
-        .filter(|segment| !segment.is_empty())
-        .collect();
-    if segments.len() < 2 {
-        return Ok(url.to_string());
-    }
-    // 网关自身也有多段路径；只有能解码出主机时才按上游包装解释。
-    let Ok(host) = decrypt_host(segments[1]) else {
-        return Ok(url.to_string());
+    let (protocol, payload) = webvpn_path_parts(parsed.path());
+    let encrypted_host = payload.split('/').next().unwrap_or_default();
+    let Ok(host) = decrypt_host(encrypted_host) else {
+        return Ok(if is_webvpn_protocol(protocol) {
+            WebVpnAddress::InvalidWrapper
+        } else {
+            WebVpnAddress::Original
+        });
     };
-    let (scheme, port) = match segments[0].split_once('-') {
-        None => (segments[0], None),
-        Some((scheme, suffix)) if !scheme.is_empty() => (
+    let host = url::Host::parse(&host).map_err(|_| protocol_error("WebVPN 上游主机无效"))?;
+    let (scheme, port) = match protocol.split_once('-') {
+        None => (protocol, None),
+        Some((scheme, suffix)) => (
             scheme,
             Some(
                 suffix
@@ -434,19 +611,13 @@ pub fn from_webvpn_url(url: &str) -> Result<String> {
                     .map_err(|_| protocol_error("WebVPN 协议端口段无效"))?,
             ),
         ),
-        Some(_) => return Err(protocol_error("WebVPN 协议段无效")),
     };
     let authority = port.map_or_else(
         || format!("{scheme}://{host}"),
         |port| format!("{scheme}://{host}:{port}"),
     );
     // 只移除网关协议与加密主机前缀，保留业务路径的尾斜杠和重复斜杠。
-    let path = parsed
-        .path()
-        .trim_start_matches('/')
-        .strip_prefix(segments[0])
-        .and_then(|path| path.trim_start_matches('/').strip_prefix(segments[1]))
-        .ok_or_else(|| protocol_error("WebVPN 路径前缀无效"))?;
+    let path = &payload[encrypted_host.len()..];
     let query = parsed
         .query()
         .filter(|query| !query.is_empty())
@@ -455,17 +626,16 @@ pub fn from_webvpn_url(url: &str) -> Result<String> {
         .fragment()
         .filter(|fragment| !fragment.is_empty())
         .map_or_else(String::new, |fragment| format!("#{fragment}"));
-    Ok(format!("{authority}{path}{query}{fragment}"))
+    Ok(WebVpnAddress::Upstream(format!(
+        "{authority}{path}{query}{fragment}"
+    )))
 }
 
 /// 解析业务登录跳转：先识别网关包装，普通相对路径仍基于直连业务地址。
 pub(crate) fn business_redirect_target(current: &str, location: &str) -> Result<Url> {
     let current = Url::parse(current).map_err(|_| protocol_error("业务跳转基址无效"))?;
-    let explicit_wrapper_path = location.starts_with('/')
-        && location
-            .split('/')
-            .nth(1)
-            .is_some_and(is_webvpn_protocol_segment);
+    let explicit_wrapper_path =
+        location.starts_with('/') && is_webvpn_protocol(webvpn_path_parts(location).0);
     if Url::parse(location).is_err() && !location.starts_with("//") && !explicit_wrapper_path {
         let direct_base = from_webvpn_url(current.as_str())?;
         let base = Url::parse(&direct_base).map_err(|_| protocol_error("业务跳转基址无效"))?;
@@ -479,23 +649,22 @@ pub(crate) fn business_redirect_target(current: &str, location: &str) -> Result<
     let routed = current
         .join(location)
         .map_err(|_| protocol_error("业务跳转目标无效"))?;
-    let decoded = from_webvpn_url(routed.as_str())?;
-    if decoded != routed.as_str() {
-        return Url::parse(&decoded).map_err(|_| protocol_error("业务跳转上游地址无效"));
+    match decode_webvpn_address(&routed)? {
+        WebVpnAddress::Original => Ok(routed),
+        WebVpnAddress::InvalidWrapper => Err(protocol_error("业务跳转的 WebVPN 主机载荷无效")),
+        WebVpnAddress::Upstream(direct) => {
+            Url::parse(&direct).map_err(|_| protocol_error("业务跳转上游地址无效"))
+        }
     }
-    if routed.host_str() == Some(WEBVPN_HOST)
-        && routed
-            .path()
-            .split('/')
-            .nth(1)
-            .is_some_and(is_webvpn_protocol_segment)
-    {
-        return Err(protocol_error("业务跳转的 WebVPN 主机载荷无效"));
-    }
-    Ok(routed)
 }
 
-fn is_webvpn_protocol_segment(segment: &str) -> bool {
+fn webvpn_path_parts(path: &str) -> (&str, &str) {
+    let path = path.trim_start_matches('/');
+    let (protocol, payload) = path.split_once('/').unwrap_or((path, ""));
+    (protocol, payload.trim_start_matches('/'))
+}
+
+fn is_webvpn_protocol(segment: &str) -> bool {
     matches!(segment, "http" | "https" | "ws" | "wss")
         || ["http-", "https-", "ws-", "wss-"]
             .iter()

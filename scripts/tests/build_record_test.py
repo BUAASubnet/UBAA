@@ -4,11 +4,15 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 spec = importlib.util.spec_from_file_location("build_record", ROOT / "scripts/release/build_record.py")
 manifest = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(manifest)
@@ -41,15 +45,14 @@ class BuildRecordTest(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
-        self.git("init", "-q")
+        init_git_fixture(self.root)
         for name in ["crates/ubaa_core/src/lib.rs", "Cargo.lock", "Cargo.toml", "pubspec.lock",
                      "rust-toolchain.toml", "scripts/build/flutter.sh", "packages/app/lib/main.dart"]:
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("合成构建输入\n", encoding="utf-8")
         self.git("add", ".")
-        self.git("-c", "user.name=测试", "-c", "user.email=fixture@example.invalid",
-                 "commit", "-qm", "合成候选")
+        self.git("commit", "-qm", "合成候选")
 
     def git(self, *args):
         return subprocess.check_output(["git", "-C", str(self.root), *args], text=True).strip()

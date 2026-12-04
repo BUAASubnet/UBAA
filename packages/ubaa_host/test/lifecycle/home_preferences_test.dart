@@ -1,11 +1,12 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/recovery.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/privacy.dart';
+
+import '../support/host_harness.dart';
 
 void main() {
   testWidgets('地点偏好挂起时首页已显示并开始恢复', (tester) async {
@@ -13,7 +14,7 @@ void main() {
     final backend = FakeRecoveryBackend()..gate = Completer();
     final preferences = _Preferences();
     await tester.pumpWidget(
-      UbaaAppHost(
+      buildTestHost(
         backend: backend,
         localAccountStore: accounts,
         preferenceValues: preferences,

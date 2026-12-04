@@ -1,6 +1,7 @@
 import 'package:ubaa_platform/shared_accounts.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import '../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../context.dart';
 import 'models.dart';
 import 'school.dart';
@@ -20,14 +21,21 @@ final class BridgeAgendaBackend
   BridgeAgendaSyncService? _syncHandle;
   String? _account;
   bool _opened = false;
-  Future<T> _call<T>(Future<T> Function() action) async {
+  Future<T> _call<T>(
+    Future<T> Function() action, {
+    bool readOnly = false,
+  }) async {
     try {
       final binding = context.sharedAccount;
       if (context.closed) throw const AgendaException(AgendaFailure.inactive);
       await binding?.validate();
       if (context.closed) throw const AgendaException(AgendaFailure.inactive);
       final result = await action();
-      await binding?.commit(() {});
+      if (readOnly) {
+        await binding?.validate();
+      } else {
+        await binding?.commit(() {});
+      }
       if (!identical(binding, context.sharedAccount))
         throw const AgendaException(AgendaFailure.superseded);
       return result;
@@ -54,7 +62,8 @@ final class BridgeAgendaBackend
   BridgeAgendaStore get _store =>
       _handle ?? (throw const AgendaException(AgendaFailure.inactive));
   @override
-  Future<bool> syncEnabled() => _call(() => _store.syncEnabled());
+  Future<bool> syncEnabled() =>
+      _call(() => _store.syncEnabled(), readOnly: true);
   @override
   Future<void> openAccount(String accountId) => _call(() async {
     final directory = context.configDirectory;
@@ -154,7 +163,9 @@ final class BridgeAgendaBackend
     if (error.local != null) {
       throw AgendaException(AgendaFailure.values.byName(error.local!.name));
     }
-    if (error.remote != null) throw bridgeMapError(error.remote!);
+    if (error.remote case final remote?) {
+      throw UbaaErrorMapper.fromException(bridgeMapError(remote));
+    }
     throw const AgendaException(AgendaFailure.unavailable);
   }
 
@@ -180,7 +191,7 @@ final class BridgeAgendaBackend
       );
     }
     return fromAgendaQueryResult(value);
-  });
+  }, readOnly: true);
   @override
   Future<AgendaExportResult> exportIcs(
     AgendaQuery query,
@@ -208,7 +219,7 @@ final class BridgeAgendaBackend
       exportedCount: value.exportedCount,
       skippedUnknownTimeCount: value.skippedUnknownTimeCount,
     );
-  });
+  }, readOnly: true);
   Future<HomeTodoProjection> projectHomeTodos(HomeTodoRequest request) async {
     final values = bridgeHomeAgendaInputs(request);
     final ctx = bridgeHomeAgendaContext(request);
@@ -270,7 +281,7 @@ final class BridgeAgendaBackend
   Future<AgendaItem?> get(String itemId) => _call(() async {
     final v = await _store.get_(itemId: itemId);
     return v == null ? null : fromAgendaItem(v);
-  });
+  }, readOnly: true);
   @override
   Future<String?> editDraft(
     String id,
@@ -344,7 +355,7 @@ final class BridgeAgendaBackend
   Future<AgendaOverlay?> overlay(SchoolAgendaKey key) => _call(() async {
     final v = await _store.overlay(key: toSchoolAgendaKey(key));
     return v == null ? null : fromAgendaOverlay(v);
-  });
+  }, readOnly: true);
   @override
   Future<void> clearOverlay(SchoolAgendaKey key, AgendaTime now) => _call(
     () => _store.clearOverlay(
@@ -353,7 +364,8 @@ final class BridgeAgendaBackend
     ),
   );
   @override
-  Future<int> unsyncedCount() => _call(() => _store.unsyncedCount());
+  Future<int> unsyncedCount() =>
+      _call(() => _store.unsyncedCount(), readOnly: true);
   @override
   Future<int> clearLocalData() => _call(() => _store.clearLocalData());
   @override
@@ -361,5 +373,6 @@ final class BridgeAgendaBackend
     () async => fromTeachingWeekRule(
       await agendaTeachingWeekRule(input: toTeachingWeekInput(input)),
     ),
+    readOnly: true,
   );
 }

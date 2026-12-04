@@ -140,6 +140,7 @@ fn failed_migration_leaves_both_databases_intact() {
 
 #[test]
 fn facade_uses_shared_install_and_discards_revoked_account() {
+    use super::BatchDisposition;
     use crate::facade::{SharedAccountGuard, UbaaClient, app_service::*};
 
     let root = crate::test_tmp::test_temp_dir("ubaa_core_app_service_sqlite").unwrap();

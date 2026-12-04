@@ -3,9 +3,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_ui/src/app/home.dart' show FeatureGridView;
 import 'package:ubaa_ui/src/features/agenda/view.dart';
 import '../support/write_harness.dart';
 import '../support/navigation.dart';
+import '../support/home_shell_harness.dart';
 
 void _registerResponsiveAccessibilityTests() {
   testWidgets('窄屏动态字体、键盘焦点和全部卡片语义可用', (tester) async {
@@ -132,7 +134,7 @@ void _registerLayoutMatrix() {
               ),
               child: child!,
             ),
-            home: UbaaMainShell(
+            home: ShellFixture(
               user: const UserSummary(username: 'synthetic-layout'),
               snapshots: {
                 for (final feature in FeatureId.values)
@@ -141,14 +143,10 @@ void _registerLayoutMatrix() {
                     status: FeatureLoadStatus.empty,
                   ),
               },
-              routePolicy: RoutePolicy.auto,
               onRefresh: () async => fail('布局切换不能刷新'),
               onRetryFeature: (_) async => fail('布局切换不能重新读取'),
-              onLogout: () async {},
-              onLogoutAndClearAccount: () async {},
-              onRoutePolicyChanged: (_) {},
               appearance: UiAppearanceSettings(onThemeModeChanged: changes.add),
-            ),
+            ).build(),
           ),
         );
         await tester.pumpAndSettle();
@@ -209,4 +207,33 @@ void _registerLayoutMatrix() {
       }
     });
   }
+
+  testWidgets('校园分类中的自建入口卡片统一暴露按钮语义', (tester) async {
+    final semantics = tester.ensureSemantics();
+    try {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UbaaTheme.light(),
+          home: Scaffold(
+            body: FeatureGridView(
+              features: const [FeatureId.ygdk],
+              snapshots: const {},
+              onFeatureTap: (_) {},
+              onRetryFeature: (_) async {},
+              onOpenIhome: () {},
+              onOpenHealthCloud: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final label in ['iHome：校园诉求、回复与公告。点击查看详情', '健康云：查看体测成绩。点击查看详情']) {
+        final node = find.bySemanticsLabel(label);
+        expect(node, findsOneWidget, reason: label);
+        expect(tester.getSemantics(node).flagsCollection.isButton, isTrue);
+      }
+    } finally {
+      semantics.dispose();
+    }
+  });
 }

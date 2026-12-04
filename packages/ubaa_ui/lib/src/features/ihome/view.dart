@@ -41,7 +41,7 @@ class _IhomeViewState extends State<IhomeView> {
   IhomeFilter _filter = IhomeFilter.all;
   int? _category;
   bool _notices = false, _loading = false, _hasMore = false;
-  int _revision = 0, _page = 1;
+  int _revision = 0, _page = IhomeQuery.firstPage;
   String _keyword = '';
   List<IhomeEntry> _entries = [];
   List<IhomeNotice> _announcements = [];
@@ -158,7 +158,7 @@ class _IhomeViewState extends State<IhomeView> {
         setState(() {
           _entries = [];
           _announcements = [];
-          _page = 1;
+          _page = IhomeQuery.firstPage;
           _hasMore = false;
           _expanded.clear();
           _details.clear();
@@ -167,7 +167,7 @@ class _IhomeViewState extends State<IhomeView> {
     }
     if (_busy.isNotEmpty) return;
     final revision = ++_revision;
-    final requested = more ? _page + 1 : 1;
+    final requested = more ? _page + 1 : IhomeQuery.firstPage;
     setState(() {
       _loading = true;
       _error = null;
@@ -193,7 +193,7 @@ class _IhomeViewState extends State<IhomeView> {
         IhomeQuery query(int page) => IhomeQuery(
           scope: _scope,
           page: page,
-          limit: 15,
+          limit: IhomeQuery.defaultLimit,
           keyword: _keyword,
           filter: _filter,
           categoryId: _category,

@@ -20,6 +20,10 @@ pub enum LocalError {
     CacheMissing,
     CacheCorrupt,
     AgendaCorrupt,
+    AgendaBusy,
+    AgendaCapacity,
+    AgendaUnavailable,
+    AgendaUnsupportedVersion,
     InvalidInput,
     NotFound,
 }
@@ -35,6 +39,10 @@ impl LocalError {
             Self::CacheMissing => "当前账号尚无可用学校缓存",
             Self::CacheCorrupt => "学校缓存无法校验，已停止合并",
             Self::AgendaCorrupt => "本机日程无法读取，已保留原文件",
+            Self::AgendaBusy => "本机日程正在使用，请稍后重试",
+            Self::AgendaCapacity => "本次日程操作超出容量限制，请减少处理范围或数据量后重试",
+            Self::AgendaUnavailable => "本机日程存储暂不可用，请检查存储访问权限后重试",
+            Self::AgendaUnsupportedVersion => "本机日程格式暂不支持，请检查应用版本并保留原文件",
             Self::InvalidInput => "本机日程参数无效",
             Self::NotFound => "本机日程事项不存在",
         }
@@ -44,6 +52,22 @@ impl LocalError {
             Self::InvalidInput => 2,
             Self::RegistrationRequired | Self::StaleIdentity => 3,
             _ => 7,
+        }
+    }
+}
+
+impl From<ubaa_core::facade::CacheError> for LocalError {
+    fn from(error: ubaa_core::facade::CacheError) -> Self {
+        use ubaa_core::facade::CacheError;
+        match error {
+            CacheError::InvalidInput => LocalError::InvalidInput,
+            CacheError::Inactive => LocalError::RegistrationRequired,
+            CacheError::Superseded => LocalError::StaleIdentity,
+            CacheError::Busy => LocalError::AgendaBusy,
+            CacheError::Capacity => LocalError::AgendaCapacity,
+            CacheError::Unavailable => LocalError::AgendaUnavailable,
+            CacheError::UnsupportedVersion => LocalError::AgendaUnsupportedVersion,
+            CacheError::Corrupt => LocalError::AgendaCorrupt,
         }
     }
 }

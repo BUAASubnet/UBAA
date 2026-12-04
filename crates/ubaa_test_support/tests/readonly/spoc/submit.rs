@@ -1,7 +1,8 @@
 use super::files::{Step, client, login, step};
+use crate::common::response;
 use serde_json::{Value, json};
 use ubaa_core::facade::{ErrorCode, SpocSubmitAction, bhpan::BhpanTransfer};
-use ubaa_test_support::HttpMethod;
+use ubaa_test_support::{ConnectionMode, HttpMethod, to_webvpn_url};
 
 const UPLOAD: &str = "inco-filesystem/fileManagerSystem/uploadFile";
 const MERGE: &str = "inco-filesystem/fileManagerSystem/mergeFile";
@@ -29,7 +30,7 @@ fn preflight(vpn: bool, id: &str, modes: &str) -> Vec<Step> {
         ("spocnewht/inco/ht/queryOne", json!({"mrxq":"term"})),
         (
             "spocnewht/jxkj/queryKclb?kcmc=&xnxq=term",
-            json!([{"kcid":"course","kcmc":"合成课"}]),
+            json!([{"kcid":"course","kcmc":"合成课","jw_kcdm":"FIX0000001"}]),
         ),
         (
             "spocnewht/inco/ht/queryListByPage",
@@ -46,6 +47,85 @@ fn preflight(vpn: bool, id: &str, modes: &str) -> Vec<Step> {
         script.push(item(RECORD, vpn, &json!({"code":200,"content":null})));
     }
     script
+}
+
+#[tokio::test]
+async fn 直连分片上传失败的诊断保留固定端点和状态() {
+    check_chunk_upload_export(ConnectionMode::Direct).await;
+}
+
+#[tokio::test]
+async fn 网关分片上传失败的诊断保留解包后的固定端点和状态() {
+    check_chunk_upload_export(ConnectionMode::WebVpn).await;
+}
+
+async fn check_chunk_upload_export(route: ConnectionMode) {
+    let vpn = route == ConnectionMode::WebVpn;
+    let hash = "900150983cd24fb0d6963f7d28e17f72";
+    let identity = "https://sso.buaa.edu.cn/serviceValidate?service=https%3A%2F%2Fbyxt.buaa.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do%3FcontextPath%3D%2Fjwapp&ticket=ST-fixture&format=JSON";
+    let identity = if vpn {
+        to_webvpn_url(identity).unwrap()
+    } else {
+        identity.to_owned()
+    };
+    let mut script = vec![(
+        identity.clone(),
+        response(
+            200,
+            &identity,
+            r#"{"user":"fixture-user","attributes":{"employeeNumber":["fixture-user"]}}"#,
+        ),
+    )];
+    script.extend(upload_script("上传认证失败", vpn, false, 3, hash));
+    let (_, chunk) = script.last_mut().unwrap();
+    chunk.headers.insert(
+        "Set-Cookie".into(),
+        vec!["SID=fixture-chunk-cookie; Path=/".into()],
+    );
+    chunk.headers.insert(
+        "Content-Disposition".into(),
+        vec![format!("attachment; filename=\"{NAME}\"")],
+    );
+    let (mut api, transport, root) = client(script, vpn);
+    let diagnostics = api.raw_diagnostics();
+    diagnostics.enable();
+    api.recover_connection_session().await.unwrap();
+    let path = root.join(NAME);
+    std::fs::write(&path, b"abc").unwrap();
+    let prepared = api
+        .prepare_spoc_submit_assignment(&action(), &path, BhpanTransfer::new())
+        .await
+        .unwrap()
+        .data;
+    assert_eq!(
+        api.confirm_spoc_submit_assignment(prepared)
+            .await
+            .unwrap_err()
+            .error
+            .code,
+        ErrorCode::AuthenticationRequired
+    );
+    transport.assert_exhausted();
+
+    let export = diagnostics.export_json();
+    for secret in [NAME, ENCODED, hash, "fixture", "\"Token\"", "\"Cookie\""] {
+        assert!(!export.contains(secret), "{route:?} 导出包含 {secret}");
+    }
+    let report: Value = serde_json::from_str(&export).unwrap();
+    let endpoint = format!("https://spoc.buaa.edu.cn/{UPLOAD}");
+    let endpoint = if vpn {
+        format!("WebVPN(d.buaa.edu.cn) → {endpoint}")
+    } else {
+        endpoint
+    };
+    let records = report["records"].as_array().unwrap();
+    let upload = records
+        .iter()
+        .find(|record| record["method"] == "POST" && record["response"]["status"] == 403)
+        .expect("导出应包含分片 POST 的 403 响应");
+    assert_eq!(upload["route"], json!(route));
+    assert_eq!(upload["url"], endpoint);
+    assert_eq!(upload["response"]["url"], endpoint);
 }
 
 #[tokio::test]
@@ -126,7 +206,9 @@ async fn 分片恢复认证与最终单发后只读核对() {
         "续传",
         "刷新",
         "第二片失败",
+        "探测认证失败",
         "上传认证失败",
+        "合并认证失败",
         "合并失败",
         "超时匹配",
         "超时不匹配",
@@ -169,6 +251,22 @@ async fn 分片恢复认证与最终单发后只读核对() {
                 "超时不匹配" | "回查失败" => {
                     assert_eq!(result.unwrap_err().error.code, ErrorCode::OutcomeUnknown);
                 }
+                "探测认证失败" | "上传认证失败" | "合并认证失败" => {
+                    assert_eq!(
+                        result.unwrap_err().error.code,
+                        ErrorCode::AuthenticationRequired
+                    );
+                    let store = ubaa_core::facade::testing::FileSessionStore::new(&root).unwrap();
+                    let snapshot = store.load_dual().unwrap().unwrap();
+                    assert!(
+                        if vpn {
+                            snapshot.webvpn()
+                        } else {
+                            snapshot.direct()
+                        }
+                        .is_some()
+                    );
+                }
                 "明确拒绝" => assert_eq!(
                     result.unwrap_err().error.private_display_message(),
                     Some("提交已关闭")
@@ -194,13 +292,17 @@ fn upload_script(case: &str, vpn: bool, large: bool, size: u64, hash: &str) -> V
         "{UPLOAD}?chunkNumber=1&chunkSize=2048000&currentChunkSize={first}&totalSize={size}&identifier={hash}&filename={ENCODED}&relativePath={ENCODED}&totalChunks={count}"
     );
     let mut script = preflight(vpn, "work", "5");
-    if case == "刷新" {
+    if matches!(case, "刷新" | "探测认证失败") {
         script.push(step(&probe, vpn, 403, "application/json", r#"{"code":0}"#));
         script.extend(login(vpn, "fresh"));
     }
+    if case == "探测认证失败" {
+        script.push(step(&probe, vpn, 403, "application/json", r#"{"code":0}"#));
+        return script;
+    }
     let fast = !matches!(
         case,
-        "续传" | "第二片失败" | "上传认证失败" | "合并失败" | "刷新"
+        "续传" | "第二片失败" | "上传认证失败" | "合并认证失败" | "合并失败" | "刷新"
     );
     script.push(item(
         &probe,
@@ -232,7 +334,9 @@ fn upload_script(case: &str, vpn: bool, large: bool, size: u64, hash: &str) -> V
                 r#"{"mc":false,"data":null}"#
             },
         ));
-        if !matches!(case, "第二片失败" | "上传认证失败") {
+        if case == "合并认证失败" {
+            script.push(step(MERGE, vpn, 403, "application/json", r#"{"code":0}"#));
+        } else if !matches!(case, "第二片失败" | "上传认证失败") {
             script.push(item(
                 MERGE,
                 vpn,
@@ -247,7 +351,10 @@ fn upload_script(case: &str, vpn: bool, large: bool, size: u64, hash: &str) -> V
     script
 }
 fn submit_script(case: &str, vpn: bool, script: &mut Vec<Step>) -> (bool, String) {
-    let sent = !matches!(case, "第二片失败" | "上传认证失败" | "合并失败" | "缺ID");
+    let sent = !matches!(
+        case,
+        "第二片失败" | "探测认证失败" | "上传认证失败" | "合并认证失败" | "合并失败" | "缺ID"
+    );
     let mut submit_url = String::new();
     if sent {
         let entry = step(

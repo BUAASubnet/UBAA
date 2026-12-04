@@ -1,7 +1,13 @@
 //! 应用服务的安装级入口，沿用 GUI 和 App 命令模式的配置目录。
 
 use super::UbaaClient;
-pub use crate::app_service::*;
+pub use crate::app_service::{
+    APP_SERVICE_SCHEMA_VERSION, AppAnnouncement, AppAnnouncementLevel, AppBootstrapView,
+    AppService, AppServiceConfig, AppServiceError, AppServiceResult, AppServiceState,
+    AppUpdateStatus, AppUpdateView, Channel, ConfirmedAccount, Consent, CounterDimensions,
+    CounterEvent, CounterResult, EraseAttempt, ErrorDimensions, ErrorEvent, Feature, Platform,
+    Route, Surface, TelemetryEvent, TimingBucket, TimingDimensions, TimingMetric, UploadAttempt,
+};
 use std::{path::Path, sync::Arc};
 
 /// 在宿主配置目录中打开安装服务，无需初始化学校会话或传输。
@@ -30,6 +36,10 @@ impl UbaaClient {
     /// 操作已停止或确认门控生效时返回错误。安装存储读取失败只记诊断。
     pub fn check_school_requests(&self) -> crate::error::Result<()> {
         self.direct_runtime.check_school_requests()
+    }
+
+    pub(crate) async fn check_school_requests_async(&self) -> crate::error::Result<()> {
+        self.direct_runtime.check_school_requests_async().await
     }
 
     /// 从本客户端的宿主配置目录打开应用服务数据库。

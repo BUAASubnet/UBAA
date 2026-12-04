@@ -37,12 +37,8 @@ mixin ControllerAcademicTerms on ControllerState {
         ),
       );
     }
-    final terms = switch (feature) {
-      FeatureId.grades => internalReadCaches.gradeTerms,
-      FeatureId.exam => internalReadCaches.examTerms,
-      _ => internalReadCaches.terms,
-    };
-    return terms.load(
+    return internalReadCaches.loadTerms(
+      feature: feature,
       scope: internalCaptureReadScope(),
       forceRefresh: forceRefresh,
       priority: priority,
@@ -72,7 +68,7 @@ mixin ControllerAcademicTerms on ControllerState {
       final result = await internalScheduleAuxiliaryRead(
         backend,
         feature,
-        ReadPriority.interactive,
+        demand.priority,
         current,
         () => queryBackend.loadFeatureQuery(
           feature,

@@ -13,14 +13,17 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[3]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 spec = importlib.util.spec_from_file_location('changed_checks', ROOT / 'scripts/check/changed_checks.py')
 gates = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(gates)
 
 
 class ChangedChecksTest(unittest.TestCase):
-    def plan(self, *paths):
-        return gates.select_checks(ROOT, paths)
+    def plan(self, *paths, deleted_or_renamed=False):
+        return gates.select_checks(ROOT, paths, deleted_or_renamed=deleted_or_renamed)
 
     def test_core_parsers_and_dtos_use_l1(self):
         for path in ['crates/ubaa_core/src/features/cgyy/parser.rs',
@@ -33,6 +36,7 @@ class ChangedChecksTest(unittest.TestCase):
                 self.assertTrue(any(command[:2] == ['just', 'check'] and 'ubaa-core' in command
                                     for command in gates.commands(plan)))
                 self.assertEqual(plan['native'], [])
+                self.assertIn(['just', 'structure-source-check'], gates.commands(plan))
 
     def test_auth_storage_and_bridge_api_use_l1_plus(self):
         for path in ['crates/ubaa_core/src/auth/automatic.rs',
@@ -44,6 +48,7 @@ class ChangedChecksTest(unittest.TestCase):
                 self.assertTrue(plan['risk'])
                 self.assertEqual(plan['packages'], [])
                 self.assertTrue(any(command[:2] == ['just', 'check-risk'] for command in gates.commands(plan)))
+                self.assertIn(['just', 'structure-source-check'], gates.commands(plan))
 
     def test_plain_docs_and_scripts_select_only_relevant_checks(self):
         common = [['just', 'check-sensitive'], ['git', 'diff', '--check']]
@@ -59,9 +64,55 @@ class ChangedChecksTest(unittest.TestCase):
         rust_commands = gates.commands(self.plan('crates/ubaa_core/src/domain/projection.rs'))
         self.assertNotIn(['just', 'cargo-lock-check'], rust_commands)
 
-    def test_l1_dart_runs_module_graph_gate(self):
-        commands = gates.commands(self.plan('packages/ubaa_ui/lib/src/example.dart'))
-        self.assertIn(['just', 'module-check'], commands)
+    def test_structure_follows_dart_ohos_and_service_sources(self):
+        for path in ('packages/ubaa_ui/lib/src/example.dart', 'apps/ubaa_ohos/lib/main.dart',
+                     'apps/ubaa_ohos/pubspec.yaml', 'services/app_service/src/version.mjs'):
+            with self.subTest(path=path):
+                commands = gates.commands(self.plan(path))
+                self.assertIn(['just', 'structure-source-check'], commands)
+                self.assertNotIn(['just', 'module-check'], commands)
+
+    def test_Dart结构检查选择手写源码及AST守卫输入(self):
+        for path in ('packages/ubaa_ui/lib/src/example.dart',
+                     'apps/ubaa_ohos/lib/main.dart',
+                     'scripts/check/structure/baseline/C1-Dart-dispatch.json',
+                     'scripts/check/structure/baseline/P3-bridge.json',
+                     'packages/ubaa_bindings/lib/src/rust/api/client.dart',
+                     'scripts/check/structure/dart_ast.dart'):
+            with self.subTest(path=path):
+                self.assertIn(['just', 'structure-dart-check'], gates.commands(self.plan(path)))
+        self.assertNotIn(['just', 'structure-dart-check'],
+                         gates.commands(self.plan('crates/ubaa_core/src/domain/projection.rs')))
+
+    def test_CLI合同版本改动选择脚本合同(self):
+        commands = gates.commands(self.plan('crates/ubaa_command/src/io/schema.rs'))
+        self.assertIn(['just', 'script-check', 'scoped'], commands)
+
+    def test_显式基线时即使只改测试也检查提交说明(self):
+        plan = self.plan('packages/ubaa_app/test/sample_test.dart')
+        self.assertIn(['just', 'test-diff-check'], gates.commands(plan, compare_commits=True))
+        self.assertNotIn(['just', 'test-diff-check'], gates.commands(plan))
+
+    def test_Rust结构检查选择手写源码及Clippy守卫输入(self):
+        for path in ('crates/ubaa_core/src/domain/projection.rs', 'tools/core_live/src/main.rs',
+                     'scripts/check/structure/baseline/F1.json',
+                     'scripts/check/structure/rust_guard.py'):
+            with self.subTest(path=path):
+                self.assertIn(['just', 'structure-rust-check'], gates.commands(self.plan(path)))
+        self.assertNotIn(['just', 'structure-rust-check'],
+                         gates.commands(self.plan('packages/ubaa_domain/lib/example.dart')))
+
+    def test_structure_skips_generated_and_vendored_sources(self):
+        for path in ('packages/ubaa_bindings/lib/src/rust/frb_generated.dart',
+                     'packages/ubaa_bindings/cargokit/build_tool/lib/build_tool.dart'):
+            with self.subTest(path=path):
+                self.assertNotIn(['just', 'structure-source-check'], gates.commands(self.plan(path)))
+
+    def test_script_check_already_includes_structure_check(self):
+        commands = gates.commands(self.plan('scripts/check/docs_links.py',
+                                            'packages/ubaa_ui/lib/src/example.dart'))
+        self.assertIn(['just', 'script-check', 'scoped'], commands)
+        self.assertNotIn(['just', 'structure-source-check'], commands)
 
     def test_maintenance_gate_follows_artifact_and_permission_inputs(self):
         command = ['bash', './scripts/tests/maintenance-gates.sh']
@@ -83,6 +134,13 @@ class ChangedChecksTest(unittest.TestCase):
         script = 'scripts/check/example.py'
         self.assertNotIn(command, gates.commands(self.plan(script)))
         self.assertEqual(gates.commands(self.plan(script, 'scripts/README.md')).count(command), 1)
+
+    def test_docs_link_gate_follows_deleted_or_renamed_paths(self):
+        command = ['just', 'docs-link-check']
+        self.assertIn(command, gates.commands(self.plan(
+            'packages/ubaa_ui/lib/src/features/removed.dart', deleted_or_renamed=True)))
+        self.assertNotIn(command, gates.commands(self.plan(
+            'packages/ubaa_ui/lib/src/features/removed.dart')))
 
     def test_tool_versions_gate_follows_mirrors_and_workflows(self):
         command = ['just', 'tool-version-check']
@@ -200,6 +258,38 @@ class ChangedChecksTest(unittest.TestCase):
         self.assertIn(gates.CODEGEN, plan['extra'])
         self.assertEqual([command[2] for command in plan['native']],
                          ['suite=synthetic/app/smoke_test.dart', 'suite=synthetic/cache/bridge_test.dart'])
+
+    def test_command_runtime_selects_command_input_integration_test(self):
+        plan = self.plan('packages/ubaa_app/lib/src/services/command/runtime.dart')
+        platform = {'darwin': 'macos', 'win32': 'windows'}.get(gates.sys.platform, 'linux')
+        self.assertIn(['just', 'integration-test', 'suite=synthetic/command/input_test.dart',
+                       f'platform={platform}'], gates.commands(plan))
+
+    def test_local_irreversible_test_changes_use_the_comparison_base(self):
+        for requested, upstream, expected in (
+            ('start', 'upstream-base', 'start'),
+            ('', 'upstream-base', 'upstream-base'),
+            ('', '', ''),
+        ):
+            with self.subTest(requested=requested, upstream=upstream), patch.dict(
+                    gates.os.environ, {'UBAA_STRUCTURE_BASE': ''}), patch.object(
+                    gates, 'subprocess') as process:
+                process.run.return_value.returncode = 0 if upstream else 1
+                process.run.return_value.stdout = upstream + '\n'
+                self.assertEqual(gates.structure_base(gates.ROOT, requested), expected)
+                if not requested:
+                    self.assertEqual(process.run.call_args.args[0][-3:],
+                                     ['merge-base', 'origin/dev', 'HEAD'])
+
+    def test_clean_worktree_with_comparison_base_runs_test_diff_check(self):
+        with patch.object(gates, 'changed_paths', return_value=([], False)), patch.object(
+                gates, 'structure_base', return_value='upstream-base'), patch.object(
+                gates.sys, 'argv', ['changed_checks.py', '--run']), patch.object(
+                gates.subprocess, 'run') as run, patch('builtins.print'):
+            gates.main()
+        calls = [call for call in run.call_args_list if call.args[0] == ['just', 'test-diff-check']]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].kwargs['env']['UBAA_STRUCTURE_BASE'], 'upstream-base')
 
     def test_generated_bindings_keep_codegen_without_high_risk_native_tests(self):
         plan = self.plan('packages/ubaa_bindings/lib/src/rust/frb_generated.dart')
@@ -339,9 +429,8 @@ class ChangedChecksTest(unittest.TestCase):
         for path in ['services/app_service/src/index.ts', 'fixtures/app_service/bootstrap.json']:
             with self.subTest(path=path), tempfile.TemporaryDirectory() as folder:
                 root = Path(folder)
-                subprocess.run(['git', 'init', '-q', str(root)], check=True)
-                subprocess.run(['git', '-C', str(root), '-c', 'user.name=测试',
-                                '-c', 'user.email=test@example.invalid', 'commit', '-qm', '基线',
+                init_git_fixture(root)
+                subprocess.run(['git', '-C', str(root), 'commit', '-qm', '基线',
                                 '--allow-empty'], check=True)
                 target = root / path
                 target.parent.mkdir(parents=True)
@@ -391,9 +480,7 @@ class ChangedChecksTest(unittest.TestCase):
             repo = Path(folder)
             def git(*args):
                 return subprocess.check_output(['git', '-C', str(repo), *args], text=True).strip()
-            git('init', '-q')
-            git('config', 'user.email', 'test@example.invalid')
-            git('config', 'user.name', '测试')
+            init_git_fixture(repo)
             (repo / 'old.dart').write_text('old')
             git('add', '.')
             git('commit', '-qm', '初始')
@@ -404,13 +491,21 @@ class ChangedChecksTest(unittest.TestCase):
             git('add', 'staged.dart')
             (repo / 'new name.dart').write_text('changed')
             (repo / '中文\n未跟踪.dart').write_text('new')
-            self.assertEqual(set(gates.changed_paths(repo, base)),
+            paths, removed = gates.changed_paths(repo, base)
+            self.assertTrue(removed)
+            self.assertEqual(set(paths),
                              {'old.dart', 'new name.dart', 'staged.dart', '中文\n未跟踪.dart'})
             self.assertEqual(gates.changed_paths(repo, 'base=' + base), gates.changed_paths(repo, base))
             # 暂存改动被工作区反向覆盖时，净差异为零仍必须检查暂存内容。
             git('add', 'new name.dart')
             (repo / 'new name.dart').write_text('old')
-            self.assertIn('new name.dart', gates.changed_paths(repo))
+            paths, removed = gates.changed_paths(repo)
+            self.assertIn('new name.dart', paths)
+            self.assertFalse(removed)
+            (repo / 'new name.dart').unlink()
+            self.assertTrue(gates.changed_paths(repo)[1])
+            git('rm', '-q', '-f', 'new name.dart')
+            self.assertTrue(gates.changed_paths(repo)[1])
             with self.assertRaises(subprocess.CalledProcessError):
                 gates.changed_paths(repo, 'missing-ref')
 

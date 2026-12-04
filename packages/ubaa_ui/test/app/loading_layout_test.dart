@@ -1,3 +1,4 @@
+import 'package:ubaa_ui/src/features/libbook/detail_view.dart';
 import '../support/home_harness.dart';
 import '../support/home_todos.dart';
 import 'dart:async';
@@ -5,10 +6,10 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/common/feature_detail.dart';
 import 'package:ubaa_ui/src/features/grades/flow.dart';
 import 'package:ubaa_ui/src/shared/loading.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   for (final (label, metadata) in [
@@ -183,14 +184,16 @@ void main() {
   testWidgets('刷新中的旧写入按钮原位禁用，新结果返回后恢复', (tester) async {
     var writes = 0;
     const ready = FeatureSnapshot(
-      feature: FeatureId.signin,
+      feature: FeatureId.libbook,
       status: FeatureLoadStatus.success,
       details: [
         FeatureDetail(
-          title: '合成上课课程',
+          title: '合成图书馆预约',
           actions: [
-            SigninPerformAction(
-              scheduleId: 's',
+            LibbookCancelAction(
+              bookingId: 'synthetic-booking',
+              page: 1,
+              limit: 10,
               eligibility: ActionEligibility.allowed,
             ),
           ],
@@ -201,14 +204,11 @@ void main() {
     Future<void> mount(FeatureSnapshot snapshot) => tester.pumpWidget(
       MaterialApp(
         home: Scaffold(
-          body: FeatureDetailView(
-            feature: FeatureId.signin,
+          body: LibbookDetailView(
             snapshot: snapshot,
-            bykcFilters: const BykcCourseFilters.defaults(),
-            onBykcFiltersChanged: (_) {},
             onBack: () {},
             onRetry: () async {},
-            onSigninWrite: (_) async {
+            onCancel: (_) async {
               writes++;
             },
           ),
@@ -216,7 +216,7 @@ void main() {
       ),
     );
     await mount(ready);
-    final button = find.widgetWithText(OutlinedButton, '上课');
+    final button = find.widgetWithText(OutlinedButton, '取消预约');
     final before = tester.getTopLeft(find.text('下方内容'));
     await mount(ready.copyWith(status: FeatureLoadStatus.loading));
     expect(tester.getTopLeft(find.text('下方内容')), before);
@@ -236,13 +236,11 @@ void main() {
       bool connecting = false,
     }) => tester.pumpWidget(
       MaterialApp(
-        home: UbaaMainShell(
-          user: const UserSummary(username: 'synthetic'),
+        home: ShellFixture(
           snapshots: {
             for (final f in FeatureId.values)
               f: FeatureSnapshot(feature: f, status: FeatureLoadStatus.empty),
           },
-          routePolicy: RoutePolicy.auto,
           connectionStatus: status,
           connecting: connecting,
           onCompleteLogin: login
@@ -250,12 +248,7 @@ void main() {
                   logins++;
                 }
               : null,
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
-        ),
+        ).build(),
       ),
     );
     await mount(null, connecting: true, login: true);
@@ -281,8 +274,6 @@ void main() {
           body: FeatureDetailView(
             feature: FeatureId.signin,
             snapshot: snapshot,
-            bykcFilters: const BykcCourseFilters.defaults(),
-            onBykcFiltersChanged: (_) {},
             onBack: () {},
             onRetry: () async {},
           ),

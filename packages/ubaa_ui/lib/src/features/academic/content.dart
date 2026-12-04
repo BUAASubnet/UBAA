@@ -4,7 +4,6 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'card.dart' show AcademicCard;
 import '../classroom/content.dart' show ClassroomContent;
-import '../exam/timeline.dart' show ExamTimeline;
 import '../grades/cards.dart' show GradeCard;
 import '../schedule/content.dart' show ScheduleContent;
 
@@ -18,7 +17,6 @@ bool uiSupportsAcademicContent(
           detail.presentation is TermPresentation ||
           detail.presentation is WeekPresentation ||
           detail.presentation is ScheduleCoursePresentation,
-    FeatureId.exam => detail.presentation is ExamPresentation,
     FeatureId.grades => detail.presentation is GradePresentation,
     FeatureId.classroom => detail.presentation is ClassroomPresentation,
     _ => false,
@@ -58,7 +56,6 @@ class AcademicResultContent extends StatelessWidget {
             (detail) => detail.presentation is ScheduleCoursePresentation,
           );
       if (weekly) return ScheduleContent(details: details, timeline: timeline);
-      if (feature == FeatureId.exam) return ExamTimeline(details: details);
       return ListView.builder(
         padding: UbaaTheme.pageInsets(context, top: 8),
         itemCount: details.length,

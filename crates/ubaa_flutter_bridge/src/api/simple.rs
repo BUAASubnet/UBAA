@@ -9,8 +9,9 @@ pub fn bridge_hello() -> String {
 
 #[flutter_rust_bridge::frb(init)]
 pub fn init_app() {
-    // 初始化 FRB 的平台日志与 panic 支持；业务日志仍遵守 Core 脱敏规则。
-    flutter_rust_bridge::setup_default_user_utils();
+    // 只初始化 FRB 的 panic/backtrace 支持，避免启用无过滤的 Trace 平台 log logger；
+    // 安全诊断继续通过下方白名单 tracing subscriber 输出。
+    flutter_rust_bridge::setup_backtrace();
     super::app_service::install_panic_hook();
     transport_logging::install_default();
 }
@@ -72,6 +73,12 @@ mod tests {
         assert!(output.status.success(), "隔离子进程必须成功退出");
         let stderr = String::from_utf8(output.stderr).expect("日志必须是 UTF-8");
         assert!(stderr.contains("host-subscriber-marker"));
+    }
+
+    #[test]
+    fn bridge_initialization_不开启全局_log_输出() {
+        let output = run_ignored_child("api::simple::tests::bridge_log_level_child");
+        assert!(output.status.success(), "隔离子进程必须成功退出");
     }
 
     #[test]
@@ -191,5 +198,19 @@ mod tests {
         .expect("隔离子进程应能安装宿主 subscriber");
         super::init_app();
         tracing::warn!(target: "host-owned", "host-subscriber-marker");
+    }
+
+    #[test]
+    #[ignore = "由父测试在子进程中隔离全局 log 状态"]
+    fn bridge_log_level_child() {
+        if std::env::var_os(CHILD_MARKER).is_none() {
+            return;
+        }
+        super::init_app();
+        assert_eq!(
+            log::max_level(),
+            log::LevelFilter::Off,
+            "Bridge 初始化不得安装无过滤的平台 log logger"
+        );
     }
 }

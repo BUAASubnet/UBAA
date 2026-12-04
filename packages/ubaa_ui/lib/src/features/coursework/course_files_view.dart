@@ -17,9 +17,17 @@ class CourseFilesView extends StatefulWidget {
     required this.access,
     this.courseId,
     this.courseName,
+    this.embedded = false,
+    this.initialItems,
   });
   final SpocFilesAccess access;
   final String? courseId, courseName;
+
+  /// 嵌在课程主页的页签里：不带自己的标题栏和课程名，只保留文件夹路径。
+  final bool embedded;
+
+  /// 已经预读到的根目录（课程主页判断哪个课程有文件时读过），避免重复请求。
+  final List<SpocCourseFile>? initialItems;
 
   @override
   State<CourseFilesView> createState() => _CourseFilesViewState();
@@ -43,6 +51,8 @@ class _CourseFilesViewState extends State<CourseFilesView> {
     _courseName = widget.courseName;
     if (_courseId == null) {
       _loadCourses();
+    } else if (widget.initialItems case final items?) {
+      _items = items;
     } else {
       _loadFiles();
     }
@@ -182,6 +192,36 @@ class _CourseFilesViewState extends State<CourseFilesView> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final physics = widget.embedded
+        ? const AlwaysScrollableScrollPhysics()
+        : null;
+    final hasHeader = widget.embedded
+        ? _path.isNotEmpty
+        : (_courses.isNotEmpty || _courseId != null);
+    final items = _items ?? const <SpocCourseFile>[];
+    final showFiles =
+        !_coursesLoading &&
+        !_loading &&
+        _error == null &&
+        _courseId != null &&
+        items.isNotEmpty;
+    final list = showFiles
+        ? _fileListView(
+            theme,
+            colors,
+            items,
+            hasHeader: hasHeader,
+            physics: physics,
+          )
+        : _statusListView(
+            theme,
+            colors,
+            hasHeader: hasHeader,
+            physics: physics,
+          );
+    if (widget.embedded) {
+      return RefreshIndicator(onRefresh: _loadFiles, child: list);
+    }
     return Scaffold(
       appBar: AppBar(
         // 与应用内其它下钻页保持一致：同一枚返回箭头、同样的标题间距和字号。
@@ -205,44 +245,11 @@ class _CourseFilesViewState extends State<CourseFilesView> {
           ),
         ],
       ),
-      body: ListView(
-        key: const ValueKey('spoc-course-files'),
-        padding: UbaaTheme.pageInsets(context, top: 8, bottom: 24),
-        children: [
-          if (_courses.isNotEmpty || _courseId != null) _header(theme, colors),
-          const SizedBox(height: 12),
-          if (_coursesLoading || _loading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 48),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_error != null)
-            _errorPanel()
-          else if (_courseId == null)
-            UiStatePanel(
-              icon: Icons.folder_open,
-              title: '暂无课程',
-              detail: '本学期还没有可浏览的课程文件',
-              action: '重新加载',
-              onAction: _loadCourses,
-            )
-          else if ((_items ?? const []).isEmpty)
-            const UiStatePanel(
-              icon: Icons.folder_open,
-              title: '这里还没有文件',
-              detail: '老师上传课件后会显示在这里',
-            )
-          else
-            _fileCard(theme, colors),
-        ],
-      ),
+      body: list,
     );
   }
 
   Widget _header(ThemeData theme, ColorScheme colors) {
-    final muted = theme.textTheme.bodySmall?.copyWith(
-      color: colors.onSurfaceVariant,
-    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -275,23 +282,25 @@ class _CourseFilesViewState extends State<CourseFilesView> {
             ),
           ),
         const SizedBox(height: 4),
-        Wrap(
-          spacing: 4,
-          runSpacing: 2,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          children: [
-            _crumb('全部文件', 0, muted),
-            for (var i = 0; i < _path.length; i++) ...[
-              Text('›', style: muted),
-              _crumb(
-                _path[i].name,
-                i + 1,
-                muted,
-                current: i == _path.length - 1,
-              ),
-            ],
-          ],
-        ),
+        _crumbs(theme, colors),
+      ],
+    );
+  }
+
+  Widget _crumbs(ThemeData theme, ColorScheme colors) {
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: colors.onSurfaceVariant,
+    );
+    return Wrap(
+      spacing: 4,
+      runSpacing: 2,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        _crumb('全部文件', 0, muted),
+        for (var i = 0; i < _path.length; i++) ...[
+          Text('›', style: muted),
+          _crumb(_path[i].name, i + 1, muted, current: i == _path.length - 1),
+        ],
       ],
     );
   }
@@ -335,27 +344,101 @@ class _CourseFilesViewState extends State<CourseFilesView> {
     onAction: () => _courseId == null ? _loadCourses() : _loadFiles(),
   );
 
-  Widget _fileCard(ThemeData theme, ColorScheme colors) {
-    final items = _items ?? const <SpocCourseFile>[];
-    return Card.outlined(
-      margin: EdgeInsets.zero,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
-        side: BorderSide(color: colors.outlineVariant),
+  Widget _topSection(ThemeData theme, ColorScheme colors) => Padding(
+    padding: const EdgeInsets.only(bottom: 12),
+    child: widget.embedded ? _crumbs(theme, colors) : _header(theme, colors),
+  );
+
+  Widget _statusListView(
+    ThemeData theme,
+    ColorScheme colors, {
+    required bool hasHeader,
+    required ScrollPhysics? physics,
+  }) => ListView(
+    key: const ValueKey('spoc-course-files'),
+    physics: physics,
+    padding: UbaaTheme.pageInsets(
+      context,
+      top: widget.embedded ? 12 : 8,
+      bottom: 24,
+    ),
+    children: [
+      if (hasHeader) _topSection(theme, colors),
+      if (_coursesLoading || _loading)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 48),
+          child: Center(child: CircularProgressIndicator()),
+        )
+      else if (_error != null)
+        _errorPanel()
+      else if (_courseId == null)
+        UiStatePanel(
+          icon: Icons.folder_open,
+          title: '暂无课程',
+          detail: '本学期还没有可浏览的课程文件',
+          action: '重新加载',
+          onAction: _loadCourses,
+        )
+      else
+        const UiStatePanel(
+          icon: Icons.folder_open,
+          title: '这里还没有文件',
+          detail: '老师上传课件后会显示在这里',
+        ),
+    ],
+  );
+
+  Widget _fileListView(
+    ThemeData theme,
+    ColorScheme colors,
+    List<SpocCourseFile> items, {
+    required bool hasHeader,
+    required ScrollPhysics? physics,
+  }) {
+    final offset = hasHeader ? 1 : 0;
+    return ListView.builder(
+      key: const ValueKey('spoc-course-files'),
+      physics: physics,
+      padding: UbaaTheme.pageInsets(
+        context,
+        top: widget.embedded ? 12 : 8,
+        bottom: 24,
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Column(
-        children: [
-          for (var i = 0; i < items.length; i++) ...[
-            if (i > 0) Divider(height: 1, color: colors.outlineVariant),
-            _fileRow(items[i], theme, colors),
-          ],
-        ],
-      ),
+      itemCount: offset + items.length,
+      itemBuilder: (context, index) {
+        if (hasHeader && index == 0) return _topSection(theme, colors);
+        final i = index - offset;
+        final first = i == 0;
+        final last = i == items.length - 1;
+        return DecoratedBox(
+          decoration: UbaaTheme.groupedRowDecoration(
+            colors,
+            first: first,
+            last: last,
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            child: _fileRow(
+              items[i],
+              theme,
+              colors,
+              borderRadius: UbaaTheme.groupedRowRadius(
+                first: first,
+                last: last,
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
-  Widget _fileRow(SpocCourseFile file, ThemeData theme, ColorScheme colors) {
+  Widget _fileRow(
+    SpocCourseFile file,
+    ThemeData theme,
+    ColorScheme colors, {
+    required BorderRadius borderRadius,
+  }) {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: colors.onSurfaceVariant,
     );
@@ -425,6 +508,7 @@ class _CourseFilesViewState extends State<CourseFilesView> {
       ),
     );
     return InkWell(
+      borderRadius: borderRadius,
       onTap: file.isFolder
           ? () => _enter(file)
           : canDownload && _downloadingId == null

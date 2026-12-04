@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
 
 /// 窄屏分页只启用当前页的动画，已访问页面保留状态。
-class TabPager extends StatelessWidget {
+/// 点击底栏切换分组时播放轻量的跨标签淡入，横滑切页则保持跟手滑动。
+class TabPager extends StatefulWidget {
   const TabPager({
     super.key,
     required this.controller,
@@ -18,18 +19,62 @@ class TabPager extends StatelessWidget {
   final IndexedWidgetBuilder itemBuilder;
 
   @override
-  Widget build(BuildContext context) => PageView.builder(
-    controller: controller,
-    physics: enabled ? null : const NeverScrollableScrollPhysics(),
-    itemCount: itemCount,
-    onPageChanged: (index) {
-      if (index != selectedIndex) onSelected(index);
-    },
-    itemBuilder: (context, index) => _KeepAlivePage(
-      key: ValueKey(index),
-      child: TickerMode(
-        enabled: index == selectedIndex,
-        child: itemBuilder(context, index),
+  State<TabPager> createState() => _TabPagerState();
+}
+
+class _TabPagerState extends State<TabPager>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _fade = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 150),
+    value: 1,
+  );
+  late final CurvedAnimation _curve = CurvedAnimation(
+    parent: _fade,
+    curve: Curves.easeOutCubic,
+  );
+  late final Animation<double> _opacity = Tween<double>(
+    begin: 0.88,
+    end: 1.0,
+  ).animate(_curve);
+
+  @override
+  void didUpdateWidget(covariant TabPager oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selectedIndex != widget.selectedIndex &&
+        !MediaQuery.disableAnimationsOf(context)) {
+      final page = widget.controller.hasClients
+          ? widget.controller.page?.round()
+          : null;
+      if (page != null && page != widget.selectedIndex) {
+        _fade.forward(from: 0);
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _fade.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => FadeTransition(
+    opacity: _opacity,
+    child: PageView.builder(
+      controller: widget.controller,
+      physics: widget.enabled ? null : const NeverScrollableScrollPhysics(),
+      itemCount: widget.itemCount,
+      onPageChanged: (index) {
+        if (index != widget.selectedIndex) widget.onSelected(index);
+      },
+      itemBuilder: (context, index) => _KeepAlivePage(
+        key: ValueKey(index),
+        child: TickerMode(
+          enabled: index == widget.selectedIndex,
+          child: widget.itemBuilder(context, index),
+        ),
       ),
     ),
   );
@@ -50,20 +95,27 @@ class CompactNavigationBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final media = MediaQuery.of(context);
+    final padding = MediaQuery.paddingOf(context);
     final trim =
         theme.platform == TargetPlatform.iOS &&
-        media.padding.bottom > _maxIosBottomInset;
-    return ColoredBox(
-      color:
-          theme.navigationBarTheme.backgroundColor ??
-          theme.colorScheme.surfaceContainer,
+        padding.bottom > _maxIosBottomInset;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color:
+            theme.navigationBarTheme.backgroundColor ??
+            theme.colorScheme.surfaceContainer,
+        border: Border(
+          top: BorderSide(
+            color: theme.colorScheme.outlineVariant.withValues(alpha: 0.65),
+          ),
+        ),
+      ),
       child: Padding(
         padding: const EdgeInsets.only(top: _topGap),
         child: trim
             ? MediaQuery(
-                data: media.copyWith(
-                  padding: media.padding.copyWith(bottom: _maxIosBottomInset),
+                data: MediaQuery.of(context).copyWith(
+                  padding: padding.copyWith(bottom: _maxIosBottomInset),
                 ),
                 child: child,
               )

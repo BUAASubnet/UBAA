@@ -6,6 +6,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
 import 'package:ubaa_ui/src/shared/refresh.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
@@ -28,11 +29,11 @@ void main() {
       expect(calls, 1);
     });
   }
-  const feature = FeatureId.exam;
-  for (final status in [
-    FeatureLoadStatus.success,
-    FeatureLoadStatus.empty,
-    FeatureLoadStatus.failure,
+  for (final (feature, status) in [
+    for (final feature in FeatureId.values)
+      (feature, FeatureLoadStatus.success),
+    (FeatureId.exam, FeatureLoadStatus.empty),
+    (FeatureId.exam, FeatureLoadStatus.failure),
   ]) {
     testWidgets('${feature.title} ${status.name} 移动端下拉沿原刷新入口', (tester) async {
       var calls = 0;
@@ -141,7 +142,7 @@ Future<void> mount(
   await tester.pumpWidget(
     MaterialApp(
       theme: ThemeData(platform: platform),
-      home: UbaaMainShell(
+      home: ShellFixture(
         initialDestination: UiDestination.forFeature(feature),
         user: const UserSummary(username: 'synthetic-refresh'),
         snapshots: {
@@ -162,16 +163,11 @@ Future<void> mount(
                   : null,
             ),
         },
-        routePolicy: RoutePolicy.auto,
-        onRefresh: () async {},
         onRetryFeature: (id) {
           expect(id, feature);
           return refresh();
         },
-        onLogout: () async {},
-        onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
-      ),
+      ).build(),
     ),
   );
   await tester.pumpAndSettle();

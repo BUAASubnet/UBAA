@@ -3,6 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/navigation.dart';
+import '../../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('窄屏大字下课表后台同步与整学期刷新保留当前查询', (tester) async {
@@ -23,7 +24,7 @@ void main() {
               data: MediaQuery.of(
                 context,
               ).copyWith(textScaler: const TextScaler.linear(1.3)),
-              child: UbaaMainShell(
+              child: ShellFixture(
                 user: const UserSummary(username: 'fixture'),
                 initialDestination: UiDestination.study,
                 snapshots: {
@@ -45,21 +46,17 @@ void main() {
                     ),
                 },
                 routePolicy: RoutePolicy.direct,
-                onRefresh: () async {},
-                onRetryFeature: (_) async {},
-                onLogout: () async {},
-                onLogoutAndClearAccount: () async {},
-                onRoutePolicyChanged: (_) {},
                 onFeatureQuery: (feature, query) async {
                   queries.add(query);
                 },
-                onLoadAcademicWeeks: (_, _) async =>
-                    const FeatureResult.empty(),
-                scheduleImports: {if (state != null) 'selected': state!},
-                onSaveScheduleSemester: (term) async {
-                  starts.add(term);
-                },
-              ),
+                scheduleAccess: ScheduleDetailAccess(
+                  loadWeeks: (_, _) async => const FeatureResult.empty(),
+                  imports: {if (state != null) 'selected': state!},
+                  onSave: (term) async {
+                    starts.add(term);
+                  },
+                ),
+              ).build(),
             );
           },
         ),

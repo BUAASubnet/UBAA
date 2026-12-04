@@ -1,10 +1,42 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-DateTime campusDate(DateTime value) =>
-    value.toUtc().add(const Duration(hours: 8));
-String agendaDate(DateTime value) =>
-    '${value.year.toString().padLeft(4, '0')}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';
-const agendaWeekdays = ['一', '二', '三', '四', '五', '六', '日'];
+export 'package:ubaa_domain/ubaa_domain.dart'
+    show
+        campusDate,
+        agendaDate,
+        agendaWeekdays,
+        agendaTime,
+        agendaValue,
+        agendaNavigation;
+
+const _agendaDateCacheLimit = 2048;
+final Map<String, DateTime> _agendaRfc3339Cache = {};
+final Map<String, DateTime?> _agendaDayStringCache = {};
+
+/// 解析并缓存 RFC3339 时间到北京时间，避免列表与网格反复调用 DateTime.parse。
+DateTime? agendaCachedValue(AgendaTime? value) {
+  if (value == null) return null;
+  final raw = value.rfc3339;
+  final cached = _agendaRfc3339Cache[raw];
+  if (cached != null) return cached;
+  final parsed = campusDate(DateTime.parse(raw));
+  if (_agendaRfc3339Cache.length >= _agendaDateCacheLimit) {
+    _agendaRfc3339Cache.remove(_agendaRfc3339Cache.keys.first);
+  }
+  return _agendaRfc3339Cache[raw] = parsed;
+}
+
+/// 解析并缓存日期字符串（如 yyyy-MM-dd 或 ISO-8601 零点）。
+DateTime? agendaParseDay(String value) {
+  if (_agendaDayStringCache.containsKey(value)) {
+    return _agendaDayStringCache[value];
+  }
+  final parsed = DateTime.tryParse(value);
+  if (_agendaDayStringCache.length >= _agendaDateCacheLimit) {
+    _agendaDayStringCache.remove(_agendaDayStringCache.keys.first);
+  }
+  return _agendaDayStringCache[value] = parsed;
+}
 
 /// 「11月8日」，列表、日历与详情共用。
 String agendaMonthDay(DateTime value) => '${value.month}月${value.day}日';
@@ -16,13 +48,6 @@ String agendaMonthDayWeek(DateTime value) =>
 /// 「09:50」，使用已换算到北京时间的值。
 String agendaHm(DateTime value) =>
     '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
-AgendaTime agendaTime(DateTime value) => AgendaTime(
-  rfc3339:
-      '${agendaDate(value)}T${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}:00+08:00',
-  timezone: 'Asia/Shanghai',
-);
-DateTime? agendaValue(AgendaTime? value) =>
-    value == null ? null : campusDate(DateTime.parse(value.rfc3339));
 String agendaTitle(AgendaEntry e) => e.local?.content.title ?? e.school!.title;
 String agendaSource(AgendaEntry e) => e.local != null
     ? '我的'
@@ -51,41 +76,6 @@ AgendaTime? recurrenceAt(AgendaOccurrence occurrence) =>
     occurrence.recurrenceId == 'undated'
     ? null
     : AgendaTime(rfc3339: occurrence.recurrenceId, timezone: 'Asia/Shanghai');
-FeatureReadNavigation agendaNavigation(AgendaNavigation n) =>
-    FeatureReadNavigation(
-      feature: FeatureId.values.byName(n.feature.name),
-      query: switch (n.feature) {
-        AgendaFeature.schedule => FeatureQuery(
-          view: FeatureQueryView.summary,
-          term: n.term,
-          week: n.week,
-        ),
-        AgendaFeature.bykc => FeatureQuery(
-          view: FeatureQueryView.bykcDetail,
-          courseId: '${n.bykcCourseId}',
-        ),
-        AgendaFeature.spoc => FeatureQuery(
-          view: FeatureQueryView.spocDetail,
-          assignmentId: n.assignmentId,
-        ),
-        AgendaFeature.judge => FeatureQuery(
-          view: FeatureQueryView.judgeDetail,
-          courseId: n.courseId,
-          assignmentId: n.assignmentId,
-        ),
-        AgendaFeature.exam => FeatureQuery(
-          view: FeatureQueryView.examArranged,
-          term: n.term,
-        ),
-        AgendaFeature.signin => const FeatureQuery(
-          view: FeatureQueryView.signinPending,
-        ),
-        AgendaFeature.cgyy => const FeatureQuery(
-          view: FeatureQueryView.cgyyOrders,
-        ),
-        _ => const FeatureQuery(),
-      },
-    );
 
 /// 本机日程入口所需的服务与状态由宿主一起投影。
 final class AgendaAccess {
@@ -108,16 +98,21 @@ final class AgendaAccess {
   saveFile;
 }
 
+final _weeksBracketPattern = RegExp(r'^(.*?)(?:\[([^\]]+)\])?$');
+final _commaPattern = RegExp(r'[,，]');
+final _weekSuffixPattern = RegExp(r'周$');
+final _weekPiecePattern = RegExp(r'^\d+(–\d+)?[单双]?$');
+final _teacherBracketPattern = RegExp(r'\[([^\]]+)\]');
+
 /// 「1-5周,7-13周[理论]」写成「1–5、7–13 周 · 理论」；认不出的格式原样返回。
 String agendaWeeksLabel(String raw) {
-  final match = RegExp(r'^(.*?)(?:\[([^\]]+)\])?$').firstMatch(raw.trim());
+  final match = _weeksBracketPattern.firstMatch(raw.trim());
   if (match == null) return raw;
   final pieces = [
-    for (final piece in match[1]!.split(RegExp(r'[,，]')))
-      piece.trim().replaceFirst(RegExp(r'周$'), '').replaceAll('-', '–'),
+    for (final piece in match[1]!.split(_commaPattern))
+      piece.trim().replaceFirst(_weekSuffixPattern, '').replaceAll('-', '–'),
   ];
-  if (pieces.isEmpty ||
-      !pieces.every((p) => RegExp(r'^\d+(–\d+)?[单双]?$').hasMatch(p))) {
+  if (pieces.isEmpty || !pieces.every(_weekPiecePattern.hasMatch)) {
     return raw;
   }
   final kind = match[2]?.trim();
@@ -126,11 +121,11 @@ String agendaWeeksLabel(String raw) {
 
 /// 「葛宁[主讲],王五[辅讲]」写成「葛宁（主讲）、王五（辅讲）」。
 String agendaTeacherLabel(String raw) => raw
-    .split(RegExp(r'[,，]'))
+    .split(_commaPattern)
     .map((name) => name.trim())
     .where((name) => name.isNotEmpty)
     .map(
       (name) =>
-          name.replaceAllMapped(RegExp(r'\[([^\]]+)\]'), (m) => '（${m[1]}）'),
+          name.replaceAllMapped(_teacherBracketPattern, (m) => '（${m[1]}）'),
     )
     .join('、');

@@ -41,11 +41,7 @@ fn read(body: Vec<u8>) -> (crate::error::Result<super::HttpResponse>, String, St
         .enable_all()
         .build()
         .unwrap();
-    let result = runtime.block_on(
-        ReqwestTransport::new()
-            .unwrap()
-            .execute(HttpRequest::get(&url)),
-    );
+    let result = runtime.block_on(ReqwestTransport::new().execute(HttpRequest::get(&url)));
     (result, server.join().unwrap(), url)
 }
 
@@ -65,11 +61,8 @@ fn read_at(
         .resolve(host, address)
         .build()
         .unwrap();
-    let transport = ReqwestTransport {
-        object_client: client.clone(),
-        fast_connect_client: client.clone(),
-        client,
-    };
+    let transport =
+        ReqwestTransport::from_clients(client.clone(), client.clone(), client.clone(), client);
     let mut request = HttpRequest::get(format!("http://{host}:{}{path}", address.port()));
     request.method = method;
     let runtime = tokio::runtime::Builder::new_current_thread()

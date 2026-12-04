@@ -130,7 +130,7 @@ impl AppService {
         let bound = account.and_then(|account| {
             account
                 .guard
-                .try_acquire_for_telemetry()
+                .try_acquire_current()
                 .ok()
                 .map(|permit| (account, permit))
         });

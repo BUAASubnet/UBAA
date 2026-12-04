@@ -14,6 +14,7 @@ use std::{
 };
 
 mod grade_baseline;
+mod judge_links;
 mod refresh;
 pub use refresh::CachedRefresh;
 pub(super) use refresh::SharedProjection;
@@ -21,6 +22,20 @@ pub(super) use refresh::SharedProjection;
 /// 开始一次可降级保存的缓存读取。
 ///
 /// Inactive/Superseded 仍然是硬失败；其他存储错误只记录到保存结果，保持在线读取路径。
+pub(crate) async fn begin_refresh_async(
+    cache: &OfflineCache,
+    scope: CacheScope,
+) -> Result<(Option<CacheReadTicket>, Option<CacheError>), OfflineReadError> {
+    let cache = cache.clone();
+    if tokio::runtime::Handle::try_current().is_ok() {
+        tokio::task::spawn_blocking(move || begin_refresh(&cache, scope))
+            .await
+            .map_err(|_| OfflineReadError::Cache(CacheError::Unavailable))?
+    } else {
+        begin_refresh(&cache, scope)
+    }
+}
+
 pub(crate) fn begin_refresh(
     cache: &OfflineCache,
     scope: CacheScope,
@@ -38,6 +53,7 @@ pub(crate) fn begin_refresh(
 #[derive(Clone)]
 pub struct OfflineCache {
     repository: Arc<Mutex<Option<OfflineRepository>>>,
+    calendar_refresh_lock: Arc<tokio::sync::Mutex<()>>,
     expected_identity: Arc<str>,
     account_alias: Arc<str>,
     guard: Option<super::SharedAccountGuard>,
@@ -104,6 +120,7 @@ impl OfflineCache {
             repository: Arc::new(Mutex::new(Some(OfflineRepository::open(
                 root, account_id, key, limits,
             )?))),
+            calendar_refresh_lock: Arc::default(),
             expected_identity: Arc::from(expected_identity.trim()),
             account_alias: Arc::from(account_id.to_ascii_lowercase()),
             guard: None,
@@ -127,6 +144,7 @@ impl OfflineCache {
         Ok((
             recovery.repository.map(|repository| Self {
                 repository: Arc::new(Mutex::new(Some(repository))),
+                calendar_refresh_lock: Arc::default(),
                 expected_identity: Arc::from(expected_identity.trim()),
                 account_alias: Arc::from(account_id.to_ascii_lowercase()),
                 guard: None,
@@ -151,6 +169,61 @@ impl OfflineCache {
     /// 账号已关闭、记录损坏或存储不可用时返回错误。
     pub fn read(&self, scope: &CacheScope, now: i64) -> CacheResult<Option<CacheRecord>> {
         self.repository(|repository| repository.read(scope, now))
+    }
+
+    /// 单次解密 `ImportedSchedules` 并返回完整的导入周次课表（任一周缺失则返回空）。
+    ///
+    /// # Errors
+    /// 账号已关闭、范围无效或导入记录损坏时返回错误。
+    pub fn read_imported_course_hub_schedule(
+        &self,
+        route: ConnectionMode,
+        term: &str,
+        now: i64,
+    ) -> CacheResult<Vec<(crate::domain::Week, crate::domain::WeeklySchedule)>> {
+        let imported_scope = CacheScope {
+            route,
+            query: CacheQuery::ImportedSchedules,
+        };
+        imported_scope.validate()?;
+        let term_weeks_scope = CacheScope {
+            route,
+            query: CacheQuery::ScheduleWeeks {
+                term: term.to_owned(),
+            },
+        };
+        term_weeks_scope.validate()?;
+        let Some(imported) = self.read(&imported_scope, now)? else {
+            return Ok(Vec::new());
+        };
+        let Some(term_weeks_record) =
+            crate::cache::project_imported_schedule(&imported, term_weeks_scope, now)?
+        else {
+            return Ok(Vec::new());
+        };
+        let CachePayload::Weeks(weeks) = term_weeks_record.payload else {
+            return Err(CacheError::Corrupt);
+        };
+        let mut pairs = Vec::with_capacity(weeks.len());
+        for week in weeks {
+            let single_week_scope = CacheScope {
+                route,
+                query: CacheQuery::ScheduleWeek {
+                    term: term.to_owned(),
+                    week: week.serial_number,
+                },
+            };
+            let Some(single_week_record) =
+                crate::cache::project_imported_schedule(&imported, single_week_scope, now)?
+            else {
+                return Ok(Vec::new());
+            };
+            let CachePayload::Week(schedule) = single_week_record.payload else {
+                return Err(CacheError::Corrupt);
+            };
+            pairs.push((week, schedule));
+        }
+        Ok(pairs)
     }
     /// 读取当前上海日期；精确日快照缺失时仅从已覆盖的完整导入投影。
     ///
@@ -272,6 +345,7 @@ impl OfflineCache {
         Ok((
             Self {
                 repository: Arc::new(Mutex::new(Some(repository))),
+                calendar_refresh_lock: Arc::default(),
                 expected_identity: Arc::clone(&self.expected_identity),
                 account_alias: Arc::clone(&self.account_alias),
                 guard: self.guard.clone(),
@@ -279,12 +353,75 @@ impl OfflineCache {
             report,
         ))
     }
+    // 只串行化校历网络刷新。缓存读取、清理和关闭直接使用仓库锁。
+    pub(super) async fn lock_calendar_refresh(&self) -> tokio::sync::OwnedMutexGuard<()> {
+        Arc::clone(&self.calendar_refresh_lock).lock_owned().await
+    }
     pub(super) fn check_read_generation(&self) -> CacheResult<()> {
         // 只阻断已确认的退出/代次冲突；其他本地故障由begin报告，不剥夺在线读取。
         match self.repository(OfflineRepository::validate_handle) {
             Err(error @ (CacheError::Inactive | CacheError::Superseded)) => Err(error),
             _ => Ok(()),
         }
+    }
+
+    pub(super) async fn check_read_generation_async(&self) -> CacheResult<()> {
+        let cache = self.clone();
+        if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::task::spawn_blocking(move || cache.check_read_generation())
+                .await
+                .map_err(|_| CacheError::Unavailable)?
+        } else {
+            self.check_read_generation()
+        }
+    }
+
+    pub(super) async fn deactivate_async(&self) -> CacheResult<()> {
+        let cache = self.clone();
+        if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::task::spawn_blocking(move || cache.deactivate())
+                .await
+                .map_err(|_| CacheError::Unavailable)?
+        } else {
+            self.deactivate()
+        }
+    }
+
+    pub(super) async fn repository_async<T: Send + 'static>(
+        &self,
+        operation: impl FnOnce(&mut OfflineRepository) -> CacheResult<T> + Send + 'static,
+    ) -> CacheResult<T> {
+        let cache = self.clone();
+        if tokio::runtime::Handle::try_current().is_ok() {
+            tokio::task::spawn_blocking(move || cache.repository(operation))
+                .await
+                .map_err(|_| CacheError::Unavailable)?
+        } else {
+            self.repository(operation)
+        }
+    }
+
+    pub(super) async fn failure_async(&self, ticket: CacheReadTicket, now: i64) {
+        let cache = self.clone();
+        if tokio::runtime::Handle::try_current().is_ok() {
+            let _ = tokio::task::spawn_blocking(move || cache.failure(&ticket, now)).await;
+        } else {
+            self.failure(&ticket, now);
+        }
+    }
+
+    pub(super) async fn publish_async(
+        &self,
+        ticket: CacheReadTicket,
+        payload: CachePayload,
+        now: i64,
+    ) -> CacheResult<()> {
+        self.repository_async(move |repository| {
+            repository
+                .publish(&ticket, payload, now, CacheCompleteness::Complete)
+                .map(|_| ())
+        })
+        .await
     }
     pub(super) fn repository<T>(
         &self,
@@ -338,6 +475,12 @@ impl OfflineCache {
     pub(super) fn failure(&self, ticket: &CacheReadTicket, now: i64) {
         let _ = self.repository(|repository| repository.record_failure(ticket, now));
     }
+
+    #[cfg(test)]
+    pub(crate) fn decrypt_count(&self) -> usize {
+        self.repository(|repository| Ok(repository.decrypt_count()))
+            .unwrap_or(0)
+    }
 }
 
 /// 在线内容与本地保存状态独立，保存失败不伪装成学校查询失败。
@@ -390,9 +533,11 @@ impl UbaaClient {
             )
             .await
         );
-        let data = refresh.read_result(self.finish_routed(resolution, read))?;
+        let data = refresh
+            .read_result_async(self.finish_routed(resolution, read))
+            .await?;
         refresh
-            .finish_shared(
+            .finish_shared_async(
                 data,
                 true,
                 |data| CachePayload::JudgeSummaries(data.clone()),
@@ -401,6 +546,7 @@ impl UbaaClient {
                     _ => Err(CacheError::Corrupt),
                 },
             )
+            .await
             .map(|value| value.result)
     }
 
@@ -432,9 +578,11 @@ impl UbaaClient {
             )
             .await
         );
-        let data = refresh.read_result(self.finish_routed(resolution, read))?;
+        let data = refresh
+            .read_result_async(self.finish_routed(resolution, read))
+            .await?;
         refresh
-            .finish_shared(
+            .finish_shared_async(
                 data,
                 true,
                 |data| CachePayload::Today(data.clone()),
@@ -443,6 +591,7 @@ impl UbaaClient {
                     _ => Err(CacheError::Corrupt),
                 },
             )
+            .await
             .map(|value| value.result)
     }
 }

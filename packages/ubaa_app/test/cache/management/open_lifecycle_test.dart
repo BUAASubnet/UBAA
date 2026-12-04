@@ -4,22 +4,37 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/async_pause.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
 import '../../support/controller/clock_accounts.dart';
 import '../query_test.dart' show until;
 
 void main() {
-  testWidgets('清理期间已打开的旧首页读取不重试并复活已清内容', (tester) async {
+  testWidgets('清理等待在途账号库打开，旧首页读取不能重试并恢复已清内容', (tester) async {
     final store = _DelayedStore(ClockAccounts())..gate.complete();
-    final backend = _ManagedBackend()..readGate = Completer<void>();
+    final opening = AsyncPause();
+    final backend = _ManagedBackend()
+      ..openPause = opening
+      ..readGate = Completer<void>();
     final controller = AppController(
       backend: backend,
       localAccountStore: store,
     );
     addTearDown(controller.dispose);
     await _initialize(tester, controller);
+    await opening.reached;
+    final clearing = controller.clearBusinessCache(
+      accountId: '00000000000000000000000000000001',
+    );
+    final outcome = expectLater(clearing, completion(isA<CacheClearOutcome>()));
+    await tester.pump();
+    expect(backend.clearCalls, 0);
+    expect(backend.policies, isEmpty);
+
+    opening.release();
+    await outcome;
+    expect(backend.clearCalls, 1);
     expect(backend.policies, hasLength(1));
-    await controller.clearBusinessCache(accountId: backend.account!.id);
     backend.readGate!.complete();
     await tester.pump();
     expect(controller.homeSnapshots[FeatureId.schedule]!.details, isEmpty);
@@ -161,10 +176,12 @@ class _Backend extends support.FakeRecoveryBackend
     implements OfflineCacheBackend {
   LocalAccount? account;
   int opens = 0;
+  AsyncPause? openPause;
   Completer<void>? readGate;
   final policies = <RoutePolicy>[];
   @override
   Future<void> openOfflineAccount(LocalAccount value, List<int> key) async {
+    await openPause?.pause();
     account = value;
     opens++;
   }
@@ -194,10 +211,17 @@ class _Backend extends support.FakeRecoveryBackend
 }
 
 class _ManagedBackend extends _Backend implements CacheManagementBackend {
+  int clearCalls = 0;
+
   @override
   Future<CacheClearOutcome> clearBusinessCache({
     required String accountId,
-  }) async => const CacheClearOutcome(compacted: true);
+  }) async {
+    clearCalls++;
+    expect(account?.id, accountId);
+    return const CacheClearOutcome(compacted: true);
+  }
+
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

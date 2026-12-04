@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/async_pause.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
@@ -182,6 +183,162 @@ void main() {
     expect(gui.phase, AppPhase.home);
   });
 
+  test('更换登录账号后，旧提交的更新门控结果不发布', () async {
+    final (gui, backend) = await _loginWithUpdateGate();
+    final pause = backend.store.stateReadPause = AsyncPause();
+    final previousLogin = gui.submitLogin();
+    await pause.reached;
+    gui.setUsername('other-fixture-user');
+    gui.setPassword('other-fixture-password');
+    pause.release();
+    await previousLogin;
+
+    expect(gui.error, isNull);
+    expect(backend.loginCalls, 0);
+    backend.store.gateActive = false;
+    await gui.submitLogin();
+    expect(backend.loginCalls, 1);
+    expect(gui.user?.username, 'other-fixture-user');
+  });
+
+  test('退出后迟到的更新门控放行不能重新登录或保存凭据', () async {
+    final vault = MemoryCredentialVault(
+      initial: const Credential(
+        username: 'fixture-user',
+        password: 'fixture-password',
+        autoLogin: false,
+      ),
+    );
+    final (gui, backend) = await _loginWithUpdateGate(vault: vault);
+    final pause = backend.store.stateReadPause = AsyncPause();
+    final previousLogin = gui.submitLogin();
+    await pause.reached;
+    try {
+      await gui.logout();
+      backend.store.gateActive = false;
+    } finally {
+      pause.release();
+    }
+    await previousLogin;
+
+    expect(vault.saveCount, 0);
+    expect(vault.clearCount, 0);
+    expect(backend.loginCalls, 0);
+    expect(gui.user, isNull);
+    expect(gui.phase, AppPhase.login);
+  });
+
+  test('后端重建后丢弃旧实例发起的登录门控，保留继任登录页', () async {
+    final replacement = _Backend(_Store());
+    final (gui, backend) = await _loginWithUpdateGate(
+      backendFactory: () => replacement,
+    );
+    final pause = backend.store.stateReadPause = AsyncPause();
+    final previousLogin = gui.submitLogin();
+    await pause.reached;
+    try {
+      expect(await gui.rebuildBackend(), isTrue);
+    } finally {
+      pause.release();
+    }
+    await previousLogin;
+
+    expect(gui.error, isNull);
+    expect(gui.phase, AppPhase.login);
+    expect(backend.loginCalls, 0);
+    expect(replacement.loginCalls, 0);
+  });
+
+  test('重建期间新提交先等待继任后端再读取登录门控', () async {
+    final replacement = _Backend(_Store());
+    final factoryStarted = Completer<void>();
+    final releaseFactory = Completer<void>();
+    final (gui, backend) = await _loginWithUpdateGate(
+      backendFactory: () async {
+        factoryStarted.complete();
+        await releaseFactory.future;
+        return replacement;
+      },
+    );
+    gui.internalBackendNeedsRebuild = true;
+    final rebuilding = gui.rebuildBackend();
+    await factoryStarted.future;
+
+    final login = gui.submitLogin();
+    await Future<void>.delayed(Duration.zero);
+    expect(replacement.loginCalls, 0);
+
+    releaseFactory.complete();
+    await rebuilding;
+    await login;
+
+    expect(replacement.loginCalls, 1);
+    expect(backend.loginCalls, 0);
+  });
+
+  for (final (change, edit) in <(String, Future<void> Function(AppController))>[
+    ('修改用户名', (gui) async => gui.setUsername('other-fixture-user')),
+    ('修改密码', (gui) async => gui.setPassword('other-fixture-password')),
+    ('切换路线', (gui) => gui.setRoutePolicy(RoutePolicy.webvpn)),
+  ]) {
+    test('重建等待期间$change会丢弃旧登录提交', () async {
+      final replacement = _Backend(_Store());
+      final factory = AsyncPause();
+      final vault = MemoryCredentialVault(
+        initial: const Credential(
+          username: 'fixture-user',
+          password: 'fixture-password',
+          autoLogin: false,
+        ),
+      );
+      final (gui, backend) = await _loginWithUpdateGate(
+        vault: vault,
+        backendFactory: () async {
+          await factory.pause();
+          return replacement;
+        },
+      );
+      gui.internalBackendNeedsRebuild = true;
+      final rebuilding = gui.rebuildBackend();
+      await factory.reached;
+
+      final login = gui.submitLogin();
+      try {
+        await edit(gui);
+      } finally {
+        factory.release();
+      }
+      expect(await rebuilding, isTrue);
+      await login;
+
+      expect(backend.loginCalls, 0);
+      expect(replacement.loginCalls, 0);
+      expect(vault.saveCount, 0);
+      expect(vault.clearCount, 0);
+      expect(gui.error, isNull);
+      expect(gui.phase, AppPhase.login);
+    });
+  }
+
+  test('切换路线再切回后，最初路线代次的登录门控结果仍失效', () async {
+    final (gui, backend) = await _loginWithUpdateGate();
+    final initialRoute = gui.loginForm.routePolicy;
+    final pause = backend.store.stateReadPause = AsyncPause();
+    final previousLogin = gui.submitLogin();
+    await pause.reached;
+    try {
+      await gui.setRoutePolicy(RoutePolicy.webvpn);
+      await gui.setRoutePolicy(initialRoute);
+    } finally {
+      pause.release();
+    }
+    await previousLogin;
+
+    expect(gui.loginForm.routePolicy, initialRoute);
+    expect(gui.error, isNull);
+    expect(backend.loginCalls, 0);
+  });
+
   test('撤回同意不等待在途启动配置，迟到的刷新不会重开界面', () async {
     final store = _Store()..consent = AppServiceConsent.agreed;
     final gui = AppController(backend: _Backend(store));
@@ -202,6 +359,31 @@ void main() {
   });
 }
 
+Future<(AppController, _Backend)> _loginWithUpdateGate({
+  CredentialVault? vault,
+  BackendFactory? backendFactory,
+}) async {
+  final backend = _Backend(
+    _Store()
+      ..consent = AppServiceConsent.agreed
+      ..gateActive = true,
+  );
+  final gui = AppController(
+    backend: backend,
+    backendFactory: backendFactory,
+    credentialVault: vault,
+  );
+  addTearDown(gui.dispose);
+  await gui.initialize();
+  await gui.refreshAppBootstrap(force: true);
+  if (vault == null) {
+    gui.setUsername('fixture-user');
+    gui.setPassword('fixture-password');
+  }
+  expect(gui.appUpdate?.gateActive, isTrue);
+  return (gui, backend);
+}
+
 class _Store {
   bool rejectAgreement = false;
   bool rejectRead = false;
@@ -216,6 +398,7 @@ class _Store {
   String? dismissed;
   bool gateActive = false;
   Completer<void>? bootstrapReply;
+  AsyncPause? stateReadPause;
 }
 
 class _PendingGateBackend extends _Backend implements ProgressiveReadBackend {
@@ -295,35 +478,38 @@ class _Backend extends DemoBackend implements AppBootstrapBackend {
   ];
 
   @override
-  Future<AppServiceView> appServiceState() async => store.rejectRead
-      ? throw StateError('合成持久化读取失败')
-      : AppServiceView(
-          available: true,
-          telemetryAllowed: true,
-          consent: store.consent,
-          policyVersion: 1,
-          agreedPolicyVersion: store.consent == AppServiceConsent.agreed
-              ? 1
-              : null,
-          telemetryEnabled: store.enabled,
-          canErase: store.installed,
-          erase: store.erase,
-          update: store.bootstrapForces.isEmpty
-              ? null
-              : AppUpdateView(
-                  status: store.gateActive
-                      ? AppUpdateStatus.updateRequired
-                      : AppUpdateStatus.updateAvailable,
-                  latestVersion: '2.3.0+15',
-                  gateActive: store.gateActive,
-                  availableDismissed: store.dismissed == '2.3.0+15',
-                ),
-          announcements: store.bootstrapForces.isEmpty
-              ? const []
-              : _announcements
-                    .where((item) => !store.read.contains(item.id))
-                    .toList(),
-        );
+  Future<AppServiceView> appServiceState() async {
+    if (store.stateReadPause case final pause?) {
+      store.stateReadPause = null;
+      await pause.pause();
+    }
+    if (store.rejectRead) throw StateError('合成持久化读取失败');
+    return AppServiceView(
+      available: true,
+      telemetryAllowed: true,
+      consent: store.consent,
+      policyVersion: 1,
+      agreedPolicyVersion: store.consent == AppServiceConsent.agreed ? 1 : null,
+      telemetryEnabled: store.enabled,
+      canErase: store.installed,
+      erase: store.erase,
+      update: store.bootstrapForces.isEmpty
+          ? null
+          : AppUpdateView(
+              status: store.gateActive
+                  ? AppUpdateStatus.updateRequired
+                  : AppUpdateStatus.updateAvailable,
+              latestVersion: '2.3.0+15',
+              gateActive: store.gateActive,
+              availableDismissed: store.dismissed == '2.3.0+15',
+            ),
+      announcements: store.bootstrapForces.isEmpty
+          ? const []
+          : _announcements
+                .where((item) => !store.read.contains(item.id))
+                .toList(),
+    );
+  }
 
   @override
   Future<void> refreshAppBootstrap({required bool force}) async {

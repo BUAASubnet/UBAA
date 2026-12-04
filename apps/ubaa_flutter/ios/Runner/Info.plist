@@ -22,14 +22,29 @@
 	<string>$(FLUTTER_BUILD_NAME)</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>cn.edu.ubaa.widget</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>ubaa</string>
+			</array>
+		</dict>
+	</array>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>FlutterDeepLinkingEnabled</key>
+	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>用于扫描 iClass 上课二维码。</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>用于将上课二维码保存到系统相册。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>用于选择照片，作为阳光打卡的提交图片。</string>
+	<string>用于选择 iClass 上课二维码图片或阳光打卡照片。</string>
 	<key>ScheduleWidgetKeychainAccessGroup</key>
 	<string>$(DEVELOPMENT_TEAM).cn.edu.ubaa.widget</string>
 	<key>UIApplicationSceneManifest</key>

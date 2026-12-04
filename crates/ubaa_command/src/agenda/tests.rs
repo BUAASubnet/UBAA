@@ -378,3 +378,255 @@ fn 云盘写入缺少确认时不读取密码或账号材料() {
     assert!(prepare_input(plan, &mut input, &CommandControl::default()).is_err());
     assert_eq!(input.position(), 0);
 }
+
+#[test]
+fn 导出超限的实际错误输出符合公开合同() {
+    let fixture = Fixture::new();
+    let mut draft: serde_json::Value = serde_json::from_str(DRAFT).unwrap();
+    draft["notes"] = serde_json::json!("长".repeat(21_000));
+    draft["rrule"] = serde_json::json!("FREQ=DAILY;COUNT=600");
+    assert_eq!(
+        fixture
+            .run(
+                &["create", "--input", "-", "--confirm-local-write"],
+                &draft.to_string()
+            )
+            .0,
+        0
+    );
+    let output = fixture.root.join("export.ics");
+    let (code, value, _) = fixture.run(
+        &[
+            "export",
+            "--from",
+            "2026-12-01",
+            "--to",
+            "2028-10-01",
+            "--output",
+            output.to_str().unwrap(),
+        ],
+        "",
+    );
+    assert_eq!(code, 7);
+    assert_eq!(value["meta"]["operation"], "export");
+    assert_eq!(value["meta"]["accountState"], "active");
+    assert_eq!(value["error"]["code"], "agenda_capacity");
+    assert!(!output.exists());
+    let schema = serde_json::from_str(include_str!(
+        "../../../../docs/contracts/cli-json.schema.json"
+    ))
+    .unwrap();
+    jsonschema::validate(&schema, &value).unwrap();
+    fixture.finish();
+}
+
+fn local_agenda_success_outputs(fixture: &Fixture) -> Vec<serde_json::Value> {
+    let mut outputs = Vec::new();
+    let mut run = |args: &[&str], input: &str| {
+        let (exit, value, _) = fixture.run(args, input);
+        assert_eq!(exit, 0, "{args:?}：{value}");
+        outputs.push(value.clone());
+        value
+    };
+    let created = run(&["create", "--input", "-", "--confirm-local-write"], DRAFT);
+    let id = created["data"]["item"]["id"].as_str().unwrap();
+    let listed = run(&["list", "--from", "2026-12-01", "--to", "2026-12-02"], "");
+    assert_eq!(listed["data"]["entries"].as_array().unwrap().len(), 1);
+    run(&["show", "--id", id], "");
+    run(
+        &[
+            "edit",
+            "--id",
+            id,
+            "--scope",
+            "all",
+            "--input",
+            "-",
+            "--confirm-local-write",
+        ],
+        DRAFT,
+    );
+    for operation in ["complete", "reopen"] {
+        run(
+            &[
+                operation,
+                "--id",
+                id,
+                "--at",
+                "2026-12-01T09:00:00+08:00",
+                "--confirm-local-write",
+            ],
+            "",
+        );
+    }
+    run(
+        &[
+            "overlay",
+            "set",
+            "--source",
+            "spoc",
+            "--upstream-id",
+            "synthetic-task",
+            "--hidden",
+            "true",
+            "--confirm-local-write",
+        ],
+        "",
+    );
+    run(
+        &[
+            "overlay",
+            "clear",
+            "--source",
+            "spoc",
+            "--upstream-id",
+            "synthetic-task",
+            "--confirm-local-write",
+        ],
+        "",
+    );
+    let output = fixture.root.join("export-success.ics");
+    run(
+        &[
+            "export",
+            "--from",
+            "2026-12-01",
+            "--to",
+            "2026-12-02",
+            "--output",
+            output.to_str().unwrap(),
+            "--overwrite",
+        ],
+        "",
+    );
+    run(
+        &[
+            "delete",
+            "--id",
+            id,
+            "--scope",
+            "all",
+            "--confirm-local-write",
+        ],
+        "",
+    );
+    let unsynced = run(&["unsynced"], "")["data"]["count"].to_string();
+    run(
+        &[
+            "clear",
+            "--expected-unsynced",
+            &unsynced,
+            "--confirm-local-write",
+        ],
+        "",
+    );
+    outputs
+}
+
+#[test]
+fn 全部日程命令的成功输出符合公开合同() {
+    use clap::CommandFactory;
+    use std::collections::BTreeSet;
+    use ubaa_core::facade::{AgendaSyncReport, AgendaSyncStatus};
+
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../docs/contracts/cli-json.schema.json"
+    ))
+    .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let fixture = Fixture::new();
+    let mut outputs = local_agenda_success_outputs(&fixture);
+    for status in [AgendaSyncStatus::UpToDate, AgendaSyncStatus::Pending] {
+        let result = sync::AgendaSyncCommandResult(Ok(AgendaSyncReport {
+            status,
+            pending_count: usize::from(status == AgendaSyncStatus::Pending),
+            changed_count: 1,
+        }));
+        let mut stdout = Vec::new();
+        assert_eq!(
+            result.render(
+                true,
+                &CommandControl::default(),
+                &mut stdout,
+                &mut Vec::new()
+            ),
+            0
+        );
+        outputs.push(serde_json::from_slice(&stdout).unwrap());
+    }
+
+    let cli = crate::Cli::command();
+    let agenda = cli.find_subcommand("agenda").unwrap();
+    let commands = agenda
+        .get_subcommands()
+        .flat_map(|command| {
+            let name = command.get_name();
+            if command.has_subcommands() {
+                command
+                    .get_subcommands()
+                    .map(|child| format!("{name}_{}", child.get_name()))
+                    .collect()
+            } else {
+                vec![name.to_owned()]
+            }
+        })
+        .collect::<BTreeSet<_>>();
+    let samples = outputs
+        .iter()
+        .map(|value| value["meta"]["operation"].as_str().unwrap().to_owned())
+        .collect::<BTreeSet<_>>();
+    assert_eq!(commands, samples);
+    for value in outputs {
+        assert!(
+            validator.is_valid(&value),
+            "Schema 拒绝日程成功样例：{value}"
+        );
+    }
+    assert_eq!(commands, agenda_schema_operations(&schema));
+    fixture.finish();
+}
+
+fn agenda_schema_operations(schema: &serde_json::Value) -> std::collections::BTreeSet<String> {
+    let defs = &schema["$defs"];
+    let local_operation_groups = defs["agendaLocalCommandSuccess"]["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter();
+    let read_group = defs["agendaEnvelope"]["oneOf"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|branch| {
+            branch["properties"]["ok"]["const"] == true
+                && branch
+                    .pointer("/properties/meta/properties/operation/enum")
+                    .is_some_and(serde_json::Value::is_array)
+        })
+        .expect("缺少日程查询成功分支");
+    std::iter::once(read_group)
+        .chain(local_operation_groups)
+        .flat_map(|group| {
+            group["properties"]["meta"]["properties"]["operation"]["enum"]
+                .as_array()
+                .unwrap()
+        })
+        .chain(std::iter::once(
+            &defs["agendaSyncEnvelope"]["properties"]["meta"]["properties"]["operation"]["const"],
+        ))
+        .map(|operation| operation.as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[test]
+fn 日程信封交换成功分支顺序仍登记相同操作() {
+    let mut schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../docs/contracts/cli-json.schema.json"
+    ))
+    .unwrap();
+    let original = agenda_schema_operations(&schema);
+    schema["$defs"]["agendaEnvelope"]["oneOf"]
+        .as_array_mut()
+        .unwrap()
+        .swap(0, 1);
+    assert_eq!(agenda_schema_operations(&schema), original);
+}

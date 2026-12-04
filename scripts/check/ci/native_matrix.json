@@ -1,0 +1,53 @@
+[
+  {
+    "label": "Linux",
+    "os": "ubuntu-24.04",
+    "platform": "linux",
+    "artifact": "apps/ubaa_flutter/build/linux/x64/debug/bundle"
+  },
+  {
+    "label": "Windows",
+    "os": "windows-2025",
+    "platform": "windows",
+    "artifact": "apps/ubaa_flutter/build/windows/x64/runner/Debug"
+  },
+  {
+    "label": "macOS",
+    "os": "macos-26",
+    "platform": "macos",
+    "artifact": "apps/ubaa_flutter/build/macos/Build/Products/Debug/UBAA.app"
+  },
+  {
+    "label": "iOS simulator",
+    "os": "xcode-27",
+    "platform": "ios-simulator",
+    "artifact": "apps/ubaa_flutter/build/ios/iphonesimulator/Runner.app"
+  },
+  {
+    "label": "Android arm64 APK",
+    "os": "ubuntu-24.04",
+    "platform": "android-apk",
+    "android_target": "android-arm64",
+    "abi": "arm64-v8a",
+    "artifact_id": "android-apk-arm64-v8a",
+    "artifact": "apps/ubaa_flutter/build/app/outputs/flutter-apk/app-debug.apk"
+  },
+  {
+    "label": "Android armv7 APK",
+    "os": "ubuntu-24.04",
+    "platform": "android-apk",
+    "android_target": "android-arm",
+    "abi": "armeabi-v7a",
+    "artifact_id": "android-apk-armeabi-v7a",
+    "artifact": "apps/ubaa_flutter/build/app/outputs/flutter-apk/app-debug.apk"
+  },
+  {
+    "label": "Android x64 APK",
+    "os": "ubuntu-24.04",
+    "platform": "android-apk",
+    "android_target": "android-x64",
+    "abi": "x86_64",
+    "artifact_id": "android-apk-x86_64",
+    "artifact": "apps/ubaa_flutter/build/app/outputs/flutter-apk/app-debug.apk"
+  }
+]

@@ -3,6 +3,7 @@ use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
+use tokio::sync::Barrier;
 use ubaa_core::facade as core;
 use ubaa_core::facade::testing::HttpRequest;
 
@@ -260,7 +261,10 @@ async fn 十一类写入确认路线与当前路线不符时零请求拒绝且�
 }
 
 #[derive(Clone, Default)]
-struct BykcTransport(Arc<AtomicU64>);
+struct BykcTransport {
+    writes: Arc<AtomicU64>,
+    first_write: Option<Arc<Barrier>>,
+}
 #[async_trait]
 impl HttpTransport for BykcTransport {
     async fn execute(&self, request: HttpRequest) -> core::Result<HttpResponse> {
@@ -278,7 +282,12 @@ impl HttpTransport for BykcTransport {
                 br#"{"status":"0","data":{"id":42,"courseName":"synthetic","courseStartDate":"2999-01-01 08:00:00","courseSelectStartDate":"2000-01-01 00:00:00","courseSelectEndDate":"2998-12-31 23:59:59","courseMaxCount":10,"courseCurrentCount":0,"selected":false}}"#.to_vec()));
         }
         assert!(request.url.contains("choseCourse"));
-        self.0.fetch_add(1, Ordering::SeqCst);
+        if self.writes.fetch_add(1, Ordering::SeqCst) == 0
+            && let Some(pause) = &self.first_write
+        {
+            pause.wait().await;
+            pause.wait().await;
+        }
         Ok(HttpResponse::new(
             200,
             request.url,
@@ -290,7 +299,11 @@ impl HttpTransport for BykcTransport {
 #[tokio::test]
 async fn 博雅选课真实准备提交链不因后续探测变化写到另一条路线() {
     let root = test_root("bykc-atomic-route-regression");
-    let direct = BykcTransport::default();
+    let first_write = Arc::new(Barrier::new(2));
+    let direct = BykcTransport {
+        first_write: Some(first_write.clone()),
+        ..Default::default()
+    };
     let webvpn = BykcTransport::default();
     let probe = SequenceProbe::new([
         NetworkState::Campus,
@@ -309,11 +322,25 @@ async fn 博雅选课真实准备提交链不因后续探测变化写到另一�
         .prepare_bykc_select_course(BridgeBykcCourseRequest { course_id: 42 })
         .await
         .unwrap();
-    let result = client.commit_write(intent.intent_id).await.unwrap();
+    let first = Box::pin(client.commit_write(intent.intent_id.clone()));
+    let replay = Box::pin(async {
+        first_write.wait().await;
+        let mut repeat = Box::pin(client.commit_write(intent.intent_id.clone()));
+        assert!(futures_util::poll!(repeat.as_mut()).is_pending());
+        first_write.wait().await;
+        repeat.await
+    });
+    let (result, duplicate) = tokio::time::timeout(Duration::from_secs(5), async {
+        tokio::join!(first, replay)
+    })
+    .await
+    .expect("同一意图的两个提交均须结束");
+    let result = result.unwrap();
+    assert_eq!(duplicate.unwrap_err().code, BridgeErrorCode::IntentExpired);
     assert_eq!(intent.resolved_route, BridgeConnectionMode::Direct);
     assert_eq!(result.resolved_route, Some(BridgeConnectionMode::Direct));
-    assert_eq!(direct.0.load(Ordering::SeqCst), 1);
-    assert_eq!(webvpn.0.load(Ordering::SeqCst), 0);
+    assert_eq!(direct.writes.load(Ordering::SeqCst), 1);
+    assert_eq!(webvpn.writes.load(Ordering::SeqCst), 0);
     assert_eq!(
         probe.calls.load(Ordering::SeqCst),
         2,

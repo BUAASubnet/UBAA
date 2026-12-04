@@ -1,9 +1,41 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
 
 /// 公开数据的安全边界；常规签名由消费者编译与生成零漂移检查负责。
 void main() {
+  test('账号范围只公开学段和校区枚举', () {
+    final source = File('lib/src/rust/api/campus.dart').readAsStringSync();
+    final declaration = RegExp(
+      r'class BridgeAccountScope \{(?<body>.*?)\n\}',
+      dotAll: true,
+    ).firstMatch(source);
+    expect(declaration, isNotNull);
+    final fields = RegExp(r'^\s*final\s+(.+);$', multiLine: true)
+        .allMatches(declaration!.namedGroup('body')!)
+        .map((field) => field.group(1));
+    expect(fields, [
+      'BridgeStudentKind? academic',
+      'BridgeCampusArea? detectedCampus',
+      'BridgeCampusPreference campusPreference',
+      'BridgeCampusArea effectiveCampus',
+    ]);
+    expect(BridgeStudentKind.values.map((kind) => kind.name), [
+      'undergraduate',
+      'graduate',
+    ]);
+    expect(BridgeCampusArea.values.map((area) => area.name), [
+      'beijing',
+      'hangzhou',
+    ]);
+    expect(BridgeCampusPreference.values.map((preference) => preference.name), [
+      'auto',
+      'beijing',
+      'hangzhou',
+    ]);
+  });
+
   test('重启核对提示只公开本地标识、操作、路线和时间', () {
     final source = File(
       'lib/src/rust/api/write/readback.dart',

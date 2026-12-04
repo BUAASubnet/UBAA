@@ -78,6 +78,7 @@ pub fn parse_envelope(body: &str) -> Result<Value> {
             false,
             "阳光打卡业务会话已失效",
         )
+        .with_business_authentication()
         .with_diagnostic("authentication", "business_session_required")),
         Some(_) => Err(UbaaError::business_rejected("阳光打卡服务器拒绝了该请求")),
         None => {
@@ -156,11 +157,13 @@ pub fn parse_overview(
         .as_object()
         .cloned()
         .unwrap_or_default();
+    let term_count = observed_term_count(&count);
     Ok(YgdkOverview {
         summary: YgdkTermSummary {
             term_id: integer(&term, "term_id").or_else(|| integer(&term, "id")),
             term_name: string(&term, "name"),
-            term_count: observed_term_count(&count).unwrap_or(0),
+            term_count: term_count.unwrap_or(0),
+            term_count_unobserved: term_count.is_none(),
             term_target: integer(&count, "term_num").or_else(|| integer(&selected, "term_num")),
             week_count: integer(&count, "week_count"),
             week_target: integer(&count, "week_num").or_else(|| integer(&selected, "week_num")),

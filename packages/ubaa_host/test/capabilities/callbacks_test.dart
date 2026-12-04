@@ -1,12 +1,11 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host/recording_backend.dart' show FixtureRecordingBackend;
 import '../support/host/fakes.dart' show FixtureHostReadOnlyBackend;
-import 'package:ubaa_test_support/privacy.dart';
+import '../support/host_harness.dart';
 
 void _registerCallbackTests() {
   testWidgets('共享宿主完整连接登录页与主界面回调', (tester) async {
@@ -29,8 +28,7 @@ void _registerCallbackTests() {
     );
 
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: backend,
         credentialVault: vault,
         photoPicker: picker,
@@ -73,7 +71,6 @@ void _registerCallbackTests() {
     backend.resetReadCalls();
     await shell.onRefresh();
     expect(backend.loadedFeatures, [
-      FeatureId.schedule,
       FeatureId.signin,
       FeatureId.spoc,
       FeatureId.judge,
@@ -158,16 +155,15 @@ void _registerCallbackTests() {
     await shell.onDiscardWriteIntent!(' intent-bykc-sign ');
     expect(backend.discardedIntentId, 'intent-bykc-sign');
 
-    const signinAction = SigninPerformAction(
-      scheduleId: ' signin-course-41004 ',
-      eligibility: ActionEligibility.allowed,
+    final qr = await shell.signinAccess.fetchQr!(
+      'signin-course-41004',
+      Duration.zero,
     );
-    final signinIntent = await shell.onPrepareSigninWrite!(signinAction);
-    expect(signinIntent.operation, WriteOperation.signinPerform);
-    expect(signinIntent.intentId, 'intent-signin');
-    expect(backend.signinCourseId, 'signin-course-41004');
+    expect(qr, '合成二维码');
+    expect(backend.signinQrRead, ('signin-course-41004', Duration.zero));
+    expect(backend.signinCourseId, isNull);
 
-    final libbookCancelIntent = await shell.onPrepareLibbookCancelWrite!(
+    final libbookCancelIntent = await shell.libbookAccess.prepareCancel!(
       const LibbookCancelAction(
         bookingId: ' booking-41005 ',
         page: 2,
@@ -181,7 +177,7 @@ void _registerCallbackTests() {
     expect(backend.libbookCancellationPage, 2);
     expect(backend.libbookCancellationLimit, 10);
 
-    final cgyyCancelIntent = await shell.onPrepareCgyyCancelWrite!(
+    final cgyyCancelIntent = await shell.cgyyAccess.prepareCancel!(
       const CgyyCancelAction(
         orderId: 41006,
         orderStatus: 1,
@@ -203,7 +199,7 @@ void _registerCallbackTests() {
       endTime: ' 09:12 ',
       eligibility: ActionEligibility.allowed,
     );
-    final reserveIntent = await shell.onPrepareLibbookReserveWrite!(
+    final reserveIntent = await shell.libbookAccess.prepareReserve!(
       libbookAction,
     );
     expect(reserveIntent.operation, WriteOperation.libbookReserve);
@@ -232,7 +228,7 @@ void _registerCallbackTests() {
       shareToSquare: true,
       photo: writePhoto,
     );
-    final ygdkIntent = await shell.onPrepareYgdkSubmitWrite!(ygdkInput);
+    final ygdkIntent = await shell.ygdkAccess.prepareSubmit!(ygdkInput);
     expect(ygdkIntent.operation, WriteOperation.ygdkSubmit);
     expect(ygdkIntent.intentId, 'intent-ygdk-submit');
     expect(backend.ygdkInput?.action.classifyId, 41014);
@@ -266,7 +262,7 @@ void _registerCallbackTests() {
       isPhilosophySocialSciences: true,
       isOffSchoolJoiner: false,
     );
-    final cgyyIntent = await shell.onPrepareCgyySubmitWrite!(cgyyInput);
+    final cgyyIntent = await shell.cgyyAccess.prepareSubmit!(cgyyInput);
     expect(cgyyIntent.operation, WriteOperation.cgyySubmitReservation);
     expect(cgyyIntent.intentId, 'intent-cgyy-submit');
     expect(backend.cgyyInput?.actions.single.venueSiteId, 41020);
@@ -299,7 +295,7 @@ void _registerCallbackTests() {
         bpdm: '   ',
       ),
     ];
-    final evaluationIntent = await shell.onPrepareEvaluationWrite!(
+    final evaluationIntent = await shell.evaluationAccess.prepareWrite!(
       evaluationTargets,
     );
     expect(evaluationIntent.operation, WriteOperation.evaluationSubmitCourses);
@@ -335,32 +331,16 @@ void _registerCallbackTests() {
     expect(backend.committedIntentId, 'intent-commit-41052');
     expect(commitResult, same(FixtureRecordingBackend.commitResult));
 
-    expect(await shell.onPickYgdkPhoto!(), same(photo));
+    expect(await shell.ygdkAccess.pickPhoto!(), same(photo));
     expect(permissions.requests, <PlatformPermission>[
       PlatformPermission.foregroundLocation,
       PlatformPermission.photos,
     ]);
 
-    const featureRoutes = <WriteOperation, FeatureId>{
-      WriteOperation.bykcSelectCourse: FeatureId.bykc,
-      WriteOperation.bykcDeselectCourse: FeatureId.bykc,
-      WriteOperation.bykcSignCourse: FeatureId.bykc,
-      WriteOperation.signinPerform: FeatureId.signin,
-    };
-    for (final route in featureRoutes.entries) {
-      backend.resetReadCalls();
-      await shell.onWriteSuccess!(route.key, null);
-      expect(backend.loadedFeatures, <FeatureId>[route.value]);
-      expect(backend.queryCalls, isEmpty);
-    }
     backend.resetReadCalls();
-    await shell.onWriteSuccess!(WriteOperation.ygdkSubmit, null);
-    expect(backend.loadedFeatures, isEmpty);
-    expect(backend.queryCalls, isEmpty);
-    expect(backend.ygdkOverviewRoutes, isEmpty);
-    expect(backend.ygdkRecordReads, isEmpty);
-
-    await shell.onRefreshYgdkAfterWrite!(expectedRoute: ConnectionMode.webvpn);
+    await shell.ygdkAccess.refreshAfterWrite!(
+      expectedRoute: ConnectionMode.webvpn,
+    );
     expect(backend.loadedFeatures, isEmpty);
     expect(backend.queryCalls, isEmpty);
     expect(backend.ygdkOverviewRoutes, <ConnectionMode>[ConnectionMode.webvpn]);
@@ -370,64 +350,6 @@ void _registerCallbackTests() {
         (route: ConnectionMode.webvpn, page: 1, size: 20),
       ],
     );
-    backend.resetReadCalls();
-    await shell.onWriteSuccess!(WriteOperation.evaluationSubmitCourses, null);
-    expect(backend.loadedFeatures, isEmpty);
-    expect(backend.queryCalls, isEmpty);
-    expect(backend.evaluationReadbackRoutes, isEmpty);
-    await shell.onRefreshEvaluationAfterWrite!(
-      expectedRoute: ConnectionMode.webvpn,
-    );
-    expect(backend.evaluationReadbackRoutes, <ConnectionMode>[
-      ConnectionMode.webvpn,
-    ]);
-    for (final operation in <WriteOperation>[
-      WriteOperation.libbookReserve,
-      WriteOperation.libbookCancelBooking,
-    ]) {
-      backend.resetReadCalls();
-      await shell.onWriteSuccess!(operation, null);
-      expect(backend.loadedFeatures, isEmpty);
-      expect(backend.queryCalls, hasLength(1));
-      expect(backend.queryCalls.single.feature, FeatureId.libbook);
-      expect(
-        backend.queryCalls.single.query.view,
-        FeatureQueryView.libbookBookings,
-      );
-    }
-    backend.resetReadCalls();
-    await shell.onWriteSuccess!(WriteOperation.cgyySubmitReservation, null);
-    expect(backend.loadedFeatures, isEmpty);
-    expect(backend.queryCalls, hasLength(1));
-    expect(backend.queryCalls.single.feature, FeatureId.cgyy);
-    expect(backend.queryCalls.single.query.view, FeatureQueryView.cgyyOrders);
-    expect(
-      await shell.onVerifyCgyyReceipt!(
-        const CgyyReservationReceipt(orderId: 41999),
-      ),
-      isTrue,
-    );
-    expect(
-      await shell.onVerifyCgyyReceipt!(
-        const CgyyReservationReceipt(orderId: 41998),
-      ),
-      isFalse,
-    );
-    backend.resetReadCalls();
-    expect(
-      await shell.onVerifyCgyyCancellation!(
-        orderId: 41006,
-        expectedRoute: ConnectionMode.direct,
-      ),
-      isTrue,
-    );
-    expect(
-      backend.queryCalls.map((call) => call.query.view),
-      <FeatureQueryView>[
-        FeatureQueryView.cgyyOrders,
-        FeatureQueryView.cgyyOrderDetail,
-      ],
-    );
 
     shell.onRoutePolicyChanged(RoutePolicy.webvpn);
     await tester.pumpAndSettle();
@@ -435,12 +357,6 @@ void _registerCallbackTests() {
     expect(shell.routePolicy, RoutePolicy.webvpn);
     // 未接入应用服务的后端不提供隐私与统计条目。
     expect(shell.appService, isNull);
-    await shell.onRefreshEvaluationAfterWrite!(
-      expectedRoute: evaluationIntent.resolvedRoute,
-    );
-    expect(backend.evaluationReadbackRoutes, <ConnectionMode>[
-      ConnectionMode.direct,
-    ]);
 
     expect(vault.hasValue, isTrue);
     await shell.onLogout();
@@ -468,11 +384,113 @@ void _registerCallbackTests() {
 void main() {
   _registerCallbackTests();
 
+  test('应用控制器按写入类型回读并核对研讨室订单', () async {
+    final backend = FixtureRecordingBackend()..signedIn = true;
+    final controller = AppController(backend: backend);
+    addTearDown(controller.dispose);
+    await controller.initialize();
+
+    const featureRoutes = <WriteOperation, FeatureId>{
+      WriteOperation.bykcSelectCourse: FeatureId.bykc,
+      WriteOperation.bykcDeselectCourse: FeatureId.bykc,
+      WriteOperation.bykcSignCourse: FeatureId.bykc,
+      WriteOperation.signinPerform: FeatureId.signin,
+    };
+    for (final route in featureRoutes.entries) {
+      backend.resetReadCalls();
+      await controller.refreshAfterWrite(route.key);
+      expect(backend.loadedFeatures, <FeatureId>[route.value]);
+      expect(backend.queryCalls, isEmpty);
+    }
+    backend.resetReadCalls();
+    await controller.refreshAfterWrite(WriteOperation.ygdkSubmit);
+    expect(backend.loadedFeatures, isEmpty);
+    expect(backend.queryCalls, isEmpty);
+    expect(backend.ygdkOverviewRoutes, isEmpty);
+    expect(backend.ygdkRecordReads, isEmpty);
+
+    backend.resetReadCalls();
+    await controller.refreshAfterWrite(WriteOperation.evaluationSubmitCourses);
+    expect(backend.loadedFeatures, isEmpty);
+    expect(backend.queryCalls, isEmpty);
+    expect(backend.evaluationReadbackRoutes, isEmpty);
+    await controller.refreshEvaluationAfterWrite(
+      expectedRoute: ConnectionMode.webvpn,
+    );
+    expect(backend.evaluationReadbackRoutes, <ConnectionMode>[
+      ConnectionMode.webvpn,
+    ]);
+    for (final operation in <WriteOperation>[
+      WriteOperation.libbookReserve,
+      WriteOperation.libbookCancelBooking,
+    ]) {
+      backend.resetReadCalls();
+      await controller.refreshAfterWrite(operation);
+      expect(backend.loadedFeatures, isEmpty);
+      expect(backend.queryCalls, hasLength(1));
+      expect(backend.queryCalls.single.feature, FeatureId.libbook);
+      expect(
+        backend.queryCalls.single.query.view,
+        FeatureQueryView.libbookBookings,
+      );
+    }
+    backend.resetReadCalls();
+    await controller.refreshAfterWrite(WriteOperation.cgyySubmitReservation);
+    expect(backend.loadedFeatures, isEmpty);
+    expect(backend.queryCalls, hasLength(1));
+    expect(backend.queryCalls.single.feature, FeatureId.cgyy);
+    expect(backend.queryCalls.single.query.view, FeatureQueryView.cgyyOrders);
+    expect(
+      await controller.matchesCgyyReceipt(
+        const CgyyReservationReceipt(orderId: 41999),
+      ),
+      isTrue,
+    );
+    expect(
+      await controller.matchesCgyyReceipt(
+        const CgyyReservationReceipt(orderId: 41998),
+      ),
+      isFalse,
+    );
+    backend.resetReadCalls();
+    expect(
+      await controller.verifyCgyyCancellation(
+        orderId: 41006,
+        expectedRoute: ConnectionMode.direct,
+      ),
+      isTrue,
+    );
+    expect(
+      backend.queryCalls.map((call) => call.query.view),
+      <FeatureQueryView>[
+        FeatureQueryView.cgyyOrders,
+        FeatureQueryView.cgyyOrderDetail,
+      ],
+    );
+
+    final evaluationIntent = await controller
+        .prepareEvaluationWrite(const <EvaluationSubmitTarget>[
+          EvaluationSubmitTarget(
+            rwid: 'task-41031',
+            wjid: 'questionnaire-41032',
+            kcdm: 'course-code-41033',
+            bpdm: 'teacher-code-41034',
+          ),
+        ]);
+    await controller.setRoutePolicy(RoutePolicy.webvpn);
+    backend.resetReadCalls();
+    await controller.refreshEvaluationAfterWrite(
+      expectedRoute: evaluationIntent.resolvedRoute,
+    );
+    expect(backend.evaluationReadbackRoutes, <ConnectionMode>[
+      ConnectionMode.direct,
+    ]);
+  });
+
   testWidgets('宿主只为支持预览的平台连接云盘预览回调', (tester) async {
     final previewer = _Previewer();
     await tester.pumpWidget(
-      UbaaAppHost(
-        preferenceValues: acceptedPrivacyPreferences(),
+      buildTestHost(
         backend: FixtureHostReadOnlyBackend(),
         bhpanFilePreviewer: previewer,
       ),

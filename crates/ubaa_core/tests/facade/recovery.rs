@@ -144,12 +144,13 @@ fn 首页批次同路线只校验一次且结束后重新校验() {
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         let previous = client.begin_read_recovery_batch();
         let current = client.begin_read_recovery_batch();
+        let mut reader = client.fork_parallel_readonly().unwrap();
         runtime
             .block_on(client.recover_required_session(ReadonlyFeature::Signin))
             .unwrap();
         client.end_read_recovery_batch(previous);
         runtime
-            .block_on(client.recover_required_session(ReadonlyFeature::Spoc))
+            .block_on(reader.recover_required_session(ReadonlyFeature::Spoc))
             .unwrap();
         assert_eq!(calls.load(Ordering::SeqCst), 3);
         client.invalidate_read_recovery_batch();

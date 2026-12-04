@@ -1,5 +1,7 @@
 part of 'view.dart';
 
+const _agendaSaveUnavailable = '当前平台暂不能保存日历文件';
+
 extension AgendaFileExport on AgendaViewState {
   Future<void> export() async {
     final token = generation.value;
@@ -58,7 +60,7 @@ extension AgendaFileExport on AgendaViewState {
       if (saver == null) {
         UbaaFeedback.show(
           context,
-          '当前平台暂不能保存日历文件',
+          _agendaSaveUnavailable,
           kind: UbaaFeedbackKind.error,
         );
         return;
@@ -73,11 +75,13 @@ extension AgendaFileExport on AgendaViewState {
           context,
           '$message · ${value.exportedCount}项${value.skippedUnknownTimeCount == 0 ? '' : '，${value.skippedUnknownTimeCount} 项时间未定，未导出'}',
         );
-    } on Object {
+    } on Object catch (error) {
       if (current(token))
         UbaaFeedback.show(
           context,
-          '保存失败，请检查存储权限后重试',
+          error is UiError && error.code == UbaaErrorCode.unsupported
+              ? _agendaSaveUnavailable
+              : '保存失败，请检查存储权限后重试',
           kind: UbaaFeedbackKind.error,
         );
     } finally {

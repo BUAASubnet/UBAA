@@ -4,14 +4,18 @@ from pathlib import Path
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[3]
+if __name__ == '__main__':
+    sys.path.insert(0, str(ROOT))
+from scripts.tests.git_fixture import init_git_fixture
 
 
 class CodegenGateTest(unittest.TestCase):
-    def run_gate(self, mode):
+    def run_gate(self, mode, *, worktree=False):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             shutil.copytree(ROOT / 'scripts', root / 'scripts', ignore=shutil.ignore_patterns('__pycache__'))
@@ -60,15 +64,22 @@ elif os.environ['CASE'] == 'failure':
             (fakebin / 'rustfmt').chmod(0o755)
             def git(*args):
                 subprocess.run(['git', '-C', str(root), *args], check=True, capture_output=True)
-            git('init', '-q')
+            init_git_fixture(root)
             git('add', 'packages', 'crates', 'handwritten.rs')
-            git('-c', 'user.name=测试', '-c', 'user.email=test@example.invalid', 'commit', '-qm', '初始')
+            git('commit', '-qm', '初始')
             if mode == 'staged':
                 (generated / 'existing.dart').write_text('暂存漂移')
                 git('add', 'packages')
             env = {**os.environ, 'PATH': str(fakebin) + os.pathsep + os.environ['PATH'],
                    'UBAA_FLUTTER_HOME': str(sdk.parent), 'UBAA_FRB_CODEGEN': str(codegen),
                    'CASE': mode, 'TEST_ROOT': str(root)}
+            if worktree:
+                env['UBAA_FRB_BASELINE'] = 'worktree'
+                (generated / 'frb_generated.dart').write_text("import 'frb_generated.io.dart';\n")
+                (generated / 'existing.dart').write_text('已更新的生成物\n')
+                (generated / 'candidate.dart').write_text('候选新增生成物\n')
+            else:
+                env.pop('UBAA_FRB_BASELINE', None)
             result = subprocess.run(['bash', 'scripts/check/flutter-codegen.sh'], cwd=root,
                                     env=env, capture_output=True, text=True)
             self.assertEqual(handwritten.read_text(), '未格式化的手写内容')
@@ -82,6 +93,13 @@ elif os.environ['CASE'] == 'failure':
         for mode in ['untracked', 'tracked', 'staged', 'failure']:
             with self.subTest(mode=mode):
                 self.assertNotEqual(self.run_gate(mode).returncode, 0)
+
+    def test_worktree_checks_pending_candidate_for_drift(self):
+        result = self.run_gate('clean', worktree=True)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for mode in ['untracked', 'tracked', 'failure']:
+            with self.subTest(mode=mode):
+                self.assertNotEqual(self.run_gate(mode, worktree=True).returncode, 0)
 
 
 if __name__ == '__main__':

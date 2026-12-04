@@ -27,7 +27,7 @@ void main() {
     await tapVisible(tester, find.widgetWithText(Card, FeatureId.ygdk.title));
     final scroll = find
         .descendant(
-          of: find.byType(ListView).last,
+          of: find.byType(CustomScrollView).last,
           matching: find.byType(Scrollable),
         )
         .first;
@@ -56,7 +56,9 @@ void main() {
     backend.recordVersion = 2;
     final reads = backend.queries.length;
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.onRefreshYgdkAfterWrite!(expectedRoute: ConnectionMode.direct);
+    await shell.ygdkAccess.refreshAfterWrite!(
+      expectedRoute: ConnectionMode.direct,
+    );
     await tester.pumpAndSettle();
     expect(backend.queries, hasLength(reads));
     expect(backend.pinnedReads, ['overview:direct', 'records:direct:1:20']);
@@ -79,8 +81,10 @@ Future<SportsBackend> _mount(
       preferenceValues: acceptedPrivacyPreferences(),
       backend: backend,
       credentialVault: MemoryCredentialVault(),
-      photoPicker: MemoryPhotoPicker(),
-      permissionGateway: MemoryPermissionGateway(),
+      media: UbaaHostMedia(
+        photoPicker: MemoryPhotoPicker(),
+        permissionGateway: MemoryPermissionGateway(),
+      ),
       initialDestination: UiDestination.campus,
     ),
   );

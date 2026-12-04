@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_ohos/main.dart';
+import 'package:ubaa_ohos/ohos_video_playback.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 
 void main() {
@@ -11,6 +12,7 @@ void main() {
       photoPicker: MemoryPhotoPicker(),
       permissionGateway: MemoryPermissionGateway(),
       locationProvider: const UnavailableLocationProvider(),
+      videoPlayback: const OhosVideoPlaybackCapability(),
       galleryImageSaver: createDefaultGalleryImageSaver(
         operatingSystem: 'ohos',
       ),
@@ -48,10 +50,12 @@ void main() {
     ]);
     final host = launchedApp! as UbaaOhosApp;
     expect(host.credentialVault, same(capabilities.credentialVault));
-    expect(host.photoPicker, same(capabilities.photoPicker));
-    expect(host.permissionGateway, same(capabilities.permissionGateway));
-    expect(host.locationProvider, same(capabilities.locationProvider));
-    expect(host.galleryImageSaver, same(capabilities.galleryImageSaver));
-    expect(host.galleryImageSaver.isAvailable, isTrue);
+    expect(host.media.photoPicker, same(capabilities.photoPicker));
+    expect(host.media.permissionGateway, same(capabilities.permissionGateway));
+    expect(host.media.locationProvider, same(capabilities.locationProvider));
+    expect(host.media.galleryImageSaver, same(capabilities.galleryImageSaver));
+    expect(host.media.galleryImageSaver.isAvailable, isTrue);
+    expect(host.media.videoPlayback, same(capabilities.videoPlayback));
+    expect(host.media.videoPlayback, isA<OhosVideoPlaybackCapability>());
   });
 }

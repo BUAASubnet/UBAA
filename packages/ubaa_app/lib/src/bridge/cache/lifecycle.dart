@@ -42,7 +42,13 @@ Future<T> bridgeWithOfflineRead<T>(
     try {
       final value = await read();
       try {
-        if (binding != null) await bridgeCommitSharedBinding(binding);
+        // 纯只读路径不再进入 commitIfCurrent 写锁，改为只读复核绑定与引用。
+        if (binding != null) {
+          await bridgeValidateSharedBinding(binding);
+          if (!identical(binding, backend.sharedAccount)) {
+            throw const BackendException(UbaaErrorCode.operationConflict);
+          }
+        }
         return value;
       } on Object {
         if (value is FeatureReadTask) value.cancel();

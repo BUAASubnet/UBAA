@@ -51,6 +51,7 @@ fn boundary(schedule: &WeeklySchedule, section: i32, start: bool) -> Option<&str
     single(schedule.arranged_list.iter().filter(|c| if start { c.begin_section } else { c.end_section } == Some(section))
         .filter_map(|c| if start { c.begin_time.as_deref() } else { c.end_time.as_deref() }))
 }
+
 pub(super) fn project_week(
     term: &str,
     number: i32,
@@ -200,4 +201,42 @@ fn project_course(
     item.subtitle = course.weeks_and_teachers.clone().unwrap_or_default();
     item.status_label = "课程".into();
     Some(item)
+}
+
+#[cfg(test)]
+mod boundary_tests {
+    use super::{WeeklySchedule, boundary};
+    use crate::domain::SectionTime;
+
+    #[test]
+    fn 课表日程使用标准节次且第十五节读取明确时间() {
+        let expected: Vec<[String; 2]> =
+            serde_json::from_str::<serde_json::Value>(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../fixtures/business_contracts/boundaries.json"
+            )))
+            .and_then(|fixture| serde_json::from_value(fixture["scheduleSections"].clone()))
+            .unwrap();
+        let schedule = WeeklySchedule {
+            section_times: vec![
+                SectionTime {
+                    section: 1,
+                    start: Some("07:00".into()),
+                    end: Some("07:45".into()),
+                },
+                SectionTime {
+                    section: 15,
+                    start: Some("22:20".into()),
+                    end: Some("23:00".into()),
+                },
+            ],
+            ..WeeklySchedule::default()
+        };
+        for (section, [start, end]) in (1..).zip(expected) {
+            assert_eq!(boundary(&schedule, section, true), Some(start.as_str()));
+            assert_eq!(boundary(&schedule, section, false), Some(end.as_str()));
+        }
+        assert_eq!(boundary(&schedule, 15, true), Some("22:20"));
+        assert_eq!(boundary(&schedule, 15, false), Some("23:00"));
+    }
 }

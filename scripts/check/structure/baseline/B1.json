@@ -1,0 +1,19 @@
+{
+  "ubaa_app:packages/ubaa_app/lib/src/contracts/session_recovery.dart:RecoveryScope.capture": 9,
+  "ubaa_app:packages/ubaa_app/lib/src/controller/features/refresh.dart:ControllerRefresh._loadFeature": 8,
+  "ubaa_app:packages/ubaa_app/lib/src/controller/features/refresh.dart:ControllerRefresh.internalLoadFeature": 8,
+  "ubaa_app:packages/ubaa_app/lib/src/controller/home/coordinator.dart:HomeCoordinator.update": 11,
+  "ubaa_app:packages/ubaa_app/lib/src/controller/lifecycle/diagnostics.dart:ControllerDiagnostics.internalRecordFailure": 10,
+  "ubaa_app:packages/ubaa_app/lib/src/controller/read_scheduler.dart:ReadScheduler.run": 8,
+  "ubaa_app:packages/ubaa_app/lib/src/controller/state/operations.dart:ControllerOperations.internalRecordFailure": 10,
+  "ubaa_domain:packages/ubaa_domain/lib/src/feature/query.dart:FeatureQuery.copyWith": 24,
+  "ubaa_domain:packages/ubaa_domain/lib/src/feature/result.dart:FeatureSnapshot.copyWith": 18,
+  "ubaa_host:packages/ubaa_host/lib/src/ubaa_app_host.dart:bootstrapUbaaHost": 10,
+  "ubaa_platform:packages/ubaa_platform/lib/src/diagnostics.dart:LocalDiagnostics.record": 12,
+  "ubaa_ui:packages/ubaa_ui/lib/src/features/bhpan/dialogs.dart:bhpanDestination": 8,
+  "ubaa_ui:packages/ubaa_ui/lib/src/features/bhpan/write_flow.dart:runBhpanWriteFlow": 10,
+  "ubaa_ui:packages/ubaa_ui/lib/src/features/health_cloud/metric_slider.dart:_MetricTrack.paint": 11,
+  "ubaa_ui:packages/ubaa_ui/lib/src/features/health_cloud/metric_slider.dart:_OutlineRangeThumb.paint": 11,
+  "ubaa_ui:packages/ubaa_ui/lib/src/features/health_cloud/metric_slider.dart:_OutlineThumb.paint": 12,
+  "ubaa_ui:packages/ubaa_ui/lib/src/features/home/ygdk_schedule.dart:YgdkScheduleCheck.update": 9
+}

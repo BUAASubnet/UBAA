@@ -2,7 +2,7 @@ name: ubaa_flutter
 description: "UBAA 跨平台客户端"
 publish_to: 'none'
 resolution: workspace
-version: 2.1.0+2100
+version: 2.2.0+2200
 
 environment:
   sdk: ^3.14.0
@@ -12,6 +12,10 @@ dependencies:
   flutter_rust_bridge: 2.13.0
   flutter:
     sdk: flutter
+  media_kit: 1.2.6
+  media_kit_video: 2.0.1
+  media_kit_libs_video: 1.0.7
+  mobile_scanner: 7.5.0
   ubaa_app:
     path: ../../packages/ubaa_app
   ubaa_bindings:
@@ -40,3 +44,5 @@ dev_dependencies:
 
 flutter:
   uses-material-design: true
+  assets:
+    - assets/tls/cacert.pem

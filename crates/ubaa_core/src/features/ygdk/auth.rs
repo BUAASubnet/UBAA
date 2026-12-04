@@ -24,6 +24,7 @@ pub(super) async fn ensure_login(runtime: &mut ClientRuntime) -> Result<YgdkCred
         return Ok(value);
     }
     let generation = state.ygdk.generation();
+    runtime.begin_ygdk_business_login();
     let code = oauth_code(runtime, generation).await?;
     let mut url =
         url::Url::parse(&runtime.url(LOGIN_URL)?).map_err(|_| error("阳光打卡登录地址无效"))?;

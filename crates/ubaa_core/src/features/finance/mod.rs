@@ -13,11 +13,12 @@ use parser::failure;
 pub(crate) async fn incomes(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
     for attempt in 0..2 {
         let result = read_all(runtime).await;
-        if result
-            .as_ref()
-            .is_err_and(|e| e.code == ErrorCode::AuthenticationRequired)
+        if let Err(error) = &result
+            && error.code == ErrorCode::AuthenticationRequired
         {
-            runtime.feature_state().finance.clear();
+            if !error.is_business_authentication() {
+                runtime.feature_state().finance.clear();
+            }
             if attempt == 0 {
                 continue;
             }
@@ -49,12 +50,17 @@ async fn read_all(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
             .await?;
         auth::check_response(runtime, &response, &expected, generation)?;
         if response.status == 401 {
+            runtime
+                .feature_state()
+                .finance
+                .clear_credential_if_matches(&credential);
             return Err(crate::error::UbaaError::new(
                 ErrorCode::AuthenticationRequired,
                 crate::error::ErrorKind::Authentication,
                 false,
                 "财务登录已失效",
-            ));
+            )
+            .with_business_authentication());
         }
         if response.status != 200 {
             return Err(failure("income_page", "http_status_invalid")
@@ -62,6 +68,14 @@ async fn read_all(runtime: &mut ClientRuntime) -> Result<FinanceIncomes> {
         }
         let (rows, total) = parser::envelope(&response.body, "income_page")
             .and_then(|v| parser::page(&v))
+            .inspect_err(|error| {
+                if error.is_business_authentication() {
+                    runtime
+                        .feature_state()
+                        .finance
+                        .clear_credential_if_matches(&credential);
+                }
+            })
             .map_err(|e| e.with_business_response(&response.body, Some(response.status), "code"))?;
         if expected_total.is_some_and(|previous| previous != total) || rows.len() > 100 {
             return Err(failure(

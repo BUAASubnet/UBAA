@@ -54,6 +54,10 @@ pub struct AgendaContent {
     pub end: Option<AgendaTime>,
     pub all_day: bool,
     pub due: Option<AgendaTime>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub course_key: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub course_name: Option<String>,
 }
 impl AgendaContent {
     #[must_use]
@@ -63,9 +67,15 @@ impl AgendaContent {
     pub(crate) fn valid(&self) -> bool {
         !self.title.trim().is_empty()
             && self.title.len() <= 4096
-            && [&self.location, &self.notes, &self.color]
-                .iter()
-                .all(|s| s.as_ref().is_none_or(|s| s.len() <= 65536))
+            && [
+                &self.location,
+                &self.notes,
+                &self.color,
+                &self.course_key,
+                &self.course_name,
+            ]
+            .iter()
+            .all(|s| s.as_ref().is_none_or(|s| s.len() <= 65536))
             && [self.start, self.end, self.due]
                 .into_iter()
                 .flatten()

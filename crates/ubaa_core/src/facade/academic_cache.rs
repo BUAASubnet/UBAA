@@ -1,8 +1,9 @@
 //! 学业只读缓存复用既有协议，持久范围不由宿主序列化任意正文。
 use super::{
     CachePayload, CacheQuery, CacheScope, ConnectionMode, OfflineCache, OfflineReadError,
-    OfflineRefresh, ReadonlyFeature, UbaaClient,
+    OfflineRefresh, ReadonlyFeature, RouteResolution, Routed, UbaaClient,
 };
+use crate::runtime::ClientRuntime;
 
 /// 仅允许已核对的学业和空教室操作；筛选投影不改变学校查询范围。
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -45,6 +46,37 @@ impl AcademicQuery {
             Self::Classrooms { .. } => ReadonlyFeature::Classroom,
         }
     }
+
+    async fn read(&self, runtime: &mut ClientRuntime) -> crate::error::Result<CachePayload> {
+        match self {
+            Self::ExamTerms => crate::features::schedule::get_exam_terms(runtime)
+                .await
+                .map(CachePayload::Terms),
+            Self::Terms => crate::features::schedule::get_terms(runtime)
+                .await
+                .map(CachePayload::Terms),
+            Self::Weeks { term } => crate::features::schedule::get_weeks(runtime, term)
+                .await
+                .map(CachePayload::Weeks),
+            Self::Week { term, week } => crate::features::schedule::get_week(runtime, term, *week)
+                .await
+                .map(CachePayload::Week),
+            Self::Exams { term } => crate::features::schedule::get_exam(runtime, term)
+                .await
+                .map(CachePayload::Exams),
+            Self::GradesOverview => crate::features::grades::get_overview(runtime)
+                .await
+                .map(CachePayload::GradesOverview),
+            Self::Grades { term } => crate::features::grades::get_grades(runtime, term)
+                .await
+                .map(CachePayload::Grades),
+            Self::Classrooms { campus, date } => {
+                crate::features::classroom::search(runtime, *campus, date)
+                    .await
+                    .map(CachePayload::Classrooms)
+            }
+        }
+    }
 }
 impl UbaaClient {
     /// 核对账号后沿原读取实现取得完整结果，成功才替换精确范围。
@@ -56,52 +88,63 @@ impl UbaaClient {
         cache: &OfflineCache,
         query: AcademicQuery,
     ) -> Result<OfflineRefresh<CachePayload>, OfflineReadError> {
+        let _calendar_guard = if matches!(query, AcademicQuery::Terms | AcademicQuery::Weeks { .. })
+        {
+            Some(cache.lock_calendar_refresh().await)
+        } else {
+            None
+        };
         let mut refresh = self
             .prepare_cached_refresh(cache, query.feature(), query.cache_query())
             .await?;
         let resolution = refresh.resolution;
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(self, resolution, {
-            let runtime = self.runtime_for(resolution.mode);
-            match query.clone() {
-                AcademicQuery::ExamTerms => crate::features::schedule::get_exam_terms(runtime)
-                    .await
-                    .map(CachePayload::Terms),
-                AcademicQuery::Terms => crate::features::schedule::get_terms(runtime)
-                    .await
-                    .map(CachePayload::Terms),
-                AcademicQuery::Weeks { term } => {
-                    crate::features::schedule::get_weeks(runtime, &term)
-                        .await
-                        .map(CachePayload::Weeks)
-                }
-                AcademicQuery::Week { term, week } => {
-                    crate::features::schedule::get_week(runtime, &term, week)
-                        .await
-                        .map(CachePayload::Week)
-                }
-                AcademicQuery::Exams { term } => {
-                    crate::features::schedule::get_exam(runtime, &term)
-                        .await
-                        .map(CachePayload::Exams)
-                }
-                AcademicQuery::GradesOverview => crate::features::grades::get_overview(runtime)
-                    .await
-                    .map(CachePayload::GradesOverview),
-                AcademicQuery::Grades { term } => {
-                    crate::features::grades::get_grades(runtime, &term)
-                        .await
-                        .map(CachePayload::Grades)
-                }
-                AcademicQuery::Classrooms { campus, date } => {
-                    crate::features::classroom::search(runtime, campus, &date)
-                        .await
-                        .map(CachePayload::Classrooms)
-                }
-            }
-        });
-        let data = refresh.read_result(self.finish_routed(resolution, result))?;
+        let (resolution, result) = crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            query.read(self.runtime_for(resolution.mode)).await
+        );
+        let data = refresh
+            .read_result_async(self.finish_routed(resolution, result))
+            .await?;
         refresh
-            .finish_shared(data, true, Clone::clone, Ok)
+            .finish_shared_async(data, true, Clone::clone, Ok)
+            .await
+            .map(|value| value.result)
+    }
+
+    // 校历补齐沿已核验的路线读取，教务失败由调用方降级处理。
+    pub(super) async fn refresh_cached_academic_silently(
+        &mut self,
+        cache: &OfflineCache,
+        resolution: RouteResolution,
+        query: AcademicQuery,
+    ) -> Result<OfflineRefresh<CachePayload>, OfflineReadError> {
+        let mut refresh =
+            Self::prepare_resolved_cached_refresh_async(cache, resolution, query.cache_query())
+                .await?;
+        let network = self.network_control();
+        let result = network
+            .run_read(
+                resolution.mode,
+                false,
+                Box::pin(query.read(self.runtime_for(resolution.mode))),
+            )
+            .await;
+        self.invalidate_recovery_on_error(&result);
+        super::operation_control::check().map_err(|error| {
+            OfflineReadError::Read(super::routing::routed_error(error, resolution))
+        })?;
+        self.guard_latest_routed().map_err(OfflineReadError::Read)?;
+        let data = refresh
+            .read_result_async(
+                result
+                    .map(|data| Routed { data, resolution })
+                    .map_err(|error| super::routing::routed_error(error, resolution)),
+            )
+            .await?;
+        refresh
+            .finish_shared_async(data, true, Clone::clone, Ok)
+            .await
             .map(|value| value.result)
     }
 }

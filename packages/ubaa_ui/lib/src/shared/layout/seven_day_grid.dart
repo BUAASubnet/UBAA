@@ -23,18 +23,20 @@ class SevenDayTimeGrid extends StatelessWidget {
     child: Stack(
       children: [
         Positioned.fill(
-          child: CustomPaint(
-            painter: _SevenDayLines(
-              rows: rows,
-              rowHeight: rowHeight,
-              axisWidth: axisWidth,
-              today: today,
-              todayColor: Theme.of(
-                context,
-              ).colorScheme.primary.withValues(alpha: .06),
-              color: Theme.of(
-                context,
-              ).colorScheme.onSurface.withValues(alpha: .1),
+          child: RepaintBoundary(
+            child: CustomPaint(
+              painter: _SevenDayLines(
+                rows: rows,
+                rowHeight: rowHeight,
+                axisWidth: axisWidth,
+                today: today,
+                todayColor: Theme.of(
+                  context,
+                ).colorScheme.primary.withValues(alpha: .06),
+                color: Theme.of(
+                  context,
+                ).colorScheme.onSurface.withValues(alpha: .1),
+              ),
             ),
           ),
         ),
@@ -85,7 +87,8 @@ class _SevenDayLines extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final paint = Paint()
       ..color = color
-      ..strokeWidth = 1;
+      ..strokeWidth = 1
+      ..style = PaintingStyle.stroke;
     final column = (size.width - axisWidth) / 7;
     if (today case final index?) {
       canvas.drawRect(
@@ -93,19 +96,22 @@ class _SevenDayLines extends CustomPainter {
         Paint()..color = todayColor,
       );
     }
+    final path = Path();
     for (var day = 0; day <= 7; day++) {
       final x = axisWidth + day * column;
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height), paint);
+      path
+        ..moveTo(x, 0)
+        ..lineTo(x, size.height);
     }
     for (var row = 1; row < rows; row++) {
+      final y = row * rowHeight;
       for (var x = axisWidth; x < size.width; x += 10) {
-        canvas.drawLine(
-          Offset(x, row * rowHeight),
-          Offset(math.min(x + 5, size.width), row * rowHeight),
-          paint,
-        );
+        path
+          ..moveTo(x, y)
+          ..lineTo(math.min(x + 5, size.width), y);
       }
     }
+    canvas.drawPath(path, paint);
   }
 
   @override

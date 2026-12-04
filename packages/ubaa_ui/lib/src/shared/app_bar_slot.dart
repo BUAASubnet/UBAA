@@ -4,29 +4,29 @@ import 'package:ubaa_domain/ubaa_domain.dart' show FeatureId;
 /// 页面放到顶栏右上角的低频控件（例如校区切换）。
 /// 按功能分别登记，外壳只显示当前打开功能的控件。
 class UiAppBarSlot extends InheritedWidget {
-  const UiAppBarSlot({required this.slot, required super.child});
+  const UiAppBarSlot({required this.slot, this.isAlive, required super.child});
   final ValueNotifier<Map<FeatureId, Widget>> slot;
-
-  static ValueNotifier<Map<FeatureId, Widget>>? _of(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<UiAppBarSlot>()?.slot;
+  final bool Function()? isAlive;
 
   /// 在帧结束后登记或清除；[action] 为 null 时只清除本功能的控件。
   static void publish(BuildContext context, FeatureId feature, Widget? action) {
-    final slot = _of(context);
-    if (slot == null) return;
+    final scope = context.getInheritedWidgetOfExactType<UiAppBarSlot>();
+    if (scope == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      final next = {...slot.value};
+      if (scope.isAlive != null && !scope.isAlive!()) return;
+      final next = {...scope.slot.value};
       if (action != null) {
         next[feature] = action;
       } else if (next.remove(feature) == null) {
         return;
       }
-      slot.value = next;
+      scope.slot.value = next;
     });
   }
 
   @override
-  bool updateShouldNotify(UiAppBarSlot oldWidget) => slot != oldWidget.slot;
+  bool updateShouldNotify(UiAppBarSlot oldWidget) =>
+      slot != oldWidget.slot || isAlive != oldWidget.isAlive;
 }
 
 /// 顶栏里的紧凑选择：显示当前项，点开列出全部选项。

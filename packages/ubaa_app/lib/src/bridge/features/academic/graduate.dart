@@ -56,6 +56,7 @@ Future<FeatureResult?> _graduateGrades(
   }.contains(query.view))
     throw const BackendException(UbaaErrorCode.invalidInput);
   final result = await reader.gradesOverview();
+  reader.backend.recordAcademicIdentity(result.data.graduate);
   final value = result.data;
   final route = result.route;
   if (!value.graduate)

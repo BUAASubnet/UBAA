@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+
 import '../../support/bridge/recording_client.dart'
     show FixtureCharacterizationBridgeClient, fixtureDescribeReadCall;
 
@@ -98,6 +99,78 @@ void registerYgdkPresentationTests() {
     expect(result.isEmpty, isFalse);
     expect(client.calls, ['ygdkOverview']);
   });
+  test('无缓存与固定路线概览区分在线、离线、部分和合法空项目', () async {
+    const running = BridgeYgdkItem(
+      itemId: 7,
+      name: '合成跑步',
+      submitEligibility: BridgeActionEligibility.allowed,
+      submitTarget: BridgeYgdkSubmitTarget(classifyId: 31, itemId: 7),
+    );
+    for (final (count, items, summary) in [
+      (3, const [running], '学期进度 3/16'),
+      (null, const [running], '学期次数未知'),
+      (0, const <BridgeYgdkItem>[], '学期进度 0/16'),
+    ]) {
+      final client = _YgdkOverviewClient(
+        ygdkOverviewFixture: BridgeYgdkOverview(
+          summary: BridgeYgdkTermSummary(termCount: count, termTarget: 16),
+          classifyId: 31,
+          classifyName: '合成体育',
+          defaultItemId: 7,
+          defaultItemName: '合成跑步',
+          items: items,
+        ),
+      );
+      final backend = BridgeBackend(client);
+      addTearDown(backend.dispose);
+      final ordinary = await backend.loadFeature(FeatureId.ygdk);
+      final pinned = await backend.loadYgdkOverviewOnRoute(
+        route: ConnectionMode.direct,
+      );
+      for (final (result, route) in [
+        (ordinary, ConnectionMode.webvpn),
+        (pinned, ConnectionMode.direct),
+      ]) {
+        final overview = result.overview as YgdkOverview;
+        expect(overview.termCount, count);
+        expect(overview.termTarget, 16);
+        expect(overview.records, isNull);
+        expect(result.summary, summary);
+        expect(result.resolvedRoute, route);
+        expect(
+          result.details.map((item) => item.title),
+          items.map((item) => item.name),
+        );
+      }
+      expect(client.calls, [
+        'ygdkOverview',
+        'ygdkOverviewOnRoute:route=direct',
+      ]);
+
+      if (count == 3) {
+        // 同一个客户端离线时，两条读取入口均传播网络错误。
+        client.offline = true;
+        final error = throwsA(
+          isA<BackendException>().having(
+            (e) => e.code,
+            '错误码',
+            UbaaErrorCode.networkError,
+          ),
+        );
+        await expectLater(backend.loadFeature(FeatureId.ygdk), error);
+        await expectLater(
+          backend.loadYgdkOverviewOnRoute(route: ConnectionMode.direct),
+          error,
+        );
+        expect(client.calls, [
+          'ygdkOverview',
+          'ygdkOverviewOnRoute:route=direct',
+          'ygdkOverview',
+          'ygdkOverviewOnRoute:route=direct',
+        ]);
+      }
+    }
+  });
   test('阳光项目typed投影不替代原独立提交目标，固定回读保留相同概要', () async {
     final client = FixtureCharacterizationBridgeClient();
     final backend = BridgeBackend(client);
@@ -145,6 +218,35 @@ void registerYgdkPresentationTests() {
       'ygdkRecordsOnRoute:route=direct,page=2,size=5',
     ]);
   });
+}
+
+class _YgdkOverviewClient extends FixtureCharacterizationBridgeClient {
+  _YgdkOverviewClient({required super.ygdkOverviewFixture});
+  bool offline = false;
+
+  @override
+  Future<BridgeRoutedYgdkOverview> ygdkOverview() => offline
+      ? _offline('ygdkOverview')
+      : super.noSuchMethod(Invocation.method(#ygdkOverview, []));
+
+  @override
+  Future<BridgeCallerPinnedYgdkOverview> ygdkOverviewOnRoute({
+    required BridgeConnectionMode route,
+  }) => offline
+      ? _offline('ygdkOverviewOnRoute:route=${route.name}')
+      : super.noSuchMethod(
+          Invocation.method(#ygdkOverviewOnRoute, [], {#route: route}),
+        );
+
+  Future<T> _offline<T>(String call) async {
+    calls.add(call);
+    throw const BridgeError(
+      code: BridgeErrorCode.networkError,
+      message: '合成离线',
+      kind: BridgeErrorKind.network,
+      retryable: true,
+    );
+  }
 }
 
 class _YgdkRecordsErrorClient extends FixtureCharacterizationBridgeClient {

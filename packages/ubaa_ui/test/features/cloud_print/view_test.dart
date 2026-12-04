@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show LogicalKeyboardKey;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_ui/src/features/cloud_print/access.dart';
 import 'package:ubaa_ui/src/features/cloud_print/view.dart';
 
 void main() {
@@ -17,7 +18,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       MaterialApp(
-        home: Scaffold(body: CloudPrintView(service: _Service())),
+        home: Scaffold(
+          body: CloudPrintView(access: CloudPrintAccess(service: _Service())),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -50,8 +53,10 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: CloudPrintView(
-            service: service,
-            pickFolder: (_) async => folder,
+            access: CloudPrintAccess(
+              service: service,
+              pickFolder: (_) async => folder,
+            ),
           ),
         ),
       ),
@@ -95,8 +100,10 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: CloudPrintView(
-            service: service,
-            pickFolder: (_) async => folder,
+            access: CloudPrintAccess(
+              service: service,
+              pickFolder: (_) async => folder,
+            ),
           ),
         ),
       ),
@@ -124,11 +131,13 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: CloudPrintView(
-            service: service,
-            pickFolder: (_) async {
-              selections++;
-              return folder;
-            },
+            access: CloudPrintAccess(
+              service: service,
+              pickFolder: (_) async {
+                selections++;
+                return folder;
+              },
+            ),
           ),
         ),
       ),
@@ -161,17 +170,19 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: CloudPrintView(
-            service: service,
-            pickFiles: () async => [
-              for (final name in ['a.pdf', 'b.jpg'])
-                PrintSource(
-                  path: name,
-                  name: name,
-                  release: () async {
-                    released++;
-                  },
-                ),
-            ],
+            access: CloudPrintAccess(
+              service: service,
+              pickFiles: () async => [
+                for (final name in ['a.pdf', 'b.jpg'])
+                  PrintSource(
+                    path: name,
+                    name: name,
+                    release: () async {
+                      released++;
+                    },
+                  ),
+              ],
+            ),
           ),
         ),
       ),
@@ -205,10 +216,12 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: CloudPrintView(
-            service: service,
-            pickFiles: () async => const [
-              PrintSource(path: 'sample.png', name: 'sample.PNG'),
-            ],
+            access: CloudPrintAccess(
+              service: service,
+              pickFiles: () async => const [
+                PrintSource(path: 'sample.png', name: 'sample.PNG'),
+              ],
+            ),
           ),
         ),
       ),
@@ -228,7 +241,7 @@ void main() {
       MaterialApp(
         home: Scaffold(
           appBar: AppBar(title: const Text('图书馆云打印')),
-          body: CloudPrintView(service: service),
+          body: CloudPrintView(access: CloudPrintAccess(service: service)),
         ),
       ),
     );
@@ -254,13 +267,15 @@ void main() {
       MaterialApp(
         home: Scaffold(
           body: CloudPrintView(
-            service: service,
-            renderPdf: (bytes, page, _) async {
-              final id = bytes.last;
-              renders.add((id, page));
-              if (id == 2 && page == 1) return discovered.future;
-              return (totalPages: id == 2 ? 2 : 1, image: _fixturePng());
-            },
+            access: CloudPrintAccess(
+              service: service,
+              renderPdf: (bytes, page, _) async {
+                final id = bytes.last;
+                renders.add((id, page));
+                if (id == 2 && page == 1) return discovered.future;
+                return (totalPages: id == 2 ? 2 : 1, image: _fixturePng());
+              },
+            ),
           ),
         ),
       ),
@@ -311,7 +326,9 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(
         theme: ThemeData(platform: TargetPlatform.windows),
-        home: Scaffold(body: CloudPrintView(service: service)),
+        home: Scaffold(
+          body: CloudPrintView(access: CloudPrintAccess(service: service)),
+        ),
       ),
     );
     await tester.pumpAndSettle();

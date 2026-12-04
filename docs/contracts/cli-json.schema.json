@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:ubaa:cli:json:schema:19",
+  "$id": "urn:ubaa:cli:json:schema:20",
   "title": "UBAA CLI JSON envelope",
   "oneOf": [
     { "$ref": "#/$defs/resolvedRoutedEnvelope" },
@@ -21,7 +21,7 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 19
+          "const": 20
         },
         "ok": {
           "type": "boolean"
@@ -923,6 +923,118 @@
         "place": { "$ref": "#/$defs/nullableString" },
         "time": { "$ref": "#/$defs/nullableString" },
         "shortName": { "$ref": "#/$defs/nullableString" }
+      },
+      "additionalProperties": false
+    },
+    "ihomePage": {
+      "type": "object",
+      "required": ["entries", "page", "last_page", "total"],
+      "properties": {
+        "entries": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["appeal", "evaluation"],
+            "properties": {
+              "appeal": { "$ref": "#/$defs/ihomeAppeal" },
+              "evaluation": { "anyOf": [{ "$ref": "#/$defs/ihomeEvaluation" }, { "type": "null" }] }
+            },
+            "additionalProperties": false
+          }
+        },
+        "page": { "$ref": "#/$defs/i32" },
+        "last_page": { "$ref": "#/$defs/i32" },
+        "total": { "$ref": "#/$defs/i32" }
+      },
+      "additionalProperties": false
+    },
+    "ihomeAppeal": {
+      "type": "object",
+      "required": ["id", "content", "status", "category", "published_at", "departments", "is_mine", "is_followed", "is_supported", "follow_count", "support_count", "replies", "evaluations", "history"],
+      "properties": {
+        "id": { "$ref": "#/$defs/i64" },
+        "content": { "type": "string" },
+        "status": { "type": "string" },
+        "category": { "type": "string" },
+        "published_at": { "type": "string" },
+        "departments": { "type": "array", "items": { "type": "string" } },
+        "is_mine": { "type": "boolean" },
+        "is_followed": { "type": ["boolean", "null"] },
+        "is_supported": { "type": ["boolean", "null"] },
+        "follow_count": { "anyOf": [{ "$ref": "#/$defs/i32" }, { "type": "null" }] },
+        "support_count": { "anyOf": [{ "$ref": "#/$defs/i32" }, { "type": "null" }] },
+        "replies": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["content", "department", "created_at"],
+            "properties": {
+              "content": { "type": "string" },
+              "department": { "type": "string" },
+              "created_at": { "type": "string" }
+            },
+            "additionalProperties": false
+          }
+        },
+        "evaluations": { "type": "array", "items": { "$ref": "#/$defs/ihomeEvaluation" } },
+        "history": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["content", "created_at"],
+            "properties": {
+              "content": { "type": "string" },
+              "created_at": { "type": "string" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ihomeEvaluation": {
+      "type": "object",
+      "required": ["id", "department", "speed", "satisfaction", "degree", "content", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/i64" },
+        "department": { "type": "string" },
+        "speed": { "$ref": "#/$defs/i32" },
+        "satisfaction": { "$ref": "#/$defs/i32" },
+        "degree": { "$ref": "#/$defs/i32" },
+        "content": { "type": "string" },
+        "created_at": { "type": "string" }
+      },
+      "additionalProperties": false
+    },
+    "ihomeConfig": {
+      "type": "object",
+      "required": ["support_enabled", "support_label", "categories"],
+      "properties": {
+        "support_enabled": { "type": "boolean" },
+        "support_label": { "type": "string" },
+        "categories": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["id", "name"],
+            "properties": {
+              "id": { "$ref": "#/$defs/i64" },
+              "name": { "type": "string" }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ihomeNotice": {
+      "type": "object",
+      "required": ["id", "title", "content", "date"],
+      "properties": {
+        "id": { "$ref": "#/$defs/i64" },
+        "title": { "type": "string" },
+        "content": { "type": "string" },
+        "date": { "type": "string" }
       },
       "additionalProperties": false
     },
@@ -1842,7 +1954,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "meta"],
       "properties": {
-        "schemaVersion": { "const": 19 },
+        "schemaVersion": { "const": 20 },
         "ok": { "type": "boolean" },
         "data": {},
         "error": { "$ref": "#/$defs/error" },
@@ -1907,6 +2019,20 @@
                 "properties": {
                   "meta": { "properties": { "feature": { "const": "finance" } }, "required": ["feature"] },
                   "data": { "$ref": "#/$defs/financeIncomes" }
+                }
+              },
+              {
+                "properties": {
+                  "meta": { "properties": { "feature": { "const": "ihome" } }, "required": ["feature"] },
+                  "data": {
+                    "oneOf": [
+                      { "$ref": "#/$defs/ihomePage" },
+                      { "$ref": "#/$defs/ihomeAppeal" },
+                      { "$ref": "#/$defs/ihomeConfig" },
+                      { "type": "array", "items": { "$ref": "#/$defs/ihomeNotice" } },
+                      { "$ref": "#/$defs/ihomeNotice" }
+                    ]
+                  }
                 }
               },
               {
@@ -2063,7 +2189,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "error", "meta"],
       "properties": {
-        "schemaVersion": { "const": 19 },
+        "schemaVersion": { "const": 20 },
         "ok": { "const": false },
         "error": { "$ref": "#/$defs/error" },
         "meta": { "$ref": "#/$defs/unresolvedRoutedMeta" }
@@ -2220,7 +2346,7 @@
       "required": ["schemaVersion", "ok", "data", "meta"],
       "properties": {
         "agendaRegistration": { "$ref": "#/$defs/agendaRegistration" },
-        "schemaVersion": { "const": 19 },
+        "schemaVersion": { "const": 20 },
         "ok": { "type": "boolean" },
         "data": { "$ref": "#/$defs/aggregateAuthData" },
         "error": { "$ref": "#/$defs/error" },
@@ -2296,7 +2422,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "data", "meta"],
       "properties": {
-        "schemaVersion": { "const": 19 },
+        "schemaVersion": { "const": 20 },
         "ok": { "const": true },
         "data": { "$ref": "#/$defs/aggregateLogoutData" },
         "meta": { "$ref": "#/$defs/aggregateMeta" }
@@ -2550,13 +2676,131 @@
           }
         ]
       },
+      "agendaLocalCommandSuccess": {
+        "type": "object",
+        "properties": {
+          "schemaVersion": { "const": 20 },
+          "ok": { "const": true },
+          "meta": {
+            "type": "object",
+            "properties": {
+              "feature": { "const": "agenda" },
+              "operation": { "type": "string" },
+              "accountState": { "const": "active" }
+            },
+            "required": ["feature", "operation", "accountState"],
+            "additionalProperties": false
+          },
+          "data": { "type": "object" }
+        },
+        "required": ["schemaVersion", "ok", "meta", "data"],
+        "additionalProperties": false,
+        "oneOf": [
+          {
+            "properties": {
+              "meta": { "properties": { "operation": { "enum": ["create", "complete", "reopen"] } } },
+              "data": {
+                "properties": { "item": { "$ref": "#/$defs/agendaItem" } },
+                "required": ["item"],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "properties": {
+              "meta": { "properties": { "operation": { "enum": ["edit"] } } },
+              "data": {
+                "properties": {
+                  "item": { "$ref": "#/$defs/agendaItem" },
+                  "successorId": { "$ref": "#/$defs/nullableString" }
+                },
+                "required": ["item", "successorId"],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "properties": {
+              "meta": { "properties": { "operation": { "enum": ["delete"] } } },
+              "data": {
+                "properties": { "id": { "type": "string" }, "deleted": { "const": true } },
+                "required": ["id", "deleted"],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "properties": {
+              "meta": { "properties": { "operation": { "enum": ["overlay_set", "overlay_clear"] } } },
+              "data": {
+                "properties": {
+                  "overlay": {
+                    "type": ["object", "null"],
+                    "properties": {
+                      "key": {
+                        "type": "object",
+                        "properties": {
+                          "source": { "type": "string" },
+                          "upstream_id": { "type": "string" }
+                        },
+                        "required": ["source", "upstream_id"],
+                        "additionalProperties": false
+                      },
+                      "completed_at": { "type": ["object", "null"] },
+                      "completion_override": { "type": "boolean" },
+                      "hidden": { "type": "boolean" },
+                      "note": { "$ref": "#/$defs/nullableString" },
+                      "updated_at": { "type": "object" },
+                      "deleted_at": { "type": ["object", "null"] },
+                      "locally_modified": { "type": "boolean" }
+                    },
+                    "required": ["key", "completed_at", "completion_override", "hidden", "note", "updated_at", "deleted_at", "locally_modified"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["overlay"],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "properties": {
+              "meta": { "properties": { "operation": { "enum": ["clear"] } } },
+              "data": {
+                "properties": { "clearedUnsynced": { "type": "integer", "minimum": 0 } },
+                "required": ["clearedUnsynced"],
+                "additionalProperties": false
+              }
+            }
+          },
+          {
+            "properties": {
+              "meta": { "properties": { "operation": { "enum": ["export"] } } },
+              "data": {
+                "properties": {
+                  "from": { "type": "string" },
+                  "to": { "type": "string" },
+                  "exportedCount": { "type": "integer", "minimum": 0 },
+                  "skippedUnknownTimeCount": { "type": "integer", "minimum": 0 },
+                  "delivery": { "const": "file" },
+                  "schoolCacheIncluded": { "type": "boolean" },
+                  "sources": { "type": ["array", "null"], "items": { "type": "object" } }
+                },
+                "required": ["from", "to", "exportedCount", "skippedUnknownTimeCount", "delivery", "schoolCacheIncluded", "sources"],
+                "additionalProperties": false
+              }
+            }
+          }
+        ]
+      },
       "agendaEnvelope": {
         "oneOf": [
+          { "$ref": "#/$defs/agendaLocalCommandSuccess" },
           {
             "type": "object",
             "properties": {
               "schemaVersion": {
-                "const": 19
+                "const": 20
               },
               "ok": {
                 "const": true
@@ -2692,7 +2936,7 @@
             "type": "object",
             "properties": {
               "schemaVersion": {
-                "const": 19
+                "const": 20
               },
               "ok": {
                 "const": false
@@ -2707,7 +2951,16 @@
                     "enum": [
                       "list",
                       "show",
-                      "unsynced"
+                      "unsynced",
+                      "create",
+                      "edit",
+                      "delete",
+                      "complete",
+                      "reopen",
+                      "overlay_set",
+                      "overlay_clear",
+                      "clear",
+                      "export"
                     ]
                   },
                   "accountState": {
@@ -2738,6 +2991,10 @@
                       "cache_missing",
                       "cache_corrupt",
                       "agenda_corrupt",
+                      "agenda_busy",
+                      "agenda_capacity",
+                      "agenda_unavailable",
+                      "agenda_unsupported_version",
                       "invalid_input",
                       "not_found"
                     ]

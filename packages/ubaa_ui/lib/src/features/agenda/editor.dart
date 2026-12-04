@@ -1,6 +1,6 @@
 import 'package:clock/clock.dart' show clock;
 import 'package:flutter/material.dart';
-import 'package:flutter/foundation.dart' show setEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, setEquals;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'format.dart';
 import '../../shared/dialogs/form_page.dart';
@@ -17,6 +17,7 @@ class AgendaEditor extends StatefulWidget {
     required this.now,
     required this.boundary,
     this.findConflicts,
+    this.courseHub,
   });
   final AgendaService service;
   final bool Function() isCurrent;
@@ -25,7 +26,8 @@ class AgendaEditor extends StatefulWidget {
   final AgendaEditScope scope;
   final DateTime now;
   final Widget Function(Widget) boundary;
-  final Future<List<AgendaEntry>> Function(AgendaContent)? findConflicts;
+  final Future<List<AgendaEntry>?> Function(AgendaContent)? findConflicts;
+  final ValueListenable<CourseHubSnapshot>? courseHub;
   @override
   State<AgendaEditor> createState() => _AgendaEditorState();
 }
@@ -39,6 +41,7 @@ class _AgendaEditorState extends State<AgendaEditor> {
   late bool _allDay, _undated;
   String _repeat = '不重复';
   String _color = '#5B6FCB';
+  String? _courseKey, _courseName;
   TeachingWeekPattern _pattern = TeachingWeekPattern.every;
   int _weekday = 1;
   bool _busy = false;
@@ -61,6 +64,10 @@ class _AgendaEditorState extends State<AgendaEditor> {
         original!.kind == AgendaKind.task &&
         original!.due == null;
     _color = original?.color ?? _color;
+    final key = original?.courseKey?.trim();
+    final name = original?.courseName?.trim();
+    _courseKey = key == null || key.isEmpty ? null : key;
+    _courseName = name == null || name.isEmpty ? null : name;
     if (widget.item?.rrule != null) _repeat = '自定义';
   }
 
@@ -75,11 +82,15 @@ class _AgendaEditorState extends State<AgendaEditor> {
   String initialTime(AgendaTime? value, DateTime fallback) => value == null
       ? '${agendaDate(fallback)} ${fallback.hour.toString().padLeft(2, '0')}:${fallback.minute.toString().padLeft(2, '0')}'
       : '${value.rfc3339.substring(0, 10)} ${value.rfc3339.substring(11, 16)}';
+  static final _dateTimeInputPattern = RegExp(
+    r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$',
+  );
+
   DateTime parse(String key) {
     final value = _fields[key]!.text.trim();
     final date = DateTime.tryParse(value.replaceFirst(' ', 'T'));
     if (date == null ||
-        !RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$').hasMatch(value) ||
+        !_dateTimeInputPattern.hasMatch(value) ||
         initialTime(null, date) != value)
       throw const FormatException('时间格式应为 YYYY-MM-DD HH:mm');
     return date;
@@ -287,180 +298,266 @@ class _AgendaEditorState extends State<AgendaEditor> {
       _error = null;
     });
     try {
-      DateTime? start, end, due;
-      if (_kind == AgendaKind.event) {
-        start = parse('start');
-        end = parse('end');
-        if (_allDay) {
-          start = DateTime(start.year, start.month, start.day);
-          end = DateTime(end.year, end.month, end.day);
-        }
-        if (!end.isAfter(start)) throw const FormatException('结束时间必须晚于开始时间');
-      } else if (!_undated) {
-        due = parse('due');
-      }
-      var anchor = start ?? due;
-      String? rule = switch (_repeat) {
-        '每天' => 'FREQ=DAILY',
-        '每周' => 'FREQ=WEEKLY',
-        '工作日' => 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
-        '自定义' => field('rule', widget.item?.rrule ?? '').text.trim(),
-        _ => null,
-      };
-      final exclusions = <AgendaTime>[];
-      if (_repeat != '不重复' && anchor == null)
-        throw const FormatException('重复待办需要截止时间');
-      if (_repeat == '按教学周') {
-        final generated = await target.teachingWeekRule(
-          TeachingWeekInput(
-            monday: field('monday', '').text.trim(),
-            first: int.parse(field('first', '1').text),
-            last: int.parse(field('last', '18').text),
-            pattern: _pattern,
-            weekday: _weekday,
-            hour: anchor!.hour,
-            minute: anchor.minute,
-            second: 0,
-            skips: field('skips', '').text
-                .split(',')
-                .map((s) => s.trim())
-                .where((s) => s.isNotEmpty)
-                .toList(),
-          ),
-        );
-        if (!mounted || !widget.isCurrent()) return;
-        rule = generated.rrule;
-        exclusions.addAll(generated.exdates);
-        final next = agendaValue(generated.start)!;
-        if (start != null) {
-          end = next.add(end!.difference(start));
-          start = next;
-        } else {
-          due = next;
-        }
-        anchor = next;
-      } else if (_repeat != '不重复') {
-        final skips = field('skips', '').text.trim();
-        if (skips.isNotEmpty)
-          for (final raw in skips.split(',')) {
-            final day = DateTime.tryParse(raw.trim());
-            if (day == null || agendaDate(day) != raw.trim() || anchor == null)
-              throw const FormatException('排除日期使用 YYYY-MM-DD，以逗号分隔');
-            exclusions.add(
-              agendaTime(
-                DateTime(
-                  day.year,
-                  day.month,
-                  day.day,
-                  anchor.hour,
-                  anchor.minute,
-                ),
-              ),
-            );
-          }
-      }
-      final content = AgendaContent(
-        kind: _kind,
-        title: field('title', '').text.trim(),
-        location: field('location', '').text.trim(),
-        notes: field('notes', '').text.trim(),
-        color: _color,
-        allDay: _kind == AgendaKind.event && _allDay,
-        start: start == null ? null : agendaTime(start),
-        end: end == null ? null : agendaTime(end),
-        due: due == null ? null : agendaTime(due),
-      );
-      final draft = AgendaDraft(
-        content: content,
-        rrule: rule?.isEmpty == true ? null : rule,
-        exdates: exclusions,
-      );
-      if (!widget.isCurrent()) return;
-      final conflicts =
-          await widget.findConflicts?.call(content) ?? <AgendaEntry>[];
-      if (!mounted || !widget.isCurrent()) return;
-      if (conflicts.isNotEmpty) {
-        final confirmed = await showDialog<bool>(
-          context: context,
-          builder: (dialog) => widget.boundary(
-            AlertDialog(
-              title: const Text('与课程时间冲突'),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Text('这个时间与以下课程冲突，仍要保存吗？'),
-                    for (final course in conflicts)
-                      Padding(
-                        padding: const EdgeInsets.only(top: 8),
-                        child: Text(
-                          '${agendaTitle(course)} · ${agendaWhen(course)}',
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(dialog, false),
-                  child: const Text('返回修改'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.pop(dialog, true),
-                  child: const Text('仍然保存'),
-                ),
-              ],
-            ),
-          ),
-        );
-        if (!mounted || !widget.isCurrent() || confirmed != true) return;
-      }
-      if (target != widget.service ||
-          targetGeneration != target.accountGeneration) {
-        throw const AgendaException(AgendaFailure.superseded);
-      }
-      if (widget.item == null) {
-        await target.create(draft, agendaTime(campusDate(clock.now())));
-      } else if (_repeat != '按教学周' &&
-          rule != null &&
-          setEquals(
-            skipDates(field('skips', initialSkips).text),
-            skipDates(initialSkips),
-          )) {
-        // 未修改的例外随系列一起由 Core 平移或拆分。
-        await target.edit(
-          widget.item!.id,
-          widget.scope,
-          widget.occurrence == null ? null : recurrenceAt(widget.occurrence!),
-          content,
-          draft.rrule,
-          agendaTime(campusDate(clock.now())),
-        );
-      } else {
-        await target.editDraft(
-          widget.item!.id,
-          widget.scope,
-          widget.occurrence == null ? null : recurrenceAt(widget.occurrence!),
-          draft,
-          agendaTime(campusDate(clock.now())),
-        );
-      }
+      final draft = await _buildDraft(target);
+      if (draft == null || !mounted || !widget.isCurrent()) return;
+      if (!await _confirmConflicts(draft.content)) return;
+      if (!mounted ||
+          !widget.isCurrent() ||
+          target != widget.service ||
+          targetGeneration != target.accountGeneration)
+        return;
+      await _writeDraft(target, draft);
       if (mounted && widget.isCurrent()) Navigator.pop(context, true);
     } on Object catch (error) {
-      if (mounted && widget.isCurrent())
-        setState(
-          () => _error = error is FormatException
-              ? error.message.toString()
-              : error is AgendaException &&
-                    error.failure == AgendaFailure.invalidInput
-              ? '时间或重复规则无效，请检查后保存'
-              : '保存失败，原事项保持，请重试',
-        );
+      if (mounted && widget.isCurrent()) {
+        setState(() => _error = _saveError(error));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  String _saveError(Object error) {
+    if (error is FormatException) return error.message.toString();
+    if (error case AgendaException(failure: AgendaFailure.invalidInput)) {
+      return '时间或重复规则无效，请检查后保存';
+    }
+    if (error case AgendaException(failure: AgendaFailure.superseded)) {
+      return '登录状态或网络已变化，请刷新后再试';
+    }
+    return '保存失败，原事项保持，请重试';
+  }
+
+  Future<AgendaDraft?> _buildDraft(AgendaService target) async {
+    DateTime? start, end, due;
+    if (_kind == AgendaKind.event) {
+      start = parse('start');
+      end = parse('end');
+      if (_allDay) {
+        start = DateTime(start.year, start.month, start.day);
+        end = DateTime(end.year, end.month, end.day);
+      }
+      if (!end.isAfter(start)) throw const FormatException('结束时间必须晚于开始时间');
+    } else if (!_undated) {
+      due = parse('due');
+    }
+    var anchor = start ?? due;
+    String? rule = switch (_repeat) {
+      '每天' => 'FREQ=DAILY',
+      '每周' => 'FREQ=WEEKLY',
+      '工作日' => 'FREQ=WEEKLY;BYDAY=MO,TU,WE,TH,FR',
+      '自定义' => field('rule', widget.item?.rrule ?? '').text.trim(),
+      _ => null,
+    };
+    final exclusions = <AgendaTime>[];
+    if (_repeat != '不重复' && anchor == null)
+      throw const FormatException('重复待办需要截止时间');
+    if (_repeat == '按教学周') {
+      final generated = await target.teachingWeekRule(
+        TeachingWeekInput(
+          monday: field('monday', '').text.trim(),
+          first: int.parse(field('first', '1').text),
+          last: int.parse(field('last', '18').text),
+          pattern: _pattern,
+          weekday: _weekday,
+          hour: anchor!.hour,
+          minute: anchor.minute,
+          second: 0,
+          skips: field('skips', '').text
+              .split(',')
+              .map((s) => s.trim())
+              .where((s) => s.isNotEmpty)
+              .toList(),
+        ),
+      );
+      if (!mounted || !widget.isCurrent()) return null;
+      rule = generated.rrule;
+      exclusions.addAll(generated.exdates);
+      final next = agendaValue(generated.start)!;
+      if (start != null) {
+        end = next.add(end!.difference(start));
+        start = next;
+      } else {
+        due = next;
+      }
+      anchor = next;
+    } else if (_repeat != '不重复') {
+      final skips = field('skips', '').text.trim();
+      if (skips.isNotEmpty)
+        for (final raw in skips.split(',')) {
+          final day = DateTime.tryParse(raw.trim());
+          if (day == null || agendaDate(day) != raw.trim() || anchor == null)
+            throw const FormatException('排除日期使用 YYYY-MM-DD，以逗号分隔');
+          exclusions.add(
+            agendaTime(
+              DateTime(
+                day.year,
+                day.month,
+                day.day,
+                anchor.hour,
+                anchor.minute,
+              ),
+            ),
+          );
+        }
+    }
+    final content = AgendaContent(
+      kind: _kind,
+      title: field('title', '').text.trim(),
+      location: field('location', '').text.trim(),
+      notes: field('notes', '').text.trim(),
+      color: _color,
+      courseKey: _courseKey,
+      courseName: _courseName,
+      allDay: _kind == AgendaKind.event && _allDay,
+      start: start == null ? null : agendaTime(start),
+      end: end == null ? null : agendaTime(end),
+      due: due == null ? null : agendaTime(due),
+    );
+    return AgendaDraft(
+      content: content,
+      rrule: rule?.isEmpty == true ? null : rule,
+      exdates: exclusions,
+    );
+  }
+
+  Future<bool> _confirmConflicts(AgendaContent content) async {
+    final findConflicts = widget.findConflicts;
+    if (findConflicts == null) return true;
+    final conflicts = await findConflicts(content);
+    if (conflicts == null || !mounted || !widget.isCurrent()) return false;
+    if (conflicts.isEmpty) return true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialog) => widget.boundary(
+        AlertDialog(
+          title: const Text('与课程时间冲突'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('这个时间与以下课程冲突，仍要保存吗？'),
+                for (final course in conflicts)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 8),
+                    child: Text(
+                      '${agendaTitle(course)} · ${agendaWhen(course)}',
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialog, false),
+              child: const Text('返回修改'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialog, true),
+              child: const Text('仍然保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> _writeDraft(AgendaService target, AgendaDraft draft) async {
+    final now = agendaTime(campusDate(clock.now()));
+    if (widget.item == null) {
+      await target.create(draft, now);
+    } else if (_repeat != '按教学周' &&
+        (_repeat == '自定义' || draft.rrule != null) &&
+        setEquals(
+          skipDates(field('skips', initialSkips).text),
+          skipDates(initialSkips),
+        )) {
+      // 未修改的例外随系列一起由 Core 平移或拆分。
+      await target.edit(
+        widget.item!.id,
+        widget.scope,
+        widget.occurrence == null ? null : recurrenceAt(widget.occurrence!),
+        draft.content,
+        draft.rrule,
+        now,
+      );
+    } else {
+      await target.editDraft(
+        widget.item!.id,
+        widget.scope,
+        widget.occurrence == null ? null : recurrenceAt(widget.occurrence!),
+        draft,
+        now,
+      );
+    }
+  }
+
+  Widget _courseField() {
+    final source = widget.courseHub;
+    if (source == null) return _buildCourseDropdown(const []);
+    return ValueListenableBuilder<CourseHubSnapshot>(
+      valueListenable: source,
+      builder: (_, snapshot, _) => _buildCourseDropdown(snapshot.courses),
+    );
+  }
+
+  Widget _buildCourseDropdown(List<CourseHubCourse> courses) {
+    final seen = <String>{};
+    final items = <DropdownMenuItem<String?>>[
+      const DropdownMenuItem<String?>(value: null, child: Text('不关联课程')),
+    ];
+    for (final course in courses) {
+      if (!seen.add(course.key)) continue;
+      items.add(
+        DropdownMenuItem<String?>(
+          value: course.key,
+          child: Text(course.name, overflow: TextOverflow.ellipsis),
+        ),
+      );
+    }
+    if (_courseKey != null && !seen.contains(_courseKey)) {
+      items.add(
+        DropdownMenuItem<String?>(
+          value: _courseKey,
+          child: Text(
+            _courseName ?? _courseKey!,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: DropdownButtonFormField<String?>(
+        key: const ValueKey('agenda-editor-course'),
+        initialValue: _courseKey,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: '关联课程'),
+        items: items,
+        onChanged: _busy
+            ? null
+            : (value) => setState(() {
+                _courseKey = value;
+                _courseName = value == null
+                    ? null
+                    : (courses.where((c) => c.key == value).firstOrNull?.name ??
+                          _courseName);
+              }),
+      ),
+    );
+  }
+
+  Widget _kindSelector() => SegmentedButton<AgendaKind>(
+    showSelectedIcon: false,
+    segments: const [
+      ButtonSegment(value: AgendaKind.event, label: Text('日程')),
+      ButtonSegment(value: AgendaKind.task, label: Text('待办')),
+    ],
+    selected: {_kind},
+    onSelectionChanged: _busy ? null : (v) => setState(() => _kind = v.single),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -469,19 +566,9 @@ class _AgendaEditorState extends State<AgendaEditor> {
     final single =
         widget.item?.rrule != null &&
         widget.scope == AgendaEditScope.thisOccurrence;
-    final theme = Theme.of(context);
     final title = widget.item == null ? '新建事项' : '编辑事项';
     final fields = <Widget>[
-      SegmentedButton<AgendaKind>(
-        segments: const [
-          ButtonSegment(value: AgendaKind.event, label: Text('日程')),
-          ButtonSegment(value: AgendaKind.task, label: Text('待办')),
-        ],
-        selected: {_kind},
-        onSelectionChanged: _busy
-            ? null
-            : (v) => setState(() => _kind = v.single),
-      ),
+      _kindSelector(),
       const SizedBox(height: 20),
       text('title', '标题', content?.title ?? '', required: true),
       if (_kind == AgendaKind.event)
@@ -587,6 +674,7 @@ class _AgendaEditorState extends State<AgendaEditor> {
         ],
         if (_repeat != '不重复') text('skips', '跳过日期 / 假期（逗号分隔）', initialSkips),
       ],
+      if (widget.courseHub != null || _courseKey != null) _courseField(),
       text('location', '地点', content?.location ?? ''),
       text('notes', '备注', content?.notes ?? '', lines: 5, minLines: 2),
       section([colorPicker()]),
@@ -595,7 +683,7 @@ class _AgendaEditorState extends State<AgendaEditor> {
           padding: const EdgeInsets.only(bottom: 8),
           child: Text(
             _error!,
-            style: TextStyle(color: theme.colorScheme.error),
+            style: TextStyle(color: Theme.of(context).colorScheme.error),
           ),
         ),
     ];

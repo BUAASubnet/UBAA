@@ -237,6 +237,25 @@ pub struct BykcSignRequest {
     pub sign_type: i32,
 }
 
+impl BykcSignRequest {
+    /// 正常上课签到类型。
+    pub const SIGN_IN: i32 = 1;
+    /// 正常下课签退类型。
+    pub const SIGN_OUT: i32 = 2;
+
+    /// 省略回退坐标时两项均为空，否则坐标须成对且有效。
+    #[must_use]
+    pub fn valid_coordinates(lat: Option<f64>, lng: Option<f64>) -> bool {
+        match (lat, lng) {
+            (None, None) => true,
+            (Some(lat), Some(lng)) => {
+                (-90.0..=90.0).contains(&lat) && (-180.0..=180.0).contains(&lng)
+            }
+            _ => false,
+        }
+    }
+}
+
 /// 博雅签到预检确认摘要。
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

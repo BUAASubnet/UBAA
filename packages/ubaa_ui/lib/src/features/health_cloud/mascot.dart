@@ -264,7 +264,12 @@ class _MascotPainter extends CustomPainter {
       textureCoordinates: textures,
       indices: _indices,
     );
-    canvas.drawVertices(mesh, BlendMode.src, Paint()..shader = shader);
+    try {
+      canvas.drawVertices(mesh, BlendMode.src, Paint()..shader = shader);
+    } finally {
+      mesh.dispose();
+      shader.dispose();
+    }
   }
 
   @override

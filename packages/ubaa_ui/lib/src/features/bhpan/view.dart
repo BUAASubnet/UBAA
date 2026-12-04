@@ -103,6 +103,7 @@ class _BhpanViewState extends State<BhpanView> {
   bool _searchVisible = false;
   bool _loading = false, _working = false;
   bool _needsLocationRecovery = false;
+  bool _reconnectMayInvalidateHandles = false;
   BhpanSortKey _sort = BhpanSortKey.name;
   bool _ascending = true;
   int _generation = 0;
@@ -146,6 +147,7 @@ class _BhpanViewState extends State<BhpanView> {
       final sameAccount =
           widget.scopeKey != null && old.scopeKey == widget.scopeKey;
       _needsLocationRecovery = sameAccount && _trail.isNotEmpty;
+      _reconnectMayInvalidateHandles = false;
       _scope.value++;
       _mutationActivity = null;
       _working = false;
@@ -238,47 +240,46 @@ class _BhpanViewState extends State<BhpanView> {
     });
     try {
       if (reconnect) {
+        // 重登开始时就可能清空旧句柄。后续读取只有遇到失效句柄时才恢复路径。
+        _reconnectMayInvalidateHandles = true;
         await service.login();
-        _needsLocationRecovery = true;
       }
       if (!_current(generation)) return;
-      if (_needsLocationRecovery) {
-        final restored = await restoreBhpanLocation(
-          service,
-          _base,
-          List.of(_trail),
-          () => _current(generation),
-        );
-        if (restored == null || !_current(generation)) return;
-        setState(() {
-          _page = restored.$1;
-          _trail
-            ..clear()
-            ..addAll(restored.$2);
-          _query = restored.$3;
-          _baseDepth =
-              _base.view == BhpanReadView.personalRoot && _trail.isNotEmpty
-              ? 1
-              : 0;
-          _needsLocationRecovery = false;
-        });
-        return;
-      }
-      var result = await service.read(_query);
-      if (!_current(generation)) return;
-      if (_query.view == BhpanReadView.personalRoot) {
-        _baseDepth = 0;
-        if (result.items.length == 1) {
-          final root = result.items.single;
-          _trail
-            ..clear()
-            ..add(root);
-          _baseDepth = 1;
-          _query = BhpanRead(BhpanReadView.directory, target: root.handle);
-          result = await service.read(_query);
+      if (reconnect) _needsLocationRecovery = true;
+      if (!_needsLocationRecovery) {
+        try {
+          await _readLocation(service, generation);
+          return;
+        } on UiError catch (error) {
+          if (!_current(generation)) return;
+          if (!_reconnectMayInvalidateHandles ||
+              _query.view != BhpanReadView.directory ||
+              error.code != UbaaErrorCode.invalidInput) {
+            rethrow;
+          }
+          _needsLocationRecovery = true;
         }
       }
-      if (_current(generation)) setState(() => _page = result);
+      final restored = await restoreBhpanLocation(
+        service,
+        _base,
+        List.of(_trail),
+        () => _current(generation),
+      );
+      if (restored == null || !_current(generation)) return;
+      setState(() {
+        _page = restored.$1;
+        _trail
+          ..clear()
+          ..addAll(restored.$2);
+        _query = restored.$3;
+        _baseDepth =
+            _base.view == BhpanReadView.personalRoot && _trail.isNotEmpty
+            ? 1
+            : 0;
+        _needsLocationRecovery = false;
+        _reconnectMayInvalidateHandles = false;
+      });
     } on Object catch (e) {
       if (_current(generation))
         setState(() {

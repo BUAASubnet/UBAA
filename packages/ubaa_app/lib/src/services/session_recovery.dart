@@ -336,8 +336,8 @@ final class _RecoveryJob {
     final value = latest.difference(DateTime.now());
     return value.isNegative
         ? Duration.zero
-        : value > const Duration(minutes: 2)
-        ? const Duration(minutes: 2)
+        : value > maxRequiredRecoveryDuration
+        ? maxRequiredRecoveryDuration
         : value;
   }
 
@@ -550,13 +550,13 @@ final class _SharedLogin {
       routePolicy: scope.routePolicy,
     );
     await check();
+    final backend = owner.backend;
     try {
       for (final job in members.toList()) {
         job.check();
       }
       if (owner._closed || members.isEmpty)
         throw const RecoveryInterrupted(RecoveryStopReason.superseded);
-      final backend = owner.backend;
       RecoveredRouteSession recovered;
       if (backend is! ControlledRequiredSessionBackend) {
         recovered = await backend.loginRequiredRoute(route, input);
@@ -610,7 +610,12 @@ final class _SharedLogin {
           await job.validation;
         }
         final rejectedScope = await check();
-        await rejectedScope.revokeRejectedCredentials();
+        final revoked = await rejectedScope.revokeRejectedCredentials();
+        if (revoked != null && backend is SharedAccountReleaseBackend) {
+          await (backend as SharedAccountReleaseBackend).releaseSharedAccount(
+            revoked,
+          );
+        }
         owner._blockCredentials(
           members
               .expand((job) => job.consumers)

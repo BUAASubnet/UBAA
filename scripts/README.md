@@ -13,6 +13,8 @@
 | `lib/` | 仓库根定位、包清单、版本、参数、DevEco、摘要和配置解析支持；根目录 `.env` 按入口白名单加载 |
 | `tools/` | Python 质量环境定位/执行、锁定 requirements 及其上游记录 |
 
+`lib/source_files.py` 提供共享的手写、生成和第三方源码分类。布局、Dart 依赖闭包、按改动检查和 `just source-files` 共用这份规则。`just structure-check` 调度布局、Dart 模块依赖图、Dart AST 棘轮及 Rust 结构检查，`check/structure/baseline/` 按规则记录存量额度。Dart AST 复用根 Pub 工作区包配置，比较暂存区和工作区中的手写生产 Dart。Rust 检查读取离线 Clippy 诊断和手写源码中的 lint 抑制属性。
+
 `check/dart_sources.py` 是 Dart 指令与源码依赖闭包解析支持；`changed_checks.py` 编排检查计划，`module_graph.py`、`integration_catalog.py` 复用解析结果。`sensitive.py` 分别读取 index 和工作区，工具/读取错误失败关闭，不读取被忽略凭据。
 
 `check/app_service/privacy_policy.py` 从网站隐私政策生成应用离线使用的 Dart 常量。默认只读检查，显式传入 `--write` 才更新生成物。

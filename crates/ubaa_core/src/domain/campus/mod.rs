@@ -1,5 +1,8 @@
 //! 门户资料、账户指标与网费流量的只读投影。
 
+mod account_scope;
+pub use account_scope::{AccountScope, CampusArea, CampusPreference, StudentKind, detect_campus};
+
 use serde::{Deserialize, Serialize};
 
 use crate::error::UbaaError;
@@ -107,6 +110,21 @@ pub struct LibraryLoanRenewRequest {
     pub due_date: Option<String>,
     pub renew_times: Option<u32>,
     pub can_renew_times: Option<u32>,
+}
+
+impl LibraryLoanRenewRequest {
+    /// 借阅标识在去掉两端空白后的最大 UTF-8 字节数。
+    pub const MAX_ID_BYTES: usize = 256;
+
+    /// 校验并返回要发送给借阅系统的标识。
+    #[must_use]
+    pub fn normalized_id(raw: &str) -> Option<&str> {
+        let value = raw.trim();
+        (!value.is_empty()
+            && value.len() <= Self::MAX_ID_BYTES
+            && !value.chars().any(|c| c.is_control() || c.is_whitespace()))
+        .then_some(value)
+    }
 }
 
 impl From<&LibraryLoan> for LibraryLoanRenewRequest {

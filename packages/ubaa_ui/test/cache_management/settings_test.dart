@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
+import '../support/home_shell_harness.dart';
 
 void main() {
   testWidgets('已清空但初始化失败不宣称可保存或仅压缩失败', (tester) async {
@@ -139,17 +140,12 @@ Future<void> mount(
       theme: UbaaTheme.light(),
       home: ValueListenableBuilder<String>(
         valueListenable: owner,
-        builder: (_, id, _) => UbaaMainShell(
+        builder: (_, id, _) => ShellFixture(
           user: UserSummary(username: id),
           snapshots: {
             for (final f in FeatureId.values) f: FeatureSnapshot(feature: f),
           },
           routePolicy: RoutePolicy.direct,
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
           cacheAccountId: id,
           onReadCacheUsage:
               onRead ??
@@ -163,7 +159,7 @@ Future<void> mount(
                 hardLimitBytes: 100 * 1024 * 1024,
               ),
           onClearBusinessCache: onClear,
-        ),
+        ).build(),
       ),
     ),
   );

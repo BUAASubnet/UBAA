@@ -69,11 +69,7 @@ pub(super) fn spoc(v: &SpocAssignmentSummary, now: AgendaTime) -> Option<SchoolA
             assignment_id: v.assignment_id.clone(),
         },
     );
-    item.subtitle = join(
-        &[Some(&v.course_name), v.teacher_name.as_deref()],
-        "SPOC 作业",
-        " · ",
-    );
+    item.subtitle = join(&[Some(&v.course_name)], "SPOC 作业", " · ");
     item.status_label = if v.submission_status == SpocSubmissionStatus::Unsubmitted {
         "待提交".into()
     } else {
@@ -189,11 +185,18 @@ pub(super) fn signin(
     item.subtitle = "每日课程".into();
     // 持久读永远没有新鲜操作资格；保留首页离线状态文案。
     item.status_label = "状态待更新".into();
-    item.home_todo = v.sign_status == Some(0)
-        && now < end
-        && now.datetime >= start.datetime - Duration::minutes(10);
+    item.home_todo = v.sign_status == Some(0) && signin_in_window(&item.timing, now);
     Some(item)
 }
+
+pub(super) fn signin_in_window(timing: &AgendaTiming, now: AgendaTime) -> bool {
+    matches!(
+        timing,
+        AgendaTiming::Period { start: Some(start), end: Some(end) }
+            if start <= end && now <= *end && now.datetime >= start.datetime - Duration::minutes(10)
+    )
+}
+
 pub(super) fn exam(v: &Exam, term: &str, now: AgendaTime) -> Option<SchoolAgendaItem> {
     static EXAM_END: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
         regex::Regex::new(r"^[0-9]{2}:[0-9]{2}(?::[0-9]{2}(?:\.[0-9]{1,9})?)?$")
@@ -303,4 +306,35 @@ pub(super) fn ygdk(
     item.status_label = "待打卡".into();
     item.home_todo = true;
     Some(item)
+}
+
+#[cfg(test)]
+mod signin_window_contract {
+    use super::*;
+
+    #[test]
+    fn 签到待办使用与二维码相同的十分钟闭区间() {
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../fixtures/business_contracts/boundaries.json"
+        )))
+        .unwrap();
+        let campus_time = |time| {
+            AgendaTime::new(
+                chrono::DateTime::parse_from_rfc3339(&format!("2026-11-29T{time}+08:00")).unwrap(),
+            )
+        };
+        let timing = AgendaTiming::Period {
+            start: Some(campus_time("12:00:00")),
+            end: Some(campus_time("13:00:00")),
+        };
+        for row in fixture["signinWindow"].as_array().unwrap() {
+            let time = row[0].as_str().unwrap();
+            assert_eq!(
+                signin_in_window(&timing, campus_time(time)),
+                row[1].as_bool().unwrap(),
+                "{time}"
+            );
+        }
+    }
 }

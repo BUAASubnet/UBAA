@@ -29,6 +29,29 @@ pub(in crate::facade) struct DomainRoutes {
     path: Option<PathBuf>,
     expires: BTreeMap<String, i64>,
     recovery: BTreeSet<String>,
+    dirty: bool,
+    save_seq: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    write_lock: std::sync::Arc<std::sync::Mutex<()>>,
+}
+
+pub(in crate::facade) struct PendingDomainSave {
+    path: PathBuf,
+    payload: Vec<u8>,
+    seq: u64,
+    latest_seq: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    write_lock: std::sync::Arc<std::sync::Mutex<()>>,
+}
+
+impl PendingDomainSave {
+    pub(in crate::facade) fn commit(self) {
+        persist_domain_routes(
+            &self.path,
+            &self.payload,
+            self.seq,
+            &self.latest_seq,
+            &self.write_lock,
+        );
+    }
 }
 
 impl DomainRoutes {
@@ -41,7 +64,7 @@ impl DomainRoutes {
         Self {
             path: Some(path),
             expires,
-            recovery: BTreeSet::new(),
+            ..Self::default()
         }
     }
 
@@ -85,47 +108,79 @@ impl DomainRoutes {
             .retain(|_, expires| *expires > now && *expires - now <= TTL);
         self.recovery.remove(&domain);
         self.expires.insert(domain, now.saturating_add(TTL));
-        self.save();
+        self.dirty = true;
     }
 
     pub(in crate::facade) fn campus(&mut self) {
         self.recovery.clear();
         if !self.expires.is_empty() {
             self.expires.clear();
-            self.save();
+            self.dirty = true;
         }
     }
 
     pub(in crate::facade) fn forget(&mut self, domain: &str) {
         self.recovery.remove(domain);
         if self.expires.remove(domain).is_some() {
-            self.save();
+            self.dirty = true;
         }
     }
 
-    fn save(&self) {
-        let Some(path) = &self.path else {
-            return;
-        };
-        let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-        let write = || -> std::io::Result<()> {
-            use std::io::Write;
-            let mut options = std::fs::OpenOptions::new();
-            options.write(true).create_new(true);
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::OpenOptionsExt;
-                options.mode(0o600);
-            }
-            let mut file = options.open(&temporary)?;
-            file.write_all(&serde_json::to_vec(&self.expires)?)?;
-            file.sync_all()?;
-            std::fs::rename(&temporary, path)
-        };
-        if write().is_err() {
-            let _ = std::fs::remove_file(&temporary);
-            tracing::warn!("域名路线记录未保存，本次结果继续使用");
+    pub(in crate::facade) fn prepare_save(&mut self) -> Option<PendingDomainSave> {
+        if !self.dirty {
+            return None;
         }
+        self.dirty = false;
+        let path = self.path.as_ref()?.clone();
+        let Ok(payload) = serde_json::to_vec(&self.expires) else {
+            tracing::warn!("域名路线记录序列化失败，本次结果继续使用");
+            return None;
+        };
+        let seq = self
+            .save_seq
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel)
+            + 1;
+        Some(PendingDomainSave {
+            path,
+            payload,
+            seq,
+            latest_seq: std::sync::Arc::clone(&self.save_seq),
+            write_lock: std::sync::Arc::clone(&self.write_lock),
+        })
+    }
+}
+
+fn persist_domain_routes(
+    path: &Path,
+    payload: &[u8],
+    seq: u64,
+    latest_seq: &std::sync::atomic::AtomicU64,
+    write_lock: &std::sync::Mutex<()>,
+) {
+    let _guard = write_lock
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    if seq != latest_seq.load(std::sync::atomic::Ordering::Acquire) {
+        return;
+    }
+    let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
+    let write = || -> std::io::Result<()> {
+        use std::io::Write;
+        let mut options = std::fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut file = options.open(&temporary)?;
+        file.write_all(payload)?;
+        file.sync_all()?;
+        std::fs::rename(&temporary, path)
+    };
+    if write().is_err() {
+        let _ = std::fs::remove_file(&temporary);
+        tracing::warn!("域名路线记录未保存，本次结果继续使用");
     }
 }
 
@@ -139,6 +194,8 @@ pub(in crate::facade) fn allowed(domain: &str) -> bool {
             | "gsmis.buaa.edu.cn"
             | "app.buaa.edu.cn"
             | "spoc.buaa.edu.cn"
+            | "yjapi.msa.buaa.edu.cn"
+            | "classroom.msa.buaa.edu.cn"
             | "judge.buaa.edu.cn"
             | "iclass.buaa.edu.cn"
             | "i.buaa.edu.cn"
@@ -164,6 +221,11 @@ fn domains(operation: Operation) -> &'static [&'static str] {
             }
             ReadonlyFeature::Classroom => &["app.buaa.edu.cn"],
             ReadonlyFeature::Spoc | ReadonlyFeature::Evaluation => &["spoc.buaa.edu.cn"],
+            ReadonlyFeature::SpocClassroom => &[
+                "spoc.buaa.edu.cn",
+                "yjapi.msa.buaa.edu.cn",
+                "classroom.msa.buaa.edu.cn",
+            ],
             ReadonlyFeature::Judge => &["judge.buaa.edu.cn"],
             ReadonlyFeature::Signin => &["iclass.buaa.edu.cn"],
             ReadonlyFeature::Ihome => &["i.buaa.edu.cn"],

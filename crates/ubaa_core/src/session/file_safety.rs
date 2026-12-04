@@ -1,6 +1,7 @@
 //! 会话文件与 Cookie 共用的文件系统和通用安全 helper。
 
 use std::fs::{self, File, OpenOptions};
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -9,6 +10,25 @@ use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 
 const MAX_TEMP_FILE_ATTEMPTS: usize = 128;
 static NEXT_TEMP_FILE: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn replace_private_file(parent: &Path, name: &str, body: &[u8]) -> Result<()> {
+    let path = parent.join(name);
+    validate_regular_file(&path, "session path is not a regular file")?;
+    let (temporary, mut file) = create_temporary_file(parent, name)?;
+    let mut cleanup = super::storage::TemporaryFile::new(temporary);
+    restrict_open_file(&file, "could not restrict session file")?;
+    file.write_all(body)
+        .map_err(|_| session_error("could not write session"))?;
+    file.flush()
+        .map_err(|_| session_error("could not flush session"))?;
+    file.sync_all()
+        .map_err(|_| session_error("could not sync session"))?;
+    drop(file);
+    validate_regular_file(&path, "session path is not a regular file")?;
+    fs::rename(cleanup.path(), path).map_err(|_| session_error("could not replace session"))?;
+    cleanup.persisted();
+    sync_directory(parent)
+}
 
 pub(super) fn create_temporary_file(parent: &Path, file_name: &str) -> Result<(PathBuf, File)> {
     for _ in 0..MAX_TEMP_FILE_ATTEMPTS {
@@ -29,7 +49,7 @@ pub(super) fn create_temporary_file(parent: &Path, file_name: &str) -> Result<(P
     Err(session_error("could not allocate temporary session file"))
 }
 
-pub(super) fn validate_directory(path: &Path) -> Result<()> {
+pub(crate) fn validate_directory(path: &Path) -> Result<()> {
     let metadata = fs::symlink_metadata(path)
         .map_err(|_| session_error("could not inspect config directory"))?;
     if metadata.file_type().is_symlink() || !metadata.is_dir() {
@@ -38,7 +58,7 @@ pub(super) fn validate_directory(path: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn validate_regular_file(path: &Path, message: &'static str) -> Result<bool> {
+pub(crate) fn validate_regular_file(path: &Path, message: &'static str) -> Result<bool> {
     match fs::symlink_metadata(path) {
         Ok(metadata) if metadata.file_type().is_symlink() || !metadata.is_file() => {
             Err(session_error(message))
@@ -49,7 +69,7 @@ pub(super) fn validate_regular_file(path: &Path, message: &'static str) -> Resul
     }
 }
 
-pub(super) fn open_existing_session_file(path: &Path) -> Result<Option<File>> {
+pub(crate) fn open_existing_session_file(path: &Path) -> Result<Option<File>> {
     let mut options = OpenOptions::new();
     options.read(true);
     prevent_symlink_following(&mut options);
@@ -101,7 +121,7 @@ pub(super) fn prevent_symlink_following(options: &mut OpenOptions) {
     let _ = options;
 }
 
-pub(super) fn sync_directory(path: &Path) -> Result<()> {
+pub(crate) fn sync_directory(path: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         File::open(path)
@@ -136,7 +156,7 @@ pub(super) fn unix_seconds(time: SystemTime) -> Result<i64> {
 }
 
 #[track_caller]
-pub(super) fn session_error(message: impl Into<String>) -> UbaaError {
+pub(crate) fn session_error(message: impl Into<String>) -> UbaaError {
     UbaaError::new(
         ErrorCode::InternalError,
         ErrorKind::Internal,
@@ -149,9 +169,19 @@ pub(super) fn restrict_directory(path: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        File::open(path)
-            .and_then(|directory| directory.set_permissions(fs::Permissions::from_mode(0o700)))
-            .map_err(|_| session_error("could not restrict config directory"))?;
+        let directory =
+            File::open(path).map_err(|_| session_error("could not restrict config directory"))?;
+        let mode = directory
+            .metadata()
+            .map_err(|_| session_error("could not restrict config directory"))?
+            .permissions()
+            .mode()
+            & 0o777;
+        if mode != 0o700 {
+            directory
+                .set_permissions(fs::Permissions::from_mode(0o700))
+                .map_err(|_| session_error("could not restrict config directory"))?;
+        }
     }
     #[cfg(windows)]
     {
@@ -174,12 +204,20 @@ pub(super) fn restrict_file_creation(options: &mut OpenOptions) {
     let _ = options;
 }
 
-pub(super) fn restrict_open_file(file: &File, message: &'static str) -> Result<()> {
+pub(crate) fn restrict_open_file(file: &File, message: &'static str) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))
-            .map_err(|_| session_error(message))?;
+        let mode = file
+            .metadata()
+            .map_err(|_| session_error(message))?
+            .permissions()
+            .mode()
+            & 0o777;
+        if mode != 0o600 {
+            file.set_permissions(fs::Permissions::from_mode(0o600))
+                .map_err(|_| session_error(message))?;
+        }
     }
     #[cfg(windows)]
     {

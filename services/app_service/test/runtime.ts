@@ -1,7 +1,7 @@
-import { readFile } from "node:fs/promises";
 import { Database } from "../src/database";
 import { RateLimit, ResponseCache } from "../src/environment";
 import app from "../src/index";
+import { migrateSchema } from "../src/migrations";
 const values = new Map<string, string>();
 export const env = {
   DB: new Database(process.env.TEST_DATABASE_URL!),
@@ -61,15 +61,7 @@ export async function migrate() {
   await env.DB.prepare(
     "DROP SCHEMA public CASCADE; CREATE SCHEMA public",
   ).run();
-  for (const file of [
-    "0001_initial.sql",
-    "0002_minute_counts.sql",
-    "0003_error_samples.sql",
-  ]) {
-    await env.DB.prepare(
-      await readFile(new URL(`../migrations/${file}`, import.meta.url), "utf8"),
-    ).run();
-  }
+  await migrateSchema(env.DB, new URL("../migrations/", import.meta.url));
   await env.DB.prepare(
     "CREATE FUNCTION synthetic_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION '合成数据库故障'; END $$",
   ).run();

@@ -5,7 +5,9 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/theme.dart';
 import '../common/section.dart';
 import 'app_service/settings.dart' show AppServiceControls, AppServiceSettings;
+import 'account/account_scope.dart' show AccountScopeScope;
 import 'cache_settings.dart' show CacheSettings;
+import 'account/campus_settings.dart' show CampusSettings, SettingsInfoLine;
 import 'profile_details.dart' show ProfileIdentityCard;
 import '../common/error_card.dart' show uiShowDiagnosticsDialog;
 import '../shared/dialogs/confirmation.dart' show uiConfirmIrreversible;
@@ -129,42 +131,25 @@ class ProfileView extends StatelessWidget {
                   trailing: policy == routePolicy
                       ? const Icon(Icons.check)
                       : null,
-                  onTap: policy == routePolicy
-                      ? null
-                      : () => onRoutePolicyChanged(policy),
+                  // 点击原路线可以撤回恢复期间的暂存选择。
+                  onTap: () => onRoutePolicyChanged(policy),
                 ),
               // 当前状态说明，不是可选项：小字、无点按反馈；未连接时不显示。
               if (activeRoutes.isNotEmpty) ...[
                 const Divider(height: 1),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.info_outline,
-                        size: 16,
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '当前连接：${activeRoutes.map((route) => route.label).join('、')}',
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                color: Theme.of(
-                                  context,
-                                ).colorScheme.onSurfaceVariant,
-                              ),
-                        ),
-                      ),
-                    ],
-                  ),
+                SettingsInfoLine(
+                  '当前连接：${activeRoutes.map((route) => route.label).join('、')}',
                 ),
               ],
             ],
           ),
         ),
         const SizedBox(height: 16),
+        if (AccountScopeScope.maybeOf(context) case final controls?) ...[
+          const UiSectionTitle('校区设置'),
+          CampusSettings(controls: controls),
+          const SizedBox(height: 16),
+        ],
         const UiSectionTitle('数据与隐私'),
         // 缓存、统计与诊断合在一张卡片里，与「连接模式」「账号」的分组方式一致。
         Card(

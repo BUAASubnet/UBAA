@@ -1,6 +1,12 @@
 part of 'view.dart';
 
 extension _AgendaToolbar on AgendaViewState {
+  int get _selectedFilterCount =>
+      (filter == '全部' ? 0 : 1) +
+      (todos ? 1 : 0) +
+      (includeCompleted ? 0 : 1) +
+      (includeHidden ? 1 : 0);
+
   /// 与外壳标题栏同高、同左边线和同字号，切换到日程时标题不跳动。
   Widget _buildToolbar({required bool wide}) {
     final width = MediaQuery.sizeOf(context).width;
@@ -49,8 +55,8 @@ extension _AgendaToolbar on AgendaViewState {
                 tooltip: '筛选日程',
                 onPressed: showFilters,
                 icon: Badge(
-                  isLabelVisible: selectedFilterCount > 0,
-                  label: Text('$selectedFilterCount'),
+                  isLabelVisible: _selectedFilterCount > 0,
+                  label: Text('$_selectedFilterCount'),
                   child: const Icon(Icons.tune),
                 ),
               ),
@@ -224,4 +230,82 @@ extension _AgendaToolbar on AgendaViewState {
       ],
     );
   }
+
+  Widget _buildAgendaHeader({
+    required bool wide,
+    required List<AgendaEntry> filtered,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (searchVisible)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+          child: UiSearchField(
+            key: const ValueKey('agenda-search'),
+            controller: searchField,
+            focusNode: searchFocus,
+            hintText: '搜索标题、备注或地点',
+            onChanged: (value) => update(() => search = value),
+          ),
+        ),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: viewControls(),
+      ),
+      if (!wide && mode == AgendaViewMode.list)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
+          child: AgendaDateStrip(
+            date: focusDate,
+            today: agendaDay(now),
+            entries: filtered,
+            onSelected: goDate,
+            onSwipe: move,
+            colorOf: (e) => agendaSourceColor(e, Theme.of(context).colorScheme),
+          ),
+        ),
+      if (available) statusLine(),
+      ...notices(),
+      // 读取进度统一显示在标题栏右上角，内容区不再画进度条。
+      const SizedBox(height: 8),
+    ],
+  );
+}
+
+final class AgendaDisplayOptions {
+  const AgendaDisplayOptions({
+    this.todoRequest = 0,
+    this.initialDate,
+    this.dateRequest = 0,
+    this.visible = true,
+    this.now,
+    this.agendaClock,
+  });
+
+  final int todoRequest;
+  final DateTime? initialDate;
+  final int dateRequest;
+  final bool visible;
+  final DateTime? now;
+  final Clock? agendaClock;
+}
+
+final class AgendaSchoolOptions {
+  const AgendaSchoolOptions({
+    this.signinSnapshot,
+    this.signinAccess = const SigninDetailAccess(),
+    this.failure,
+    this.onRefreshSchool,
+    this.prepareSync,
+    this.onImportSchedule,
+    this.onEnsureSchedule,
+  });
+
+  final FeatureSnapshot? signinSnapshot;
+  final SigninDetailAccess signinAccess;
+  final AgendaFailure? failure;
+  final Future<void> Function()? onRefreshSchool;
+  final AgendaSyncPrepare? prepareSync;
+  final VoidCallback? onImportSchedule;
+  final Future<void> Function()? onEnsureSchedule;
 }

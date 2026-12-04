@@ -39,106 +39,155 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
           widget.writeState.intent == null &&
           !(feature == FeatureId.cgyy &&
               page.query?.view == FeatureQueryView.cgyyLockCode),
-      child: FeatureDetailView(
-        key: page.pageKey,
-        filesAccess: widget.spocFilesAccess,
-        isLanding: page.isLanding,
-        onOpenLockDisplay: widget.onOpenLockDisplay,
-        onReadLockDisplay: widget.onReadLockDisplay,
-        lockRefreshRevision: _lockRefreshRevision,
-        visible: _openedFeature == feature && page.isCurrent,
-        onLoadAllGrades: widget.onLoadAllGrades,
-        isBykcChosenDetail: page.isBykcChosenDetail,
-        bykcListCourse: page.bykcListCourse,
-        bykcPendingCourseId: _bykcWriteActive?.$2,
-        writeBusy: _directWriteActive != null,
-        onOpenBykcChosen: page.onOpenBykcChosen,
-        bykcFilters: _bykcFilters,
-        bykcAgenda: _bykcAgendaContext,
-        bykcFilterError: _bykcFilterError,
-        onBykcFiltersChanged: (value) => unawaited(_saveBykcFilters(value)),
-        ygdkRecordsReadback: widget.ygdkRecordsReadback,
-        reminderSettings: _effectiveReminder,
-        reminderError: _reminderError,
-        onReminderChanged: widget.onSaveYgdkReminder == null
-            ? null
-            : _setReminderEnabled,
-        feature: feature,
-        snapshot: page.snapshot,
-        paginationGeneration: page.paginationGeneration,
-        loadingMore: page.loadingMore,
-        moreError: page.moreError,
-        hasMore: page.hasMore,
-        onLoadMore: page.onLoadMore,
-        query: page.query,
-        backLabel: page.backLabel,
-        onBack: page.onBack,
-        onRetry: page.onRetry,
-        onQuery: page.onQuery,
-        onNavigate: page.onNavigate,
-        onSwitchView: page.onSwitchView,
-        onLoadAcademicTerms: widget.onLoadAcademicTerms,
-        onLoadExamTerms: widget.onLoadExamTerms,
-        onLoadAcademicWeeks: widget.onLoadAcademicWeeks,
-        scheduleImports: widget.scheduleImports,
-        onSaveScheduleSemester: widget.onSaveScheduleSemester,
-        onCancelScheduleImport: widget.onCancelScheduleImport,
-        onLoadCgyyPurposes: widget.onLoadCgyyPurposes,
-        onLoadCgyyDefaults: widget.onLoadCgyyDefaults,
-        cgyyOnlyAvailable: _cgyyOnlyAvailable,
-        onCgyyShowAll: () =>
-            _changeNavigation(() => _cgyyOnlyAvailable = false),
-        onSaveCgyyDefaults: widget.onSaveCgyyDefaults,
-        onScheduleTitle: page.onScheduleTitle,
-        readCacheEpoch: _contentEpoch,
-        onBykcWrite: !_hasWriteCommands || widget.onPrepareBykcWrite == null
-            ? null
-            : _startBykcWrite,
-        onBykcSignWrite:
-            !_hasWriteCommands || widget.onPrepareBykcSignWrite == null
-            ? null
-            : _startBykcSignWrite,
-        onFetchSigninQr: widget.onFetchSigninQr,
-        onSaveSigninQr: widget.onSaveSigninQr,
-        onCheckSigninStatus: widget.onCheckSigninStatus,
-        onSigninWrite: !_hasWriteCommands || widget.onPrepareSigninWrite == null
-            ? null
-            : _startSigninWrite,
-        onCgyyCancelWrite:
-            !_hasWriteCommands || widget.onPrepareCgyyCancelWrite == null
-            ? null
-            : _startCgyyCancelWrite,
-        onLibbookReserveWrite:
-            !_hasWriteCommands || widget.onPrepareLibbookReserveWrite == null
-            ? null
-            : _startLibbookReserveWrite,
-        onLibbookCancelWrite:
-            !_hasWriteCommands || widget.onPrepareLibbookCancelWrite == null
-            ? null
-            : _startLibbookCancelWrite,
-        onEvaluationWrite:
-            !_hasWriteCommands || widget.onPrepareEvaluationWrite == null
-            ? null
-            : _startEvaluation,
-        onCgyySubmitWrite:
-            !_hasWriteCommands || widget.onPrepareCgyySubmitWrite == null
-            ? null
-            : _startCgyySubmitWrite,
-        onYgdkSubmitWrite: !_hasYgdkSubmissionCapabilities
-            ? null
-            : _startYgdkSubmitWrite,
-        onSpocSubmitWrite:
-            !_hasWriteCommands || widget.onPrepareSpocSubmitWrite == null
-            ? null
-            : _startSpocSubmitWrite,
-        onPickSpocSubmitFile: widget.onPickSpocSubmitFile,
-        onCaptureYgdkPhoto: _hasYgdkSubmissionCapabilities
-            ? widget.onCaptureYgdkPhoto
-            : null,
-        onPickYgdkPhoto: _hasYgdkSubmissionCapabilities
-            ? widget.onPickYgdkPhoto
-            : null,
+      child: _courseEntries(
+        page.query?.term,
+        feature == FeatureId.bykc
+            ? _buildBykcDetail(page)
+            : feature == FeatureId.spoc || feature == FeatureId.judge
+            ? _buildAssignmentDetail(page)
+            : feature == FeatureId.schedule
+            ? ScheduleDetailView.forPage(
+                page,
+                access: widget.scheduleAccess,
+                visible: _openedFeature == feature && page.isCurrent,
+                readCacheEpoch: _contentEpoch,
+              )
+            : feature == FeatureId.libbook
+            ? LibbookDetailView.forPage(
+                page,
+                access: widget.libbookAccess,
+                onReserve: _hasWriteCommands ? _startLibbookReserveWrite : null,
+                onCancel: _hasWriteCommands ? _startLibbookCancelWrite : null,
+                writeBusy:
+                    _directWriteActive != null || _bykcWriteActive != null,
+                readCacheEpoch: _contentEpoch,
+              )
+            : feature == FeatureId.ygdk
+            ? _buildYgdkDetail(page)
+            : feature == FeatureId.cgyy
+            ? _buildCgyyDetail(page)
+            : feature == FeatureId.exam
+            ? ExamDetailView.forPage(
+                page,
+                access: widget.examAccess,
+                visible: _openedFeature == feature && page.isCurrent,
+                readCacheEpoch: _contentEpoch,
+              )
+            : feature == FeatureId.grades
+            ? GradesDetailView.forPage(
+                page,
+                access: widget.gradesAccess,
+                visible: _openedFeature == feature && page.isCurrent,
+                readCacheEpoch: _contentEpoch,
+              )
+            : feature == FeatureId.evaluation
+            ? EvaluationDetailView.forPage(
+                page,
+                access: widget.evaluationAccess,
+                visible: _openedFeature == feature && page.isCurrent,
+                readCacheEpoch: _contentEpoch,
+                onSubmit: _hasWriteCommands ? _startEvaluation : null,
+              )
+            : feature == FeatureId.signin
+            ? SigninDetailView.forPage(
+                page,
+                access: widget.signinAccess,
+                visible: _openedFeature == feature && page.isCurrent,
+                readCacheEpoch: _contentEpoch,
+              )
+            : FeatureDetailView(
+                key: page.pageKey,
+                isLanding: page.isLanding,
+                visible: _openedFeature == feature && page.isCurrent,
+                writeBusy:
+                    _directWriteActive != null || _bykcWriteActive != null,
+                feature: feature,
+                snapshot: page.snapshot,
+                paginationGeneration: page.paging.generation,
+                loadingMore: page.paging.loading,
+                moreError: page.paging.error,
+                hasMore: page.paging.hasMore,
+                onLoadMore: page.paging.onLoadMore,
+                query: page.query,
+                backLabel: page.backLabel,
+                onBack: page.onBack,
+                onRetry: page.onRetry,
+                onQuery: page.onQuery,
+                onNavigate: page.onNavigate,
+                onSwitchView: page.onSwitchView,
+                readCacheEpoch: _contentEpoch,
+              ),
       ),
     ),
   );
+
+  YgdkDetailView _buildYgdkDetail(FeatureReadPage page) =>
+      YgdkDetailView.forPage(
+        page,
+        access: widget.ygdkAccess,
+        reminder: (
+          settings: _effectiveReminder,
+          error: _reminderError,
+          onChanged: widget.ygdkAccess.saveReminder == null
+              ? null
+              : _setReminderEnabled,
+        ),
+        writeBusy: _directWriteActive != null || _bykcWriteActive != null,
+        readCacheEpoch: _contentEpoch,
+        onSubmit: _hasYgdkSubmissionCapabilities ? _startYgdkSubmitWrite : null,
+      );
+
+  CgyyDetailView _buildCgyyDetail(FeatureReadPage page) =>
+      CgyyDetailView.forPage(
+        page,
+        visible: _openedFeature == FeatureId.cgyy && page.isCurrent,
+        access: widget.cgyyAccess,
+        presentation: (
+          lockRefreshRevision: _lockRefreshRevision,
+          onlyAvailable: _cgyyOnlyAvailable,
+          onShowAll: () => _updateShell(() => _cgyyOnlyAvailable = false),
+        ),
+        writeBusy: _directWriteActive != null || _bykcWriteActive != null,
+        readCacheEpoch: _contentEpoch,
+        onCancel: _hasWriteCommands ? _startCgyyCancelWrite : null,
+        onSubmit: _hasWriteCommands ? _startCgyySubmitWrite : null,
+      );
+
+  AssignmentDetailView _buildAssignmentDetail(FeatureReadPage page) {
+    final spoc = page.snapshot.feature == FeatureId.spoc;
+    final access = widget.assignmentAccess;
+    return AssignmentDetailView.forPage(
+      page,
+      writeBusy: _directWriteActive != null || _bykcWriteActive != null,
+      readCacheEpoch: _contentEpoch,
+      access: spoc ? access : const AssignmentDetailAccess(),
+      onSubmit: spoc && _hasWriteCommands && access.prepare != null
+          ? _startSpocSubmitWrite
+          : null,
+    );
+  }
+
+  BykcDetailView _buildBykcDetail(FeatureReadPage page) =>
+      BykcDetailView.forPage(
+        page,
+        visible: _openedFeature == FeatureId.bykc && page.isCurrent,
+        readCacheEpoch: _contentEpoch,
+        writeBusy: _directWriteActive != null,
+        access: BykcDetailAccess(
+          chosenDetail: page.bykc.chosenDetail,
+          listCourse: page.bykc.listCourse,
+          pendingCourseId: _bykcWriteActive?.$2,
+          openChosen: page.bykc.openChosen,
+          filters: _bykcPrefs.value,
+          onFiltersChanged: (value) => unawaited(_saveBykcFilters(value)),
+          filterError: _bykcPrefs.error,
+          agenda: _bykcAgendaContext,
+          write: !_hasWriteCommands || widget.onPrepareBykcWrite == null
+              ? null
+              : _startBykcWrite,
+          sign: !_hasWriteCommands || widget.onPrepareBykcSignWrite == null
+              ? null
+              : _startBykcSignWrite,
+        ),
+      );
 }

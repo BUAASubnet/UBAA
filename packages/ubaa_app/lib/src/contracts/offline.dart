@@ -10,6 +10,14 @@ abstract interface class OfflineCacheBackend {
   Future<void> clearOfflineAccount({required String accountId});
 }
 
+/// 支持按首页课表模式跳过废弃 `readToday` 的本地缓存读取扩展。
+abstract interface class HomeCachedReadBackend {
+  Future<OfflineHomeRead> readCachedHomeForScheduleMode(
+    RoutePolicy policy, {
+    required bool includeToday,
+  });
+}
+
 /// 本地范围可部分可用；单条损坏不能遮蔽其他已保存内容。
 final class OfflineHomeRead extends Iterable<CachedFeatureProjection> {
   OfflineHomeRead(Iterable<CachedFeatureProjection> values, {this.error})

@@ -82,8 +82,10 @@ Widget view(
   route: route,
   term: 'synthetic',
   onOpenSchool: (_) {},
-  visible: visible,
-  now: DateTime.utc(2026, 11, 5, 9),
+  display: AgendaDisplayOptions(
+    visible: visible,
+    now: DateTime.utc(2026, 11, 5, 9),
+  ),
   onChanged: changed,
 );
 Widget app(

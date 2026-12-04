@@ -4,8 +4,11 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/ubaa_platform.dart' show mapCoreErrorJson;
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/app/account/campus_account_loader.dart';
+import 'package:ubaa_ui/src/shared/layout/rail_identity.dart' show UiAppIcon;
+import '../support/home_shell_harness.dart';
 
 class _FakeCampusService implements CampusAccountService {
   int calls = 0;
@@ -72,6 +75,7 @@ class _FakeCampusService implements CampusAccountService {
 Widget _app(
   CampusAccountService service, {
   String account = 'synthetic',
+  bool connecting = false,
   RoutePolicy routePolicy = RoutePolicy.auto,
   Clock? now,
   LibraryLoansReader? readLibraryLoans,
@@ -82,9 +86,10 @@ Widget _app(
   WriteCancellationRunner? onCancelWrite,
   WriteState writeState = const WriteState.idle(),
 }) => MaterialApp(
-  home: UbaaMainShell(
+  home: ShellFixture(
     user: UserSummary(username: account, displayName: '测试同学'),
     campusAccountService: service,
+    connecting: connecting,
     homeClock: now,
     readLibraryLoans: readLibraryLoans,
     onFeatureOpened: onFeatureOpened,
@@ -99,12 +104,7 @@ Widget _app(
         feature: FeatureSnapshot(feature: feature),
     },
     routePolicy: routePolicy,
-    onRefresh: () async {},
-    onRetryFeature: (_) async {},
-    onLogout: () async {},
-    onLogoutAndClearAccount: () async {},
-    onRoutePolicyChanged: (_) {},
-  ),
+  ).build(),
 );
 
 Future<void> _openMe(WidgetTester tester) async {
@@ -113,6 +113,46 @@ Future<void> _openMe(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('校区变化后重新读取已加载的校园账号数据', (tester) async {
+    tester.view.physicalSize = const Size(390, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final service = _FakeCampusService();
+    Future<void> mount(AccountScope scope, {bool connecting = false}) async {
+      await tester.pumpWidget(
+        AccountScopeScope(
+          controls: AccountScopeControls(scope: scope),
+          child: _app(service, connecting: connecting),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await mount(AccountScope.initial);
+    expect(service.calls, 0);
+    await _openMe(tester);
+    expect(service.calls, 1);
+    await tester.tap(find.byKey(const ValueKey('tab-首页')));
+    await tester.pumpAndSettle();
+
+    await mount(
+      const AccountScope(campusPreference: CampusPreference.hangzhou),
+    );
+    expect(service.calls, 2);
+    await mount(
+      const AccountScope(
+        academic: StudentKind.graduate,
+        campusPreference: CampusPreference.hangzhou,
+      ),
+    );
+    expect(service.calls, 2);
+
+    await mount(AccountScope.initial, connecting: true);
+    expect(service.calls, 2);
+    await mount(AccountScope.initial);
+    expect(service.calls, 3);
+  });
+
   testWidgets('点击待还图书打开当前借阅页面', (tester) async {
     final opened = <String>[];
     tester.view.physicalSize = const Size(390, 1600);
@@ -236,6 +276,52 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  testWidgets('续借准备阶段资格失效时提示查看借阅记录', (tester) async {
+    tester.view.physicalSize = const Size(390, 1600);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    var commits = 0;
+    await tester.pumpWidget(
+      _app(
+        _FakeCampusService(),
+        readLibraryLoans: () async => const [
+          LibraryLoan(id: 'loan-1', title: '合成书目', canRenewTimes: 1),
+        ],
+        onPrepareLibraryLoanRenewWrite: (_) async => throw mapCoreErrorJson({
+          'code': 'invalid_input',
+          'diagnostic':
+              '{"source":"crates/ubaa_core/src/error/mod.rs:1","stage":"prepare","reason":"library_renew_unavailable"}',
+        }),
+        onRunWritePrepare: (prepare, {required expectedOperation}) => prepare(),
+        onConfirmWrite: () async {
+          commits++;
+          return null;
+        },
+        onCancelWrite: () async {},
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _openMe(tester);
+    await tester.tap(find.byKey(const ValueKey('me-metric-books')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(FilledButton, '续借'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认续借'));
+    await tester.pumpAndSettle();
+
+    final messages = tester
+        .widgetList<Text>(
+          find.descendant(
+            of: find.byType(SnackBar),
+            matching: find.byType(Text),
+          ),
+        )
+        .map((text) => text.data)
+        .toList();
+    expect(messages, contains('这本书当前不可续借，请刷新后查看借阅记录'));
+    expect(commits, 0);
   });
 
   testWidgets('待还图书每次续借被拒绝时显示本次学校原因', (tester) async {
@@ -550,5 +636,38 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('缓存身份'), findsNothing);
     expect(find.text('本科生'), findsOneWidget);
+  });
+
+  testWidgets('窄屏指标标签不换行且我的资料展示用户姓氏头像', (tester) async {
+    tester.view
+      ..physicalSize = const Size(390, 844)
+      ..devicePixelRatio = 1;
+    addTearDown(() {
+      tester.view
+        ..resetPhysicalSize()
+        ..resetDevicePixelRatio();
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: UbaaTheme.light(),
+        home: ShellFixture(
+          user: const UserSummary(username: '22001001', displayName: '李测试'),
+          initialDestination: UiDestination.me,
+          campusAccountService: _FakeCampusService(),
+          readLibraryLoans: ({bool force = false}) async =>
+              throw UnimplementedError(),
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final bookLabel = find.text('待还图书');
+    expect(bookLabel, findsOneWidget);
+    expect(tester.getSize(bookLabel).height, lessThanOrEqualTo(24));
+
+    await tester.tap(find.text('李测试'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(AppBar, '我的资料'), findsOneWidget);
+    expect(find.byType(UiAppIcon), findsNothing);
+    expect(find.text('李'), findsOneWidget);
   });
 }
