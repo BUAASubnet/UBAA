@@ -98,7 +98,8 @@ void main() {
             (_) async => fail('精确周链接不应重新选择日期对应的学期'),
             () => true,
           );
-      await tester.pumpAndSettle();
+      // 查询替身只记录目标，不会更新课表加载状态。
+      await tester.pump();
       expect(queries.last.term, term);
       expect(queries.last.week, week);
       expect(
