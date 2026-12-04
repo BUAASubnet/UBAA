@@ -121,6 +121,46 @@ mixin ControllerAuthenticationCompletion on ControllerState {
       internalLocalAccount = null;
     }
     internalUser = profile ?? UserSummary(username: username);
+    final retainedState = await _persistLoginCredential(
+      input,
+      scope,
+      current,
+      username,
+    );
+    if (!current()) return;
+    final accepted = await internalRetainCurrentAccount(
+      username: username,
+      retainSession: input.rememberPassword,
+      retainedState: retainedState,
+    );
+    if (!current()) return;
+    await internalSyncAccountScope();
+    if (!current()) return;
+    if (internalError == null) internalAutomaticCredentialBlocked = false;
+    internalManualAuthenticationRequired = false;
+    internalSessionRecoveryStatus = SessionRecoveryStatus.ready;
+    internalScheduleRefreshAttemptedAt = null;
+    _releaseCompletionLoading();
+    internalSetPhase(AppPhase.home);
+    if (finishDiagnostics != null) {
+      await finishDiagnostics(accepted && current());
+      if (!current()) return;
+    }
+    unawaited(
+      internalAutomaticSchoolAction(
+        () => internalQueueProfileRefresh(force: true),
+      ),
+    );
+    if (current())
+      unawaited(internalAutomaticSchoolAction(internalRefreshHome));
+  }
+
+  Future<LocalAccountState?> _persistLoginCredential(
+    LoginInput input,
+    SessionScope scope,
+    bool Function() current,
+    String username,
+  ) async {
     LocalAccountState? retainedState;
     try {
       if (input.rememberPassword && internalCredentialVault.isAvailable) {
@@ -151,7 +191,7 @@ mixin ControllerAuthenticationCompletion on ControllerState {
       }
     } on Object catch (error, stackTrace) {
       retainedState = null;
-      if (!current()) return;
+      if (!current()) return null;
       internalRecordFailure(
         error,
         DiagnosticOperation.login,
@@ -166,32 +206,7 @@ mixin ControllerAuthenticationCompletion on ControllerState {
             : '已登录，但之前保存的账号密码未能清除，请稍后重试。',
       );
     }
-    if (!current()) return;
-    final accepted = await internalRetainCurrentAccount(
-      username: username,
-      retainSession: input.rememberPassword,
-      retainedState: retainedState,
-    );
-    if (!current()) return;
-    await internalSyncAccountScope();
-    if (!current()) return;
-    if (internalError == null) internalAutomaticCredentialBlocked = false;
-    internalManualAuthenticationRequired = false;
-    internalSessionRecoveryStatus = SessionRecoveryStatus.ready;
-    internalScheduleRefreshAttemptedAt = null;
-    _releaseCompletionLoading();
-    internalSetPhase(AppPhase.home);
-    if (finishDiagnostics != null) {
-      await finishDiagnostics(accepted && current());
-      if (!current()) return;
-    }
-    unawaited(
-      internalAutomaticSchoolAction(
-        () => internalQueueProfileRefresh(force: true),
-      ),
-    );
-    if (current())
-      unawaited(internalAutomaticSchoolAction(internalRefreshHome));
+    return retainedState;
   }
 }
 

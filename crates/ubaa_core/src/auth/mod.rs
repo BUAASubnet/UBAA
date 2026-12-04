@@ -376,60 +376,58 @@ async fn follow_login_response_inner(
                 .await?;
             continue;
         }
-        if response.status >= 500 {
-            return Err(status_error(response.status, "SSO 不可用"));
-        }
-        let login_error = find_login_error(&body);
-        let has_execution = extract_execution(&body).is_some();
-        let lower = body.to_ascii_lowercase();
-        let has_challenge_config = [
-            "config.captcha",
-            "config.mfa",
-            "config.otp",
-            "config.verification",
-            "config.verify",
-            "config.challenge",
-        ]
-        .iter()
-        .any(|marker| lower.contains(marker));
-        if response.status != 401
-            && login_error.is_none()
-            && !has_execution
-            && !has_challenge_config
-        {
-            return Ok(LoginResponseOutcome::Complete);
-        }
-        match crate::upstream::interactive_auth::parse_image_captcha(&body) {
-            Ok(Some(page)) => {
-                return Ok(LoginResponseOutcome::ImageCaptcha { page, body });
-            }
-            Ok(None) => {}
-            Err(error) => {
-                return Err(error.with_auth_reason(crate::error::AuthReason::LoginPageInvalid));
-            }
-        }
-        if let Some(message) = login_error {
-            return Err(UbaaError::new(
-                ErrorCode::InvalidCredentials,
-                ErrorKind::Authentication,
-                false,
-                message,
-            ));
-        }
-        if response.status == 401 {
-            return Err(UbaaError::new(
-                ErrorCode::InvalidCredentials,
-                ErrorKind::Authentication,
-                false,
-                "用户名或密码错误",
-            ));
-        }
-        if has_execution {
-            return Err(upstream_changed("登录状态未完成，请重试")
-                .with_auth_reason(crate::error::AuthReason::VerificationIncomplete));
-        }
+        return classify_login_page(response.status, body);
+    }
+}
+
+fn classify_login_page(status: u16, body: String) -> Result<LoginResponseOutcome> {
+    if status >= 500 {
+        return Err(status_error(status, "SSO 不可用"));
+    }
+    let login_error = find_login_error(&body);
+    let has_execution = extract_execution(&body).is_some();
+    let lower = body.to_ascii_lowercase();
+    let has_challenge_config = [
+        "config.captcha",
+        "config.mfa",
+        "config.otp",
+        "config.verification",
+        "config.verify",
+        "config.challenge",
+    ]
+    .iter()
+    .any(|marker| lower.contains(marker));
+    if status != 401 && login_error.is_none() && !has_execution && !has_challenge_config {
         return Ok(LoginResponseOutcome::Complete);
     }
+    match crate::upstream::interactive_auth::parse_image_captcha(&body) {
+        Ok(Some(page)) => return Ok(LoginResponseOutcome::ImageCaptcha { page, body }),
+        Ok(None) => {}
+        Err(error) => {
+            return Err(error.with_auth_reason(crate::error::AuthReason::LoginPageInvalid));
+        }
+    }
+    if let Some(message) = login_error {
+        return Err(UbaaError::new(
+            ErrorCode::InvalidCredentials,
+            ErrorKind::Authentication,
+            false,
+            message,
+        ));
+    }
+    if status == 401 {
+        return Err(UbaaError::new(
+            ErrorCode::InvalidCredentials,
+            ErrorKind::Authentication,
+            false,
+            "用户名或密码错误",
+        ));
+    }
+    if has_execution {
+        return Err(upstream_changed("登录状态未完成，请重试")
+            .with_auth_reason(crate::error::AuthReason::VerificationIncomplete));
+    }
+    Ok(LoginResponseOutcome::Complete)
 }
 
 pub(crate) async fn activate_user_center(runtime: &mut ClientRuntime) -> Result<()> {
