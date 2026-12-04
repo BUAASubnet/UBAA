@@ -22,7 +22,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
 
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
   late final _navigatorKey = widget.navigatorKey ?? GlobalKey<NavigatorState>();
-  UiError? _scheduledHomeFeedback;
   bool get _usesSyntheticBackend =>
       widget.backend != null || widget.backendFactory != null;
   int _preferenceRevision = 0;
@@ -131,6 +130,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   bool _recoveryInFlight = false;
   bool _disposed = false;
   int _homeSessionEpoch = 0;
+  HostHomeFeedback? _feedback;
   HostAppServiceSync? _appSync;
   HostLoginPresenter? _login;
   HostAppServicePopups? _popups;
@@ -264,7 +264,12 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _controller.addListener(_syncLocalPreferences);
     _controller.addListener(_checkHomeGrades);
     _controller.addListener(_retryPendingRecovery);
-    _controller.addListener(_showHomeFeedback);
+    _feedback = HostHomeFeedback(
+      controller: _controller,
+      messengerKey: _messengerKey,
+      navigatorKey: _navigatorKey,
+      isDisposed: () => _disposed,
+    );
     _appSync = HostAppServiceSync(
       controller: _controller,
       preferences: _preferences,
@@ -345,6 +350,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _popups?.dispose();
     _login?.dispose();
     _appSync?.dispose();
+    _feedback?.dispose();
     _crashHandlers?.dispose();
     _stopNetworkChanges();
     WidgetsBinding.instance.removeObserver(this);
@@ -356,7 +362,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _controller.removeListener(_syncLocalPreferences);
     _controller.removeListener(_checkHomeGrades);
     _controller.removeListener(_retryPendingRecovery);
-    _controller.removeListener(_showHomeFeedback);
     _gradeWatch.dispose();
     _courseHub.dispose();
     _controller.dispose();
@@ -427,41 +432,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _recoveryInFlight = false;
       if (!_disposed) _retryPendingRecovery();
     }
-  }
-
-  void _showHomeFeedback() {
-    if (_disposed || _controller.phase != AppPhase.home) return;
-    final error = _controller.error;
-    if (error == null || identical(error, _scheduledHomeFeedback)) return;
-    _scheduledHomeFeedback = error;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (identical(_scheduledHomeFeedback, error)) {
-        _scheduledHomeFeedback = null;
-      }
-      if (_disposed ||
-          _controller.phase != AppPhase.home ||
-          !identical(_controller.error, error))
-        return;
-      if (error.code == UbaaErrorCode.updateRequired) {
-        // 门控由应用服务状态和主动操作信号呈现；清掉全局错误以允许下次恢复。
-        _controller.clearError();
-        return;
-      }
-      final messenger = _messengerKey.currentState;
-      if (messenger == null) return;
-      // 首页绘制完成后消费一次，避免各只读来源的刷新反复显示同一提示。
-      _controller.recordPresentedError(error);
-      _controller.clearError();
-      UbaaFeedback.showOn(
-        messenger,
-        error.message,
-        kind: UbaaFeedbackKind.error,
-        onDetails: switch (_navigatorKey.currentState?.overlay?.context) {
-          final context? => uiErrorDetailsAction(context, error),
-          _ => null,
-        },
-      );
-    });
   }
 
   @override

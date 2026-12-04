@@ -17,6 +17,7 @@ import 'coordinators/app_service_popups.dart';
 import 'coordinators/app_service_sync.dart';
 import 'coordinators/appearance.dart';
 import 'coordinators/feature_access.dart';
+import 'coordinators/home_feedback.dart';
 import 'coordinators/host_stores.dart';
 import 'coordinators/login_presenter.dart';
 import 'coordinators/place_preferences.dart';
