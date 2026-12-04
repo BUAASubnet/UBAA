@@ -134,6 +134,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   HostAppServiceSync? _appSync;
   HostLoginPresenter? _login;
   HostAppServicePopups? _popups;
+  late HostFeatureAccess _features;
   final _accountScopeControls = ValueNotifier<AccountScopeControls>(
     const AccountScopeControls(scope: AccountScope.initial),
   );
@@ -294,6 +295,24 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     );
     _syncAccountScopeControls();
     _callbackCache.reset();
+    _features = HostFeatureAccess(
+      controller: _controller,
+      cache: _callbackCache,
+      inputs: () => HostFeatureInputs(
+        media: widget.media,
+        agendaFileSaver: widget.agendaFileSaver,
+        bhpanFilePicker: widget.bhpanFilePicker,
+        bhpanFileSaver: widget.bhpanFileSaver,
+        appInformation: widget.appInformation,
+        urlOpener: widget.urlOpener,
+        openExternalUrl: widget.openExternalUrl,
+      ),
+      localData: () => _localData,
+      stores: () => _stores,
+      savePlace: _places.save,
+      homeSessionEpoch: () => _homeSessionEpoch,
+      gradeWatch: () => _gradeWatch,
+    );
     _widgets = ScheduleWidgetCoordinator(
       controller: _controller,
       gateway:

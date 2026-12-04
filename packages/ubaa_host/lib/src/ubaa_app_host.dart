@@ -16,6 +16,7 @@ import 'callback_cache.dart';
 import 'coordinators/app_service_popups.dart';
 import 'coordinators/app_service_sync.dart';
 import 'coordinators/appearance.dart';
+import 'coordinators/feature_access.dart';
 import 'coordinators/host_stores.dart';
 import 'coordinators/login_presenter.dart';
 import 'coordinators/place_preferences.dart';
@@ -24,7 +25,6 @@ import 'crash_handlers.dart';
 import 'host_config.dart';
 import 'local_data.dart';
 import 'phase_home.dart';
-import 'spoc_files.dart';
 import 'startup_feedback.dart';
 
 export 'startup_feedback.dart' show UbaaBootSplash;
