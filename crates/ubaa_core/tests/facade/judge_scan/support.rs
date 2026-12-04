@@ -4,6 +4,8 @@ const PORTAL_READY: &[u8] = br#"{"code":"0","datas":{"userId":"synthetic-user"}}
 use super::*;
 use std::sync::Mutex;
 
+type CalendarPause = Option<(&'static str, Arc<tokio::sync::Notify>)>;
+
 #[derive(Clone, Default)]
 pub(super) struct ScanTransport {
     pub(super) requests: Arc<Mutex<Vec<HttpRequest>>>,
@@ -28,7 +30,7 @@ pub(super) struct ScanTransport {
     pub(super) rename_assignment: Arc<std::sync::atomic::AtomicBool>,
     pub(super) auth_pause: Arc<Mutex<Option<Arc<tokio::sync::Barrier>>>>,
     pub(super) calendar: Arc<Mutex<super::semester::CalendarResponse>>,
-    pub(super) calendar_pause: Arc<Mutex<Option<(&'static str, Arc<tokio::sync::Notify>)>>>,
+    pub(super) calendar_pause: Arc<Mutex<CalendarPause>>,
 }
 #[async_trait]
 impl HttpTransport for ScanTransport {

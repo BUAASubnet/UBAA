@@ -452,7 +452,46 @@ async fn 扫码准备和提交在读取组持锁时仍可推进() {
             panic!("扫码提交等待了读取组");
         };
         assert_eq!(result.unwrap_err().code, BridgeErrorCode::InvalidInput);
+        let mut reauth = std::pin::pin!(
+            client.reauthenticate_ibuaa("fixture-user".into(), "synthetic-password".into())
+        );
+        let std::task::Poll::Ready(result) = futures_util::poll!(&mut reauth) else {
+            panic!("原生重认证等待了读取组");
+        };
+        assert_eq!(
+            result.unwrap_err().code,
+            BridgeErrorCode::AuthenticationRequired
+        );
         drop(reader);
     }
+    let _ = std::fs::remove_dir_all(root);
+}
+
+#[tokio::test]
+async fn 扫码准备透传原生会话不可用诊断() {
+    let root = test_root("signin-scan-native-diag");
+    let store = seed_sessions(&root, true, false);
+    let client = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
+    install_core(
+        &client,
+        store,
+        "[route]\ndefault = \"direct\"\n",
+        MockTransport::new([]),
+        MockTransport::new([]),
+    )
+    .await;
+
+    let error = client.prepare_signin_scan().await.unwrap_err();
+    assert_eq!(error.code, BridgeErrorCode::AuthenticationRequired);
+    let diagnostic = ubaa_core::facade::ErrorDiagnostic::from_json(
+        error.diagnostic_json.as_deref().expect("应包含诊断"),
+    )
+    .expect("诊断格式有效");
+    assert_eq!(diagnostic.stage.as_deref(), Some("ibuaa_native"));
+    assert_eq!(
+        diagnostic.reason.as_deref(),
+        Some("native_session_unavailable")
+    );
+    client.dispose().await.unwrap();
     let _ = std::fs::remove_dir_all(root);
 }

@@ -158,6 +158,36 @@ void main() {
     await controller.loadAcademicWeeks('20261', forceRefresh: true);
     expect(backend.online.single.view, FeatureQueryView.scheduleWeeks);
   });
+
+  test('教学周列表完整缓存直接交付不联网，已访问周次复访命中内存缓存不再读盘', () async {
+    final backend = _Backend();
+    final controller = await setup(backend);
+
+    const weeksQuery = FeatureQuery(
+      view: FeatureQueryView.scheduleWeeks,
+      term: '20261',
+    );
+    await controller.refreshFeatureQuery(FeatureId.schedule, weeksQuery);
+    expect(backend.online, isEmpty);
+    final weeksSnap = controller.snapshots[FeatureId.schedule]!;
+    expect(weeksSnap.status, FeatureLoadStatus.success);
+    expect(weeksSnap.evidence!.origin, DataOrigin.persisted);
+
+    await controller.refreshFeatureQuery(FeatureId.schedule, _week);
+    await controller.refreshFeatureQuery(
+      FeatureId.schedule,
+      _week.copyWith(week: 2),
+    );
+    await controller.refreshFeatureQuery(FeatureId.schedule, _week);
+
+    expect(backend.online, isEmpty);
+    expect(
+      backend.reads
+          .where((q) => q.view == FeatureQueryView.scheduleWeek && q.week == 1)
+          .length,
+      1,
+    );
+  });
 }
 
 class _Backend extends support.FakeRecoveryBackend

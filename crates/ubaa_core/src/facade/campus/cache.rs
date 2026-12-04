@@ -84,11 +84,17 @@ impl UbaaClient {
                     resolution,
                     crate::features::campus::get_profile(self.runtime_for(resolution.mode)).await
                 );
-                let data = refresh.read_result(self.finish_routed(resolution, read))?;
-                refresh.finish(CampusReadData::Profile(data), true, |data| match data {
-                    CampusReadData::Profile(value) => CachePayload::CampusProfile(value.clone()),
-                    _ => unreachable!("门户资料刷新只产生资料结果"),
-                })
+                let data = refresh
+                    .read_result_async(self.finish_routed(resolution, read))
+                    .await?;
+                refresh
+                    .finish_async(CampusReadData::Profile(data), true, |data| match data {
+                        CampusReadData::Profile(value) => {
+                            CachePayload::CampusProfile(value.clone())
+                        }
+                        _ => unreachable!("门户资料刷新只产生资料结果"),
+                    })
+                    .await
             }
             CampusCacheQuery::NetworkUsage => {
                 let (resolution, read) = crate::facade::routing::read_with_fallback!(
@@ -96,17 +102,21 @@ impl UbaaClient {
                     resolution,
                     crate::features::campus::get_usage(self.runtime_for(resolution.mode)).await
                 );
-                let data = refresh.read_result(self.finish_routed(resolution, read))?;
-                refresh.finish(
-                    CampusReadData::NetworkUsage(data),
-                    true,
-                    |data| match data {
-                        CampusReadData::NetworkUsage(value) => {
-                            CachePayload::NetworkUsage(value.clone())
-                        }
-                        _ => unreachable!("流量刷新只产生流量结果"),
-                    },
-                )
+                let data = refresh
+                    .read_result_async(self.finish_routed(resolution, read))
+                    .await?;
+                refresh
+                    .finish_async(
+                        CampusReadData::NetworkUsage(data),
+                        true,
+                        |data| match data {
+                            CampusReadData::NetworkUsage(value) => {
+                                CachePayload::NetworkUsage(value.clone())
+                            }
+                            _ => unreachable!("流量刷新只产生流量结果"),
+                        },
+                    )
+                    .await
             }
             CampusCacheQuery::Metrics => {
                 let (resolution, read) = crate::facade::routing::read_with_fallback!(
@@ -114,28 +124,38 @@ impl UbaaClient {
                     resolution,
                     crate::features::campus::get_metrics(self.runtime_for(resolution.mode)).await
                 );
-                let online = refresh.read_result(self.finish_routed(resolution, read))?;
+                let online = refresh
+                    .read_result_async(self.finish_routed(resolution, read))
+                    .await?;
                 // 旧快照读取失败时按无旧值处理，只影响逐项回退，不阻断在线结果。
-                let previous = cache
-                    .read_campus(resolution.mode, CampusCacheQuery::Metrics)
-                    .ok()
-                    .flatten()
-                    .and_then(|record| match record.payload {
-                        CachePayload::CampusMetrics(value) => Some(value),
-                        _ => None,
-                    });
+                let cache_clone = cache.clone();
+                let route_mode = resolution.mode;
+                let previous = tokio::task::spawn_blocking(move || {
+                    cache_clone
+                        .read_campus(route_mode, CampusCacheQuery::Metrics)
+                        .ok()
+                        .flatten()
+                        .and_then(|record| match record.payload {
+                            CachePayload::CampusMetrics(value) => Some(value),
+                            _ => None,
+                        })
+                })
+                .await
+                .unwrap_or(None);
                 let snapshot = CachedCampusMetrics::merge(previous.as_ref(), &online);
                 let complete = snapshot.is_complete();
-                refresh.finish(
-                    CampusReadData::Metrics(Box::new(CampusMetricsRead { online, snapshot })),
-                    complete,
-                    |data| match data {
-                        CampusReadData::Metrics(read) => {
-                            CachePayload::CampusMetrics(read.snapshot.clone())
-                        }
-                        _ => unreachable!("指标刷新只产生指标结果"),
-                    },
-                )
+                refresh
+                    .finish_async(
+                        CampusReadData::Metrics(Box::new(CampusMetricsRead { online, snapshot })),
+                        complete,
+                        |data| match data {
+                            CampusReadData::Metrics(read) => {
+                                CachePayload::CampusMetrics(read.snapshot.clone())
+                            }
+                            _ => unreachable!("指标刷新只产生指标结果"),
+                        },
+                    )
+                    .await
             }
         }
     }

@@ -58,41 +58,90 @@ class _SigninQrButtonState extends State<SigninQrButton> {
     }
   }
 
-  Widget _primaryButton() => FilledButton(
-    onPressed:
-        widget.phase == SigninPhase.open && !_scanning && widget.onScan != null
-        ? _scan
-        : null,
-    style: FilledButton.styleFrom(
-      minimumSize: const Size(52, 40),
-      padding: const EdgeInsets.symmetric(horizontal: 12),
-    ),
-    child: Stack(
-      alignment: Alignment.center,
-      children: [
-        Opacity(opacity: _scanning ? 0 : 1, child: const Text('上课')),
-        if (_scanning)
-          const SizedBox.square(
-            dimension: 16,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              semanticsLabel: '签到处理中',
+  Widget _primaryButton(BuildContext context) {
+    final canTap = widget.phase == SigninPhase.open && widget.onScan != null;
+    final enabled = canTap && !_scanning;
+    final isUpcoming = widget.phase == SigninPhase.upcoming;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    return FilledButton(
+      onPressed: enabled ? _scan : null,
+      style: FilledButton.styleFrom(
+        minimumSize: const Size(0, 34),
+        fixedSize: const Size.fromHeight(34),
+        padding: EdgeInsets.symmetric(horizontal: enabled ? 14 : 12),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        visualDensity: VisualDensity.compact,
+        shape: const StadiumBorder(),
+        disabledBackgroundColor: _scanning
+            ? colors.primary
+            : colors.surfaceContainerHighest.withValues(alpha: 0.55),
+        disabledForegroundColor: _scanning
+            ? colors.onPrimary
+            : colors.onSurfaceVariant.withValues(alpha: 0.75),
+        side: enabled || _scanning
+            ? null
+            : BorderSide(color: colors.outlineVariant.withValues(alpha: 0.65)),
+        textStyle: theme.textTheme.labelLarge?.copyWith(
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          Opacity(
+            opacity: _scanning ? 0 : 1,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  isUpcoming
+                      ? Icons.schedule_rounded
+                      : Icons.qr_code_scanner_rounded,
+                  size: 15,
+                ),
+                const SizedBox(width: 5),
+                const Text('上课'),
+              ],
             ),
           ),
-      ],
-    ),
-  );
+          if (_scanning)
+            SizedBox.square(
+              dimension: 15,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: colors.onPrimary,
+                semanticsLabel: '签到处理中',
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final phase = widget.phase;
+    final colors = Theme.of(context).colorScheme;
     final qr = phase.canOpenQr && widget.onOpen != null
         ? Semantics(
             label: '上课二维码',
             child: IconButton.filledTonal(
               onPressed: _scanning ? null : widget.onOpen,
               tooltip: '上课二维码',
-              icon: const Icon(Icons.qr_code_2_rounded),
+              style: IconButton.styleFrom(
+                fixedSize: const Size(34, 34),
+                minimumSize: const Size(34, 34),
+                padding: EdgeInsets.zero,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                visualDensity: VisualDensity.compact,
+                shape: const StadiumBorder(),
+                backgroundColor: colors.primaryContainer.withValues(
+                  alpha: 0.72,
+                ),
+                foregroundColor: colors.onPrimaryContainer,
+              ),
+              icon: const Icon(Icons.qr_code_2_rounded, size: 18),
             ),
           )
         : null;
@@ -100,34 +149,26 @@ class _SigninQrButtonState extends State<SigninQrButton> {
       SigninPhase.open => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (qr != null) ...[qr, const SizedBox(width: 4)],
-          _primaryButton(),
+          if (qr != null) ...[qr, const SizedBox(width: 6)],
+          _primaryButton(context),
         ],
       ),
       SigninPhase.completedOpen when qr != null => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           const UiTag('已签到', tone: UiTagTone.primary),
-          const SizedBox(width: 4),
+          const SizedBox(width: 6),
           qr,
         ],
       ),
       SigninPhase.completed ||
       SigninPhase.completedOpen => const UiTag('已签到', tone: UiTagTone.primary),
-      SigninPhase.upcoming => Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _primaryButton(),
-          Text(
-            '上课前 10 分钟开放',
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ],
+      SigninPhase.upcoming => Tooltip(
+        message: '上课前 10 分钟开放',
+        child: _primaryButton(context),
       ),
       SigninPhase.ended => const UiTag('未签到'),
-      SigninPhase.unknown => _primaryButton(),
+      SigninPhase.unknown => _primaryButton(context),
     };
   }
 }

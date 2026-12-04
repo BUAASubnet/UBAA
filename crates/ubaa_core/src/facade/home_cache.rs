@@ -166,25 +166,29 @@ impl UbaaClient {
                     .map(|(data, complete)| (HomeReadData::YgdkOverview(data), complete))
             }
         });
-        let (data, mut complete) = refresh.read_result(self.finish_routed(resolution, read))?;
+        let (data, mut complete) = refresh
+            .read_result_async(self.finish_routed(resolution, read))
+            .await?;
         if let HomeReadData::YgdkOverview(value) = &data {
             complete &= value.summary.term_id.is_some_and(|id| id > 0);
         }
         let fetched_at = chrono::Utc::now().timestamp();
         let recover = !matches!(data, HomeReadData::YgdkOverview(_))
             || ygdk::same_campus_day(began_at, fetched_at).map_err(OfflineReadError::Cache)?;
-        refresh.finish_with(
-            data,
-            complete,
-            fetched_at,
-            |ticket, data, fetched_at| {
-                publish_home(cache, ticket, data, began_at, fetched_at, complete)
-            },
-            recover.then_some(super::offline::SharedProjection {
-                encode: HomeReadData::readonly_payload,
-                decode: HomeReadData::from_shared_cache,
-            }),
-        )
+        refresh
+            .finish_with_async(
+                data,
+                complete,
+                fetched_at,
+                move |cache, ticket, data, fetched_at| {
+                    publish_home(cache, ticket, data, began_at, fetched_at, complete)
+                },
+                recover.then_some(super::offline::SharedProjection {
+                    encode: HomeReadData::readonly_payload,
+                    decode: HomeReadData::from_shared_cache,
+                }),
+            )
+            .await
     }
 }
 

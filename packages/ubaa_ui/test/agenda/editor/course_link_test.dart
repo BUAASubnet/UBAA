@@ -209,7 +209,7 @@ void main() {
             scopeKey: 1,
             route: ConnectionMode.direct,
             term: '20261',
-            now: DateTime(2026, 11, 5, 9),
+            display: AgendaDisplayOptions(now: DateTime(2026, 11, 5, 9)),
             onOpenSchool: (_) {},
           ),
           (key) => openedKey = key,

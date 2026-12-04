@@ -87,13 +87,17 @@ Future<(String, String?)?> bhpanOpenShareDialog(
       UiScopeBoundary(generation: scope, child: const _OpenShareDialog()),
 );
 
+final _shareLinkPattern = RegExp(r'https?://\S+');
+final _shareCodePattern = RegExp(
+  r'(?:提取码|提取密码|密码|访问码)\s*[:：]?\s*([A-Za-z0-9]+)',
+);
+final _shareLinkTrailingPattern = RegExp(r'[，。,;；)）]+$');
+
 /// 从粘贴的整段文字里拆出链接与提取码，例如「链接：https://… 提取码：abcd」。
 (String, String?) bhpanParseShareText(String text) {
-  final link = RegExp(r'https?://\S+').firstMatch(text)?.group(0);
-  final code = RegExp(
-    r'(?:提取码|提取密码|密码|访问码)\s*[:：]?\s*([A-Za-z0-9]+)',
-  ).firstMatch(text)?.group(1);
-  final cleaned = link?.replaceAll(RegExp(r'[，。,;；)）]+$'), '');
+  final link = _shareLinkPattern.firstMatch(text)?.group(0);
+  final code = _shareCodePattern.firstMatch(text)?.group(1);
+  final cleaned = link?.replaceAll(_shareLinkTrailingPattern, '');
   return (cleaned ?? text.trim(), code);
 }
 

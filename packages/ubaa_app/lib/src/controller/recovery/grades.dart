@@ -141,14 +141,18 @@ mixin ControllerOfflineGrades on ControllerState {
 
     try {
       await internalOfflineOpenFuture;
-      final all = await read(
-        FeatureId.grades,
-        const FeatureQuery(view: FeatureQueryView.gradesOverview),
-      );
-      final options = await read(
-        FeatureId.schedule,
-        const FeatureQuery(view: FeatureQueryView.scheduleTerms),
-      );
+      final initialReads = await Future.wait([
+        read(
+          FeatureId.grades,
+          const FeatureQuery(view: FeatureQueryView.gradesOverview),
+        ),
+        read(
+          FeatureId.schedule,
+          const FeatureQuery(view: FeatureQueryView.scheduleTerms),
+        ),
+      ]);
+      final all = initialReads[0];
+      final options = initialReads[1];
       if (all?.overview case final GraduateGradesOverview overview) {
         return projectGraduateAggregate(
           overview,
@@ -164,35 +168,17 @@ mixin ControllerOfflineGrades on ControllerState {
         if (term is TermPresentation && term.code.trim().isNotEmpty)
           terms.putIfAbsent(term.code, () => detail.title);
       }
-      final values = <GradeTermRead>[];
-      for (final term in terms.entries) {
-        var result = await read(FeatureId.grades, FeatureQuery(term: term.key));
-        final overview = result?.overview;
-        if (overview is! GradesTermOverview ||
-            overview.requestTerm != term.key ||
-            overview.termCode != term.key)
-          result = null;
-        values.add(
-          GradeTermRead(
-            code: term.key,
-            name: term.value,
-            result: result == null
-                ? FeatureResult.failure(
-                    const UiError(
-                      code: UbaaErrorCode.unsupported,
-                      title: '学期尚未保存',
-                      message: '连接后可读取此学期成绩。',
-                    ),
-                  )
-                : projectGrades(
-                    result.overview! as GradesTermOverview,
-                    FeatureQueryView.summary,
-                    result.resolvedRoute,
-                    evidence: result.evidence,
-                  ),
-          ),
-        );
-      }
+      final entries = terms.entries.toList();
+      final termResults = entries.isEmpty
+          ? const <FeatureResult?>[]
+          : await Future.wait([
+              for (final term in entries)
+                read(FeatureId.grades, FeatureQuery(term: term.key)),
+            ]);
+      final values = <GradeTermRead>[
+        for (var i = 0; i < entries.length; i++)
+          _toGradeTermRead(entries[i].key, entries[i].value, termResults[i]),
+      ];
       if (!current()) return null;
       return GradesAggregate(
         terms: List.unmodifiable(values),
@@ -209,5 +195,35 @@ mixin ControllerOfflineGrades on ControllerState {
         );
       return null;
     }
+  }
+
+  GradeTermRead _toGradeTermRead(
+    String code,
+    String name,
+    FeatureResult? cached,
+  ) {
+    final overview = cached?.overview;
+    final valid =
+        overview is GradesTermOverview &&
+        overview.requestTerm == code &&
+        overview.termCode == code;
+    return GradeTermRead(
+      code: code,
+      name: name,
+      result: !valid
+          ? FeatureResult.failure(
+              const UiError(
+                code: UbaaErrorCode.unsupported,
+                title: '学期尚未保存',
+                message: '连接后可读取此学期成绩。',
+              ),
+            )
+          : projectGrades(
+              overview,
+              FeatureQueryView.summary,
+              cached!.resolvedRoute,
+              evidence: cached.evidence,
+            ),
+    );
   }
 }

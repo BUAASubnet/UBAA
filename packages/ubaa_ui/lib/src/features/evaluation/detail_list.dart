@@ -156,20 +156,44 @@ class _EvaluationDetailListState extends State<EvaluationDetailList> {
                   .isEvaluated,
         )
         .toList(growable: false);
-    return ListView(
-      padding: UbaaTheme.pageInsets(context, top: 8),
-      children: [
-        for (final detail in pending) _row(detail),
+    final insets = UbaaTheme.pageInsets(context, top: 8);
+    return CustomScrollView(
+      slivers: [
+        if (pending.isNotEmpty)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              insets.left,
+              insets.top,
+              insets.right,
+              done.isEmpty ? insets.bottom : 0,
+            ),
+            sliver: SliverList.builder(
+              itemCount: pending.length,
+              itemBuilder: (context, index) => _row(pending[index]),
+            ),
+          ),
         if (done.isNotEmpty)
-          Theme(
-            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-            child: ExpansionTile(
-              key: const PageStorageKey('evaluation-done'),
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: EdgeInsets.zero,
-              initiallyExpanded: pending.isEmpty,
-              title: Text('已评 ${done.length} 门'),
-              children: [for (final detail in done) _row(detail)],
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              insets.left,
+              pending.isEmpty ? insets.top : 0,
+              insets.right,
+              insets.bottom,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: Theme(
+                data: Theme.of(
+                  context,
+                ).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  key: const PageStorageKey('evaluation-done'),
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: EdgeInsets.zero,
+                  initiallyExpanded: pending.isEmpty,
+                  title: Text('已评 ${done.length} 门'),
+                  children: [for (final detail in done) _row(detail)],
+                ),
+              ),
             ),
           ),
       ],

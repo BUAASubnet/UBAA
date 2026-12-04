@@ -3,7 +3,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, TryLockError};
+use std::sync::{Arc, RwLock, TryLockError};
 use std::time::{Duration, Instant};
 
 use crate::domain::ConnectionMode;
@@ -17,7 +17,7 @@ use super::file_safety::{
 };
 #[cfg(any(test, feature = "test-contract"))]
 use super::ports::SessionStore;
-use super::storage::SessionFileLock;
+use super::storage::{SessionFileLock, SessionProcessLock};
 use super::types::{
     DualSessionMutation, DualSessionSnapshot, RouteSessionSnapshot, SessionSnapshot,
     VersionedDualSession,
@@ -32,7 +32,7 @@ const REVISION_FILE_BYTES: usize = 17;
 #[derive(Clone)]
 pub struct FileSessionStore {
     path: PathBuf,
-    process_lock: Arc<Mutex<()>>,
+    process_lock: Arc<RwLock<()>>,
 }
 
 impl std::fmt::Debug for FileSessionStore {
@@ -58,7 +58,7 @@ impl FileSessionStore {
         restrict_directory(config_dir)?;
         let store = Self {
             path: config_dir.join("session.json"),
-            process_lock: Arc::new(Mutex::new(())),
+            process_lock: Arc::new(RwLock::new(())),
         };
         drop(store.open_lock_file()?);
         Ok(store)
@@ -86,7 +86,7 @@ impl FileSessionStore {
     }
 
     pub(super) fn read_current_revision(&self) -> Result<u64> {
-        let mut lock = self.acquire_lock()?;
+        let mut lock = self.acquire_shared_lock()?;
         read_revision(&mut lock.file)
     }
 
@@ -222,6 +222,10 @@ impl FileSessionStore {
 // 旧格式写入只用于历史快照和测试注入。生产通过双路线协调器写 schema-v2。
 #[cfg(any(test, feature = "test-contract"))]
 impl SessionStore for FileSessionStore {
+    fn current_revision(&self) -> Result<u64> {
+        self.read_current_revision()
+    }
+
     fn load_versioned(&self) -> Result<VersionedSession> {
         let mut lock = self.acquire_lock()?;
         Ok(VersionedSession {
@@ -326,8 +330,8 @@ impl FileSessionStore {
         // 两级锁共享一个预算，不能分别等待完整预算；调用方不得删除锁文件。
         let deadline = Instant::now() + Duration::from_secs(2);
         let process_guard = loop {
-            match self.process_lock.try_lock() {
-                Ok(guard) => break guard,
+            match self.process_lock.try_write() {
+                Ok(guard) => break SessionProcessLock::Write { _guard: guard },
                 Err(TryLockError::Poisoned(_)) => {
                     return Err(session_error("session process lock is unavailable"));
                 }
@@ -341,6 +345,32 @@ impl FileSessionStore {
         validate_directory(parent)?;
         let file = self.open_lock_file()?;
         while !try_file_lock(&file)? {
+            wait_for_lock(deadline)?;
+        }
+        Ok(SessionFileLock {
+            _process_guard: process_guard,
+            file,
+        })
+    }
+
+    fn acquire_shared_lock(&self) -> Result<SessionFileLock<'_>> {
+        let deadline = Instant::now() + Duration::from_secs(2);
+        let process_guard = loop {
+            match self.process_lock.try_read() {
+                Ok(guard) => break SessionProcessLock::Read { _guard: guard },
+                Err(TryLockError::Poisoned(_)) => {
+                    return Err(session_error("session process lock is unavailable"));
+                }
+                Err(TryLockError::WouldBlock) => wait_for_lock(deadline)?,
+            }
+        };
+        let parent = self
+            .path
+            .parent()
+            .ok_or_else(|| session_error("session path has no parent directory"))?;
+        validate_directory(parent)?;
+        let file = self.open_lock_file()?;
+        while !try_shared_file_lock(&file)? {
             wait_for_lock(deadline)?;
         }
         Ok(SessionFileLock {
@@ -369,6 +399,21 @@ pub(super) fn try_file_lock(file: &File) -> Result<bool> {
     }
     #[cfg(not(target_os = "android"))]
     match file.try_lock() {
+        Ok(()) => Ok(true),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(false),
+        Err(std::fs::TryLockError::Error(_)) => Err(session_error("could not lock session")),
+    }
+}
+
+fn try_shared_file_lock(file: &File) -> Result<bool> {
+    #[cfg(target_os = "android")]
+    match fs2::FileExt::try_lock_shared(file) {
+        Ok(()) => Ok(true),
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(false),
+        Err(_) => Err(session_error("could not lock session")),
+    }
+    #[cfg(not(target_os = "android"))]
+    match file.try_lock_shared() {
         Ok(()) => Ok(true),
         Err(std::fs::TryLockError::WouldBlock) => Ok(false),
         Err(std::fs::TryLockError::Error(_)) => Err(session_error("could not lock session")),

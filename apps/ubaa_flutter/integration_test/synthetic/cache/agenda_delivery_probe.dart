@@ -77,7 +77,7 @@ Future<void> probeAgendaDelivery(WidgetTester tester, String directory) async {
             scopeKey: alias,
             route: ConnectionMode.direct,
             term: 'synthetic',
-            now: DateTime(2026, 11, 5, 9),
+            display: AgendaDisplayOptions(now: DateTime(2026, 11, 5, 9)),
             onOpenSchool: (_) => fail('合成本机事项不应请求学校'),
             onChanged: () => saved.complete(),
           ),

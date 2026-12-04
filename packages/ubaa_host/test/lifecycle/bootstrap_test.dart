@@ -60,12 +60,12 @@ void _registerBootstrapTests() {
     ]);
     final host = launched! as UbaaAppHost;
     expect(host.credentialVault, same(vault));
-    expect(host.photoPicker, same(picker));
+    expect(host.media.photoPicker, same(picker));
     expect(host.media.qrScanner, same(scanner));
     expect(navigatorKey, isNotNull);
     expect(host.navigatorKey, same(navigatorKey));
-    expect(host.permissionGateway, same(permissions));
-    expect(host.locationProvider, same(locations));
+    expect(host.media.permissionGateway, same(permissions));
+    expect(host.media.locationProvider, same(locations));
   });
 
   test('SDK 初始化失败时不探测 hello、不创建能力并向上传播', () async {

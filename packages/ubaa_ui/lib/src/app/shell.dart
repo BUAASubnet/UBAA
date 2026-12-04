@@ -8,24 +8,18 @@ import '../features/bykc/detail_access.dart';
 import '../features/bykc/detail_view.dart';
 import '../shared/layout/rail_identity.dart';
 import '../shared/dialogs/confirmation.dart';
-import 'navigation/content.dart' show uiShellContent;
-import 'navigation/header.dart' show uiShellHeader;
+import 'navigation/layers.dart';
 import '../features/bhpan/write_flow.dart';
-import '../features/bhpan/view.dart';
+import '../features/bhpan/view.dart' show BhpanAccess, BhpanBackHandle;
 import '../features/cloud_print/access.dart';
-import '../features/cloud_print/view.dart';
 import '../features/agenda/view.dart';
 import '../features/agenda/format.dart' show AgendaAccess;
 import '../shared/tab_navigation.dart' show TabPager, currentTabPager;
-import '../features/ihome/view.dart';
-import '../features/health_cloud/view.dart';
-import '../features/finance/view.dart';
-import '../features/library_loans/view.dart';
+import '../features/health_cloud/view.dart' show healthCloudTitle;
 import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import '../shared/app_bar_slot.dart' show UiAppBarSlot;
 import '../shared/create_button.dart' show UiCreateButtonHost;
-import '../shared/layout/page_transition.dart' show UiPageTransition;
 import '../shared/loading.dart' show UiBusyRegistry, UiBusyScope;
 import '../shared/place_memory.dart' show UiPlaceMemory, UiPlaceKeys;
 import '../shared/layout/refresh_shortcuts.dart';
@@ -35,12 +29,14 @@ import '../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../shared/feedback.dart';
 import '../shared/refresh.dart' show PullToRefresh;
 import 'about.dart' show AboutView;
-import 'home.dart' show FeatureGridView, HomeView, HomeViewState;
+import 'home.dart'
+    show FeatureGridView, HomeView, HomeViewState, uiBuildCampusTab;
 import '../shared/feature_catalog.dart' show UiDestination;
 import 'navigation/rail.dart' show uiShellRail;
 import 'navigation/bottom_bar.dart' show uiShellBottomBar;
 import 'navigation/sync.dart';
 import '../features/home/shell_helpers.dart';
+import '../features/home/shortcuts.dart';
 import '../features/course_hub/study_root.dart';
 import '../features/home/ygdk_schedule.dart';
 import '../features/schedule/access.dart' show ScheduleDetailAccess;
@@ -74,16 +70,15 @@ import '../common/read_navigator.dart'
 import 'account/campus_account_loader.dart';
 import 'account/account_scope.dart' show AccountScopeScope;
 import 'bykc_preferences.dart';
+import 'preferences/places.dart';
+import 'preferences/recent_features.dart';
 
 part 'shell_write.dart';
 part 'shell_navigation.dart';
 part 'shell_course_hub.dart';
 part 'shell_reminders.dart';
 part 'shell_feature_pages.dart';
-
 part 'shell_sync.dart';
-part 'preferences/recent_features.dart';
-part 'preferences/places.dart';
 
 /// 主界面容器：窄屏使用底部导航，桌面宽屏使用侧边导航。
 class UbaaMainShell extends StatefulWidget {
@@ -335,6 +330,45 @@ class _UbaaMainShellState extends WidgetNavigationState {
     setState(() => _recentFeatures = value);
   }
 
+  Future<void> _loadRecentFeatures() {
+    final generation = _accountGeneration;
+    final revision = _recentRevision;
+    return loadShellRecentFeatures(
+      load: widget.onLoadRecentFeatures,
+      save: widget.onSaveRecentFeatures,
+      isCurrent: () =>
+          mounted &&
+          generation == _accountGeneration &&
+          revision == _recentRevision,
+      currentFeatures: () => _recentFeatures,
+      apply: _setRecentFeatures,
+    );
+  }
+
+  void _recordFeatureVisit(FeatureId feature) => recordShellFeatureVisit(
+    feature: feature,
+    currentFeatures: _recentFeatures,
+    apply: _setRecentFeatures,
+    save: widget.onSaveRecentFeatures,
+  );
+
+  void _updatePlaces(UbaaMainShell oldWidget, bool accountChanged) =>
+      syncShellPlaces(
+        _places,
+        widget.placePreferences,
+        reset:
+            accountChanged ||
+            oldWidget.placePreferences != widget.placePreferences,
+      );
+
+  void _savePlace(String key, String value) =>
+      saveShellPlace(_places, widget.onSavePlacePreference, key, value);
+
+  void _saveHomeShortcuts(String value) {
+    if (!mounted) return;
+    setState(() => _savePlace(UiPlaceKeys.homeShortcuts, value));
+  }
+
   YgdkReminderSettings? _reminderSettings;
   final _ygdkSchedule = YgdkScheduleCheck();
   bool? _publishedReminderEnabled;
@@ -349,7 +383,9 @@ class _UbaaMainShellState extends WidgetNavigationState {
     return _bykcPrefs.load(
       reader: widget.onLoadBykcFilters,
       isCurrentAccount: () => mounted && generation == _accountGeneration,
-      notify: () => setState(() {}),
+      notify: () {
+        if (mounted) setState(() {});
+      },
     );
   }
 
@@ -359,7 +395,9 @@ class _UbaaMainShellState extends WidgetNavigationState {
       next: value,
       writer: widget.onSaveBykcFilters,
       isCurrentAccount: () => mounted && generation == _accountGeneration,
-      notify: () => setState(() {}),
+      notify: () {
+        if (mounted) setState(() {});
+      },
     );
   }
 
@@ -378,6 +416,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
   late final _places = <String, String>{...widget.placePreferences};
   bool _cgyyOnlyAvailable = true;
   final Set<FeatureId> _visitedFeatures = <FeatureId>{};
+  FeatureId? _lastOpenedFeature;
   int _accountGeneration = 0;
   final _bhpanModalScope = ValueNotifier<int>(0);
   final _bhpanBack = BhpanBackHandle();
@@ -498,6 +537,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
       _reminderRevision++;
       unawaited(_loadReminderSettings());
       _visitedFeatures.clear();
+      _lastOpenedFeature = null;
       _readPageKeys.clear();
       _readDepths.clear();
       _openedFeature = null;
@@ -575,59 +615,8 @@ class _UbaaMainShellState extends WidgetNavigationState {
   @override
   Widget build(BuildContext context) {
     final wide = MediaQuery.sizeOf(context).width >= 600;
-    if (_openedFeature case final feature?) _visitedFeatures.add(feature);
-    final pages = _visitedFeatures.toList(growable: false);
-    final body = IndexedStack(
-      key: ValueKey<int>(_accountGeneration),
-      index: _openedFeature == null ? 0 : pages.indexOf(_openedFeature!) + 1,
-      children: <Widget>[
-        TickerMode(enabled: _openedFeature == null, child: _buildTab(context)),
-        for (final feature in pages)
-          TickerMode(
-            key: ValueKey<FeatureId>(feature),
-            enabled: _openedFeature == feature,
-            child: TooltipVisibility(
-              visible: _openedFeature == feature,
-              child: _buildFeaturePage(feature),
-            ),
-          ),
-      ],
-    );
     final touchRefresh = uiIsTouchPlatform(context);
-    final refreshPage = _openedFeature != null
-        ? () => _refreshFeature(_openedFeature!)
-        : _utilityPage == null && _selectedIndex == 0
-        ? _refreshHome
-        : _onMeTab && widget.campusAccountService != null
-        ? _refreshCampusAccount
-        : _utilityPage == null && _selectedIndex == UiDestination.study.index
-        // 学习页与课程中心各页的刷新：重读 SPOC 课程与两类作业。
-        ? widget.onRefreshCourseHub
-        : null;
-    // 宽屏侧栏直接列出“关于”，它与分类同级，不显示返回。
-    final atRoot =
-        _openedFeature == null &&
-        _hubPage == null &&
-        (_utilityPage == null || (wide && _utilityPage == '关于'));
-    final header = uiShellHeader(
-      context,
-      wide: wide,
-      atRoot: atRoot,
-      feature: _openedFeature,
-      rootTitle:
-          _utilityPage ??
-          _hubTitle ??
-          (_selectedIndex == 0 ? '首页' : _tabs[_selectedIndex].label),
-      visiblePage: _visiblePage,
-      slots: _appBarSlot,
-      goBack: _goBack,
-      selectTerm: () =>
-          _readPageKeys[FeatureId.schedule]?.currentState?.selectScheduleTerm(),
-      connectionStatus: widget.connectionStatus,
-      onReconnect: widget.onReconnect,
-      onCompleteLogin: widget.onCompleteLogin,
-      syncStatus: _buildSyncStatus(touchRefresh ? null : refreshPage),
-    );
+    final refreshPage = _currentRefreshAction();
     final shell = PopScope<void>(
       canPop:
           _openedFeature == null && _utilityPage == null && _hubPage == null,
@@ -636,70 +625,22 @@ class _UbaaMainShellState extends WidgetNavigationState {
       },
       // 创建按钮叠在页面里；占位让浮动提示排在当前可见的创建按钮上方。
       child: UiCreateButtonHost(
-        builder: (_, createButton) => Scaffold(
-          // 保持内容父层级与 key 稳定，宽窄切换不销毁已访问页面。
-          body: UiAppBarSlot(
-            slot: _appBarSlot,
-            child: UiBusyScope(
-              busy: _pageBusy,
-              child: UiPlaceMemory(
-                values: _places,
-                onChanged: _savePlace,
-                child: Row(
-                  children: <Widget>[
-                    if (wide)
-                      homeRailScroll(context, _buildRailContent(context)),
-                    uiShellContent(
-                      maxWidth: UbaaTheme.pageMaxWidth,
-                      wide: wide,
-                      header:
-                          _selectedIndex != UiDestination.agenda.index ||
-                              _openedFeature != null ||
-                              _utilityPage != null
-                          ? header
-                          : null,
-                      body: ValueListenableBuilder<int>(
-                        valueListenable: _depthRevision,
-                        child: body,
-                        builder: (context, _, child) {
-                          final depth = atRoot
-                              ? 0
-                              : _utilityPage != null ||
-                                    (_openedFeature == null && _hubPage != null)
-                              ? 1
-                              : _readDepths[_openedFeature] ?? 1;
-                          return UiPageTransition(
-                            pageKey: (
-                              _openedFeature,
-                              _utilityPage,
-                              _hubPage,
-                              depth,
-                            ),
-                            order: depth,
-                            onBack:
-                                touchRefresh &&
-                                    !atRoot &&
-                                    widget.writeState.intent == null
-                                ? _goBack
-                                : null,
-                            child: child!,
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
+        builder: (_, createButton) => UiAppBarSlot(
+          slot: _appBarSlot,
+          isAlive: () => mounted,
+          child: UiBusyScope(
+            busy: _pageBusy,
+            child: UiPlaceMemory(
+              values: _places,
+              onChanged: _savePlace,
+              child: _buildTwoLayerShell(
+                context,
+                wide: wide,
+                touchRefresh: touchRefresh,
+                createButton: createButton,
               ),
             ),
           ),
-          floatingActionButton: createButton,
-          bottomNavigationBar: wide
-              ? null
-              : uiShellBottomBar(
-                  context,
-                  selectedIndex: _selectedIndex,
-                  onSelectTab: _selectTab,
-                ),
         ),
       ),
     );

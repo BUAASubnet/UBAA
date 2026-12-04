@@ -27,6 +27,7 @@ import 'features/cgyy/purposes.dart' show ControllerCgyyPurposes;
 import 'features/grades/queries.dart' show ControllerGrades;
 import 'features/home/sources.dart' show ControllerHomeSources;
 import 'features/profile/profile.dart' show ControllerProfile;
+import 'features/home/refresh.dart' show ControllerHomeRefresh;
 import 'features/refresh.dart' show ControllerRefresh;
 import 'features/schedule/import.dart' show ControllerScheduleImport;
 import 'features/schedule/widgets.dart' show ControllerScheduleWidgets;
@@ -73,6 +74,7 @@ class AppController extends ControllerState
     with
         ControllerLockDisplay,
         ControllerRefresh,
+        ControllerHomeRefresh,
         ControllerProgressive,
         ControllerScheduleImport,
         ControllerScheduleWidgets,

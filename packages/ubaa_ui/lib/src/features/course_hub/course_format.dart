@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../../common/state_panel.dart' show UiInlineRetry;
 import '../../shared/schedule_values.dart' show uiWeekdays;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart' show uiClock, uiDay, uiParseCampusTime;
@@ -16,6 +17,7 @@ CourseHubBucket courseHubBucket(FeatureDetail detail, DateTime now) {
   final (status, due, spoc) = switch (detail.presentation) {
     SpocAssignmentPresentation p => (p.status, p.dueTime, true),
     JudgeAssignmentPresentation p => (p.status, p.dueTime, false),
+    // structure: open-set 课程主页仅消费 SPOC 与希冀作业表现类型
     _ => (AssignmentSubmissionStatus.unknown, null, true),
   };
   final unfinished =
@@ -33,6 +35,7 @@ DateTime? courseHubDue(FeatureDetail detail) =>
     uiParseCampusTime(switch (detail.presentation) {
       SpocAssignmentPresentation p => p.dueTime,
       JudgeAssignmentPresentation p => p.dueTime,
+      // structure: open-set 课程主页仅解析 SPOC 与希冀作业截止时间
       _ => null,
     });
 
@@ -68,6 +71,7 @@ String courseHubAssignmentCourse(FeatureDetail detail) =>
     switch (detail.presentation) {
       SpocAssignmentPresentation p => p.courseName,
       JudgeAssignmentPresentation p => p.courseName,
+      // structure: open-set 课程主页仅从 SPOC 与希冀作业读取课程名称
       _ => '',
     };
 
@@ -178,3 +182,76 @@ class CourseHubCollapseHeader extends StatelessWidget {
     onTap: onTap,
   );
 }
+
+/// 把作业来源分成「正在更新」和「未加载完整」两组，避免加载期间误弹报错重试条。
+({List<String> loading, List<String> incomplete}) courseHubAssignmentNotices(
+  CourseHubSnapshot hub,
+  List<(CourseHubSource, String)> tracked,
+) {
+  final loading = <String>[];
+  final incomplete = <String>[];
+  for (final (source, label) in tracked) {
+    switch (hub.sources[source]?.state) {
+      case CourseHubSourceState.ready || CourseHubSourceState.notApplicable:
+        break;
+      case CourseHubSourceState.loading:
+        loading.add(label);
+      case CourseHubSourceState.partial ||
+          CourseHubSourceState.failed ||
+          CourseHubSourceState.notLoaded ||
+          null:
+        incomplete.add(label);
+    }
+  }
+  return (loading: loading, incomplete: incomplete);
+}
+
+/// 作业来源仍在后台更新时的轻量提示，与错误重试条区分。
+class CourseHubLoadingNotice extends StatelessWidget {
+  const CourseHubLoadingNotice({super.key, required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final color = theme.colorScheme.onSurfaceVariant;
+    return Semantics(
+      liveRegion: true,
+      child: Row(
+        children: [
+          Icon(Icons.sync, size: 18, color: color),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              message,
+              style: theme.textTheme.bodyMedium?.copyWith(color: color),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// 生成作业列表顶部的加载中与未加载完整提示行。
+List<WidgetBuilder> courseHubNoticeRows(
+  ({List<String> loading, List<String> incomplete}) notices, {
+  Future<void> Function()? onRetry,
+}) => [
+  if (notices.loading.isNotEmpty)
+    (_) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: CourseHubLoadingNotice(
+        message: '正在更新${notices.loading.join('、')}',
+      ),
+    ),
+  if (notices.incomplete.isNotEmpty)
+    (_) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: UiInlineRetry(
+        message: '${notices.incomplete.join('、')}未加载完整',
+        onRetry: onRetry == null ? null : () => onRetry(),
+      ),
+    ),
+];

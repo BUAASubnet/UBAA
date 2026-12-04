@@ -7,6 +7,7 @@ use super::{
 use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     time::Duration,
 };
@@ -42,6 +43,63 @@ pub struct OfflineRepository {
     limits: CacheLimits,
     generation: Generation,
     shared_reads: shared_read::LocalReaders,
+    pub(super) pending_accessed: HashMap<Vec<u8>, i64>,
+}
+
+const MAX_PENDING_ACCESSED: usize = 256;
+
+impl Drop for OfflineRepository {
+    fn drop(&mut self) {
+        if !self.pending_accessed.is_empty() {
+            let _ = self.flush_pending_accessed();
+        }
+    }
+}
+
+pub(crate) struct ReadBatch<'a> {
+    tx: rusqlite::Transaction<'a>,
+    crypto: &'a Crypto,
+    account: &'a str,
+    hits: Vec<(Vec<u8>, i64)>,
+    corrupt_keys: Vec<Vec<u8>>,
+}
+
+impl ReadBatch<'_> {
+    pub(crate) fn read(
+        &mut self,
+        scope: &CacheScope,
+        now: i64,
+    ) -> CacheResult<Option<CacheRecord>> {
+        scope.validate()?;
+        let key = self.crypto.index(&(self.account, &scope.query))?;
+        let Some(body) = load_body(&self.tx, &key)? else {
+            return Ok(None);
+        };
+        match decrypt_and_validate_record(self.crypto, &body, &key, scope) {
+            Ok(record) => {
+                self.hits.push((key, now));
+                Ok(Some(record))
+            }
+            Err(error) => {
+                self.corrupt_keys.push(key);
+                Err(error)
+            }
+        }
+    }
+}
+
+fn decrypt_and_validate_record(
+    crypto: &Crypto,
+    body: &[u8],
+    key: &[u8],
+    scope: &CacheScope,
+) -> CacheResult<CacheRecord> {
+    let record: CacheRecord = crypto.open(body, key)?;
+    if record.scope.query == scope.query && record.payload.matches(&scope.query) {
+        Ok(record)
+    } else {
+        Err(CacheError::Corrupt)
+    }
 }
 
 impl OfflineRepository {
@@ -58,7 +116,7 @@ impl OfflineRepository {
         validate_limits(limits)?;
         let path = files::database_path(root, account)?;
         let mut db = open_connection(&path)?;
-        let crypto = Crypto::new(key);
+        let crypto = Crypto::from(key);
         let account = account.to_ascii_lowercase();
         let generation = initialize_database(&mut db, &crypto, &account, limits)?;
         Ok(Self {
@@ -69,6 +127,7 @@ impl OfflineRepository {
             limits,
             generation,
             shared_reads: shared_read::LocalReaders::default(),
+            pending_accessed: HashMap::new(),
         })
     }
 
@@ -204,7 +263,7 @@ impl OfflineRepository {
         let key = self.crypto.index(&(&self.account, &scope.query))?;
         let tx = self
             .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .transaction_with_behavior(TransactionBehavior::Deferred)
             .map_err(CacheError::from)?;
         require_active(&load_current_control(
             &tx,
@@ -215,28 +274,101 @@ impl OfflineRepository {
         let Some(body) = load_body(&tx, &key)? else {
             return Ok(None);
         };
-        let record = self
-            .crypto
-            .open::<CacheRecord>(&body, &key)
-            .and_then(|record| {
-                if record.scope.query == scope.query && record.payload.matches(&scope.query) {
-                    Ok(record)
-                } else {
-                    Err(CacheError::Corrupt)
-                }
-            });
-        if record.is_err() {
-            tx.execute("DELETE FROM entries WHERE key=?1", [&key])
-                .map_err(CacheError::from)?;
-        } else {
-            tx.execute(
-                "UPDATE entries SET accessed=?1 WHERE key=?2",
-                params![now, key],
-            )
-            .map_err(CacheError::from)?;
+        let record = decrypt_and_validate_record(&self.crypto, &body, &key, scope);
+        drop(tx);
+        match record {
+            Ok(record) => {
+                self.record_pending_access(key, now);
+                Ok(Some(record))
+            }
+            Err(error) => {
+                let write_tx = self
+                    .db
+                    .transaction_with_behavior(TransactionBehavior::Immediate)
+                    .map_err(CacheError::from)?;
+                write_tx
+                    .execute("DELETE FROM entries WHERE key=?1", [&key])
+                    .map_err(CacheError::from)?;
+                write_tx.commit().map_err(CacheError::from)?;
+                self.pending_accessed.remove(&key);
+                Err(error)
+            }
         }
-        tx.commit().map_err(CacheError::from)?;
-        record.map(Some)
+    }
+
+    pub(crate) fn read_in_tx<T>(
+        &mut self,
+        f: impl FnOnce(&mut ReadBatch<'_>) -> CacheResult<T>,
+    ) -> CacheResult<T> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Deferred)
+            .map_err(CacheError::from)?;
+        require_active(&load_current_control(
+            &tx,
+            &self.crypto,
+            &self.account,
+            self.generation,
+        )?)?;
+        let mut batch = ReadBatch {
+            tx,
+            crypto: &self.crypto,
+            account: &self.account,
+            hits: Vec::new(),
+            corrupt_keys: Vec::new(),
+        };
+        let outcome = f(&mut batch);
+        let hits = std::mem::take(&mut batch.hits);
+        let corrupt_keys = std::mem::take(&mut batch.corrupt_keys);
+        drop(batch);
+        if !corrupt_keys.is_empty()
+            && let Ok(write_tx) = self
+                .db
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+        {
+            for key in &corrupt_keys {
+                let _ = write_tx.execute("DELETE FROM entries WHERE key=?1", [key]);
+                self.pending_accessed.remove(key);
+            }
+            let _ = write_tx.commit();
+        }
+        for (key, now) in hits {
+            self.record_pending_access(key, now);
+        }
+        outcome
+    }
+
+    fn record_pending_access(&mut self, key: Vec<u8>, now: i64) {
+        self.pending_accessed
+            .entry(key)
+            .and_modify(|existing| *existing = (*existing).max(now))
+            .or_insert(now);
+        if self.pending_accessed.len() >= MAX_PENDING_ACCESSED {
+            let _ = self.flush_pending_accessed();
+        }
+    }
+
+    pub(super) fn flush_pending_accessed(&mut self) -> CacheResult<()> {
+        if self.pending_accessed.is_empty() {
+            return Ok(());
+        }
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(CacheError::from)?;
+        if require_active(&load_current_control(
+            &tx,
+            &self.crypto,
+            &self.account,
+            self.generation,
+        )?)
+        .is_err()
+        {
+            self.pending_accessed.clear();
+            return Ok(());
+        }
+        flush_pending_accessed_in_tx(&tx, &mut self.pending_accessed)?;
+        tx.commit().map_err(CacheError::from)
     }
 
     /// 发布已校验的领域内容；较旧修订和退出前的任务永远不能落盘。
@@ -360,11 +492,14 @@ impl OfflineRepository {
                 account: &self.account,
                 limits: self.limits,
                 now,
+                pending_accessed: &self.pending_accessed,
             },
             &key,
             &record,
             shared_read::ReadStamp::for_record(ticket, &record),
         )?;
+        self.pending_accessed.remove(&key);
+        flush_pending_accessed_in_tx(&tx, &mut self.pending_accessed)?;
         tx.commit().map_err(CacheError::from)?;
         Ok(if preserve {
             CachePublication::Preserved
@@ -469,6 +604,7 @@ impl OfflineRepository {
         tx.execute("DELETE FROM requests", [])
             .map_err(CacheError::from)?;
         if clear {
+            self.pending_accessed.clear();
             tx.execute("DELETE FROM entries", [])
                 .map_err(CacheError::from)?;
             tx.execute("DELETE FROM readback_hints", [])
@@ -476,6 +612,28 @@ impl OfflineRepository {
         }
         tx.commit().map_err(CacheError::from)
     }
+
+    #[cfg(test)]
+    pub(crate) fn decrypt_count(&self) -> usize {
+        self.crypto.decrypt_count()
+    }
+}
+
+fn flush_pending_accessed_in_tx(
+    db: &Connection,
+    pending_accessed: &mut HashMap<Vec<u8>, i64>,
+) -> CacheResult<()> {
+    if pending_accessed.is_empty() {
+        return Ok(());
+    }
+    let mut stmt = db
+        .prepare_cached("UPDATE entries SET accessed = MAX(accessed, ?1) WHERE key = ?2")
+        .map_err(CacheError::from)?;
+    for (key, accessed) in pending_accessed.drain() {
+        stmt.execute(params![accessed, key])
+            .map_err(CacheError::from)?;
+    }
+    Ok(())
 }
 
 fn write_record(
@@ -697,7 +855,7 @@ fn initialize_database(
     if version != 0 && version != CACHE_SCHEMA_VERSION {
         return Err(CacheError::UnsupportedVersion);
     }
-    db.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA synchronous=FULL; PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF;").map_err(CacheError::from)?;
+    db.execute_batch("PRAGMA journal_mode=DELETE; PRAGMA synchronous=NORMAL; PRAGMA secure_delete=ON; PRAGMA temp_store=MEMORY; PRAGMA trusted_schema=OFF;").map_err(CacheError::from)?;
     db.pragma_update(
         None,
         "max_page_count",
@@ -729,6 +887,8 @@ pub use rebuild::CacheRecovery;
 
 mod invalidation;
 
+#[cfg(test)]
+pub(super) use invalidation::invalidate_entry_decrypt_calls;
 pub use invalidation::{CacheInvalidation, CacheInvalidationReport};
 
 mod readback;

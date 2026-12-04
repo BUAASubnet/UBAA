@@ -17,7 +17,7 @@ impl BridgeClient {
             let mut guard=tokio::select! {
                 biased;
                 interruption=transfer.control.cancelled()=>return Err(if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst){disposed_error()}else{error(interruption)}),
-                guard=self.inner.lock()=>guard,
+                guard=self.inner.lane(crate::api::read_pool::PrimaryLane::Bhpan)=>guard?,
             };
             if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err(disposed_error());
@@ -55,7 +55,7 @@ impl BridgeClient {
             let mut guard=tokio::select! {
                 biased;
                 interruption=transfer.control.cancelled()=>return Err(if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst){disposed_error()}else{error(interruption)}),
-                guard=self.inner.lock()=>guard,
+                guard=self.inner.lane(crate::api::read_pool::PrimaryLane::Bhpan)=>guard?,
             };
             if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst) {
                 return Err(disposed_error());

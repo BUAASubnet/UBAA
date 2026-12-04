@@ -678,6 +678,26 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeSharedAccount scope,
   });
 
+  static Future<BridgeClassroomSlidePdfReceipt> exportClassroomSlidesPdf({
+    required List<String> imagePaths,
+    required String destPath,
+  }) => RustLib.instance.api.crateApiClientBridgeClientExportClassroomSlidesPdf(
+    imagePaths: imagePaths,
+    destPath: destPath,
+  );
+
+  static Future<BridgeClassroomSlidePdfReceipt>
+  exportClassroomSlidesPdfWithProgress({
+    required List<String> imagePaths,
+    required String destPath,
+    required BridgeClassroomSlideExportProgressHandle progress,
+  }) => RustLib.instance.api
+      .crateApiClientBridgeClientExportClassroomSlidesPdfWithProgress(
+        imagePaths: imagePaths,
+        destPath: destPath,
+        progress: progress,
+      );
+
   /// 用户主动分享完整诊断时读取默认遮蔽的 HTTP 记录，不用于遥测或普通错误展示。
   String exportRawDiagnostics();
 
@@ -1048,6 +1068,27 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeCgyySubmitReservationRequest request,
   });
 
+  static Future<BridgeClassroomSlideExportPlan> prepareClassroomSlideExport({
+    required List<String> urls,
+    required String workDir,
+  }) => RustLib.instance.api
+      .crateApiClientBridgeClientPrepareClassroomSlideExport(
+        urls: urls,
+        workDir: workDir,
+      );
+
+  static Future<BridgeClassroomSlideExportPlan>
+  prepareClassroomSlideExportWithProgress({
+    required List<String> urls,
+    required String workDir,
+    required BridgeClassroomSlideExportProgressHandle progress,
+  }) => RustLib.instance.api
+      .crateApiClientBridgeClientPrepareClassroomSlideExportWithProgress(
+        urls: urls,
+        workDir: workDir,
+        progress: progress,
+      );
+
   Future<BridgeWriteIntent> prepareEvaluationSubmitCourses({
     required BridgeEvaluationSubmitCoursesRequest request,
   });
@@ -1104,6 +1145,15 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 已取消、会话或上游错误时不返回材料。
   Future<BridgeCgyyLockDisplay> readCgyyLockDisplay({
     required BridgeCgyyLockDisplayLease lease,
+  });
+
+  /// 仅使用账号密码重建当前账号的 i 北航原生会话，不修改已有 CAS 会话。
+  ///
+  /// # Errors
+  /// 输入无效、客户端已销毁或原生重认证失败时返回稳定错误。
+  Future<void> reauthenticateIbuaa({
+    required String username,
+    required String password,
   });
 
   /// 校验所需路线并在完成后归还客户端锁。

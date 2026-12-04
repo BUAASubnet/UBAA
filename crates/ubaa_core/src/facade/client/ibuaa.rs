@@ -41,6 +41,44 @@ impl UbaaClient {
         self.ibuaa.clear_now()
     }
 
+    /// 仅使用账号密码重建当前已核实账号的 i 北航原生会话，不修改已有 CAS 会话。
+    ///
+    /// # Errors
+    /// 输入无效、未登录、路线账号不一致、共享账号代次冲突、操作取消或原生认证失败时返回安全错误。
+    pub async fn reauthenticate_ibuaa(&mut self, input: crate::domain::LoginInput) -> Result<()> {
+        self.direct_runtime.ensure_primary_client()?;
+        self.guard_latest_session_ownership()?;
+        self.check_school_requests()?;
+        if input.username.trim().is_empty() || input.password.expose_secret().is_empty() {
+            return Err(crate::error::UbaaError::invalid_input(
+                "用户名和密码不能为空",
+            ));
+        }
+        let (runtime, current_account) = match (
+            self.direct_runtime.account_name(),
+            self.webvpn_runtime.account_name(),
+        ) {
+            (None, None) => {
+                return Err(crate::error::UbaaError::authentication_required(
+                    "当前未登录，请先登录后重试",
+                ));
+            }
+            (Some(direct), Some(webvpn)) if !direct.eq_ignore_ascii_case(webvpn) => {
+                return Err(crate::error::UbaaError::authentication_required(
+                    "路线会话账号不一致，请重新登录",
+                )
+                .with_auth_reason(crate::error::AuthReason::IdentityMismatch));
+            }
+            (Some(account), _) => (&self.direct_runtime, account.to_owned()),
+            (None, Some(account)) => (&self.webvpn_runtime, account.to_owned()),
+        };
+        let ibuaa = self.ibuaa.clone();
+        ibuaa
+            .reauthenticate_with_password(runtime, &current_account, &input)
+            .await
+            .map_err(crate::error::UbaaError::for_facade)
+    }
+
     /// 为确定性测试启用 i 北航，沿用会话存储的配置目录。
     #[cfg(feature = "test-contract")]
     #[doc(hidden)]

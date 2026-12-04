@@ -17,7 +17,9 @@ impl UbaaClient {
         &mut self,
         request: LibraryLoanRenewRequest,
     ) -> RoutedResult<LibraryLoanRenewResult> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::Library, None)?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Library, None)
+            .await?;
         self.library_loan_renew_resolved(request, resolution).await
     }
 
@@ -30,8 +32,9 @@ impl UbaaClient {
         request: LibraryLoanRenewRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<LibraryLoanRenewResult> {
-        let resolution =
-            self.resolve_write_route(ReadonlyFeature::Library, Some(expected_route))?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Library, Some(expected_route))
+            .await?;
         self.library_loan_renew_resolved(request, resolution).await
     }
 

@@ -67,12 +67,16 @@ impl BridgeClient {
         year: Option<String>,
     ) -> Result<BridgeHealthCloudPage, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::HealthCloud))
+                .await?;
             let client = guard.as_mut().ok_or_else(disposed_error)?;
             let result = client
                 .health_cloud_page(year.as_deref())
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(result.resolution.mode);
             Ok(BridgeHealthCloudPage {
                 years: result
                     .data

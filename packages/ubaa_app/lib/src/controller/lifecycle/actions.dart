@@ -416,9 +416,14 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
   }
 
   @internal
-  void internalNotify() => internalAutomaticSchoolAction(() {
+  void internalNotify() => _notify(syncHome: true);
+
+  @internal
+  void internalNotifyWithoutHomeSync() => _notify(syncHome: false);
+
+  void _notify({required bool syncHome}) => internalAutomaticSchoolAction(() {
     internalCancelStaleSigninScan?.call();
-    internalSyncHome();
+    if (syncHome) internalSyncHome();
     internalLockDisplay?.validate();
     for (final service in internalRequiredRecoveryServices.values) {
       service.validateScopes();

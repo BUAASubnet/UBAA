@@ -339,13 +339,13 @@ impl OfflineRepository {
         else {
             return Ok(None);
         };
-        project_imported_schedule(record, scope, now)
+        project_imported_schedule(&record, scope, now)
     }
 }
 
-/// 用精确查询自己的观察修订与时间投影完整导入，可供已持有事务的调用者使用。
-pub(super) fn project_imported_schedule(
-    mut record: CacheRecord,
+/// 借用已解密的 `ImportedSchedules` 记录投影指定周次或学期视图，避免重复解密或克隆全量向量。
+pub(crate) fn project_imported_schedule(
+    record: &CacheRecord,
     scope: CacheScope,
     now: i64,
 ) -> CacheResult<Option<CacheRecord>> {
@@ -385,14 +385,16 @@ pub(super) fn project_imported_schedule(
         return Ok(None);
     };
     let (source_at, revision) = value.observation(&scope.query);
-    record.fetched_at = source_at;
-    record.last_attempt_at = source_at;
-    record.last_verified_at = source_at;
-    record.revision = revision;
-    record.last_attempt_succeeded = true;
-    record.scope = scope;
-    record.payload = payload;
-    Ok(Some(record))
+    Ok(Some(CacheRecord {
+        scope,
+        payload,
+        fetched_at: source_at,
+        last_attempt_at: source_at,
+        last_verified_at: source_at,
+        last_attempt_succeeded: true,
+        revision,
+        completeness: record.completeness,
+    }))
 }
 #[cfg(test)]
 mod tests;

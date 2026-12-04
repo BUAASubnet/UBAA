@@ -530,24 +530,31 @@ class _ClassroomCell extends StatelessWidget {
   );
 }
 
-class _ClassroomPinnedName extends AnimatedWidget {
+class _ClassroomPinnedName extends StatelessWidget {
   const _ClassroomPinnedName({
     required this.controller,
     required this.width,
     required this.child,
-  }) : super(listenable: controller);
+  });
   final ScrollController controller;
   final double width;
   final Widget child;
   @override
   Widget build(BuildContext context) => Positioned(
-    left: controller.hasClients ? controller.offset : 0,
+    left: 0,
     top: 0,
     bottom: 0,
     width: width,
-    child: ColoredBox(
-      color: Theme.of(context).colorScheme.surface,
-      child: child,
+    child: AnimatedBuilder(
+      animation: controller,
+      builder: (context, child) => Transform.translate(
+        offset: Offset(controller.hasClients ? controller.offset : 0, 0),
+        child: child,
+      ),
+      child: ColoredBox(
+        color: Theme.of(context).colorScheme.surface,
+        child: child,
+      ),
     ),
   );
 }
@@ -661,10 +668,12 @@ extension on String {
   String? get ifEmptyNull => isEmpty ? null : this;
 }
 
+final _classroomHmPattern = RegExp(r'^(\d{1,2}):(\d{2})');
+
 /// 当前所在节次；课间返回下一节，晚于最后一节返回 null。
 int? _currentSection(DateTime now) {
   int? minutes(String? value) {
-    final match = RegExp(r'^(\d{1,2}):(\d{2})').firstMatch(value ?? '');
+    final match = _classroomHmPattern.firstMatch(value ?? '');
     if (match == null) return null;
     return int.parse(match[1]!) * 60 + int.parse(match[2]!);
   }

@@ -1,0 +1,526 @@
+use super::*;
+use crate::domain::agenda::*;
+use chrono::{NaiveDate, NaiveTime, Weekday};
+pub(super) fn t(raw: &str) -> AgendaTime {
+    AgendaTime::new(raw.parse().unwrap())
+}
+fn d(raw: &str) -> NaiveDate {
+    raw.parse().unwrap()
+}
+#[test]
+fn 清除在同一事务核对另一句柄新增的未同步数量() {
+    let root = crate::test_tmp::test_temp_dir("ubaa_core_agenda").unwrap();
+    let alias = "0123456789abcdef0123456789abcdef";
+    let one = AgendaStore::open(&root, alias).unwrap();
+    let two = AgendaStore::open(&root, alias).unwrap();
+    let first = event();
+    let second = event();
+    one.create(first.clone()).unwrap();
+    let observed = one.unsynced_count().unwrap();
+    two.create(second.clone()).unwrap();
+    assert_eq!(
+        one.clear_local_data_if_unsynced(observed),
+        Err(crate::cache::CacheError::InvalidInput)
+    );
+    assert!(one.get(first.id).unwrap().is_some());
+    assert!(two.get(second.id).unwrap().is_some());
+    assert_eq!(one.clear_local_data_if_unsynced(2).unwrap(), 2);
+    assert_eq!(two.unsynced_count().unwrap(), 0);
+    drop((one, two));
+}
+pub(super) fn event() -> AgendaItem {
+    AgendaItem::new(
+        AgendaContent {
+            kind: AgendaKind::Event,
+            title: "合成日程".into(),
+            location: None,
+            notes: None,
+            color: None,
+            start: Some(t("2026-01-31T09:00:00+08:00")),
+            end: Some(t("2026-01-31T10:00:00+08:00")),
+            all_day: false,
+            due: None,
+            course_key: None,
+            course_name: None,
+        },
+        t("2026-01-01T00:00:00+08:00"),
+    )
+}
+#[test]
+fn monthly_skips_nonexistent_dates_and_keeps_shanghai() {
+    let mut item = event();
+    item.rrule = Some("FREQ=MONTHLY;COUNT=3".into());
+    let rows = expand_agenda(&item, d("2026-01-01"), d("2026-06-01")).unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|r| r.content.start.unwrap().datetime.date_naive())
+            .collect::<Vec<_>>(),
+        vec![d("2026-01-31"), d("2026-03-31"), d("2026-05-31")]
+    );
+    assert!(
+        rows.iter()
+            .all(|r| r.content.start.unwrap().timezone == chrono_tz::Asia::Shanghai)
+    );
+}
+#[test]
+fn teaching_even_weeks_and_holiday() {
+    let rule = teaching_week_rule(
+        d("2026-02-23"),
+        1,
+        8,
+        TeachingWeekPattern::Even,
+        Weekday::Wed,
+        NaiveTime::from_hms_opt(9, 0, 0).unwrap(),
+        &[d("2026-03-18")],
+    )
+    .unwrap();
+    let mut item = event();
+    let duration = item.content.end.unwrap().datetime - item.content.start.unwrap().datetime;
+    item.content.start = Some(rule.start);
+    item.content.end = Some(AgendaTime::new(rule.start.datetime + duration));
+    item.rrule = Some(rule.rrule);
+    item.exdates = rule.exdates;
+    let rows = expand_agenda(&item, d("2026-02-01"), d("2026-05-01")).unwrap();
+    assert_eq!(
+        rows.iter()
+            .map(|r| r.content.start.unwrap().datetime.date_naive())
+            .collect::<Vec<_>>(),
+        vec![d("2026-03-04"), d("2026-04-01"), d("2026-04-15")]
+    );
+}
+pub(super) fn root() -> crate::test_tmp::TestTempDir {
+    crate::test_tmp::test_temp_dir("ubaa_core_agenda_plaintext").unwrap()
+}
+pub(super) const ACCOUNT: &str = "00000000000000000000000000000001";
+#[test]
+fn persistent_account_data_survives_reopen() {
+    let root = root();
+    let item = event();
+    let id = item.id;
+    let store = AgendaStore::open(&root, ACCOUNT).unwrap();
+    store.create(item.clone()).unwrap();
+    drop(store);
+    let store = AgendaStore::open(&root, ACCOUNT).unwrap();
+    assert_eq!(store.get(id).unwrap(), Some(item));
+}
+struct OpenedStore {
+    store: AgendaStore,
+    _temp: crate::test_tmp::TestTempDir,
+}
+
+impl std::ops::Deref for OpenedStore {
+    type Target = AgendaStore;
+
+    fn deref(&self) -> &Self::Target {
+        &self.store
+    }
+}
+
+fn opened() -> OpenedStore {
+    let temp = root();
+    let store = AgendaStore::open(temp.path(), ACCOUNT).unwrap();
+    OpenedStore { store, _temp: temp }
+}
+fn repeated() -> AgendaItem {
+    let mut i = event();
+    i.rrule = Some("FREQ=DAILY;COUNT=5".into());
+    i
+}
+#[test]
+fn future_split_preserves_count_and_completion() {
+    let store = opened();
+    let item = repeated();
+    let id = item.id;
+    store.create(item.clone()).unwrap();
+    store
+        .complete(
+            id,
+            Some(t("2026-02-03T09:00:00+08:00")),
+            true,
+            t("2026-02-03T10:00:00+08:00"),
+        )
+        .unwrap();
+    let mut content = item.content.clone();
+    content.start = Some(t("2026-02-02T11:00:00+08:00"));
+    content.end = Some(t("2026-02-02T12:00:00+08:00"));
+    content.title = "后半段".into();
+    let new = store
+        .edit(
+            id,
+            AgendaEditScope::ThisAndFuture,
+            Some(t("2026-02-02T09:00:00+08:00")),
+            content,
+            item.rrule,
+            t("2026-02-04T00:00:00+08:00"),
+        )
+        .unwrap()
+        .unwrap();
+    let rows = store.query(d("2026-01-01"), d("2026-03-01")).unwrap();
+    assert_eq!(rows.len(), 5);
+    assert!(
+        store
+            .get(id)
+            .unwrap()
+            .unwrap()
+            .rrule
+            .unwrap()
+            .contains("UNTIL=20260202T005959Z")
+    );
+    assert_eq!(rows.iter().filter(|r| r.item_id == new).count(), 3);
+    assert!(
+        rows.iter()
+            .find(|r| r.recurrence_id == "2026-02-03T11:00:00+08:00")
+            .unwrap()
+            .completed_at
+            .is_some()
+    );
+}
+#[test]
+fn single_edit_moves_into_query_single_delete_excludes_and_all_delete_tombstones() {
+    let store = opened();
+    let item = repeated();
+    let id = item.id;
+    store.create(item.clone()).unwrap();
+    let mut content = item.content.clone();
+    content.start = Some(t("2026-01-15T09:00:00+08:00"));
+    content.end = Some(t("2026-01-15T11:00:00+08:00"));
+    store
+        .edit(
+            id,
+            AgendaEditScope::This,
+            Some(t("2026-02-01T09:00:00+08:00")),
+            content,
+            item.rrule,
+            t("2026-02-05T00:00:00+08:00"),
+        )
+        .unwrap();
+    let rows = store.query(d("2026-01-15"), d("2026-01-16")).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert!(rows[0].overridden);
+    store
+        .delete(
+            id,
+            AgendaEditScope::This,
+            Some(t("2026-02-01T09:00:00+08:00")),
+            t("2026-02-06T00:00:00+08:00"),
+        )
+        .unwrap();
+    assert_eq!(
+        store.query(d("2026-01-15"), d("2026-01-16")).unwrap().len(),
+        0
+    );
+    store
+        .delete(
+            id,
+            AgendaEditScope::All,
+            None,
+            t("2026-02-07T00:00:00+08:00"),
+        )
+        .unwrap();
+    assert!(store.get(id).unwrap().unwrap().deleted_at.is_some());
+    assert_eq!(
+        store.query(d("2026-01-01"), d("2026-03-01")).unwrap().len(),
+        0
+    );
+}
+#[test]
+fn overlay_reopen_uses_local_incomplete_and_clear_is_tombstone() {
+    let store = opened();
+    let now = t("2026-02-01T00:00:00+08:00");
+    let key = SchoolAgendaKey {
+        source: "spoc".into(),
+        upstream_id: "synthetic-1".into(),
+    };
+    let overlay = SchoolAgendaOverlay {
+        key: key.clone(),
+        completed_at: None,
+        completion_override: true,
+        hidden: false,
+        note: Some("本地重新挂起".into()),
+        updated_at: now,
+        deleted_at: None,
+        locally_modified: false,
+    };
+    store.set_overlay(overlay, now).unwrap();
+    let value = store.overlay(&key).unwrap().unwrap();
+    assert!(!value.effective_completed(true));
+    assert!(value.locally_modified);
+    store
+        .clear_overlay(&key, t("2026-02-02T00:00:00+08:00"))
+        .unwrap();
+    let value = store.overlay(&key).unwrap().unwrap();
+    assert!(value.deleted_at.is_some());
+    assert!(value.effective_completed(true));
+}
+#[test]
+fn tombstones_keep_unsynced_and_purge_only_synced_after_180_days() {
+    let store = opened();
+    let deleted = t("2026-02-01T00:00:00+08:00");
+    for synced in [false, true] {
+        let item = event();
+        let id = item.id;
+        store.create(item).unwrap();
+        store
+            .delete(id, AgendaEditScope::All, None, deleted)
+            .unwrap();
+        let key = SchoolAgendaKey {
+            source: "spoc".into(),
+            upstream_id: format!("synthetic-{synced}"),
+        };
+        store.clear_overlay(&key, deleted).unwrap();
+        if synced {
+            // 同步确认尚无生产入口，仅在合成存储中准备已确认状态。
+            store
+                .access(true, true, |data| {
+                    data.items.get_mut(&id).unwrap().locally_modified = false;
+                    for overlay in data.overlays.values_mut() {
+                        if overlay.key == key {
+                            overlay.locally_modified = false;
+                        }
+                    }
+                    Ok(())
+                })
+                .unwrap();
+        }
+    }
+    let cutoff = AgendaTime::new(deleted.datetime + chrono::Duration::days(180));
+    assert_eq!(store.purge_tombstones(cutoff).unwrap(), 0);
+    assert_eq!(
+        store
+            .purge_tombstones(AgendaTime::new(
+                cutoff.datetime + chrono::Duration::seconds(1)
+            ))
+            .unwrap(),
+        2
+    );
+    assert_eq!(store.unsynced_count().unwrap(), 2);
+    assert_eq!(
+        store
+            .purge_tombstones(t("2030-01-01T00:00:00+08:00"))
+            .unwrap(),
+        0
+    );
+    store
+        .access(true, false, |data| {
+            assert_eq!(data.items.len(), 1);
+            assert_eq!(data.overlays.len(), 1);
+            assert!(
+                data.items
+                    .values()
+                    .all(|v| v.locally_modified && v.deleted_at.is_some())
+            );
+            assert!(
+                data.overlays
+                    .values()
+                    .all(|v| v.locally_modified && v.deleted_at.is_some())
+            );
+            Ok(())
+        })
+        .unwrap();
+}
+#[test]
+fn accounts_routes_logout_and_cache_rebuild_are_independent() {
+    use crate::facade::{
+        CacheCompleteness, CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
+        ConnectionMode, OfflineRepository,
+    };
+    let root = root();
+    let item = event();
+    let id = item.id;
+    let store = AgendaStore::open(&root, ACCOUNT).unwrap();
+    store.create(item.clone()).unwrap();
+    let second = AgendaStore::open(&root, "00000000000000000000000000000002").unwrap();
+    assert!(second.get(id).unwrap().is_none());
+    let mut cache = OfflineRepository::open(
+        &root,
+        ACCOUNT,
+        CacheKey::new([1; 32]),
+        CacheLimits {
+            soft_bytes: 1024,
+            hard_bytes: 4096 * 8,
+        },
+    )
+    .unwrap();
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        let ticket = cache
+            .begin_read(CacheScope {
+                route,
+                query: CacheQuery::ScheduleToday {
+                    date: "2026-01-31".into(),
+                },
+            })
+            .unwrap();
+        cache
+            .publish(
+                &ticket,
+                CachePayload::Today(Vec::new()),
+                1,
+                CacheCompleteness::Complete,
+            )
+            .unwrap();
+        assert!(store.get(id).unwrap().is_some());
+    }
+    cache.deactivate().unwrap();
+    store.deactivate().unwrap();
+    let reopened = AgendaStore::open(&root, ACCOUNT).unwrap();
+    assert_eq!(reopened.get(id), Err(CacheError::Inactive));
+    store.activate().unwrap();
+    assert_eq!(reopened.get(id).unwrap(), Some(item));
+    cache.activate().unwrap();
+    cache.clear_for_reopen().unwrap();
+    OfflineRepository::clear_or_rebuild(
+        &root,
+        ACCOUNT,
+        CacheKey::new([1; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap();
+    assert!(reopened.get(id).unwrap().is_some());
+    assert_eq!(store.unsynced_count().unwrap(), 1);
+    assert_eq!(store.clear_local_data().unwrap(), 1);
+    assert!(reopened.get(id).unwrap().is_none());
+}
+#[test]
+fn failed_update_is_atomic_and_independent_connections_do_not_lose_updates() {
+    let root = root();
+    let item = repeated();
+    let id = item.id;
+    let first = AgendaStore::open(&root, ACCOUNT).unwrap();
+    let second = AgendaStore::open(&root, ACCOUNT).unwrap();
+    first.create(item.clone()).unwrap();
+    let mut bad = item.content.clone();
+    bad.title.clear();
+    assert!(
+        first
+            .edit(
+                id,
+                AgendaEditScope::All,
+                None,
+                bad,
+                None,
+                t("2026-02-01T00:00:00+08:00")
+            )
+            .is_err()
+    );
+    assert_eq!(first.get(id).unwrap(), Some(item));
+    let other = event();
+    let other_id = other.id;
+    second.create(other).unwrap();
+    first
+        .complete(
+            id,
+            Some(t("2026-02-01T09:00:00+08:00")),
+            true,
+            t("2026-02-02T00:00:00+08:00"),
+        )
+        .unwrap();
+    assert!(first.get(other_id).unwrap().is_some());
+    first
+        .complete(
+            id,
+            Some(t("2026-02-01T09:00:00+08:00")),
+            false,
+            t("2026-02-03T00:00:00+08:00"),
+        )
+        .unwrap();
+    let rows = second.query(d("2026-02-01"), d("2026-02-02")).unwrap();
+    assert!(rows[0].completed_at.is_none());
+}
+#[test]
+fn all_day_exclusive_end_and_modern_dst_dates() {
+    let mut item = event();
+    item.content.start = Some(t("2026-03-07T00:00:00+08:00"));
+    item.content.end = Some(t("2026-03-09T00:00:00+08:00"));
+    item.content.all_day = true;
+    item.rrule = Some("FREQ=WEEKLY;COUNT=3".into());
+    assert_eq!(
+        expand_agenda(&item, d("2026-03-08"), d("2026-03-09"))
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        expand_agenda(&item, d("2026-03-09"), d("2026-03-10"))
+            .unwrap()
+            .len(),
+        0
+    );
+    let rows = expand_agenda(&item, d("2026-03-01"), d("2026-03-31")).unwrap();
+    assert_eq!(rows.len(), 3);
+    assert!(
+        rows.iter()
+            .all(|r| r.content.start.unwrap().datetime.offset().local_minus_utc() == 8 * 3600)
+    );
+}
+#[test]
+fn exdate_until_and_override_moved_outside_range() {
+    let mut item = repeated();
+    item.rrule = Some("FREQ=DAILY;UNTIL=20260202T010000Z".into());
+    item.exdates.insert(t("2026-02-01T09:00:00+08:00"));
+    let mut moved = item.content.clone();
+    moved.start = Some(t("2026-03-01T09:00:00+08:00"));
+    moved.end = Some(t("2026-03-01T10:00:00+08:00"));
+    item.overrides
+        .insert("2026-02-02T09:00:00+08:00".into(), moved);
+    assert_eq!(
+        expand_agenda(&item, d("2026-01-31"), d("2026-02-03"))
+            .unwrap()
+            .len(),
+        1
+    );
+    assert_eq!(
+        expand_agenda(&item, d("2026-03-01"), d("2026-03-02"))
+            .unwrap()
+            .len(),
+        1
+    );
+}
+#[test]
+fn teaching_odd_every_and_range_validation() {
+    let time = NaiveTime::from_hms_opt(9, 0, 0).unwrap();
+    for (pattern, expected) in [
+        (TeachingWeekPattern::Odd, 2),
+        (TeachingWeekPattern::Every, 3),
+    ] {
+        let rule =
+            teaching_week_rule(d("2026-02-23"), 1, 3, pattern, Weekday::Mon, time, &[]).unwrap();
+        let mut item = event();
+        item.content.end = Some(AgendaTime::new(
+            rule.start.datetime + chrono::Duration::hours(1),
+        ));
+        item.content.start = Some(rule.start);
+        item.rrule = Some(rule.rrule);
+        assert_eq!(
+            expand_agenda(&item, d("2026-02-01"), d("2026-04-01"))
+                .unwrap()
+                .len(),
+            expected
+        );
+    }
+    assert!(
+        teaching_week_rule(
+            d("2026-02-24"),
+            1,
+            3,
+            TeachingWeekPattern::Every,
+            Weekday::Mon,
+            time,
+            &[]
+        )
+        .is_err()
+    );
+    assert!(
+        teaching_week_rule(
+            d("2026-02-23"),
+            1,
+            1,
+            TeachingWeekPattern::Even,
+            Weekday::Mon,
+            time,
+            &[]
+        )
+        .is_err()
+    );
+}
+
+mod persistence;

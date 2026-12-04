@@ -1,4 +1,3 @@
-import 'dart:convert';
 import '../feature/presentation.dart';
 import '../feature/schedule/widget_snapshot.dart';
 import 'presentation.dart';
@@ -33,19 +32,44 @@ String? _display(String? value) =>
 
 class _Segments {
   List<_Row>? rows = [];
-  String? previous;
+  _Row? previous;
   void add(int from, _Row Function() state) {
     if (rows == null) return;
     final value = state();
-    final encoded = jsonEncode(value);
-    if (previous == encoded) return;
-    previous = encoded;
+    if (previous != null && _sameMap(previous!, value)) return;
+    previous = value;
     if (rows!.length == 2000) {
       rows = null;
       return;
     }
     rows!.add({'from': from, ...value});
   }
+}
+
+bool _sameValue(Object? a, Object? b) {
+  if (identical(a, b)) return true;
+  if (a is Map<String, Object?> && b is Map<String, Object?>) {
+    return _sameMap(a, b);
+  }
+  if (a is List && b is List) {
+    if (a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (!_sameValue(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  return a == b;
+}
+
+bool _sameMap(Map<String, Object?> a, Map<String, Object?> b) {
+  if (identical(a, b)) return true;
+  if (a.length != b.length) return false;
+  for (final entry in a.entries) {
+    if (!b.containsKey(entry.key) || !_sameValue(entry.value, b[entry.key])) {
+      return false;
+    }
+  }
+  return true;
 }
 
 class _Coverage {

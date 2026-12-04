@@ -82,11 +82,15 @@ class _AgendaEditorState extends State<AgendaEditor> {
   String initialTime(AgendaTime? value, DateTime fallback) => value == null
       ? '${agendaDate(fallback)} ${fallback.hour.toString().padLeft(2, '0')}:${fallback.minute.toString().padLeft(2, '0')}'
       : '${value.rfc3339.substring(0, 10)} ${value.rfc3339.substring(11, 16)}';
+  static final _dateTimeInputPattern = RegExp(
+    r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$',
+  );
+
   DateTime parse(String key) {
     final value = _fields[key]!.text.trim();
     final date = DateTime.tryParse(value.replaceFirst(' ', 'T'));
     if (date == null ||
-        !RegExp(r'^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$').hasMatch(value) ||
+        !_dateTimeInputPattern.hasMatch(value) ||
         initialTime(null, date) != value)
       throw const FormatException('时间格式应为 YYYY-MM-DD HH:mm');
     return date;
@@ -545,6 +549,16 @@ class _AgendaEditorState extends State<AgendaEditor> {
     );
   }
 
+  Widget _kindSelector() => SegmentedButton<AgendaKind>(
+    showSelectedIcon: false,
+    segments: const [
+      ButtonSegment(value: AgendaKind.event, label: Text('日程')),
+      ButtonSegment(value: AgendaKind.task, label: Text('待办')),
+    ],
+    selected: {_kind},
+    onSelectionChanged: _busy ? null : (v) => setState(() => _kind = v.single),
+  );
+
   @override
   Widget build(BuildContext context) {
     final now = widget.now;
@@ -554,16 +568,7 @@ class _AgendaEditorState extends State<AgendaEditor> {
         widget.scope == AgendaEditScope.thisOccurrence;
     final title = widget.item == null ? '新建事项' : '编辑事项';
     final fields = <Widget>[
-      SegmentedButton<AgendaKind>(
-        segments: const [
-          ButtonSegment(value: AgendaKind.event, label: Text('日程')),
-          ButtonSegment(value: AgendaKind.task, label: Text('待办')),
-        ],
-        selected: {_kind},
-        onSelectionChanged: _busy
-            ? null
-            : (v) => setState(() => _kind = v.single),
-      ),
+      _kindSelector(),
       const SizedBox(height: 20),
       text('title', '标题', content?.title ?? '', required: true),
       if (_kind == AgendaKind.event)

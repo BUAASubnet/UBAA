@@ -79,7 +79,10 @@ impl BridgeClient {
         scans: bool,
     ) -> Result<Vec<BridgePrintDocument>, BridgeError> {
         catch_panic(async {
-            let mut g = self.inner.lock().await;
+            let mut g = self
+                .inner
+                .lane(crate::api::read_pool::PrimaryLane::CloudPrint)
+                .await?;
             let rows = g
                 .as_mut()
                 .ok_or_else(|| disposed_error())?
@@ -106,7 +109,10 @@ impl BridgeClient {
 
     pub async fn cloud_print_preview(&self, id: String, page: u32) -> Result<Vec<u8>, BridgeError> {
         catch_panic(async {
-            let mut g = self.inner.lock().await;
+            let mut g = self
+                .inner
+                .lane(crate::api::read_pool::PrimaryLane::CloudPrint)
+                .await?;
             g.as_mut()
                 .ok_or_else(|| disposed_error())?
                 .cloud_print_preview(&id, page)
@@ -119,7 +125,10 @@ impl BridgeClient {
 
     pub async fn cloud_print_scan(&self, id: String) -> Result<Vec<u8>, BridgeError> {
         catch_panic(async {
-            let mut g = self.inner.lock().await;
+            let mut g = self
+                .inner
+                .lane(crate::api::read_pool::PrimaryLane::CloudPrint)
+                .await?;
             g.as_mut()
                 .ok_or_else(|| disposed_error())?
                 .cloud_print_scan(&id)
@@ -132,7 +141,10 @@ impl BridgeClient {
 
     pub async fn cloud_print_scan_pdf(&self, ids: Vec<String>) -> Result<Vec<u8>, BridgeError> {
         catch_panic(async {
-            let mut g = self.inner.lock().await;
+            let mut g = self
+                .inner
+                .lane(crate::api::read_pool::PrimaryLane::CloudPrint)
+                .await?;
             g.as_mut()
                 .ok_or_else(|| disposed_error())?
                 .cloud_print_scan_pdf(ids)
@@ -149,7 +161,10 @@ impl BridgeClient {
         ids: Vec<String>,
     ) -> Result<Vec<Option<BridgeError>>, BridgeError> {
         catch_panic(async {
-            let mut g = self.inner.lock().await;
+            let mut g = self
+                .inner
+                .lane(crate::api::read_pool::PrimaryLane::CloudPrint)
+                .await?;
             let results = g
                 .as_mut()
                 .ok_or_else(|| disposed_error())?
@@ -208,7 +223,10 @@ impl BridgeClient {
                     name: file.name,
                 })
                 .collect();
-            let mut g = self.inner.lock().await;
+            let mut g = self
+                .inner
+                .lane(crate::api::read_pool::PrimaryLane::CloudPrint)
+                .await?;
             let results = g
                 .as_mut()
                 .ok_or_else(|| disposed_error())?
@@ -231,7 +249,10 @@ impl BridgeClient {
 
     pub async fn cloud_print_stations(&self) -> Result<Vec<BridgePrintStation>, BridgeError> {
         catch_panic(async {
-            let mut g = self.inner.lock().await;
+            let mut g = self
+                .inner
+                .lane(crate::api::read_pool::PrimaryLane::CloudPrint)
+                .await?;
             let rows = g
                 .as_mut()
                 .ok_or_else(|| disposed_error())?
@@ -261,7 +282,10 @@ impl BridgeClient {
         page: u32,
     ) -> Result<BridgePrintRecords, BridgeError> {
         catch_panic(async {
-            let mut g = self.inner.lock().await;
+            let mut g = self
+                .inner
+                .lane(crate::api::read_pool::PrimaryLane::CloudPrint)
+                .await?;
             let kind = match kind {
                 BridgePrintRecordKind::Print => 1,
                 BridgePrintRecordKind::Copy => 2,

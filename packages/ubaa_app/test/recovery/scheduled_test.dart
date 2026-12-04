@@ -41,7 +41,15 @@ void main() {
           ),
         ),
       );
-      addTearDown(controller.dispose);
+      addTearDown(() async {
+        final recoveries = controller.internalRequiredRecoveryServices.values
+            .toList();
+        controller.dispose();
+        await controller.internalDisposeBackendOnce(backend);
+        for (final recovery in recoveries) {
+          await recovery.settlement;
+        }
+      });
       await controller.initialize();
       await controller.recoverSession();
       await until(
@@ -88,7 +96,15 @@ void main() {
           ),
         ),
       );
-      addTearDown(controller.dispose);
+      addTearDown(() async {
+        final recoveries = controller.internalRequiredRecoveryServices.values
+            .toList();
+        controller.dispose();
+        await controller.internalDisposeBackendOnce(backend);
+        for (final recovery in recoveries) {
+          await recovery.settlement;
+        }
+      });
       await controller.initialize();
       await controller.recoverSession();
       await until(
@@ -133,7 +149,15 @@ void main() {
         ),
       ),
     );
-    addTearDown(controller.dispose);
+    addTearDown(() async {
+      final recoveries = controller.internalRequiredRecoveryServices.values
+          .toList();
+      controller.dispose();
+      await controller.internalDisposeBackendOnce(backend);
+      for (final recovery in recoveries) {
+        await recovery.settlement;
+      }
+    });
     await controller.initialize();
     await controller.recoverSession();
     for (var revision = 0; revision < 2; revision++) {
@@ -173,7 +197,15 @@ void main() {
         backend: backend,
         localAccountStore: await support.savedAccounts(),
       );
-      addTearDown(controller.dispose);
+      addTearDown(() async {
+        final recoveries = controller.internalRequiredRecoveryServices.values
+            .toList();
+        controller.dispose();
+        await controller.internalDisposeBackendOnce(backend);
+        for (final recovery in recoveries) {
+          await recovery.settlement;
+        }
+      });
       await controller.initialize();
       await controller.recoverSession(refreshHomeAfter: false);
       await controller.refreshHome(only: [FeatureId.judge]);
@@ -198,7 +230,15 @@ void main() {
       backend: backend,
       localAccountStore: await support.savedAccounts(),
     );
-    addTearDown(controller.dispose);
+    addTearDown(() async {
+      final recoveries = controller.internalRequiredRecoveryServices.values
+          .toList();
+      controller.dispose();
+      await controller.internalDisposeBackendOnce(backend);
+      for (final recovery in recoveries) {
+        await recovery.settlement;
+      }
+    });
     await controller.initialize();
     await controller.recoverSession();
     await until(controller, backend, () => backend.tasks.isNotEmpty);
@@ -216,7 +256,15 @@ void main() {
       backend: backend,
       localAccountStore: await support.savedAccounts(),
     );
-    addTearDown(controller.dispose);
+    addTearDown(() async {
+      final recoveries = controller.internalRequiredRecoveryServices.values
+          .toList();
+      controller.dispose();
+      await controller.internalDisposeBackendOnce(backend);
+      for (final recovery in recoveries) {
+        await recovery.settlement;
+      }
+    });
     await controller.initialize();
     await controller.recoverSession(refreshHomeAfter: false);
     final result = await controller.loadCgyyPurposes();
@@ -242,7 +290,15 @@ void main() {
           ),
         ),
       );
-      addTearDown(controller.dispose);
+      addTearDown(() async {
+        final recoveries = controller.internalRequiredRecoveryServices.values
+            .toList();
+        controller.dispose();
+        await controller.internalDisposeBackendOnce(backend);
+        for (final recovery in recoveries) {
+          await recovery.settlement;
+        }
+      });
       await controller.initialize();
       await controller.recoverSession();
       await until(controller, backend, () => backend.tasks.length == 2);
@@ -272,7 +328,15 @@ void main() {
       backend: backend,
       localAccountStore: await support.savedAccounts(),
     );
-    addTearDown(controller.dispose);
+    addTearDown(() async {
+      final recoveries = controller.internalRequiredRecoveryServices.values
+          .toList();
+      controller.dispose();
+      await controller.internalDisposeBackendOnce(backend);
+      for (final recovery in recoveries) {
+        await recovery.settlement;
+      }
+    });
     await controller.initialize();
     await controller.recoverSession();
     await until(
@@ -307,7 +371,15 @@ void main() {
       backend: backend,
       localAccountStore: await support.savedAccounts(),
     );
-    addTearDown(controller.dispose);
+    addTearDown(() async {
+      final recoveries = controller.internalRequiredRecoveryServices.values
+          .toList();
+      controller.dispose();
+      await controller.internalDisposeBackendOnce(backend);
+      for (final recovery in recoveries) {
+        await recovery.settlement;
+      }
+    });
     await controller.initialize();
     await controller.recoverSession();
     await until(
@@ -336,7 +408,15 @@ void main() {
         ),
       ),
     );
-    addTearDown(controller.dispose);
+    addTearDown(() async {
+      final recoveries = controller.internalRequiredRecoveryServices.values
+          .toList();
+      controller.dispose();
+      await controller.internalDisposeBackendOnce(backend);
+      for (final recovery in recoveries) {
+        await recovery.settlement;
+      }
+    });
     await controller.initialize();
     await controller.recoverSession();
     await until(

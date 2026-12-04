@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:clock/clock.dart' as system_clock;
 import 'package:flutter/foundation.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'equality.dart';
 
 part 'projection.dart';
 part 'sources.dart';
@@ -61,6 +62,7 @@ final class HomeCoordinator {
   int _scheduleRevision = 0;
   bool _forceDayReads = false;
   bool _scheduled = false, _projecting = false, _dirtyProjection = false;
+  bool _inSchedule = false;
   bool _projected = false;
   List<HomeTodo> _todos = const [];
   Object? _projectionFailure;
@@ -126,7 +128,7 @@ final class HomeCoordinator {
     final nextContentScope = contentScope ?? owner;
     final newContentScope = nextContentScope != _contentScope;
     final newEpoch = epoch != _epoch;
-    final contentChanged = !mapEquals(snapshots, _snapshots);
+    final contentChanged = !sameHomeInputs(_snapshots, snapshots);
     final signinChanged =
         snapshots[FeatureId.signin] != _snapshots[FeatureId.signin];
     final agendaChanged = agenda != _agenda;
@@ -169,7 +171,7 @@ final class HomeCoordinator {
       _todos = _todos.map((todo) => todo.withoutSigninAction()).toList();
     }
     _blocked = blocked;
-    _snapshots = Map.of(snapshots);
+    if (contentChanged) _snapshots = _copyHomeSnapshots(snapshots);
     if (newOwner || newEpoch) {
       _ygdkAutoRetriedForWeek = false;
       _recoveredWeekPending = false;
@@ -186,25 +188,24 @@ final class HomeCoordinator {
       _timer = null;
     }
     if (newOwner || resumed) _restoreWeek();
-    if (_active && _readDays) _restoreVisibleDay();
+    if (_active &&
+        _readDays &&
+        (newOwner ||
+            resumed ||
+            newEpoch ||
+            daysReady ||
+            scheduleChanged ||
+            contentChanged ||
+            _cachedDayTasks.isEmpty)) {
+      _restoreVisibleDay();
+    }
     final projectionInputsChanged =
         newOwner || newEpoch || contentChanged || agendaChanged || resumed;
     if (projectionInputsChanged || unblocked) {
       _agenda = agenda;
       _dirtyProjection = true;
       // 其他来源重算不改变签到资格；读取范围或签到来源变化才撤销旧操作。
-      if ((newEpoch || signinChanged) &&
-          _todos.any(
-            (todo) => todo.signinAction != null || todo.signin != null,
-          )) {
-        _todos = _todos
-            .map(
-              (todo) => todo.signinAction == null && todo.signin == null
-                  ? todo
-                  : todo.withoutSigninAction(),
-            )
-            .toList();
-      }
+      if (newEpoch || signinChanged) _clearTodoSigninActions();
     }
     if (projectionInputsChanged ||
         blockingChanged ||
@@ -216,6 +217,28 @@ final class HomeCoordinator {
       _state = _compose();
       _schedule();
     }
+  }
+
+  Map<FeatureId, FeatureSnapshot> _copyHomeSnapshots(
+    Map<FeatureId, FeatureSnapshot> snapshots,
+  ) => {
+    for (final feature in homeRelevantFeatures)
+      if (snapshots[feature] case final snapshot?) feature: snapshot,
+  };
+
+  void _clearTodoSigninActions() {
+    if (!_todos.any(
+      (todo) => todo.signinAction != null || todo.signin != null,
+    )) {
+      return;
+    }
+    _todos = _todos
+        .map(
+          (todo) => todo.signinAction == null && todo.signin == null
+              ? todo
+              : todo.withoutSigninAction(),
+        )
+        .toList();
   }
 
   bool _updateScheduleSource() {
@@ -255,29 +278,34 @@ final class HomeCoordinator {
       _scheduled = false;
       if (_disposed) return;
       _now = clock();
-      if (_active && !_blocked) {
-        _syncRecoveredWeekIfOnline();
-        if (_canRefreshSchedule) {
-          unawaited(_load(HomeSupplement.currentWeek, force: true));
-        }
-        if (_online) {
-          for (final source in HomeSupplement.values) {
-            if (!_supplementEnabled(source)) continue;
-            if (_weeklySchedule && source == HomeSupplement.currentWeek) {
-              continue;
-            }
-            if (_supplementAttempts.add(source)) unawaited(_load(source));
+      _inSchedule = true;
+      try {
+        if (_active && !_blocked) {
+          _syncRecoveredWeekIfOnline();
+          if (_canRefreshSchedule) {
+            unawaited(_load(HomeSupplement.currentWeek, force: true));
           }
-        }
-        if (_readDays) _restoreVisibleDay();
-        if (_online && _readDays) {
-          for (final date in _scheduleDates()) {
-            if (_dayAttempts.add(date)) {
-              unawaited(_loadDay(date, force: _forceDayReads));
+          if (_online) {
+            for (final source in HomeSupplement.values) {
+              if (!_supplementEnabled(source)) continue;
+              if (_weeklySchedule && source == HomeSupplement.currentWeek) {
+                continue;
+              }
+              if (_supplementAttempts.add(source)) unawaited(_load(source));
             }
           }
+          if (_readDays) _restoreVisibleDay();
+          if (_online && _readDays) {
+            for (final date in _scheduleDates()) {
+              if (_dayAttempts.add(date)) {
+                unawaited(_loadDay(date, force: _forceDayReads));
+              }
+            }
+          }
+          if (_dirtyProjection && !_projecting) unawaited(_project());
         }
-        if (_dirtyProjection && !_projecting) unawaited(_project());
+      } finally {
+        _inSchedule = false;
       }
       _publish();
     });
@@ -325,7 +353,9 @@ final class HomeCoordinator {
 
   void _publish() {
     if (_disposed) return;
-    _state = _compose();
+    final next = _compose();
+    if (sameHomeState(_state, next)) return;
+    _state = next;
     changed();
   }
 

@@ -118,18 +118,77 @@ void main() {
     expect(last.result.evidence!.complete, isFalse);
     expect(last.result.evidence!.savedForOffline, isFalse);
   });
+
+  test('评教渐进扫描多个中间批次只读取一次旧缓存，不重复全表重读', () async {
+    final cache = _CountingCache();
+    api.overrideCache = cache;
+    addTearDown(() => api.overrideCache = null);
+
+    final client = _MultiBatchEvaluationClient();
+    final backend = BridgeBackend(client, configDirectory: '/synthetic');
+    await backend.openOfflineAccount(account, List.filled(32, 5));
+    final task = (await backend.beginFeatureRead(
+      FeatureId.evaluation,
+      const FeatureQuery(),
+    ))!;
+
+    while (true) {
+      final batch = await task.next();
+      if (batch.finished) break;
+    }
+    expect(cache.readEvaluationCalls, 1);
+  });
 }
 
 class _Api implements RustLibApi {
+  BridgeOfflineCache? overrideCache;
+
   @override
   Future<BridgeOfflineCache> crateApiOfflineBridgeOfflineCacheOpen({
     required String configDir,
     required String accountId,
     required String expectedIdentity,
     required List<int> key,
-  }) async => _Cache();
+  }) async => overrideCache ?? _Cache();
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _CountingCache extends _Cache {
+  int readEvaluationCalls = 0;
+
+  @override
+  Future<BridgeCachedEvaluationRecord?> readEvaluation({
+    required BridgeConnectionMode route,
+  }) async {
+    readEvaluationCalls++;
+    return super.readEvaluation(route: route);
+  }
+}
+
+class _MultiBatchEvaluationClient extends EvaluationClient {
+  @override
+  BridgeEvaluationScanBatch batch(int step) => BridgeEvaluationScanBatch(
+    refresh: BridgeEvaluationRefresh(
+      data: step < 4
+          ? BridgeEvaluationCoursesResponse(
+              courses: step == 0 ? [] : [fixtures.online.courses.first],
+              progress: const BridgeEvaluationProgress(
+                totalCourses: 2,
+                evaluatedCourses: 0,
+                pendingCourses: 2,
+              ),
+            )
+          : fixtures.online,
+      route: fixtures.decision,
+      fetchedAt: 100,
+      complete: step >= 4,
+      savedForOffline: step >= 4 && persistent,
+      preservedPrevious: step < 4,
+    ),
+    completedCourseLists: step,
+    finished: step >= 4,
+  );
 }
 
 class _Cache implements BridgeOfflineCache {

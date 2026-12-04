@@ -103,9 +103,12 @@ impl UbaaClient {
             resolution,
             query.read(self.runtime_for(resolution.mode)).await
         );
-        let data = refresh.read_result(self.finish_routed(resolution, result))?;
+        let data = refresh
+            .read_result_async(self.finish_routed(resolution, result))
+            .await?;
         refresh
-            .finish_shared(data, true, Clone::clone, Ok)
+            .finish_shared_async(data, true, Clone::clone, Ok)
+            .await
             .map(|value| value.result)
     }
 
@@ -117,7 +120,8 @@ impl UbaaClient {
         query: AcademicQuery,
     ) -> Result<OfflineRefresh<CachePayload>, OfflineReadError> {
         let mut refresh =
-            Self::prepare_resolved_cached_refresh(cache, resolution, query.cache_query())?;
+            Self::prepare_resolved_cached_refresh_async(cache, resolution, query.cache_query())
+                .await?;
         let network = self.network_control();
         let result = network
             .run_read(
@@ -131,13 +135,16 @@ impl UbaaClient {
             OfflineReadError::Read(super::routing::routed_error(error, resolution))
         })?;
         self.guard_latest_routed().map_err(OfflineReadError::Read)?;
-        let data = refresh.read_result(
-            result
-                .map(|data| Routed { data, resolution })
-                .map_err(|error| super::routing::routed_error(error, resolution)),
-        )?;
+        let data = refresh
+            .read_result_async(
+                result
+                    .map(|data| Routed { data, resolution })
+                    .map_err(|error| super::routing::routed_error(error, resolution)),
+            )
+            .await?;
         refresh
-            .finish_shared(data, true, Clone::clone, Ok)
+            .finish_shared_async(data, true, Clone::clone, Ok)
+            .await
             .map(|value| value.result)
     }
 }

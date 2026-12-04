@@ -11,8 +11,10 @@ import 'colors.dart' show ScheduleCourseColors;
 import 'week_picker.dart' show AcademicWeekDialog;
 import '../../shared/dialogs/sheet.dart' show showUiSheet;
 import '../academic/terms.dart' show AcademicTermDialog;
+import '../../shared/app_bar_slot.dart' show UiAppBarSlot;
 import '../../shared/schedule_values.dart' show uiIsWeeklyScheduleQuery;
 import '../../shared/layout/page_transition.dart' show UiPageTransition;
+import '../../shared/layout/period_switcher.dart' show UiPeriodSwitcher;
 
 enum _ScheduleAutoStage { terms, weeks, week }
 
@@ -57,8 +59,9 @@ class ScheduleFlowState extends State<ScheduleFlow> {
 
   /// 按缓存学期先行展示时的在线核对代次；用户自行选择或缓存范围变化后失效。
   int _termCheck = 0;
-  String? _weeksTerm, _metadataAttempt, _reportedTitle;
+  String? _weeksTerm, _metadataAttempt, _reportedTitle, _publishedTermLabel;
   FeatureResult? _weeks;
+  final _termTitles = <String, String>{};
   final _downloadAttempts = <String>{};
   final _courseColors = <String, ScheduleCourseColors>{};
 
@@ -76,6 +79,7 @@ class ScheduleFlowState extends State<ScheduleFlow> {
     if (old.epoch != widget.epoch) {
       _generation++;
       _termCheck++;
+      _termTitles.clear();
       _downloadAttempts.clear();
       _courseColors.clear();
       _weeks = null;
@@ -119,6 +123,7 @@ class ScheduleFlowState extends State<ScheduleFlow> {
     _expected = null;
     _started = true;
     if (clearPrompt) _selectionNeeded = false;
+    if (mounted) _syncTermSlot();
     if (notify && mounted) setState(() {});
   }
 
@@ -149,8 +154,71 @@ class ScheduleFlowState extends State<ScheduleFlow> {
               }.contains(widget.snapshot.status))) &&
       _sameQuery(widget.snapshot.readContext?.query, widget.query);
 
+  @override
+  void deactivate() {
+    if (_publishedTermLabel != null) {
+      _publishedTermLabel = null;
+      UiAppBarSlot.publish(context, FeatureId.schedule, null);
+    }
+    super.deactivate();
+  }
+
+  void _recordTermTitles(List<FeatureDetail> details) {
+    for (final d in details) {
+      if (d.presentation case TermPresentation(
+        :final code,
+      ) when code.trim().isNotEmpty && d.title.trim().isNotEmpty) {
+        _termTitles[code] = d.title.trim();
+      }
+    }
+  }
+
+  void _syncTermSlot() {
+    final term =
+        widget.query?.term ??
+        _weeksTerm ??
+        _currentTerm(widget.snapshot.details);
+    final label =
+        widget.visible &&
+            widget.loadTerms != null &&
+            _automatic == null &&
+            term != null
+        ? _termTitles[term]
+        : null;
+    if (label == _publishedTermLabel) return;
+    _publishedTermLabel = label;
+    UiAppBarSlot.publish(
+      context,
+      FeatureId.schedule,
+      label == null
+          ? null
+          : Tooltip(
+              message: '选择学期',
+              child: TextButton.icon(
+                onPressed: selectTerm,
+                iconAlignment: IconAlignment.end,
+                icon: const Icon(Icons.arrow_drop_down),
+                label: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 140),
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ),
+            ),
+    );
+  }
+
   void _sync() {
-    if (!widget.visible || widget.onQuery == null || _selectingTerm) return;
+    if (!widget.visible) {
+      _syncTermSlot();
+      return;
+    }
+    if (_settled) _recordTermTitles(widget.snapshot.details);
+    _syncTermSlot();
+    if (widget.onQuery == null || _selectingTerm) return;
     if (!_started && widget.query == null) {
       _started = true;
       _automatic = _ScheduleAutoStage.terms;
@@ -184,53 +252,10 @@ class ScheduleFlowState extends State<ScheduleFlow> {
                   widget.query,
                 )))) {
       setState(() => _automatic = null);
+      _syncTermSlot();
     }
     if (_automatic != null && _sameQuery(_expected, widget.query) && _settled) {
-      if (_automatic == _ScheduleAutoStage.terms) {
-        final term = _currentTerm(widget.snapshot.details);
-        if (widget.snapshot.status == FeatureLoadStatus.loading) {
-          // 在线核对未完成：完整缓存能确定唯一当前学期时先展示该学期，
-          // 另行核对学校当前学期，不一致再改选；否则等待核对，避免旧默认值抢先。
-          final loader = widget.loadTerms;
-          if (term == null || !_hasSavedRead || loader == null) return;
-          unawaited(_verifyTerm(loader, term, ++_termCheck));
-        } else if (term == null) {
-          _needSelection(null);
-          return;
-        }
-        _automatic = _ScheduleAutoStage.weeks;
-        _request(
-          FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
-        );
-        return;
-      }
-      final term = widget.query!.term!;
-      final current = _weekCandidates(
-        term,
-      ).where((d) => (d.presentation! as WeekPresentation).current).toList();
-      final choice = current.length == 1 ? current.single : null;
-      final number = choice == null
-          ? null
-          : (choice.presentation! as WeekPresentation).number;
-      if (number == null ||
-          _weekCandidates(term)
-                  .where(
-                    (d) =>
-                        (d.presentation! as WeekPresentation).number == number,
-                  )
-                  .length !=
-              1) {
-        _needSelection(term);
-        return;
-      }
-      _automatic = _ScheduleAutoStage.week;
-      _request(
-        FeatureQuery(
-          view: FeatureQueryView.scheduleWeek,
-          term: term,
-          week: number,
-        ),
-      );
+      _advanceAutomatic();
       return;
     }
     final query = widget.query;
@@ -249,6 +274,51 @@ class ScheduleFlowState extends State<ScheduleFlow> {
       _reportedTitle = title;
       widget.onTitle?.call(title);
     }
+  }
+
+  void _advanceAutomatic() {
+    if (_automatic == _ScheduleAutoStage.terms) {
+      final term = _currentTerm(widget.snapshot.details);
+      if (widget.snapshot.status == FeatureLoadStatus.loading) {
+        // 在线核对未完成：完整缓存能确定唯一当前学期时先展示该学期，
+        // 另行核对学校当前学期，不一致再改选；否则等待核对，避免旧默认值抢先。
+        final loader = widget.loadTerms;
+        if (term == null || !_hasSavedRead || loader == null) return;
+        unawaited(_verifyTerm(loader, term, ++_termCheck));
+      } else if (term == null) {
+        _needSelection(null);
+        return;
+      }
+      _automatic = _ScheduleAutoStage.weeks;
+      _request(FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term));
+      return;
+    }
+    final term = widget.query!.term!;
+    final current = _weekCandidates(
+      term,
+    ).where((d) => (d.presentation! as WeekPresentation).current).toList();
+    final choice = current.length == 1 ? current.single : null;
+    final number = choice == null
+        ? null
+        : (choice.presentation! as WeekPresentation).number;
+    if (number == null ||
+        _weekCandidates(term)
+                .where(
+                  (d) => (d.presentation! as WeekPresentation).number == number,
+                )
+                .length !=
+            1) {
+      _needSelection(term);
+      return;
+    }
+    _automatic = _ScheduleAutoStage.week;
+    _request(
+      FeatureQuery(
+        view: FeatureQueryView.scheduleWeek,
+        term: term,
+        week: number,
+      ),
+    );
   }
 
   /// 唯一且可查询的学校当前学期；缺失或歧义时为 null。
@@ -277,6 +347,8 @@ class ScheduleFlowState extends State<ScheduleFlow> {
       return; // 核对失败保留缓存课表，学期面板仍可手动重试。
     }
     if (!mounted || check != _termCheck || result.error != null) return;
+    _recordTermTitles(result.details);
+    _syncTermSlot();
     final online = _currentTerm(result.details);
     if (online == null ||
         online == cached ||
@@ -477,7 +549,13 @@ class ScheduleFlowState extends State<ScheduleFlow> {
             (widget.snapshot.status == FeatureLoadStatus.stale &&
                 widget.snapshot.error != null &&
                 !_hasSavedRead));
-    if (firstFrame || (_automatic != null && !failed)) {
+    final autoWeekReady =
+        _automatic == _ScheduleAutoStage.week &&
+        _sameQuery(_expected, widget.query) &&
+        (_settled ||
+            (widget.snapshot.status == FeatureLoadStatus.stale &&
+                _sameQuery(widget.snapshot.readContext?.query, widget.query)));
+    if (firstFrame || (_automatic != null && !failed && !autoWeekReady)) {
       return const RefreshViewport(child: LoadingPlaceholder());
     }
     final indexQuery = {
@@ -527,55 +605,38 @@ class ScheduleFlowState extends State<ScheduleFlow> {
     final goPrev = goWeek(prevWeek), goNext = goWeek(nextWeek);
 
     final weekHeader = Padding(
-      // 紧贴标题栏：周次切换与上方的学期选择在视觉上是同一组控件。
-      padding: UbaaTheme.pageInsets(context, top: 0, bottom: 0),
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            tooltip: '上一周',
-            icon: const Icon(Icons.chevron_left),
-            onPressed: goPrev,
-          ),
-          Flexible(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(8),
-              onTap: term == null ? null : () => _openWeekDialog(context, term),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 6,
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        _headerWeek?.title ??
-                            (currentWeekNum != null
-                                ? '第$currentWeekNum周'
-                                : '选择周次'),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(fontWeight: FontWeight.w500),
-                      ),
+      // 紧贴标题栏：周次切换与上方的学期选择统一采用 12px 控件风格。
+      padding: UbaaTheme.pageInsets(context, top: 4, bottom: 4),
+      child: UiPeriodSwitcher(
+        prevTooltip: '上一周',
+        nextTooltip: '下一周',
+        onPrev: goPrev,
+        onNext: goNext,
+        centerChild: InkWell(
+          borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+          onTap: term == null ? null : () => _openWeekDialog(context, term),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    _headerWeek?.title ??
+                        (currentWeekNum != null ? '第$currentWeekNum周' : '选择周次'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w500,
                     ),
-                    const SizedBox(width: 4),
-                    const Icon(Icons.arrow_drop_down, size: 20),
-                  ],
+                  ),
                 ),
-              ),
+                const SizedBox(width: 4),
+                const Icon(Icons.arrow_drop_down, size: 20),
+              ],
             ),
           ),
-          IconButton(
-            visualDensity: VisualDensity.compact,
-            tooltip: '下一周',
-            icon: const Icon(Icons.chevron_right),
-            onPressed: goNext,
-          ),
-        ],
+        ),
       ),
     );
 

@@ -17,11 +17,24 @@ class BhpanCreateMenu extends StatefulWidget {
 
 class _BhpanCreateMenuState extends State<BhpanCreateMenu>
     with SingleTickerProviderStateMixin {
-  late final _controller = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 180),
-  );
+  late final AnimationController _controller;
+  late final CurvedAnimation _curve;
+  late final Animation<Offset> _slide;
   bool get _open => _controller.status != AnimationStatus.dismissed;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 180),
+    );
+    _curve = CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic);
+    _slide = Tween(
+      begin: const Offset(0, .3),
+      end: Offset.zero,
+    ).animate(_curve);
+  }
 
   @override
   void didUpdateWidget(covariant BhpanCreateMenu old) {
@@ -31,6 +44,7 @@ class _BhpanCreateMenuState extends State<BhpanCreateMenu>
 
   @override
   void dispose() {
+    _curve.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -45,10 +59,6 @@ class _BhpanCreateMenuState extends State<BhpanCreateMenu>
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final curve = CurvedAnimation(
-      parent: _controller,
-      curve: Curves.easeOutCubic,
-    );
     Widget option(String label, IconData icon, VoidCallback? action, Key key) =>
         Padding(
           padding: const EdgeInsets.only(bottom: 12),
@@ -73,7 +83,7 @@ class _BhpanCreateMenuState extends State<BhpanCreateMenu>
                 behavior: HitTestBehavior.opaque,
                 onTap: _controller.reverse,
                 child: ColoredBox(
-                  color: colors.scrim.withValues(alpha: .18 * curve.value),
+                  color: colors.scrim.withValues(alpha: .18 * _curve.value),
                 ),
               ),
             ),
@@ -86,12 +96,9 @@ class _BhpanCreateMenuState extends State<BhpanCreateMenu>
               children: [
                 if (_open)
                   FadeTransition(
-                    opacity: curve,
+                    opacity: _curve,
                     child: SlideTransition(
-                      position: Tween(
-                        begin: const Offset(0, .3),
-                        end: Offset.zero,
-                      ).animate(curve),
+                      position: _slide,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.end,
                         children: [
@@ -117,7 +124,7 @@ class _BhpanCreateMenuState extends State<BhpanCreateMenu>
                   key: const ValueKey('bhpan-create'),
                   tooltip: _open ? '收起' : '上传或新建',
                   onPressed: widget.enabled ? _toggle : null,
-                  open: curve,
+                  open: _curve,
                 ),
               ],
             ),

@@ -16,20 +16,31 @@ Future<void> mount(
   Future<void> Function(List<FeatureId>) save, {
   ValueChanged<String>? onOpened,
   ReadHealthCloud? healthCloudRead,
+  Map<String, String> placePreferences = const {},
+  Future<void> Function(String, String)? onSavePlacePreference,
+  AccountScope? scope,
 }) async {
+  final shell = ShellFixture(
+    user: UserSummary(username: account),
+    snapshots: {
+      for (final f in FeatureId.values)
+        f: FeatureSnapshot(feature: f, status: FeatureLoadStatus.empty),
+    },
+    onLoadRecentFeatures: load,
+    onSaveRecentFeatures: save,
+    onFeatureOpened: onOpened,
+    healthCloudRead: healthCloudRead,
+    placePreferences: placePreferences,
+    onSavePlacePreference: onSavePlacePreference,
+  ).build();
   await tester.pumpWidget(
     MaterialApp(
-      home: ShellFixture(
-        user: UserSummary(username: account),
-        snapshots: {
-          for (final f in FeatureId.values)
-            f: FeatureSnapshot(feature: f, status: FeatureLoadStatus.empty),
-        },
-        onLoadRecentFeatures: load,
-        onSaveRecentFeatures: save,
-        onFeatureOpened: onOpened,
-        healthCloudRead: healthCloudRead,
-      ).build(),
+      home: scope == null
+          ? shell
+          : AccountScopeScope(
+              controls: AccountScopeControls(scope: scope),
+              child: shell,
+            ),
     ),
   );
   await tester.pumpAndSettle();
@@ -47,6 +58,7 @@ void main() {
       () async => [FeatureId.exam],
       (_) async {},
       onOpened: opened.add,
+      placePreferences: const {UiPlaceKeys.homeShortcuts: 'exam'},
     );
     final entry = find.byKey(const ValueKey('recent-exam'));
     expect(opened, isEmpty);
@@ -199,6 +211,8 @@ void main() {
     await tester.pumpAndSettle();
     pending.complete([FeatureId.grades, FeatureId.exam, FeatureId.spoc]);
     await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
     expect(home(tester).recentFeatures, [
       FeatureId.exam,
       FeatureId.grades,
@@ -223,5 +237,111 @@ void main() {
     expect(home(tester).recentFeatures, [FeatureId.grades, FeatureId.spoc]);
     expect(find.byTooltip('返回'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('首页默认展示按学生类别固定的 4 项高频快捷入口且不随访问漂移', (tester) async {
+    Future<List<String>> shortcutKeys() async => tester
+        .widgetList<InkWell>(
+          find.descendant(
+            of: find.byType(HomeView),
+            matching: find.byType(InkWell),
+          ),
+        )
+        .map((w) => w.key)
+        .whereType<ValueKey<String>>()
+        .map((k) => k.value)
+        .where((v) => v.startsWith('recent-'))
+        .toList();
+
+    await mount(
+      tester,
+      'undergrad',
+      () async => [FeatureId.exam, FeatureId.spoc],
+      (_) async {},
+      scope: const AccountScope(academic: StudentKind.undergraduate),
+    );
+    expect(await shortcutKeys(), [
+      'recent-schedule',
+      'recent-bykc',
+      'recent-classroom',
+      'recent-grades',
+    ]);
+
+    home(tester).onFeatureTap(FeatureId.exam);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(await shortcutKeys(), [
+      'recent-schedule',
+      'recent-bykc',
+      'recent-classroom',
+      'recent-grades',
+    ]);
+
+    await mount(
+      tester,
+      'grad',
+      () async => const [],
+      (_) async {},
+      scope: const AccountScope(academic: StudentKind.graduate),
+    );
+    expect(await shortcutKeys(), [
+      'recent-schedule',
+      'recent-classroom',
+      'recent-grades',
+      'recent-exam',
+    ]);
+  });
+
+  testWidgets('首页支持从全量功能与校园服务中自定义最多 4 个快捷入口，保存与恢复默认均持久化', (tester) async {
+    final saved = <(String, String)>[];
+    final opened = <String>[];
+    await mount(
+      tester,
+      'custom',
+      () async => const [],
+      (_) async {},
+      onOpened: opened.add,
+      onSavePlacePreference: (key, value) async => saved.add((key, value)),
+    );
+
+    await tester.tap(find.byTooltip('自定义快捷入口'));
+    await tester.pumpAndSettle();
+    expect(find.text('自定义快捷入口'), findsOneWidget);
+
+    for (final id in ['schedule', 'bykc', 'classroom', 'grades']) {
+      final option = find.byKey(ValueKey('shortcut-option-$id'));
+      await tester.ensureVisible(option);
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+    }
+    for (final id in ['ihome', 'bhpan', 'grades', 'exam']) {
+      final option = find.byKey(ValueKey('shortcut-option-$id'));
+      await tester.ensureVisible(option);
+      await tester.tap(option);
+      await tester.pumpAndSettle();
+    }
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+
+    expect(saved.last, (UiPlaceKeys.homeShortcuts, 'ihome,bhpan,grades,exam'));
+    expect(find.byKey(const ValueKey('recent-ihome')), findsOneWidget);
+    expect(find.byKey(const ValueKey('recent-bhpan')), findsOneWidget);
+    expect(find.byKey(const ValueKey('recent-grades')), findsOneWidget);
+    expect(find.byKey(const ValueKey('recent-exam')), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('recent-bhpan')));
+    await tester.pumpAndSettle();
+    expect(opened, ['bhpan']);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('自定义快捷入口'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('恢复默认'));
+    await tester.pumpAndSettle();
+    expect(saved.last, (UiPlaceKeys.homeShortcuts, ''));
+    expect(find.byKey(const ValueKey('recent-schedule')), findsOneWidget);
+    expect(find.byKey(const ValueKey('recent-bykc')), findsOneWidget);
   });
 }

@@ -101,6 +101,62 @@ void main() {
     await tester.dragFrom(rect.center, const Offset(100, 0));
     await tester.pumpAndSettle();
     expect(playback.state.value.position, greaterThan(Duration.zero));
+    await tester.pump(const Duration(seconds: 4));
+  });
+
+  testWidgets('控件自动隐藏后点击视频可重新唤起与隐藏，长按倍速与上下滑动不误唤起', (tester) async {
+    final fixture = await ClassroomFixture.load();
+    final capability = MemoryVideoPlaybackCapability(
+      duration: const Duration(minutes: 10),
+    );
+    setViewport(tester, width: 420, height: 900);
+    await pumpClassroom(
+      tester,
+      ClassroomPlayerPage(
+        access: fixture.access(playback: capability),
+        courseId: fixture.data.courseId,
+        courseTitle: fixture.data.title,
+        session: fixture.period(ClassroomStatus.replay),
+      ),
+    );
+    final controls = find.byType(ClassroomPlayerControls);
+    final opacityFinder = find.descendant(
+      of: controls,
+      matching: find.byType(AnimatedOpacity),
+    );
+    double opacity() => tester.widget<AnimatedOpacity>(opacityFinder).opacity;
+    final rect = tester.getRect(controls);
+
+    await tester.pump(const Duration(seconds: 4));
+    expect(opacity(), 0);
+
+    await tester.tapAt(rect.center);
+    await tester.pump();
+    expect(opacity(), 1);
+
+    await tester.tapAt(rect.center);
+    await tester.pump();
+    expect(opacity(), 0);
+
+    final longPress = await tester.startGesture(
+      Offset(rect.right - 40, rect.center.dy),
+    );
+    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 50));
+    await longPress.up();
+    await tester.pumpAndSettle();
+    expect(opacity(), 0);
+
+    await tester.dragFrom(
+      Offset(rect.left + 40, rect.center.dy - 20),
+      const Offset(0, 80),
+    );
+    await tester.pumpAndSettle();
+    expect(opacity(), 0);
+
+    await tester.tapAt(rect.center);
+    await tester.pump();
+    expect(opacity(), 1);
+    await tester.pump(const Duration(seconds: 4));
   });
 
   testWidgets('1000 条逐字稿虚拟列表仅挂载可见项且支持搜索跳转', (tester) async {

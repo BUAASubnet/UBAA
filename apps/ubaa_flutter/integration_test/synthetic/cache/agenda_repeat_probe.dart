@@ -84,7 +84,7 @@ Future<void> probeAgendaRepeat(WidgetTester tester, String directory) async {
               scopeKey: alias,
               route: ConnectionMode.direct,
               term: 'synthetic',
-              now: DateTime(2026, 11, 5, 9),
+              display: AgendaDisplayOptions(now: DateTime(2026, 11, 5, 9)),
               onOpenSchool: (_) => fail('本机编辑不读取学校'),
               onChanged: () => saved.complete(),
             ),

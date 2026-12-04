@@ -433,6 +433,63 @@ abstract class ControllerState extends ControllerOperations {
   @internal
   int internalScheduleRevision = 0;
 
+  Object? _scheduleCacheScope;
+  final Map<Object, FeatureSnapshot> _scheduleCache = {};
+
+  Object get _currentScheduleCacheScope => (
+    internalBackend,
+    internalLifecycleEpoch,
+    internalRoutePolicyGeneration,
+    internalBusinessCacheEpoch,
+    internalLocalAccount?.id,
+    internalLoginForm.routePolicy,
+  );
+
+  Object _scheduleCacheKey(FeatureQuery query) => (
+    query.view == FeatureQueryView.summary && query.week != null
+        ? FeatureQueryView.scheduleWeek
+        : query.view,
+    query.term,
+    query.week,
+  );
+
+  @internal
+  FeatureSnapshot? internalReadScheduleCache(FeatureQuery query) {
+    if (_scheduleCacheScope != _currentScheduleCacheScope) {
+      _scheduleCacheScope = _currentScheduleCacheScope;
+      _scheduleCache.clear();
+      return null;
+    }
+    return _scheduleCache[_scheduleCacheKey(query)];
+  }
+
+  @internal
+  void internalWriteScheduleCache(
+    FeatureQuery query,
+    FeatureSnapshot snapshot,
+  ) {
+    final scope = _currentScheduleCacheScope;
+    if (_scheduleCacheScope != scope) {
+      _scheduleCacheScope = scope;
+      _scheduleCache.clear();
+    }
+    _scheduleCache[_scheduleCacheKey(query)] = snapshot;
+  }
+
+  @internal
+  void internalRemoveScheduleCache(FeatureQuery query) {
+    if (_scheduleCacheScope == _currentScheduleCacheScope) {
+      _scheduleCache.remove(_scheduleCacheKey(query));
+    }
+  }
+
+  @internal
+  void internalClearScheduleCache() {
+    _scheduleCacheScope = null;
+    _scheduleCache.clear();
+    internalCurrentHomeCache?.cachedCalendarQueries.clear();
+  }
+
   @internal
   HomeSupplementCache? get internalCurrentHomeCache =>
       internalReadCaches.currentHome(
@@ -447,6 +504,7 @@ abstract class ControllerState extends ControllerOperations {
   }) {
     final home = internalCurrentHomeCache;
     home?.days.clear();
+    home?.cachedCalendarQueries.clear();
     home?.liveWeek = liveWeek;
     internalScheduleRevision++;
   }

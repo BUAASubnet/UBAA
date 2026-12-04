@@ -149,6 +149,9 @@ final class AcademicWeeksCache {
 }
 
 final class AcademicWeekEntry {
+  AcademicWeekEntry([ReadPriority priority = ReadPriority.interactive])
+    : demand = ReadDemand(priority);
+  final ReadDemand demand;
   final completer = Completer<FeatureResult>();
   bool pending = true;
 }
@@ -167,6 +170,11 @@ final class HomeSupplementCache {
   final int lifecycle, epoch;
   final entries = <HomeSupplement, HomeSupplementEntry>{};
   final days = <String, HomeSupplementEntry>{};
+  final cachedCalendarQueries =
+      <
+        (RoutePolicy, FeatureQueryView, String?, int?),
+        Future<FeatureResult?>
+      >{};
   ({WeekPresentation week, FeatureResult schedule})? liveWeek;
 }
 
@@ -231,6 +239,7 @@ final class RecoveryRequest {
 
   /// 开始时账号主会话已就绪，本次只建立单个功能的目标会话。
   bool targetOnly = false;
+  bool checkRouteSettings = true;
   ConnectionMode? replacedRoute;
   bool replacedAllRoutes = false;
   UbaaBackend? rebuiltBackend;

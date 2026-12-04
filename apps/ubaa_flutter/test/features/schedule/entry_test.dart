@@ -145,7 +145,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 500));
     await tester.tap(find.byTooltip('打开课表'));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 350));
     await tester.tap(find.byTooltip('选择学期'));
     await tester.pump();
     backend.terms.complete();

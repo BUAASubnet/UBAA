@@ -55,6 +55,19 @@ class TestAssertionsTest(unittest.TestCase):
         self.assertIn('断言反转', self.check(succeeds=False))
         self.assertIn(DART_TEST, self.check(succeeds=False))
 
+    def test_历史提交可按完整提交号补记覆盖(self):
+        self.commit('删除旧测试', {DART_TEST: None})
+        origin = self.git('rev-parse', 'HEAD').strip()
+        self.commit(f'补记覆盖\n\n覆盖由哪里保留（{origin}）：Rust available 保留连接状态断言。',
+                    {'notes.md': '覆盖定位'})
+        self.check()
+
+    def test_补记其他提交不能放行未说明的删除(self):
+        self.commit('删除旧测试', {DART_TEST: None})
+        self.commit(f'补记覆盖\n\n覆盖由哪里保留（{self.base}）：基线已有覆盖。',
+                    {'notes.md': '覆盖定位'})
+        self.check(succeeds=False)
+
     def test_多提交推送允许逐提交写明覆盖(self):
         self.commit('反转 Rust 断言\n\n覆盖由哪里保留：可用状态仍由 ready_case 检查。', {
             RUST_TEST: '#[test]\nfn available() {\n    assert!(!is_ready);\n}\n',

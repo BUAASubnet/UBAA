@@ -125,8 +125,12 @@ impl UbaaClient {
             resolution,
             query.clone().read(self.runtime_for(resolution.mode)).await
         );
-        let (data, complete) = refresh.read_result(self.finish_routed(resolution, read))?;
-        refresh.finish(data, complete, LibBookReadData::readonly_payload)
+        let (data, complete) = refresh
+            .read_result_async(self.finish_routed(resolution, read))
+            .await?;
+        refresh
+            .finish_async(data, complete, LibBookReadData::readonly_payload)
+            .await
     }
 }
 

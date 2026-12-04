@@ -112,6 +112,8 @@ abstract class ControllerOperations extends ChangeNotifier {
   @internal
   void internalNotify();
   @internal
+  void internalNotifyWithoutHomeSync();
+  @internal
   Future<void> internalDisposeBackendOnce(UbaaBackend backend);
   @internal
   Future<CgyyLockDisplaySession> internalOpenLockDisplay();
@@ -258,6 +260,8 @@ abstract class ControllerOperations extends ChangeNotifier {
   Future<FeatureResult> internalLoadAcademicWeeks(
     String term, {
     required bool forceRefresh,
+    ReadPriority priority = ReadPriority.interactive,
+    bool checkLocalCache = true,
   });
 
   @internal
@@ -415,6 +419,7 @@ abstract class ControllerOperations extends ChangeNotifier {
     FeatureId feature = FeatureId.schedule,
     bool refreshHomeAfter = true,
     bool forceConnectionCheck = false,
+    bool checkRouteSettings = true,
   });
   @internal
   bool internalRecoveryIsCurrent(int epoch);

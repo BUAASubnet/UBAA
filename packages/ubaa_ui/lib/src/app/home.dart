@@ -9,13 +9,16 @@ import '../features/coursework/assignment_filters.dart'
     show AssignmentListFilters;
 import '../features/coursework/signin_qr_sheet.dart' show showSigninQrSheet;
 import '../features/home/schedule.dart';
+import '../features/home/shortcuts.dart';
 import '../features/home/todo_card.dart';
+
+export '../features/home/shortcuts.dart' show uiQuickEntryLabel;
 import '../features/home/todo_grid.dart';
-import '../shared/loading.dart' show LoadingPlaceholder;
+import '../shared/loading.dart' show LoadingPlaceholder, UiSkeleton;
 import '../features/grades/notice.dart' show GradeScoreBanner;
 import 'account/account_scope.dart' show AccountScopeScope;
 import 'app_service/notices.dart' show AppServiceNoticeList, AppServiceNotices;
-import '../shared/feature_catalog.dart' show uiFeatureIcon;
+import '../shared/feature_catalog.dart' show UiDestination, uiFeatureIcon;
 import '../shared/refresh.dart' show PullToRefresh;
 
 class HomeView extends StatefulWidget {
@@ -77,13 +80,20 @@ class HomeViewState extends State<HomeView> {
   @override
   void didUpdateWidget(covariant HomeView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.visible != widget.visible) _reportVisibility();
+    if (oldWidget.visible != widget.visible) {
+      _reportVisibility();
+      if (widget.visible) _lastObservedProgress = null;
+    }
+    if (oldWidget.onObserveProgress != widget.onObserveProgress) {
+      _lastObservedProgress = null;
+    }
   }
 
   Future<void> refresh() => widget.onRefresh();
   DateTime get _now => widget.state.now;
   bool _signinQrOpen = false;
   String? _refreshingSignin;
+  (WeekPresentation, YgdkOverview)? _lastObservedProgress;
 
   Future<void> _openSigninQr(HomeTodo item) async {
     if (_signinQrOpen || !widget.visible) return;
@@ -155,22 +165,7 @@ class HomeViewState extends State<HomeView> {
       onOpenSchedule: () => widget.onFeatureTap(FeatureId.schedule),
     );
     // 最近使用不足四个时用常用功能补齐，入口位置保持稳定。
-    final quick =
-        <FeatureId>{
-              ...widget.recentFeatures,
-              FeatureId.schedule,
-              FeatureId.bykc,
-              FeatureId.classroom,
-              FeatureId.grades,
-              FeatureId.exam,
-            }
-            .where((feature) => featureAudience(feature).matches(scope))
-            .take(4)
-            .toList();
-    final quickEntries = _QuickEntries(
-      features: quick,
-      onTap: widget.onFeatureTap,
-    );
+    final quickEntries = _buildQuickEntries(context, scope);
     final tasks = widget.state.todos
         .where((task) => featureAudience(task.feature).matches(scope))
         .toList(growable: false);
@@ -238,6 +233,44 @@ class HomeViewState extends State<HomeView> {
     );
   }
 
+  Widget _buildQuickEntries(BuildContext context, AccountScope scope) {
+    final shortcutsScope = HomeShortcutsScope.maybeOf(context);
+    final quick = shortcutsScope != null
+        ? resolveHomeShortcuts(
+            savedRaw: shortcutsScope.savedRaw,
+            scope: scope,
+            available: shortcutsScope.available,
+          )
+        : [
+            for (final feature in const [
+              FeatureId.schedule,
+              FeatureId.bykc,
+              FeatureId.classroom,
+              FeatureId.grades,
+              FeatureId.exam,
+            ])
+              if (featureAudience(feature).matches(scope))
+                HomeShortcutItem(
+                  id: feature.name,
+                  title: feature.title,
+                  shortTitle: uiQuickEntryLabel(feature),
+                  icon: uiFeatureIcon(feature),
+                  onTap: () => widget.onFeatureTap(feature),
+                ),
+          ].take(4).toList();
+    return _QuickEntries(
+      items: quick,
+      onCustomize: shortcutsScope == null
+          ? null
+          : () => showHomeShortcutsSheet(
+              context,
+              available: shortcutsScope.available,
+              selectedIds: [for (final item in quick) item.id],
+              onSaveRaw: shortcutsScope.onSaveRaw,
+            ),
+    );
+  }
+
   List<Widget> _buildNotices() => [
     if (widget.appNotices case final notices? when !notices.isEmpty)
       AppServiceNoticeList(notices: notices),
@@ -272,6 +305,13 @@ class HomeViewState extends State<HomeView> {
         week != null &&
         overview is YgdkOverview &&
         sources[FeatureId.ygdk]?.status == FeatureLoadStatus.success) {
+      final prev = _lastObservedProgress;
+      if (prev != null &&
+          identical(prev.$1, week) &&
+          identical(prev.$2, overview)) {
+        return;
+      }
+      _lastObservedProgress = (week, overview);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && widget.visible)
           widget.onObserveProgress?.call(week, overview);
@@ -321,9 +361,6 @@ class HomeViewState extends State<HomeView> {
       FeatureId.ygdk,
       FeatureId.exam,
     ].where((f) => featureAudience(f).matches(scope)).toList(growable: false);
-    final loading = features
-        .where((f) => sources[f]?.status == FeatureLoadStatus.loading)
-        .toList();
     final failed = features
         .where(
           (f) =>
@@ -351,28 +388,27 @@ class HomeViewState extends State<HomeView> {
                 )
               : null,
         ),
-        _buildTodoGrid(preview, limit, campusNow),
-        // 首次加载才占位；刷新时保留已有结果，进度只在标题栏右侧显示。
-        // 还没算出过待办（如启动时等待会话恢复）时同样占位，不先说“没有待办”。
-        if (tasks.isEmpty && !widget.state.projected)
-          const LoadingPlaceholder(compact: true)
-        else if (tasks.isEmpty &&
-            loading.isNotEmpty &&
-            loading.every(
-              (f) =>
-                  sources[f]?.updatedAt == null && sources[f]?.evidence == null,
-            ))
-          const LoadingPlaceholder(compact: true)
-        else if (tasks.isEmpty &&
-            features.any((f) => sources[f]?.status == FeatureLoadStatus.idle))
-          const SizedBox(height: 120)
-        else if (tasks.isEmpty)
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Text(failed.isNotEmpty ? '暂无近期待办' : '当前没有待办'),
-            ),
+        AnimatedSwitcher(
+          duration: widget.state.projected
+              ? const Duration(milliseconds: 200)
+              : Duration.zero,
+          layoutBuilder: (currentChild, previousChildren) => Stack(
+            alignment: Alignment.topCenter,
+            children: [
+              if (widget.state.projected) ...previousChildren,
+              ?currentChild,
+            ],
           ),
+          child: _buildTodoBody(
+            campusNow: campusNow,
+            tasks: tasks,
+            preview: preview,
+            limit: limit,
+            sources: sources,
+            features: features,
+            hasFailed: failed.isNotEmpty,
+          ),
+        ),
         if (widget.state.projectionFailure != null)
           const Padding(
             padding: EdgeInsets.only(top: 8),
@@ -401,6 +437,55 @@ class HomeViewState extends State<HomeView> {
               ],
             ),
       ],
+    );
+  }
+
+  Widget _buildTodoBody({
+    required DateTime campusNow,
+    required List<HomeTodo> tasks,
+    required List<(HomeTodo, int)> preview,
+    required int limit,
+    required Map<FeatureId, FeatureSnapshot> sources,
+    required List<FeatureId> features,
+    required bool hasFailed,
+  }) {
+    if (tasks.isNotEmpty) {
+      return KeyedSubtree(
+        key: const ValueKey('home-todos-ready'),
+        child: _buildTodoGrid(preview, limit, campusNow),
+      );
+    }
+    final loading = features
+        .where((f) => sources[f]?.status == FeatureLoadStatus.loading)
+        .toList();
+    // 首次加载才占位；刷新时保留已有结果，进度只在标题栏右侧显示。
+    // 还没算出过待办（如启动时等待会话恢复）时同样占位，不先说“没有待办”。
+    final showLoading =
+        !widget.state.projected ||
+        (loading.isNotEmpty &&
+            loading.every(
+              (f) =>
+                  sources[f]?.updatedAt == null && sources[f]?.evidence == null,
+            ));
+    if (showLoading) {
+      return const LoadingPlaceholder(
+        key: ValueKey('home-todos-loading'),
+        compact: true,
+      );
+    }
+    if (features.any((f) => sources[f]?.status == FeatureLoadStatus.idle)) {
+      return const SizedBox(
+        key: ValueKey('home-todos-prestart'),
+        height: 120,
+        child: UiSkeleton(compact: true),
+      );
+    }
+    return Card(
+      key: const ValueKey('home-todos-empty'),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Text(hasFailed ? '暂无近期待办' : '当前没有待办'),
+      ),
     );
   }
 
@@ -478,6 +563,33 @@ String? uiCacheReadFailureText(CacheMaintenanceFailure failure) =>
       _ => null,
     };
 
+/// 构建“校园”顶层分页网格，按当前账号作用域过滤功能与校园服务。
+Widget uiBuildCampusTab({
+  required AccountScope scope,
+  required HomeState? homeState,
+  required Map<FeatureId, FeatureSnapshot> snapshots,
+  required ValueChanged<FeatureId> onFeatureTap,
+  required Future<void> Function(FeatureId) onRetryFeature,
+  required ValueChanged<String> onOpenUtility,
+  required ({bool cloudPrint, bool finance, bool healthCloud}) services,
+}) => FeatureGridView(
+  onOpenCloudPrint: services.cloudPrint ? () => onOpenUtility('图书馆云打印') : null,
+  onOpenBhpan: () => onOpenUtility('云盘'),
+  onOpenIhome: () => onOpenUtility('iHome'),
+  onOpenHealthCloud:
+      !services.healthCloud || scope.academic == StudentKind.graduate
+      ? null
+      : () => onOpenUtility('健康云'),
+  onOpenFinance: services.finance ? () => onOpenUtility('财务查询') : null,
+  features: UiDestination.campus.features
+      .where((feature) => featureAudience(feature).matches(scope))
+      .toList(growable: false),
+  homeState: homeState,
+  snapshots: snapshots,
+  onFeatureTap: onFeatureTap,
+  onRetryFeature: onRetryFeature,
+);
+
 class FeatureGridView extends StatelessWidget {
   const FeatureGridView({
     required this.snapshots,
@@ -543,53 +655,67 @@ class FeatureGridView extends StatelessWidget {
     };
   }
 
+  Widget _entryItem({
+    required String title,
+    required IconData icon,
+    required String subtitle,
+    required VoidCallback onTap,
+    String? semanticsLabel,
+  }) => Semantics(
+    container: true,
+    button: true,
+    excludeSemantics: true,
+    onTap: onTap,
+    label: semanticsLabel ?? '$title：$subtitle。点击查看详情',
+    child: UiEntryCard(
+      title: title,
+      icon: icon,
+      subtitle: subtitle,
+      onTap: onTap,
+    ),
+  );
+
   Widget _grid() => UiEntryList(
     children: [
       if (onOpenIhome != null)
-        UiEntryCard(
+        _entryItem(
           title: 'iHome',
           icon: Icons.forum_outlined,
           subtitle: '校园诉求、回复与公告',
           onTap: onOpenIhome!,
         ),
       if (onOpenBhpan != null)
-        UiEntryCard(
+        _entryItem(
           title: '云盘',
           icon: Icons.cloud_outlined,
           subtitle: '文档库、文件管理、分享与回收站',
           onTap: onOpenBhpan!,
         ),
       if (onOpenCloudPrint != null)
-        UiEntryCard(
+        _entryItem(
           title: '图书馆云打印',
           icon: Icons.print_outlined,
           subtitle: '上传待打印文件、下载已扫描文档',
           onTap: onOpenCloudPrint!,
         ),
       if (onOpenFinance != null)
-        UiEntryCard(
+        _entryItem(
           title: '财务查询',
           icon: Icons.account_balance_wallet_outlined,
           subtitle: '酬金、助学金等收入发放记录',
           onTap: onOpenFinance!,
         ),
       for (final feature in features) ...[
-        Semantics(
-          container: true,
-          button: true,
-          excludeSemantics: true,
-          onTap: () => onFeatureTap(feature),
-          label:
+        _entryItem(
+          title: feature.title,
+          icon: uiFeatureIcon(feature),
+          subtitle: _live(feature) ?? feature.description,
+          semanticsLabel:
               '${feature.title}：${snapshots[feature]?.summary ?? feature.description}。点击查看详情',
-          child: UiEntryCard(
-            title: feature.title,
-            icon: uiFeatureIcon(feature),
-            subtitle: _live(feature) ?? feature.description,
-            onTap: () => onFeatureTap(feature),
-          ),
+          onTap: () => onFeatureTap(feature),
         ),
         if (feature == FeatureId.ygdk && onOpenHealthCloud != null)
-          UiEntryCard(
+          _entryItem(
             title: '健康云',
             subtitle: '查看体测成绩',
             icon: Icons.monitor_heart_outlined,
@@ -600,11 +726,11 @@ class FeatureGridView extends StatelessWidget {
   );
 }
 
-/// 快捷入口：今日课表与待办之间的一行带文字的入口，最近使用的排在前面。
+/// 快捷入口：今日课表与待办之间的一行固定入口，支持用户按偏好自定义。
 class _QuickEntries extends StatelessWidget {
-  const _QuickEntries({required this.features, required this.onTap});
-  final List<FeatureId> features;
-  final ValueChanged<FeatureId> onTap;
+  const _QuickEntries({required this.items, this.onCustomize});
+  final List<HomeShortcutItem> items;
+  final VoidCallback? onCustomize;
 
   @override
   Widget build(BuildContext context) {
@@ -613,12 +739,12 @@ class _QuickEntries extends StatelessWidget {
     return Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        for (final feature in features)
+        for (final item in items)
           Expanded(
             child: InkWell(
-              key: ValueKey('recent-${feature.name}'),
+              key: ValueKey('recent-${item.id}'),
               borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
-              onTap: () => onTap(feature),
+              onTap: item.onTap,
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 2),
                 child: Column(
@@ -630,15 +756,11 @@ class _QuickEntries extends StatelessWidget {
                         color: scheme.primaryContainer,
                         borderRadius: BorderRadius.circular(14),
                       ),
-                      child: Icon(
-                        uiFeatureIcon(feature),
-                        size: 22,
-                        color: scheme.primary,
-                      ),
+                      child: Icon(item.icon, size: 22, color: scheme.primary),
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      uiQuickEntryLabel(feature),
+                      item.shortTitle,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       textAlign: TextAlign.center,
@@ -651,18 +773,23 @@ class _QuickEntries extends StatelessWidget {
               ),
             ),
           ),
+        for (var i = items.length; i < 4; i++) const Spacer(),
+        if (onCustomize != null)
+          SizedBox(
+            width: 36,
+            height: 68,
+            child: IconButton(
+              tooltip: '自定义快捷入口',
+              padding: EdgeInsets.zero,
+              icon: Icon(
+                Icons.tune_outlined,
+                size: 18,
+                color: scheme.onSurfaceVariant,
+              ),
+              onPressed: onCustomize,
+            ),
+          ),
       ],
     );
   }
-}
-
-/// 快捷入口下方的短名称：去掉“查询”“预约”等后缀，四个并排不截断。
-String uiQuickEntryLabel(FeatureId feature) {
-  final title = feature.title;
-  for (final suffix in const ['查询', '预约']) {
-    if (title.length > 2 && title.endsWith(suffix)) {
-      return title.substring(0, title.length - suffix.length);
-    }
-  }
-  return title;
 }

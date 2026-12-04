@@ -16,10 +16,13 @@ fn read(
     now: i64,
 ) -> CacheResult<BTreeSet<String>> {
     match repo.read(scope, now) {
-        Ok(Some(record)) => match record.payload {
-            CachePayload::JudgeLinkOverrides { unlinked, .. } => Ok(unlinked),
-            _ => Err(CacheError::Corrupt),
-        },
+        Ok(Some(record)) => {
+            if let CachePayload::JudgeLinkOverrides { unlinked, .. } = record.payload {
+                Ok(unlinked)
+            } else {
+                Err(CacheError::Corrupt)
+            }
+        }
         Ok(None) | Err(CacheError::Corrupt) => Ok(BTreeSet::new()),
         Err(error) => Err(error),
     }

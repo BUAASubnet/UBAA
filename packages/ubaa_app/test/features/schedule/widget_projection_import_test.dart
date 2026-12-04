@@ -115,6 +115,116 @@ void main() {
     backend.pending!.complete();
     await result;
   });
+
+  test('多学期 77+ 周只按 14 天时间窗口筛选并并发读取必要周次', () async {
+    final backend = _WindowedCache();
+    final value = await readScheduleWidgetSnapshot(
+      backend: backend,
+      owner: 'owner',
+      policy: RoutePolicy.direct,
+      agendaTerm: 't4',
+      now: DateTime.utc(2026, 10, 5, 4), // t4 第 2 周周一
+      isCurrent: () => true,
+    );
+    // 4 个学期 × 20 周 = 80 周；14 天窗口 [2026-10-05, 2026-10-18] 仅覆盖 t4 的第 2、3、4 周（3 周）。
+    expect(backend.weekQueries.length, lessThanOrEqualTo(3));
+    expect(
+      backend.weekQueries.every(
+        (q) => q.term == 't4' && q.week! >= 2 && q.week! <= 4,
+      ),
+      isTrue,
+    );
+    expect(backend.maxConcurrentWeeks, greaterThan(1));
+    expect(value.semesters, hasLength(1));
+    expect(value.semesters.single['term'], 't4');
+  });
+}
+
+class _WindowedCache implements OfflineQueryBackend {
+  final weekQueries = <FeatureQuery>[];
+  int _activeWeeks = 0;
+  int maxConcurrentWeeks = 0;
+
+  @override
+  Future<OfflineQueryRead> readCachedQuery(
+    FeatureId feature,
+    FeatureQuery query,
+    RoutePolicy policy,
+  ) async {
+    if (query.view == FeatureQueryView.scheduleTerms) {
+      return OfflineQueryRead(
+        CachedFeatureProjection(
+          feature: feature,
+          accountId: 'owner',
+          route: ConnectionMode.direct,
+          fetchedAt: DateTime.utc(2026, 10, 5),
+          complete: true,
+          query: query,
+          details: [
+            for (var t = 1; t <= 4; t++)
+              FeatureDetail(
+                title: '学期$t',
+                presentation: TermPresentation(
+                  code: 't$t',
+                  selected: t == 4,
+                  index: t,
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+    if (query.view == FeatureQueryView.scheduleWeeks) {
+      final base = switch (query.term) {
+        't1' => DateTime.utc(2025, 2, 17),
+        't2' => DateTime.utc(2025, 9, 1),
+        't3' => DateTime.utc(2026, 2, 23),
+        _ => DateTime.utc(2026, 9, 28),
+      };
+      String day(DateTime d) =>
+          '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+      return OfflineQueryRead(
+        CachedFeatureProjection(
+          feature: feature,
+          accountId: 'owner',
+          route: ConnectionMode.direct,
+          fetchedAt: DateTime.utc(2026, 10, 5),
+          complete: true,
+          query: query,
+          details: [
+            for (var w = 1; w <= 20; w++)
+              FeatureDetail(
+                title: '第$w周',
+                presentation: WeekPresentation(
+                  requestTerm: query.term!,
+                  responseTerm: query.term!,
+                  number: w,
+                  current: query.term == 't4' && w == 2,
+                  startDate: day(base.add(Duration(days: (w - 1) * 7))),
+                  endDate: day(base.add(Duration(days: (w - 1) * 7 + 6))),
+                ),
+              ),
+          ],
+        ),
+      );
+    }
+    weekQueries.add(query);
+    _activeWeeks++;
+    if (_activeWeeks > maxConcurrentWeeks) maxConcurrentWeeks = _activeWeeks;
+    await Future<void>.delayed(Duration.zero);
+    _activeWeeks--;
+    return OfflineQueryRead(
+      CachedFeatureProjection(
+        feature: feature,
+        accountId: 'owner',
+        route: ConnectionMode.direct,
+        fetchedAt: DateTime.utc(2026, 10, 5),
+        complete: true,
+        query: query,
+        details: const [],
+      ),
+    );
+  }
 }
 
 class _Cache implements OfflineQueryBackend {

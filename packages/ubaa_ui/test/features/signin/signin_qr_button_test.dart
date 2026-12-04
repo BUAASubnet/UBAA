@@ -25,6 +25,7 @@ void main() {
     expect(find.bySemanticsLabel('上课二维码'), findsOneWidget);
     expect(tester.getCenter(_qr).dx, lessThan(tester.getCenter(_scan).dx));
     expect(tester.getCenter(_qr).dy, tester.getCenter(_scan).dy);
+    expect(tester.getSize(_qr).height, tester.getSize(_scan).height);
     expect(tester.takeException(), isNull);
 
     await tester.tap(_qr);
@@ -45,7 +46,8 @@ void main() {
     await _mount(tester, SigninPhase.upcoming, onOpen: () {});
     expect(_qr, findsNothing);
     expect(tester.widget<FilledButton>(_scan).onPressed, isNull);
-    expect(find.text('上课前 10 分钟开放'), findsOneWidget);
+    expect(find.byTooltip('上课前 10 分钟开放'), findsOneWidget);
+    expect(find.text('上课前 10 分钟开放'), findsNothing);
   });
 
   testWidgets('扫错课可以取消，继续签到后显示成功，处理中连点只启动一次', (tester) async {

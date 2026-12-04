@@ -849,3 +849,61 @@ async fn 原生登录诊断省略头值授权码和可读的二进制正文() {
         json!(["https://app.buaa.edu.cn/uc/wap/qy-login/oauth-local"])
     );
 }
+
+#[tokio::test]
+async fn capture_defers_html_and_json_projection_until_export() {
+    let html_url = "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/index.do";
+    let mut html_response = HttpResponse::new(
+        200,
+        html_url,
+        b"<html><body><div class=\"ok\">secret-student-text</div></body></html>".to_vec(),
+    );
+    html_response.headers.insert(
+        "Content-Type".into(),
+        vec!["text/html; charset=utf-8".into()],
+    );
+    let json_url = "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/api/home/currentUser.do";
+    let json_response = HttpResponse::new(
+        200,
+        json_url,
+        br#"{"code":"0","datas":{"userId":"secret-user-id"}}"#.to_vec(),
+    );
+    let exchanges = vec![
+        (HttpRequest::get(html_url), html_response),
+        (HttpRequest::get(json_url), json_response),
+    ];
+    let (transport, owner) = recording_fixture(ConnectionMode::Direct, &exchanges);
+    let diagnostics = &transport.diagnostics;
+
+    let before_capture = projection::response_projection_calls();
+    for (request, _) in &exchanges {
+        diagnostics
+            .capture_for(owner, transport.execute(request.clone()))
+            .await
+            .unwrap();
+    }
+    assert_eq!(
+        projection::response_projection_calls() - before_capture,
+        0,
+        "HTTP capture hot path must not run HTML/JSON projection eagerly"
+    );
+
+    let before_export = projection::response_projection_calls();
+    let exported = diagnostics.export_json();
+    assert_eq!(
+        projection::response_projection_calls() - before_export,
+        2,
+        "export_json must lazily project both deferred exchanges"
+    );
+    assert!(!exported.contains("secret-student-text"));
+    assert!(!exported.contains("secret-user-id"));
+    let report: Value = serde_json::from_str(&exported).unwrap();
+    let records = report["records"].as_array().unwrap();
+    assert_eq!(records.len(), 2);
+    let html_body: Value =
+        serde_json::from_str(records[0]["response"]["body"].as_str().unwrap()).unwrap();
+    assert_eq!(html_body["category"], "html");
+    let json_body: Value =
+        serde_json::from_str(records[1]["response"]["body"].as_str().unwrap()).unwrap();
+    assert_eq!(json_body["code"], "0");
+}

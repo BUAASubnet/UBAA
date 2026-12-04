@@ -68,7 +68,7 @@ mixin ControllerAcademicTerms on ControllerState {
       final result = await internalScheduleAuxiliaryRead(
         backend,
         feature,
-        ReadPriority.interactive,
+        demand.priority,
         current,
         () => queryBackend.loadFeatureQuery(
           feature,

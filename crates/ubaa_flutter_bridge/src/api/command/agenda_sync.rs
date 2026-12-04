@@ -40,7 +40,10 @@ impl BridgeCommand {
         } else {
             core::AgendaSyncAction::Push
         };
-        let mut guard = client.inner.lock().await;
+        let mut guard = client
+            .inner
+            .lane(crate::api::read_pool::PrimaryLane::AgendaSync)
+            .await?;
         if client.is_disposed.load(Ordering::SeqCst) {
             return Err(disposed_error());
         }

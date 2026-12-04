@@ -22,92 +22,122 @@ part 'cache_read.dart';
 
 Future<OfflineHomeRead> bridgeReadCachedHome(
   BridgeContext backend,
-  RoutePolicy policy,
-) async {
+  RoutePolicy policy, {
+  bool includeToday = true,
+}) async {
   await bridgeAwaitOfflineScope(backend);
   final cache = backend.cache.handle;
   final account = backend.cache.account;
   if (cache == null || account == null) return OfflineHomeRead(const []);
   const route = BridgeConnectionMode.direct;
   BackendException? failure;
-  Future<T?> readPart<T>(Future<T?> Function() read) async {
+  Future<(T?, BackendException?)> readPart<T>(
+    Future<T?> Function() read,
+  ) async {
     try {
-      return await read();
+      return (await read(), null);
     } on BridgeError catch (error) {
-      failure ??= bridgeMapError(error);
-      return null;
+      return (null, bridgeMapError(error));
     }
   }
 
-  final today = await readPart(() => cache.readToday(route: route));
-  final judge = await readPart(
+  final todayFuture = includeToday
+      ? readPart(() => cache.readToday(route: route))
+      : Future.value((null, null));
+  final judgeFuture = readPart(
     () => cache.readJudge(route: route, includeExpired: false),
   );
-  final additional = <CachedFeatureProjection>[];
-  for (final feature in [
+  const queryFeatures = [
     FeatureId.signin,
     FeatureId.spoc,
     FeatureId.ygdk,
     FeatureId.exam,
-  ]) {
-    final read = await bridgeReadCachedQuery(
-      backend,
-      feature,
-      const FeatureQuery(),
-      policy,
-    );
-    failure ??= read.error;
-    final value = read.projection;
-    if (value != null)
-      additional.add(
-        CachedFeatureProjection(
-          feature: feature,
-          accountId: value.accountId,
-          route: value.route,
-          fetchedAt: value.fetchedAt,
-          complete: value.complete,
-          scopeDate: value.scopeDate,
-          details: value.details,
-          overview: value.overview,
-        ),
-      );
-  }
-  final bykc = await bridgeReadCachedQuery(
+  ];
+  final featureFutures = [
+    for (final feature in queryFeatures)
+      bridgeReadCachedQuery(backend, feature, const FeatureQuery(), policy),
+  ];
+  final bykcFuture = bridgeReadCachedQuery(
     backend,
     FeatureId.bykc,
     const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
     policy,
   );
-  failure ??= bykc.error;
-  final cgyy = await bridgeReadCachedQuery(
+  final cgyyFuture = bridgeReadCachedQuery(
     backend,
     FeatureId.cgyy,
     const FeatureQuery(view: FeatureQueryView.cgyyOrders),
     policy,
   );
+
+  await Future.wait<Object?>([
+    todayFuture,
+    judgeFuture,
+    ...featureFutures,
+    bykcFuture,
+    cgyyFuture,
+  ]);
+
+  final (today, todayError) = await todayFuture;
+  failure ??= todayError;
+  final (judge, judgeError) = await judgeFuture;
+  failure ??= judgeError;
+  final additional = <CachedFeatureProjection>[];
+  for (var i = 0; i < queryFeatures.length; i++) {
+    final read = await featureFutures[i];
+    failure ??= read.error;
+    if (read.projection case final value?) {
+      additional.add(_copyCachedHomeFeature(queryFeatures[i], value));
+    }
+  }
+  final bykc = await bykcFuture;
+  failure ??= bykc.error;
+  final cgyy = await cgyyFuture;
   failure ??= cgyy.error;
   return OfflineHomeRead([
     if (bykc.projection != null) bykc.projection!,
     if (cgyy.projection != null) cgyy.projection!,
     ...additional,
-    if (today != null)
-      CachedFeatureProjection(
-        feature: FeatureId.schedule,
-        accountId: account.id,
-        route: bridgeToConnectionMode(today.sourceRoute),
-        fetchedAt: bridgeCacheTime(today.fetchedAt.toInt()),
-        complete: today.complete,
-        scopeDate: today.date,
-        details: today.data.map(bridgeTodayDetail),
-      ),
-    if (judge != null)
-      CachedFeatureProjection(
-        feature: FeatureId.judge,
-        accountId: account.id,
-        route: bridgeToConnectionMode(judge.sourceRoute),
-        fetchedAt: bridgeCacheTime(judge.fetchedAt.toInt()),
-        complete: judge.complete,
-        details: bridgeJudgeSummaryDetails(judge.data, includeExpired: false),
-      ),
+    if (today != null) _cachedTodayProjection(account.id, today),
+    if (judge != null) _cachedJudgeProjection(account.id, judge),
   ], error: failure);
 }
+
+CachedFeatureProjection _copyCachedHomeFeature(
+  FeatureId feature,
+  CachedFeatureProjection value,
+) => CachedFeatureProjection(
+  feature: feature,
+  accountId: value.accountId,
+  route: value.route,
+  fetchedAt: value.fetchedAt,
+  complete: value.complete,
+  scopeDate: value.scopeDate,
+  details: value.details,
+  overview: value.overview,
+);
+
+CachedFeatureProjection _cachedTodayProjection(
+  String accountId,
+  BridgeCachedToday today,
+) => CachedFeatureProjection(
+  feature: FeatureId.schedule,
+  accountId: accountId,
+  route: bridgeToConnectionMode(today.sourceRoute),
+  fetchedAt: bridgeCacheTime(today.fetchedAt.toInt()),
+  complete: today.complete,
+  scopeDate: today.date,
+  details: today.data.map(bridgeTodayDetail),
+);
+
+CachedFeatureProjection _cachedJudgeProjection(
+  String accountId,
+  BridgeCachedJudge judge,
+) => CachedFeatureProjection(
+  feature: FeatureId.judge,
+  accountId: accountId,
+  route: bridgeToConnectionMode(judge.sourceRoute),
+  fetchedAt: bridgeCacheTime(judge.fetchedAt.toInt()),
+  complete: judge.complete,
+  details: bridgeJudgeSummaryDetails(judge.data, includeExpired: false),
+);

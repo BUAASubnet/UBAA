@@ -1,9 +1,5 @@
 use super::*;
-use std::{
-    future::Future,
-    pin::Pin,
-    task::{Context, Poll, Waker},
-};
+use std::{future::Future, pin::Pin, task::Poll};
 use ubaa_core::facade::testing::sso_fixture_response;
 use ubaa_core::facade::{
     AcademicQuery, CacheCompleteness, CacheError, CachePayload, CacheQuery, CacheScope,
@@ -197,8 +193,25 @@ fn pause_calendar_request(
     resume
 }
 
-fn poll_once<F: Future>(future: Pin<&mut F>) -> Poll<F::Output> {
-    future.poll(&mut Context::from_waker(Waker::noop()))
+async fn wait_for_paused_request<F: Future>(
+    future: &mut Pin<Box<F>>,
+    transport: &ScanTransport,
+    expected: &[&str],
+) {
+    tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            assert!(
+                !std::future::poll_fn(|cx| Poll::Ready(future.as_mut().poll(cx).is_ready())).await,
+                "future finished before pausing on expected calendar request {expected:?}"
+            );
+            if calendar_requests(transport) == expected {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("timed out waiting for expected calendar request");
 }
 
 fn validation_count(transport: &ScanTransport) -> usize {
@@ -277,7 +290,7 @@ async fn 跨路校历核验遇到401仍降级并作废首页身份复用() {
         .await
         .unwrap();
     assert_eq!(alternate.load(Ordering::SeqCst), 1);
-    assert!(calendar_requests(&transport).is_empty());
+    assert_eq!(calendar_requests(&transport), Vec::<String>::new());
     assert_eq!(validation_count(&transport), 1);
 
     client
@@ -285,7 +298,7 @@ async fn 跨路校历核验遇到401仍降级并作废首页身份复用() {
         .await
         .unwrap();
     assert_eq!(validation_count(&transport), 2);
-    drop((client, cache));
+    drop((client, cache, transport));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -306,14 +319,18 @@ async fn 教务刷新教学周完成后希冀直接复用校历() {
             term: "2025-2026-1".into(),
         },
     ));
-    assert!(poll_once(academic.as_mut()).is_pending());
+    wait_for_paused_request(&mut academic, &transport, &["Weeks"]).await;
     assert_eq!(calendar_requests(&transport), ["Weeks"]);
 
     let mut judge =
         Box::pin(judge_worker.begin_judge_refresh(&cache, JudgeRefreshOptions::default()));
-    let first_poll = poll_once(judge.as_mut());
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(30), &mut judge)
+            .await
+            .is_err(),
+        "judge refresh must wait on in-flight academic calendar request"
+    );
     assert_eq!(calendar_requests(&transport), ["Weeks"]);
-    assert!(first_poll.is_pending());
 
     resume.notify_one();
     assert_eq!(academic.await.unwrap().save_error, None);
@@ -346,11 +363,13 @@ async fn 导入学期与教学周的步骤等待同一校历刷新() {
         transport.requests.lock().unwrap().clear();
         let resume = pause_calendar_request(&transport, path);
         let mut academic = Box::pin(academic_worker.refresh_cached_academic(&cache, query));
-        assert!(poll_once(academic.as_mut()).is_pending());
+        wait_for_paused_request(&mut academic, &transport, &[request]).await;
         assert_eq!(calendar_requests(&transport), [request]);
 
         let mut import = Box::pin(importer.next_schedule_import(&mut plan));
-        if let Poll::Ready(result) = poll_once(import.as_mut()) {
+        if let Ok(result) =
+            tokio::time::timeout(std::time::Duration::from_millis(30), &mut import).await
+        {
             result.unwrap();
             panic!("导入{request}步骤未等待进行中的教务请求");
         }
@@ -378,7 +397,7 @@ async fn 希冀补校历可在独立仓库竞争后保存教学周() {
     .unwrap();
     let resume = pause_calendar_request(&transport, "getTermWeeks.do");
     let mut judge = Box::pin(client.begin_judge_refresh(&cache, JudgeRefreshOptions::default()));
-    assert!(poll_once(judge.as_mut()).is_pending());
+    wait_for_paused_request(&mut judge, &transport, &["Terms", "Weeks"]).await;
     assert_eq!(calendar_requests(&transport), ["Terms", "Weeks"]);
 
     let query = AcademicQuery::Weeks {
@@ -501,7 +520,7 @@ async fn 冷启动静默补齐校历后跳过已确认往期课() {
         request.url.ends_with("courseID=12") || request.url.ends_with("courseID=13")
     }));
     assert_eq!(detail_request_count(&transport), 0);
-    drop((client, cache));
+    drop((client, cache, transport));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -596,7 +615,7 @@ async fn 补校历期间清除缓存仍使希冀刷新失效() {
     ));
     assert_eq!(calendar_requests(&transport), ["Terms", "Weeks"]);
     assert_eq!(detail_request_count(&transport), 0);
-    drop((client, cache));
+    drop((client, cache, transport));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -630,7 +649,7 @@ async fn 补校历期间取消后不读取教学周也不发布学期() {
             .unwrap()
             .is_none()
     );
-    drop((client, cache));
+    drop((client, cache, transport));
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -736,7 +755,7 @@ fn verify_scope(mixed: bool, expired: bool) {
                 "显式历史读取仍覆盖全部项目"
             );
         });
-    drop((client, cache));
+    drop((client, cache, transport));
     std::fs::remove_dir_all(root).unwrap();
 }
 

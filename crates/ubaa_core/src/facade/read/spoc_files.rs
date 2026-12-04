@@ -12,7 +12,9 @@ impl UbaaClient {
     /// # Errors
     /// 路线、认证或课程读取失败时返回错误。
     pub async fn spoc_courses(&mut self) -> RoutedResult<Vec<SpocCourse>> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -28,7 +30,9 @@ impl UbaaClient {
         course_id: &str,
         folder_id: Option<&str>,
     ) -> RoutedResult<Vec<SpocCourseFile>> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -44,7 +48,9 @@ impl UbaaClient {
         target: &SpocDownloadTarget,
         dest_path: &Path,
     ) -> RoutedResult<SpocDownloadReceipt> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,

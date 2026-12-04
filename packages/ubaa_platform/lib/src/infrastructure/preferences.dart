@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'package:crypto/crypto.dart';
@@ -15,7 +16,7 @@ abstract interface class PreferenceValues {
 /// 合成宿主使用的普通偏好端口。
 final class MemoryPreferenceValues implements PreferenceValues {
   final _values = <String, String>{};
-  Future<void>? _accountPreferencesTail;
+  final _accountPreferencesTails = <String, Future<void>>{};
   @override
   Future<String?> read(String key) async => _values[key];
   @override
@@ -88,33 +89,39 @@ final class AccountPreferences<T> {
   final T Function(Object?) decode;
   final Object Function(T) encode;
   final PreferenceValues values;
-  static Future<void> _tail = Future<void>.value();
+  static final Map<String, Future<void>> _tails = {};
   String _key(String account) {
     if (account.trim().isEmpty) throw ArgumentError('偏好账号不能为空');
     final digest = sha256.convert(utf8.encode(jsonEncode([scope, account])));
     return 'flutter.ubaa.preferences.v2.$kind.$digest';
   }
 
-  Future<R> _serial<R>(
-    String account,
-    Future<R> Function(String) action,
-  ) async {
-    final key = _key(account);
+  Map<String, Future<void>> _tailsForStorage() {
     final storage = values;
-    final memory = storage is MemoryPreferenceValues ? storage : null;
-    final tail = memory == null
-        ? _tail
-        : memory._accountPreferencesTail ?? Future<void>.value();
-    final next = tail.then((_) => action(key));
-    final completion = next.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
-    if (memory == null) {
-      _tail = completion;
-    } else {
-      memory._accountPreferencesTail = completion;
+    return storage is MemoryPreferenceValues
+        ? storage._accountPreferencesTails
+        : _tails;
+  }
+
+  Future<R> _serial<R>(String account, Future<R> Function(String) action) {
+    final String key;
+    try {
+      key = _key(account);
+    } catch (error, stackTrace) {
+      return Future<R>.error(error, stackTrace);
     }
+    final tails = _tailsForStorage();
+    final tail = tails[key] ?? Future<void>.value();
+    final next = tail.then((_) => action(key));
+    late final Future<void> completion;
+    completion = next
+        .then<void>((_) {}, onError: (Object _, StackTrace _) {})
+        .whenComplete(() {
+          if (identical(tails[key], completion)) {
+            tails.remove(key);
+          }
+        });
+    tails[key] = completion;
     return next;
   }
 
@@ -128,10 +135,23 @@ final class AccountPreferences<T> {
     String previous,
     String current, {
     T? Function(T old, T current)? merge,
-  }) {
-    if (previous == current) return Future.value(false);
-    return _serial(current, (key) async {
-      final oldKey = _key(previous);
+  }) async {
+    if (previous == current) return false;
+    final oldKey = _key(previous);
+    final key = _key(current);
+    final tails = _tailsForStorage();
+    final prevOld = tails[oldKey] ?? Future<void>.value();
+    final prevCurrent = tails[key] ?? Future<void>.value();
+    final done = Completer<void>();
+    late final Future<void> completion;
+    completion = done.future.whenComplete(() {
+      if (identical(tails[oldKey], completion)) tails.remove(oldKey);
+      if (identical(tails[key], completion)) tails.remove(key);
+    });
+    tails[oldKey] = completion;
+    tails[key] = completion;
+    try {
+      await Future.wait<void>([prevOld, prevCurrent]);
       final old = await _read(oldKey);
       if (old == null) return false;
       final existing = await _read(key);
@@ -139,7 +159,9 @@ final class AccountPreferences<T> {
       if (value != null) await values.write(key, jsonEncode(encode(value)));
       await values.remove(oldKey);
       return value != null;
-    });
+    } finally {
+      done.complete();
+    }
   }
 
   Future<void> write(String account, T value) => update(account, (_) => value);

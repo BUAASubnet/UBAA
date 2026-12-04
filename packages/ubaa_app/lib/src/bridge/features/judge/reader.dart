@@ -6,7 +6,10 @@ import 'package:ubaa_app/src/backend.dart';
 import 'package:ubaa_app/src/controller/error_mapper.dart';
 import 'package:ubaa_app/src/bridge/context.dart';
 import '../../assignments/projection.dart'
-    show bridgeJudgeDetailPresentation, bridgeJudgeSummaryDetails;
+    show
+        bridgeJudgeDetailPresentation,
+        bridgeJudgeSummaryDetail,
+        bridgeJudgeSummaryDetails;
 import '../../cache/lifecycle.dart'
     show bridgeAwaitOfflineScope, bridgeCheckOfflineGeneration;
 import 'projection.dart'

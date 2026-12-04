@@ -27,7 +27,7 @@ void main() {
     await tapVisible(tester, find.widgetWithText(Card, FeatureId.ygdk.title));
     final scroll = find
         .descendant(
-          of: find.byType(ListView).last,
+          of: find.byType(CustomScrollView).last,
           matching: find.byType(Scrollable),
         )
         .first;
@@ -81,8 +81,10 @@ Future<SportsBackend> _mount(
       preferenceValues: acceptedPrivacyPreferences(),
       backend: backend,
       credentialVault: MemoryCredentialVault(),
-      photoPicker: MemoryPhotoPicker(),
-      permissionGateway: MemoryPermissionGateway(),
+      media: UbaaHostMedia(
+        photoPicker: MemoryPhotoPicker(),
+        permissionGateway: MemoryPermissionGateway(),
+      ),
       initialDestination: UiDestination.campus,
     ),
   );

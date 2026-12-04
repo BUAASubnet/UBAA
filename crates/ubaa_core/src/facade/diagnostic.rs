@@ -58,7 +58,7 @@ impl RouteClient {
         let Some(mode) = mode.or_else(|| sessions.active_routes().into_iter().next()) else {
             return Ok(None);
         };
-        Self::build_coordinated(mode, ReqwestTransport::new()?, sessions).map(Some)
+        Self::build_coordinated(mode, ReqwestTransport::new(), sessions).map(Some)
     }
 
     /// 在宿主选定的配置目录下构造生产客户端。
@@ -69,7 +69,7 @@ impl RouteClient {
     pub fn new(mode: ConnectionMode, config_dir: impl AsRef<Path>) -> Result<Self> {
         let store = FileSessionStore::new(config_dir)?;
         let sessions = DualSessionCoordinator::new(store)?;
-        Self::build_coordinated(mode, ReqwestTransport::new()?, sessions)
+        Self::build_coordinated(mode, ReqwestTransport::new(), sessions)
     }
 
     /// 使用注入的传输和持久化端口构造客户端。
@@ -453,7 +453,7 @@ impl RouteClient {
     /// # Errors
     ///
     /// 会话所有权校验、网络写请求或上游响应处理失败时返回错误。
-    #[allow(deprecated)]
+    #[allow(deprecated, reason = "保留旧版直接签到兼容入口")]
     pub async fn signin_perform(
         &mut self,
         course_id: &str,

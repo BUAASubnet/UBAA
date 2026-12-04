@@ -9,7 +9,7 @@ import 'package:ubaa_app/src/contracts/recovery.dart';
 import 'package:ubaa_app/src/controller/read_scheduler.dart';
 import 'package:ubaa_app/src/contracts/backend.dart';
 import 'package:ubaa_app/src/contracts/write.dart';
-import 'package:ubaa_app/src/contracts/write_readback.dart';
+import 'package:ubaa_app/src/contracts/write/readback.dart';
 import 'package:ubaa_app/src/write/coordinator.dart';
 import 'package:ubaa_app/src/write/receipt_verifier.dart';
 import '../state/activity.dart';

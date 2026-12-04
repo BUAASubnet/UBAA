@@ -69,8 +69,12 @@ final class ControllerReadCaches {
     return _weeks = AcademicWeeksCache(backend, lifecycle, epoch);
   }
 
-  AcademicWeekEntry beginWeek(AcademicWeeksCache cache, String term) {
-    final entry = AcademicWeekEntry();
+  AcademicWeekEntry beginWeek(
+    AcademicWeeksCache cache,
+    String term, {
+    ReadPriority priority = ReadPriority.interactive,
+  }) {
+    final entry = AcademicWeekEntry(priority);
     cache.entries[term] = entry;
     return entry;
   }

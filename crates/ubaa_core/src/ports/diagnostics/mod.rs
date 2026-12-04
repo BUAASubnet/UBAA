@@ -102,6 +102,102 @@ impl VerifiedAccount {
 struct Record {
     id: CaptureId,
     text: String,
+    deferred: Option<Arc<DeferredRecord>>,
+    bytes: usize,
+}
+
+struct DeferredRequestMeta {
+    route: ConnectionMode,
+    method: super::HttpMethod,
+    url: String,
+    address: AddressProjection,
+    started_at_unix_ms: u64,
+    elapsed_ms: u128,
+}
+
+struct DeferredRecord {
+    meta: DeferredRequestMeta,
+    outcome: DeferredOutcome,
+}
+
+enum DeferredOutcome {
+    Response {
+        response: HttpResponse,
+        capture: &'static str,
+    },
+    TransportError {
+        code: crate::error::ErrorCode,
+        diagnostic: crate::error::ErrorDiagnostic,
+    },
+}
+
+impl DeferredRecord {
+    fn from_response(
+        meta: DeferredRequestMeta,
+        mode: CaptureMode,
+        raw: &HttpResponse,
+        capture: &'static str,
+    ) -> Self {
+        let mut headers = std::collections::BTreeMap::new();
+        for (name, values) in &raw.headers {
+            let strip = matches!(mode, CaptureMode::Allowlisted)
+                && (name.eq_ignore_ascii_case("cookie")
+                    || name.eq_ignore_ascii_case("set-cookie")
+                    || name.eq_ignore_ascii_case("authorization"));
+            if !strip {
+                headers.insert(name.clone(), values.clone());
+            }
+        }
+        Self {
+            meta,
+            outcome: DeferredOutcome::Response {
+                response: HttpResponse {
+                    status: raw.status,
+                    final_url: raw.final_url.clone(),
+                    headers,
+                    body: raw.body.clone(),
+                },
+                capture,
+            },
+        }
+    }
+
+    fn approx_bytes(&self) -> usize {
+        let outcome_bytes = match &self.outcome {
+            DeferredOutcome::Response { response, .. } => {
+                let header_bytes: usize = response
+                    .headers
+                    .iter()
+                    .map(|(k, v)| k.len() + v.iter().map(String::len).sum::<usize>())
+                    .sum();
+                response.final_url.len() + header_bytes + response.body.len()
+            }
+            DeferredOutcome::TransportError { diagnostic, .. } => {
+                diagnostic.reason.as_ref().map_or(0, String::len)
+            }
+        };
+        self.meta.url.len() + outcome_bytes + 128
+    }
+
+    fn to_value(&self, mode: CaptureMode, request_id: u64) -> Value {
+        let mut out = json!({
+            "request_id": request_id,
+            "route": self.meta.route,
+            "method": self.meta.method,
+            "url": mode.url(&self.meta.url, self.meta.address),
+            "started_at_unix_ms": self.meta.started_at_unix_ms,
+            "elapsed_ms": self.meta.elapsed_ms,
+        });
+        match &self.outcome {
+            DeferredOutcome::Response { response, capture } => {
+                out["response"] = mode.response(response, capture, self.meta.address);
+            }
+            DeferredOutcome::TransportError { code, diagnostic } => {
+                out["transport_error"] = json!({"code": code, "diagnostic": diagnostic});
+            }
+        }
+        out
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -194,7 +290,7 @@ impl Drop for DiagnosticAttempt {
         journal.records.retain(|record| {
             let discard = self.0.owns(&record.id);
             if discard {
-                bytes += record.text.len();
+                bytes += record.bytes;
             }
             !discard
         });
@@ -276,43 +372,70 @@ impl RawDiagnostics {
         let permit = binding
             .as_ref()
             .and_then(|binding| binding.guard.try_acquire_current().ok());
-        let journal = self.lock();
-        let binding_confirmed = match (&binding, &journal.binding) {
-            (None, None) => true,
-            (Some(captured), Some(current)) => {
-                permit.is_some()
-                    && Arc::ptr_eq(captured, current)
-                    && journal.expected_account().is_some_and(|expected| {
-                        journal
-                            .account
-                            .as_ref()
-                            .is_some_and(|account| account.matches(expected))
-                    })
-            }
-            _ => false,
+        let (snapshot_items, enabled, started_ms, dropped, sequence, completed, mode) = {
+            let journal = self.lock();
+            let binding_confirmed = match (&binding, &journal.binding) {
+                (None, None) => true,
+                (Some(captured), Some(current)) => {
+                    permit.is_some()
+                        && Arc::ptr_eq(captured, current)
+                        && journal.expected_account().is_some_and(|expected| {
+                            journal
+                                .account
+                                .as_ref()
+                                .is_some_and(|account| account.matches(expected))
+                        })
+                }
+                _ => false,
+            };
+            let items: Vec<(u64, std::result::Result<String, Arc<DeferredRecord>>)> = journal
+                .records
+                .iter()
+                .filter(|record| {
+                    binding_confirmed
+                        && record.id.attempt.is_none()
+                        && journal.accepts(record.id.generation)
+                })
+                .map(|record| {
+                    (
+                        record.id.sequence,
+                        match &record.deferred {
+                            Some(deferred) => Err(Arc::clone(deferred)),
+                            None => Ok(record.text.clone()),
+                        },
+                    )
+                })
+                .collect();
+            (
+                items,
+                journal.mode.is_some() && journal.state == SessionState::Open,
+                journal.started_ms,
+                journal.dropped,
+                journal.sequence,
+                journal.completed,
+                journal.mode.unwrap_or_default(),
+            )
         };
-        let records: Vec<Value> = journal
-            .records
-            .iter()
-            .filter(|record| {
-                binding_confirmed
-                    && record.id.attempt.is_none()
-                    && journal.accepts(record.id.generation)
+        drop(permit);
+        let records: Vec<Value> = snapshot_items
+            .into_iter()
+            .filter_map(|(sequence, item)| match item {
+                Ok(text) => serde_json::from_str(&text).ok(),
+                Err(deferred) => Some(deferred.to_value(mode, sequence)),
             })
-            .filter_map(|record| serde_json::from_str(&record.text).ok())
             .collect();
-        let (redacted, scope) = journal.mode.unwrap_or_default().redaction();
+        let (redacted, scope) = mode.redaction();
         json!({
             "capture_scope": "client_lifetime",
-            "enabled": journal.mode.is_some() && journal.state == SessionState::Open,
-            "started_at_unix_ms": journal.started_ms,
+            "enabled": enabled,
+            "started_at_unix_ms": started_ms,
             "exported_at_unix_ms": now_ms(),
             "max_records": MAX_RECORDS,
             "max_bytes": MAX_BYTES,
-            "dropped_records": journal.dropped,
-            "started_requests": journal.sequence,
-            "completed_requests": journal.completed,
-            "unfinished_requests": journal.sequence.saturating_sub(journal.completed),
+            "dropped_records": dropped,
+            "started_requests": sequence,
+            "completed_requests": completed,
+            "unfinished_requests": sequence.saturating_sub(completed),
             "redacted": redacted,
             "redaction_scope": scope,
             "records": records,
@@ -482,30 +605,67 @@ impl RawDiagnostics {
             .flatten()
     }
 
+    #[cfg(test)]
     fn push(&self, id: &CaptureId, record: &Value) {
         let text = record.to_string();
+        let bytes = text.len();
+        self.push_record(
+            id,
+            Record {
+                id: *id,
+                text,
+                deferred: None,
+                bytes,
+            },
+        );
+    }
+
+    fn push_deferred(&self, id: &CaptureId, deferred: DeferredRecord) {
+        let bytes = deferred.approx_bytes();
+        self.push_record(
+            id,
+            Record {
+                id: *id,
+                text: String::new(),
+                deferred: Some(Arc::new(deferred)),
+                bytes,
+            },
+        );
+    }
+
+    fn record_dropped(&self, id: &CaptureId) {
         let mut journal = self.lock();
         if !journal.accepts(id.generation) {
             return;
         }
         journal.completed += 1;
-        if text.len() > MAX_BYTES {
+        journal.dropped += 1;
+    }
+
+    fn push_record(&self, id: &CaptureId, record: Record) {
+        let len = record.bytes;
+        let mut journal = self.lock();
+        if !journal.accepts(id.generation) {
+            return;
+        }
+        journal.completed += 1;
+        if len > MAX_BYTES {
             journal.dropped += 1;
             return;
         }
-        if id.attempt.is_some() && journal.bytes + text.len() > MAX_BYTES {
+        if id.attempt.is_some() && journal.bytes + len > MAX_BYTES {
             let confirmed_bytes: usize = journal
                 .records
                 .iter()
                 .filter(|record| record.id.attempt.is_none())
-                .map(|record| record.text.len())
+                .map(|record| record.bytes)
                 .sum();
-            if confirmed_bytes + text.len() > MAX_BYTES {
+            if confirmed_bytes + len > MAX_BYTES {
                 journal.dropped += 1;
                 return;
             }
         }
-        while journal.records.len() >= MAX_RECORDS || journal.bytes + text.len() > MAX_BYTES {
+        while journal.records.len() >= MAX_RECORDS || journal.bytes + len > MAX_BYTES {
             // 待确认记录不能挤掉已确认的故障现场。预算由两类记录共用。
             let pending = journal
                 .records
@@ -519,17 +679,17 @@ impl RawDiagnostics {
                 .records
                 .remove(index)
                 .expect("超限时缓冲有可淘汰记录");
-            journal.bytes -= removed.text.len();
+            journal.bytes -= removed.bytes;
             journal.dropped += 1;
         }
-        journal.bytes += text.len();
+        journal.bytes += len;
         // 请求可以并发完成，按开始顺序导出，方便关联认证与后续查询。
         let position = journal
             .records
             .iter()
             .position(|record| record.id.sequence > id.sequence)
             .unwrap_or(journal.records.len());
-        journal.records.insert(position, Record { id: *id, text });
+        journal.records.insert(position, record);
     }
 }
 
@@ -582,21 +742,35 @@ impl<T: HttpTransport> RecordingTransport<T> {
         let timer = Instant::now();
         let result = pending.await;
         if let Some(id) = id {
-            let mut record = json!({
-                "request_id": id.sequence, "route": self.route,
-                "method": method, "url": id.mode.url(&url, address),
-                "started_at_unix_ms": started, "elapsed_ms": timer.elapsed().as_millis(),
-            });
+            let meta = DeferredRequestMeta {
+                route: self.route,
+                method,
+                url,
+                address,
+                started_at_unix_ms: started,
+                elapsed_ms: timer.elapsed().as_millis(),
+            };
             match &result {
                 Ok((response, capture)) => {
-                    record["response"] = id.mode.response(response, capture, address);
+                    if response.body.len() > MAX_BYTES {
+                        self.diagnostics.record_dropped(&id);
+                    } else {
+                        let deferred =
+                            DeferredRecord::from_response(meta, id.mode, response, capture);
+                        self.diagnostics.push_deferred(&id, deferred);
+                    }
                 }
                 Err(error) => {
-                    record["transport_error"] =
-                        json!({"code": error.code, "diagnostic": error.diagnostic()});
+                    let deferred = DeferredRecord {
+                        meta,
+                        outcome: DeferredOutcome::TransportError {
+                            code: error.code,
+                            diagnostic: error.diagnostic().clone(),
+                        },
+                    };
+                    self.diagnostics.push_deferred(&id, deferred);
                 }
             }
-            self.diagnostics.push(&id, &record);
         }
         result.map(|(response, _)| response)
     }
@@ -644,6 +818,9 @@ impl<T: HttpTransport> HttpTransport for RecordingTransport<T> {
             self.inner.execute(request),
         )
         .await
+    }
+    fn reset_connections(&self) {
+        self.inner.reset_connections();
     }
     async fn execute_with_fast_connect(&self, request: HttpRequest) -> Result<HttpResponse> {
         self.capture(

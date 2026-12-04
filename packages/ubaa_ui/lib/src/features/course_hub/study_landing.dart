@@ -45,6 +45,10 @@ class CourseHubLanding extends StatelessWidget {
       for (final course in hub.courses)
         if (!course.scheduleLinked) course,
     ];
+    final waitingForSchedule =
+        linked.isEmpty &&
+        hub.sources[CourseHubSource.schedule]?.state ==
+            CourseHubSourceState.loading;
     return PullToRefresh(
       onRefresh: onRefresh,
       child: ListView(
@@ -62,7 +66,7 @@ class CourseHubLanding extends StatelessWidget {
           const SizedBox(height: 20),
           _coursesHeader(hub, theme),
           ..._warnings(context, hub),
-          if (hub.courses.isEmpty && _loading(hub))
+          if ((hub.courses.isEmpty && _loading(hub)) || waitingForSchedule)
             const LoadingPlaceholder(compact: true)
           else if (hub.courses.isEmpty)
             const _EmptyCourses()
@@ -170,7 +174,11 @@ class CourseHubLanding extends StatelessWidget {
         (s) => switch (hub.sources[s]?.state) {
           CourseHubSourceState.ready ||
           CourseHubSourceState.notApplicable => true,
-          _ => false,
+          CourseHubSourceState.partial ||
+          CourseHubSourceState.loading ||
+          CourseHubSourceState.failed ||
+          CourseHubSourceState.notLoaded ||
+          null => false,
         },
       );
 

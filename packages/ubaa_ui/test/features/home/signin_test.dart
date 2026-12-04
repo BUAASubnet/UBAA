@@ -89,7 +89,8 @@ void main() {
     await withClock(Clock(() => now), () async {
       final state = await mount(tester);
       expect(tester.widget<FilledButton>(_button.first).onPressed, isNull);
-      expect(find.text('上课前 10 分钟开放'), findsNWidgets(2));
+      expect(find.byTooltip('上课前 10 分钟开放'), findsNWidgets(2));
+      expect(find.text('上课前 10 分钟开放'), findsNothing);
       expect(_qrButton, findsNothing);
       await tester.tap(find.text('课程1'));
       expect(state.qrTargets, isEmpty);
@@ -98,7 +99,7 @@ void main() {
       await tester.pump(const Duration(minutes: 1));
       await tester.pumpAndSettle();
       expect(tester.widget<FilledButton>(_button.first).onPressed, isNotNull);
-      expect(find.text('上课前 10 分钟开放'), findsNothing);
+      expect(find.byTooltip('上课前 10 分钟开放'), findsNothing);
 
       now = DateTime.utc(2026, 10, 26, 9, 1);
       await tester.pump(const Duration(minutes: 1));

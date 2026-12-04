@@ -1,12 +1,6 @@
 {
-  "dir:crates/ubaa_core/src/domain": 17,
-  "dir:packages/ubaa_app/lib/src/contracts": 17,
   "dir:packages/ubaa_domain/lib/src/feature": 17,
-  "dir:packages/ubaa_platform/lib/src": 17,
-  "dir:packages/ubaa_ui/lib/src/app": 19,
-  "dir:packages/ubaa_ui/test/app": 18,
+  "dir:packages/ubaa_ui/lib/src/app": 18,
   "dir:scripts/tests/checks": 20,
-  "file:crates/ubaa_core/src/internal/runtime.rs": 1066,
-  "file:crates/ubaa_flutter_bridge/src/api/read/mappers.rs": 1018,
-  "file:packages/ubaa_ui/test/features/spoc_classroom/player_page_test.dart": 1001
+  "file:crates/ubaa_flutter_bridge/src/api/read/mappers.rs": 1018
 }

@@ -111,6 +111,44 @@ class _SigninCourseCard extends StatelessWidget {
   final DateTime now;
   final SigninDetailAccess signinAccess;
 
+  Widget? _buildTrailing(
+    BuildContext context,
+    SigninPresentation p,
+    String scheduleId,
+    SigninPhase phase,
+  ) {
+    final fetchQr = signinAccess.fetchQr;
+    final scan = signinAccess.scan;
+    return switch (phase) {
+      SigninPhase.ended => const UiTag('未签到'),
+      SigninPhase.open ||
+      SigninPhase.upcoming ||
+      SigninPhase.unknown ||
+      SigninPhase.completed ||
+      SigninPhase.completedOpen when phase.isCompleted || p.signStatus == 0 =>
+        SigninQrButton(
+          key: ValueKey((p.courseId, scheduleId)),
+          phase: phase,
+          onScan: scan == null
+              ? null
+              : (confirmMismatch) async {
+                  if (signinPhase(p, uiCampusNow()) != SigninPhase.open) {
+                    return false;
+                  }
+                  return scan(scheduleId, confirmMismatch);
+                },
+          onOpen: fetchQr == null
+              ? null
+              : () => _openQr(context, p, scheduleId),
+        ),
+      SigninPhase.open ||
+      SigninPhase.upcoming ||
+      SigninPhase.unknown ||
+      SigninPhase.completed ||
+      SigninPhase.completedOpen => null,
+    };
+  }
+
   @override
   Widget build(BuildContext context) {
     final p = detail.presentation! as SigninPresentation;
@@ -118,26 +156,7 @@ class _SigninCourseCard extends StatelessWidget {
     final phase = signinPhase(p, now);
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final fetchQr = signinAccess.fetchQr;
-    final scan = signinAccess.scan;
-
-    final trailing = switch (phase) {
-      SigninPhase.ended => const UiTag('未签到'),
-      _ when phase.isCompleted || p.signStatus == 0 => SigninQrButton(
-        key: ValueKey((p.courseId, scheduleId)),
-        phase: phase,
-        onScan: scan == null
-            ? null
-            : (confirmMismatch) async {
-                if (signinPhase(p, uiCampusNow()) != SigninPhase.open) {
-                  return false;
-                }
-                return scan(scheduleId, confirmMismatch);
-              },
-        onOpen: fetchQr == null ? null : () => _openQr(context, p, scheduleId),
-      ),
-      _ => null,
-    };
+    final trailing = _buildTrailing(context, p, scheduleId, phase);
     final time =
         uiShortRange(
           p.classBeginTime,
@@ -267,20 +286,44 @@ class _EvaluationList extends StatelessWidget {
   Widget build(BuildContext context) {
     final pending = details.where((d) => !_done(d)).toList();
     final done = details.where(_done).toList();
-    return ListView(
-      padding: UbaaTheme.pageInsets(context, top: 8),
-      children: [
-        for (final detail in pending) row(detail),
+    final insets = UbaaTheme.pageInsets(context, top: 8);
+    return CustomScrollView(
+      slivers: [
+        if (pending.isNotEmpty)
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              insets.left,
+              insets.top,
+              insets.right,
+              done.isEmpty ? insets.bottom : 0,
+            ),
+            sliver: SliverList.builder(
+              itemCount: pending.length,
+              itemBuilder: (context, index) => row(pending[index]),
+            ),
+          ),
         if (done.isNotEmpty)
-          Theme(
-            data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
-            child: ExpansionTile(
-              key: const PageStorageKey('evaluation-done'),
-              tilePadding: EdgeInsets.zero,
-              childrenPadding: EdgeInsets.zero,
-              initiallyExpanded: pending.isEmpty,
-              title: Text('已评 ${done.length} 门'),
-              children: [for (final detail in done) row(detail)],
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              insets.left,
+              pending.isEmpty ? insets.top : 0,
+              insets.right,
+              insets.bottom,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: Theme(
+                data: Theme.of(
+                  context,
+                ).copyWith(dividerColor: Colors.transparent),
+                child: ExpansionTile(
+                  key: const PageStorageKey('evaluation-done'),
+                  tilePadding: EdgeInsets.zero,
+                  childrenPadding: EdgeInsets.zero,
+                  initiallyExpanded: pending.isEmpty,
+                  title: Text('已评 ${done.length} 门'),
+                  children: [for (final detail in done) row(detail)],
+                ),
+              ),
             ),
           ),
       ],

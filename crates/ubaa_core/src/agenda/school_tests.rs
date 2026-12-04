@@ -182,7 +182,7 @@ fn signin_today_and_ten_minute_window_never_restore_write_authority() {
         let rows = project_home_agenda(&home_reads(&records), &ctx, None).unwrap();
         let signin = rows.iter().find_map(|row| match &row.item {
             AgendaEntryItem::School(item) if item.key.source == "signin" => Some(item),
-            _ => None,
+            AgendaEntryItem::School(_) | AgendaEntryItem::Local(_) => None,
         });
         assert_eq!(
             signin.map(|item| item.status_label.as_str()),

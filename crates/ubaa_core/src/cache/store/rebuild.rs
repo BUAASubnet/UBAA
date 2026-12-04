@@ -41,7 +41,7 @@ impl OfflineRepository {
         // VACUUM提交后仍持独占锁，避免其他连接观察空库并生成另一个控制记录。
         db.execute_batch("PRAGMA locking_mode=EXCLUSIVE;")
             .map_err(CacheError::from)?;
-        let crypto = Crypto::new(key);
+        let crypto = Crypto::from(key);
         let account = account.to_ascii_lowercase();
         match initialize_database(&mut db, &crypto, &account, limits) {
             Ok(generation) => {
@@ -53,16 +53,14 @@ impl OfflineRepository {
                     limits,
                     generation,
                     shared_reads: super::shared_read::LocalReaders::default(),
+                    pending_accessed: std::collections::HashMap::new(),
                 };
                 let report = repo.clear_for_reopen()?;
-                let crypto = repo.crypto;
-                drop(repo.db);
+                let crypto = repo.crypto.clone();
+                let account = repo.account.clone();
+                drop(repo);
                 Ok(Self::finish_recovery(
-                    root,
-                    &repo.account,
-                    crypto,
-                    limits,
-                    report,
+                    root, &account, crypto, limits, report,
                 ))
             }
             Err(CacheError::Corrupt | CacheError::UnsupportedVersion) => {
@@ -113,6 +111,7 @@ impl OfflineRepository {
                 limits,
                 generation,
                 shared_reads: super::shared_read::LocalReaders::default(),
+                pending_accessed: std::collections::HashMap::new(),
             })
         })();
         match ready {

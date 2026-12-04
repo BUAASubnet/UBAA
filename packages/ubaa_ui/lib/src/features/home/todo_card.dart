@@ -5,6 +5,7 @@ import '../../common/agenda_colors.dart';
 import '../../shared/feature_catalog.dart' show uiFeatureIcon;
 import '../coursework/signin_qr_button.dart';
 import '../../theme.dart';
+import 'todo_grid.dart' show HomeTodoGridScope;
 
 /// 首页待办和加载提示使用的来源短名。
 String uiHomeFeatureLabel(FeatureId feature, {bool local = false}) =>
@@ -57,15 +58,20 @@ class HomeTodoCard extends StatelessWidget {
         ? '正在刷新'
         : switch (phase) {
             SigninPhase.ended => '未签到',
-            _ => item.statusLabel,
+            SigninPhase.upcoming ||
+            SigninPhase.open ||
+            SigninPhase.unknown ||
+            SigninPhase.completed ||
+            SigninPhase.completedOpen => item.statusLabel,
           };
     final subtitle = item.subtitle.trim();
-    final remaining = uiTodoRemaining(item.deadline, now);
+    final remaining = uiHomeTodoRemaining(item, now);
     // 三天内截止与数据层标记的“临近”同样用警示色。
     final urgent =
         item.soon ||
         (item.deadline != null &&
             item.deadline!.difference(now) < const Duration(days: 3));
+    final stretch = HomeTodoGridScope.stretchOf(context);
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -77,12 +83,17 @@ class HomeTodoCard extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
           child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+            crossAxisAlignment: stretch
+                ? CrossAxisAlignment.stretch
+                : CrossAxisAlignment.center,
             children: [
               Expanded(
                 child: Column(
+                  mainAxisSize: stretch ? MainAxisSize.max : MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  mainAxisAlignment: stretch
+                      ? MainAxisAlignment.spaceBetween
+                      : MainAxisAlignment.start,
                   children: [
                     Column(
                       mainAxisSize: MainAxisSize.min,
@@ -193,11 +204,24 @@ class HomeTodoCard extends StatelessWidget {
   }
 }
 
-/// 截止时间的相对说法（“还有 3 天”）；没有截止时间或已过期时为空。
-String? uiTodoRemaining(DateTime? deadline, DateTime now) {
-  if (deadline == null) return null;
-  final left = deadline.difference(now);
-  if (left.isNegative) return null;
+/// 首页待办的剩余时间文案：有截止时间按截止时间，考试按开考时间或待定日期的日历天差。
+String? uiHomeTodoRemaining(HomeTodo item, DateTime now) {
+  if (item.deadline != null) return uiTodoRemaining(item.deadline, now);
+  if (item.feature != FeatureId.exam) return null;
+  if (item.startsAt != null) return uiTodoRemaining(item.startsAt, now);
+  final days = DateTime.utc(
+    item.sortTime.year,
+    item.sortTime.month,
+    item.sortTime.day,
+  ).difference(DateTime.utc(now.year, now.month, now.day)).inDays;
+  return days >= 1 ? '还有 $days 天' : null;
+}
+
+/// 截止或开始时间的相对说法（“还有 3 天”）；没有目标时间或已到达时为空。
+String? uiTodoRemaining(DateTime? target, DateTime now) {
+  if (target == null) return null;
+  final left = target.difference(now);
+  if (left <= Duration.zero) return null;
   if (left.inDays >= 1) return '还有 ${left.inDays} 天';
   if (left.inHours >= 1) return '还有 ${left.inHours} 小时';
   return '不到 1 小时';

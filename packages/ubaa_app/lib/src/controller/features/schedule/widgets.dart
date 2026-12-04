@@ -57,7 +57,7 @@ mixin ControllerScheduleWidgets on ControllerState {
     internalAgendaEpoch,
     currentAgendaTerm,
     _route,
-    homeSnapshots[FeatureId.ygdk]?.resolvedRoute,
+    internalHomeDefaults[FeatureId.ygdk]?.resolvedRoute,
     homeReminder.enabled,
     homeReminder.weekDoneKey,
     homeReminder.termDoneKey,

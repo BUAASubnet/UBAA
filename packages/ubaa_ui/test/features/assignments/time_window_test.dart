@@ -99,9 +99,10 @@ void main() {
             );
           }
           expect(
-            find.text('上课前 10 分钟开放'),
+            find.byTooltip('上课前 10 分钟开放'),
             phase == SigninPhase.upcoming ? findsOneWidget : findsNothing,
           );
+          expect(find.text('上课前 10 分钟开放'), findsNothing);
           if (phase == SigninPhase.completed) {
             expect(find.text('已签到'), findsOneWidget);
             expect(

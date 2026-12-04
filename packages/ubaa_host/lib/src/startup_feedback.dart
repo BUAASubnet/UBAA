@@ -69,7 +69,7 @@ Widget startupApplication({
   home: home,
 );
 
-/// 启动页使用首帧前读出的主题，与宿主保持一致。
+/// 启动页使用首帧前读出的主题，与宿主保持一致；不加载完整本地化与诊断包装。
 class UbaaBootSplash extends StatelessWidget {
   const UbaaBootSplash({
     super.key,
@@ -80,9 +80,12 @@ class UbaaBootSplash extends StatelessWidget {
   final UbaaAccent accent;
 
   @override
-  Widget build(BuildContext context) => startupApplication(
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'UBAA',
+    debugShowCheckedModeBanner: false,
+    theme: UbaaTheme.light(accent: accent),
+    darkTheme: UbaaTheme.dark(accent: accent),
     themeMode: themeMode,
-    accent: accent,
     home: const UbaaSplashView(),
   );
 }

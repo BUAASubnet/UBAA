@@ -27,7 +27,7 @@ extension _HomeProjection on HomeCoordinator {
       final result = await project(request);
       if (_disposed || generation != _generation || _blocked) return;
       if (_dirtyProjection) return;
-      if (!_sameTodos(_todos, result.todos)) _todos = result.todos;
+      if (!sameTodos(_todos, result.todos)) _todos = result.todos;
       _projected = true;
       _projectionFailure = result.overlayFailure;
     } on Object catch (error) {
@@ -50,8 +50,11 @@ extension _HomeProjection on HomeCoordinator {
     } finally {
       _projecting = false;
       done.complete();
-      if (_dirtyProjection) _schedule();
-      _publish();
+      if (_dirtyProjection) {
+        _schedule();
+      } else {
+        _publish();
+      }
     }
   }
 
@@ -68,34 +71,4 @@ extension _HomeProjection on HomeCoordinator {
       }
     }
   }
-}
-
-bool _sameTodos(List<HomeTodo> a, List<HomeTodo> b) {
-  if (a.length != b.length) return false;
-  for (var i = 0; i < a.length; i++) {
-    final x = a[i], y = b[i];
-    if (x.id != y.id ||
-        x.title != y.title ||
-        x.subtitle != y.subtitle ||
-        x.feature != y.feature ||
-        x.statusLabel != y.statusLabel ||
-        x.timeLabel != y.timeLabel ||
-        x.sortTime != y.sortTime ||
-        x.soon != y.soon ||
-        x.deadline != y.deadline ||
-        x.startsAt != y.startsAt ||
-        x.endsAt != y.endsAt ||
-        x.navigation?.feature != y.navigation?.feature ||
-        (x.navigation == null) != (y.navigation == null) ||
-        (x.navigation != null &&
-            !x.navigation!.query.hasSameParameters(y.navigation!.query)) ||
-        x.signinAction?.scheduleId != y.signinAction?.scheduleId ||
-        x.signinAction?.eligibility != y.signinAction?.eligibility ||
-        x.signin?.actionTarget != y.signin?.actionTarget ||
-        x.signin?.signStatus != y.signin?.signStatus ||
-        x.signin?.classBeginTime != y.signin?.classBeginTime ||
-        x.signin?.classEndTime != y.signin?.classEndTime)
-      return false;
-  }
-  return true;
 }

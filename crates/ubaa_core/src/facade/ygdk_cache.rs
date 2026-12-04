@@ -87,6 +87,7 @@ impl UbaaClient {
     ) -> Result<super::Routed<super::AuthStatus>, OfflineReadError> {
         let resolution = self
             .resolve_operation(super::types::Operation::Feature(ReadonlyFeature::Ygdk))
+            .await
             .map_err(OfflineReadError::Read)?;
         if expected.is_some_and(|route| route != resolution.mode) {
             return Err(OfflineReadError::Cache(CacheError::Superseded));
@@ -114,13 +115,14 @@ impl UbaaClient {
             .await?;
         let resolution = authenticated.resolution;
         verify_identity(cache, &authenticated)?;
-        let (mut selection_ticket, mut save_error) = super::begin_refresh(
+        let (mut selection_ticket, mut save_error) = super::begin_refresh_async(
             cache,
             CacheScope {
                 route: resolution.mode,
                 query: CacheQuery::YgdkRecordsSelection,
             },
-        )?;
+        )
+        .await?;
         let (resolution, context) = self
             .ygdk_records_context(resolution, expected.is_some())
             .await;
@@ -130,8 +132,10 @@ impl UbaaClient {
         let context = match self.finish_routed(resolution, context) {
             Ok(context) => context.data,
             Err(error) => {
-                if let Some(ticket) = &selection_ticket {
-                    cache.failure(ticket, chrono::Utc::now().timestamp());
+                if let Some(ticket) = selection_ticket {
+                    cache
+                        .failure_async(ticket, chrono::Utc::now().timestamp())
+                        .await;
                 }
                 return Err(OfflineReadError::Read(error));
             }
@@ -145,7 +149,7 @@ impl UbaaClient {
         }
         let mut scope = records_scope(resolution.mode, selection.classify_id, page, size);
         scope.validate().map_err(OfflineReadError::Cache)?;
-        let (mut ticket, page_error) = super::begin_refresh(cache, scope.clone())?;
+        let (mut ticket, page_error) = super::begin_refresh_async(cache, scope.clone()).await?;
         save_error = page_error.or(save_error);
         let (resolution, result) = self
             .ygdk_records_page(resolution, &context, page, size, expected.is_some())
@@ -158,35 +162,19 @@ impl UbaaClient {
         let (data, complete) = match self.finish_routed(resolution, result) {
             Ok(result) => result.data,
             Err(error) => {
-                if let (Some(ticket), Some(parent)) = (&ticket, &selection_ticket) {
-                    fail_page(cache, ticket, parent, fetched_at);
-                }
-                if let Some(ticket) = &selection_ticket {
-                    cache.failure(ticket, fetched_at);
-                }
+                fail_records_page_async(cache, ticket, selection_ticket, fetched_at).await;
                 return Err(OfflineReadError::Read(error));
             }
         };
-        let mut publication = None;
-        let mut selection_saved = false;
-        if let (Some(ticket), Some(parent)) = (&ticket, &selection_ticket) {
-            let result = publish(
-                cache, ticket, parent, &data, &selection, complete, fetched_at,
-            );
-            match result {
-                Ok(value) => {
-                    publication = Some(value);
-                    selection_saved = selection_ticket.is_some();
-                }
-                Err(error @ (CacheError::Inactive | CacheError::Superseded)) => {
-                    return Err(OfflineReadError::Cache(error));
-                }
-                Err(error) => {
-                    save_error = Some(error);
-                    fail_page(cache, ticket, parent, fetched_at);
-                }
-            }
-        }
+        let (publication, selection_saved) = finish_records_page_async(
+            cache,
+            (ticket, selection_ticket),
+            &data,
+            &selection,
+            (complete, fetched_at),
+            &mut save_error,
+        )
+        .await?;
         Ok(YgdkRecordsRefresh {
             result: OfflineRefresh {
                 data,
@@ -219,6 +207,63 @@ fn verify_identity(
 }
 
 /// 数据页与分类票据在同一事务内核对；索引只在已有合法数据页后更新。
+async fn fail_records_page_async(
+    cache: &OfflineCache,
+    ticket: Option<CacheReadTicket>,
+    selection_ticket: Option<CacheReadTicket>,
+    fetched_at: i64,
+) {
+    if let (Some(ticket), Some(parent)) = (ticket, selection_ticket.clone()) {
+        let cache_clone = cache.clone();
+        let _ = tokio::task::spawn_blocking(move || {
+            fail_page(&cache_clone, &ticket, &parent, fetched_at);
+            cache_clone.failure(&parent, fetched_at);
+        })
+        .await;
+    } else if let Some(parent) = selection_ticket {
+        cache.failure_async(parent, fetched_at).await;
+    }
+}
+
+async fn finish_records_page_async(
+    cache: &OfflineCache,
+    tickets: (Option<CacheReadTicket>, Option<CacheReadTicket>),
+    data: &YgdkRecordsPage,
+    selection: &CachedYgdkRecordsSelection,
+    (complete, fetched_at): (bool, i64),
+    save_error: &mut Option<CacheError>,
+) -> Result<(Option<CachePublication>, bool), OfflineReadError> {
+    let (Some(ticket), Some(parent)) = tickets else {
+        return Ok((None, false));
+    };
+    let cache = cache.clone();
+    let data = data.clone();
+    let selection = selection.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let res = publish(
+            &cache, &ticket, &parent, &data, &selection, complete, fetched_at,
+        );
+        if let Err(error) = &res
+            && !matches!(error, CacheError::Inactive | CacheError::Superseded)
+        {
+            fail_page(&cache, &ticket, &parent, fetched_at);
+        }
+        res
+    })
+    .await
+    .map_err(|_| OfflineReadError::Cache(CacheError::Unavailable))?;
+    match result {
+        Ok(value) => Ok((Some(value), true)),
+        Err(error @ (CacheError::Inactive | CacheError::Superseded)) => {
+            Err(OfflineReadError::Cache(error))
+        }
+        Err(error) => {
+            *save_error = Some(error);
+            Ok((None, false))
+        }
+    }
+}
+
 fn publish(
     cache: &OfflineCache,
     ticket: &CacheReadTicket,

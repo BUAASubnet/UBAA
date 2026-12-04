@@ -74,6 +74,7 @@ class UiSheetBody extends StatelessWidget {
     this.actions = const [],
     this.primaryAction,
     this.onClose,
+    this.closeTooltip,
     this.headerActions = const [],
   });
   final String title;
@@ -89,6 +90,7 @@ class UiSheetBody extends StatelessWidget {
   /// 主要操作（实心按钮）单独一行占满宽度，放在次要操作上方。
   final Widget? primaryAction;
   final VoidCallback? onClose;
+  final String? closeTooltip;
 
   /// 标题右侧的低频图标操作（如重新获取），不占底部按钮栏。
   final List<Widget> headerActions;
@@ -164,7 +166,7 @@ class UiSheetBody extends StatelessWidget {
           ...headerActions,
           if (close != null)
             IconButton(
-              tooltip: onClose == null ? '关闭' : '关闭详情',
+              tooltip: closeTooltip ?? (onClose == null ? '关闭' : '关闭详情'),
               onPressed: close,
               icon: const Icon(Icons.close),
             ),

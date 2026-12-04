@@ -63,6 +63,32 @@ impl ClientRuntime {
         child
     }
 
+    pub(crate) fn fork_primary_lane(&mut self) -> Self {
+        let mut child = self.fork_for_readonly_with_cookie_filter(|_| true);
+        child.readonly_generation = None;
+        child.is_primary_lane = true;
+        child.feature_state = Arc::clone(&self.feature_state);
+        child
+    }
+
+    pub(crate) fn synchronize_primary_lane(&mut self, parent: &Self) -> bool {
+        if !self.is_primary_lane
+            || parent.is_primary_lane
+            || self.mode != parent.mode
+            || self.authentication_generation != parent.authentication_generation
+            || !Self::same_shared_account_scope(
+                self.shared_account.as_ref(),
+                parent.shared_account.as_ref(),
+            )
+            || !Arc::ptr_eq(&self.feature_state, &parent.feature_state)
+        {
+            return false;
+        }
+        self.session_revision = parent.session_revision;
+        self.diagnostic_owner = parent.diagnostic_owner;
+        true
+    }
+
     #[cfg(all(test, feature = "test-contract"))]
     pub(crate) fn set_readonly_invalidate_hook(&mut self, hook: Arc<dyn Fn() + Send + Sync>) {
         self.readonly_generation.as_mut().unwrap().invalidate_hook = Some(hook);

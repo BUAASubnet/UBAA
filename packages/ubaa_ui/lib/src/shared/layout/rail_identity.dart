@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import '../text.dart' show uiNonBlank;
 
 Widget uiRailIdentity(
   BuildContext context,
@@ -62,6 +63,35 @@ Widget uiRailIdentity(
       ),
     ),
   );
+}
+
+/// 身份头像：已登录时显示姓氏圆形头像，未登录时退回应用图标。
+class UiUserAvatar extends StatelessWidget {
+  const UiUserAvatar({super.key, required this.user, this.size = 56});
+  final UserSummary? user;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final display = uiNonBlank(user?.preferredName);
+    if (display == null) return UiAppIcon(size: size);
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    return Container(
+      width: size,
+      height: size,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(color: scheme.primary, shape: BoxShape.circle),
+      child: Text(
+        String.fromCharCode(display.runes.first).toUpperCase(),
+        textScaler: TextScaler.noScaling,
+        style: theme.textTheme.headlineSmall?.copyWith(
+          color: scheme.onPrimary,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+    );
+  }
 }
 
 /// 应用图标；侧栏身份与关于页共用同一圆角比例。

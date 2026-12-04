@@ -35,7 +35,7 @@ impl Binding {
         let account = account.into().trim().to_ascii_uppercase();
         Self {
             account,
-            crypto: Crypto::new(key),
+            crypto: Crypto::from(key),
         }
     }
 

@@ -9,8 +9,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_ui/src/app/about.dart' show AboutView;
 import 'package:ubaa_ui/src/app/home.dart' show HomeView;
 import 'package:ubaa_ui/src/features/agenda/view.dart';
+import 'package:ubaa_ui/src/features/grades/detail_view.dart'
+    show GradesDetailView;
+import 'package:ubaa_ui/src/shared/dialogs/sheet.dart' show UiSheetBody;
+import '../support/navigation.dart' show openUtility;
 
 void main() {
   for (final tab in [UiDestination.home, UiDestination.agenda]) {
@@ -142,9 +147,11 @@ void main() {
                 scopeKey: 1,
                 route: ConnectionMode.direct,
                 term: '',
-                now: DateTime.utc(2026, 11, 16),
-                visible: visible,
-                initialDate: initialDate,
+                display: AgendaDisplayOptions(
+                  now: DateTime.utc(2026, 11, 16),
+                  visible: visible,
+                  initialDate: initialDate,
+                ),
                 onOpenSchool: (_) {},
               ),
             ),
@@ -247,10 +254,13 @@ void main() {
   testWidgets('功能页点另一底栏后内容与选中项一致，滑动从该页切到日程', (tester) async {
     await mount(tester, tab: UiDestination.study);
     await openGrade(tester);
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(NavigationBar), findsNothing);
     expect(find.byTooltip('返回'), findsOneWidget);
     expect(find.text('返回功能列表'), findsNothing);
     expect(find.text('返回上一层'), findsNothing);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
     await tester.tap(
       find.byType(NavigationDestination).at(UiDestination.campus.index),
     );
@@ -451,10 +461,39 @@ void main() {
       find.byKey(const ValueKey<String>('feature-filter-button')),
     );
     await tester.pumpAndSettle();
-    final panel = find.byWidgetPredicate(
-      (widget) => widget is Material && widget.elevation == 8,
-    );
+    final panel = find.byType(UiSheetBody);
     expect(tester.getSize(panel).height, lessThan(400));
+  });
+
+  testWidgets('窄屏进入二级页隐藏底栏，功能退场保活连续性而工具页退出释放，宽屏保留侧栏', (tester) async {
+    await mount(tester, tab: UiDestination.study);
+    expect(find.byType(NavigationBar), findsOneWidget);
+    await openGrade(tester);
+    expect(find.byType(NavigationBar), findsNothing);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(GradesDetailView), findsNothing);
+    expect(find.byType(GradesDetailView, skipOffstage: false), findsOneWidget);
+
+    await openUtility(tester, '关于');
+    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(AboutView), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(AboutView, skipOffstage: false), findsNothing);
+
+    tester.view.physicalSize = const Size(900, 874);
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsOneWidget);
+    await tester.tap(find.byTooltip('学习'));
+    await tester.pumpAndSettle();
+    await openGrade(tester);
+    expect(find.byType(NavigationRail), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
+    expect(find.byType(NavigationRail), findsOneWidget);
   });
 }
 

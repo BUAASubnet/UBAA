@@ -145,3 +145,37 @@ fn test_root(label: &str) -> std::path::PathBuf {
         NEXT_TEST_ROOT.fetch_add(1, Ordering::Relaxed)
     ))
 }
+
+#[test]
+fn read_current_revision_allows_concurrent_readers_without_exclusive_lock() {
+    let root = test_root("shared-revision-lock");
+    let _ = std::fs::remove_dir_all(&root);
+    let store = FileSessionStore::new(&root).unwrap();
+    let initial = dual_snapshot_for_revision(1);
+    assert_eq!(
+        store.compare_exchange_dual(0, Some(&initial)).unwrap(),
+        DualSessionMutation::Applied { revision: 1 }
+    );
+
+    let lock_file = std::fs::OpenOptions::new()
+        .read(true)
+        .open(root.join(".session.lock"))
+        .unwrap();
+    #[cfg(target_os = "android")]
+    fs2::FileExt::lock_shared(&lock_file).unwrap();
+    #[cfg(not(target_os = "android"))]
+    lock_file.lock_shared().unwrap();
+
+    let started = std::time::Instant::now();
+    let revision = store.read_current_revision().expect(
+        "read_current_revision must share read lock instead of blocking 2s on exclusive lock",
+    );
+    assert_eq!(revision, 1);
+    assert!(
+        started.elapsed() < std::time::Duration::from_millis(500),
+        "shared read must not wait on backoff sleep"
+    );
+
+    drop(lock_file);
+    let _ = std::fs::remove_dir_all(root);
+}

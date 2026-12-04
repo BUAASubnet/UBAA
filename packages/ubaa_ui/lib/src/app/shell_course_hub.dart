@@ -42,20 +42,29 @@ extension _ShellCourseHub on _UbaaMainShellState {
       snapshot,
       courseKey: _courseKey,
       term: _courseTerm,
-      onOpenAssignment: _openHomeNavigation,
-      onOpenFeature: _openFeatureList,
-      onRefresh: widget.onRefreshCourseHub,
-      onSetJudgeLink: widget.onSetJudgeLink,
-      classroomAccess: widget.assignmentAccess.classroom,
-      filesAccess: widget.assignmentAccess.files,
-      onFetchSigninQr: widget.signinAccess.fetchQr,
-      onSaveSigninQr: widget.signinAccess.saveQr,
-      onCheckSigninStatus: widget.signinAccess.checkStatus,
+      callbacks: CourseHubCallbacks(
+        onOpenAssignment: _openHomeNavigation,
+        onOpenFeature: _openFeatureList,
+        onRefresh: widget.onRefreshCourseHub,
+        onSetJudgeLink: widget.onSetJudgeLink,
+        classroomAccess: widget.assignmentAccess.classroom,
+        filesAccess: widget.assignmentAccess.files,
+        onFetchSigninQr: widget.signinAccess.fetchQr,
+        onSaveSigninQr: widget.signinAccess.saveQr,
+        onCheckSigninStatus: widget.signinAccess.checkStatus,
+      ),
     ),
   );
 
-  Widget _courseEntries(String? term, Widget child) =>
-      CourseHubEntries.wrap(widget.courseHub, term, child, (key) {
-        if (mounted) _openHub(CourseHubPage.course, key);
-      }, ensureLoaded: widget.onNeedCourseHub);
+  void _openCourseEntry(String key) {
+    if (mounted) _openHub(CourseHubPage.course, key);
+  }
+
+  Widget _courseEntries(String? term, Widget child) => CourseHubEntries.wrap(
+    widget.courseHub,
+    term,
+    child,
+    _openCourseEntry,
+    ensureLoaded: widget.onNeedCourseHub,
+  );
 }

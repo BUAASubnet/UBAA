@@ -5,21 +5,37 @@ import '../../shared/loading.dart';
 import '../../shared/sync_status.dart';
 import '../../features/home/shell_helpers.dart';
 
+typedef UiShellSyncState = ({
+  bool connecting,
+  bool pulling,
+  HomeState? home,
+  FeatureId? featureId,
+  bool canSaveSemester,
+  ValueListenable<(FeatureSnapshot, String)?> visiblePage,
+  Map<FeatureId, FeatureSnapshot> snapshots,
+  bool showHome,
+  bool showCampus,
+  CampusAccountOverview? campus,
+});
+
 Widget shellSyncStatus(
   BuildContext context, {
   required UiBusyRegistry pageBusy,
-  required bool connecting,
-  required bool pulling,
-  required HomeState? home,
-  required FeatureId? featureId,
-  required bool canSaveSemester,
-  required ValueListenable<(FeatureSnapshot, String)?> visiblePage,
-  required Map<FeatureId, FeatureSnapshot> snapshots,
-  required bool showHome,
-  required bool showCampus,
-  required CampusAccountOverview? campus,
+  required UiShellSyncState state,
   required Future<void> Function()? refresh,
 }) {
+  final (
+    :connecting,
+    :pulling,
+    :home,
+    :featureId,
+    :canSaveSemester,
+    :visiblePage,
+    :snapshots,
+    :showHome,
+    :showCampus,
+    :campus,
+  ) = state;
   Widget status(
     Object key,
     bool busy,

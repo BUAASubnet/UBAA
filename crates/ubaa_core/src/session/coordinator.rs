@@ -181,9 +181,9 @@ impl DualSessionCoordinator {
         if state.conflicted {
             return Ok(false);
         }
-        let current = state.store.load_dual_versioned()?;
+        let current_revision = state.store.read_current_revision()?;
         let route_revision = state.route_revision(mode);
-        if current.revision != state.revision || expected_revision != route_revision {
+        if current_revision != state.revision || expected_revision != route_revision {
             // 只进入终态并丢弃内存快照，绝不采用外部快照继续写入。
             self.lose_ownership(state);
             return Ok(false);
@@ -561,6 +561,34 @@ mod tests {
         assert!(result.is_err());
         assert!(coordinator.is_conflicted());
         assert!(direct.load_versioned().is_err());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn is_revision_current_does_not_read_or_parse_session_json() {
+        let root = std::env::temp_dir().join(format!(
+            "ubaa-revision-only-check-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&root);
+        let store = FileSessionStore::new(&root).unwrap();
+        let coordinator = DualSessionCoordinator::new(store.clone()).expect("coordinator opens");
+        let direct = coordinator.route_store(ConnectionMode::Direct);
+        let initial = direct.load_versioned().unwrap().revision;
+        assert_eq!(
+            direct
+                .compare_exchange(initial, Some(&snapshot(ConnectionMode::Direct, "SESSION")))
+                .unwrap(),
+            SessionMutation::Applied {
+                revision: initial + 1
+            }
+        );
+        let current_rev = direct.load_versioned().unwrap().revision;
+
+        // 破坏 session.json 内容但保持 session.lock 修订号不变，验证校验不触碰或解析全量 JSON。
+        std::fs::write(store.path(), b"{invalid-json").unwrap();
+        assert!(direct.is_revision_current(current_rev).unwrap());
         let _ = std::fs::remove_dir_all(root);
     }
 }

@@ -169,9 +169,19 @@ pub(super) fn restrict_directory(path: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        File::open(path)
-            .and_then(|directory| directory.set_permissions(fs::Permissions::from_mode(0o700)))
-            .map_err(|_| session_error("could not restrict config directory"))?;
+        let directory =
+            File::open(path).map_err(|_| session_error("could not restrict config directory"))?;
+        let mode = directory
+            .metadata()
+            .map_err(|_| session_error("could not restrict config directory"))?
+            .permissions()
+            .mode()
+            & 0o777;
+        if mode != 0o700 {
+            directory
+                .set_permissions(fs::Permissions::from_mode(0o700))
+                .map_err(|_| session_error("could not restrict config directory"))?;
+        }
     }
     #[cfg(windows)]
     {
@@ -198,8 +208,16 @@ pub(crate) fn restrict_open_file(file: &File, message: &'static str) -> Result<(
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        file.set_permissions(fs::Permissions::from_mode(0o600))
-            .map_err(|_| session_error(message))?;
+        let mode = file
+            .metadata()
+            .map_err(|_| session_error(message))?
+            .permissions()
+            .mode()
+            & 0o777;
+        if mode != 0o600 {
+            file.set_permissions(fs::Permissions::from_mode(0o600))
+                .map_err(|_| session_error(message))?;
+        }
     }
     #[cfg(windows)]
     {

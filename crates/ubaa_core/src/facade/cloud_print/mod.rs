@@ -18,7 +18,7 @@ use super::{Routed, RoutedError, RoutedResult, UbaaClient, types::Operation};
 
 macro_rules! print_read {
     ($client:ident, |$runtime:ident| $read:expr) => {{
-        let resolution = $client.print_route()?;
+        let resolution = $client.print_route().await?;
         let (resolution, result) = read_with_fallback!($client, resolution, {
             match $client.print_runtime(resolution.mode).await {
                 Ok($runtime) => {
@@ -95,8 +95,8 @@ impl PrintOptions {
 }
 
 impl UbaaClient {
-    fn print_route(&mut self) -> std::result::Result<RouteResolution, RoutedError> {
-        self.resolve_operation(Operation::CloudPrint)
+    async fn print_route(&mut self) -> std::result::Result<RouteResolution, RoutedError> {
+        self.resolve_operation(Operation::CloudPrint).await
     }
 
     async fn print_runtime(&mut self, mode: ConnectionMode) -> Result<&mut ClientRuntime> {
@@ -188,7 +188,7 @@ impl UbaaClient {
         ids: Vec<String>,
     ) -> RoutedResult<Vec<Result<()>>> {
         valid_count(ids.len()).map_err(unrouted)?;
-        let resolution = self.print_route()?;
+        let resolution = self.print_route().await?;
         let result = async {
             let runtime = self.print_runtime(resolution.mode).await?;
             match read::documents(runtime, scans).await {
@@ -208,7 +208,7 @@ impl UbaaClient {
     ) -> RoutedResult<Vec<Result<()>>> {
         valid_count(files.len()).map_err(unrouted)?;
         options.validate().map_err(unrouted)?;
-        let resolution = self.print_route()?;
+        let resolution = self.print_route().await?;
         let result = async {
             let runtime = self.print_runtime(resolution.mode).await?;
             Ok(upload_batch(runtime, files, options).await)

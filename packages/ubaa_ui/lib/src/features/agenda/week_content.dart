@@ -33,6 +33,9 @@ class AgendaWeekContent extends StatefulWidget {
 }
 
 class _AgendaWeekContentState extends State<AgendaWeekContent> {
+  static final _asciiPattern = RegExp(r'[\x00-\x7F]');
+  static const _layoutCacheLimit = 512;
+
   final horizontal = ScrollController(), vertical = ScrollController();
   bool focusPositioned = false;
   double? lastViewport, lastColumn;
@@ -43,6 +46,81 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
   /// 本周最早开始的事项距网格顶部的小时数；跨午夜后半段把范围拉大时用于首屏定位。
   double? earliestStart;
   bool positioned = false;
+
+  List<AgendaEntry>? _cachedAllEntries;
+  AgendaCourseConflictIndex? _conflictIndex;
+  final Map<({String text, double maxWidth, double scale, int maxLines}), int>
+  _lineCountCache = {};
+  final Map<({String title, double maxWidth, double scale}), String>
+  _balancedTitleCache = {};
+
+  AgendaCourseConflictIndex get _conflicts {
+    final cached = _conflictIndex;
+    if (cached != null && identical(_cachedAllEntries, widget.allEntries)) {
+      return cached;
+    }
+    _cachedAllEntries = widget.allEntries;
+    return _conflictIndex = AgendaCourseConflictIndex(widget.allEntries);
+  }
+
+  int _linesOf(
+    String text,
+    TextStyle style,
+    TextScaler scaler,
+    double maxWidth,
+    int maxLines,
+  ) {
+    final key = (
+      text: text,
+      maxWidth: maxWidth,
+      scale: scaler.scale(style.fontSize!),
+      maxLines: maxLines,
+    );
+    final cached = _lineCountCache[key];
+    if (cached != null) return cached;
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: TextDirection.ltr,
+      textScaler: scaler,
+      maxLines: maxLines,
+    )..layout(maxWidth: maxWidth);
+    final lines = painter.computeLineMetrics().length;
+    painter.dispose();
+    if (_lineCountCache.length >= _layoutCacheLimit) {
+      _lineCountCache.remove(_lineCountCache.keys.first);
+    }
+    return _lineCountCache[key] = lines;
+  }
+
+  String _balancedTitle(
+    String rawTitle,
+    TextStyle titleStyle,
+    TextScaler scaler,
+    double maxWidth,
+  ) {
+    if (rawTitle.contains(_asciiPattern)) return rawTitle;
+    final key = (
+      title: rawTitle,
+      maxWidth: maxWidth,
+      scale: scaler.scale(titleStyle.fontSize!),
+    );
+    final cached = _balancedTitleCache[key];
+    if (cached != null) return cached;
+    var result = rawTitle;
+    final lines = _linesOf(rawTitle, titleStyle, scaler, maxWidth, 4);
+    final per = (rawTitle.length / lines).ceil();
+    if (lines > 1 && lines * per - rawTitle.length < per) {
+      result = [
+        for (var i = 0; i < rawTitle.length; i += per)
+          rawTitle.substring(i, (i + per).clamp(0, rawTitle.length)),
+      ].join('\n');
+    }
+    if (_balancedTitleCache.length >= _layoutCacheLimit) {
+      _balancedTitleCache.remove(_balancedTitleCache.keys.first);
+    }
+    return _balancedTitleCache[key] = result;
+  }
+
   @override
   void dispose() {
     horizontal.dispose();
@@ -59,20 +137,34 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
     if (agendaDay(old.date) != agendaDay(widget.date)) focusPositioned = false;
   }
 
-  Widget block(AgendaEntry entry) {
+  Widget block(AgendaEntry entry, AgendaCourseConflictIndex conflictIndex) {
     final colors = Theme.of(context).colorScheme;
-    final conflict = agendaEntryConflicts(entry, widget.allEntries).isNotEmpty;
+    final conflict = conflictIndex.forEntry(entry).isNotEmpty;
     // 与列表视图同一来源色：浅色底加左侧色条，课程、作业一眼可分。
     final source = agendaSourceColor(entry, colors);
     final color = Color.alphaBlend(
       source.withValues(alpha: .22),
       colors.surfaceContainerLow,
     );
+    final fg = colors.onSurface;
+    final place = entry.local?.content.location ?? entry.school?.location;
+    final titleStyle = TextStyle(
+      fontSize: 10.5,
+      height: 1.2,
+      fontWeight: FontWeight.w500,
+      color: fg,
+    );
+    final placeStyle = TextStyle(
+      fontSize: 9.5,
+      height: 1.2,
+      color: fg.withValues(alpha: .85),
+    );
+    final rawTitle = agendaTitle(entry);
     return Padding(
       padding: const EdgeInsets.all(1),
       child: Tooltip(
         message:
-            '${agendaTitle(entry)} · ${agendaWhen(entry)}${conflict ? ' · 与课程重叠' : ''}',
+            '$rawTitle · ${agendaWhen(entry)}${conflict ? ' · 与课程重叠' : ''}',
         child: Material(
           color: color,
           shape: RoundedRectangleBorder(
@@ -82,101 +174,64 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
           clipBehavior: Clip.antiAlias,
           child: InkWell(
             onTap: () => widget.onOpen(entry),
-            child: Builder(
-              builder: (context) {
-                final fg = colors.onSurface;
-                final place =
-                    entry.local?.content.location ?? entry.school?.location;
-                final titleStyle = TextStyle(
-                  fontSize: 10.5,
-                  height: 1.2,
-                  fontWeight: FontWeight.w500,
-                  color: fg,
-                );
-                final placeStyle = TextStyle(
-                  fontSize: 9.5,
-                  height: 1.2,
-                  color: fg.withValues(alpha: .85),
-                );
-                return Container(
-                  decoration: BoxDecoration(
-                    border: Border(left: BorderSide(color: source, width: 3)),
-                  ),
-                  padding: const EdgeInsets.fromLTRB(4, 3, 2, 2),
-                  // 按块高只排完整的行，避免末行被横向切掉一半；标题优先，地点用剩余行。
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final scaler = MediaQuery.textScalerOf(context);
-                      int linesOf(String text, TextStyle style, int max) {
-                        final painter = TextPainter(
-                          text: TextSpan(text: text, style: style),
-                          textDirection: TextDirection.ltr,
-                          textScaler: scaler,
-                          maxLines: max,
-                        )..layout(maxWidth: constraints.maxWidth);
-                        final lines = painter.computeLineMetrics().length;
-                        painter.dispose();
-                        return lines;
-                      }
-
-                      double lineHeight(TextStyle style) =>
-                          scaler.scale(style.fontSize!) * style.height!;
-                      var title = agendaTitle(entry);
-                      // 纯中文短标题按行数均分，避免“编译技/术”这样末行只剩一个字。
-                      if (!title.contains(RegExp(r'[\x00-\x7F]'))) {
-                        final lines = linesOf(title, titleStyle, 4);
-                        final per = (title.length / lines).ceil();
-                        if (lines > 1 && lines * per - title.length < per) {
-                          title = [
-                            for (var i = 0; i < title.length; i += per)
-                              title.substring(
-                                i,
-                                (i + per).clamp(0, title.length),
-                              ),
-                          ].join('\n');
-                        }
-                      }
-                      final titleLine = lineHeight(titleStyle);
-                      final titleLines = (constraints.maxHeight / titleLine)
-                          .floor()
-                          .clamp(1, 4);
-                      final usedTitle =
-                          linesOf(title, titleStyle, titleLines) * titleLine;
-                      final placeLines = place?.isNotEmpty == true
-                          ? ((constraints.maxHeight - usedTitle) /
-                                    lineHeight(placeStyle))
-                                .floor()
-                                .clamp(0, 2)
-                          : 0;
-                      return Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            title,
-                            maxLines: titleLines,
-                            overflow: TextOverflow.ellipsis,
-                            style: titleStyle,
-                          ),
-                          if (placeLines > 0)
-                            Text(
-                              place!,
-                              maxLines: placeLines,
-                              overflow: TextOverflow.ellipsis,
-                              style: placeStyle,
-                            ),
-                          if (conflict &&
-                              constraints.maxHeight - usedTitle >= 12)
-                            Icon(
-                              Icons.event_busy_outlined,
-                              size: 12,
-                              color: fg,
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                );
-              },
+            child: Container(
+              decoration: BoxDecoration(
+                border: Border(left: BorderSide(color: source, width: 3)),
+              ),
+              padding: const EdgeInsets.fromLTRB(4, 3, 2, 2),
+              // 按块高只排完整的行，避免末行被横向切掉一半；标题优先，地点用剩余行。
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final scaler = MediaQuery.textScalerOf(context);
+                  double lineHeight(TextStyle style) =>
+                      scaler.scale(style.fontSize!) * style.height!;
+                  final title = _balancedTitle(
+                    rawTitle,
+                    titleStyle,
+                    scaler,
+                    constraints.maxWidth,
+                  );
+                  final titleLine = lineHeight(titleStyle);
+                  final titleLines = (constraints.maxHeight / titleLine)
+                      .floor()
+                      .clamp(1, 4);
+                  final usedTitle =
+                      _linesOf(
+                        title,
+                        titleStyle,
+                        scaler,
+                        constraints.maxWidth,
+                        titleLines,
+                      ) *
+                      titleLine;
+                  final placeLines = place?.isNotEmpty == true
+                      ? ((constraints.maxHeight - usedTitle) /
+                                lineHeight(placeStyle))
+                            .floor()
+                            .clamp(0, 2)
+                      : 0;
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: titleLines,
+                        overflow: TextOverflow.ellipsis,
+                        style: titleStyle,
+                      ),
+                      if (placeLines > 0)
+                        Text(
+                          place!,
+                          maxLines: placeLines,
+                          overflow: TextOverflow.ellipsis,
+                          style: placeStyle,
+                        ),
+                      if (conflict && constraints.maxHeight - usedTitle >= 12)
+                        Icon(Icons.event_busy_outlined, size: 12, color: fg),
+                    ],
+                  );
+                },
+              ),
             ),
           ),
         ),
@@ -189,7 +244,48 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
     double column,
     double axis,
     double hourHeight,
+    AgendaCourseConflictIndex conflictIndex,
   ) {
+    final placements = _computePlacements(monday);
+    double hours(DateTime t, DateTime base) =>
+        t.difference(base).inSeconds / 3600;
+    firstHour = 8;
+    lastHour = 23;
+    for (final p in placements) {
+      firstHour = math.min(
+        firstHour,
+        hours(p.slot.start, p.base).floor().clamp(0, 23),
+      );
+      lastHour = math.max(
+        lastHour,
+        hours(p.slot.displayEnd, p.base).ceil().clamp(1, 24),
+      );
+    }
+    final starts = [
+      for (final p in placements)
+        if (p.slot.start.isAfter(p.base)) hours(p.slot.start, p.base),
+    ];
+    earliestStart = starts.isEmpty ? null : starts.reduce(math.min) - firstHour;
+    final offset = firstHour * hourHeight;
+    return [
+      for (final p in placements)
+        Positioned(
+          key: ValueKey('agenda-week-${agendaEntryKey(p.slot.entry)}-${p.day}'),
+          left: axis + p.day * column + p.lane * column / p.lanes,
+          top: math.max(0, hours(p.slot.start, p.base) * hourHeight - offset),
+          width: column / p.lanes,
+          height: math.max(
+            hourHeight / 2,
+            hours(p.slot.end, p.base) * hourHeight -
+                math.max(hours(p.slot.start, p.base) * hourHeight, offset),
+          ),
+          child: block(p.slot.entry, conflictIndex),
+        ),
+    ];
+  }
+
+  List<({int day, _Slot slot, int lane, int lanes, DateTime base})>
+  _computePlacements(DateTime monday) {
     final placements =
         <({int day, _Slot slot, int lane, int lanes, DateTime base})>[];
     final byDay = agendaEntriesByDay(widget.entries, monday, 7);
@@ -199,7 +295,8 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
       final slots = <_Slot>[];
       for (final entry in byDay[day] ?? const <AgendaEntry>[]) {
         if (entry.timing.kind != AgendaTimingKind.period) continue;
-        final rawStart = agendaStart(entry), rawEnd = agendaEnd(entry);
+        final rawStart = agendaCachedStart(entry),
+            rawEnd = agendaCachedEnd(entry);
         if (rawStart == null || rawEnd == null || !rawEnd.isAfter(rawStart))
           continue;
         final start = rawStart.isBefore(day) ? day : rawStart;
@@ -272,41 +369,7 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
           ));
       }
     }
-    double hours(DateTime t, DateTime base) =>
-        t.difference(base).inSeconds / 3600;
-    firstHour = 8;
-    lastHour = 23;
-    for (final p in placements) {
-      firstHour = math.min(
-        firstHour,
-        hours(p.slot.start, p.base).floor().clamp(0, 23),
-      );
-      lastHour = math.max(
-        lastHour,
-        hours(p.slot.displayEnd, p.base).ceil().clamp(1, 24),
-      );
-    }
-    final starts = [
-      for (final p in placements)
-        if (p.slot.start.isAfter(p.base)) hours(p.slot.start, p.base),
-    ];
-    earliestStart = starts.isEmpty ? null : starts.reduce(math.min) - firstHour;
-    final offset = firstHour * hourHeight;
-    return [
-      for (final p in placements)
-        Positioned(
-          key: ValueKey('agenda-week-${agendaEntryKey(p.slot.entry)}-${p.day}'),
-          left: axis + p.day * column + p.lane * column / p.lanes,
-          top: math.max(0, hours(p.slot.start, p.base) * hourHeight - offset),
-          width: column / p.lanes,
-          height: math.max(
-            hourHeight / 2,
-            hours(p.slot.end, p.base) * hourHeight -
-                math.max(hours(p.slot.start, p.base) * hourHeight, offset),
-          ),
-          child: block(p.slot.entry),
-        ),
-    ];
+    return placements;
   }
 
   @override
@@ -338,11 +401,12 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
           .where(
             (e) =>
                 e.timing.kind != AgendaTimingKind.period ||
-                agendaStart(e) == null ||
-                agendaEnd(e) == null,
+                agendaCachedStart(e) == null ||
+                agendaCachedEnd(e) == null,
           )
           .toList();
-      final placed = blocks(monday, column, axis, hourHeight);
+      final conflictIndex = _conflicts;
+      final placed = blocks(monday, column, axis, hourHeight, conflictIndex);
       if (!positioned) {
         positioned = true;
         // 换周或首次显示时从最早开始的事项看起，上方留一刻钟。
@@ -371,81 +435,17 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
                   width: width,
                   child: Column(
                     children: [
-                      Row(
-                        children: [
-                          SizedBox(width: axis),
-                          for (var i = 0; i < 7; i++)
-                            SizedBox(
-                              width: column,
-                              child: _WeekHeaderDay(
-                                day: monday.add(Duration(days: i)),
-                                index: i,
-                                selected:
-                                    agendaDay(widget.date) ==
-                                    monday.add(Duration(days: i)),
-                                today:
-                                    agendaDay(campusToday()) ==
-                                    monday.add(Duration(days: i)),
-                                onTap: () => widget.onDate(
-                                  monday.add(Duration(days: i)),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                      _weekHeader(monday, axis, column),
                       if (top.isNotEmpty)
                         _AllDayRow(
                           monday: monday,
                           entries: top,
-                          allEntries: widget.allEntries,
+                          conflictIndex: conflictIndex,
                           axis: axis,
                           column: column,
                           onOpen: widget.onOpen,
                         ),
-                      Expanded(
-                        child: ListView(
-                          controller: vertical,
-                          key: const ValueKey('agenda-week-grid'),
-                          // 不继承状态栏等安全区内边距，网格紧贴全天行。
-                          padding: EdgeInsets.zero,
-                          children: [
-                            SevenDayTimeGrid(
-                              rows: lastHour - firstHour,
-                              rowHeight: hourHeight,
-                              axisWidth: axis,
-                              today: agendaDay(
-                                widget.date,
-                              ).difference(monday).inDays,
-                              axis: PinnedWeekAxis(
-                                controller: horizontal,
-                                width: axis,
-                                child: Column(
-                                  children: [
-                                    for (
-                                      var hour = firstHour;
-                                      hour < lastHour;
-                                      hour++
-                                    )
-                                      SizedBox(
-                                        height: hourHeight,
-                                        child: Align(
-                                          alignment: Alignment.topCenter,
-                                          child: Text(
-                                            '${hour.toString().padLeft(2, '0')}:00',
-                                            style: const TextStyle(
-                                              fontSize: 11,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                              children: placed,
-                            ),
-                          ],
-                        ),
-                      ),
+                      _weekGridList(monday, axis, hourHeight, placed),
                     ],
                   ),
                 ),
@@ -455,6 +455,65 @@ class _AgendaWeekContentState extends State<AgendaWeekContent> {
         ],
       );
     },
+  );
+
+  Widget _weekHeader(DateTime monday, double axis, double column) => Row(
+    children: [
+      SizedBox(width: axis),
+      for (var i = 0; i < 7; i++)
+        SizedBox(
+          width: column,
+          child: _WeekHeaderDay(
+            day: monday.add(Duration(days: i)),
+            index: i,
+            selected: agendaDay(widget.date) == monday.add(Duration(days: i)),
+            today: agendaDay(campusToday()) == monday.add(Duration(days: i)),
+            onTap: () => widget.onDate(monday.add(Duration(days: i))),
+          ),
+        ),
+    ],
+  );
+
+  Widget _weekGridList(
+    DateTime monday,
+    double axis,
+    double hourHeight,
+    List<Widget> placed,
+  ) => Expanded(
+    child: ListView(
+      controller: vertical,
+      key: const ValueKey('agenda-week-grid'),
+      // 不继承状态栏等安全区内边距，网格紧贴全天行。
+      padding: EdgeInsets.zero,
+      children: [
+        SevenDayTimeGrid(
+          rows: lastHour - firstHour,
+          rowHeight: hourHeight,
+          axisWidth: axis,
+          today: agendaDay(widget.date).difference(monday).inDays,
+          axis: PinnedWeekAxis(
+            controller: horizontal,
+            width: axis,
+            child: Column(
+              children: [
+                for (var hour = firstHour; hour < lastHour; hour++)
+                  SizedBox(
+                    height: hourHeight,
+                    child: Align(
+                      alignment: Alignment.topCenter,
+                      child: Text(
+                        '${hour.toString().padLeft(2, '0')}:00',
+                        style: const TextStyle(fontSize: 11),
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          children: placed,
+        ),
+      ],
+    ),
   );
 }
 
@@ -536,13 +595,14 @@ class _AllDayRow extends StatelessWidget {
   const _AllDayRow({
     required this.monday,
     required this.entries,
-    required this.allEntries,
+    required this.conflictIndex,
     required this.axis,
     required this.column,
     required this.onOpen,
   });
   final DateTime monday;
-  final List<AgendaEntry> entries, allEntries;
+  final List<AgendaEntry> entries;
+  final AgendaCourseConflictIndex conflictIndex;
   final double axis, column;
   final ValueChanged<AgendaEntry> onOpen;
   static const shown = 2;
@@ -642,7 +702,7 @@ class _AllDayRow extends StatelessWidget {
   Widget _pill(BuildContext context, AgendaEntry entry) => AgendaEntryChip(
     entry: entry,
     label: _label(entry),
-    conflict: agendaEntryConflicts(entry, allEntries).isNotEmpty,
+    conflict: conflictIndex.forEntry(entry).isNotEmpty,
     // 手机列宽只放得下三四个字，窄列允许两行。
     wrap: column < 90,
     onTap: () => onOpen(entry),

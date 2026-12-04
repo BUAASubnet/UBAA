@@ -193,6 +193,11 @@ void main() {
         if (label == '我的' || (width < 600 && label == '设置')) {
           await openUtility(tester, label);
           expect(find.widgetWithText(AppBar, label), findsOneWidget);
+          if (width < 600 && label == '设置') {
+            expect(find.byType(NavigationBar), findsNothing);
+            await tester.tap(find.byTooltip('返回'));
+            await tester.pumpAndSettle();
+          }
         } else if (width >= 600 && width < 1000) {
           expect(find.byTooltip(label), findsOneWidget);
         } else {

@@ -4,6 +4,7 @@ use super::{
 };
 use crate::cache::CacheQuery;
 use chrono::{DateTime, FixedOffset, NaiveDate, NaiveDateTime, TimeZone, Utc};
+use std::collections::HashMap;
 
 const DAY: i64 = 86_400;
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
@@ -229,6 +230,7 @@ pub(super) struct Admission<'a> {
     pub account: &'a str,
     pub limits: CacheLimits,
     pub now: i64,
+    pub pending_accessed: &'a HashMap<Vec<u8>, i64>,
 }
 impl Admission<'_> {
     pub fn reserve(&self, key: &[u8], record: &CacheRecord, bytes: usize) -> CacheResult<()> {
@@ -263,7 +265,12 @@ impl Admission<'_> {
         while let Some(row) = rows.next().map_err(CacheError::from)? {
             let key: Vec<u8> = row.get(0).map_err(CacheError::from)?;
             let body: Vec<u8> = row.get(1).map_err(CacheError::from)?;
-            let accessed: i64 = row.get(2).map_err(CacheError::from)?;
+            let db_accessed: i64 = row.get(2).map_err(CacheError::from)?;
+            let accessed = self
+                .pending_accessed
+                .get(&key)
+                .copied()
+                .map_or(db_accessed, |pending| pending.max(db_accessed));
             let priority = self
                 .crypto
                 .open::<CacheRecord>(&body, &key)

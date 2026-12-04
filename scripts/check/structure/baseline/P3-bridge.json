@@ -1155,11 +1155,16 @@
         "Future<void> invalidateReadRecoveryBatch ()",
         "Future<void> logout ()",
         "Future<void> logoutWithSharedAccount ({required BridgeSharedAccount scope})",
+        "Future<void> reauthenticateIbuaa ({required String username, required String password})",
         "Future<void> releaseRevokedSharedAccountForLogin ({required BridgeSharedAccount scope})",
         "Future<void> releaseSharedAccountForLogin ()",
         "String exportRawDiagnostics ()",
         "int contractVersion ()",
         "static BridgeScannedSigninQr parseSigninScanQr ({required String raw})",
+        "static Future<BridgeClassroomSlideExportPlan> prepareClassroomSlideExport ({required List<String> urls, required String workDir})",
+        "static Future<BridgeClassroomSlideExportPlan> prepareClassroomSlideExportWithProgress ({required List<String> urls, required String workDir, required BridgeClassroomSlideExportProgressHandle progress})",
+        "static Future<BridgeClassroomSlidePdfReceipt> exportClassroomSlidesPdf ({required List<String> imagePaths, required String destPath})",
+        "static Future<BridgeClassroomSlidePdfReceipt> exportClassroomSlidesPdfWithProgress ({required List<String> imagePaths, required String destPath, required BridgeClassroomSlideExportProgressHandle progress})",
         "static Future<BridgeClient> open ({required String configDir})",
         "static Future<BridgeClient> openWithAppService ({required String configDir, required BridgeAppService appService})",
         "static Future<String> decodeQrImage ({required List<int> bytes})",
@@ -3520,6 +3525,12 @@
       ]
     },
     "read/spoc_classroom.dart": {
+      "abstract class BridgeClassroomSlideExportProgressHandle implements RustOpaqueInterface": [
+        "BridgeClassroomSlideExportProgress progress ()",
+        "factory new ()",
+        "static Future<BridgeClassroomSlideExportProgressHandle> default_ ()",
+        "void cancel ()"
+      ],
       "class BridgeClassroomCatalog": [
         "const new ({required this.courseId, required this.title, required this.teachers, required this.termName, required this.sessions})",
         "final List<BridgeClassroomSessionSummary> sessions",
@@ -3574,6 +3585,34 @@
         "final String imageUrl",
         "final String thumbUrl"
       ],
+      "class BridgeClassroomSlideExportItem": [
+        "const new ({required this.index, this.localPath, required this.width, required this.height, required this.byteLen, required this.isIclassSignin, required this.hasOtherQr, required this.isDarkBlank, required this.duplicateOfNext})",
+        "final BigInt byteLen",
+        "final String? localPath",
+        "final bool duplicateOfNext",
+        "final bool hasOtherQr",
+        "final bool isDarkBlank",
+        "final bool isIclassSignin",
+        "final int height",
+        "final int index",
+        "final int width"
+      ],
+      "class BridgeClassroomSlideExportPlan": [
+        "const new ({required this.items, required this.failedCount})",
+        "final List<BridgeClassroomSlideExportItem> items",
+        "final int failedCount"
+      ],
+      "class BridgeClassroomSlideExportProgress": [
+        "const new ({required this.phase, required this.completed, required this.total})",
+        "final BridgeClassroomSlideExportPhase phase",
+        "final int completed",
+        "final int total"
+      ],
+      "class BridgeClassroomSlidePdfReceipt": [
+        "const new ({required this.pageCount, required this.byteLen})",
+        "final BigInt byteLen",
+        "final int pageCount"
+      ],
       "class BridgeClassroomSlides": [
         "const new ({required this.slides})",
         "final List<BridgeClassroomSlide> slides"
@@ -3624,6 +3663,15 @@
         "teacher",
         "slides",
         "student"
+      ],
+      "enum BridgeClassroomSlideExportPhase": [
+        "preparing",
+        "downloading",
+        "analyzing",
+        "generatingPdf",
+        "writingPdf",
+        "completed",
+        "failed"
       ],
       "enum BridgeClassroomStatus": [
         "live",
@@ -3979,5 +4027,5 @@
       ]
     }
   },
-  "version": 96
+  "version": 99
 }

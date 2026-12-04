@@ -93,6 +93,7 @@ mixin ControllerScheduleImport on ControllerState {
         discard: (task) => task.cancel(),
       );
       scope.task = task;
+      DateTime? lastProgressNotify;
       while (scope.valid) {
         await internalScheduleReadAuthentication(
           FeatureId.schedule,
@@ -117,17 +118,21 @@ mixin ControllerScheduleImport on ControllerState {
               : ScheduleImportStatus.failed,
           progress: progress,
         );
-        internalNotify();
         if (progress.finished) {
           if (progress.saved && scope.valid) {
             internalAgendaEpoch++;
+            internalClearScheduleCache();
             await _publishImportedWeek(term, scope, progress.route);
-            if (scope.valid) {
-              internalInvalidateHomeSchedule();
-              internalNotify();
-            }
+            if (scope.valid) internalInvalidateHomeSchedule();
           }
           break;
+        }
+        final now = clock.now();
+        if (lastProgressNotify == null ||
+            now.difference(lastProgressNotify) >=
+                const Duration(milliseconds: 250)) {
+          lastProgressNotify = now;
+          internalNotify();
         }
       }
     } on ReadCancelled {

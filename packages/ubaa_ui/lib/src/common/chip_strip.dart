@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OverflowBoxFit;
 import '../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../theme.dart' show UbaaTheme;
 
@@ -39,14 +40,13 @@ class UiChipStrip extends StatelessWidget {
     );
     if (!bleed) return strip(padding);
     final gutter = UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width);
-    // 高度取选项的固有高度；宽度左右各多出一个页边距，居中后正好贴到屏幕边缘。
+    // 单遍布局并由子级决定高度；宽度左右各多出一个页边距，居中后贴到屏幕边缘。
     return LayoutBuilder(
-      builder: (context, constraints) => IntrinsicHeight(
-        child: OverflowBox(
-          maxWidth: constraints.maxWidth + gutter * 2,
-          minWidth: constraints.maxWidth + gutter * 2,
-          child: strip(padding.add(EdgeInsets.symmetric(horizontal: gutter))),
-        ),
+      builder: (context, constraints) => OverflowBox(
+        fit: OverflowBoxFit.deferToChild,
+        maxWidth: constraints.maxWidth + gutter * 2,
+        minWidth: constraints.maxWidth + gutter * 2,
+        child: strip(padding.add(EdgeInsets.symmetric(horizontal: gutter))),
       ),
     );
   }

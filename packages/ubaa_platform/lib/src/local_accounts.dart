@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -89,13 +90,18 @@ final class SecureLocalAccountStore implements LocalAccountStore {
   SecureLocalAccountStore(this.materials);
   final SecureMaterialStore materials;
   static const _indexKey = 'account-index.v1';
+  static final _caches = Expando<_AccountStoreCache>();
+
+  _AccountStoreCache get _cache => _caches[materials] ??= _AccountStoreCache();
 
   Future<T> _serial<T>(Future<T> Function() action) =>
       materials.coordinate(action);
 
   /// 仅供平台启动入口在能力探测前调用。
-  Future<MaterialTransactionRecovery?> reconcileForStartup() =>
-      materials.reconcileForStartup((mutation) async {
+  Future<MaterialTransactionRecovery?> reconcileForStartup() async {
+    _cache.clear();
+    try {
+      final result = await materials.reconcileForStartup((mutation) async {
         if (mutation == MaterialMutation.probe) {
           return MaterialTransactionRecovery.reconciled;
         }
@@ -165,6 +171,13 @@ final class SecureLocalAccountStore implements LocalAccountStore {
         await _writeIndex(index, mutation: MaterialMutation.remove);
         return MaterialTransactionRecovery.reset;
       });
+      _cache.clear();
+      return result;
+    } on Object {
+      _cache.clear();
+      rethrow;
+    }
+  }
 
   /// 仅捕获本机状态，不签发已核实的 Core 身份或学校写资格。
   Future<LocalAccountSnapshot?> capture() => _serial(() async {
@@ -179,12 +192,15 @@ final class SecureLocalAccountStore implements LocalAccountStore {
     LocalAccountSnapshot snapshot, {
     bool requireRestore = true,
   }) => _serial(() async {
-    if (!_matches(await _load(), snapshot, requireRestore) ||
-        snapshot.state.account == null)
+    final index = await _load();
+    if (!_matches(index, snapshot, requireRestore) ||
+        snapshot.state.account == null) {
       throw const LocalAccountConflict();
+    }
     final directory = await materials.coordinator.accountGenerationDirectory(
       snapshot.state.generation,
     );
+    _cache.set(index, directory: directory);
     return SharedAccountBinding._(this, snapshot, directory);
   });
 
@@ -203,7 +219,18 @@ final class SecureLocalAccountStore implements LocalAccountStore {
   Future<bool> validate(
     LocalAccountSnapshot snapshot, {
     bool requireRestore = true,
-  }) => _serial(() async => _matches(await _load(), snapshot, requireRestore));
+    bool authoritative = false,
+  }) {
+    if (!authoritative) {
+      final cached = _fastReadCachedIndex();
+      if (cached != null) {
+        return Future.value(_matches(cached, snapshot, requireRestore));
+      }
+    }
+    return _serial(
+      () async => _matches(await _load(), snapshot, requireRestore),
+    );
+  }
 
   /// 只延续已允许恢复的同一账号；失效快照不能开启许可或切换账号。
   Future<LocalAccountSnapshot> refreshIfCurrent(
@@ -259,6 +286,7 @@ final class SecureLocalAccountStore implements LocalAccountStore {
     final directory = await materials.coordinator.accountGenerationDirectory(
       index.generation,
     );
+    _cache.set(index, directory: directory);
     return SharedAccountBinding._(this, revoked, directory, isRevocation: true);
   });
 
@@ -272,8 +300,11 @@ final class SecureLocalAccountStore implements LocalAccountStore {
       });
 
   @override
-  Future<LocalAccountState?> read() =>
-      _serial(() async => (await _load())?.state);
+  Future<LocalAccountState?> read() {
+    final cached = _fastReadCachedIndex();
+    if (cached != null) return Future.value(cached.state);
+    return _serial(() async => (await _load())?.state);
+  }
 
   /// 仅供显式登录验证身份后的宿主调用。恢复流程使用代次条件接口。
   @override
@@ -388,13 +419,42 @@ final class SecureLocalAccountStore implements LocalAccountStore {
     throw const SecureMaterialException();
   }
 
+  _AccountIndex? _fastReadCachedIndex() {
+    final cache = _cache;
+    final cached = cache.index;
+    final directory = cache.directory;
+    if (cached == null || directory == null || cached.generation < 1) {
+      return null;
+    }
+    try {
+      final txFile = File('$directory/transaction.v1');
+      final genFile = File('$directory/account-generation.v1');
+      if (txFile.readAsStringSync() != 'UBAA1:C') return null;
+      if (genFile.readAsStringSync() != 'UBAA1:${cached.generation}') {
+        return null;
+      }
+      // 二次核对提交标志，防止并发跨进程写事务恰好在这两读之间介入。
+      if (txFile.readAsStringSync() != 'UBAA1:C') return null;
+      return cached.clone();
+    } on Object {
+      return null;
+    }
+  }
+
   Future<_AccountIndex?> _load() async {
     try {
       final raw = await materials.read(_indexKey);
-      if (raw == null) return null;
+      if (raw == null) {
+        _cache.set(null);
+        return null;
+      }
       // 普通事务以 C 为前提，下次写入索引时可以丢弃本次撤销的恢复记录。
-      return _AccountIndex.decode(jsonDecode(raw))..resetPending = false;
+      final loaded = _AccountIndex.decode(jsonDecode(raw))
+        ..resetPending = false;
+      _cache.set(loaded);
+      return loaded.clone();
     } on Object {
+      _cache.clear();
       throw const SecureMaterialException();
     }
   }
@@ -403,8 +463,19 @@ final class SecureLocalAccountStore implements LocalAccountStore {
     _AccountIndex index, {
     MaterialMutation mutation = MaterialMutation.save,
   }) async {
-    await _writeIndex(index, mutation: mutation);
-    await materials.coordinator.publishAccountGeneration(index.generation);
+    try {
+      await _writeIndex(index, mutation: mutation);
+      await materials.coordinator.publishAccountGeneration(index.generation);
+      final directory =
+          _cache.directory ??
+          await materials.coordinator.accountGenerationDirectory(
+            index.generation,
+          );
+      _cache.set(index, directory: directory);
+    } on Object {
+      _cache.clear();
+      rethrow;
+    }
   }
 
   Future<void> _writeIndex(
@@ -432,6 +503,21 @@ final class SecureLocalAccountStore implements LocalAccountStore {
   );
 }
 
+class _AccountStoreCache {
+  _AccountIndex? index;
+  String? directory;
+
+  void set(_AccountIndex? next, {String? directory}) {
+    index = next?.clone();
+    if (directory != null) this.directory = directory;
+  }
+
+  void clear() {
+    index = null;
+    directory = null;
+  }
+}
+
 class _AccountIndex {
   final accounts = <LocalAccount>[];
   final pendingCacheKeys = <String>{};
@@ -440,6 +526,19 @@ class _AccountIndex {
   bool resetPending = false;
   int generation = 0;
   int continuity = 0;
+
+  _AccountIndex clone() {
+    final copy = _AccountIndex()
+      ..activeId = activeId
+      ..canRestore = canRestore
+      ..resetPending = resetPending
+      ..generation = generation
+      ..continuity = continuity;
+    copy.accounts.addAll(accounts);
+    copy.pendingCacheKeys.addAll(pendingCacheKeys);
+    return copy;
+  }
+
   void advanceIdentity() {
     advance();
     continuity = generation;

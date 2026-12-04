@@ -73,7 +73,7 @@ impl ClientRuntime {
         let authenticated_at = self.authenticated_at.unwrap_or(now);
         self.authenticated_at = Some(authenticated_at);
         self.last_activity = Some(now);
-        if self.readonly_generation.is_some() {
+        if self.readonly_generation.is_some() || self.is_primary_lane {
             self.ensure_session_revision()?;
             return Ok((authenticated_at, now));
         }
@@ -187,7 +187,7 @@ impl ClientRuntime {
     pub(crate) fn clear_with(&mut self, clear_workflow: impl FnOnce()) -> Result<()> {
         self.clear_memory();
         clear_workflow();
-        if self.readonly_generation.is_some() {
+        if self.readonly_generation.is_some() || self.is_primary_lane {
             return Ok(());
         }
         let _permit = self

@@ -24,7 +24,9 @@ impl UbaaClient {
     /// # Errors
     /// 路线、账号或上游准备失败时不签发材料。
     pub async fn prepare_signin_scan(&mut self) -> RoutedResult<PreparedSigninScan> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::Signin, None)?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Signin, None)
+            .await?;
         let ibuaa = self.ibuaa.clone();
         let runtime = self.runtime_for(resolution.mode);
         let result = signin::prepare_scan_signin(runtime, &ibuaa).await;
@@ -64,7 +66,8 @@ impl UbaaClient {
         if self.route_generation != prepared.route_generation || !same_account {
             return Err(invalid());
         }
-        self.resolve_write_route(ReadonlyFeature::Signin, Some(resolution.mode))?;
+        self.resolve_write_route(ReadonlyFeature::Signin, Some(resolution.mode))
+            .await?;
         let qr = Self::parse_signin_scan_qr(qr_content).map_err(|error| RoutedError {
             error,
             resolution: Some(resolution),

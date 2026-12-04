@@ -1,15 +1,20 @@
 import 'package:flutter/material.dart';
+import '../theme.dart' show UbaaTheme;
 
 /// 小范围进度占用固定尺寸，不为状态切换增加一行。
 class LoadingGlyph extends StatelessWidget {
-  const LoadingGlyph({this.dimension = 20, super.key});
+  const LoadingGlyph({this.dimension = 20, this.color, super.key});
   final double dimension;
+  final Color? color;
   @override
-  Widget build(BuildContext context) => SizedBox.square(
-    dimension: dimension,
-    child: const CircularProgressIndicator(
-      strokeWidth: 2,
-      semanticsLabel: '正在加载',
+  Widget build(BuildContext context) => RepaintBoundary(
+    child: SizedBox.square(
+      dimension: dimension,
+      child: CircularProgressIndicator(
+        strokeWidth: 2,
+        color: color,
+        semanticsLabel: '正在加载',
+      ),
     ),
   );
 }
@@ -58,10 +63,12 @@ class UiReportBusy extends StatefulWidget {
 class _UiReportBusyState extends State<UiReportBusy> {
   final Object _token = Object();
   UiBusyRegistry? _scope;
+  bool? _lastPublished;
 
   void _publish(bool active) {
     final scope = _scope;
-    if (scope == null) return;
+    if (scope == null || _lastPublished == active) return;
+    _lastPublished = active;
     // 登记会让标题栏重建，放到帧末避免在构建期间修改。
     WidgetsBinding.instance.addPostFrameCallback(
       (_) => scope.report(_token, active),
@@ -71,12 +78,30 @@ class _UiReportBusyState extends State<UiReportBusy> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _scope = UiBusyScope.maybeOf(context);
+    final nextScope = UiBusyScope.maybeOf(context);
+    if (!identical(nextScope, _scope)) {
+      if (_lastPublished == true) {
+        final previous = _scope;
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => previous?.report(_token, false),
+        );
+      }
+      _scope = nextScope;
+      _lastPublished = null;
+    }
   }
 
   @override
   void dispose() {
-    _publish(false);
+    if (_lastPublished == true) {
+      _lastPublished = false;
+      final scope = _scope;
+      if (scope != null) {
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => scope.report(_token, false),
+        );
+      }
+    }
     super.dispose();
   }
 
@@ -87,7 +112,100 @@ class _UiReportBusyState extends State<UiReportBusy> {
   }
 }
 
-/// 首次读取的内容占位。页面内只保留空白高度，进度由标题栏右上角显示；
+/// 静态低对比骨架条块：不使用无限循环动画，避免测试中 pumpAndSettle 超时。
+class UiSkeletonBox extends StatelessWidget {
+  const UiSkeletonBox({
+    this.width,
+    required this.height,
+    this.radius = 8,
+    super.key,
+  });
+
+  final double? width;
+  final double height;
+  final double radius;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    height: height,
+    child: DecoratedBox(
+      decoration: BoxDecoration(
+        color: Theme.of(context).colorScheme.surfaceContainerHigh,
+        borderRadius: BorderRadius.circular(radius),
+      ),
+    ),
+  );
+}
+
+/// 页面与首页分区的静态骨架占位卡片。
+class UiSkeleton extends StatelessWidget {
+  const UiSkeleton({this.compact = false, super.key});
+
+  final bool compact;
+
+  Widget _card(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(UbaaTheme.cardRadius),
+        border: Border.all(
+          color: colors.outlineVariant.withValues(alpha: 0.65),
+        ),
+      ),
+      child: const Padding(
+        padding: EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            FractionallySizedBox(
+              widthFactor: 0.52,
+              child: UiSkeletonBox(height: 16),
+            ),
+            SizedBox(height: 10),
+            FractionallySizedBox(
+              widthFactor: 0.84,
+              child: UiSkeletonBox(height: 12),
+            ),
+            SizedBox(height: 8),
+            FractionallySizedBox(
+              widthFactor: 0.38,
+              child: UiSkeletonBox(height: 12),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (compact) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 2),
+        child: _card(context),
+      );
+    }
+    return Padding(
+      padding: UbaaTheme.pageInsets(context, top: 8, bottom: 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _card(context),
+          const SizedBox(height: 12),
+          _card(context),
+          const SizedBox(height: 12),
+          _card(context),
+        ],
+      ),
+    );
+  }
+}
+
+/// 首次读取的内容占位。页面内展示静态低对比骨架屏，进度同时登记到标题栏右上角；
 /// 没有标题栏的面板或对话框（找不到 [UiBusyScope]）才在原位转圈。
 class LoadingPlaceholder extends StatelessWidget {
   const LoadingPlaceholder({this.compact = false, super.key});
@@ -98,7 +216,11 @@ class LoadingPlaceholder extends StatelessWidget {
         ? const Center(child: LoadingGlyph(dimension: 32))
         : UiReportBusy(
             busy: true,
-            child: Semantics(label: '正在加载', child: const Center()),
+            child: Semantics(
+              label: '正在加载',
+              excludeSemantics: true,
+              child: UiSkeleton(compact: compact),
+            ),
           );
     return compact ? SizedBox(height: 120, child: content) : content;
   }

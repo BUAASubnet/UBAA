@@ -72,6 +72,8 @@ void main() {
       Brightness.dark,
     );
 
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(NavigationDestination, '首页'));
     await tester.pumpAndSettle();
     expect(_mode(tester), ThemeMode.dark);

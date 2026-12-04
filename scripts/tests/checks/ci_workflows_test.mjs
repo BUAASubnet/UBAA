@@ -272,9 +272,11 @@ test("Android 只重试 Gradle 下载失败并保留最后一次构建退出码"
   const { steps } = workflow("flutter-platforms").jobs["native-debug"];
   const build = stepRunning(steps, 'just flutter-build "platform=$PLATFORM" mode=debug');
   const networkError = "Gradle threw an error while downloading artifacts from the network.";
+  const pluginError = "Plugin Repositories (could not resolve plugin artifact 'org.jetbrains.kotlin.android:org.jetbrains.kotlin.android.gradle.plugin:2.4.21')";
   const rateLimit = "Received status code 429 from server: Too Many Requests";
   const cases = [
     { results: ["0|成功"], waits: [], exitCode: 0 },
+    { results: [`1|${networkError}`, `2|${pluginError}`, "0|成功"], waits: [60, 120], exitCode: 0 },
     { results: [`1|${networkError}`, `2|${rateLimit}`, "0|成功"], waits: [60, 120], exitCode: 0 },
     { results: [`1|${rateLimit}`, `1|${rateLimit}`, `37|${rateLimit}`], waits: [60, 120], exitCode: 37 },
     { results: ["23|编译失败"], waits: [], exitCode: 23 },
@@ -381,4 +383,14 @@ test("结构额度按 PR 目标或 dev 推送前版本比较", () => {
     assert.equal(checkout.with?.["fetch-depth"], 0, name);
     assert.equal(check.env?.UBAA_STRUCTURE_BASE, reference, name);
   }
+});
+
+
+test("Rust 离线结构检查前预取 PR 基线的锁定依赖", () => {
+  const { steps } = workflow("ci").jobs["rust-checks"];
+  const prepare = steps.findIndex(step => step.run?.includes("cargo fetch --locked"));
+  const check = steps.findIndex(step => step.run === "just structure-rust-check");
+  assert.ok(prepare >= 0 && prepare < check);
+  assert.match(steps[prepare].run, /git archive/);
+  assert.equal(steps[prepare].env.UBAA_STRUCTURE_BASE, "${{ github.event.pull_request.base.sha }}");
 });

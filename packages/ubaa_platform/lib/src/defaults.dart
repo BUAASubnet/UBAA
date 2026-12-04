@@ -8,7 +8,7 @@ import 'infrastructure/gallery_image_saver.dart';
 import 'location.dart';
 import 'media.dart';
 import 'paths.dart';
-import 'video_playback.dart';
+import 'media/video_playback.dart';
 
 /// 生产宿主的默认平台能力组合。
 ///

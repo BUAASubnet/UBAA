@@ -120,6 +120,17 @@ void main() {
     expect(find.text('关于'), findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('关于页提供隐私政策入口并可打开', (tester) async {
+    await _mount(tester);
+    await _open(tester);
+    final policyTile = find.widgetWithText(ListTile, '隐私政策');
+    expect(policyTile, findsOneWidget);
+    await tester.ensureVisible(policyTile);
+    await tester.tap(policyTile);
+    await tester.pumpAndSettle();
+    expect(find.text('隐私政策'), findsAtLeastNWidgets(2));
+  });
 }
 
 Future<void> _mount(

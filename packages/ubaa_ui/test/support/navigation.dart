@@ -3,6 +3,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
+Future<void> _returnToRootIfMobile(WidgetTester tester) async {
+  while (find.byType(NavigationBar).evaluate().isEmpty &&
+      find.byType(NavigationRail).evaluate().isEmpty &&
+      find.widgetWithText(ListTile, '首页').evaluate().isEmpty) {
+    final back = find.byTooltip('返回').hitTestable();
+    if (back.evaluate().isEmpty) break;
+    await tester.tap(back.first);
+    await tester.pumpAndSettle();
+  }
+}
+
 /// 回归用例沿实际分类入口进入领域，查询和写入断言继续由原用例负责。
 ///
 /// [settle] 为 false 时只推进有限帧：来源持续加载时标题栏一直显示“更新中”，无法静止。
@@ -11,6 +22,7 @@ Future<void> openFeature(
   FeatureId feature, {
   bool settle = true,
 }) async {
+  await _returnToRootIfMobile(tester);
   final destination = UiDestination.forFeature(feature);
   final nav = find.byType(NavigationBar);
   if (nav.evaluate().isNotEmpty) {
@@ -98,6 +110,7 @@ Future<void> closeQueryPanel(WidgetTester tester) async {
 }
 
 Future<void> openUtility(WidgetTester tester, String title) async {
+  await _returnToRootIfMobile(tester);
   final mobile = find.byType(NavigationBar).evaluate().isNotEmpty;
   if (mobile || title == '我的资料' || title == '我的') {
     final target = mobile

@@ -14,7 +14,19 @@ pub(super) enum AddressProjection {
     Object,
 }
 
+#[cfg(test)]
+thread_local! {
+    static TEST_PROJECTION_RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[cfg(test)]
+pub(super) fn response_projection_calls() -> usize {
+    TEST_PROJECTION_RUNS.with(std::cell::Cell::get)
+}
+
 pub(super) fn response(raw: &HttpResponse, capture: &str, address: AddressProjection) -> Value {
+    #[cfg(test)]
+    TEST_PROJECTION_RUNS.with(|count| count.set(count.get() + 1));
     let headers = targets::headers(raw, address);
     let target = targets::upstream(&raw.final_url);
     let body = body::project(raw, target.as_ref());

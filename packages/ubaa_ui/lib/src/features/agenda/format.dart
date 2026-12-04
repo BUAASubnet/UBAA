@@ -9,6 +9,35 @@ export 'package:ubaa_domain/ubaa_domain.dart'
         agendaValue,
         agendaNavigation;
 
+const _agendaDateCacheLimit = 2048;
+final Map<String, DateTime> _agendaRfc3339Cache = {};
+final Map<String, DateTime?> _agendaDayStringCache = {};
+
+/// 解析并缓存 RFC3339 时间到北京时间，避免列表与网格反复调用 DateTime.parse。
+DateTime? agendaCachedValue(AgendaTime? value) {
+  if (value == null) return null;
+  final raw = value.rfc3339;
+  final cached = _agendaRfc3339Cache[raw];
+  if (cached != null) return cached;
+  final parsed = campusDate(DateTime.parse(raw));
+  if (_agendaRfc3339Cache.length >= _agendaDateCacheLimit) {
+    _agendaRfc3339Cache.remove(_agendaRfc3339Cache.keys.first);
+  }
+  return _agendaRfc3339Cache[raw] = parsed;
+}
+
+/// 解析并缓存日期字符串（如 yyyy-MM-dd 或 ISO-8601 零点）。
+DateTime? agendaParseDay(String value) {
+  if (_agendaDayStringCache.containsKey(value)) {
+    return _agendaDayStringCache[value];
+  }
+  final parsed = DateTime.tryParse(value);
+  if (_agendaDayStringCache.length >= _agendaDateCacheLimit) {
+    _agendaDayStringCache.remove(_agendaDayStringCache.keys.first);
+  }
+  return _agendaDayStringCache[value] = parsed;
+}
+
 /// 「11月8日」，列表、日历与详情共用。
 String agendaMonthDay(DateTime value) => '${value.month}月${value.day}日';
 
@@ -69,16 +98,21 @@ final class AgendaAccess {
   saveFile;
 }
 
+final _weeksBracketPattern = RegExp(r'^(.*?)(?:\[([^\]]+)\])?$');
+final _commaPattern = RegExp(r'[,，]');
+final _weekSuffixPattern = RegExp(r'周$');
+final _weekPiecePattern = RegExp(r'^\d+(–\d+)?[单双]?$');
+final _teacherBracketPattern = RegExp(r'\[([^\]]+)\]');
+
 /// 「1-5周,7-13周[理论]」写成「1–5、7–13 周 · 理论」；认不出的格式原样返回。
 String agendaWeeksLabel(String raw) {
-  final match = RegExp(r'^(.*?)(?:\[([^\]]+)\])?$').firstMatch(raw.trim());
+  final match = _weeksBracketPattern.firstMatch(raw.trim());
   if (match == null) return raw;
   final pieces = [
-    for (final piece in match[1]!.split(RegExp(r'[,，]')))
-      piece.trim().replaceFirst(RegExp(r'周$'), '').replaceAll('-', '–'),
+    for (final piece in match[1]!.split(_commaPattern))
+      piece.trim().replaceFirst(_weekSuffixPattern, '').replaceAll('-', '–'),
   ];
-  if (pieces.isEmpty ||
-      !pieces.every((p) => RegExp(r'^\d+(–\d+)?[单双]?$').hasMatch(p))) {
+  if (pieces.isEmpty || !pieces.every(_weekPiecePattern.hasMatch)) {
     return raw;
   }
   final kind = match[2]?.trim();
@@ -87,11 +121,11 @@ String agendaWeeksLabel(String raw) {
 
 /// 「葛宁[主讲],王五[辅讲]」写成「葛宁（主讲）、王五（辅讲）」。
 String agendaTeacherLabel(String raw) => raw
-    .split(RegExp(r'[,，]'))
+    .split(_commaPattern)
     .map((name) => name.trim())
     .where((name) => name.isNotEmpty)
     .map(
       (name) =>
-          name.replaceAllMapped(RegExp(r'\[([^\]]+)\]'), (m) => '（${m[1]}）'),
+          name.replaceAllMapped(_teacherBracketPattern, (m) => '（${m[1]}）'),
     )
     .join('、');

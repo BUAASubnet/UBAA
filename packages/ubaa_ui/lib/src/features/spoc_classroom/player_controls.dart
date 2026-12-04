@@ -51,11 +51,22 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
   PlayerDragKind? _verticalKind;
   double? _verticalValue, _boostRate;
   bool _wasPlaying = false;
+  bool _wasBuffering = false;
+  bool _hadDuration = false;
+  bool _wasCompleted = false;
+  VideoPlaybackState? _lastVisibleState;
+
+  void _syncStateFlags(VideoPlaybackState state) {
+    _wasPlaying = state.isPlaying;
+    _wasBuffering = state.isBuffering;
+    _hadDuration = state.duration > Duration.zero;
+    _wasCompleted = state.isCompleted;
+  }
 
   @override
   void initState() {
     super.initState();
-    _wasPlaying = widget.playback.state.value.isPlaying;
+    _syncStateFlags(widget.playback.state.value);
     widget.playback.state.addListener(_onState);
     _bump();
   }
@@ -70,7 +81,8 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
       }
       old.playback.state.removeListener(_onState);
       widget.playback.state.addListener(_onState);
-      _wasPlaying = widget.playback.state.value.isPlaying;
+      _lastVisibleState = null;
+      _syncStateFlags(widget.playback.state.value);
     }
   }
 
@@ -82,11 +94,22 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
     super.dispose();
   }
 
-  /// 从暂停恢复播放（例如点章节跳转）时重新计时，控件随后自动淡出。
+  /// 从暂停恢复播放（例如点章节跳转）时重新计时，控件随后自动淡出；
+  /// 仅当播放、缓冲或是否有总时长等影响外层控制条可见性的状态改变时触发重建。
   void _onState() {
-    final playing = widget.playback.state.value.isPlaying;
+    final state = widget.playback.state.value;
+    final playing = state.isPlaying;
+    final buffering = state.isBuffering;
+    final hasDuration = state.duration > Duration.zero;
+    final completed = state.isCompleted;
+    final changed =
+        playing != _wasPlaying ||
+        buffering != _wasBuffering ||
+        hasDuration != _hadDuration ||
+        completed != _wasCompleted;
     if (playing && !_wasPlaying && mounted) _bump();
-    _wasPlaying = playing;
+    _syncStateFlags(state);
+    if (changed && mounted) setState(() {});
   }
 
   void _bump() {
@@ -136,6 +159,7 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
 
   void _endSeek() {
     final target = _gestureSeekMs;
+    if (target == null && _gestureStartMs == null) return;
     setState(() {
       _gestureSeekMs = null;
       _gestureStartMs = null;
@@ -145,6 +169,7 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
   }
 
   void _cancelSeek() {
+    if (_gestureSeekMs == null && _gestureStartMs == null) return;
     setState(() {
       _gestureSeekMs = null;
       _gestureStartMs = null;
@@ -207,72 +232,76 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
       '${r == r.roundToDouble() ? r.toStringAsFixed(1) : r.toString()}×';
 
   @override
-  Widget build(
-    BuildContext context,
-  ) => ValueListenableBuilder<VideoPlaybackState>(
-    valueListenable: widget.playback.state,
-    builder: (context, state, _) {
-      final showAll = _visible || !state.isPlaying;
-      final allowSeek = !widget.live && state.duration > Duration.zero;
-      final hasGestures = widget.gestures != null;
-      final allowBoost = hasGestures && !widget.live && widget.rates.length > 1;
-      return MouseRegion(
-        onHover: (_) => _bump(),
-        child: LayoutBuilder(
-          builder: (context, box) => Stack(
-            fit: StackFit.expand,
-            children: [
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  // 不注册双击：双击识别会让控件内所有按钮延迟约 300 毫秒才响应。
-                  onTap: _toggleVisible,
-                  onHorizontalDragStart: allowSeek
-                      ? (d) => _startSeek(d, state)
-                      : null,
-                  onHorizontalDragUpdate: allowSeek
-                      ? (d) => _updateSeek(d, box.maxWidth, state)
-                      : null,
-                  onHorizontalDragEnd: allowSeek ? (_) => _endSeek() : null,
-                  onHorizontalDragCancel: allowSeek ? _cancelSeek : null,
-                  onVerticalDragStart: hasGestures
-                      ? (d) => _startVertical(d, box.maxWidth, state)
-                      : null,
-                  onVerticalDragUpdate: hasGestures
-                      ? (d) => _updateVertical(d, box.maxHeight)
-                      : null,
-                  onVerticalDragEnd: hasGestures ? (_) => _endVertical() : null,
-                  onVerticalDragCancel: hasGestures ? _endVertical : null,
-                  onLongPressStart: allowBoost
-                      ? (d) => _startBoost(d, box.maxWidth)
-                      : null,
-                  onLongPressEnd: allowBoost ? (_) => _endBoost() : null,
-                  onLongPressCancel: allowBoost ? _endBoost : null,
-                ),
+  Widget build(BuildContext context) {
+    final state = widget.playback.state.value;
+    final showAll = _visible || !state.isPlaying;
+    final allowSeek = !widget.live && state.duration > Duration.zero;
+    final hasGestures = widget.gestures != null;
+    final allowBoost = hasGestures && !widget.live && widget.rates.length > 1;
+    return MouseRegion(
+      onHover: (_) => _bump(),
+      child: LayoutBuilder(
+        builder: (context, box) => Stack(
+          fit: StackFit.expand,
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                // 不注册双击：双击识别会让控件内所有按钮延迟约 300 毫秒才响应。
+                onTap: _toggleVisible,
+                onHorizontalDragStart: allowSeek
+                    ? (d) => _startSeek(d, widget.playback.state.value)
+                    : null,
+                onHorizontalDragUpdate: allowSeek
+                    ? (d) => _updateSeek(
+                        d,
+                        box.maxWidth,
+                        widget.playback.state.value,
+                      )
+                    : null,
+                onHorizontalDragEnd: allowSeek ? (_) => _endSeek() : null,
+                onHorizontalDragCancel: allowSeek ? _cancelSeek : null,
+                onVerticalDragStart: hasGestures
+                    ? (d) => _startVertical(
+                        d,
+                        box.maxWidth,
+                        widget.playback.state.value,
+                      )
+                    : null,
+                onVerticalDragUpdate: hasGestures
+                    ? (d) => _updateVertical(d, box.maxHeight)
+                    : null,
+                onVerticalDragEnd: hasGestures ? (_) => _endVertical() : null,
+                onVerticalDragCancel: hasGestures ? _endVertical : null,
+                onLongPressStart: allowBoost
+                    ? (d) => _startBoost(d, box.maxWidth)
+                    : null,
+                onLongPressEnd: allowBoost ? (_) => _endBoost() : null,
+                onLongPressCancel: allowBoost ? _endBoost : null,
               ),
-              if (state.isBuffering) _bufferingIndicator(),
-              _overlayControls(context, state, showAll),
-              if (_boostRate case final boost?)
-                PlayerBoostHud(label: _rateLabel(boost)),
-              if (_gestureSeekMs case final targetMs?
-                  when state.duration > Duration.zero)
-                PlayerSeekHud(
-                  target: Duration(milliseconds: targetMs.round()),
-                  duration: state.duration,
-                  delta: Duration(
-                    milliseconds: (targetMs - (_gestureStartMs ?? targetMs))
-                        .round(),
-                  ),
-                )
-              else if (_verticalKind case final kind?)
-                if (_verticalValue case final value?)
-                  PlayerMeterHud(kind: kind, value: value),
-            ],
-          ),
+            ),
+            if (state.isBuffering) _bufferingIndicator(),
+            _overlayControls(context, state, showAll),
+            if (_boostRate case final boost?)
+              PlayerBoostHud(label: _rateLabel(boost)),
+            if (_gestureSeekMs case final targetMs?
+                when state.duration > Duration.zero)
+              PlayerSeekHud(
+                target: Duration(milliseconds: targetMs.round()),
+                duration: state.duration,
+                delta: Duration(
+                  milliseconds: (targetMs - (_gestureStartMs ?? targetMs))
+                      .round(),
+                ),
+              )
+            else if (_verticalKind case final kind?)
+              if (_verticalValue case final value?)
+                PlayerMeterHud(kind: kind, value: value),
+          ],
         ),
-      );
-    },
-  );
+      ),
+    );
+  }
 
   Widget _bufferingIndicator() => const Center(
     child: IgnorePointer(
@@ -336,7 +365,15 @@ class _ClassroomPlayerControlsState extends State<ClassroomPlayerControls> {
             left: 0,
             right: 0,
             bottom: 0,
-            child: _bottomBar(context, state),
+            child: showAll
+                ? ValueListenableBuilder<VideoPlaybackState>(
+                    valueListenable: widget.playback.state,
+                    builder: (context, liveState, _) {
+                      _lastVisibleState = liveState;
+                      return _bottomBar(context, liveState);
+                    },
+                  )
+                : _bottomBar(context, _lastVisibleState ?? state),
           ),
         ],
       ),

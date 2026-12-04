@@ -1,119 +1,184 @@
+use std::borrow::Cow;
 use std::fmt;
 use std::sync::LazyLock;
 
 use regex::Regex;
-use serde::de::{MapAccess, Visitor};
-use serde::{Deserialize, Deserializer};
-use serde_json::{Map, Value, json, value::RawValue};
+use serde::Deserializer;
+use serde::de::{DeserializeSeed, MapAccess, SeqAccess, Visitor};
+use serde_json::{Map, Value, json};
 use url::Url;
 
 mod allowlist;
 
-struct Object<'a>(Vec<(String, &'a RawValue)>);
-
-impl<'de> Deserialize<'de> for Object<'de> {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct ObjectVisitor;
-        impl<'de> Visitor<'de> for ObjectVisitor {
-            type Value = Object<'de>;
-
-            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("JSON 对象")
-            }
-
-            fn visit_map<M: MapAccess<'de>>(self, mut map: M) -> Result<Self::Value, M::Error> {
-                let mut pairs = Vec::new();
-                while let Some(pair) = map.next_entry()? {
-                    pairs.push(pair);
-                }
-                Ok(Object(pairs))
-            }
-        }
-        deserializer.deserialize_map(ObjectVisitor)
-    }
-}
-
 pub(super) fn project(text: &str, target: Option<&Url>) -> Option<Value> {
-    let raw = serde_json::from_str::<&RawValue>(text).ok()?;
-    Projection {
-        family: target.map_or(allowlist::Family::Unknown, allowlist::family),
-    }
-    .value(raw, &mut Vec::new())
+    let family = target.map_or(allowlist::Family::Unknown, allowlist::family);
+    let mut path = Vec::new();
+    let mut deserializer = serde_json::Deserializer::from_str(text);
+    let seed = NodeSeed {
+        family,
+        path: &mut path,
+    };
+    let value = seed.deserialize(&mut deserializer).ok()?;
+    deserializer.end().ok()?;
+    Some(value)
 }
 
-struct Projection {
+struct NodeSeed<'p, 'de> {
     family: allowlist::Family,
+    path: &'p mut Vec<Option<Cow<'de, str>>>,
 }
 
-impl Projection {
-    fn value<'a>(&self, raw: &'a RawValue, path: &mut Vec<Option<&'a str>>) -> Option<Value> {
-        if path.len() >= 128 {
-            return None;
+impl NodeSeed<'_, '_> {
+    fn allows(&self, value: &Value) -> bool {
+        if self.path.len() > 4 {
+            return false;
         }
-        match raw.get().as_bytes().first()? {
-            b'{' => self.object(raw, path),
-            b'[' => {
-                let rows: Vec<&RawValue> = serde_json::from_str(raw.get()).ok()?;
-                path.push(None);
-                let entries = rows
-                    .into_iter()
-                    .map(|row| self.value(row, path))
-                    .collect::<Option<Vec<_>>>();
-                path.pop();
-                entries.map(Value::Array)
-            }
-            _ => self.scalar(raw, path),
+        let mut refs: [Option<&str>; 4] = [None, None, None, None];
+        for (slot, entry) in refs.iter_mut().zip(self.path.iter()) {
+            *slot = entry.as_deref();
         }
+        allowlist::allows(self.family, &refs[..self.path.len()], value)
     }
 
-    fn object(&self, raw: &RawValue, path: &[Option<&str>]) -> Option<Value> {
-        let Object(pairs) = serde_json::from_str(raw.get()).ok()?;
+    fn is_slide_content(&self) -> bool {
+        self.family == allowlist::Family::Slides
+            && self.path.len() == 3
+            && self.path[0].as_deref() == Some("list")
+            && self.path[1].is_none()
+            && self.path[2].as_deref() == Some("content")
+    }
+}
+
+impl<'de> DeserializeSeed<'de> for NodeSeed<'_, 'de> {
+    type Value = Value;
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        if self.path.len() >= 128 {
+            return Err(serde::de::Error::custom("JSON nesting depth exceeded"));
+        }
+        deserializer.deserialize_any(self)
+    }
+}
+
+impl<'de> Visitor<'de> for NodeSeed<'_, 'de> {
+    type Value = Value;
+
+    fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("JSON value")
+    }
+
+    fn visit_bool<E: serde::de::Error>(self, v: bool) -> Result<Value, E> {
+        let value = Value::Bool(v);
+        Ok(if self.allows(&value) {
+            value
+        } else {
+            json!("[已隐藏:布尔]")
+        })
+    }
+
+    fn visit_i64<E: serde::de::Error>(self, v: i64) -> Result<Value, E> {
+        let value = json!(v);
+        if self.allows(&value) {
+            return Ok(value);
+        }
+        let mut digits = v.unsigned_abs().to_string().len();
+        if v < 0 {
+            digits += 1;
+        }
+        Ok(json!(format!("[已隐藏:数字:{}]", bucket(digits))))
+    }
+
+    fn visit_u64<E: serde::de::Error>(self, v: u64) -> Result<Value, E> {
+        let value = json!(v);
+        if self.allows(&value) {
+            return Ok(value);
+        }
+        let digits = if v == 0 {
+            1
+        } else {
+            usize::try_from(v.ilog10()).unwrap_or(0) + 1
+        };
+        Ok(json!(format!("[已隐藏:数字:{}]", bucket(digits))))
+    }
+
+    fn visit_f64<E: serde::de::Error>(self, v: f64) -> Result<Value, E> {
+        let value = json!(v);
+        if self.allows(&value) {
+            return Ok(value);
+        }
+        Ok(json!(format!(
+            "[已隐藏:数字:{}]",
+            bucket(v.to_string().len())
+        )))
+    }
+
+    fn visit_str<E: serde::de::Error>(self, v: &str) -> Result<Value, E> {
+        let value = Value::String(v.to_owned());
+        if self.allows(&value) {
+            return Ok(value);
+        }
+        if v.is_empty() {
+            return Ok(value);
+        }
+        if self.is_slide_content()
+            && v.trim_start().starts_with(['{', '['])
+            && let Some(projected) = project(v, None)
+        {
+            return Ok(json!(projected.to_string()));
+        }
+        Ok(json!(format!(
+            "[已隐藏:字符串:{}:{}]",
+            bucket(v.chars().count()),
+            string_kind(v)
+        )))
+    }
+
+    fn visit_unit<E: serde::de::Error>(self) -> Result<Value, E> {
+        Ok(Value::Null)
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Value, A::Error> {
+        let mut entries = Vec::new();
+        self.path.push(None);
+        let result = (|| {
+            while let Some(elem) = seq.next_element_seed(NodeSeed {
+                family: self.family,
+                path: self.path,
+            })? {
+                entries.push(elem);
+            }
+            Ok(Value::Array(entries))
+        })();
+        self.path.pop();
+        result
+    }
+
+    fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Value, A::Error> {
         let mut output = Map::new();
         let mut hidden = 0;
-        for (key, value) in pairs {
-            // 子值只借用当前键，序号根据源对象的顺序分配。
-            let mut child_path = path.to_vec();
-            child_path.push(Some(&key));
-            let safe = self.value(value, &mut child_path)?;
-            let mut key = if safe_key(&key) {
-                key
+        while let Some(key) = map.next_key::<Cow<'de, str>>()? {
+            let valid = safe_key(&key);
+            self.path.push(Some(key));
+            let safe = map.next_value_seed(NodeSeed {
+                family: self.family,
+                path: self.path,
+            });
+            let popped = self.path.pop().flatten();
+            let safe = safe?;
+            let Some(key) = popped else {
+                unreachable!("pushed Some(key) above");
+            };
+            let mut out_key = if valid {
+                key.into_owned()
             } else {
                 numbered_key(&mut hidden)
             };
-            if output.contains_key(&key) {
-                key = numbered_key(&mut hidden);
+            if output.contains_key(&out_key) {
+                out_key = numbered_key(&mut hidden);
             }
-            output.insert(key, safe);
+            output.insert(out_key, safe);
         }
-        Some(Value::Object(output))
-    }
-
-    fn scalar(&self, raw: &RawValue, path: &[Option<&str>]) -> Option<Value> {
-        let value: Value = serde_json::from_str(raw.get()).ok()?;
-        if allowlist::allows(self.family, path, &value) {
-            return Some(value);
-        }
-        Some(match value {
-            Value::Null => Value::Null,
-            Value::String(text) if text.is_empty() => Value::String(text),
-            Value::String(text) => {
-                if self.family == allowlist::Family::Slides
-                    && path == [Some("list"), None, Some("content")]
-                    && text.trim_start().starts_with(['{', '['])
-                    && let Some(projected) = project(&text, None)
-                {
-                    return Some(json!(projected.to_string()));
-                }
-                json!(format!(
-                    "[已隐藏:字符串:{}:{}]",
-                    bucket(text.chars().count()),
-                    string_kind(&text)
-                ))
-            }
-            Value::Number(_) => json!(format!("[已隐藏:数字:{}]", bucket(raw.get().len()))),
-            Value::Bool(_) => json!("[已隐藏:布尔]"),
-            _ => return None,
-        })
+        Ok(Value::Object(output))
     }
 }
 
@@ -149,9 +214,9 @@ fn string_kind(text: &str) -> &'static str {
         "纯数字"
     } else if DATE_TIME.is_match(text) {
         "日期或时间"
-    } else if Url::parse(text.trim()).is_ok_and(|url| url.has_host()) {
+    } else if text.contains("://") && Url::parse(text.trim()).is_ok_and(|url| url.has_host()) {
         "网址"
-    } else if HAN.is_match(text) {
+    } else if !text.is_ascii() && HAN.is_match(text) {
         "含中文"
     } else {
         "其他"

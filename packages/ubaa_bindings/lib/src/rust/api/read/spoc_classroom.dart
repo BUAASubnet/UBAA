@@ -7,7 +7,23 @@ import '../../frb_generated.dart';
 import '../client.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`, `from`
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClassroomSlideExportProgressHandle>>
+abstract class BridgeClassroomSlideExportProgressHandle
+    implements RustOpaqueInterface {
+  void cancel();
+
+  static Future<BridgeClassroomSlideExportProgressHandle> default_() => RustLib
+      .instance
+      .api
+      .crateApiReadSpocClassroomBridgeClassroomSlideExportProgressHandleDefault();
+
+  factory BridgeClassroomSlideExportProgressHandle() => RustLib.instance.api
+      .crateApiReadSpocClassroomBridgeClassroomSlideExportProgressHandleNew();
+
+  BridgeClassroomSlideExportProgress progress();
+}
 
 class BridgeClassroomCatalog {
   final String courseId;
@@ -237,6 +253,133 @@ class BridgeClassroomSlide {
           offsetMs == other.offsetMs &&
           imageUrl == other.imageUrl &&
           thumbUrl == other.thumbUrl;
+}
+
+class BridgeClassroomSlideExportItem {
+  final int index;
+  final String? localPath;
+  final int width;
+  final int height;
+  final BigInt byteLen;
+  final bool isIclassSignin;
+  final bool hasOtherQr;
+  final bool isDarkBlank;
+  final bool duplicateOfNext;
+
+  const BridgeClassroomSlideExportItem({
+    required this.index,
+    this.localPath,
+    required this.width,
+    required this.height,
+    required this.byteLen,
+    required this.isIclassSignin,
+    required this.hasOtherQr,
+    required this.isDarkBlank,
+    required this.duplicateOfNext,
+  });
+
+  @override
+  int get hashCode =>
+      index.hashCode ^
+      localPath.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      byteLen.hashCode ^
+      isIclassSignin.hashCode ^
+      hasOtherQr.hashCode ^
+      isDarkBlank.hashCode ^
+      duplicateOfNext.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeClassroomSlideExportItem &&
+          runtimeType == other.runtimeType &&
+          index == other.index &&
+          localPath == other.localPath &&
+          width == other.width &&
+          height == other.height &&
+          byteLen == other.byteLen &&
+          isIclassSignin == other.isIclassSignin &&
+          hasOtherQr == other.hasOtherQr &&
+          isDarkBlank == other.isDarkBlank &&
+          duplicateOfNext == other.duplicateOfNext;
+}
+
+enum BridgeClassroomSlideExportPhase {
+  preparing,
+  downloading,
+  analyzing,
+  generatingPdf,
+  writingPdf,
+  completed,
+  failed,
+}
+
+class BridgeClassroomSlideExportPlan {
+  final List<BridgeClassroomSlideExportItem> items;
+  final int failedCount;
+
+  const BridgeClassroomSlideExportPlan({
+    required this.items,
+    required this.failedCount,
+  });
+
+  @override
+  int get hashCode => items.hashCode ^ failedCount.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeClassroomSlideExportPlan &&
+          runtimeType == other.runtimeType &&
+          items == other.items &&
+          failedCount == other.failedCount;
+}
+
+class BridgeClassroomSlideExportProgress {
+  final BridgeClassroomSlideExportPhase phase;
+  final int completed;
+  final int total;
+
+  const BridgeClassroomSlideExportProgress({
+    required this.phase,
+    required this.completed,
+    required this.total,
+  });
+
+  @override
+  int get hashCode => phase.hashCode ^ completed.hashCode ^ total.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeClassroomSlideExportProgress &&
+          runtimeType == other.runtimeType &&
+          phase == other.phase &&
+          completed == other.completed &&
+          total == other.total;
+}
+
+class BridgeClassroomSlidePdfReceipt {
+  final int pageCount;
+  final BigInt byteLen;
+
+  const BridgeClassroomSlidePdfReceipt({
+    required this.pageCount,
+    required this.byteLen,
+  });
+
+  @override
+  int get hashCode => pageCount.hashCode ^ byteLen.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeClassroomSlidePdfReceipt &&
+          runtimeType == other.runtimeType &&
+          pageCount == other.pageCount &&
+          byteLen == other.byteLen;
 }
 
 class BridgeClassroomSlides {

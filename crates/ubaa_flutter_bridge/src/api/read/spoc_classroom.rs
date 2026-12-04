@@ -143,6 +143,82 @@ pub struct BridgeRoutedClassroomSlides {
     pub route: BridgeRouteDecision,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "四项清洗标记各自独立，直接投影给 Dart 筛选器"
+)]
+pub struct BridgeClassroomSlideExportItem {
+    pub index: u32,
+    pub local_path: Option<String>,
+    pub width: u32,
+    pub height: u32,
+    pub byte_len: u64,
+    pub is_iclass_signin: bool,
+    pub has_other_qr: bool,
+    pub is_dark_blank: bool,
+    pub duplicate_of_next: bool,
+}
+
+pub struct BridgeClassroomSlideExportPlan {
+    pub items: Vec<BridgeClassroomSlideExportItem>,
+    pub failed_count: u32,
+}
+
+pub struct BridgeClassroomSlidePdfReceipt {
+    pub page_count: u32,
+    pub byte_len: u64,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BridgeClassroomSlideExportPhase {
+    Preparing,
+    Downloading,
+    Analyzing,
+    GeneratingPdf,
+    WritingPdf,
+    Completed,
+    Failed,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct BridgeClassroomSlideExportProgress {
+    pub phase: BridgeClassroomSlideExportPhase,
+    pub completed: u32,
+    pub total: u32,
+}
+
+/// 课堂 PPT 导出的本进程进度与取消控制柄，不占用网络客户端锁。
+pub struct BridgeClassroomSlideExportProgressHandle {
+    pub(crate) control: core::ClassroomSlideExportControl,
+}
+
+impl Default for BridgeClassroomSlideExportProgressHandle {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl BridgeClassroomSlideExportProgressHandle {
+    #[flutter_rust_bridge::frb(sync)]
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            control: core::ClassroomSlideExportControl::new(),
+        }
+    }
+
+    #[flutter_rust_bridge::frb(sync)]
+    #[must_use]
+    pub fn progress(&self) -> BridgeClassroomSlideExportProgress {
+        self.control.progress().into()
+    }
+
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn cancel(&self) {
+        self.control.cancel();
+    }
+}
+
 impl From<core::ClassroomCatalog> for BridgeClassroomCatalog {
     fn from(value: core::ClassroomCatalog) -> Self {
         Self {
@@ -254,6 +330,64 @@ impl From<core::SlideTimeline> for BridgeClassroomSlides {
     }
 }
 
+impl From<core::ClassroomSlideExportItem> for BridgeClassroomSlideExportItem {
+    fn from(value: core::ClassroomSlideExportItem) -> Self {
+        Self {
+            index: value.index,
+            local_path: value.local_path,
+            width: value.width,
+            height: value.height,
+            byte_len: value.byte_len,
+            is_iclass_signin: value.is_iclass_signin,
+            has_other_qr: value.has_other_qr,
+            is_dark_blank: value.is_dark_blank,
+            duplicate_of_next: value.duplicate_of_next,
+        }
+    }
+}
+
+impl From<core::ClassroomSlideExportPlan> for BridgeClassroomSlideExportPlan {
+    fn from(value: core::ClassroomSlideExportPlan) -> Self {
+        Self {
+            items: value.items.into_iter().map(Into::into).collect(),
+            failed_count: value.failed_count,
+        }
+    }
+}
+
+impl From<core::ClassroomSlidePdfReceipt> for BridgeClassroomSlidePdfReceipt {
+    fn from(value: core::ClassroomSlidePdfReceipt) -> Self {
+        Self {
+            page_count: value.page_count,
+            byte_len: value.byte_len,
+        }
+    }
+}
+
+impl From<core::ClassroomSlideExportPhase> for BridgeClassroomSlideExportPhase {
+    fn from(value: core::ClassroomSlideExportPhase) -> Self {
+        match value {
+            core::ClassroomSlideExportPhase::Preparing => Self::Preparing,
+            core::ClassroomSlideExportPhase::Downloading => Self::Downloading,
+            core::ClassroomSlideExportPhase::Analyzing => Self::Analyzing,
+            core::ClassroomSlideExportPhase::GeneratingPdf => Self::GeneratingPdf,
+            core::ClassroomSlideExportPhase::WritingPdf => Self::WritingPdf,
+            core::ClassroomSlideExportPhase::Completed => Self::Completed,
+            core::ClassroomSlideExportPhase::Failed => Self::Failed,
+        }
+    }
+}
+
+impl From<core::ClassroomSlideExportProgress> for BridgeClassroomSlideExportProgress {
+    fn from(value: core::ClassroomSlideExportProgress) -> Self {
+        Self {
+            phase: value.phase.into(),
+            completed: value.completed,
+            total: value.total,
+        }
+    }
+}
+
 impl BridgeClient {
     pub async fn spoc_classroom_catalog(
         &self,
@@ -348,5 +482,63 @@ impl BridgeClient {
             )
             .await?;
         Ok(BridgeRoutedClassroomSlides { data, route })
+    }
+
+    pub async fn prepare_classroom_slide_export(
+        urls: Vec<String>,
+        work_dir: String,
+    ) -> Result<BridgeClassroomSlideExportPlan, BridgeError> {
+        core::UbaaClient::prepare_classroom_slide_export(&urls, std::path::Path::new(&work_dir))
+            .await
+            .map(BridgeClassroomSlideExportPlan::from)
+            .map_err(|error| BridgeError::from_core(error, None))
+    }
+
+    pub async fn prepare_classroom_slide_export_with_progress(
+        urls: Vec<String>,
+        work_dir: String,
+        progress: &BridgeClassroomSlideExportProgressHandle,
+    ) -> Result<BridgeClassroomSlideExportPlan, BridgeError> {
+        core::UbaaClient::prepare_classroom_slide_export_with_progress(
+            &urls,
+            std::path::Path::new(&work_dir),
+            Some(&progress.control),
+        )
+        .await
+        .map(BridgeClassroomSlideExportPlan::from)
+        .map_err(|error| BridgeError::from_core(error, None))
+    }
+
+    pub async fn export_classroom_slides_pdf(
+        image_paths: Vec<String>,
+        dest_path: String,
+    ) -> Result<BridgeClassroomSlidePdfReceipt, BridgeError> {
+        let paths: Vec<std::path::PathBuf> = image_paths
+            .into_iter()
+            .map(std::path::PathBuf::from)
+            .collect();
+        core::UbaaClient::export_classroom_slides_pdf(&paths, std::path::Path::new(&dest_path))
+            .await
+            .map(BridgeClassroomSlidePdfReceipt::from)
+            .map_err(|error| BridgeError::from_core(error, None))
+    }
+
+    pub async fn export_classroom_slides_pdf_with_progress(
+        image_paths: Vec<String>,
+        dest_path: String,
+        progress: &BridgeClassroomSlideExportProgressHandle,
+    ) -> Result<BridgeClassroomSlidePdfReceipt, BridgeError> {
+        let paths: Vec<std::path::PathBuf> = image_paths
+            .into_iter()
+            .map(std::path::PathBuf::from)
+            .collect();
+        core::UbaaClient::export_classroom_slides_pdf_with_progress(
+            &paths,
+            std::path::Path::new(&dest_path),
+            Some(&progress.control),
+        )
+        .await
+        .map(BridgeClassroomSlidePdfReceipt::from)
+        .map_err(|error| BridgeError::from_core(error, None))
     }
 }

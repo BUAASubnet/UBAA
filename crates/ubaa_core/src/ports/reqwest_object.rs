@@ -43,7 +43,8 @@ impl ReqwestTransport {
             HttpMethod::Post => reqwest::Method::POST,
             _ => return Err(rejected()),
         };
-        let mut builder = self.object_client.request(method, &request.url);
+        let clients = self.current_clients();
+        let mut builder = clients.object_client().await?.request(method, &request.url);
         for (name, value) in request.headers {
             if source.is_none() || !name.eq_ignore_ascii_case("content-length") {
                 builder = builder.header(name, value);
@@ -105,7 +106,8 @@ impl ReqwestTransport {
         if request.method != HttpMethod::Get || !request.body.is_empty() {
             return Err(rejected());
         }
-        let mut builder = self.object_client.get(&request.url);
+        let clients = self.current_clients();
+        let mut builder = clients.object_client().await?.get(&request.url);
         for (name, value) in request.headers {
             builder = builder.header(name, value);
         }

@@ -17,7 +17,7 @@ use ubaa_core::facade::{
 };
 
 /// FRB 合同版本。
-pub const BRIDGE_CONTRACT_VERSION: u32 = 96;
+pub const BRIDGE_CONTRACT_VERSION: u32 = 99;
 
 /// Core 与 bridge 共用的机器错误码。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -509,7 +509,7 @@ impl BridgeClient {
     ///
     /// 客户端已销毁时返回安全错误。
     pub async fn has_saved_session(&self) -> Result<bool, BridgeError> {
-        let guard = self.inner.lock().await;
+        let guard = self.inner.read_primary().await;
         let client = guard.as_ref().ok_or_else(disposed_error)?;
         Ok(client.has_saved_session())
     }
@@ -543,16 +543,20 @@ impl BridgeClient {
     /// 客户端已销毁、未认证或 Core 读取资料失败时返回安全错误。
     pub async fn user_info(&self) -> Result<BridgeRoutedUserProfile, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Profile))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            client
+            let result = client
                 .get_user_info()
                 .await
-                .map(|result| BridgeRoutedUserProfile {
-                    data: map_profile(result.data),
-                    route: map_route(result.resolution),
-                })
-                .map_err(BridgeError::from_routed)
+                .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(result.resolution.mode);
+            Ok(BridgeRoutedUserProfile {
+                data: map_profile(result.data),
+                route: map_route(result.resolution),
+            })
         })
         .await
     }
@@ -586,7 +590,7 @@ impl BridgeClient {
     /// 客户端已销毁时返回安全错误。
     pub async fn route_settings(&self) -> Result<BridgeRouteSettings, BridgeError> {
         catch_panic(async {
-            let guard = self.inner.lock().await;
+            let guard = self.inner.read_primary().await;
             let client = guard.as_ref().ok_or_else(|| disposed_error())?;
             Ok(BridgeRouteSettings {
                 default_policy: client.default_route_policy().into(),

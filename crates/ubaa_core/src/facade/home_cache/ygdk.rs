@@ -94,8 +94,24 @@ pub(in crate::facade) fn read(
     route: ConnectionMode,
     now: i64,
 ) -> CacheResult<Option<CacheRecord>> {
+    read_with(|scope| cache.read(scope, now), route, now)
+}
+
+pub(in crate::facade) fn read_in_batch(
+    batch: &mut crate::cache::ReadBatch<'_>,
+    route: ConnectionMode,
+    now: i64,
+) -> CacheResult<Option<CacheRecord>> {
+    read_with(|scope| batch.read(scope, now), route, now)
+}
+
+fn read_with(
+    mut read_fn: impl FnMut(&CacheScope) -> CacheResult<Option<CacheRecord>>,
+    route: ConnectionMode,
+    now: i64,
+) -> CacheResult<Option<CacheRecord>> {
     let parent = selection_scope(route, now)?;
-    let Some(index) = cache.read(&parent, now)? else {
+    let Some(index) = read_fn(&parent)? else {
         return Ok(None);
     };
     let CachePayload::YgdkOverviewSelection {
@@ -116,7 +132,7 @@ pub(in crate::facade) fn read(
             week_start,
         },
     };
-    let Some(mut record) = cache.read(&scope, now)? else {
+    let Some(mut record) = read_fn(&scope)? else {
         return Ok(None);
     };
     let CachePayload::YgdkOverview(data) = &mut record.payload else {

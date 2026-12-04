@@ -136,7 +136,13 @@ mixin ControllerOfflineCache on ControllerState {
       final epoch = internalLifecycleEpoch,
           policy = internalLoginForm.routePolicy;
       try {
-        final result = await offline.readCachedHome(policy);
+        final result = offline is HomeCachedReadBackend
+            ? await (offline as HomeCachedReadBackend)
+                  .readCachedHomeForScheduleMode(
+                    policy,
+                    includeToday: !internalUsesWeeklyHomeSchedule,
+                  )
+            : await offline.readCachedHome(policy);
         if (!ownsAccount()) return null;
         if (epoch != internalLifecycleEpoch ||
             policy != internalLoginForm.routePolicy)

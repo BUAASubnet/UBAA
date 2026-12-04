@@ -70,7 +70,7 @@ void main() {
         for (final feature in FeatureId.values)
           feature: FeatureSnapshot(feature: feature),
       },
-      onLoadRecentFeatures: () async => [FeatureId.cgyy],
+      placePreferences: const {UiPlaceKeys.homeShortcuts: 'cgyy,grades'},
     );
 
     Future<void> mount(AccountScope? scope) async {
@@ -260,7 +260,7 @@ void main() {
               scopeKey: 1,
               route: ConnectionMode.direct,
               term: '2026-2027-1',
-              now: now,
+              display: AgendaDisplayOptions(now: now),
               onOpenSchool: (_) {},
             ),
           ),

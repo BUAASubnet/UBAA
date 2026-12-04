@@ -24,19 +24,12 @@ class CourseHubEntries extends InheritedWidget {
     VoidCallback? ensureLoaded,
   }) {
     if (source == null) return child;
-    return ValueListenableBuilder(
-      valueListenable: source,
+    return _CourseHubEntriesScope(
+      source: source,
+      term: term,
+      open: open,
+      ensureLoaded: ensureLoaded,
       child: child,
-      builder: (_, snapshot, child) => CourseHubEntries(
-        snapshot: snapshot,
-        term: term,
-        source: source,
-        ensureLoaded: ensureLoaded,
-        open: (key) {
-          if (source.value.termCode == snapshot.termCode) open(key);
-        },
-        child: child!,
-      ),
     );
   }
 
@@ -71,6 +64,7 @@ class CourseHubEntries extends InheritedWidget {
               JudgeAssignmentPresentation p => course.judgeLinks.any(
                 (entry) => entry.linked && entry.judgeCourseId == p.courseId,
               ),
+              // structure: open-set 课程主页分组仅匹配作业类表现对象
               _ => false,
             },
           )
@@ -88,4 +82,51 @@ class CourseHubEntries extends InheritedWidget {
       old.open != open ||
       old.source != source ||
       old.ensureLoaded != ensureLoaded;
+}
+
+class _CourseHubEntriesScope extends StatefulWidget {
+  const _CourseHubEntriesScope({
+    required this.source,
+    required this.term,
+    required this.open,
+    required this.ensureLoaded,
+    required this.child,
+  });
+
+  final ValueListenable<CourseHubSnapshot> source;
+  final String? term;
+  final ValueChanged<String> open;
+  final VoidCallback? ensureLoaded;
+  final Widget child;
+
+  @override
+  State<_CourseHubEntriesScope> createState() => _CourseHubEntriesScopeState();
+}
+
+class _CourseHubEntriesScopeState extends State<_CourseHubEntriesScope> {
+  String? _builtTermCode;
+
+  void _handleOpen(String key) {
+    if (widget.source.value.termCode == _builtTermCode) {
+      widget.open(key);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      ValueListenableBuilder<CourseHubSnapshot>(
+        valueListenable: widget.source,
+        child: widget.child,
+        builder: (_, snapshot, child) {
+          _builtTermCode = snapshot.termCode;
+          return CourseHubEntries(
+            snapshot: snapshot,
+            term: widget.term,
+            source: widget.source,
+            ensureLoaded: widget.ensureLoaded,
+            open: _handleOpen,
+            child: child!,
+          );
+        },
+      );
 }

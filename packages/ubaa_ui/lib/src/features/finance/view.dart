@@ -14,13 +14,15 @@ import '../../shared/when.dart' show uiClock, uiDay, uiCampusNow;
 import '../../theme.dart';
 part 'list.dart';
 
+final _thousandsPattern = RegExp(r'\B(?=(\d{3})+$)');
+
 /// 金额以整数分保存，显示时补千分位与两位小数；缺失显示破折号，零值照常显示。
 String financeYuan(int? cents) {
   if (cents == null) return '—';
   final negative = cents < 0;
   final abs = cents.abs();
   final whole = (abs ~/ 100).toString().replaceAllMapped(
-    RegExp(r'\B(?=(\d{3})+$)'),
+    _thousandsPattern,
     (_) => ',',
   );
   final fraction = (abs % 100).toString().padLeft(2, '0');
@@ -137,6 +139,80 @@ class _FinanceViewState extends State<FinanceView> {
     }
   }
 
+  List<Widget> _buildHeaderChildren({
+    required bool desktop,
+    required List<String> years,
+    required String year,
+    required String keyword,
+    required FinanceSnapshot snapshot,
+    required List<FinanceIncome> visible,
+  }) => [
+    Row(
+      children: [
+        Expanded(
+          child: UiSearchField(
+            controller: _search,
+            hintText: '搜索项目、摘要或部门',
+            onChanged: (value) => setState(() => _keyword = value),
+          ),
+        ),
+        if (desktop) ...[
+          const SizedBox(width: 8),
+          IconButton(
+            tooltip: '刷新',
+            onPressed: _loading ? null : _load,
+            icon: _loading ? const LoadingGlyph() : const Icon(Icons.refresh),
+          ),
+        ],
+      ],
+    ),
+    if (years.length > 1) ...[
+      const SizedBox(height: 12),
+      UiChipStrip(
+        spacing: 8,
+        bleed: true,
+        children: [
+          for (final option in [...years, _all])
+            ChoiceChip(
+              label: Text(option == _all ? '全部' : '$option年'),
+              selected: year == option,
+              onSelected: (_) => setState(() => _year = option),
+            ),
+        ],
+      ),
+    ],
+    if (_error != null) ...[
+      const SizedBox(height: 8),
+      UiInlineRetry(
+        message: '刷新失败：$_error。以下为上次的记录',
+        onRetry: _loading ? null : _load,
+      ),
+    ],
+    const SizedBox(height: 12),
+    _FinanceSummary(
+      label: keyword.isNotEmpty
+          ? '搜索结果实发合计'
+          : year == _all
+          ? '全部实发合计'
+          : '$year年实发合计',
+      entries: visible,
+    ),
+    const SizedBox(height: 16),
+    if (snapshot.entries.isEmpty)
+      const UiStatePanel(
+        compact: true,
+        icon: Icons.receipt_long_outlined,
+        title: '暂无收入记录',
+        detail: '财务系统当前没有返回本人的收入记录',
+      )
+    else if (visible.isEmpty)
+      const UiStatePanel(
+        compact: true,
+        icon: Icons.search_off_outlined,
+        title: '没有匹配的记录',
+      ),
+  ];
+
   @override
   Widget build(BuildContext context) {
     if (widget.service == null) {
@@ -178,88 +254,57 @@ class _FinanceViewState extends State<FinanceView> {
         .toList();
     final visible = [for (final g in groups) ...g.entries];
     final desktop = !uiIsTouchPlatform(context);
+    final insets = UbaaTheme.pageInsets(context, top: 8);
     return PullToRefresh(
       onRefresh: _load,
-      child: ListView(
+      child: CustomScrollView(
         key: const PageStorageKey<String>('finance-page'),
-        padding: UbaaTheme.pageInsets(context, top: 8),
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: UiSearchField(
-                  controller: _search,
-                  hintText: '搜索项目、摘要或部门',
-                  onChanged: (value) => setState(() => _keyword = value),
-                ),
-              ),
-              if (desktop) ...[
-                const SizedBox(width: 8),
-                IconButton(
-                  tooltip: '刷新',
-                  onPressed: _loading ? null : _load,
-                  icon: _loading
-                      ? const LoadingGlyph()
-                      : const Icon(Icons.refresh),
-                ),
-              ],
-            ],
-          ),
-          if (years.length > 1) ...[
-            const SizedBox(height: 12),
-            UiChipStrip(
-              spacing: 8,
-              bleed: true,
-              children: [
-                for (final option in [...years, _all])
-                  ChoiceChip(
-                    label: Text(option == _all ? '全部' : '$option年'),
-                    selected: year == option,
-                    onSelected: (_) => setState(() => _year = option),
-                  ),
-              ],
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              insets.left,
+              insets.top,
+              insets.right,
+              0,
             ),
-          ],
-          if (_error != null) ...[
-            const SizedBox(height: 8),
-            UiInlineRetry(
-              message: '刷新失败：$_error。以下为上次的记录',
-              onRetry: _loading ? null : _load,
-            ),
-          ],
-          const SizedBox(height: 12),
-          _FinanceSummary(
-            label: keyword.isNotEmpty
-                ? '搜索结果实发合计'
-                : year == _all
-                ? '全部实发合计'
-                : '$year年实发合计',
-            entries: visible,
-          ),
-          const SizedBox(height: 16),
-          if (snapshot.entries.isEmpty)
-            const UiStatePanel(
-              compact: true,
-              icon: Icons.receipt_long_outlined,
-              title: '暂无收入记录',
-              detail: '财务系统当前没有返回本人的收入记录',
-            )
-          else if (visible.isEmpty)
-            const UiStatePanel(
-              compact: true,
-              icon: Icons.search_off_outlined,
-              title: '没有匹配的记录',
-            )
-          else
-            for (final group in groups)
-              _FinanceMonth(
-                key: ValueKey('finance-${group.year}-${group.month}'),
-                group: group,
-                showYear: year == _all,
-                onOpen: (entry) => _openDetail(context, entry),
+            sliver: SliverList.list(
+              children: _buildHeaderChildren(
+                desktop: desktop,
+                years: years,
+                year: year,
+                keyword: keyword,
+                snapshot: snapshot,
+                visible: visible,
               ),
-          const SizedBox(height: 8),
-          _FinanceFooter(snapshot: snapshot, refreshing: _loading),
+            ),
+          ),
+          if (snapshot.entries.isNotEmpty && visible.isNotEmpty)
+            SliverPadding(
+              padding: EdgeInsets.symmetric(horizontal: insets.left),
+              sliver: SliverList.builder(
+                itemCount: groups.length,
+                itemBuilder: (context, index) {
+                  final group = groups[index];
+                  return _FinanceMonth(
+                    key: ValueKey('finance-${group.year}-${group.month}'),
+                    group: group,
+                    showYear: year == _all,
+                    onOpen: (entry) => _openDetail(context, entry),
+                  );
+                },
+              ),
+            ),
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              insets.left,
+              8,
+              insets.right,
+              insets.bottom,
+            ),
+            sliver: SliverToBoxAdapter(
+              child: _FinanceFooter(snapshot: snapshot, refreshing: _loading),
+            ),
+          ),
         ],
       ),
     );

@@ -369,7 +369,7 @@ fn read_imported_candidate(
         return Err(CacheError::Corrupt);
     }
     crate::cache::schedule::project_imported_schedule(
-        record,
+        &record,
         scope.clone(),
         chrono::Utc::now().timestamp(),
     )

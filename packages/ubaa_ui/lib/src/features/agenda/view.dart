@@ -42,6 +42,11 @@ part 'signin.dart';
 
 enum AgendaViewMode { list, week, month }
 
+final class _SheetTickNotifier extends ValueNotifier<int> {
+  _SheetTickNotifier() : super(0);
+  bool get listening => hasListeners;
+}
+
 class AgendaView extends StatefulWidget {
   const AgendaView({
     super.key,
@@ -55,20 +60,9 @@ class AgendaView extends StatefulWidget {
     required this.onOpenSchool,
     this.onSaveFile,
     this.onChanged,
-    this.todoRequest = 0,
-    this.initialDate,
-    this.dateRequest = 0,
-    this.visible = true,
     this.reminder,
-    this.now,
-    this.agendaClock,
-    this.signinSnapshot,
-    this.signinAccess = const SigninDetailAccess(),
-    this.failure,
-    this.onRefreshSchool,
-    this.prepareSync,
-    this.onImportSchedule,
-    this.onEnsureSchedule,
+    this.display = const AgendaDisplayOptions(),
+    this.school = const AgendaSchoolOptions(),
   });
   final AgendaService? service;
   final bool signedIn;
@@ -85,20 +79,23 @@ class AgendaView extends StatefulWidget {
   )?
   onSaveFile;
   final VoidCallback? onChanged;
-  final int todoRequest;
-  final DateTime? initialDate;
-  final int dateRequest;
-  final bool visible;
   final YgdkReminderSettings? reminder;
-  final DateTime? now;
-  final Clock? agendaClock;
-  final FeatureSnapshot? signinSnapshot;
-  final SigninDetailAccess signinAccess;
-  final AgendaFailure? failure;
-  final Future<void> Function()? onRefreshSchool;
-  final AgendaSyncPrepare? prepareSync;
-  final VoidCallback? onImportSchedule;
-  final Future<void> Function()? onEnsureSchedule;
+  final AgendaDisplayOptions display;
+  final AgendaSchoolOptions school;
+
+  int get todoRequest => display.todoRequest;
+  DateTime? get initialDate => display.initialDate;
+  int get dateRequest => display.dateRequest;
+  bool get visible => display.visible;
+  DateTime? get now => display.now;
+  Clock? get agendaClock => display.agendaClock;
+  FeatureSnapshot? get signinSnapshot => school.signinSnapshot;
+  SigninDetailAccess get signinAccess => school.signinAccess;
+  AgendaFailure? get failure => school.failure;
+  Future<void> Function()? get onRefreshSchool => school.onRefreshSchool;
+  AgendaSyncPrepare? get prepareSync => school.prepareSync;
+  VoidCallback? get onImportSchedule => school.onImportSchedule;
+  Future<void> Function()? get onEnsureSchedule => school.onEnsureSchedule;
   @override
   State<AgendaView> createState() => AgendaViewState();
 }
@@ -127,7 +124,7 @@ class AgendaViewState extends State<AgendaView> {
   final editorGeneration = ValueNotifier<int>(0);
 
   /// 每次日程页重建后递增，供打开中的底部面板同步刷新。
-  final sheetTick = ValueNotifier<int>(0);
+  final _SheetTickNotifier sheetTick = _SheetTickNotifier();
   StreamSubscription<AgendaSyncState>? _syncSubscription;
   Object? _lastSyncKey;
   late Object _scope;
@@ -463,8 +460,8 @@ class AgendaViewState extends State<AgendaView> {
           now: now,
           courseHub: entries?.source,
           findConflicts: (content) async {
-            final start = agendaValue(content.start),
-                end = agendaValue(content.end);
+            final start = agendaCachedValue(content.start),
+                end = agendaCachedValue(content.end);
             if (start == null || end == null) return [];
             final queryToken = generation.value;
             try {
@@ -682,9 +679,11 @@ class AgendaViewState extends State<AgendaView> {
 
   @override
   Widget build(BuildContext context) {
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) sheetTick.value++;
-    });
+    if (sheetTick.listening) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && sheetTick.listening) sheetTick.value++;
+      });
+    }
     return _buildView(context);
   }
 
@@ -737,7 +736,7 @@ class AgendaViewState extends State<AgendaView> {
         final visible = filtered.where((entry) {
           final date = agendaEntryDate(entry);
           if (date == null) return true;
-          final end = agendaEnd(entry), start = agendaStart(entry);
+          final end = agendaCachedEnd(entry), start = agendaCachedStart(entry);
           return start != null && end != null
               ? agendaOverlaps(start, end, from, to)
               : !date.isBefore(from) && date.isBefore(to);
@@ -765,43 +764,7 @@ class AgendaViewState extends State<AgendaView> {
                     : list)
                 .where((e) => agendaEntryKey(e) == selectedKey)
                 .firstOrNull;
-        final header = Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (searchVisible)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                child: UiSearchField(
-                  key: const ValueKey('agenda-search'),
-                  controller: searchField,
-                  focusNode: searchFocus,
-                  hintText: '搜索标题、备注或地点',
-                  onChanged: (value) => setState(() => search = value),
-                ),
-              ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              child: viewControls(),
-            ),
-            if (!wide && mode == AgendaViewMode.list)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(8, 2, 8, 4),
-                child: AgendaDateStrip(
-                  date: focusDate,
-                  today: agendaDay(now),
-                  entries: filtered,
-                  onSelected: goDate,
-                  onSwipe: move,
-                  colorOf: (e) =>
-                      agendaSourceColor(e, Theme.of(context).colorScheme),
-                ),
-              ),
-            if (available) statusLine(),
-            ...notices(),
-            // 读取进度统一显示在标题栏右上角，内容区不再画进度条。
-            const SizedBox(height: 8),
-          ],
-        );
+        final header = _buildAgendaHeader(wide: wide, filtered: filtered);
         final fillsWeek = constraints.maxHeight >= 640;
         final week = AgendaWeekContent(
           key: const ValueKey('agenda-week-content'),
@@ -881,19 +844,21 @@ class AgendaViewState extends State<AgendaView> {
                     entries: list,
                     allEntries: all,
                     now: now,
-                    busy: busy,
                     onOpen: open,
-                    signinAction: _signinAction,
                     onComplete: (e, v) => unawaited(complete(e, v)),
-                    onCreate: available && !busy ? () => edit() : null,
-                    compactEmpty: mode == AgendaViewMode.month
-                        ? '${agendaMonthDay(focusDate)} 没有安排'
-                        : null,
-                    search: search,
-                    onClearSearch: () {
-                      searchField.clear();
-                      setState(() => search = '');
-                    },
+                    options: (
+                      signinAction: _signinAction,
+                      onCreate: available && !busy ? () => edit() : null,
+                      busy: busy,
+                      compactEmpty: mode == AgendaViewMode.month
+                          ? '${agendaMonthDay(focusDate)} 没有安排'
+                          : null,
+                      search: search,
+                      onClearSearch: () {
+                        searchField.clear();
+                        setState(() => search = '');
+                      },
+                    ),
                   ),
                 ],
                 if (!(fillsWeek && (mode == AgendaViewMode.week || monthGrid)))

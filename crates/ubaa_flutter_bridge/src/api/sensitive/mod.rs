@@ -47,7 +47,8 @@ impl BridgeClient {
             let mut guard = self.inner.lock().await;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             client
-                .open_cgyy_lock_display()
+                .open_cgyy_lock_display_async()
+                .await
                 .map(|inner| BridgeCgyyLockDisplayLease { inner })
                 .map_err(|e| BridgeError::from_core(e, None))
         })

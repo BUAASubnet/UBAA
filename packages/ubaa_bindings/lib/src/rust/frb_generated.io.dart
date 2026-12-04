@@ -101,6 +101,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeCgyyLockDisplayLeasePtr;
 
   CrossPlatformFinalizerArg
+  get rust_arc_decrement_strong_count_BridgeClassroomSlideExportProgressHandlePtr =>
+      wire._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandlePtr;
+
+  CrossPlatformFinalizerArg
   get rust_arc_decrement_strong_count_BridgeClientPtr => wire
       ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClientPtr;
 
@@ -219,6 +223,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeCgyyLockDisplayLease
   dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeCgyyLockDisplayLease(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeClassroomSlideExportProgressHandle
+  dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle(
     dynamic raw,
   );
 
@@ -391,6 +401,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeClassroomSlideExportProgressHandle
+  dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle(
+    dynamic raw,
+  );
+
+  @protected
   BridgeClient
   dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
     dynamic raw,
@@ -549,6 +565,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeCgyyLockDisplayLease
   dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeCgyyLockDisplayLease(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeClassroomSlideExportProgressHandle
+  dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle(
     dynamic raw,
   );
 
@@ -1972,6 +1994,29 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeClassroomSlide dco_decode_bridge_classroom_slide(dynamic raw);
 
   @protected
+  BridgeClassroomSlideExportItem dco_decode_bridge_classroom_slide_export_item(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeClassroomSlideExportPhase
+  dco_decode_bridge_classroom_slide_export_phase(dynamic raw);
+
+  @protected
+  BridgeClassroomSlideExportPlan dco_decode_bridge_classroom_slide_export_plan(
+    dynamic raw,
+  );
+
+  @protected
+  BridgeClassroomSlideExportProgress
+  dco_decode_bridge_classroom_slide_export_progress(dynamic raw);
+
+  @protected
+  BridgeClassroomSlidePdfReceipt dco_decode_bridge_classroom_slide_pdf_receipt(
+    dynamic raw,
+  );
+
+  @protected
   BridgeClassroomSlides dco_decode_bridge_classroom_slides(dynamic raw);
 
   @protected
@@ -3050,6 +3095,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BridgeClassroomSlideExportItem>
+  dco_decode_list_bridge_classroom_slide_export_item(dynamic raw);
+
+  @protected
   List<BridgeClassroomTranscriptSegment>
   dco_decode_list_bridge_classroom_transcript_segment(dynamic raw);
 
@@ -3785,6 +3834,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeClassroomSlideExportProgressHandle
+  sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeClient
   sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
     SseDeserializer deserializer,
@@ -3953,6 +4008,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeClassroomSlideExportProgressHandle
+  sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeClient
   sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
     SseDeserializer deserializer,
@@ -4111,6 +4172,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   BridgeCgyyLockDisplayLease
   sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeCgyyLockDisplayLease(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeClassroomSlideExportProgressHandle
+  sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle(
     SseDeserializer deserializer,
   );
 
@@ -5934,6 +6001,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeClassroomSlideExportItem sse_decode_bridge_classroom_slide_export_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeClassroomSlideExportPhase
+  sse_decode_bridge_classroom_slide_export_phase(SseDeserializer deserializer);
+
+  @protected
+  BridgeClassroomSlideExportPlan sse_decode_bridge_classroom_slide_export_plan(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeClassroomSlideExportProgress
+  sse_decode_bridge_classroom_slide_export_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeClassroomSlidePdfReceipt sse_decode_bridge_classroom_slide_pdf_receipt(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeClassroomSlides sse_decode_bridge_classroom_slides(
     SseDeserializer deserializer,
   );
@@ -7366,6 +7458,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  List<BridgeClassroomSlideExportItem>
+  sse_decode_list_bridge_classroom_slide_export_item(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   List<BridgeClassroomTranscriptSegment>
   sse_decode_list_bridge_classroom_transcript_segment(
     SseDeserializer deserializer,
@@ -8293,6 +8391,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle(
+    BridgeClassroomSlideExportProgressHandle self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
     BridgeClient self,
     SseSerializer serializer,
@@ -8489,6 +8594,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+  sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle(
+    BridgeClassroomSlideExportProgressHandle self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
   sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClient(
     BridgeClient self,
     SseSerializer serializer,
@@ -8673,6 +8785,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
   sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeCgyyLockDisplayLease(
     BridgeCgyyLockDisplayLease self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void
+  sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle(
+    BridgeClassroomSlideExportProgressHandle self,
     SseSerializer serializer,
   );
 
@@ -10839,6 +10958,36 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_classroom_slide_export_item(
+    BridgeClassroomSlideExportItem self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_classroom_slide_export_phase(
+    BridgeClassroomSlideExportPhase self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_classroom_slide_export_plan(
+    BridgeClassroomSlideExportPlan self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_classroom_slide_export_progress(
+    BridgeClassroomSlideExportProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_classroom_slide_pdf_receipt(
+    BridgeClassroomSlidePdfReceipt self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_classroom_slides(
     BridgeClassroomSlides self,
     SseSerializer serializer,
@@ -12606,6 +12755,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_list_bridge_classroom_slide_export_item(
+    List<BridgeClassroomSlideExportItem> self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_list_bridge_classroom_transcript_segment(
     List<BridgeClassroomTranscriptSegment> self,
     SseSerializer serializer,
@@ -13861,6 +14016,40 @@ class RustLibWire implements BaseWire {
       );
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeCgyyLockDisplayLease =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeCgyyLockDisplayLeasePtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandlePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_ubaa_bindings_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle',
+      );
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandlePtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+  rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandlePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+        'frbgen_ubaa_bindings_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle',
+      );
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandle =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeClassroomSlideExportProgressHandlePtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void

@@ -35,7 +35,11 @@ mixin ControllerReadActions on ControllerState {
     () => internalLocalFirstOptions(
       FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
       forceRefresh,
-      () => internalLoadAcademicWeeks(term, forceRefresh: forceRefresh),
+      () => internalLoadAcademicWeeks(
+        term,
+        forceRefresh: forceRefresh,
+        checkLocalCache: false,
+      ),
     ),
   );
 

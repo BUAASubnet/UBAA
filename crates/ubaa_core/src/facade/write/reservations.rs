@@ -24,7 +24,9 @@ impl UbaaClient {
     ) -> RoutedResult<CgyyCancelOrderPreflight> {
         validate_cgyy_cancel_order_id(request.order_id)?;
         self.guard_latest_routed()?;
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .await?;
         self.log_cgyy_route(resolution, "orders.cancel.preflight");
         let result = crate::features::cgyy::preflight_cancel_order(
             self.runtime_for(resolution.mode),
@@ -45,7 +47,9 @@ impl UbaaClient {
     ) -> RoutedResult<CgyyCancelOrderResult> {
         validate_cgyy_cancel_order_id(request.order_id)?;
         self.guard_latest_routed()?;
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .await?;
         self.cgyy_cancel_order_resolved(request, resolution).await
     }
 
@@ -62,7 +66,9 @@ impl UbaaClient {
         expected_route: ConnectionMode,
     ) -> RoutedResult<CgyyCancelOrderResult> {
         validate_cgyy_cancel_order_id(request.order_id)?;
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .await?;
         if resolution.mode != expected_route {
             return Err(routed_error(
                 invalid_input("研讨室订单取消路线已变化，请重新确认"),
@@ -96,7 +102,9 @@ impl UbaaClient {
         request: &CgyyReservationSubmitRequest,
     ) -> RoutedResult<CgyyReservationPreflight> {
         self.guard_latest_routed()?;
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .await?;
         self.log_cgyy_route(resolution, "reservation.preflight");
         let result = crate::features::cgyy::preflight_reservation(
             self.runtime_for(resolution.mode),
@@ -115,7 +123,9 @@ impl UbaaClient {
         &mut self,
         request: CgyyReservationSubmitRequest,
     ) -> RoutedResult<CgyyReservationResult> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::Cgyy, None)?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Cgyy, None)
+            .await?;
         self.cgyy_submit_reservation_resolved(request, resolution)
             .await
     }
@@ -129,7 +139,9 @@ impl UbaaClient {
         request: CgyyReservationSubmitRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<CgyyReservationResult> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::Cgyy, Some(expected_route))?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::Cgyy, Some(expected_route))
+            .await?;
         self.cgyy_submit_reservation_resolved(request, resolution)
             .await
     }
@@ -158,7 +170,9 @@ impl UbaaClient {
         request: &LibBookReserveRequest,
     ) -> RoutedResult<LibBookReservePreflight> {
         self.guard_latest_routed()?;
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
+            .await?;
         let result =
             crate::features::libbook::preflight_reserve(self.runtime_for(resolution.mode), request)
                 .await;
@@ -174,7 +188,9 @@ impl UbaaClient {
         &mut self,
         request: LibBookReserveRequest,
     ) -> RoutedResult<LibBookReserveResult> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::LibBook, None)?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::LibBook, None)
+            .await?;
         self.libbook_reserve_resolved(request, resolution).await
     }
 
@@ -187,8 +203,9 @@ impl UbaaClient {
         request: LibBookReserveRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<LibBookReserveResult> {
-        let resolution =
-            self.resolve_write_route(ReadonlyFeature::LibBook, Some(expected_route))?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::LibBook, Some(expected_route))
+            .await?;
         self.libbook_reserve_resolved(request, resolution).await
     }
 
@@ -215,7 +232,9 @@ impl UbaaClient {
         request: &LibBookCancelRequest,
     ) -> RoutedResult<LibBookCancelPreflight> {
         self.guard_latest_routed()?;
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
+            .await?;
         let result =
             crate::features::libbook::preflight_cancel(self.runtime_for(resolution.mode), request)
                 .await;
@@ -231,7 +250,9 @@ impl UbaaClient {
         &mut self,
         request: LibBookCancelRequest,
     ) -> RoutedResult<LibBookCancelResult> {
-        let resolution = self.resolve_write_route(ReadonlyFeature::LibBook, None)?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::LibBook, None)
+            .await?;
         self.libbook_cancel_booking_resolved(request, resolution)
             .await
     }
@@ -245,8 +266,9 @@ impl UbaaClient {
         request: LibBookCancelRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<LibBookCancelResult> {
-        let resolution =
-            self.resolve_write_route(ReadonlyFeature::LibBook, Some(expected_route))?;
+        let resolution = self
+            .resolve_write_route(ReadonlyFeature::LibBook, Some(expected_route))
+            .await?;
         self.libbook_cancel_booking_resolved(request, resolution)
             .await
     }

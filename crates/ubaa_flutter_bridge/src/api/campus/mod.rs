@@ -279,7 +279,7 @@ impl BridgeClient {
     /// 读取当前账号的学段与校区作用域。
     pub async fn account_scope(&self) -> Result<BridgeAccountScope, BridgeError> {
         catch_panic(async {
-            let guard = self.inner.lock().await;
+            let guard = self.inner.read_primary().await;
             let client = guard.as_ref().ok_or_else(disposed_error)?;
             Ok(client.account_scope().into())
         })
@@ -302,12 +302,16 @@ impl BridgeClient {
     /// 在线读取门户身份与学院，不写业务缓存。
     pub async fn portal_profile(&self) -> Result<BridgePortalProfileResult, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Campus))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let value = client
                 .portal_profile()
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(value.resolution.mode);
             Ok(BridgePortalProfileResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -319,12 +323,16 @@ impl BridgeClient {
     /// 在线读取五项校园账户指标；单项失败保留在对应项中。
     pub async fn campus_metrics(&self) -> Result<BridgeCampusMetricsResult, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Campus))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let value = client
                 .campus_metrics()
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(value.resolution.mode);
             Ok(BridgeCampusMetricsResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -336,12 +344,16 @@ impl BridgeClient {
     /// 在线读取网络产品流量，保留原始单位。
     pub async fn network_usage(&self) -> Result<BridgeNetworkUsageResult, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Campus))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             let value = client
                 .network_usage()
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(value.resolution.mode);
             Ok(BridgeNetworkUsageResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),
@@ -547,13 +559,17 @@ impl BridgeClient {
         query: BridgeCampusCacheQuery,
     ) -> Result<BridgeCampusRefresh, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Campus))
+                .await?;
             let client = guard.as_mut().ok_or_else(|| disposed_error())?;
             self.ensure_recovery_allowed().await?;
             let value = client
                 .refresh_cached_campus(&cache.cache, query.into())
                 .await
                 .map_err(offline_read_error)?;
+            client.persist_business_session(value.result.resolution.mode);
             let data = match value.result.data {
                 domain::CampusReadData::Profile(v) => BridgeCampusSection::profile(v.into()),
                 domain::CampusReadData::Metrics(read) => {
@@ -586,7 +602,10 @@ mod tests {
             std::env::temp_dir().join(format!("ubaa-bridge-account-scope-{}", std::process::id()));
         let client = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
 
-        assert_eq!(client.contract_version(), 96);
+        assert_eq!(
+            client.contract_version(),
+            crate::api::client::BRIDGE_CONTRACT_VERSION
+        );
         assert_eq!(
             client.account_scope().await.unwrap(),
             BridgeAccountScope {
@@ -907,12 +926,16 @@ impl BridgeClient {
     /// 在线读取当前账号、当前路线的完整当前借阅范围。
     pub async fn current_library_loans(&self) -> Result<BridgeLibraryLoansResult, BridgeError> {
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
+            let mut guard = self
+                .inner
+                .read(Some(crate::api::read_pool::ReadGroup::Campus))
+                .await?;
             let client = guard.as_mut().ok_or_else(disposed_error)?;
             let value = client
                 .current_library_loans()
                 .await
                 .map_err(BridgeError::from_routed)?;
+            client.persist_business_session(value.resolution.mode);
             Ok(BridgeLibraryLoansResult {
                 data: value.data.into(),
                 route: map_route(value.resolution),

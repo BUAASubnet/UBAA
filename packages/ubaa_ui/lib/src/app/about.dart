@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../common/app_links.dart' show uiShowAppLinkFailure;
 import '../shared/layout/rail_identity.dart' show UiAppIcon;
+import 'app_service/privacy.dart' show uiShowPrivacyPolicy;
 
 class AboutView extends StatefulWidget {
   const AboutView({this.loadVersion, this.openLink});
@@ -128,6 +129,13 @@ class _AboutViewState extends State<AboutView> {
                   onTap: () => _open(link),
                 ),
               ],
+              const Divider(height: 1),
+              ListTile(
+                leading: const Icon(Icons.privacy_tip_outlined),
+                title: const Text('隐私政策'),
+                trailing: const Icon(Icons.chevron_right, size: 18),
+                onTap: () => uiShowPrivacyPolicy(context, bundledPrivacyPolicy),
+              ),
             ],
           ),
         ),

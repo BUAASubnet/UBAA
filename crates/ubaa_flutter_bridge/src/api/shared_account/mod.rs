@@ -104,6 +104,51 @@ impl BridgeClient {
         .await
     }
 
+    /// 仅使用账号密码重建当前账号的 i 北航原生会话，不修改已有 CAS 会话。
+    ///
+    /// # Errors
+    /// 输入无效、客户端已销毁或原生重认证失败时返回稳定错误。
+    pub async fn reauthenticate_ibuaa(
+        &self,
+        username: String,
+        password: String,
+    ) -> Result<(), BridgeError> {
+        use std::sync::atomic::Ordering::SeqCst;
+
+        let password = core::SecretValue::new(password);
+        if username.trim().is_empty() || password.expose_secret().is_empty() {
+            return Err(BridgeError::local(
+                super::client::BridgeErrorCode::InvalidInput,
+                super::client::BridgeErrorKind::Input,
+                false,
+                "用户名和密码不能为空",
+            ));
+        }
+        if self.is_disposed.load(SeqCst) {
+            return Err(disposed_error());
+        }
+        catch_panic(async {
+            let mut guard = self.inner.lock_primary_shared().await;
+            if self.is_disposed.load(SeqCst) {
+                return Err(disposed_error());
+            }
+            let result = guard
+                .as_mut()
+                .ok_or_else(disposed_error)?
+                .reauthenticate_ibuaa(core::LoginInput {
+                    username: username.trim().into(),
+                    password,
+                })
+                .await
+                .map_err(|error| BridgeError::from_core(error, None));
+            if self.is_disposed.load(SeqCst) {
+                return Err(disposed_error());
+            }
+            result
+        })
+        .await
+    }
+
     /// 仅在此退出调用内使用条件撤销票据，结束后恢复旧归属，不能继承为普通写资格。
     ///
     /// # Errors

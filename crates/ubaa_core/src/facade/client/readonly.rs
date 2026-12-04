@@ -17,6 +17,8 @@ impl UbaaClient {
         self.direct_runtime.ensure_primary_client()?;
         self.guard_latest_session_ownership()?;
         Ok(Self {
+            instance_id: super::client::next_client_instance_id(),
+            parent_instance_id: self.instance_id,
             raw_diagnostics: self.raw_diagnostics.clone(),
             network: self.network.clone(),
             read_recovery_batch: self.read_recovery_batch.clone(),
@@ -47,13 +49,60 @@ impl UbaaClient {
     /// 外部会话替换或存储故障保持原错误分类。
     pub fn synchronize_parallel_readonly(&mut self, parent: &mut Self) -> Result<bool> {
         parent.guard_latest_session_ownership()?;
-        Ok(self.route_generation == parent.route_generation
+        Ok(self.parent_instance_id == parent.instance_id
+            && self.route_generation == parent.route_generation
             && self
                 .direct_runtime
                 .synchronize_readonly(&parent.direct_runtime)
             && self
                 .webvpn_runtime
                 .synchronize_readonly(&parent.webvpn_runtime))
+    }
+
+    /// 派生独立并发通道客户端（用于网盘/云打印/日程同步），避免长时间 I/O 持有全局读池屏障。
+    #[doc(hidden)]
+    pub fn fork_primary_lane(&mut self) -> Result<Self> {
+        self.direct_runtime.ensure_primary_client()?;
+        self.guard_latest_session_ownership()?;
+        Ok(Self {
+            instance_id: super::client::next_client_instance_id(),
+            parent_instance_id: self.instance_id,
+            raw_diagnostics: self.raw_diagnostics.clone(),
+            network: self.network.clone(),
+            read_recovery_batch: self.read_recovery_batch.clone(),
+            domain_routes: Arc::clone(&self.domain_routes),
+            verified_login: None,
+            verified_login_generations: None,
+            config_dir: None,
+            config: self.config.clone(),
+            route_generation: self.route_generation,
+            probe: Arc::clone(&self.probe),
+            direct_runtime: self.direct_runtime.fork_primary_lane(),
+            webvpn_runtime: self.webvpn_runtime.fork_primary_lane(),
+            ibuaa: Arc::clone(&self.ibuaa),
+            direct_auth: AuthWorkflow::default(),
+            webvpn_auth: AuthWorkflow::default(),
+            sessions: self.sessions.clone(),
+            session_conflict_seen: false,
+            business_sessions: Arc::clone(&self.business_sessions),
+            interactive: super::interactive_auth::state::InteractiveAuthState::default(),
+            bhpan: Box::default(),
+            cloud_print: None,
+        })
+    }
+
+    /// 在通道操作开始前同步主客户端修订；实例、路线或认证代次变化返回 false。
+    #[doc(hidden)]
+    pub fn synchronize_primary_lane(&mut self, parent: &mut Self) -> Result<bool> {
+        parent.guard_latest_session_ownership()?;
+        Ok(self.parent_instance_id == parent.instance_id
+            && self.route_generation == parent.route_generation
+            && self
+                .direct_runtime
+                .synchronize_primary_lane(&parent.direct_runtime)
+            && self
+                .webvpn_runtime
+                .synchronize_primary_lane(&parent.webvpn_runtime))
     }
 
     /// 尝试保存实际路线只读 worker 在成功读取后更新的业务会话材料。

@@ -81,6 +81,8 @@ class ShellFixture {
     this.onNeedCourseHub,
     this.onDiscardWriteIntent,
     this.onCommitWrite,
+    this.placePreferences = const {},
+    this.onSavePlacePreference,
   });
 
   final UserSummary? user;
@@ -118,6 +120,8 @@ class ShellFixture {
   final int readCacheEpoch;
   final int businessCacheEpoch;
   final String? cacheAccountId;
+  final Map<String, String> placePreferences;
+  final Future<void> Function(String key, String value)? onSavePlacePreference;
   final Future<CacheUsageSummary> Function(String)? onReadCacheUsage;
   final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
   final ExamDetailAccess examAccess;
@@ -210,6 +214,8 @@ class ShellFixture {
         onNeedCourseHub: onNeedCourseHub,
         onDiscardWriteIntent: onDiscardWriteIntent,
         onCommitWrite: onCommitWrite,
+        placePreferences: placePreferences,
+        onSavePlacePreference: onSavePlacePreference,
         onRefreshHome: home?.refresh,
         onRetryHomeSource: home?.retry,
       );

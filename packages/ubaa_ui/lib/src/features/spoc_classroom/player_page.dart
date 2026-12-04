@@ -16,6 +16,7 @@ import 'classroom_format.dart';
 import 'classroom_panels.dart';
 import 'player_controls.dart';
 import 'player_gestures.dart' show ClassroomPlayerGestures;
+import 'slide_export_page.dart' show ClassroomSlideExportPage;
 import 'slide_strip.dart';
 
 part 'player_view.dart';
@@ -231,7 +232,7 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
           _slides ??= ClassroomLoad(
             () async =>
                 (await service.slides(widget.courseId, subId, guid)).data,
-          );
+          )..ensure();
         }
       });
       final first =
@@ -514,6 +515,10 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
             ),
           ],
         ),
+        actions: [
+          if (!_isLive && widget.access.exportSlides != null && _slides != null)
+            _exportAction(_slides!, widget.access.exportSlides!),
+        ],
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -566,6 +571,35 @@ class _ClassroomPlayerPageState extends State<ClassroomPlayerPage>
       ),
     );
   }
+
+  Widget _exportAction(
+    ClassroomLoad<ClassroomSlides> load,
+    Future<ClassroomSlideExportSession> Function(
+      List<ClassroomSlide>, {
+      void Function(ClassroomSlideExportProgress progress)? onProgress,
+    })
+    prepareExport,
+  ) => ValueListenableBuilder(
+    valueListenable: load.state,
+    builder: (context, snapshot, _) {
+      final slides = snapshot.data?.slides ?? const <ClassroomSlide>[];
+      if (slides.isEmpty) return const SizedBox.shrink();
+      return IconButton(
+        tooltip: '导出 PPT',
+        icon: const Icon(Icons.picture_as_pdf_outlined),
+        onPressed: () => Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) => ClassroomSlideExportPage(
+              courseTitle: widget.courseTitle,
+              sessionTitle: _session?.title ?? widget.session.title,
+              slides: slides,
+              prepareExport: prepareExport,
+            ),
+          ),
+        ),
+      );
+    },
+  );
 
   String _subtitle() {
     final s = widget.session;

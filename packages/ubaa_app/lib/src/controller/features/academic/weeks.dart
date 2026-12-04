@@ -40,6 +40,8 @@ mixin ControllerAcademicWeeks on ControllerState {
   Future<FeatureResult> internalLoadAcademicWeeks(
     String term, {
     required bool forceRefresh,
+    ReadPriority priority = ReadPriority.interactive,
+    bool checkLocalCache = true,
   }) {
     if (internalWeeksGuard() case final error?)
       return Future.value(FeatureResult.failure(error));
@@ -54,6 +56,9 @@ mixin ControllerAcademicWeeks on ControllerState {
     if (previous != null && internalWeeksCurrent(previous)) {
       final existing = previous.entries[term];
       if (existing != null && (existing.pending || !forceRefresh)) {
+        if (existing.pending && existing.demand.promote(priority)) {
+          internalReadScheduler.pump();
+        }
         return existing.completer.future;
       }
     }
@@ -64,15 +69,20 @@ mixin ControllerAcademicWeeks on ControllerState {
       replace: forceRefresh,
     );
     final existing = cache.entries[term];
-    if (existing != null && (existing.pending || !forceRefresh))
+    if (existing != null && (existing.pending || !forceRefresh)) {
+      if (existing.pending && existing.demand.promote(priority)) {
+        internalReadScheduler.pump();
+      }
       return existing.completer.future;
-    final entry = internalReadCaches.beginWeek(cache, term);
+    }
+    final entry = internalReadCaches.beginWeek(cache, term, priority: priority);
     unawaited(
       internalFetchAcademicWeeks(
         cache,
         entry,
         term,
         forceRefresh: forceRefresh,
+        checkLocalCache: checkLocalCache,
       ),
     );
     return entry.completer.future;
@@ -84,11 +94,13 @@ mixin ControllerAcademicWeeks on ControllerState {
     AcademicWeekEntry entry,
     String term, {
     required bool forceRefresh,
+    bool checkLocalCache = true,
   }) async {
     FeatureResult result;
     try {
       final saved =
-          forceRefresh ||
+          !checkLocalCache ||
+              forceRefresh ||
               internalBackend is! OfflineQueryBackend ||
               internalLocalAccount == null
           ? null
@@ -115,12 +127,13 @@ mixin ControllerAcademicWeeks on ControllerState {
         result = await internalScheduleAuxiliaryRead(
           cache.backend,
           FeatureId.schedule,
-          ReadPriority.interactive,
+          entry.demand.priority,
           () => internalWeeksCurrent(cache),
           () => (cache.backend as FeatureQueryBackend).loadFeatureQuery(
             FeatureId.schedule,
             FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
           ),
+          demand: entry.demand,
         );
       }
       if (!internalWeeksCurrent(cache)) {
@@ -134,40 +147,7 @@ mixin ControllerAcademicWeeks on ControllerState {
           ),
         );
       } else {
-        result = result.isEmpty
-            ? FeatureResult.empty(
-                resolvedRoute: result.resolvedRoute,
-                pagination: result.pagination,
-                evidence: result.evidence,
-              )
-            : FeatureResult.success(
-                summary: result.summary,
-                resolvedRoute: result.resolvedRoute,
-                pagination: result.pagination,
-                evidence: result.evidence,
-                details: List.unmodifiable(
-                  result.details.map((detail) {
-                    final navigation = detail.readNavigation;
-                    return FeatureDetail(
-                      title: detail.title,
-                      subtitle: detail.subtitle,
-                      fields: List.unmodifiable(detail.fields),
-                      actions: List.unmodifiable(detail.actions),
-                      presentation: detail.presentation,
-                      readNavigation: navigation == null
-                          ? null
-                          : FeatureReadNavigation(
-                              feature: navigation.feature,
-                              query: navigation.query.copyWith(
-                                judgeKeys: List.unmodifiable(
-                                  navigation.query.judgeKeys,
-                                ),
-                              ),
-                            ),
-                    );
-                  }),
-                ),
-              );
+        result = _freezeAcademicWeekResult(result);
       }
     } on Object catch (error, stackTrace) {
       result = !internalWeeksCurrent(cache)
@@ -188,3 +168,38 @@ mixin ControllerAcademicWeeks on ControllerState {
     }
   }
 }
+
+FeatureResult _freezeAcademicWeekResult(FeatureResult result) => result.isEmpty
+    ? FeatureResult.empty(
+        resolvedRoute: result.resolvedRoute,
+        pagination: result.pagination,
+        evidence: result.evidence,
+      )
+    : FeatureResult.success(
+        summary: result.summary,
+        resolvedRoute: result.resolvedRoute,
+        pagination: result.pagination,
+        evidence: result.evidence,
+        details: List.unmodifiable(
+          result.details.map((detail) {
+            final navigation = detail.readNavigation;
+            return FeatureDetail(
+              title: detail.title,
+              subtitle: detail.subtitle,
+              fields: List.unmodifiable(detail.fields),
+              actions: List.unmodifiable(detail.actions),
+              presentation: detail.presentation,
+              readNavigation: navigation == null
+                  ? null
+                  : FeatureReadNavigation(
+                      feature: navigation.feature,
+                      query: navigation.query.copyWith(
+                        judgeKeys: List.unmodifiable(
+                          navigation.query.judgeKeys,
+                        ),
+                      ),
+                    ),
+            );
+          }),
+        ),
+      );

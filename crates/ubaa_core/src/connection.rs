@@ -7,12 +7,13 @@
 
 use std::net::{IpAddr, SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::{
-    Mutex,
+    Arc, Condvar, Mutex,
     atomic::{AtomicU64, Ordering},
 };
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
+use tokio::sync::watch;
 use url::Url;
 
 use crate::config::FeatureRouteConfig;
@@ -130,11 +131,42 @@ fn is_campus_gateway_address(address: &SocketAddr) -> bool {
     matches!(address.ip(), IpAddr::V4(ip) if ip.octets()[0] == 10)
 }
 
+struct InFlightProbe {
+    revision: u64,
+    watch_tx: watch::Sender<Option<NetworkState>>,
+    sync_done: (Mutex<Option<NetworkState>>, Condvar),
+}
+
+struct ProbeCacheState {
+    cached: Option<(Instant, NetworkState, u64)>,
+    in_flight: Option<Arc<InFlightProbe>>,
+}
+
+enum ProbeStep {
+    Hit(NetworkState),
+    Join(Arc<InFlightProbe>, watch::Receiver<Option<NetworkState>>),
+    Lead(Arc<InFlightProbe>),
+}
+
+struct SlotFinishGuard<'a, P> {
+    probe: &'a CachingGatewayProbe<P>,
+    slot: &'a Arc<InFlightProbe>,
+    finished: bool,
+}
+
+impl<P> Drop for SlotFinishGuard<'_, P> {
+    fn drop(&mut self) {
+        if !self.finished {
+            let _ = self.probe.finish_slot(self.slot, NetworkState::Unknown);
+        }
+    }
+}
+
 /// 进程内网关结果缓存，生产 TTL 为 3 秒。
 pub struct CachingGatewayProbe<P> {
     inner: P,
     ttl: Duration,
-    cached: Mutex<Option<(Instant, NetworkState, u64)>>,
+    state: Mutex<ProbeCacheState>,
     revision: AtomicU64,
 }
 
@@ -145,7 +177,10 @@ impl<P> CachingGatewayProbe<P> {
         Self {
             inner,
             ttl,
-            cached: Mutex::new(None),
+            state: Mutex::new(ProbeCacheState {
+                cached: None,
+                in_flight: None,
+            }),
             revision: AtomicU64::new(0),
         }
     }
@@ -159,27 +194,136 @@ impl<P> CachingGatewayProbe<P> {
     pub fn with_default_ttl(inner: P) -> Self {
         Self::new(inner, DEFAULT_GATEWAY_CACHE_TTL)
     }
+
+    fn begin_probe(&self) -> Option<ProbeStep> {
+        let now = Instant::now();
+        let mut guard = self.state.lock().ok()?;
+        let revision = self.revision.load(Ordering::SeqCst);
+        if let Some((at, state, cached_revision)) = guard.cached
+            && revision == cached_revision
+            && now.saturating_duration_since(at) < self.ttl
+        {
+            return Some(ProbeStep::Hit(state));
+        }
+        if let Some(slot) = &guard.in_flight
+            && slot.revision == revision
+        {
+            return Some(ProbeStep::Join(Arc::clone(slot), slot.watch_tx.subscribe()));
+        }
+        let (watch_tx, _rx) = watch::channel(None);
+        let slot = Arc::new(InFlightProbe {
+            revision,
+            watch_tx,
+            sync_done: (Mutex::new(None), Condvar::new()),
+        });
+        guard.in_flight = Some(Arc::clone(&slot));
+        Some(ProbeStep::Lead(slot))
+    }
+
+    fn finish_slot(&self, slot: &Arc<InFlightProbe>, raw_state: NetworkState) -> NetworkState {
+        let resolved = if let Ok(mut guard) = self.state.lock() {
+            if guard
+                .in_flight
+                .as_ref()
+                .is_some_and(|current| Arc::ptr_eq(current, slot))
+            {
+                guard.in_flight = None;
+            }
+            if slot.revision == self.revision.load(Ordering::SeqCst) {
+                guard.cached = Some((Instant::now(), raw_state, slot.revision));
+                raw_state
+            } else {
+                NetworkState::Unknown
+            }
+        } else {
+            NetworkState::Unknown
+        };
+        if let Ok(mut done) = slot.sync_done.0.lock() {
+            *done = Some(resolved);
+            slot.sync_done.1.notify_all();
+        }
+        let _ = slot.watch_tx.send(Some(resolved));
+        resolved
+    }
+}
+
+impl<P: GatewayProbe + 'static> CachingGatewayProbe<P> {
+    /// 在不阻塞 Tokio 工作线程的前提下执行缓存/合并网关探测。
+    pub(crate) async fn probe_async(self: &Arc<Self>, budget: Duration) -> NetworkState {
+        match self.begin_probe() {
+            None => NetworkState::Unknown,
+            Some(ProbeStep::Hit(state)) => state,
+            Some(ProbeStep::Join(_slot, mut rx)) => loop {
+                if let Some(state) = *rx.borrow_and_update() {
+                    return state;
+                }
+                if rx.changed().await.is_err() {
+                    return NetworkState::Unknown;
+                }
+            },
+            Some(ProbeStep::Lead(slot)) => {
+                if tokio::runtime::Handle::try_current().is_err() {
+                    let mut guard = SlotFinishGuard {
+                        probe: self,
+                        slot: &slot,
+                        finished: false,
+                    };
+                    let raw = self.inner.probe(budget);
+                    let resolved = self.finish_slot(&slot, raw);
+                    guard.finished = true;
+                    return resolved;
+                }
+                let probe = Arc::clone(self);
+                let slot_for_task = Arc::clone(&slot);
+                tokio::task::spawn_blocking(move || {
+                    let mut guard = SlotFinishGuard {
+                        probe: &probe,
+                        slot: &slot_for_task,
+                        finished: false,
+                    };
+                    let raw = probe.inner.probe(budget);
+                    let resolved = probe.finish_slot(&slot_for_task, raw);
+                    guard.finished = true;
+                    resolved
+                })
+                .await
+                .unwrap_or(NetworkState::Unknown)
+            }
+        }
+    }
 }
 
 impl<P: GatewayProbe> GatewayProbe for CachingGatewayProbe<P> {
     fn probe(&self, budget: Duration) -> NetworkState {
-        let now = Instant::now();
-        let Ok(mut cached) = self.cached.lock() else {
-            return NetworkState::Unknown;
-        };
-        let revision = self.revision.load(Ordering::SeqCst);
-        if let Some((at, state, cached_revision)) = *cached
-            && revision == cached_revision
-            && now.saturating_duration_since(at) < self.ttl
-        {
-            return state;
-        }
-        let state = self.inner.probe(budget);
-        if revision == self.revision.load(Ordering::SeqCst) {
-            *cached = Some((Instant::now(), state, revision));
-            state
-        } else {
-            NetworkState::Unknown
+        match self.begin_probe() {
+            None => NetworkState::Unknown,
+            Some(ProbeStep::Hit(state)) => state,
+            Some(ProbeStep::Join(slot, _rx)) => {
+                let (lock, condvar) = &slot.sync_done;
+                let Ok(mut done) = lock.lock() else {
+                    return NetworkState::Unknown;
+                };
+                loop {
+                    if let Some(state) = *done {
+                        return state;
+                    }
+                    let Ok(next) = condvar.wait(done) else {
+                        return NetworkState::Unknown;
+                    };
+                    done = next;
+                }
+            }
+            Some(ProbeStep::Lead(slot)) => {
+                let mut guard = SlotFinishGuard {
+                    probe: self,
+                    slot: &slot,
+                    finished: false,
+                };
+                let state = self.inner.probe(budget);
+                let resolved = self.finish_slot(&slot, state);
+                guard.finished = true;
+                resolved
+            }
         }
     }
 }
@@ -246,6 +390,28 @@ pub(crate) fn resolve_route<P: GatewayProbe + ?Sized>(
         policy: effective_policy,
         diagnostic: RouteDiagnostic::new(network, mode),
     }
+}
+
+struct FixedProbe(NetworkState);
+
+impl GatewayProbe for FixedProbe {
+    fn probe(&self, _budget: Duration) -> NetworkState {
+        self.0
+    }
+}
+
+/// 在异步路径把必要的网关探测卸载到阻塞线程池后，委托唯一共享路线算法决策。
+pub(crate) async fn resolve_route_async<P: GatewayProbe + 'static>(
+    effective_policy: RoutePolicy,
+    row: FeatureRouteConfig,
+    probe: &Arc<CachingGatewayProbe<P>>,
+) -> RouteResolution {
+    let network = if effective_policy == RoutePolicy::Auto {
+        probe.probe_async(Duration::from_millis(500)).await
+    } else {
+        NetworkState::Unknown
+    };
+    resolve_route(effective_policy, row, &FixedProbe(network))
 }
 
 /// 冻结 SSO/用户中心认证流程中观察到的主机。

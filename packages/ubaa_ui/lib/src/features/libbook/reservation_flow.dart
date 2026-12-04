@@ -405,35 +405,54 @@ class LibbookReservationFlowState extends State<LibbookReservationFlow> {
       );
     }
     publishLibraryPicker(context);
-    return ListView(
-      padding: UbaaTheme.pageInsets(context, top: 8, bottom: 16),
-      children: [
-        buildInlineChips(context),
-        if (_areaSchedule case final area? when !_busy)
-          _scheduleDetail(context, area),
-        if (mapAreas.length == 1)
-          LibraryMapControl(
-            areaId: mapAreas.keys.single,
-            areaName: mapAreas.values.single,
+    final showSeats =
+        !_hideSeats &&
+        (widget.query.view == FeatureQueryView.libbookSeats ||
+            details.any((d) => d.presentation is LibbookSeatPresentation));
+    final insets = UbaaTheme.pageInsets(context, top: 8, bottom: 16);
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(
+            insets.left,
+            insets.top,
+            insets.right,
+            showSeats ? 0 : insets.bottom,
           ),
-        if (_busy && details.isEmpty && widget.snapshot.updatedAt == null)
-          const LoadingPlaceholder(compact: true),
-        if (widget.snapshot.error case final error? when !_busy)
-          FriendlyErrorCard(error: error, onRetry: () => _read(widget.query)),
-        if (details.isEmpty &&
-            widget.query.view != FeatureQueryView.libbookSeats &&
-            (widget.snapshot.status == FeatureLoadStatus.empty ||
-                (_busy && widget.snapshot.updatedAt != null)))
-          const UiStatePanel(
-            compact: true,
-            icon: Icons.inbox_outlined,
-            title: '暂无可显示的结果',
+          sliver: SliverList.list(
+            children: _headerSliverItems(context, details, mapAreas),
           ),
-        if (!_hideSeats &&
-            (widget.query.view == FeatureQueryView.libbookSeats ||
-                details.any((d) => d.presentation is LibbookSeatPresentation)))
-          _seatGrid(context, details),
+        ),
+        if (showSeats) ..._seatSlivers(context, details, insets),
       ],
     );
   }
+
+  List<Widget> _headerSliverItems(
+    BuildContext context,
+    List<FeatureDetail> details,
+    Map<String, String> mapAreas,
+  ) => [
+    buildInlineChips(context),
+    if (_areaSchedule case final area? when !_busy)
+      _scheduleDetail(context, area),
+    if (mapAreas.length == 1)
+      LibraryMapControl(
+        areaId: mapAreas.keys.single,
+        areaName: mapAreas.values.single,
+      ),
+    if (_busy && details.isEmpty && widget.snapshot.updatedAt == null)
+      const LoadingPlaceholder(compact: true),
+    if (widget.snapshot.error case final error? when !_busy)
+      FriendlyErrorCard(error: error, onRetry: () => _read(widget.query)),
+    if (details.isEmpty &&
+        widget.query.view != FeatureQueryView.libbookSeats &&
+        (widget.snapshot.status == FeatureLoadStatus.empty ||
+            (_busy && widget.snapshot.updatedAt != null)))
+      const UiStatePanel(
+        compact: true,
+        icon: Icons.inbox_outlined,
+        title: '暂无可显示的结果',
+      ),
+  ];
 }

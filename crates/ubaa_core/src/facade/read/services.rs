@@ -28,7 +28,7 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn get_user_info(&mut self) -> RoutedResult<UserProfile> {
-        let resolution = self.resolve_operation(Operation::User)?;
+        let resolution = self.resolve_operation(Operation::User).await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(self, resolution, {
             let (runtime, auth) = self.route_parts_for(resolution.mode);
             let mut clear_workflow = || auth.clear();
@@ -43,7 +43,9 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn bykc_profile(&mut self) -> RoutedResult<BykcUserProfile> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -63,7 +65,9 @@ impl UbaaClient {
         size: i32,
         all: bool,
     ) -> RoutedResult<BykcCoursePage> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
+            .await?;
         if page <= 0 || size <= 0 {
             return Err(routed_error(
                 invalid_input("页码和每页数量必须为正数"),
@@ -85,7 +89,9 @@ impl UbaaClient {
     ///
     /// 参数无效，或路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn bykc_course_detail(&mut self, id: i64) -> RoutedResult<BykcCourse> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
+            .await?;
         if id <= 0 {
             return Err(routed_error(
                 invalid_input("课程标识必须为正数"),
@@ -106,7 +112,9 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn bykc_chosen_courses(&mut self) -> RoutedResult<Vec<BykcChosenCourse>> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -121,7 +129,9 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn bykc_statistics(&mut self) -> RoutedResult<BykcStatistics> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -136,7 +146,9 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn cgyy_sites(&mut self) -> RoutedResult<Vec<CgyyVenueSite>> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .await?;
         self.log_cgyy_route(resolution, "sites.list");
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
@@ -152,7 +164,9 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn cgyy_purpose_types(&mut self) -> RoutedResult<Vec<CgyyPurposeType>> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .await?;
         self.log_cgyy_route(resolution, "purposes.list");
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
@@ -170,7 +184,9 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn cgyy_purpose_types_diagnostics(&mut self) -> RoutedResult<CgyyPurposeTypes> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .await?;
         self.log_cgyy_route(resolution, "purposes.list");
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
@@ -191,7 +207,9 @@ impl UbaaClient {
     ///
     /// 参数无效，或路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn cgyy_day_info(&mut self, site_id: i32, date: &str) -> RoutedResult<CgyyDayInfo> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .await?;
         self.log_cgyy_route(resolution, "day.info");
         if site_id <= 0 || date.trim().is_empty() {
             return Err(routed_error(
@@ -214,7 +232,9 @@ impl UbaaClient {
     ///
     /// 参数无效，或路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn cgyy_orders(&mut self, page: i32, size: i32) -> RoutedResult<CgyyOrdersPage> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .await?;
         self.log_cgyy_route(resolution, "orders.list");
         if page < 0 || size <= 0 {
             return Err(routed_error(invalid_input("分页参数无效"), resolution));
@@ -253,7 +273,9 @@ impl UbaaClient {
     ///
     /// 参数无效，或路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn cgyy_order_detail(&mut self, id: i32) -> RoutedResult<CgyyOrder> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .await?;
         self.log_cgyy_route(resolution, "orders.detail");
         if id <= 0 {
             return Err(routed_error(
@@ -294,7 +316,9 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn cgyy_lock_code(&mut self) -> RoutedResult<CgyyLockCode> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
+            .await?;
         self.log_cgyy_route(resolution, "orders.lock_code");
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
@@ -310,7 +334,9 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn libbook_libraries(&mut self, day: &str) -> RoutedResult<Vec<LibBookLibrary>> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -330,7 +356,9 @@ impl UbaaClient {
         storey_id: Option<&str>,
         day: &str,
     ) -> RoutedResult<Vec<LibBookArea>> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -351,7 +379,9 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn libbook_area_detail(&mut self, area_id: &str) -> RoutedResult<LibBookAreaDetail> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -370,7 +400,9 @@ impl UbaaClient {
         &mut self,
         area_id: &str,
     ) -> RoutedResult<LibBookAreaSchedule> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -392,7 +424,9 @@ impl UbaaClient {
         start_time: &str,
         end_time: &str,
     ) -> RoutedResult<Vec<LibBookSeat>> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -418,7 +452,9 @@ impl UbaaClient {
         page: i32,
         limit: i32,
     ) -> RoutedResult<LibBookBookingsPage> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -434,7 +470,9 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn ygdk_overview(&mut self) -> RoutedResult<YgdkOverview> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -463,7 +501,9 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn ygdk_records(&mut self, page: i32, size: i32) -> RoutedResult<YgdkRecordsPage> {
-        let resolution = self.resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))?;
+        let resolution = self
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))
+            .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,

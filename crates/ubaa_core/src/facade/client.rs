@@ -17,6 +17,7 @@ use crate::session::{DualSessionCoordinator, FileSessionStore};
 
 mod account_scope;
 mod ibuaa;
+mod spoc_classroom_export;
 
 #[cfg(test)]
 #[path = "client/account_scope_tests.rs"]
@@ -26,7 +27,14 @@ mod account_scope_tests;
 #[path = "client/paging_tests.rs"]
 mod paging_tests;
 
+pub(super) fn next_client_instance_id() -> u64 {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 pub struct UbaaClient {
+    pub(super) instance_id: u64,
+    pub(super) parent_instance_id: u64,
     pub(super) raw_diagnostics: super::RawDiagnostics,
     pub(super) network: super::ClientNetworkControl,
     pub(super) read_recovery_batch: super::required_recovery::ReadRecoveryBatch,
@@ -180,14 +188,9 @@ impl UbaaClient {
         let config = RouteConfig::load(config_dir).map_err(|error| {
             error.with_initialization_failure(InitializationFailure::Configuration)
         })?;
-        let transport = || {
-            ReqwestTransport::new().map_err(|error| {
-                error.with_initialization_failure(InitializationFailure::ComponentUnavailable)
-            })
-        };
         let mut client = Self::build_with_routing(
-            transport()?,
-            transport()?,
+            ReqwestTransport::new(),
+            ReqwestTransport::new(),
             FileSessionStore::new(config_dir).map_err(|error| {
                 error.with_initialization_failure(InitializationFailure::Session)
             })?,
@@ -197,7 +200,12 @@ impl UbaaClient {
         )
         .map_err(|error| error.with_initialization_failure(InitializationFailure::Session))?;
         client.config_dir = Some(config_dir.to_path_buf());
-        client.ibuaa = Arc::new(IbuaaCoordinator::new(Arc::new(transport()?), config_dir));
+        let ibuaa_transport = Arc::new(ReqwestTransport::new());
+        let ibuaa_reset = Arc::clone(&ibuaa_transport);
+        client.network.on_network_change(Arc::new(move || {
+            HttpTransport::reset_connections(ibuaa_reset.as_ref());
+        }));
+        client.ibuaa = Arc::new(IbuaaCoordinator::new(ibuaa_transport, config_dir));
         client.domain_routes = Arc::new(std::sync::Mutex::new(
             super::routing::domains::DomainRoutes::load(config_dir),
         ));
@@ -329,7 +337,10 @@ impl UbaaClient {
         );
         let sessions = DualSessionCoordinator::new(store)?.with_business_cache(&business_sessions);
         let probe = Arc::new(probe);
+        let instance_id = next_client_instance_id();
         let mut client = Self {
+            instance_id,
+            parent_instance_id: instance_id,
             raw_diagnostics: diagnostics.clone(),
             network: super::ClientNetworkControl::new(probe.clone()),
             read_recovery_batch: super::required_recovery::ReadRecoveryBatch::default(),
@@ -374,6 +385,12 @@ impl UbaaClient {
             Arc::clone(&client.direct_runtime.campus_preference);
         client.direct_runtime.business_sessions = Some(Arc::clone(&client.business_sessions));
         client.webvpn_runtime.business_sessions = Some(Arc::clone(&client.business_sessions));
+        let direct_reset = client.direct_runtime.transport();
+        let webvpn_reset = client.webvpn_runtime.transport();
+        client.network.on_network_change(Arc::new(move || {
+            direct_reset.reset_connections();
+            webvpn_reset.reset_connections();
+        }));
         Ok(client)
     }
 

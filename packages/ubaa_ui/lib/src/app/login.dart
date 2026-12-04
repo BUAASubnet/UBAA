@@ -4,6 +4,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'app_service/privacy.dart'
     show uiShowPrivacyAgreement, uiShowPrivacyPolicy;
 import '../theme.dart' show UbaaTheme;
+import '../shared/loading.dart' show LoadingGlyph;
 import '../shared/layout/rail_identity.dart' show UiAppIcon;
 import '../common/app_links.dart' show uiShowAppLinkFailure;
 import '../common/error_card.dart'
@@ -252,11 +253,10 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
                             child: FilledButton(
                               onPressed: _canSubmit ? _submit : null,
                               child: widget.isLoading
-                                  ? const SizedBox.square(
-                                      dimension: 20,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 2,
-                                      ),
+                                  ? LoadingGlyph(
+                                      color: Theme.of(
+                                        context,
+                                      ).colorScheme.onPrimary,
                                     )
                                   : const Text('登录'),
                             ),

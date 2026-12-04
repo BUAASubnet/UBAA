@@ -48,7 +48,11 @@ mixin ControllerScheduledSession on ControllerState {
       return;
     }
     if (force || recoveryStatusFor(feature) != SessionRecoveryStatus.ready) {
-      await internalRecoverSession(feature: feature, refreshHomeAfter: false);
+      await internalRecoverSession(
+        feature: feature,
+        refreshHomeAfter: false,
+        checkRouteSettings: !internalTargetRecoveryOnly || force,
+      );
     }
     if (internalDisposed || internalIsSigningOut) throw const ReadCancelled();
     final status = recoveryStatusFor(feature);
@@ -79,6 +83,9 @@ mixin ControllerScheduledSession on ControllerState {
   }) {
     if (!force && !internalReadTargetNeedsRecovery(feature))
       return Future.value();
+    final lane = !force && internalTargetRecoveryOnly
+        ? controllerReadLane(internalBackend, feature)
+        : null;
     if (force && internalBackend is HomeRecoveryBatchBackend) {
       return (internalBackend as HomeRecoveryBatchBackend)
           .invalidateHomeRecoveryBatch()
@@ -87,6 +94,7 @@ mixin ControllerScheduledSession on ControllerState {
               priority,
               current,
               () => internalEnsureReadTarget(feature, force: true),
+              lane: lane,
               demand: demand,
               kind: ReadOperation.authentication,
             ),
@@ -96,6 +104,7 @@ mixin ControllerScheduledSession on ControllerState {
       priority,
       current,
       () => internalEnsureReadTarget(feature, force: force),
+      lane: lane,
       kind: ReadOperation.authentication,
       demand: demand,
     );

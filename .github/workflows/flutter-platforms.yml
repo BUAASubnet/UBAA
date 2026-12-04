@@ -168,7 +168,7 @@ jobs:
             if (( build_result[0] == 0 )); then
               exit "${build_result[1]}"
             fi
-            if [[ "$attempt" == 3 ]] || ! grep -Eq 'Gradle threw an error while downloading artifacts from the network|status code 429([^[:alnum:]_]|$)' "$build_log"; then
+            if [[ "$attempt" == 3 ]] || ! grep -Eq 'Gradle threw an error while downloading artifacts from the network|could not resolve plugin artifact|status code 429([^[:alnum:]_]|$)' "$build_log"; then
               exit "${build_result[0]}"
             fi
             delay=$((attempt * 60))

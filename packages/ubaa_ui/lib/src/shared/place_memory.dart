@@ -32,11 +32,13 @@ abstract final class UiPlaceKeys {
   static const libbookLibrary = 'libbook.library';
   static const libbookStorey = 'libbook.storey';
   static const libbookArea = 'libbook.area';
+  static const homeShortcuts = 'home.shortcuts';
   static const all = {
     classroomCampus,
     classroomBuilding,
     libbookLibrary,
     libbookStorey,
     libbookArea,
+    homeShortcuts,
   };
 }

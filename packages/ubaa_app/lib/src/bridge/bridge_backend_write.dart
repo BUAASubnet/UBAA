@@ -77,6 +77,17 @@ mixin BridgeBackendWrite {
     }
   }
 
+  Future<void> reauthenticateIbuaa(LoginInput input) async {
+    try {
+      await _context.client.reauthenticateIbuaa(
+        username: input.username,
+        password: input.password,
+      );
+    } on BridgeError catch (error) {
+      throw bridgeMapError(error);
+    }
+  }
+
   Future<WriteIntent> prepareLibraryLoanRenew({required String loanId}) =>
       bridgePrepareLibraryLoanRenew(_context, loanId: loanId);
 

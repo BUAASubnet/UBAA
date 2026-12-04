@@ -1,6 +1,8 @@
+import 'dart:async' show unawaited;
 import 'package:flutter/material.dart';
 import 'search_field.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import '../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../shared/loading.dart' show LoadingPlaceholder;
 import '../shared/refresh.dart' show RefreshViewport;
 import '../app/home.dart' show uiCacheReadFailureText;
@@ -89,13 +91,53 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
   Future<void>? refreshDetails() => null;
 
   final _searchController = TextEditingController();
-  bool _panelOpen = false;
+  final _filterRevision = ValueNotifier<int>(0);
+  bool _filterSheetOpen = false;
+  bool _filterBumpScheduled = false;
+  bool _hasShownDetails = false;
+  bool _wasShowingDetails = false;
+  Widget? _cachedDetails;
+
+  void _scheduleFilterRefresh() {
+    if (!_filterSheetOpen || _filterBumpScheduled) return;
+    _filterBumpScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _filterBumpScheduled = false;
+      if (mounted && _filterSheetOpen) _filterRevision.value++;
+    });
+  }
 
   /// 筛选只调整当前列表；没有可调条件的页面不提供入口。
   void togglePanel() {
-    if (_activeFilterControls == null && !_panelOpen) return;
+    if (_filterSheetOpen) {
+      Navigator.maybePop(context);
+      return;
+    }
+    if (_activeFilterControls == null) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _panelOpen = !_panelOpen);
+    _filterSheetOpen = true;
+    unawaited(
+      showUiSheet<void>(
+        context,
+        builder: (sheetContext) => ValueListenableBuilder<int>(
+          valueListenable: _filterRevision,
+          builder: (_, _, _) => UiSheetBody(
+            title: '筛选',
+            closeTooltip: '关闭筛选',
+            onClose: () => Navigator.of(sheetContext).pop(),
+            children: [
+              if (_activeFilterControls case final controls?)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: controls,
+                ),
+            ],
+          ),
+        ),
+      ).whenComplete(() {
+        _filterSheetOpen = false;
+      }),
+    );
   }
 
   FeatureFilterControls? get _activeFilterControls =>
@@ -174,18 +216,31 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
 
   @override
   void dispose() {
+    _filterRevision.dispose();
     _searchController.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    if (widget.visible && _filterSheetOpen) {
+      _scheduleFilterRefresh();
+    }
     final showDetails =
         (widget.snapshot.status == FeatureLoadStatus.success ||
                 widget.snapshot.status == FeatureLoadStatus.stale ||
                 widget.snapshot.status == FeatureLoadStatus.loading) &&
             widget.snapshot.details.isNotEmpty ||
         (showEmptyDetails && widget.snapshot.status == FeatureLoadStatus.empty);
+    if (showDetails) {
+      _hasShownDetails = true;
+      _wasShowingDetails = true;
+      _cachedDetails = buildDetails(context);
+    } else if (_wasShowingDetails) {
+      // 刚从列表切到空/加载/失败态时同步一次，复位分页加载状态，后续保持冻结。
+      _wasShowingDetails = false;
+      _cachedDetails = buildDetails(context);
+    }
     final defaultContent = Column(
       children: [
         ?detailsNotice,
@@ -231,17 +286,18 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
           child: Stack(
             fit: StackFit.expand,
             children: [
-              // 同一列表始终保留State；明确空结果仍将details更新为空。
-              ExcludeFocus(
-                excluding: !showDetails,
-                child: TickerMode(
-                  enabled: showDetails,
-                  child: Offstage(
-                    offstage: !showDetails,
-                    child: buildDetails(context),
+              // 同一列表始终保留State；首次展示详情前不提前构建与布局列表。
+              if (_hasShownDetails)
+                ExcludeFocus(
+                  excluding: !showDetails,
+                  child: TickerMode(
+                    enabled: showDetails,
+                    child: Offstage(
+                      offstage: !showDetails,
+                      child: _cachedDetails!,
+                    ),
                   ),
                 ),
-              ),
               if (!showDetails)
                 switch (widget.snapshot.status) {
                   FeatureLoadStatus.loading
@@ -277,108 +333,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
             ],
           )
         : content;
-    // 筛选入口在工具栏里；工具栏隐藏时弹层也不再显示，已打开的弹层保留到用户关闭。
-    if (controls == null || (!showToolbar && !_panelOpen)) return body;
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final wide = MediaQuery.sizeOf(context).width >= 600;
-        final colors = Theme.of(context).colorScheme;
-        return Stack(
-          children: [
-            Positioned.fill(child: body),
-            if (_panelOpen)
-              Positioned.fill(
-                // 宽屏是贴着按钮的弹层，不压暗页面；窄屏底部面板保留遮罩。
-                child: ModalBarrier(
-                  color: wide
-                      ? Colors.transparent
-                      : Theme.of(
-                          context,
-                        ).colorScheme.scrim.withValues(alpha: .26),
-                  onDismiss: togglePanel,
-                  semanticsLabel: '关闭筛选',
-                ),
-              ),
-            Align(
-              alignment: wide ? Alignment.topRight : Alignment.bottomCenter,
-              child: ExcludeFocus(
-                excluding: !_panelOpen,
-                child: Offstage(
-                  offstage: !_panelOpen,
-                  child: Padding(
-                    // 宽屏出现在工具栏下方，右边与页面内容对齐，不遮住筛选按钮。
-                    padding: wide
-                        ? EdgeInsets.only(
-                            top: 60,
-                            right: UbaaTheme.pageInsets(context).right,
-                          )
-                        : EdgeInsets.zero,
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minWidth: wide ? 420 : constraints.maxWidth,
-                        maxWidth: wide ? 420 : constraints.maxWidth,
-                        maxHeight: constraints.maxHeight * .85,
-                      ),
-                      child: Material(
-                        elevation: 8,
-                        color: colors.surfaceContainerLow,
-                        borderRadius: wide
-                            ? BorderRadius.circular(16)
-                            : const BorderRadius.vertical(
-                                top: Radius.circular(20),
-                              ),
-                        clipBehavior: Clip.antiAlias,
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            // 标题与其他底部面板（UiSheetBody）同一字号与左边距。
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(24, 12, 12, 0),
-                              child: Row(
-                                children: [
-                                  Expanded(
-                                    child: Text(
-                                      '筛选',
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleLarge
-                                          ?.copyWith(
-                                            fontWeight: FontWeight.w500,
-                                          ),
-                                    ),
-                                  ),
-                                  IconButton(
-                                    tooltip: '关闭筛选',
-                                    onPressed: togglePanel,
-                                    icon: const Icon(Icons.close),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Flexible(
-                              child: SingleChildScrollView(
-                                padding: const EdgeInsets.fromLTRB(
-                                  24,
-                                  0,
-                                  24,
-                                  16,
-                                ),
-                                child: controls,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
+    return body;
   }
 
   Widget _toolbar(BuildContext context, FeatureFilterControls? controls) {

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../../common/state_panel.dart' show UiInlineRetry;
 import '../../shared/refresh.dart' show PullToRefresh;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart' show uiCampusNow;
@@ -90,16 +89,10 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
   ) {
     final hub = widget.snapshot;
     final theme = Theme.of(context);
-    bool complete(CourseHubSource source) {
-      final state = hub.sources[source]?.state;
-      return state == CourseHubSourceState.ready ||
-          state == CourseHubSourceState.notApplicable;
-    }
-
-    final missing = [
-      if (!complete(CourseHubSource.spocAssignments)) 'SPOC 作业',
-      if (!complete(CourseHubSource.judgeAssignments)) '希冀作业',
-    ];
+    final notices = courseHubAssignmentNotices(hub, const [
+      (CourseHubSource.spocAssignments, 'SPOC 作业'),
+      (CourseHubSource.judgeAssignments, '希冀作业'),
+    ]);
     Widget item(CourseHubAssignment a) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
@@ -143,19 +136,12 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
           ),
         ),
       (_) => const SizedBox(height: 12),
-      if (missing.isNotEmpty)
-        (_) => Padding(
-          padding: const EdgeInsets.only(bottom: 12),
-          child: UiInlineRetry(
-            message: '${missing.join('、')}未加载完整',
-            onRetry: widget.onRefresh == null
-                ? null
-                : () => widget.onRefresh!(),
-          ),
-        ),
+      ...courseHubNoticeRows(notices, onRetry: widget.onRefresh),
       for (final a in pending) (_) => item(a),
       if (pending.isEmpty)
-        (_) => CourseHubEmptyPending(partial: missing.isNotEmpty),
+        (_) => CourseHubEmptyPending(
+          partial: notices.loading.isNotEmpty || notices.incomplete.isNotEmpty,
+        ),
       if (overdue.isNotEmpty) ...[
         (_) => CourseHubCollapseHeader(
           title: '已截止未交',
