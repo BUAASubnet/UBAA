@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-final _cmSuffixPattern = RegExp(r'\s*厘米$');
+final _cmSuffixPattern = RegExp(r'\s*(?:厘米|cm)$', caseSensitive: false);
 
 class HealthCloudEvents extends StatelessWidget {
   const HealthCloudEvents({
@@ -14,11 +14,11 @@ class HealthCloudEvents extends StatelessWidget {
   final HealthCloudReport report;
   final double viewportHeight;
 
-  HealthCloudEvent _event(List<String> names) {
+  HealthCloudEvent _event(List<String> names, {String? fallbackTitle}) {
     final matches = report.events.where((event) => names.contains(event.name));
     return matches.where((event) => event.result != null).firstOrNull ??
         matches.firstOrNull ??
-        HealthCloudEvent(names.join(' / '));
+        HealthCloudEvent(fallbackTitle ?? names.join(' / '));
   }
 
   @override
@@ -37,15 +37,18 @@ class HealthCloudEvents extends StatelessWidget {
             spacing: gap,
             runSpacing: gap,
             children: [
-              for (final names in const [
-                ['1000米跑', '800米跑'],
-                ['50米跑'],
-                ['立定跳远'],
-                ['引体向上', '仰卧起坐'],
+              for (final (names, fallbackTitle) in const [
+                (['1000米跑', '800米跑'], null),
+                (['50米跑'], null),
+                (['立定跳远'], null),
+                (['引体向上', '1分钟仰卧起坐', '仰卧起坐'], '引体向上 / 仰卧起坐'),
               ])
                 SizedBox(
                   width: width,
-                  child: _EventCard(event: _event(names), minHeight: height),
+                  child: _EventCard(
+                    event: _event(names, fallbackTitle: fallbackTitle),
+                    minHeight: height,
+                  ),
                 ),
             ],
           ),
@@ -96,7 +99,7 @@ class _EventCard extends StatelessWidget {
       (_, null) => '—',
       ('50米跑', final String value) when value.endsWith('秒') =>
         '${value.substring(0, value.length - 1)}″',
-      (_, final String value) => value.replaceFirst(_cmSuffixPattern, ' cm'),
+      (_, final String value) => value.replaceFirst(_cmSuffixPattern, 'cm'),
     };
     final badgeSize = (minHeight * .30).clamp(40.0, 50.0);
     const radius = BorderRadius.all(Radius.circular(11));
