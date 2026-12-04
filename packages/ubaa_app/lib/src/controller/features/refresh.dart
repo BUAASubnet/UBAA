@@ -397,34 +397,9 @@ mixin ControllerRefresh on ControllerState {
     try {
       if (internalUsesLocalRecovery &&
           !writeReadback &&
-          internalBackend is! ProgressiveReadBackend) {
-        if (query != null && internalBackend is RequiredSessionBackend) {
-          await internalRecoverSession(
-            feature: feature,
-            refreshHomeAfter: false,
-            checkRouteSettings: !internalTargetRecoveryOnly,
-          );
-          if (internalDisposed || lifecycleEpoch != internalLifecycleEpoch)
-            return;
-          final status = recoveryStatusFor(feature);
-          if (status != SessionRecoveryStatus.ready) {
-            if (internalFeatureRecoveryErrors[feature] case final error?)
-              throw BackendException.fromUi(error);
-            throw BackendException(switch (status) {
-              SessionRecoveryStatus.unavailable => UbaaErrorCode.networkError,
-              SessionRecoveryStatus.needsLogin ||
-              SessionRecoveryStatus.signedOut =>
-                UbaaErrorCode.authenticationRequired,
-              SessionRecoveryStatus.idle ||
-              SessionRecoveryStatus.restoring ||
-              SessionRecoveryStatus.ready => UbaaErrorCode.operationConflict,
-            });
-          }
-        } else {
-          await internalRequireReadSession(feature: feature);
-        }
-        if (internalDisposed || lifecycleEpoch != internalLifecycleEpoch)
-          return;
+          internalBackend is! ProgressiveReadBackend &&
+          !await _ensureLocalRecoverySession(feature, query, lifecycleEpoch)) {
+        return;
       }
       final rawResult =
           cachedResult ??
@@ -568,6 +543,48 @@ mixin ControllerRefresh on ControllerState {
       );
     }
     internalNotify();
+  }
+
+  Future<bool> _ensureLocalRecoverySession(
+    FeatureId feature,
+    FeatureQuery? query,
+    int lifecycleEpoch,
+  ) async {
+    if (query != null && internalBackend is RequiredSessionBackend) {
+      await internalRecoverSession(
+        feature: feature,
+        refreshHomeAfter: false,
+        checkRouteSettings: !internalTargetRecoveryOnly,
+      );
+      if (internalDisposed || lifecycleEpoch != internalLifecycleEpoch) {
+        return false;
+      }
+      final status = recoveryStatusFor(feature);
+      if (status != SessionRecoveryStatus.ready) {
+        if (internalFeatureRecoveryErrors[feature] case final error?) {
+          throw BackendException.fromUi(error);
+        }
+        final effectiveStatus =
+            status == SessionRecoveryStatus.idle &&
+                (internalSessionRecoveryStatus ==
+                        SessionRecoveryStatus.needsLogin ||
+                    internalSessionRecoveryStatus ==
+                        SessionRecoveryStatus.signedOut)
+            ? internalSessionRecoveryStatus
+            : status;
+        throw BackendException(switch (effectiveStatus) {
+          SessionRecoveryStatus.unavailable => UbaaErrorCode.networkError,
+          SessionRecoveryStatus.needsLogin || SessionRecoveryStatus.signedOut =>
+            UbaaErrorCode.authenticationRequired,
+          SessionRecoveryStatus.idle ||
+          SessionRecoveryStatus.restoring ||
+          SessionRecoveryStatus.ready => UbaaErrorCode.operationConflict,
+        });
+      }
+    } else {
+      await internalRequireReadSession(feature: feature);
+    }
+    return !internalDisposed && lifecycleEpoch == internalLifecycleEpoch;
   }
 
   Future<UiError> _recordFeatureLoadError(
