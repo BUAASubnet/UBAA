@@ -193,14 +193,15 @@ internal fun renderWeek(
     context: Context, id: Int, publication: WidgetPublication, selected: SelectedWeek?, width: Int,
     currentEnabled: Boolean = false, landscape: Boolean = false, resetScroll: Boolean = false,
     bitmapLimit: Int = weekBitmapLimit(context),
+    marker: WeekTimeMarker? = null,
 ): RemoteViews = RemoteViews(context.packageName, R.layout.schedule_widget).apply {
     val owner = (publication as? WidgetPublication.Available)?.snapshot?.owner
     val link = if (selected != null && owner != null)
         weekWidgetLink(owner, selected.semester.termCode, selected.week) else null
     open(context, R.id.widget_root, id, 0, link)
     val hasWeek = selected != null && owner != null
-    if (hasWeek && resetScroll) {
-        // smoothScrollToPosition(0) 可能只露出比视窗更高的首行底部。
+    if (!hasWeek || resetScroll) {
+        // 换掉列表可释放旧课程行，并在需要时从首行顶端开始。
         removeAllViews(R.id.widget_week_body)
         addView(R.id.widget_week_body, RemoteViews(context.packageName, R.layout.schedule_week_list))
     }
@@ -238,7 +239,7 @@ internal fun renderWeek(
         open(context, R.id.widget_week_dates, id, 0, link)
         if (Build.VERSION.SDK_INT >= 35) {
             // 新系统可能自动转换旧服务并截断集合，直接提供受总位图预算约束的完整节次。
-            val rows = grid.Rows(week)
+            val rows = grid.Rows(week, marker)
             val rowLimit = (bitmapLimit - header.width * header.height) / rows.count
             val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
             for (position in 0 until rows.count) {

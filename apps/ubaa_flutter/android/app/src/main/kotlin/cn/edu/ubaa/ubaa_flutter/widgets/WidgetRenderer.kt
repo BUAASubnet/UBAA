@@ -92,7 +92,7 @@ internal class WeekGrid(context: Context, widthDp: Int) {
         }
     }
 
-    inner class Rows(week: WidgetWeek) {
+    inner class Rows(week: WidgetWeek, private val marker: WeekTimeMarker? = null) {
         private val times = week.times.sortedBy { it.section }
         private val courses = List(times.size) { mutableListOf<CourseCard>() }
         val count: Int get() = times.size
@@ -172,7 +172,20 @@ internal class WeekGrid(context: Context, widthDp: Int) {
                     card.label.draw(canvas)
                     canvas.restore()
                 }
+                marker?.let { drawTimeMarker(canvas, position, it) }
             }
+        }
+
+        private fun drawTimeMarker(canvas: Canvas, position: Int, marker: WeekTimeMarker) {
+            val radius = minOf(3 * gap, column / 6)
+            // Adjacent bitmaps clip their own part of the same marker at a row boundary.
+            val y = (marker.rowOffset * rowHeight).coerceIn(radius, count * rowHeight - radius)
+            if (y + radius <= position * rowHeight || y - radius >= (position + 1) * rowHeight) return
+            val x = left + (marker.day - 1) * column
+            val halfStroke = minOf(gap, radius)
+            fill.color = if (dark) Color.rgb(255, 180, 171) else Color.rgb(186, 26, 26)
+            canvas.drawRect(x + radius, y - halfStroke, x + column, y + halfStroke, fill)
+            canvas.drawCircle(x + radius, y, radius, fill)
         }
     }
 

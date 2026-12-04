@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import android.os.Build
@@ -27,6 +28,7 @@ import androidx.test.runner.AndroidJUnit4
 import cn.edu.ubaa.ubaa_flutter.MainActivity
 import cn.edu.ubaa.ubaa_flutter.R
 import java.io.File
+import java.time.Instant
 import java.time.LocalDate
 import kotlin.math.roundToInt
 import org.json.JSONArray
@@ -137,6 +139,24 @@ class WidgetRenderTest {
         layoutFrame(frame, 250, 110)
         assertEquals(0, reset.firstVisiblePosition)
         assertEquals(0, reset.getChildAt(0).top)
+
+        reset.setSelection(13)
+        layoutFrame(frame, 250, 110)
+        assertEquals(13, reset.lastVisiblePosition)
+        renderWeek(context, 42, WidgetPublication.Missing, null, 250).reapply(context, frame.getChildAt(0))
+        val signedOut = frame.findViewById<ListView>(R.id.widget_grid)
+        assertNotSame(reset, signedOut)
+        assertEquals(View.GONE, signedOut.visibility)
+        assertEquals(0, signedOut.adapter?.count ?: 0)
+
+        renderWeek(context, 42, publication, displayed, 250).reapply(context, frame.getChildAt(0))
+        val restored = frame.findViewById<ListView>(R.id.widget_grid)
+        assertEquals(View.VISIBLE, restored.visibility)
+        if (Build.VERSION.SDK_INT < 35) fillWeekRows(restored, rows, link)
+        layoutFrame(frame, 250, 110)
+        assertEquals(0, restored.firstVisiblePosition)
+        assertEquals(0, restored.getChildAt(0).top)
+        assertEquals(rows.description(0), restored.getChildAt(0).findViewById<View>(R.id.widget_week_row).contentDescription)
     }
 
     private fun fillWeekRows(list: ListView, rows: WeekGrid.Rows, link: String) {
@@ -148,6 +168,32 @@ class WidgetRenderTest {
             override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
                 renderWeekRow(parent.context, rows, position, link).apply(parent.context, parent)
         }
+    }
+
+    @Test
+    fun 当前时间线跨节边界连续且最后一节结束时仍可见() {
+        val week = WidgetWeek(
+            1, "第一周", date.toString(), date.plusDays(6).toString(), emptyList(),
+            listOf(WidgetTime(1, "08:00", "08:45"), WidgetTime(2, "08:50", "09:35"), WidgetTime(3, "14:00", "14:45")),
+        )
+        val grid = WeekGrid(context(false), 250)
+        fun rows(utc: String) = grid.Rows(week, week.timeline(Instant.parse(utc).atZone(widgetCampusZone)).marker)
+        val red = Color.rgb(186, 26, 26)
+        val lunch = rows("2026-11-18T04:00:00Z")
+        val before = lunch.bitmap(1)
+        val after = lunch.bitmap(2)
+        val seam = (0 until before.width).filter { x ->
+            before.getPixel(x, before.height - 1) == red && after.getPixel(x, 0) == red
+        }
+        assertTrue(seam.isNotEmpty())
+        assertTrue(seam.all { it in before.width * 2 / 7 until before.width * 5 / 7 })
+        assertTrue(lunch.bitmap(0).sameAs(grid.Rows(week).bitmap(0)))
+
+        val end = rows("2026-11-18T06:45:00Z").bitmap(2)
+        assertTrue((0 until end.width).any { x ->
+            (end.height * 3 / 4 until end.height).any { y -> end.getPixel(x, y) == red }
+        })
+        assertTrue(rows("2026-11-18T06:46:00Z").bitmap(2).sameAs(grid.Rows(week).bitmap(2)))
     }
 
     @Test

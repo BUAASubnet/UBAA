@@ -10,6 +10,7 @@ import android.util.TypedValue
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import cn.edu.ubaa.ubaa_flutter.R
+import java.time.Instant
 
 internal fun weekWidth(options: Bundle, landscape: Boolean): Int {
     val portrait = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH).takeIf { it > 0 } ?: 250
@@ -59,8 +60,9 @@ class ScheduleWeekService : RemoteViewsService() {
             val term = snapshot.semesters.firstOrNull { it.termCode == choice.optString("term") } ?: return
             val week = term.weeks.firstOrNull { it.serialNumber == choice.optInt("week") } ?: return
             val options = AppWidgetManager.getInstance(context).getAppWidgetOptions(id)
+            val marker = week.timeline(Instant.now().atZone(widgetCampusZone)).marker
             current = WeekRows(
-                WeekGrid(context, weekWidth(options, data?.lastPathSegment == "landscape")).Rows(week),
+                WeekGrid(context, weekWidth(options, data?.lastPathSegment == "landscape")).Rows(week, marker),
                 weekWidgetLink(snapshot.owner, term.termCode, week),
                 generation,
             )
