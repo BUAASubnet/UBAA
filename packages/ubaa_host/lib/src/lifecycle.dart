@@ -36,10 +36,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   UiError? _scheduledHomeFeedback;
   bool get _usesSyntheticBackend =>
       widget.backend != null || widget.backendFactory != null;
-  String? _placeOwner;
-  Map<String, String> _placePreferences = {};
-  final _pendingPlaceEdits = <String, ({String value, int revision})>{};
-  int _placeEditRevision = 0;
   int _preferenceRevision = 0;
   void _preferencesChanged() => setState(() => _preferenceRevision++);
   late final HostLocalData _localData = HostLocalData(
@@ -54,9 +50,17 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       gradeScoreStore: _gradeScoreStore,
     ),
     isMounted: () => mounted,
-    restorePlaces: _restorePlaces,
+    restorePlaces: _places.restore,
     preferencesChanged: _preferencesChanged,
     revokeScheduleWidgets: _revokeScheduleWidgets,
+  );
+  late final _places = HostPlacePreferences(
+    store: () => _stores.place,
+    migration: () => _localData.preferenceMigration,
+    isDisposed: () => _disposed,
+    onChanged: () {
+      if (mounted) setState(() {});
+    },
   );
   late final _appearance = HostAppearance(
     initialThemeMode: widget.initialThemeMode,
@@ -119,9 +123,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       }
       _homeFrameReported = false;
       _homeFrameCallbackScheduled = false;
-      _placeOwner = null;
-      _placePreferences = {};
-      _pendingPlaceEdits.clear();
+      _places.clear();
       _localData.unbindCampusPreference();
       _syncAccountScopeControls();
       return;
@@ -136,53 +138,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       migrating: previousMigration != _localData.preferenceMigration,
     );
     _syncAccountScopeControls();
-    if (_placeOwner == owner.accountKey) return;
-    _placeOwner = owner.accountKey;
-    _placePreferences = {};
-    _pendingPlaceEdits.clear();
-    if (owner.accountKey.isEmpty) return;
-    unawaited(_restorePlaces(owner));
-  }
-
-  Future<void> _restorePlaces(LocalDataOwnerScope owner) async {
-    final value = await _stores.place.read(owner.accountKey);
-    try {
-      owner.checkCurrent();
-      if (mounted)
-        setState(() {
-          // 本次打开后用户已选择的地点优先于迟到的普通偏好。
-          _placePreferences = {...value, ..._placePreferences};
-        });
-    } on Object {
-      /* 旧账号的异步读取结果丢弃。 */
-    }
-  }
-
-  Future<void> _savePlace(
-    LocalDataOwnerScope owner,
-    String key,
-    String value,
-  ) async {
-    try {
-      owner.checkCurrent();
-      if (!UiPlaceKeys.all.contains(key)) return;
-      _placePreferences = {..._placePreferences, key: value};
-      _pendingPlaceEdits[key] = (value: value, revision: ++_placeEditRevision);
-      // 迁移和保存共用存储队列，保存只提交显式选择。
-      await _localData.preferenceMigration;
-      owner.checkCurrent();
-      final edits = Map.of(_pendingPlaceEdits);
-      if (edits.isEmpty) return;
-      await _stores.place.mergePlaces(
-        owner.accountKey,
-        edits.map((key, edit) => MapEntry(key, edit.value)),
-      );
-      owner.checkCurrent();
-      // 保存进行期间，用户可能又修改了同一地点。
-      _pendingPlaceEdits.removeWhere((key, edit) => edits[key] == edit);
-    } on Object {
-      /* 普通偏好写失败不打断操作。 */
-    }
+    _places.bind(owner);
   }
 
   bool _wasBackgrounded = false;

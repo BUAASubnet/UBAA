@@ -313,7 +313,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       owner: current,
       onSavePlacePreference: empty
           ? null
-          : (placeKey, value) => _savePlace(current, placeKey, value),
+          : (placeKey, value) => _places.save(current, placeKey, value),
       onLoadBykcFilters: empty
           ? null
           : () => _localData.readBykcFilters(current),
@@ -400,7 +400,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       onSetJudgeLink: _courseHub.setJudgeLink,
       agendaSchoolRoute: _controller.currentAgendaRoute,
       agenda: agendaAccess,
-      placePreferences: _placePreferences,
+      placePreferences: _places.values,
       onSavePlacePreference: ownerBundle.onSavePlacePreference,
       ihomeService: _controller.ihomeService,
       healthCloudRead: _controller.healthCloudRead,
