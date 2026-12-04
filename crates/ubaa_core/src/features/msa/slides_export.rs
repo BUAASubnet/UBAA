@@ -32,7 +32,21 @@ const MAX_IMAGE_ALLOC: u64 = 128 * 1024 * 1024;
 const DOWNLOAD_CONCURRENCY: usize = 6;
 const DOWNLOAD_ATTEMPTS: usize = 3;
 const ANALYZE_THREADS: usize = 4;
-const DHASH_DUPLICATE_THRESHOLD: u32 = 6;
+const DUP_THUMB_WIDTH: u32 = 160;
+const DUP_THUMB_HEIGHT: u32 = 90;
+const DUP_TILE_COLS: usize = 8;
+const DUP_TILE_ROWS: usize = 5;
+const DUP_TILE_WIDTH: usize = (DUP_THUMB_WIDTH as usize) / DUP_TILE_COLS;
+const DUP_TILE_HEIGHT: usize = (DUP_THUMB_HEIGHT as usize) / DUP_TILE_ROWS;
+const DUP_DIFF_THRESHOLD: u8 = 20;
+const DUP_EDGE_RANGE_THRESHOLD: u8 = 22;
+const DUP_MIN_PREV_EDGE_PIXELS: u64 = 24;
+const DUP_BPS_SCALE: u64 = 10_000;
+const DUP_NEAR_IDENTICAL_CHG_BPS: u64 = 100;
+const DUP_NEAR_IDENTICAL_TILE_CHG_BPS: u64 = 1_000;
+const DUP_MAX_LOST_EDGE_BPS: u64 = 60;
+const DUP_MAX_LOST_EDGE_OF_PREV_BPS: u64 = 300;
+const DUP_MAX_TILE_LOST_EDGE_BPS: u64 = 600;
 const DARK_LUMA_THRESHOLD: u8 = 32;
 const DARK_RATIO_THRESHOLD: f64 = 0.92;
 const DARK_MEAN_THRESHOLD: f64 = 24.0;
@@ -40,14 +54,21 @@ const MAX_TEMP_ATTEMPTS: usize = 128;
 
 static NEXT_TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
+struct SlideFingerprint {
+    width: u32,
+    height: u32,
+    luma: Vec<u8>,
+}
+
+#[derive(Clone)]
 struct AnalyzedMetrics {
     width: u32,
     height: u32,
     is_iclass_signin: bool,
     has_other_qr: bool,
     is_dark_blank: bool,
-    dhash: u64,
+    fingerprint: SlideFingerprint,
 }
 
 struct DownloadedItem {
@@ -378,14 +399,14 @@ fn analyze_single_image(bytes: &[u8]) -> Option<AnalyzedMetrics> {
     }
     let (is_iclass_signin, has_other_qr) = detect_qr_classification(&gray);
     let is_dark_blank = !is_iclass_signin && !has_other_qr && is_dark_blank_luma(&gray);
-    let dhash = compute_dhash(&gray);
+    let fingerprint = build_slide_fingerprint(&gray, width, height);
     Some(AnalyzedMetrics {
         width,
         height,
         is_iclass_signin,
         has_other_qr,
         is_dark_blank,
-        dhash,
+        fingerprint,
     })
 }
 
@@ -435,18 +456,103 @@ fn is_dark_blank_luma(gray: &GrayImage) -> bool {
     dark_ratio >= DARK_RATIO_THRESHOLD && mean < DARK_MEAN_THRESHOLD
 }
 
-fn compute_dhash(gray: &GrayImage) -> u64 {
-    let small = image::imageops::resize(gray, 9, 8, FilterType::Triangle);
-    let raw = small.as_raw();
-    let mut hash = 0_u64;
-    for y in 0..8_usize {
-        for x in 0..8_usize {
-            if raw[y * 9 + x] > raw[y * 9 + x + 1] {
-                hash |= 1_u64 << (y * 8 + x);
-            }
+fn build_slide_fingerprint(gray: &GrayImage, width: u32, height: u32) -> SlideFingerprint {
+    let small = image::imageops::resize(
+        gray,
+        DUP_THUMB_WIDTH,
+        DUP_THUMB_HEIGHT,
+        FilterType::Triangle,
+    );
+    SlideFingerprint {
+        width,
+        height,
+        luma: small.into_raw(),
+    }
+}
+
+fn local_range_3x3_at(luma: &[u8], width: usize, height: usize, x: usize, y: usize) -> u8 {
+    let x_start = x.saturating_sub(1);
+    let x_end = (x + 1).min(width.saturating_sub(1));
+    let y_start = y.saturating_sub(1);
+    let y_end = (y + 1).min(height.saturating_sub(1));
+    let mut min_px = u8::MAX;
+    let mut max_px = u8::MIN;
+    for ny in y_start..=y_end {
+        let row = ny * width;
+        for nx in x_start..=x_end {
+            let px = luma[row + nx];
+            min_px = min_px.min(px);
+            max_px = max_px.max(px);
         }
     }
-    hash
+    max_px.saturating_sub(min_px)
+}
+
+fn is_superseded_by_next(prev: &SlideFingerprint, cur: &SlideFingerprint) -> bool {
+    let thumb_w = DUP_THUMB_WIDTH as usize;
+    let thumb_h = DUP_THUMB_HEIGHT as usize;
+    let expected_len = thumb_w * thumb_h;
+    if prev.luma.len() != expected_len || cur.luma.len() != expected_len {
+        return false;
+    }
+    if prev.width == 0 || prev.height == 0 || cur.width == 0 || cur.height == 0 {
+        return false;
+    }
+    // 纵横比差异超过 5% 视为版式切换，不折叠。
+    let lhs = u64::from(prev.width) * u64::from(cur.height);
+    let rhs = u64::from(cur.width) * u64::from(prev.height);
+    if lhs.abs_diff(rhs) * 20 > lhs.max(rhs) {
+        return false;
+    }
+
+    let mut total_changed = 0_u64;
+    let mut total_prev_edges = 0_u64;
+    let mut total_lost_edges = 0_u64;
+    let mut max_tile_changed = 0_u64;
+    let mut max_tile_lost_edges = 0_u64;
+
+    for tile_y in 0..DUP_TILE_ROWS {
+        let y0 = tile_y * DUP_TILE_HEIGHT;
+        for tile_x in 0..DUP_TILE_COLS {
+            let x0 = tile_x * DUP_TILE_WIDTH;
+            let mut tile_changed = 0_u64;
+            let mut tile_lost_edges = 0_u64;
+            for dy in 0..DUP_TILE_HEIGHT {
+                let y = y0 + dy;
+                let row = y * thumb_w;
+                for dx in 0..DUP_TILE_WIDTH {
+                    let x = x0 + dx;
+                    let idx = row + x;
+                    let changed = prev.luma[idx].abs_diff(cur.luma[idx]) >= DUP_DIFF_THRESHOLD;
+                    let is_prev_edge = local_range_3x3_at(&prev.luma, thumb_w, thumb_h, x, y)
+                        >= DUP_EDGE_RANGE_THRESHOLD;
+                    if is_prev_edge {
+                        total_prev_edges += 1;
+                    }
+                    if changed {
+                        total_changed += 1;
+                        tile_changed += 1;
+                        if is_prev_edge {
+                            total_lost_edges += 1;
+                            tile_lost_edges += 1;
+                        }
+                    }
+                }
+            }
+            max_tile_changed = max_tile_changed.max(tile_changed);
+            max_tile_lost_edges = max_tile_lost_edges.max(tile_lost_edges);
+        }
+    }
+
+    let total_pixels = expected_len as u64;
+    let tile_pixels = (DUP_TILE_WIDTH * DUP_TILE_HEIGHT) as u64;
+    let near_identical = total_changed * DUP_BPS_SCALE <= total_pixels * DUP_NEAR_IDENTICAL_CHG_BPS
+        && max_tile_changed * DUP_BPS_SCALE <= tile_pixels * DUP_NEAR_IDENTICAL_TILE_CHG_BPS;
+    let progressive_reveal = total_prev_edges >= DUP_MIN_PREV_EDGE_PIXELS
+        && total_lost_edges * DUP_BPS_SCALE <= total_pixels * DUP_MAX_LOST_EDGE_BPS
+        && total_lost_edges * DUP_BPS_SCALE <= total_prev_edges * DUP_MAX_LOST_EDGE_OF_PREV_BPS
+        && max_tile_lost_edges * DUP_BPS_SCALE <= tile_pixels * DUP_MAX_TILE_LOST_EDGE_BPS;
+    near_identical || progressive_reveal
 }
 
 fn analyze_ready_slides_with_progress(
@@ -506,7 +612,7 @@ fn analyze_ready_slides_with_progress(
             duplicate_of_next: false,
         })
         .collect();
-    let mut dhashes: Vec<Option<u64>> = vec![None; total_count];
+    let mut fingerprints: Vec<Option<SlideFingerprint>> = vec![None; total_count];
 
     for (item, maybe_metric) in ready.iter().zip(analyzed) {
         let pos = usize::try_from(item.index).unwrap_or(usize::MAX);
@@ -523,12 +629,12 @@ fn analyze_ready_slides_with_progress(
         slot.is_iclass_signin = metric.is_iclass_signin;
         slot.has_other_qr = metric.has_other_qr;
         slot.is_dark_blank = metric.is_dark_blank;
-        if let Some(hash_slot) = dhashes.get_mut(pos) {
-            *hash_slot = Some(metric.dhash);
+        if let Some(fp_slot) = fingerprints.get_mut(pos) {
+            *fp_slot = Some(metric.fingerprint);
         }
     }
 
-    mark_consecutive_duplicates(&mut items, &dhashes);
+    mark_consecutive_duplicates(&mut items, &fingerprints);
 
     let failed_count = u32::try_from(
         items
@@ -552,8 +658,11 @@ fn analyze_ready_slides_with_progress(
     }
 }
 
-fn mark_consecutive_duplicates(items: &mut [ClassroomSlideExportItem], dhashes: &[Option<u64>]) {
-    let mut prev_active: Option<(usize, u64)> = None;
+fn mark_consecutive_duplicates(
+    items: &mut [ClassroomSlideExportItem],
+    fingerprints: &[Option<SlideFingerprint>],
+) {
+    let mut prev_active: Option<usize> = None;
     for i in 0..items.len() {
         let active = {
             let item = &items[i];
@@ -562,16 +671,17 @@ fn mark_consecutive_duplicates(items: &mut [ClassroomSlideExportItem], dhashes: 
         if !active {
             continue;
         }
-        let Some(cur_hash) = dhashes.get(i).copied().flatten() else {
+        let Some(cur_fp) = fingerprints.get(i).and_then(Option::as_ref) else {
             continue;
         };
-        if let Some((prev_idx, prev_hash)) = prev_active
-            && (prev_hash ^ cur_hash).count_ones() <= DHASH_DUPLICATE_THRESHOLD
+        if let Some(prev_idx) = prev_active
+            && let Some(prev_fp) = fingerprints.get(prev_idx).and_then(Option::as_ref)
+            && is_superseded_by_next(prev_fp, cur_fp)
             && let Some(prev_item) = items.get_mut(prev_idx)
         {
             prev_item.duplicate_of_next = true;
         }
-        prev_active = Some((i, cur_hash));
+        prev_active = Some(i);
     }
 }
 
