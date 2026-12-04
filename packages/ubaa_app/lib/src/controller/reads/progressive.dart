@@ -205,7 +205,7 @@ mixin ControllerProgressive on ControllerState {
       FeatureReadTask? task;
       try {
         final start = await _startScheduledFeatureRead(
-          backend,
+          backend as ProgressiveReadBackend,
           feature,
           requestQuery,
           scope,
