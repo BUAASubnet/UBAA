@@ -1,7 +1,9 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:test/test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+
 import 'widget_example.dart';
 
 void main() {
@@ -277,6 +279,45 @@ void main() {
       jsonEncode(jsonDecode(file.readAsStringSync())),
       jsonEncode(widgetFixture()),
     );
+  });
+  test('周表链接保留指定学期和周次，不通过日期猜测学期', () {
+    final link = Uri(
+      scheme: 'ubaa',
+      host: 'widget',
+      path: '/open',
+      queryParameters: {
+        'owner': owner,
+        'target': 'schedule',
+        'term': '合成学期 2026-1',
+        'week': '6',
+      },
+    ).toString();
+    final target = parseWidgetLaunch(link, owner: owner);
+    expect(target, isNotNull);
+    expect(target!.target, 'schedule');
+    expect(target.navigation!.feature, FeatureId.schedule);
+    expect(target.navigation!.query.view, FeatureQueryView.scheduleWeek);
+    expect(target.navigation!.query.term, '合成学期 2026-1');
+    expect(target.navigation!.query.week, 6);
+    expect(parseWidgetLaunch(link, owner: '另一个账号'), isNull);
+    for (final suffix in [
+      'term=合成学期',
+      'week=6',
+      'term=&week=6',
+      'term=合成学期&week=0',
+      'term=合成学期&week=-1',
+      'term=合成学期&week=1.5',
+      'term=合成学期&week=6&date=2026-11-16',
+    ]) {
+      expect(
+        parseWidgetLaunch(
+          'ubaa://widget/open?owner=${Uri.encodeQueryComponent(owner)}&target=schedule&$suffix',
+          owner: owner,
+        ),
+        isNull,
+        reason: suffix,
+      );
+    }
   });
   test('组件链接只接受当前账号的已知目标和精确参数', () {
     final prefix =

@@ -1,6 +1,6 @@
 package cn.edu.ubaa.ubaa_flutter.widgets
 
-// 绘制结构来自冻结UBAA旧版，MIT许可；仅替换本地模型与java.time日期适配。
+// 绘制结构来自冻结 UBAA 旧版，MIT 许可。
 
 import android.content.Context
 import android.content.res.Configuration
@@ -13,151 +13,186 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
+import android.util.TypedValue
 import androidx.core.graphics.ColorUtils
 import cn.edu.ubaa.ubaa_flutter.R
 import java.time.LocalDate
+import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 internal const val WEEK_BITMAP_PIXEL_LIMIT = 1_500_000
+internal const val WEEK_HEADER_PIXEL_LIMIT = 80_000
+internal const val WEEK_ROW_PIXEL_LIMIT = 160_000
 
-internal fun weekGridSize(context: Context, widthDp: Int, heightDp: Int): android.util.Size {
-    val resources = context.resources
-    val density = resources.displayMetrics.density
-    val padding = resources.getDimensionPixelSize(R.dimen.widget_padding)
-    val header = resources.getDimensionPixelSize(R.dimen.widget_week_header_height)
-    val widthPx = ((widthDp * density).roundToInt() - 2 * padding).coerceAtLeast(1)
-    val heightPx = ((heightDp * density).roundToInt() - 2 * padding - header).coerceAtLeast(1)
-    return android.util.Size(widthPx, heightPx)
-}
+private val weekdays = listOf("一", "二", "三", "四", "五", "六", "日")
 
-/** 原生 Canvas 按位图预算绘制七天网格。 */
-internal fun renderScheduleWidget(
-    context: Context,
-    week: WidgetWeek,
-    widthDp: Int,
-    heightDp: Int,
-    pixelBudget: Int = WEEK_BITMAP_PIXEL_LIMIT,
-): Bitmap {
-    val resources = context.resources
-    val density = resources.displayMetrics.density
-    val size = weekGridSize(context, widthDp, heightDp)
-    val reduction = sqrt(pixelBudget / (size.width.toDouble() * size.height)).coerceAtMost(1.0)
-    val bitmapWidth = (size.width * reduction).toInt().coerceIn(1, pixelBudget)
-    val bitmapHeight = (size.height * reduction).toInt().coerceIn(1, pixelBudget / bitmapWidth)
-    val bitmap = Bitmap.createBitmap(bitmapWidth, bitmapHeight, Bitmap.Config.ARGB_8888)
-    bitmap.density = Bitmap.DENSITY_NONE
-    val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    val width = size.width / density
-    val height = size.height / density
-    val canvas = Canvas(bitmap)
-    canvas.scale(bitmap.width / width, bitmap.height / height)
-    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
-    val text =
-        TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = context.getColor(R.color.widget_ink)
-            textSize = 10f
+/** 表头与每节切片使用相同的实际像素坐标。 */
+internal class WeekGrid(context: Context, widthDp: Int) {
+    private val resources = context.resources
+    private val density = resources.displayMetrics.density
+    private val dark = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK ==
+        Configuration.UI_MODE_NIGHT_YES
+    private val width = ((widthDp * density).roundToInt() -
+        2 * resources.getDimensionPixelSize(R.dimen.widget_week_padding)).coerceAtLeast(8)
+    private val gap = density
+    private val axis = textPaint(10f, context.getColor(R.color.widget_ink)).apply {
+        textAlign = Paint.Align.CENTER
+    }
+    private val courseText = textPaint(
+        11f, if (dark) Color.rgb(245, 247, 250) else Color.rgb(31, 41, 56),
+    )
+    private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val left = (axis.measureText("00:00") + 6 * gap).coerceAtMost(width / 3f)
+    private val column = (width - left) / 7f
+    private val lineHeight = ceil(axis.fontSpacing)
+    internal val rowHeight = ceil(maxOf(52 * density, 3 * lineHeight + 4 * gap)).toInt()
+
+    private fun textPaint(sp: Float, ink: Int) = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = ink
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, sp, resources.displayMetrics)
+    }
+
+    private fun image(height: Int, pixelLimit: Int, sampleHeight: Boolean = false, draw: (Canvas) -> Unit): Bitmap {
+        val reduction = sqrt(pixelLimit / (width.toDouble() * height)).coerceAtMost(1.0)
+        val outputHeight = if (sampleHeight) (height * reduction).toInt().coerceAtLeast(1) else height
+        val sampleWidth = minOf(width, pixelLimit / outputHeight).coerceAtLeast(1)
+        val outputWidth = if (sampleHeight) minOf(sampleWidth, (width * reduction).toInt().coerceAtLeast(1)) else sampleWidth
+        val bitmap = Bitmap.createBitmap(outputWidth, outputHeight, Bitmap.Config.ARGB_8888)
+        bitmap.density = Bitmap.DENSITY_NONE
+        val canvas = Canvas(bitmap)
+        canvas.scale(bitmap.width.toFloat() / width, bitmap.height.toFloat() / height)
+        draw(canvas)
+        return bitmap
+    }
+
+    private fun labels(canvas: Canvas, values: List<String>, x: Float, top: Float) {
+        values.forEachIndexed { index, value ->
+            canvas.drawText(value, x, top - axis.ascent() + index * lineHeight, axis)
         }
-    val courses = week.arrangedList
-    val times = week.times
-    val periods = times.size
-    val left = 38f
-    val top = 30f
-    val column = (width - left) / 7f
-    val row = (height - top) / periods
-    val start = LocalDate.parse(week.startDate)
-    listOf("一", "二", "三", "四", "五", "六", "日").forEachIndexed { index, day ->
-        val center = left + column * (index + 0.5f)
-        text.textAlign = Paint.Align.CENTER
-        canvas.drawText("周$day", center, 11f, text)
-        canvas.drawText(start.plusDays(index.toLong()).toString().substring(5), center, 25f, text)
     }
-    paint.color = if (dark) 0x1AFFFFFF else 0x12000000
-    for (i in 0..periods) canvas.drawLine(
-        left,
-        top + i * row,
-        width.toFloat(),
-        top + i * row,
-        paint,
-    )
-    for (i in 0..7) canvas.drawLine(
-        left + i * column,
-        top,
-        left + i * column,
-        height.toFloat(),
-        paint,
-    )
-    times.forEachIndexed { i, slot ->
-        val y = top + i * row
-        text.textSize = 8f
-        canvas.drawText(slot.section.toString(), 5f, y + row * 0.6f, text)
-        text.textSize = 7f
-        canvas.drawText(slot.start ?: "--:--", 25f, y + row * 0.42f, text)
-        canvas.drawText(slot.end ?: "--:--", 25f, y + row * 0.92f, text)
-    }
-    text.textSize = 10f
-    text.textAlign = Paint.Align.LEFT
-    courses
-        .groupBy { it.dayOfWeek }
-        .forEach { (day, items) ->
-            if (day == null || day !in 1..7) return@forEach
-            val sorted = items.sortedWith(compareBy({ it.beginSection }, { it.endSection }))
-            // 同时段的课程并排摆放，避免卡片互相覆盖。
-            val lanes = mutableListOf<Int>()
-            val placed =
-                sorted.map { course ->
-                    val begin = course.beginSection ?: 1
-                    var lane = lanes.indexOfFirst { it < begin }
-                    if (lane < 0) {
-                        lane = lanes.size
-                        lanes.add(0)
-                    }
-                    lanes[lane] = course.endSection ?: begin
-                    course to lane
+
+    fun header(week: WidgetWeek, pixelLimit: Int = WEEK_HEADER_PIXEL_LIMIT): Bitmap {
+        val monday = LocalDate.parse(week.startDate)
+        val dates = weekdays.indices.map { monday.plusDays(it.toLong()) }
+        val fullDates = dates.map { "${it.monthValue}/${it.dayOfMonth}" }
+        val compact = fullDates.any { axis.measureText(it) > column - gap }
+        val months = if (dates.last().month == monday.month) "${monday.monthValue}月"
+            else "${monday.monthValue}/${dates.last().monthValue}"
+        val height = ceil(2 * lineHeight + 3 * gap).toInt()
+        return image(height, pixelLimit) { canvas ->
+            labels(canvas, if (compact) listOf("时间", months) else listOf("时间"), left / 2f, gap)
+            dates.forEachIndexed { day, date ->
+                val dayLabel = "周${weekdays[day]}".let {
+                    if (axis.measureText(it) <= column - gap) it else weekdays[day]
                 }
-            val laneWidth = column / lanes.size.coerceAtLeast(1)
-            placed.forEach { (course, lane) ->
-                val begin = (course.beginSection ?: 1).coerceIn(1, periods)
-                val end = (course.endSection ?: begin).coerceIn(begin, periods)
-                val rect =
-                    RectF(
-                        left + (day - 1) * column + lane * laneWidth + 1f,
-                        top + (begin - 1) * row + 1f,
-                        left + (day - 1) * column + (lane + 1) * laneWidth - 1f,
-                        top + end * row - 1f,
-                    )
-                paint.color = courseTint(course.courseName, dark)
-                text.color = if (dark) Color.rgb(245, 247, 250) else Color.rgb(31, 41, 56)
-                canvas.drawRoundRect(rect, 4f, 4f, paint)
-                val label =
-                    "${course.courseName}\n${course.beginTime.orEmpty()}\n${course.placeName.orEmpty()}"
-                val textWidth = (rect.width() - 4).toInt().coerceAtLeast(1)
-                val maxLines = ((rect.height() - 4) / 12f).toInt().coerceAtLeast(1)
-                val layout =
-                    StaticLayout.Builder.obtain(label, 0, label.length, text, textWidth)
-                        .setAlignment(Layout.Alignment.ALIGN_CENTER)
-                        .setIncludePad(false)
-                        .setMaxLines(maxLines)
-                        .setEllipsize(TextUtils.TruncateAt.END)
-                        .build()
-                canvas.save()
-                canvas.clipRect(rect)
-                canvas.translate(rect.left + 2, rect.top + 2)
-                layout.draw(canvas)
-                canvas.restore()
+                val dateLabel = if (compact) date.dayOfMonth.toString() else fullDates[day]
+                labels(canvas, listOf(dayLabel, dateLabel), left + (day + 0.5f) * column, gap)
             }
         }
-    if (courses.isEmpty()) {
-        text.textSize = 14f
-        text.textAlign = Paint.Align.CENTER
-        canvas.drawText(
-            "本周没有已安排课程",
-            width / 2f,
-            height / 2f,
-            text,
-        )
     }
-    return bitmap
+
+    inner class Rows(week: WidgetWeek) {
+        private val times = week.times.sortedBy { it.section }
+        private val courses = List(times.size) { mutableListOf<CourseCard>() }
+        val count: Int get() = times.size
+        val height: Int get() = rowHeight
+
+        init {
+            week.arrangedList.filter { (it.dayOfWeek ?: 0) in 1..7 }.groupBy { it.dayOfWeek!! }.forEach { (day, items) ->
+                val spans = items.map(::span).sortedBy { it.first }
+                var index = 0
+                while (index < spans.size) {
+                    val lanes = mutableListOf<Int>()
+                    val placed = mutableListOf<Pair<Span, Int>>()
+                    var groupEnd = spans[index].last
+                    while (index < spans.size && spans[index].first <= groupEnd) {
+                        val span = spans[index++]
+                        val available = lanes.indexOfFirst { it < span.first }
+                        val lane = if (available < 0) lanes.size.also { lanes.add(span.last) } else available
+                        lanes[lane] = span.last
+                        groupEnd = maxOf(groupEnd, span.last)
+                        placed.add(span to lane)
+                    }
+                    val laneWidth = column / lanes.size
+                    placed.forEach { (span, lane) ->
+                        val x = left + (day - 1) * column + lane * laneWidth
+                        val inset = minOf(gap, laneWidth / 6f)
+                        val rect = RectF(
+                            x + inset, span.first * rowHeight + gap,
+                            x + laneWidth - inset, (span.last + 1) * rowHeight - gap,
+                        )
+                        val card = CourseCard(span.course, rect)
+                        for (row in span.first..span.last) courses[row].add(card)
+                    }
+                }
+            }
+        }
+
+        private fun span(course: WidgetCourse): Span {
+            val first = course.beginSection ?: course.beginTime?.let { begin ->
+                times.firstOrNull { it.start?.trimStart('0') == begin.trimStart('0') }?.section
+            } ?: times.first().section
+            val last = course.endSection ?: course.endTime?.let { end ->
+                times.lastOrNull { it.end?.trimStart('0') == end.trimStart('0') }?.section
+            } ?: first
+            val from = times.indexOfFirst { it.section >= first }.let { if (it < 0) times.lastIndex else it }
+            val to = times.indexOfLast { it.section <= last }.coerceAtLeast(from)
+            return Span(course, from, to)
+        }
+
+        fun section(position: Int): Int = times[position].section
+
+        fun description(position: Int): String {
+            val slot = times[position]
+            return buildString {
+                append("第${slot.section}节 ${slot.start ?: "--:--"} 至 ${slot.end ?: "--:--"}")
+                courses[position].forEach { card ->
+                    if (length >= 1024) return@buildString
+                    val course = card.course
+                    append("；周${weekdays[course.dayOfWeek!! - 1]} ${course.courseName.take(120)}")
+                    course.placeName?.let { append(" ${it.take(80)}") }
+                }
+            }
+        }
+
+        fun bitmap(position: Int, collectionPixelLimit: Int? = null): Bitmap {
+            val slot = times[position]
+            return image(rowHeight, collectionPixelLimit ?: WEEK_ROW_PIXEL_LIMIT, sampleHeight = collectionPixelLimit != null) { canvas ->
+                labels(canvas, listOf("第${slot.section}节", slot.start ?: "--:--", slot.end ?: "--:--"),
+                    left / 2f, (rowHeight - 3 * lineHeight) / 2f)
+                canvas.translate(0f, -position.toFloat() * rowHeight)
+                courses[position].forEach { card ->
+                    val rect = card.rect
+                    fill.color = card.tint
+                    canvas.drawRoundRect(rect, 4 * gap, 4 * gap, fill)
+                    canvas.save()
+                    canvas.clipRect(rect)
+                    canvas.translate(rect.left + gap, rect.top + gap)
+                    card.label.draw(canvas)
+                    canvas.restore()
+                }
+            }
+        }
+    }
+
+    private data class Span(val course: WidgetCourse, val first: Int, val last: Int)
+
+    private inner class CourseCard(val course: WidgetCourse, val rect: RectF) {
+        val tint = courseTint(course.courseName, dark)
+        val label: StaticLayout by lazy {
+            val label = listOfNotNull(course.courseName, course.beginTime, course.placeName)
+                .filter { it.isNotBlank() }.joinToString("\n")
+            val lines = ((rect.height() - 2 * gap) / courseText.fontSpacing).toInt().coerceAtLeast(1)
+            val width = (rect.width() - 2 * gap).toInt().coerceAtLeast(1)
+            StaticLayout.Builder.obtain(label, 0, label.length, courseText, width)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setIncludePad(false)
+                .setMaxLines(lines)
+                .setEllipsize(TextUtils.TruncateAt.END)
+                .build()
+        }
+    }
 }
 
 private val courseHues = floatArrayOf(

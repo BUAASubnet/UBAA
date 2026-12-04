@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -65,6 +66,10 @@ void main() {
       final times = week['times'] as List;
       expect(times.first['start'], '08:00');
       expect(times.last['end'], '22:15');
+      final launch = parseWidgetLaunch(week['link'] as String, owner: 'owner');
+      expect(launch?.navigation?.query.term, value.semesters.single['term']);
+      expect(launch?.navigation?.query.week, week['number']);
+      expect(launch?.navigation?.query.view, FeatureQueryView.scheduleWeek);
     }
     expect(value.toJson().toString(), contains('合成课程'));
     expect(

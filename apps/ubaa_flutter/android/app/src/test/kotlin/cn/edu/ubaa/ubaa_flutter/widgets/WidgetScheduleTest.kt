@@ -129,6 +129,20 @@ class WidgetScheduleTest {
         listOf(WidgetSemester("term", "", listOf(week(1, "2026-09-28"), week(2, "2026-10-05"))))
 
     @Test
+    fun 翻周不跳过缺少的节次或自然周() {
+        val first = week(1, "2026-09-28")
+        val next = week(2, "2026-10-05")
+        val missing = week(4, "2026-10-19")
+        val semester = WidgetSemester("term", "", listOf(first, next, missing))
+        assertEquals(next, SelectedWeek(semester, first).adjacent(1))
+        assertNull(SelectedWeek(semester, next).adjacent(1))
+        assertNull(SelectedWeek(semester, missing).adjacent(-1))
+        assertNull(SelectedWeek(semester, next).containing(LocalDate.parse("2026-10-14")))
+        val later = week(3, "2026-10-19")
+        assertNull(SelectedWeek(semester.copy(weeks = listOf(next, later)), next).adjacent(1))
+    }
+
+    @Test
     fun 日期覆盖和明确周次遵循旧版() {
         assertEquals(
             1,

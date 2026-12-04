@@ -1,4 +1,5 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
+
 import '../contracts/backend.dart';
 import '../contracts/offline.dart';
 
@@ -80,6 +81,7 @@ Future<ScheduleWidgetSnapshot> readScheduleWidgetSnapshot({
     agendaTerm: agendaTerm,
   );
   await _readWidgetWeekSchedules(
+    owner: owner,
     read: read,
     selectedTerms: selectedTerms,
     semesters: semesters,
@@ -116,6 +118,7 @@ Future<ScheduleWidgetSnapshot> readScheduleWidgetSnapshot({
 }
 
 Future<void> _readWidgetWeekSchedules({
+  required String owner,
   required Future<CachedFeatureProjection?> Function(FeatureQuery) read,
   required List<
     ({_TermWidgetCandidate candidate, List<_ParsedWidgetWeek> weeks})
@@ -145,6 +148,7 @@ Future<void> _readWidgetWeekSchedules({
       : await Future.wait(weekReads);
   for (var t = 0; t < selectedTerms.length; t++) {
     final semester = _exportWidgetSemester(
+      owner,
       selectedTerms[t],
       schedules,
       slices[t],
@@ -354,6 +358,7 @@ List<_ParsedWidgetWeek>? _parseWidgetWeeks(
 }
 
 Map<String, Object?>? _exportWidgetSemester(
+  String owner,
   ({_TermWidgetCandidate candidate, List<_ParsedWidgetWeek> weeks}) item,
   List<CachedFeatureProjection?> schedules,
   ({int start, int length}) slice,
@@ -392,6 +397,11 @@ Map<String, Object?>? _exportWidgetSemester(
     );
     exported.add({
       'number': parsed.week.number,
+      'link': widgetLink(
+        owner,
+        'schedule',
+        scheduleWeek: (term: item.candidate.code, number: parsed.week.number),
+      ),
       'name': parsed.title,
       'start': _day(parsed.start),
       'end': _day(parsed.end),

@@ -23,6 +23,7 @@ internal data class WidgetWeek(
     val endDate: String,
     val arrangedList: List<WidgetCourse>,
     val times: List<WidgetTime>,
+    val launchLink: String? = null,
 )
 
 internal data class WidgetSemester(
@@ -55,7 +56,17 @@ internal data class WidgetSnapshot(
     }
 }
 
-internal data class SelectedWeek(val semester: WidgetSemester, val week: WidgetWeek)
+internal data class SelectedWeek(val semester: WidgetSemester, val week: WidgetWeek) {
+    fun adjacent(step: Int): WidgetWeek? {
+        val start = LocalDate.parse(week.startDate).plusWeeks(step.toLong()).toString()
+        return semester.weeks.firstOrNull {
+            it.serialNumber == week.serialNumber + step && it.startDate == start
+        }
+    }
+
+    fun containing(date: LocalDate): WidgetWeek? =
+        semester.weeks.firstOrNull { date.toString() in it.startDate..it.endDate }
+}
 
 internal fun parseWidgetSnapshot(raw: JSONObject): WidgetSnapshot {
     val version = raw.opt("version")
@@ -122,6 +133,9 @@ internal fun parseWidgetSnapshot(raw: JSONObject): WidgetSnapshot {
                             end.toString(),
                             classes,
                             slots,
+                            (week.opt("link") as? String)?.takeIf {
+                                it.length <= 4096 && it.startsWith(WIDGET_LINK_PREFIX)
+                            },
                         )
                     }
                     .sortedBy { it.serialNumber }

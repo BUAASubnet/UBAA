@@ -48,7 +48,7 @@ class WidgetStoreTest {
                     val selected = (publication as? WidgetPublication.Available)?.snapshot?.let {
                         selectSavedScheduleWeek(it.semesters, LocalDate.of(2026, 11, 16))
                     }
-                    val views = renderWeek(isolated, 1, publication, selected, 360, 380)
+                    val views = renderWeek(isolated, 1, publication, selected, 360)
                     val card = views.apply(isolated, FrameLayout(isolated))
                     assertEquals("还没有课表", card.findViewById<TextView>(R.id.widget_message).text)
                     assertEquals(View.GONE, card.findViewById<View>(R.id.widget_grid).visibility)
@@ -81,11 +81,17 @@ class WidgetStoreTest {
         )
         val bytes = java.io.File(context.noBackupFilesDir, "schedule-widgets.enc").readBytes()
         assertFalse(String(bytes, Charsets.ISO_8859_1).contains(owner))
+        val originalGeneration = WidgetStore.accountGeneration
+        WidgetStore.begin(context, owner)
+        assertSame(originalGeneration, WidgetStore.accountGeneration)
         val b = WidgetStore.begin(context, "synthetic-b")
+        val replacementGeneration = WidgetStore.accountGeneration
+        assertNotSame(originalGeneration, replacementGeneration)
         assertFalse(WidgetStore.publish(context, a, snapshot(owner)))
         assertNull(WidgetStore.read(context)!!.optJSONObject("snapshot"))
         assertTrue(WidgetStore.publish(context, b, snapshot("synthetic-b")))
         WidgetStore.begin(context, null)
+        assertNotSame(replacementGeneration, WidgetStore.accountGeneration)
         assertNull(WidgetStore.read(context))
         assertFalse(java.io.File(context.noBackupFilesDir, "schedule-widgets.enc").exists())
     }

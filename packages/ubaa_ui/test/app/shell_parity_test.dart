@@ -1,10 +1,13 @@
 import 'dart:async';
+
 import 'package:clock/clock.dart';
+
 import '../agenda/flow_test.dart' show opened;
 import '../agenda/support.dart';
 import '../agenda/view/view_modes_test.dart' show at;
 import '../support/home_shell_harness.dart';
 import '../support/home_todos.dart';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -15,6 +18,7 @@ import 'package:ubaa_ui/src/features/agenda/view.dart';
 import 'package:ubaa_ui/src/features/grades/detail_view.dart'
     show GradesDetailView;
 import 'package:ubaa_ui/src/shared/dialogs/sheet.dart' show UiSheetBody;
+
 import '../support/navigation.dart' show openUtility;
 
 void main() {
@@ -78,6 +82,31 @@ void main() {
       expect(queries.first.week, navigation.week);
     });
   }
+  testWidgets('周表组件直接打开指定学期和周次，不重新按日期选周', (tester) async {
+    final queries = <FeatureQuery>[];
+    await mount(tester, queries: queries);
+    for (final (term, week) in [('20261', 6), ('20252', 3)]) {
+      final target = parseWidgetLaunch(
+        'ubaa://widget/open?owner=fixture&target=schedule&term=$term&week=$week',
+        owner: 'fixture',
+      );
+      expect(target, isNotNull);
+      await tester
+          .state<WidgetNavigationState>(find.byType(UbaaMainShell))
+          .openWidget(
+            target!,
+            (_) async => fail('精确周链接不应重新选择日期对应的学期'),
+            () => true,
+          );
+      await tester.pumpAndSettle();
+      expect(queries.last.term, term);
+      expect(queries.last.week, week);
+      expect(
+        find.widgetWithText(AppBar, FeatureId.schedule.title),
+        findsOneWidget,
+      );
+    }
+  });
   testWidgets('组件日程日期只使用一次，切回日程时显示今天', (tester) async {
     await mount(tester, homeClock: Clock.fixed(DateTime.utc(2026, 11, 16, 1)));
     final shell = tester.state<WidgetNavigationState>(

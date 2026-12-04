@@ -1,6 +1,7 @@
 package cn.edu.ubaa.ubaa_flutter.widgets
 
 import android.app.PendingIntent
+import android.appwidget.AppWidgetHostView
 import android.appwidget.AppWidgetManager
 import android.content.ComponentName
 import android.content.Context
@@ -9,12 +10,16 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.drawable.BitmapDrawable
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Parcel
 import android.view.View
 import android.view.ViewGroup
+import android.widget.BaseAdapter
 import android.widget.FrameLayout
 import android.widget.ImageView
+import android.widget.ListView
 import android.widget.RemoteViews
 import android.widget.TextView
 import androidx.test.platform.app.InstrumentationRegistry
@@ -49,18 +54,23 @@ class WidgetRenderTest {
     private fun fixture() = instrumentation.context.assets.open("snapshot_v2.json")
         .bufferedReader().use { JSONObject(it.readText()) }
 
-    private fun context(dark: Boolean): Context {
+    private fun context(dark: Boolean, fontScale: Float = 1f): Context {
         val config = Configuration(target.resources.configuration)
         config.uiMode = (config.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
             if (dark) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
-        config.fontScale = 1f
+        config.fontScale = fontScale
         return target.createConfigurationContext(config)
     }
 
     private fun inflate(context: Context, views: RemoteViews, width: Int, height: Int): FrameLayout {
-        val frame = FrameLayout(context)
+        val frame = if (Build.VERSION.SDK_INT >= 35) AppWidgetHostView(context) else FrameLayout(context)
         frame.addView(views.apply(context, frame), FrameLayout.LayoutParams(-1, -1))
-        val density = context.resources.displayMetrics.density
+        layoutFrame(frame, width, height)
+        return frame
+    }
+
+    private fun layoutFrame(frame: FrameLayout, width: Int, height: Int) {
+        val density = frame.resources.displayMetrics.density
         val widthPx = (width * density).roundToInt()
         val heightPx = (height * density).roundToInt()
         frame.measure(
@@ -68,7 +78,6 @@ class WidgetRenderTest {
             View.MeasureSpec.makeMeasureSpec(heightPx, View.MeasureSpec.EXACTLY),
         )
         frame.layout(0, 0, widthPx, heightPx)
-        return frame
     }
 
     private fun visibleLabels(view: View): List<String> = when {
@@ -81,12 +90,68 @@ class WidgetRenderTest {
         else -> emptyList()
     }
 
-    private fun orientationContext(orientation: Int): Context = target.createConfigurationContext(
-        Configuration(target.resources.configuration).apply { this.orientation = orientation },
+    private fun orientationContext(orientation: Int, fontScale: Float = 1f): Context = target.createConfigurationContext(
+        Configuration(target.resources.configuration).apply {
+            this.orientation = orientation
+            this.fontScale = fontScale
+        },
     )
 
     @Test
-    fun 横竖周课表按面积共享位图上限() {
+    fun 四乘二周课表只在表头下方滚动() {
+        val context = context(false)
+        val snapshot = parseWidgetSnapshot(fixture())
+        val selected = selectSavedScheduleWeek(snapshot.semesters, date)!!
+        val week = selected.week.copy(times = selected.week.times + (3..14).map { WidgetTime(it, "21:30", "22:15") })
+        val grid = WeekGrid(context, 250)
+        val rows = grid.Rows(week)
+        val publication = WidgetPublication.Available(snapshot)
+        val displayed = selected.copy(week = week)
+        val frame = inflate(context, renderWeek(context, 42, publication, displayed, 250), 250, 110)
+        val list = frame.findViewById<ListView>(R.id.widget_grid)
+        val header = frame.findViewById<View>(R.id.widget_week_dates)
+        val title = frame.findViewById<View>(R.id.widget_title)
+        val headerTop = header.top
+        assertEquals(0, list.dividerHeight)
+        assertTrue(list.height > 0)
+        assertTrue(title.bottom <= headerTop)
+        assertEquals(header.bottom, frame.findViewById<View>(R.id.widget_week_body).top + list.top)
+        val link = weekWidgetLink(snapshot.owner, selected.semester.termCode, week)
+        if (Build.VERSION.SDK_INT < 35) fillWeekRows(list, rows, link)
+        layoutFrame(frame, 250, 110)
+        assertEquals(0, list.firstVisiblePosition)
+        assertTrue(list.canScrollVertically(1))
+        list.setSelection(13)
+        layoutFrame(frame, 250, 110)
+        assertEquals(13, list.lastVisiblePosition)
+        val last = list.getChildAt(list.childCount - 1).findViewById<View>(R.id.widget_week_row)
+        assertEquals("第14节 21:30 至 22:15", last.contentDescription)
+        assertEquals(grid.rowHeight, last.height)
+        assertEquals(header.width, last.width)
+        assertEquals(headerTop, header.top)
+
+        renderWeek(context, 42, publication, displayed, 250, resetScroll = true).reapply(context, frame.getChildAt(0))
+        val reset = frame.findViewById<ListView>(R.id.widget_grid)
+        assertNotSame(list, reset)
+        if (Build.VERSION.SDK_INT < 35) fillWeekRows(reset, rows, link)
+        layoutFrame(frame, 250, 110)
+        assertEquals(0, reset.firstVisiblePosition)
+        assertEquals(0, reset.getChildAt(0).top)
+    }
+
+    private fun fillWeekRows(list: ListView, rows: WeekGrid.Rows, link: String) {
+        list.adapter = object : BaseAdapter() {
+            override fun getCount(): Int = rows.count
+            override fun getItem(position: Int): Int = rows.section(position)
+            override fun getItemId(position: Int): Long = getItem(position).toLong()
+            override fun hasStableIds(): Boolean = true
+            override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                renderWeekRow(parent.context, rows, position, link).apply(parent.context, parent)
+        }
+    }
+
+    @Test
+    fun 横竖周课表分别限制表头和每节位图尺寸() {
         val portrait = orientationContext(Configuration.ORIENTATION_PORTRAIT)
         val landscape = orientationContext(Configuration.ORIENTATION_LANDSCAPE)
         val snapshot = parseWidgetSnapshot(fixture())
@@ -98,24 +163,105 @@ class WidgetRenderTest {
             putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 400)
         }
         val views = renderWeeklyLayouts(portrait, WidgetPublication.Available(snapshot), selected, 42, options)
-        fun area(context: Context): Int {
-            val grid = views.apply(context, FrameLayout(context)).findViewById<ImageView>(R.id.widget_grid)
-            assertEquals(ImageView.ScaleType.FIT_CENTER, grid.scaleType)
-            val bitmap = (grid.drawable as BitmapDrawable).bitmap
-            if (context == portrait) assertTrue(bitmap.width < bitmap.height)
-            else assertTrue(bitmap.width > bitmap.height)
-            return bitmap.width * bitmap.height
+        for ((context, width) in listOf(portrait to 640, landscape to 1000)) {
+            val header = views.apply(context, FrameLayout(context)).findViewById<ImageView>(R.id.widget_week_dates)
+            assertEquals(ImageView.ScaleType.FIT_XY, header.scaleType)
+            val bitmap = (header.drawable as BitmapDrawable).bitmap
+            val limit = if (Build.VERSION.SDK_INT >= 35) minOf(WEEK_HEADER_PIXEL_LIMIT, weekBitmapLimit(portrait) / 8)
+                else WEEK_HEADER_PIXEL_LIMIT
+            val expected = WeekGrid(context, width).header(selected.week, limit)
+            assertTrue(expected.sameAs(bitmap))
+            assertTrue(bitmap.width * bitmap.height <= WEEK_HEADER_PIXEL_LIMIT)
+            val rows = WeekGrid(context, width).Rows(selected.week)
+            val row = rows.bitmap(0)
+            assertTrue(row.width * row.height <= WEEK_ROW_PIXEL_LIMIT)
         }
-        val portraitArea = area(portrait)
-        val landscapeArea = area(landscape)
-        assertTrue(portraitArea + landscapeArea <= 1_500_000)
-        val resources = portrait.resources
-        val density = resources.displayMetrics.density
-        val padding = resources.getDimensionPixelSize(R.dimen.widget_padding)
-        val header = resources.getDimensionPixelSize(R.dimen.widget_week_header_height)
-        fun originalArea(width: Int, height: Int) = ((width * density).roundToInt() - 2 * padding).toDouble() *
-            ((height * density).roundToInt() - 2 * padding - header)
-        assertEquals(originalArea(640, 900) / originalArea(1000, 400), portraitArea.toDouble() / landscapeArea, 0.01)
+    }
+
+    @Test
+    fun 新版集合在两种字号和横竖布局都传输完整三十二节() {
+        if (Build.VERSION.SDK_INT < 35) return
+        val snapshot = parseWidgetSnapshot(fixture())
+        val selected = selectSavedScheduleWeek(snapshot.semesters, date)!!
+        val times = (1..32).map { WidgetTime(it, "08:00", "08:45") }
+        val displayed = selected.copy(week = selected.week.copy(times = times))
+        val publication = WidgetPublication.Available(snapshot)
+        val options = Bundle().apply {
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 250)
+            putInt(AppWidgetManager.OPTION_APPWIDGET_MAX_WIDTH, 500)
+        }
+        for (fontScale in listOf(1f, 2f)) {
+            val portrait = orientationContext(Configuration.ORIENTATION_PORTRAIT, fontScale)
+            val landscape = orientationContext(Configuration.ORIENTATION_LANDSCAPE, fontScale)
+            val views = renderWeeklyLayouts(portrait, publication, displayed, 42, options)
+            val parcel = Parcel.obtain()
+            val copy = try {
+                views.writeToParcel(parcel, 0)
+                assertTrue(parcel.dataSize() < 512 * 1024)
+                parcel.setDataPosition(0)
+                RemoteViews.CREATOR.createFromParcel(parcel)
+            } finally {
+                parcel.recycle()
+            }
+            var pixels = 0
+            for ((context, width) in listOf(portrait to 250, landscape to 500)) {
+                val frame = inflate(context, copy, width, 152)
+                val header = frame.findViewById<ImageView>(R.id.widget_week_dates)
+                (header.drawable as BitmapDrawable).bitmap.let { pixels += it.width * it.height }
+                val list = frame.findViewById<ListView>(R.id.widget_grid)
+                assertEquals(32, list.adapter.count)
+                assertTrue(list.height > 0)
+                for (position in 0 until list.adapter.count) {
+                    val row = list.adapter.getView(position, null, list).findViewById<ImageView>(R.id.widget_week_row)
+                    val bitmap = (row.drawable as BitmapDrawable).bitmap
+                    pixels += bitmap.width * bitmap.height
+                }
+                list.setSelection(31)
+                layoutFrame(frame, width, 152)
+                val last = list.getChildAt(list.childCount - 1).findViewById<View>(R.id.widget_week_row)
+                assertEquals("第32节 08:00 至 08:45", last.contentDescription)
+                assertEquals(WeekGrid(context, width).rowHeight, last.height)
+            }
+            assertTrue(pixels <= weekBitmapLimit(portrait))
+        }
+    }
+
+    @Test
+    fun 周次点击带上账户学期并兼容旧快照() {
+        val raw = fixture()
+        val snapshot = parseWidgetSnapshot(raw)
+        val selected = selectSavedScheduleWeek(snapshot.semesters, date)!!
+        val term = "测试学期 & A"
+        val link = weekWidgetLink(snapshot.owner, term, selected.week)
+        val uri = Uri.parse(link)
+        assertEquals(setOf("owner", "target", "term", "week"), uri.queryParameterNames)
+        assertEquals(snapshot.owner, uri.getQueryParameter("owner"))
+        assertEquals("schedule", uri.getQueryParameter("target"))
+        assertEquals(term, uri.getQueryParameter("term"))
+        assertEquals(selected.week.serialNumber.toString(), uri.getQueryParameter("week"))
+
+        val projected = raw.getJSONArray("semesters").getJSONObject(0).getJSONArray("weeks").getJSONObject(0)
+        val publishedLink = weekWidgetLink(snapshot.owner, selected.semester.termCode, selected.week)
+        projected.put("link", publishedLink)
+        val updated = parseWidgetSnapshot(raw).semesters.single().weeks.single()
+        assertEquals(publishedLink, updated.launchLink)
+        assertEquals(publishedLink, weekWidgetLink(snapshot.owner, selected.semester.termCode, updated))
+
+        val click = weekRowOpenIntent(target, 42)
+        assertNotEquals(click.data, weekRowOpenIntent(target, 43).data)
+        val adapter = weekRowsIntent(target, 42, landscape = false)
+        assertNotEquals(adapter.data, weekRowsIntent(target, 43, landscape = false).data)
+        assertNotEquals(adapter.data, weekRowsIntent(target, 42, landscape = true).data)
+        assertNull(adapter.data?.query)
+        val service = target.packageManager.getServiceInfo(requireNotNull(adapter.component), 0)
+        assertFalse(service.exported)
+        assertEquals("android.permission.BIND_REMOTEVIEWS", service.permission)
+        assertFalse(click.hasExtra(WIDGET_LINK))
+        click.fillIn(Intent().putExtra(WIDGET_LINK, publishedLink), 0)
+        assertEquals(ComponentName(target, MainActivity::class.java), click.component)
+        val inbox = WidgetLaunchInbox()
+        assertNull(inbox.receive(click))
+        assertEquals(publishedLink, inbox.take())
     }
 
     @Test
@@ -218,7 +364,7 @@ class WidgetRenderTest {
             Triple(TodayScheduleWidgetProvider::class.java, "接下来", 2 to 2),
             Triple(UpcomingScheduleWidgetProvider::class.java, "今天", 4 to 2),
             Triple(TodoWidgetProvider::class.java, "待办", 2 to 2),
-            Triple(ScheduleWidgetProvider::class.java, "周课表", 4 to 4),
+            Triple(ScheduleWidgetProvider::class.java, "周课表", 4 to 2),
         )
         assertEquals(expected.size, providers.size)
         expected.forEach { (receiver, label, cells) ->
@@ -279,10 +425,10 @@ class WidgetRenderTest {
             Layout("today", "three_rows", 360, 170) { context, state -> renderToday(context, 2, state.publication, state.now, 3) },
             Layout("todo", "small", 170, 170) { context, state -> renderTodo(context, 3, state.publication, state.now, true) },
             Layout("todo", "medium", 360, 170) { context, state -> renderTodo(context, 3, state.publication, state.now, false) },
-            Layout("week", "grid", 360, 380) { context, state ->
+            Layout("week", "grid", 360, 160) { context, state ->
                 val selected = (state.publication as? WidgetPublication.Available)
                     ?.let { selectSavedScheduleWeek(it.snapshot.semesters, date) }
-                renderWeek(context, 4, state.publication, selected, 360, 380)
+                renderWeek(context, 4, state.publication, selected, 360, currentEnabled = selected?.containing(date) != null)
             },
         )
         val output = File(requireNotNull(target.getExternalFilesDir(null)), "widget_renders").apply { mkdirs() }
@@ -292,6 +438,13 @@ class WidgetRenderTest {
                 for (scenario in scenarios) {
                     val file = File(output, "${layout.component}_${layout.name}_${scenario.name}_${if (dark) "dark" else "light"}.png")
                     val frame = inflate(context, layout.render(context, scenario), layout.width, layout.height)
+                    if (layout.component == "week" && scenario.publication is WidgetPublication.Available) {
+                        val snapshot = scenario.publication.snapshot
+                        val selected = selectSavedScheduleWeek(snapshot.semesters, date)!!
+                        fillWeekRows(frame.findViewById(R.id.widget_grid), WeekGrid(context, layout.width).Rows(selected.week),
+                            weekWidgetLink(snapshot.owner, selected.semester.termCode, selected.week))
+                        layoutFrame(frame, layout.width, layout.height)
+                    }
                     val labels = visibleLabels(frame)
                     assertTrue(file.name, labels.isNotEmpty())
                     assertScenario(layout, scenario, labels)
@@ -342,7 +495,7 @@ class WidgetRenderTest {
     }
 
     @Test
-    fun 缺表和过期仅降级对应卡面且周网格按像素绘制() {
+    fun 缺表和过期仅降级对应卡面() {
         val context = context(false)
         val snapshot = parseWidgetSnapshot(fixture())
         val missingTables = WidgetPublication.Available(snapshot.copy(upNext = null, today = null, todo = null))
@@ -356,19 +509,32 @@ class WidgetRenderTest {
             assertEquals(listOf("今天", "需要更新", "打开 UBAA 更新"), visibleLabels(today))
             assertEquals(listOf("待办", "打开 UBAA 更新"), visibleLabels(todo))
         }
+    }
+
+    @Test
+    fun 跨节和重叠课程连续绘制并适配深色和大字号() {
+        val context = context(false)
+        val snapshot = parseWidgetSnapshot(fixture())
         val selected = selectSavedScheduleWeek(snapshot.semesters, date)!!
-        val light = renderScheduleWidget(context, selected.week, 360, 380)
-        val dark = renderScheduleWidget(context(true), selected.week, 360, 380)
-        val metrics = context.resources.displayMetrics
-        assertEquals((360 * metrics.density).roundToInt() - 2 * context.resources.getDimensionPixelSize(R.dimen.widget_padding), light.width)
-        assertEquals(light.width, dark.width)
-        assertFalse(light.sameAs(dark))
-        val large = renderScheduleWidget(context, selected.week, 2000, 2000)
-        assertTrue(large.width * large.height <= 1_500_000)
-        val week = inflate(context, renderWeek(context, 4, available, selected, 360, 380), 360, 380)
-        val grid = week.findViewById<ImageView>(R.id.widget_grid)
-        assertEquals(ImageView.ScaleType.FIT_CENTER, grid.scaleType)
-        assertEquals(light.width, (grid.drawable as BitmapDrawable).bitmap.width)
+        val original = selected.week.arrangedList.single()
+        val overlap = original.copy(courseName = "重叠课程", beginSection = 2, endSection = 2)
+        val data = selected.week.copy(arrangedList = listOf(original, overlap))
+        val light = WeekGrid(context, 360)
+        val rows = light.Rows(data)
+        val first = rows.bitmap(0)
+        val second = rows.bitmap(1)
+        assertTrue(rows.description(1).contains(original.courseName))
+        assertTrue(rows.description(1).contains(overlap.courseName))
+        assertTrue((0 until first.width).any { x ->
+            val end = first.getPixel(x, first.height - 1)
+            end != 0 && end == second.getPixel(x, 0)
+        })
+        val dark = WeekGrid(context(true), 360).Rows(data).bitmap(0)
+        assertFalse(first.sameAs(dark))
+        assertTrue(WeekGrid(context(false, fontScale = 2f), 360).rowHeight > light.rowHeight)
+        val week = inflate(context, renderWeek(
+            context, 4, WidgetPublication.Available(snapshot), selected, 360, currentEnabled = true,
+        ), 360, 160)
         assertFalse(week.findViewById<View>(R.id.widget_previous).isEnabled)
         assertFalse(week.findViewById<View>(R.id.widget_next).isEnabled)
         assertTrue(week.findViewById<View>(R.id.widget_current).isEnabled)

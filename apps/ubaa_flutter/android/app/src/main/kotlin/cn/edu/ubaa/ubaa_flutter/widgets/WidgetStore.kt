@@ -16,6 +16,9 @@ import org.json.JSONObject
 internal object WidgetStore {
     private const val ALIAS = "ubaa.schedule.widgets.v1"
     private const val LIMIT = 4 * 1024 * 1024
+    @Volatile
+    var accountGeneration = Any()
+        private set
 
     private fun file(context: Context) =
         AtomicFile(java.io.File(context.noBackupFilesDir, "schedule-widgets.enc"))
@@ -39,6 +42,7 @@ internal object WidgetStore {
             .generateKey()
 
     private fun revoke(context: Context) {
+        accountGeneration = Any()
         keyStore().deleteEntry(ALIAS)
         val target = file(context)
         target.delete()

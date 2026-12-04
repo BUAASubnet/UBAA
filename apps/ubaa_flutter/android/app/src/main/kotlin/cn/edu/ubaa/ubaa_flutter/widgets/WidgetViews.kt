@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.view.View
 import android.widget.RemoteViews
 import cn.edu.ubaa.ubaa_flutter.MainActivity
@@ -16,6 +17,9 @@ internal fun widgetOpenIntent(context: Context, link: String?): Intent =
     Intent(context, MainActivity::class.java).setAction(WIDGET_OPEN)
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         .apply { if (!link.isNullOrEmpty()) putExtra(WIDGET_LINK, link) }
+
+internal fun weekRowOpenIntent(context: Context, id: Int): Intent =
+    widgetOpenIntent(context, null).setData(Uri.parse("ubaa-widget://open-week/$id"))
 
 private fun RemoteViews.open(context: Context, target: Int, id: Int, slot: Int, link: String?) {
     setOnClickPendingIntent(
@@ -178,22 +182,43 @@ private fun RemoteViews.todoRow(context: Context, row: TodoSegment.Row) {
     line(R.id.widget_sub, row.sub)
 }
 
+internal fun weekBitmapLimit(context: Context): Int {
+    val metrics = context.resources.displayMetrics
+    val screenPixels = metrics.widthPixels.toLong() * metrics.heightPixels
+    return minOf(WEEK_BITMAP_PIXEL_LIMIT.toLong(), screenPixels).toInt().takeIf { it > 0 } ?: WEEK_BITMAP_PIXEL_LIMIT
+}
+
+@Suppress("DEPRECATION") // API 35 之前由 RemoteViewsService 按需发送位图行。
 internal fun renderWeek(
-    context: Context, id: Int, publication: WidgetPublication, selected: SelectedWeek?, width: Int, height: Int,
-    pixelBudget: Int = WEEK_BITMAP_PIXEL_LIMIT,
+    context: Context, id: Int, publication: WidgetPublication, selected: SelectedWeek?, width: Int,
+    currentEnabled: Boolean = false, landscape: Boolean = false, resetScroll: Boolean = false,
+    bitmapLimit: Int = weekBitmapLimit(context),
 ): RemoteViews = RemoteViews(context.packageName, R.layout.schedule_widget).apply {
-    open(context, R.id.widget_root, id, 0, null)
-    show(R.id.widget_grid, selected != null)
+    val owner = (publication as? WidgetPublication.Available)?.snapshot?.owner
+    val link = if (selected != null && owner != null)
+        weekWidgetLink(owner, selected.semester.termCode, selected.week) else null
+    open(context, R.id.widget_root, id, 0, link)
+    val hasWeek = selected != null && owner != null
+    if (hasWeek && resetScroll) {
+        // smoothScrollToPosition(0) 可能只露出比视窗更高的首行底部。
+        removeAllViews(R.id.widget_week_body)
+        addView(R.id.widget_week_body, RemoteViews(context.packageName, R.layout.schedule_week_list))
+    }
+    show(R.id.widget_grid, hasWeek)
+    show(R.id.widget_week_dates, hasWeek)
     val buttons = listOf(R.id.widget_previous to -1, R.id.widget_next to 1, R.id.widget_current to 0)
-    buttons.forEach { (view, _) -> show(view, selected != null) }
-    if (selected == null) {
+    buttons.forEach { (view, _) -> show(view, hasWeek) }
+    if (selected == null || owner == null || link == null) {
         setTextViewText(R.id.widget_title, context.getString(R.string.widget_week))
-        setImageViewBitmap(R.id.widget_grid, null)
+        setImageViewBitmap(R.id.widget_week_dates, null)
         scheduleMessage(context, publication, null)
     } else {
         show(R.id.widget_message, false)
         show(R.id.widget_hint, false)
         buttons.forEach { (view, step) ->
+            val enabled = if (step == 0) currentEnabled else selected.adjacent(step) != null
+            setBoolean(view, "setEnabled", enabled)
+            color(context, view, if (enabled) R.color.widget_accent else R.color.widget_tertiary)
             val intent = Intent(context, ScheduleWidgetProvider::class.java)
                 .setAction(ScheduleWidgetProvider.ACTION_WEEK)
                 .setData(Uri.parse("ubaa-widget://week/$id/$step"))
@@ -201,10 +226,31 @@ internal fun renderWeek(
                 .putExtra("step", step)
             setOnClickPendingIntent(view, PendingIntent.getBroadcast(context, id, intent, PENDING_FLAGS))
         }
-        setBoolean(R.id.widget_previous, "setEnabled", selected.week != selected.semester.weeks.first())
-        setBoolean(R.id.widget_next, "setEnabled", selected.week != selected.semester.weeks.last())
-        setTextViewText(R.id.widget_title, "${selected.week.name} · ${selected.week.startDate.substring(5)}")
-        setImageViewBitmap(R.id.widget_grid, renderScheduleWidget(context, selected.week, width, height, pixelBudget))
-        setContentDescription(R.id.widget_grid, selected.week.name)
+        val week = selected.week
+        val detail = if (week.arrangedList.isEmpty()) context.getString(R.string.widget_week_empty) else selected.semester.name
+        setTextViewText(R.id.widget_title, "${week.name} · $detail")
+        val grid = WeekGrid(context, width)
+        val headerLimit = if (Build.VERSION.SDK_INT >= 35) minOf(WEEK_HEADER_PIXEL_LIMIT, bitmapLimit / 4)
+            else WEEK_HEADER_PIXEL_LIMIT
+        val header = grid.header(week, headerLimit)
+        setImageViewBitmap(R.id.widget_week_dates, header)
+        setContentDescription(R.id.widget_week_dates, "${week.startDate} 至 ${week.endDate}")
+        open(context, R.id.widget_week_dates, id, 0, link)
+        if (Build.VERSION.SDK_INT >= 35) {
+            // 新系统可能自动转换旧服务并截断集合，直接提供受总位图预算约束的完整节次。
+            val rows = grid.Rows(week)
+            val rowLimit = (bitmapLimit - header.width * header.height) / rows.count
+            val items = RemoteViews.RemoteCollectionItems.Builder().setHasStableIds(true).setViewTypeCount(1)
+            for (position in 0 until rows.count) {
+                items.addItem(rows.section(position).toLong(), renderWeekRow(context, rows, position, link, rowLimit))
+            }
+            setRemoteAdapter(R.id.widget_grid, items.build())
+        } else {
+            setRemoteAdapter(R.id.widget_grid, weekRowsIntent(context, id, landscape))
+        }
+        val mutable = if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0
+        setPendingIntentTemplate(R.id.widget_grid, PendingIntent.getActivity(
+            context, widgetRequestCode(id, 1), weekRowOpenIntent(context, id), mutable or PendingIntent.FLAG_UPDATE_CURRENT,
+        ))
     }
 }
