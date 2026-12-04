@@ -8,7 +8,6 @@
 - 查阅用户指南、公告和下载页的仓库文件。[站点源码](site/)
 - 选择适合设备的安装包。[下载安装](https://www.ubaa.top/download)
 - 安装应用并完成首次登录。[开始使用](https://www.ubaa.top/guide/start)
-- 从旧版升级前查看变化和迁移说明。[新版变化](https://www.ubaa.top/guide/ubaa2)
 - 查阅校园功能和桌面命令模式的用法。[功能总览](https://www.ubaa.top/features/)
 - 排查登录、连接或安装问题。[常见问题](https://www.ubaa.top/tech/troubleshooting)
 - 了解数据用途、保存方式和删除渠道。[隐私政策](https://www.ubaa.top/tech/privacy-policy)

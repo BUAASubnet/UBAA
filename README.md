@@ -13,8 +13,8 @@
 [![Stars](https://img.shields.io/github/stars/BUAASubnet/UBAA?style=flat&logo=github&label=Stars)](https://github.com/BUAASubnet/UBAA/stargazers)
 [![许可证](https://img.shields.io/github/license/BUAASubnet/UBAA?label=%E8%AE%B8%E5%8F%AF%E8%AF%81)](LICENSE)
 
-![Rust](https://img.shields.io/badge/Rust-1.100.0-orange.svg?style=flat&logo=rust)
-![Flutter](https://img.shields.io/badge/Flutter-3.50.0-blue.svg?style=flat&logo=flutter)
+![Rust](https://img.shields.io/badge/Rust-1.100.1-orange.svg?style=flat&logo=rust)
+![Flutter](https://img.shields.io/badge/Flutter-3.50.1-blue.svg?style=flat&logo=flutter)
 ![Dart](https://img.shields.io/badge/Dart-3.14.0-0175C2.svg?style=flat&logo=dart)
 ![Platform](https://img.shields.io/badge/Platform-Android%20%7C%20iOS%20%7C%20HarmonyOS%20%7C%20Desktop-2fb67c.svg?style=flat)
 
@@ -47,12 +47,9 @@
 
 ## 快速开始
 
-1. 在 [Releases](https://github.com/BUAASubnet/UBAA/releases) 下载对应平台的安装包。请认准 **v2.x** 版本。
+1. 在 [Releases](https://github.com/BUAASubnet/UBAA/releases) 下载对应平台的安装包。
 2. 打开应用，用北航统一认证账号登录。连接方式选“自动”即可。
 3. 登录后进入首页，所有功能都在底部导航（手机）或侧栏（电脑）里。
-
-> [!TIP]
-> 从旧版 v1.x 升级前，请到[用户文档](docs/README.md#用户)查看新版变化。旧版的登录状态和设置不会自动迁移，需要重新登录。
 
 桌面版附带 `ubaa-cli` 命令，和图形界面共用账号与数据：
 

@@ -70,7 +70,7 @@ commit/tag、DevEco/CLI 26、SDK API 26、native SDK、Node、`ohpm`、`hvigor`�
 
 ## Dart 测试
 
-OHOS 宿主使用独立的 `pubspec.lock`（Dart 3.11.5），必须在本目录下运行测试；
+OHOS 宿主使用独立的 `pubspec.lock`（Dart 3.12.2），必须在本目录下运行测试；
 仓库根 workspace 面向官方 Flutter 3.50+，从根运行会因语言版本不同而失败：
 
 ```sh

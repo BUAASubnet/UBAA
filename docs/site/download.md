@@ -32,7 +32,7 @@ provide('useBhpan', useBhpan)
 
 <PlatformGrid />
 
-装好后按[安装与首次登录](/guide/start)开始使用。用过旧版 v1.x，请先看[从 v1.x 升级](/guide/ubaa2#upgrade)。
+装好后按[安装与首次登录](/guide/start)开始使用。
 
 ## Android {#android}
 
@@ -40,7 +40,7 @@ provide('useBhpan', useBhpan)
 
 <DownloadOptions platform="android" />
 
-下载后打开 APK，按系统提示允许浏览器或文件管理器安装应用。已经装有旧版 v1.x 时，新版会直接覆盖升级，首次打开需要重新登录。
+下载后打开 APK，按系统提示允许浏览器或文件管理器安装应用。
 
 ## Windows {#windows}
 
@@ -85,7 +85,7 @@ HarmonyOS 版通过华为应用市场（AppGallery）分发。
 ## 其他下载
 
 - <span v-if="release"><a :href="useBhpan ? release.licenses.url : release.licenses.mirrorUrl" target="_self">第三方软件许可证</a>（{{ release.licenses.size }}）随当前安装包一同提供。</span><span v-else>第三方软件许可证随安装包一同提供。</span>
-- 旧版 v1.x 的安装包和历史记录保留在 [GitHub Releases](https://github.com/BUAASubnet/UBAA/releases)。
+- 历史版本的安装包和发布记录保留在 [GitHub Releases](https://github.com/BUAASubnet/UBAA/releases)。
 - 安装或登录遇到问题，可查看[常见问题](/tech/troubleshooting)。
 
 <style scoped>

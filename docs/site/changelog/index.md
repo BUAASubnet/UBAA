@@ -1,10 +1,10 @@
 ---
-description: UBAA 各版本的新增功能、体验改进与升级说明。
+description: UBAA 各版本的新增功能、体验改进与修复记录。
 ---
 
 # 更新日志
 
-本页按版本列出 UBAA 的新增功能、体验改进和升级注意事项。
+本页按版本列出 UBAA 的新增功能、体验改进和修复记录。
 
 ## v2.2.0
 
@@ -42,7 +42,7 @@ iOS 版已上架 App Store。本版修复已知问题。
 
 2026-11-14 起提供 Android、Windows、macOS 和 Linux 安装包下载，iOS 与 HarmonyOS 版本将通过应用商店提供。安装包见[下载 UBAA](/download)。
 
-UBAA v2.0.0 重建了客户端，保留校园查询和办理功能，增加日程、云盘及桌面命令等能力。完整的新旧对照见[UBAA v2.0 新变化](/guide/ubaa2)。
+UBAA v2.0.0 重建了客户端，保留校园查询和办理功能，增加日程、云盘及桌面命令等能力。
 
 ### 新增功能
 
@@ -60,11 +60,3 @@ UBAA v2.0.0 重建了客户端，保留校园查询和办理功能，增加日�
 - 博雅课程按需加载，同范围刷新保留已有列表与滚动位置，退选操作按学校截止时间判断。
 - 研究生课表采用学校当前学期标记，成绩支持历史和分学期统计。
 - 增加新版本提示和公告。产品改进统计可在设置中关闭，详见[数据与隐私说明](/tech/data-and-privacy)。
-
-### 升级注意
-
-首次使用需要重新登录，旧版的登录状态、密码和偏好不会迁移。各平台的升级方式见[从 v1.x 升级](/guide/ubaa2#upgrade)，已知限制见[当前限制](/guide/ubaa2#当前限制)。
-
-## 旧版 v1.x
-
-旧版安装包与更新记录保留在 [GitHub Releases](https://github.com/BUAASubnet/UBAA/releases)，源码归档于 [`ubaa1`](https://github.com/BUAASubnet/UBAA/tree/ubaa1) 分支。
