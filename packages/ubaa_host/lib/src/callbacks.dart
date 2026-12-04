@@ -81,9 +81,9 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
     supportedLocales: UbaaTheme.supportedLocales,
     localizationsDelegates: UbaaTheme.localizationsDelegates,
     debugShowCheckedModeBanner: false,
-    theme: UbaaTheme.light(accent: _accent),
-    darkTheme: UbaaTheme.dark(accent: _accent),
-    themeMode: _themeMode,
+    theme: UbaaTheme.light(accent: _appearance.accent),
+    darkTheme: UbaaTheme.dark(accent: _appearance.accent),
+    themeMode: _appearance.themeMode,
     home: _readyController == null
         ? _buildStartupHome()
         : HostPhaseHome(
@@ -378,10 +378,10 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       consumeNotice: _gradeWatch.consumeNotice,
     );
     final appearance = _callbackCache.resolveAppearance(
-      themeMode: _themeMode,
-      accent: _accent,
-      onThemeModeChanged: _setThemeMode,
-      onAccentChanged: _setAccent,
+      themeMode: _appearance.themeMode,
+      accent: _appearance.accent,
+      onThemeModeChanged: _appearance.setThemeMode,
+      onAccentChanged: _appearance.setAccent,
     );
     final libbookAccess = _callbackCache.resolveLibbookAccess(
       prepareReserve: _controller.prepareLibbookReserveWrite,

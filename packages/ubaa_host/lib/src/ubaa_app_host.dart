@@ -13,6 +13,7 @@ import 'package:ubaa_platform/ubaa_platform.dart'
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import 'callback_cache.dart';
+import 'coordinators/appearance.dart';
 import 'crash_handlers.dart';
 import 'host_config.dart';
 import 'local_data.dart';
@@ -30,8 +31,6 @@ part 'session.dart';
 part 'schedule_widgets.dart';
 
 const _expectedBridgeHello = 'UBAA FRB 2.13.0 ready';
-
-final _resolvedStartupAppearances = Expando<Object>();
 
 /// 按固定顺序初始化平台边界并启动共享宿主。
 ///
@@ -60,7 +59,7 @@ Future<void> bootstrapUbaaHost({
     readThemeMode,
     readAccent,
   );
-  if (resolvedAppearance) _resolvedStartupAppearances[diagnostics] = Object();
+  if (resolvedAppearance) markStartupAppearanceResolved(diagnostics);
   final navigatorKey = GlobalKey<NavigatorState>();
   var stage = DiagnosticInitializationStage.sdk;
   Future<void> openPlatform() async {
