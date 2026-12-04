@@ -24,6 +24,7 @@ POLARITY = {name: (positive, side) for positive, negative in MIRRORS
 ASSERTION = re.compile(r'(?m)^\s*(assert(?:_eq|_ne)?!|expect)\s*\(([^;]*?)\)\s*;')
 MATCHER = re.compile(r'(?s)(.+),\s*(' + '|'.join(POLARITY) + r')\s*(?:,\s*(?:reason:.*)?)?')
 COVERAGE = re.compile(r'^覆盖由哪里保留[：:][ \t]*\S.*$', re.M)
+COVERAGE_SUPPLEMENT = re.compile(r'^覆盖由哪里保留（([0-9a-f]{40})）[：:][ \t]*\S.*$', re.M)
 RUST_CASE = re.compile(r'(?m)^[ \t]*((?:#\[[^\n]*\]\s*)+)(?:async\s+)?fn\s+(\w+)')
 RUST_TEST = re.compile(r'#\[\s*(?:\w+::)*test\b')
 RUST_SKIP = re.compile(r'#\[\s*(?:ignore\b|cfg_attr\(\s*test\s*,\s*ignore\b)')
@@ -263,6 +264,9 @@ def check(root, base):
         history = git(root, 'rev-list', '--topo-order', '--parents', f'{revision}..{head}').decode().splitlines()
     else:
         history = []
+    # 补记必须明确指向原提交，普通覆盖说明仍只适用于所在提交。
+    messages = git(root, 'log', '--format=%b', f'{revision}..{head}').decode()
+    supplements = set(COVERAGE_SUPPLEMENT.findall(messages))
     errors, measured = set(), {revision: set()}
     for entry in history:
         commit, *parents = entry.split()
@@ -277,7 +281,8 @@ def check(root, base):
             introduced -= inherited
             if inherited:
                 pending.setdefault(parent, set()).update(inherited)
-        if introduced and not COVERAGE.search(git(root, 'show', '-s', '--format=%b', commit).decode()):
+        if introduced and commit not in supplements and not COVERAGE.search(
+                git(root, 'show', '-s', '--format=%b', commit).decode()):
             errors.update((commit[:10], path, reason) for (path, _, _), reason, _ in introduced)
     if errors:
         raise ValueError('T4 请在对应提交正文中补充「覆盖由哪里保留」一行\n' +

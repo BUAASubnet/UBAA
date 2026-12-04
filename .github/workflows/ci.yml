@@ -78,6 +78,16 @@ jobs:
         with:
           kind: checks
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - name: 预取 Rust 结构比较基线依赖
+        if: runner.os == 'Linux' && github.event.pull_request.base.sha != ''
+        env:
+          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          baseline=$(mktemp -d)
+          trap 'rm -rf "$baseline"' EXIT
+          git archive "$UBAA_STRUCTURE_BASE" | tar -x -C "$baseline"
+          (cd "$baseline" && cargo fetch --locked)
       - name: 检查 Rust 枚举通配和 lint 抑制理由
         if: runner.os == 'Linux'
         env:

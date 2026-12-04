@@ -384,3 +384,13 @@ test("结构额度按 PR 目标或 dev 推送前版本比较", () => {
     assert.equal(check.env?.UBAA_STRUCTURE_BASE, reference, name);
   }
 });
+
+
+test("Rust 离线结构检查前预取 PR 基线的锁定依赖", () => {
+  const { steps } = workflow("ci").jobs["rust-checks"];
+  const prepare = steps.findIndex(step => step.run?.includes("cargo fetch --locked"));
+  const check = steps.findIndex(step => step.run === "just structure-rust-check");
+  assert.ok(prepare >= 0 && prepare < check);
+  assert.match(steps[prepare].run, /git archive/);
+  assert.equal(steps[prepare].env.UBAA_STRUCTURE_BASE, "${{ github.event.pull_request.base.sha }}");
+});
