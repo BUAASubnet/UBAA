@@ -449,7 +449,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       onReadCacheUsage: _callbackCache.resolveReadCacheUsage(
         (id) => _controller.cacheUsage(accountId: id),
       ),
-      onClearBusinessCache: _clearCacheAndWidgets,
+      onClearBusinessCache: _widgets!.clearCacheAndWidgets,
       examAccess: examAccess,
       scheduleAccess: scheduleAccess,
       gradesAccess: gradesAccess,

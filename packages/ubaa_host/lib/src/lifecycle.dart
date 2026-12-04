@@ -49,7 +49,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     isMounted: () => mounted,
     restorePlaces: _places.restore,
     preferencesChanged: _preferencesChanged,
-    revokeScheduleWidgets: _revokeScheduleWidgets,
+    revokeScheduleWidgets: () => _widgets?.revoke() ?? Future<void>.value(),
   );
   late final _places = HostPlacePreferences(
     store: () => _stores.place,
@@ -87,11 +87,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _homeFrameCallbackScheduled = false;
       return;
     }
-    final needsWidgetLink =
-        _pendingWidgetLink != null ||
-        (_widgetLaunch != null &&
-            _widgetHomeOwner != null &&
-            _widgetColdOwner != _widgetHomeOwner);
+    final needsWidgetLink = _widgets?.needsHomeFrame ?? false;
     if ((_homeFrameReported && !needsWidgetLink) ||
         _homeFrameCallbackScheduled) {
       return;
@@ -101,11 +97,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _homeFrameCallbackScheduled = false;
       if (!_disposed && _controller.phase == AppPhase.home) {
         _homeFrameReported = true;
-        if (_pendingWidgetLink case final raw?) {
-          _pendingWidgetLink = null;
-          unawaited(_launchWidgetLink(raw));
-        }
-        unawaited(_takeWidgetLink(cold: true));
+        _widgets?.onHomeFrame();
         _controller.onHomeFirstFrame();
         _retryPendingRecovery();
       }
@@ -191,11 +183,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     }
   }
 
-  ScheduleWidgetPublisher? _scheduleWidgetPublisher;
   final _shellKey = GlobalKey<WidgetNavigationState>();
-  WidgetLaunchChannel? _widgetLaunch;
-  String? _widgetColdOwner;
-  String? _pendingWidgetLink;
+  ScheduleWidgetCoordinator? _widgets;
   void _checkHomeGrades() {
     if (_disposed ||
         !_controller.homeVisible ||
@@ -211,7 +200,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     unawaited(_gradeWatch.check());
   }
 
-  (String?, Object)? _scheduleWidgetStamp;
   Stream<bool>? _networkChanges;
   StreamSubscription<bool>? _networkSubscription;
 
@@ -322,24 +310,16 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _updatePromptSubscription = _controller.updatePromptRequests.listen(
       (_) => unawaited(_showUpdatePrompt()),
     );
-    final widgetGateway =
-        widget.scheduleWidgetGateway ??
-        (widget.backend == null && widget.backendFactory == null
-            ? (Platform.isIOS
-                  ? const IOSScheduleWidgetGateway()
-                  : Platform.isAndroid
-                  ? const AndroidScheduleWidgetGateway()
-                  : null)
-            : null);
-    if (widgetGateway != null) {
-      _scheduleWidgetPublisher = ScheduleWidgetPublisher(widgetGateway);
-      _controller.addListener(_syncScheduleWidgets);
-    }
-    _widgetLaunch =
-        widget.widgetLaunchChannel ??
-        (Platform.isIOS || Platform.isAndroid ? WidgetLaunchChannel() : null);
-    _widgetLaunch?.listen(_launchWidgetLink);
-    if (_widgetLaunch != null) _controller.addListener(_syncWidgetLaunchOwner);
+    _widgets = ScheduleWidgetCoordinator(
+      controller: _controller,
+      gateway:
+          widget.scheduleWidgetGateway ??
+          (_usesSyntheticBackend ? null : platformScheduleWidgetGateway()),
+      launch: widget.widgetLaunchChannel ?? platformWidgetLaunchChannel(),
+      shellKey: _shellKey,
+      messengerKey: _messengerKey,
+      isDisposed: () => _disposed,
+    );
     _networkChanges =
         widget.networkChanges ??
         (widget.backend == null && widget.backendFactory == null
@@ -363,8 +343,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    _widgets?.dispose();
     _login?.dispose();
-    _widgetLaunch?.dispose();
     _appServiceTimer?.cancel();
     _updateReminderTimer?.cancel();
     _crashHandlers?.dispose();
@@ -381,9 +361,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _controller.removeListener(_showHomeFeedback);
     _controller.removeListener(_syncAppServicePopup);
     unawaited(_updatePromptSubscription?.cancel());
-    _controller.removeListener(_syncScheduleWidgets);
-    _controller.removeListener(_syncWidgetLaunchOwner);
-    _scheduleWidgetPublisher?.dispose();
     _gradeWatch.dispose();
     _courseHub.dispose();
     _controller.dispose();
@@ -396,10 +373,9 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         (state == AppLifecycleState.hidden ||
             state == AppLifecycleState.paused) &&
         _readyController?.phase == AppPhase.home) {
-      _publishScheduleWidgets(immediate: true);
+      _widgets?.publish(immediate: true);
     }
-    if (state == AppLifecycleState.resumed && _widgetColdOwner != null)
-      unawaited(_takeWidgetLink());
+    if (state == AppLifecycleState.resumed) _widgets?.onResumed();
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.hidden ||
         state == AppLifecycleState.detached) {

@@ -17,6 +17,7 @@ import 'coordinators/appearance.dart';
 import 'coordinators/host_stores.dart';
 import 'coordinators/login_presenter.dart';
 import 'coordinators/place_preferences.dart';
+import 'coordinators/schedule_widgets.dart';
 import 'crash_handlers.dart';
 import 'host_config.dart';
 import 'local_data.dart';
@@ -30,7 +31,6 @@ part 'app_service.dart';
 part 'callbacks.dart';
 part 'lifecycle.dart';
 part 'startup.dart';
-part 'schedule_widgets.dart';
 
 const _expectedBridgeHello = 'UBAA FRB 2.13.0 ready';
 
