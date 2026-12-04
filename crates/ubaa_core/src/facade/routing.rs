@@ -315,7 +315,7 @@ impl UbaaClient {
             Err(_) => return resolved,
         };
         if resolution.policy == RoutePolicy::Auto
-            && resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
+            && resolution.diagnostic.network != crate::connection::NetworkState::Campus
             && self
                 .domain_routes
                 .lock()
@@ -419,7 +419,7 @@ impl UbaaClient {
                     ConnectionMode::WebVpn,
                 );
             } else if domains.prefers_webvpn(operation, self.route_now())
-                || (resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
+                || (resolution.diagnostic.network != crate::connection::NetworkState::Campus
                     && domains.needs_webvpn(operation))
             {
                 resolution.mode = ConnectionMode::WebVpn;

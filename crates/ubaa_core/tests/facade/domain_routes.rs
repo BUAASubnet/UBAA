@@ -561,3 +561,51 @@ async fn 网络恢复撤销校内探测缓存并保留显式路线() {
         let _ = std::fs::remove_dir_all(root);
     }
 }
+
+struct UnknownNetworkProbe;
+impl GatewayProbe for UnknownNetworkProbe {
+    fn probe(&self, _: Duration) -> NetworkState {
+        NetworkState::Unknown
+    }
+}
+
+#[tokio::test]
+async fn unknown网络下直连回退缺失_webvpn后恢复解析到_webvpn() {
+    let root = test_root("unknown-fallback-recovery");
+    let store = FileSessionStore::new(&root).unwrap();
+    store
+        .save_dual(&DualSessionSnapshot::new(
+            Some(RouteSessionSnapshot {
+                cookies: Vec::new(),
+                authenticated_at: 1000,
+                last_activity: 1000,
+            }),
+            None,
+        ))
+        .unwrap();
+    let visits = Arc::new(Mutex::new(Vec::new()));
+    let transport = |route| DomainTransport {
+        route,
+        visits: visits.clone(),
+        direct_error: ErrorCode::NetworkError,
+        vpn_error: None,
+    };
+    let mut client = UbaaClient::with_routing(
+        transport(ConnectionMode::Direct),
+        transport(ConnectionMode::WebVpn),
+        store,
+        RouteConfig::default(),
+        UnknownNetworkProbe,
+    )
+    .unwrap();
+    let failed = client.portal_profile().await.unwrap_err();
+    assert_eq!(failed.error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(failed.resolution.unwrap().mode, ConnectionMode::WebVpn);
+    let recovery = client
+        .recover_required_session(ReadonlyFeature::Portal)
+        .await;
+    let error = recovery.expect_err("Unknown 网络下回退后仍需按 WebVPN 恢复，不能退回 Direct");
+    assert_eq!(error.error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(error.resolution.unwrap().mode, ConnectionMode::WebVpn);
+    let _ = std::fs::remove_dir_all(root);
+}

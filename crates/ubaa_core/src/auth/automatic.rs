@@ -9,6 +9,7 @@ use crate::upstream::interactive_auth::ImageCaptchaPage;
 
 use super::AuthWorkflow;
 use super::captcha_image::fetch_captcha_frame;
+use super::PlainLoginOutcome;
 use super::interactive::{InteractivePreparation, InteractiveSubmission};
 
 const MAX_AUTOMATIC_ATTEMPTS: usize = 3;
@@ -36,7 +37,18 @@ impl AuthWorkflow {
         for _ in 0..MAX_AUTOMATIC_ATTEMPTS {
             runtime.check_authentication_scope()?;
             let page = match preparation {
-                InteractivePreparation::Plain => return self.login(runtime, input).await,
+                InteractivePreparation::Plain => {
+                    match self
+                        .login_plain_for_automatic(runtime, input.clone())
+                        .await?
+                    {
+                        PlainLoginOutcome::Complete(profile) => return Ok(profile),
+                        PlainLoginOutcome::Captcha(page) => {
+                            preparation = InteractivePreparation::Image(page);
+                            continue;
+                        }
+                    }
+                }
                 InteractivePreparation::Ready(profile) => return Ok(profile),
                 InteractivePreparation::Image(page) => page,
             };
