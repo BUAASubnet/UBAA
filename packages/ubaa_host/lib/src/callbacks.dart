@@ -241,7 +241,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         ? null
         : YgdkReminderPreferences(
             owner,
-            _reminderStore,
+            _stores.reminder,
             () => _localData.preferenceMigration,
           );
     final value = YgdkDetailAccess(
@@ -267,7 +267,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         ? null
         : CgyyDefaultPreferences(
             owner,
-            _cgyyDefaultsStore,
+            _stores.cgyyDefaults,
             () => _localData.preferenceMigration,
           );
     final value = CgyyDetailAccess(

@@ -4,11 +4,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   AppController? _readyController;
   AppController get _controller => _readyController!;
   late CourseHubController _courseHub;
-  late YgdkReminderStore _reminderStore;
+  late HostStores _stores;
   late GradeScoreStore _gradeScoreStore;
-  late BykcCourseFilterStore _bykcFilterStore;
-  late CgyyReservationDefaultsStore _cgyyDefaultsStore;
-  late RecentFeatureStore _recentFeatureStore;
   late GradeScoreWatch _gradeWatch;
   late final _preferences =
       widget.preferenceValues ??
@@ -37,14 +34,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   ModalRoute<dynamic>? _loginSheetRoute;
   bool _captchaDialogScheduled = false;
   UiError? _scheduledHomeFeedback;
-  late PlacePreferenceStore _placeStore;
-  late final CampusPreferenceStore _campusPreferenceStore =
-      widget.preferenceValues == null && _usesSyntheticBackend
-      ? MemoryCampusPreferenceStore()
-      : PreferencesCampusPreferenceStore(
-          scope: _usesSyntheticBackend ? 'synthetic' : defaultConfigDirectory(),
-          values: _preferences,
-        );
   bool get _usesSyntheticBackend =>
       widget.backend != null || widget.backendFactory != null;
   String? _placeOwner;
@@ -56,12 +45,12 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   late final HostLocalData _localData = HostLocalData(
     controller: () => _controller,
     stores: HostLocalDataStores(
-      campusPreferenceStore: _campusPreferenceStore,
-      placeStore: _placeStore,
-      recentFeatureStore: _recentFeatureStore,
-      bykcFilterStore: _bykcFilterStore,
-      reminderStore: _reminderStore,
-      cgyyDefaultsStore: _cgyyDefaultsStore,
+      campusPreferenceStore: _stores.campus,
+      placeStore: _stores.place,
+      recentFeatureStore: _stores.recentFeature,
+      bykcFilterStore: _stores.bykcFilter,
+      reminderStore: _stores.reminder,
+      cgyyDefaultsStore: _stores.cgyyDefaults,
       gradeScoreStore: _gradeScoreStore,
     ),
     isMounted: () => mounted,
@@ -156,7 +145,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   }
 
   Future<void> _restorePlaces(LocalDataOwnerScope owner) async {
-    final value = await _placeStore.read(owner.accountKey);
+    final value = await _stores.place.read(owner.accountKey);
     try {
       owner.checkCurrent();
       if (mounted)
@@ -184,7 +173,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       owner.checkCurrent();
       final edits = Map.of(_pendingPlaceEdits);
       if (edits.isEmpty) return;
-      await _placeStore.mergePlaces(
+      await _stores.place.mergePlaces(
         owner.accountKey,
         edits.map((key, edit) => MapEntry(key, edit.value)),
       );
@@ -315,43 +304,19 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
 
   void _installPreferenceStores() {
     final preferences = _preferences;
-    _placeStore = widget.preferenceValues == null && _usesSyntheticBackend
-        ? PlacePreferenceStore.memory(allowedKeys: UiPlaceKeys.all)
-        : PlacePreferenceStore(
-            scope: _usesSyntheticBackend
-                ? 'synthetic'
-                : defaultConfigDirectory(),
-            allowedKeys: UiPlaceKeys.all,
-            values: preferences,
-          );
+    _stores = HostStores.resolve(
+      preferences: preferences,
+      usePreferenceValues: widget.preferenceValues != null,
+      synthetic: _usesSyntheticBackend,
+      reminder: widget.reminderStore,
+      bykcFilter: widget.bykcFilterStore,
+      cgyyDefaults: widget.cgyyDefaultsStore,
+      recentFeature: widget.recentFeatureStore,
+    );
     _appearance.attach(
       ThemePreferenceStore(values: preferences),
       startupResolved: isStartupAppearanceResolved(_diagnostics),
     );
-    _reminderStore =
-        widget.reminderStore ??
-        (_usesSyntheticBackend
-            ? MemoryYgdkReminderStore()
-            : PreferencesYgdkReminderStore(scope: defaultConfigDirectory()));
-    _bykcFilterStore =
-        widget.bykcFilterStore ??
-        (_usesSyntheticBackend
-            ? MemoryBykcCourseFilterStore()
-            : PreferencesBykcCourseFilterStore(
-                scope: defaultConfigDirectory(),
-              ));
-    _cgyyDefaultsStore =
-        widget.cgyyDefaultsStore ??
-        (_usesSyntheticBackend
-            ? MemoryCgyyReservationDefaultsStore()
-            : PreferencesCgyyReservationDefaultsStore(
-                scope: defaultConfigDirectory(),
-              ));
-    _recentFeatureStore =
-        widget.recentFeatureStore ??
-        (_usesSyntheticBackend
-            ? MemoryRecentFeatureStore()
-            : PreferencesRecentFeatureStore(scope: defaultConfigDirectory()));
   }
 
   void _installBackend(UbaaBackend opened) {

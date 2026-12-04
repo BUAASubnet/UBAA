@@ -14,6 +14,7 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 
 import 'callback_cache.dart';
 import 'coordinators/appearance.dart';
+import 'coordinators/host_stores.dart';
 import 'crash_handlers.dart';
 import 'host_config.dart';
 import 'local_data.dart';
