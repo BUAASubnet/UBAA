@@ -23,7 +23,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
 
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
   late final _navigatorKey = widget.navigatorKey ?? GlobalKey<NavigatorState>();
-  DialogRoute<void>? _captchaDialogRoute;
   StreamSubscription<void>? _updatePromptSubscription;
   bool _updatePromptOpen = false;
   bool _appServicePopupOpen = false;
@@ -31,8 +30,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   String? _snoozedUpdateVersion;
   DateTime? _updateReminderAt;
   Timer? _updateReminderTimer;
-  ModalRoute<dynamic>? _loginSheetRoute;
-  bool _captchaDialogScheduled = false;
   UiError? _scheduledHomeFeedback;
   bool get _usesSyntheticBackend =>
       widget.backend != null || widget.backendFactory != null;
@@ -150,7 +147,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   bool _recoveryInFlight = false;
   bool _disposed = false;
   int _homeSessionEpoch = 0;
-  UiError? _lastPresentedLoginError;
+  HostLoginPresenter? _login;
   final _accountScopeControls = ValueNotifier<AccountScopeControls>(
     const AccountScopeControls(scope: AccountScope.initial),
   );
@@ -308,7 +305,16 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _controller.addListener(_checkHomeGrades);
     _controller.addListener(_retryPendingRecovery);
     _controller.addListener(_showHomeFeedback);
-    _controller.addListener(_syncCaptchaDialog);
+    _login = HostLoginPresenter(
+      controller: _controller,
+      navigatorKey: _navigatorKey,
+      isDisposed: () => _disposed,
+      isBackgrounded: () => _wasBackgrounded,
+      privacyAccepted: () => _privacyAccepted,
+      acceptPrivacy: _acceptHostPrivacy,
+      openAppLink: (link) =>
+          (widget.appInformation ?? SystemAppInformation()).open(link),
+    );
     _controller.addListener(_syncAppServicePopup);
     _syncAccountScopeControls();
     _callbackCache.reset();
@@ -357,6 +363,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   @override
   void dispose() {
     _disposed = true;
+    _login?.dispose();
     _widgetLaunch?.dispose();
     _appServiceTimer?.cancel();
     _updateReminderTimer?.cancel();
@@ -372,7 +379,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _controller.removeListener(_checkHomeGrades);
     _controller.removeListener(_retryPendingRecovery);
     _controller.removeListener(_showHomeFeedback);
-    _controller.removeListener(_syncCaptchaDialog);
     _controller.removeListener(_syncAppServicePopup);
     unawaited(_updatePromptSubscription?.cancel());
     _controller.removeListener(_syncScheduleWidgets);

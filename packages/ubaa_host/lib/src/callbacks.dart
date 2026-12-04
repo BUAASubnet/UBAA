@@ -89,7 +89,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         : HostPhaseHome(
             controller: _controller,
             gradeWatch: _gradeWatch,
-            buildLogin: _buildLoginView,
+            buildLogin: _login!.buildLoginView,
             buildShell: _buildMainShell,
           ),
   );
@@ -432,7 +432,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       ),
       onCompleteLogin:
           _controller.sessionRecoveryStatus == SessionRecoveryStatus.needsLogin
-          ? _showInPlaceLogin
+          ? _login!.showInPlaceLogin
           : null,
       onLoadAppVersion: appInfo.loadVersion,
       onOpenAppLink: appInfo.openLink,
