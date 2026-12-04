@@ -13,6 +13,7 @@ import 'package:ubaa_platform/ubaa_platform.dart'
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import 'callback_cache.dart';
+import 'coordinators/app_service_popups.dart';
 import 'coordinators/app_service_sync.dart';
 import 'coordinators/appearance.dart';
 import 'coordinators/host_stores.dart';
@@ -28,7 +29,6 @@ import 'startup_feedback.dart';
 
 export 'startup_feedback.dart' show UbaaBootSplash;
 
-part 'app_service.dart';
 part 'callbacks.dart';
 part 'lifecycle.dart';
 part 'startup.dart';

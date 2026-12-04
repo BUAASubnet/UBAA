@@ -22,13 +22,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
 
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
   late final _navigatorKey = widget.navigatorKey ?? GlobalKey<NavigatorState>();
-  StreamSubscription<void>? _updatePromptSubscription;
-  bool _updatePromptOpen = false;
-  bool _appServicePopupOpen = false;
-  bool _updateReminderLoaded = false;
-  String? _snoozedUpdateVersion;
-  DateTime? _updateReminderAt;
-  Timer? _updateReminderTimer;
   UiError? _scheduledHomeFeedback;
   bool get _usesSyntheticBackend =>
       widget.backend != null || widget.backendFactory != null;
@@ -140,6 +133,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   int _homeSessionEpoch = 0;
   HostAppServiceSync? _appSync;
   HostLoginPresenter? _login;
+  HostAppServicePopups? _popups;
   final _accountScopeControls = ValueNotifier<AccountScopeControls>(
     const AccountScopeControls(scope: AccountScope.initial),
   );
@@ -289,13 +283,17 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       openAppLink: (link) =>
           (widget.appInformation ?? SystemAppInformation()).open(link),
     );
-    _controller.addListener(_syncAppServicePopup);
+    _popups = HostAppServicePopups(
+      controller: _controller,
+      preferences: _preferences,
+      navigatorKey: _navigatorKey,
+      messengerKey: _messengerKey,
+      openExternalUrl: (url) => widget.openExternalUrl(url),
+      isDisposed: () => _disposed,
+      isBackgrounded: () => _wasBackgrounded,
+    );
     _syncAccountScopeControls();
     _callbackCache.reset();
-    unawaited(_loadUpdateReminder());
-    _updatePromptSubscription = _controller.updatePromptRequests.listen(
-      (_) => unawaited(_showUpdatePrompt()),
-    );
     _widgets = ScheduleWidgetCoordinator(
       controller: _controller,
       gateway:
@@ -325,9 +323,9 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   void dispose() {
     _disposed = true;
     _widgets?.dispose();
+    _popups?.dispose();
     _login?.dispose();
     _appSync?.dispose();
-    _updateReminderTimer?.cancel();
     _crashHandlers?.dispose();
     _stopNetworkChanges();
     WidgetsBinding.instance.removeObserver(this);
@@ -340,8 +338,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _controller.removeListener(_checkHomeGrades);
     _controller.removeListener(_retryPendingRecovery);
     _controller.removeListener(_showHomeFeedback);
-    _controller.removeListener(_syncAppServicePopup);
-    unawaited(_updatePromptSubscription?.cancel());
     _gradeWatch.dispose();
     _courseHub.dispose();
     _controller.dispose();
@@ -378,7 +374,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       if (_readyController == null) return;
       _listenNetworkChanges();
       _controller.setAppForeground(true);
-      _syncAppServicePopup();
+      _popups?.sync();
       unawaited(_appSync?.attempt(force: false) ?? Future<void>.value());
       unawaited(_controller.refreshAppBootstrap());
       if (_recoveryInFlight) return;

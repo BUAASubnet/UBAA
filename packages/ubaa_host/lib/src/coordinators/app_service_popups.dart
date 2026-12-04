@@ -1,10 +1,56 @@
-part of 'ubaa_app_host.dart';
+import 'dart:async';
 
-/// 应用服务的隐私选择与设置接线。
+import 'package:flutter/material.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_ui/ubaa_ui.dart';
+
+/// 宿主应用服务的更新提示、公告弹窗与设置页隐私/遥测控件协调器。
 ///
 /// 控制器操作不抛错，返回 Core 实际保存的状态；这里把“没有达到预期状态”
 /// 转成异常，让界面提示重试，而不是把选择当作已经生效。
-extension _UbaaAppHostAppService on _UbaaAppHostState {
+final class HostAppServicePopups {
+  HostAppServicePopups({
+    required AppController controller,
+    required PreferenceValues preferences,
+    required GlobalKey<NavigatorState> navigatorKey,
+    required GlobalKey<ScaffoldMessengerState> messengerKey,
+    required Future<bool> Function(Uri url) openExternalUrl,
+    required bool Function() isDisposed,
+    required bool Function() isBackgrounded,
+  }) : _controller = controller,
+       _preferences = preferences,
+       _navigatorKey = navigatorKey,
+       _messengerKey = messengerKey,
+       _openExternalUrl = openExternalUrl,
+       _isDisposed = isDisposed,
+       _isBackgrounded = isBackgrounded {
+    _controller.addListener(sync);
+    unawaited(_loadUpdateReminder());
+    _updatePromptSubscription = _controller.updatePromptRequests.listen(
+      (_) => unawaited(_showUpdatePrompt()),
+    );
+  }
+
+  static const _updateReminderKey = 'flutter.ubaa.update_reminder';
+
+  final AppController _controller;
+  final PreferenceValues _preferences;
+  final GlobalKey<NavigatorState> _navigatorKey;
+  final GlobalKey<ScaffoldMessengerState> _messengerKey;
+  final Future<bool> Function(Uri url) _openExternalUrl;
+  final bool Function() _isDisposed;
+  final bool Function() _isBackgrounded;
+
+  StreamSubscription<void>? _updatePromptSubscription;
+  bool _updatePromptOpen = false;
+  bool _appServicePopupOpen = false;
+  bool _updateReminderLoaded = false;
+  String? _snoozedUpdateVersion;
+  DateTime? _updateReminderAt;
+  Timer? _updateReminderTimer;
+
   Future<void> _agreePrivacy() async {
     final view = await _controller.agreePrivacyPolicy();
     if (view.consent != AppServiceConsent.agreed) {
@@ -24,7 +70,7 @@ extension _UbaaAppHostAppService on _UbaaAppHostState {
     if (view.telemetryEnabled != enabled) throw StateError('开关未保存');
   }
 
-  AppServiceControls? get _appServiceControls {
+  AppServiceControls? get controls {
     final view = _controller.appService;
     if (!view.available) return null;
     return AppServiceControls(
@@ -36,25 +82,25 @@ extension _UbaaAppHostAppService on _UbaaAppHostState {
     );
   }
 
-  AppServiceNotices? get _appServiceNotices {
+  AppServiceNotices? get notices {
     final update = _controller.appUpdate;
     if (update == null || !update.gateActive) return null;
     return AppServiceNotices(
       update: update,
-      onOpenUrl: _openAppServiceUrl,
+      onOpenUrl: openUrl,
       onDismissUpdate: _controller.dismissUpdateAvailable,
       onDismissAnnouncement: _controller.markAnnouncementRead,
     );
   }
 
-  Future<void> _openAppServiceUrl(Uri url) async {
+  Future<void> openUrl(Uri url) async {
     var opened = false;
     try {
-      opened = await widget.openExternalUrl(url);
+      opened = await _openExternalUrl(url);
     } on Object {
       opened = false;
     }
-    if (opened || _disposed) return;
+    if (opened || _isDisposed()) return;
     if (_messengerKey.currentState case final messenger?) {
       UbaaFeedback.showOn(
         messenger,
@@ -66,26 +112,24 @@ extension _UbaaAppHostAppService on _UbaaAppHostState {
 
   /// 用户主动访问学校被门控拒绝时提示更新；自动任务不会发出这个信号。
   Future<void> _showUpdatePrompt() async {
-    if (_disposed || _updatePromptOpen || _appServicePopupOpen) return;
+    if (_isDisposed() || _updatePromptOpen || _appServicePopupOpen) return;
     _updatePromptOpen = true;
     try {
       // 链接与门控以共享存储为准，另一进程可能刚刚刷新过配置。
       await _controller.refreshAppService();
       final context = _navigatorKey.currentContext;
-      if (_disposed || context == null || !context.mounted) return;
+      if (_isDisposed() || context == null || !context.mounted) return;
       final url = _controller.appUpdate?.url;
       final update = await uiShowUpdateRequired(
         context,
         canUpdate: url != null,
       );
-      if (update && url != null) await _openAppServiceUrl(url);
+      if (update && url != null) await openUrl(url);
     } finally {
       _updatePromptOpen = false;
-      _syncAppServicePopup();
+      sync();
     }
   }
-
-  static const _updateReminderKey = 'flutter.ubaa.update_reminder';
 
   Future<void> _loadUpdateReminder() async {
     try {
@@ -98,20 +142,17 @@ extension _UbaaAppHostAppService on _UbaaAppHostState {
     } on Object {
       // 普通偏好读取失败时仍允许显示更新提示。
     }
-    if (_disposed) return;
+    if (_isDisposed()) return;
     _updateReminderLoaded = true;
     _scheduleUpdateReminder();
-    _syncAppServicePopup();
+    sync();
   }
 
   void _scheduleUpdateReminder() {
     _updateReminderTimer?.cancel();
     final at = _updateReminderAt;
-    if (_disposed || at == null || !DateTime.now().isBefore(at)) return;
-    _updateReminderTimer = Timer(
-      at.difference(DateTime.now()),
-      _syncAppServicePopup,
-    );
+    if (_isDisposed() || at == null || !DateTime.now().isBefore(at)) return;
+    _updateReminderTimer = Timer(at.difference(DateTime.now()), sync);
   }
 
   Future<void> _snoozeUpdate(String version) async {
@@ -129,14 +170,14 @@ extension _UbaaAppHostAppService on _UbaaAppHostState {
   }
 
   /// 新版本优先，公告逐条显示，更新关闭后一小时再提醒，公告确认后保存已读状态。
-  void _syncAppServicePopup() {
-    if (_disposed ||
-        _readyController == null ||
+  void sync() {
+    if (_isDisposed() ||
         !_updateReminderLoaded ||
-        _wasBackgrounded ||
+        _isBackgrounded() ||
         _appServicePopupOpen ||
-        _updatePromptOpen)
+        _updatePromptOpen) {
       return;
+    }
     final update = _controller.appUpdate;
     final version = update?.latestVersion;
     final showUpdate =
@@ -154,7 +195,7 @@ extension _UbaaAppHostAppService on _UbaaAppHostState {
       var continueQueue = false;
       try {
         final context = _navigatorKey.currentContext;
-        if (_disposed || context == null || !context.mounted) return;
+        if (_isDisposed() || context == null || !context.mounted) return;
         if (showUpdate) {
           final current = _controller.appUpdate;
           if (current?.latestVersion != version ||
@@ -169,9 +210,9 @@ extension _UbaaAppHostAppService on _UbaaAppHostState {
             notes: current.releaseNotes,
             canUpdate: current.url != null,
           );
-          if (_disposed) return;
+          if (_isDisposed()) return;
           await _snoozeUpdate(version);
-          if (go && current.url != null) await _openAppServiceUrl(current.url!);
+          if (go && current.url != null) await openUrl(current.url!);
           continueQueue = true;
         } else if (next != null) {
           // 帧间状态可能已经变化，只显示仍然未读且有效的公告。
@@ -183,11 +224,9 @@ extension _UbaaAppHostAppService on _UbaaAppHostState {
           final confirmed = await uiShowAnnouncement(
             context,
             next,
-            onOpenLink: link == null
-                ? null
-                : () => unawaited(_openAppServiceUrl(link)),
+            onOpenLink: link == null ? null : () => unawaited(openUrl(link)),
           );
-          if (confirmed && !_disposed) {
+          if (confirmed && !_isDisposed()) {
             await _controller.markAnnouncementRead(next.id);
             continueQueue = !_controller.pendingAnnouncements.any(
               (a) => a.id == next.id,
@@ -196,9 +235,15 @@ extension _UbaaAppHostAppService on _UbaaAppHostState {
         }
       } finally {
         _appServicePopupOpen = false;
-        if (!_disposed && continueQueue) _syncAppServicePopup();
+        if (!_isDisposed() && continueQueue) sync();
       }
     });
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void dispose() {
+    _updateReminderTimer?.cancel();
+    _controller.removeListener(sync);
+    unawaited(_updatePromptSubscription?.cancel());
   }
 }
