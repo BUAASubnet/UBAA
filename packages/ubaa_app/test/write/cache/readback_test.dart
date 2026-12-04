@@ -64,11 +64,18 @@ void main() {
     );
     await materials.probe();
     final accounts = SecureLocalAccountStore(materials);
-    final backend = _SharedHintBackend();
+    final backend = _SharedHintBackend()..reauthenticateOnce = true;
     await accounts.retain(backend.username, retainSession: true);
     final controller = AppController(
       backend: backend,
       localAccountStore: accounts,
+      credentialVault: MemoryCredentialVault(
+        initial: Credential(
+          username: backend.username,
+          password: 'fixture-password',
+          autoLogin: true,
+        ),
+      ),
     );
     final oldReadStarted = Completer<void>(),
         oldReadRelease = Completer<void>();
@@ -315,6 +322,7 @@ class _SharedHintBackend extends HintBackend
     implements RequiredSessionBackend, SharedAccountBackend {
   int bindingGeneration = 0;
   int? pauseBindingAt;
+  bool reauthenticateOnce = false;
   final bindingStarted = Completer<void>(), bindingRelease = Completer<void>();
   @override
   Future<void> bindSharedAccount(SharedAccountBinding binding) async {
@@ -329,15 +337,28 @@ class _SharedHintBackend extends HintBackend
   @override
   Future<RecoveredRouteSession> recoverRequiredSession(
     FeatureId feature,
-  ) async => RecoveredRouteSession(
-    route: ConnectionMode.direct,
-    profile: UserSummary(username: username),
-  );
+  ) async {
+    if (reauthenticateOnce) {
+      reauthenticateOnce = false;
+      throw const BackendException(
+        UbaaErrorCode.authenticationRequired,
+        resolvedRoute: ConnectionMode.direct,
+      );
+    }
+    return RecoveredRouteSession(
+      route: ConnectionMode.direct,
+      profile: UserSummary(username: username),
+    );
+  }
+
   @override
   Future<RecoveredRouteSession> loginRequiredRoute(
     ConnectionMode route,
     LoginInput input,
-  ) => throw StateError('共享恢复测试禁止登录请求');
+  ) async => RecoveredRouteSession(
+    route: route,
+    profile: UserSummary(username: username),
+  );
   @override
   Future<List<WriteReadbackHint>> readWriteReadbackHints({
     required String accountId,

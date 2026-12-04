@@ -564,7 +564,15 @@ mixin ControllerRefresh on ControllerState {
         if (internalFeatureRecoveryErrors[feature] case final error?) {
           throw BackendException.fromUi(error);
         }
-        throw BackendException(switch (status) {
+        final effectiveStatus =
+            status == SessionRecoveryStatus.idle &&
+                (internalSessionRecoveryStatus ==
+                        SessionRecoveryStatus.needsLogin ||
+                    internalSessionRecoveryStatus ==
+                        SessionRecoveryStatus.signedOut)
+            ? internalSessionRecoveryStatus
+            : status;
+        throw BackendException(switch (effectiveStatus) {
           SessionRecoveryStatus.unavailable => UbaaErrorCode.networkError,
           SessionRecoveryStatus.needsLogin || SessionRecoveryStatus.signedOut =>
             UbaaErrorCode.authenticationRequired,
