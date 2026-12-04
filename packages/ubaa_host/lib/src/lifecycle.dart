@@ -16,7 +16,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       widget.startupDiagnostics ?? newStartupDiagnostics(_preferences);
   ({UiError error, DiagnosticInitializationStage stage})? _startupFailure;
   int _startupGeneration = 0;
-  bool _privacyAccepted = false;
   void _updateStartup(VoidCallback update) {
     if (mounted) setState(update);
   }
@@ -139,6 +138,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   bool _recoveryInFlight = false;
   bool _disposed = false;
   int _homeSessionEpoch = 0;
+  HostAppServiceSync? _appSync;
   HostLoginPresenter? _login;
   final _accountScopeControls = ValueNotifier<AccountScopeControls>(
     const AccountScopeControls(scope: AccountScope.initial),
@@ -154,34 +154,11 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
             : controller.exportFullDiagnostics(summary: summary);
         return widget.diagnosticReportExporter.export(report);
       };
-  // 宿主只定期检查，Core 按持久化的实际尝试时间限制六小时间隔。
-  static const _appServiceInterval = Duration(minutes: 30);
-  Timer? _appServiceTimer;
-  bool _appServiceBusy = false;
   DartCrashHandlers? _crashHandlers;
   bool get _mobile =>
       Platform.isAndroid ||
       Platform.isIOS ||
       Platform.operatingSystem == 'ohos';
-
-  Future<void> _attemptAppService({
-    required bool force,
-    bool startup = false,
-  }) async {
-    if (_disposed || _appServiceBusy || _readyController == null) return;
-    _appServiceBusy = true;
-    try {
-      await _controller.refreshAppService();
-      if (_disposed || !_controller.appService.available) return;
-      if (startup) await _controller.recordAppStarted();
-      if (_disposed) return;
-      await _controller.uploadAppService(force: force);
-    } on Object {
-      // 统计服务失败不影响启动、前台恢复或业务输出。
-    } finally {
-      _appServiceBusy = false;
-    }
-  }
 
   final _shellKey = GlobalKey<WidgetNavigationState>();
   ScheduleWidgetCoordinator? _widgets;
@@ -293,13 +270,22 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _controller.addListener(_checkHomeGrades);
     _controller.addListener(_retryPendingRecovery);
     _controller.addListener(_showHomeFeedback);
+    _appSync = HostAppServiceSync(
+      controller: _controller,
+      preferences: _preferences,
+      navigatorKey: _navigatorKey,
+      materialRecovery: widget.materialRecovery,
+      isDisposed: () => _disposed,
+      isBackgrounded: () => _wasBackgrounded,
+      onChanged: () => _updateStartup(() {}),
+    );
     _login = HostLoginPresenter(
       controller: _controller,
       navigatorKey: _navigatorKey,
       isDisposed: () => _disposed,
       isBackgrounded: () => _wasBackgrounded,
-      privacyAccepted: () => _privacyAccepted,
-      acceptPrivacy: _acceptHostPrivacy,
+      privacyAccepted: () => _appSync!.privacyAccepted,
+      acceptPrivacy: () => _appSync!.acceptPrivacy(),
       openAppLink: (link) =>
           (widget.appInformation ?? SystemAppInformation()).open(link),
     );
@@ -330,14 +316,9 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _crashHandlers = DartCrashHandlers.install(_controller.recordAppCrash);
     }
     if (opened is AppServiceBackend) {
-      // 首次读取可能暂时失败，定时检查仍需恢复待上传和待删除任务。
-      _appServiceTimer ??= Timer.periodic(_appServiceInterval, (_) {
-        if (_wasBackgrounded) return;
-        unawaited(_attemptAppService(force: false));
-        unawaited(_controller.refreshAppBootstrap());
-      });
+      _appSync!.startPeriodic();
     }
-    unawaited(_initializeWithPrivacy());
+    unawaited(_appSync!.initialize());
   }
 
   @override
@@ -345,7 +326,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _disposed = true;
     _widgets?.dispose();
     _login?.dispose();
-    _appServiceTimer?.cancel();
+    _appSync?.dispose();
     _updateReminderTimer?.cancel();
     _crashHandlers?.dispose();
     _stopNetworkChanges();
@@ -382,7 +363,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       final enteringBackground = !_wasBackgrounded;
       _wasBackgrounded = true;
       if (enteringBackground && _mobile) {
-        unawaited(_attemptAppService(force: true));
+        unawaited(_appSync?.attempt(force: true) ?? Future<void>.value());
       }
       _stopNetworkChanges();
       _readyController?.setAppForeground(false);
@@ -398,7 +379,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _listenNetworkChanges();
       _controller.setAppForeground(true);
       _syncAppServicePopup();
-      unawaited(_attemptAppService(force: false));
+      unawaited(_appSync?.attempt(force: false) ?? Future<void>.value());
       unawaited(_controller.refreshAppBootstrap());
       if (_recoveryInFlight) return;
       _resumeRecoveryPending = true;

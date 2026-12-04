@@ -13,6 +13,7 @@ import 'package:ubaa_platform/ubaa_platform.dart'
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import 'callback_cache.dart';
+import 'coordinators/app_service_sync.dart';
 import 'coordinators/appearance.dart';
 import 'coordinators/host_stores.dart';
 import 'coordinators/login_presenter.dart';
