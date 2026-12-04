@@ -88,4 +88,26 @@ void main() {
       );
     });
   }
+
+  test('按平台选择桌面卡片网关与启动通道', () {
+    expect(
+      platformScheduleWidgetGateway('ios'),
+      isA<IOSScheduleWidgetGateway>(),
+    );
+    expect(
+      platformScheduleWidgetGateway('android'),
+      isA<AndroidScheduleWidgetGateway>(),
+    );
+    expect(
+      platformScheduleWidgetGateway('ohos'),
+      isA<OhosScheduleWidgetGateway>(),
+    );
+    for (final os in const ['macos', 'windows', 'linux']) {
+      expect(platformScheduleWidgetGateway(os), isNull);
+      expect(platformWidgetLaunchChannel(os), isNull);
+    }
+    for (final os in const ['ios', 'android', 'ohos']) {
+      expect(platformWidgetLaunchChannel(os), isNotNull);
+    }
+  });
 }

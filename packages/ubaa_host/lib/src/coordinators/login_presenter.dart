@@ -1,17 +1,51 @@
-part of 'ubaa_app_host.dart';
+import 'dart:async';
 
-extension _UbaaAppHostSession on _UbaaAppHostState {
-  Widget _buildLoginView({
-    bool inPlace = false,
-    VoidCallback? onAuthenticated,
-  }) {
+import 'package:flutter/material.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_ui/ubaa_ui.dart';
+
+/// 宿主登录界面与交互式验证码弹窗协调器。
+final class HostLoginPresenter {
+  HostLoginPresenter({
+    required AppController controller,
+    required GlobalKey<NavigatorState> navigatorKey,
+    required bool Function() isDisposed,
+    required bool Function() isBackgrounded,
+    required bool Function() privacyAccepted,
+    required Future<void> Function() acceptPrivacy,
+    required Future<bool> Function(AppLink) openAppLink,
+  }) : _controller = controller,
+       _navigatorKey = navigatorKey,
+       _isDisposed = isDisposed,
+       _isBackgrounded = isBackgrounded,
+       _privacyAccepted = privacyAccepted,
+       _acceptPrivacy = acceptPrivacy,
+       _openAppLink = openAppLink {
+    _controller.addListener(syncCaptchaDialog);
+  }
+
+  final AppController _controller;
+  final GlobalKey<NavigatorState> _navigatorKey;
+  final bool Function() _isDisposed;
+  final bool Function() _isBackgrounded;
+  final bool Function() _privacyAccepted;
+  final Future<void> Function() _acceptPrivacy;
+  final Future<bool> Function(AppLink) _openAppLink;
+
+  DialogRoute<void>? _captchaDialogRoute;
+  bool _captchaDialogScheduled = false;
+  ModalRoute<dynamic>? _loginSheetRoute;
+  UiError? _lastPresentedLoginError;
+
+  Widget buildLoginView({bool inPlace = false, VoidCallback? onAuthenticated}) {
     final presentedError = _controller.error;
     if (presentedError == null) {
       _lastPresentedLoginError = null;
     } else if (!identical(presentedError, _lastPresentedLoginError)) {
       _lastPresentedLoginError = presentedError;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_disposed && identical(_controller.error, presentedError)) {
+        if (!_isDisposed() && identical(_controller.error, presentedError)) {
           _controller.recordPresentedError(presentedError);
         }
       });
@@ -25,7 +59,7 @@ extension _UbaaAppHostSession on _UbaaAppHostState {
       autoLogin: _controller.loginForm.autoLogin,
       routePolicy: _controller.loginForm.routePolicy,
       error: _controller.error,
-      onOpenAppLink: (widget.appInformation ?? SystemAppInformation()).open,
+      onOpenAppLink: _openAppLink,
       onReadDiagnostics: _controller.exportDiagnostics,
       isLoading: _controller.isLoggingIn,
       credentialPersistenceAvailable:
@@ -35,12 +69,12 @@ extension _UbaaAppHostSession on _UbaaAppHostState {
       onCaptchaChanged: _controller.setCaptcha,
       onRememberPasswordChanged: _controller.setRememberPassword,
       onAutoLoginChanged: _controller.setAutoLogin,
-      privacyAccepted: _privacyAccepted,
-      onAcceptPrivacy: _acceptHostPrivacy,
+      privacyAccepted: _privacyAccepted(),
+      onAcceptPrivacy: _acceptPrivacy,
       appServiceAvailable: _controller.appService.available,
       onSubmit: () => unawaited(() async {
         await _controller.submitLogin(preserveHome: inPlace);
-        if (!_disposed &&
+        if (!_isDisposed() &&
             _controller.sessionRecoveryStatus == SessionRecoveryStatus.ready) {
           onAuthenticated?.call();
         }
@@ -48,7 +82,7 @@ extension _UbaaAppHostSession on _UbaaAppHostState {
     );
   }
 
-  void _showInPlaceLogin(BuildContext context) {
+  void showInPlaceLogin(BuildContext context) {
     unawaited(
       showModalBottomSheet<void>(
         context: context,
@@ -61,7 +95,7 @@ extension _UbaaAppHostSession on _UbaaAppHostState {
             heightFactor: 0.95,
             child: AnimatedBuilder(
               animation: _controller,
-              builder: (_, _) => _buildLoginView(
+              builder: (_, _) => buildLoginView(
                 inPlace: true,
                 onAuthenticated: () {
                   if (sheetContext.mounted) Navigator.of(sheetContext).pop();
@@ -77,10 +111,10 @@ extension _UbaaAppHostSession on _UbaaAppHostState {
     );
   }
 
-  void _syncCaptchaDialog() {
-    if (_disposed || _readyController == null) return;
+  void syncCaptchaDialog() {
+    if (_isDisposed()) return;
     final state = _controller.loginVerification;
-    if (_wasBackgrounded || state == null || !state.hasCaptcha) {
+    if (_isBackgrounded() || state == null || !state.hasCaptcha) {
       final route = _captchaDialogRoute;
       if (route != null) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -91,17 +125,19 @@ extension _UbaaAppHostSession on _UbaaAppHostState {
     }
     if (_controller.isLoggingIn ||
         _captchaDialogRoute != null ||
-        _captchaDialogScheduled)
+        _captchaDialogScheduled) {
       return;
+    }
     _captchaDialogScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _captchaDialogScheduled = false;
-      if (_disposed ||
-          _wasBackgrounded ||
+      if (_isDisposed() ||
+          _isBackgrounded() ||
           _controller.isLoggingIn ||
           !(_controller.loginVerification?.hasCaptcha ?? false) ||
-          _captchaDialogRoute != null)
+          _captchaDialogRoute != null) {
         return;
+      }
       final navigator = _navigatorKey.currentState;
       if (navigator == null) return;
       final route = DialogRoute<void>(
@@ -135,7 +171,7 @@ extension _UbaaAppHostSession on _UbaaAppHostState {
       unawaited(
         navigator.push(route).whenComplete(() {
           if (identical(_captchaDialogRoute, route)) _captchaDialogRoute = null;
-          if (!_disposed &&
+          if (!_isDisposed() &&
               (_controller.loginVerification?.hasCaptcha ?? false)) {
             _controller.cancelLoginVerification();
           }
@@ -146,10 +182,15 @@ extension _UbaaAppHostSession on _UbaaAppHostState {
 
   Future<void> _submitCaptcha() async {
     await _controller.submitLogin(preserveHome: true);
-    if (_disposed ||
-        _controller.sessionRecoveryStatus != SessionRecoveryStatus.ready)
+    if (_isDisposed() ||
+        _controller.sessionRecoveryStatus != SessionRecoveryStatus.ready) {
       return;
+    }
     final sheet = _loginSheetRoute;
     if (sheet != null && sheet.isActive) sheet.navigator?.removeRoute(sheet);
+  }
+
+  void dispose() {
+    _controller.removeListener(syncCaptchaDialog);
   }
 }
