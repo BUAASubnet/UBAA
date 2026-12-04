@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/services.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
@@ -53,3 +55,17 @@ final class IOSScheduleWidgetGateway
     extends MethodChannelScheduleWidgetGateway {
   const IOSScheduleWidgetGateway();
 }
+
+/// 当前平台的桌面卡片发布网关；不支持桌面卡片的平台返回 null。
+ScheduleWidgetGateway? platformScheduleWidgetGateway([String? os]) =>
+    switch (os ?? Platform.operatingSystem) {
+      'ios' => const IOSScheduleWidgetGateway(),
+      'android' => const AndroidScheduleWidgetGateway(),
+      _ => null,
+    };
+
+/// 当前平台的桌面卡片启动通道；不支持桌面卡片的平台返回 null。
+WidgetLaunchChannel? platformWidgetLaunchChannel([String? os]) =>
+    const {'ios', 'android'}.contains(os ?? Platform.operatingSystem)
+    ? WidgetLaunchChannel()
+    : null;

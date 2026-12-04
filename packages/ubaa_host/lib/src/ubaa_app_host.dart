@@ -13,25 +13,28 @@ import 'package:ubaa_platform/ubaa_platform.dart'
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import 'callback_cache.dart';
+import 'coordinators/app_service_popups.dart';
+import 'coordinators/app_service_sync.dart';
+import 'coordinators/appearance.dart';
+import 'coordinators/feature_access.dart';
+import 'coordinators/home_feedback.dart';
+import 'coordinators/host_stores.dart';
+import 'coordinators/login_presenter.dart';
+import 'coordinators/place_preferences.dart';
+import 'coordinators/schedule_widgets.dart';
 import 'crash_handlers.dart';
 import 'host_config.dart';
 import 'local_data.dart';
 import 'phase_home.dart';
-import 'spoc_files.dart';
 import 'startup_feedback.dart';
 
 export 'startup_feedback.dart' show UbaaBootSplash;
 
-part 'app_service.dart';
 part 'callbacks.dart';
 part 'lifecycle.dart';
 part 'startup.dart';
-part 'session.dart';
-part 'schedule_widgets.dart';
 
 const _expectedBridgeHello = 'UBAA FRB 2.13.0 ready';
-
-final _resolvedStartupAppearances = Expando<Object>();
 
 /// 按固定顺序初始化平台边界并启动共享宿主。
 ///
@@ -60,7 +63,7 @@ Future<void> bootstrapUbaaHost({
     readThemeMode,
     readAccent,
   );
-  if (resolvedAppearance) _resolvedStartupAppearances[diagnostics] = Object();
+  if (resolvedAppearance) markStartupAppearanceResolved(diagnostics);
   final navigatorKey = GlobalKey<NavigatorState>();
   var stage = DiagnosticInitializationStage.sdk;
   Future<void> openPlatform() async {
