@@ -264,6 +264,23 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _controller.addListener(_syncLocalPreferences);
     _controller.addListener(_checkHomeGrades);
     _controller.addListener(_retryPendingRecovery);
+    _installCoordinators();
+    _networkChanges =
+        widget.networkChanges ??
+        (widget.backend == null && widget.backendFactory == null
+            ? LocalNetworkMonitor().changes
+            : null);
+    _listenNetworkChanges();
+    if (widget.backend == null && widget.backendFactory == null) {
+      _crashHandlers = DartCrashHandlers.install(_controller.recordAppCrash);
+    }
+    if (opened is AppServiceBackend) {
+      _appSync!.startPeriodic();
+    }
+    unawaited(_appSync!.initialize());
+  }
+
+  void _installCoordinators() {
     _feedback = HostHomeFeedback(
       controller: _controller,
       messengerKey: _messengerKey,
@@ -328,19 +345,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       messengerKey: _messengerKey,
       isDisposed: () => _disposed,
     );
-    _networkChanges =
-        widget.networkChanges ??
-        (widget.backend == null && widget.backendFactory == null
-            ? LocalNetworkMonitor().changes
-            : null);
-    _listenNetworkChanges();
-    if (widget.backend == null && widget.backendFactory == null) {
-      _crashHandlers = DartCrashHandlers.install(_controller.recordAppCrash);
-    }
-    if (opened is AppServiceBackend) {
-      _appSync!.startPeriodic();
-    }
-    unawaited(_appSync!.initialize());
   }
 
   @override
