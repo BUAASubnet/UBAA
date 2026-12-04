@@ -102,10 +102,7 @@ void main() {
       await tester.pump();
       expect(queries.last.term, term);
       expect(queries.last.week, week);
-      expect(
-        find.widgetWithText(AppBar, FeatureId.schedule.title),
-        findsOneWidget,
-      );
+      expect(find.widgetWithText(AppBar, '课表'), findsOneWidget);
     }
   });
   testWidgets('组件日程日期只使用一次，切回日程时显示今天', (tester) async {
