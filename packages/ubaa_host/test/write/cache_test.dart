@@ -36,7 +36,10 @@ void main() {
     );
     await tester.pump();
     var shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(shell.snapshots[FeatureId.bykc]!.details.single.actions, isEmpty);
+    expect(
+      shell.reads.snapshots[FeatureId.bykc]!.details.single.actions,
+      isEmpty,
+    );
     expect(
       tester
           .widget<OutlinedButton>(
@@ -57,7 +60,7 @@ void main() {
     expect(backend.postCommitQueries, greaterThan(0));
     shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     expect(
-      shell.snapshots[FeatureId.bykc]!.details.expand(
+      shell.reads.snapshots[FeatureId.bykc]!.details.expand(
         (detail) => detail.actions,
       ),
       isEmpty,

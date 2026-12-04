@@ -29,7 +29,7 @@ void main() {
     final flow = tester.widget<CgyyReservationFlow>(
       find.byType(CgyyReservationFlow),
     );
-    expect(page.access, same(shell.cgyyAccess));
+    expect(page.access, same(shell.details.cgyyAccess));
     final access = page.access;
     expect(access.openLockDisplay, isNotNull, reason: 'openLockDisplay');
     expect(access.readLockDisplay, isNotNull, reason: 'readLockDisplay');

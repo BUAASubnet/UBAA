@@ -18,7 +18,7 @@ void main() {
     expect(find.text('合成运动记录 1'), findsOneWidget);
     await tapVisible(tester, find.byTooltip('返回'));
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.onRefresh();
+    await shell.reads.onRefresh();
     await tester.pumpAndSettle();
     expect(backend.queries, hasLength(1));
   });
@@ -56,7 +56,7 @@ void main() {
     backend.recordVersion = 2;
     final reads = backend.queries.length;
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.ygdkAccess.refreshAfterWrite!(
+    await shell.details.ygdkAccess.refreshAfterWrite!(
       expectedRoute: ConnectionMode.direct,
     );
     await tester.pumpAndSettle();

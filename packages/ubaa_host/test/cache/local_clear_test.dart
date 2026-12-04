@@ -70,7 +70,7 @@ void main() {
   testWidgets('清除当前已核实账号各别名的提醒和基线，保留其他账号', (tester) async {
     await tester.runAsync(() async {
       final shell = await mount(tester);
-      await shell.onLogoutAndClearAccount();
+      await shell.session.onLogoutAndClearAccount();
       expect(grades.cleared, containsAll(['fixture-user', 'fixture-school']));
       for (final key in ['fixture-user', 'fixture-school']) {
         final saved = await reminders.read(key);
@@ -96,7 +96,7 @@ void main() {
       final shell = await mount(tester);
       grades.fail = true;
       await expectLater(
-        shell.onLogoutAndClearAccount(),
+        shell.session.onLogoutAndClearAccount(),
         throwsA(isA<UiError>()),
       );
       expect((await reminders.read('fixture-school')).enabled, isTrue);
@@ -111,7 +111,7 @@ void main() {
       final shell = await mount(tester);
       reminders.failClear = true;
       await expectLater(
-        shell.onLogoutAndClearAccount(),
+        shell.session.onLogoutAndClearAccount(),
         throwsA(isA<UiError>()),
       );
       expect(grades.cleared, containsAll(['fixture-user', 'fixture-school']));
@@ -131,7 +131,7 @@ void main() {
         backend.failLogout = failure == 'session';
         vault.fail = failure == 'credential';
         await expectLater(
-          shell.onLogoutAndClearAccount(),
+          shell.session.onLogoutAndClearAccount(),
           throwsA(isA<Object>()),
         );
         expect((await reminders.read('fixture-school')).enabled, isTrue);
@@ -150,7 +150,7 @@ void main() {
       final account = (await accounts.read())!.account!;
       final key = await accounts.cacheKey(account);
       materials.failDelete = true;
-      await shell.onLogoutAndClearAccount();
+      await shell.session.onLogoutAndClearAccount();
       expect((await accounts.read())!.account!.id, account.id);
       expect(await accounts.cacheKey(account), key);
       await tester.pumpWidget(const SizedBox());
@@ -160,14 +160,14 @@ void main() {
   testWidgets('普通退出保留提醒，但旧保存和清除回调均失效', (tester) async {
     await tester.runAsync(() async {
       final shell = await mount(tester);
-      await shell.onLogout();
+      await shell.session.onLogout();
       expect((await reminders.read('fixture-school')).enabled, isFalse);
       await expectLater(
-        shell.ygdkAccess.saveReminder!(const YgdkReminderSettings()),
+        shell.details.ygdkAccess.saveReminder!(const YgdkReminderSettings()),
         throwsA(isA<BackendException>()),
       );
       await expectLater(
-        shell.onLogoutAndClearAccount(),
+        shell.session.onLogoutAndClearAccount(),
         throwsA(isA<BackendException>()),
       );
       expect((await reminders.read('fixture-school')).enabled, isFalse);
@@ -180,9 +180,9 @@ void main() {
     await tester.runAsync(() async {
       final shell = await mount(tester);
       reminders.readGate = Completer<void>();
-      final reading = shell.ygdkAccess.loadReminder!();
+      final reading = shell.details.ygdkAccess.loadReminder!();
       final rejected = expectLater(reading, throwsA(isA<BackendException>()));
-      await shell.onLogoutAndClearAccount();
+      await shell.session.onLogoutAndClearAccount();
       reminders.readGate!.complete();
       await rejected;
       await tester.pumpWidget(const SizedBox());
@@ -193,7 +193,7 @@ void main() {
     await tester.runAsync(() async {
       final shell = await mount(tester);
       grades.gate = Completer<void>();
-      final clearing = shell.onLogoutAndClearAccount();
+      final clearing = shell.session.onLogoutAndClearAccount();
       await tester.pumpAndSettle();
       final login = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
       login.onUsernameChanged('fixture-user');
@@ -214,17 +214,20 @@ void main() {
       );
       expect(backend.loginCalls, 1);
       expect(find.byType(UbaaMainShell), findsOneWidget);
-      await expectLater(shell.onLogout(), throwsA(isA<BackendException>()));
       await expectLater(
-        shell.onSaveRecentFeatures!([FeatureId.spoc]),
+        shell.session.onLogout(),
         throwsA(isA<BackendException>()),
       );
       await expectLater(
-        shell.ygdkAccess.saveReminder!(_settings),
+        shell.home.onSaveRecentFeatures!([FeatureId.spoc]),
         throwsA(isA<BackendException>()),
       );
       await expectLater(
-        shell.onLogoutAndClearAccount(),
+        shell.details.ygdkAccess.saveReminder!(_settings),
+        throwsA(isA<BackendException>()),
+      );
+      await expectLater(
+        shell.session.onLogoutAndClearAccount(),
         throwsA(isA<BackendException>()),
       );
       expect(backend.logouts, 1);

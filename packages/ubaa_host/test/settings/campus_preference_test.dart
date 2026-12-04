@@ -38,7 +38,7 @@ void main() {
       expect(await store.read('fixture-user'), CampusPreference.hangzhou);
       expect(await store.read('fixture-school'), CampusPreference.auto);
 
-      await _shell(tester).onLogoutAndClearAccount();
+      await _shell(tester).session.onLogoutAndClearAccount();
       await tester.pumpAndSettle();
       expect(find.byType(UbaaLoginView), findsOneWidget);
       expect(await store.read('fixture-user'), CampusPreference.auto);
@@ -76,7 +76,7 @@ void main() {
       expect(find.text('研讨室预约'), findsOneWidget);
       await change(CampusPreference.beijing);
 
-      await _shell(tester).onLogout();
+      await _shell(tester).session.onLogout();
       await tester.pumpAndSettle();
       final login = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
       login.onUsernameChanged('other-fixture');
@@ -121,7 +121,7 @@ void main() {
             find.byType(UbaaMainShell).evaluate().isNotEmpty &&
             _shell(tester).user?.schoolId == 'fixture-school',
       );
-      await _shell(tester).onLoadRecentFeatures!();
+      await _shell(tester).home.onLoadRecentFeatures!();
       expect(await store.read('fixture-user'), CampusPreference.hangzhou);
       await _waitForCampus(tester, CampusPreference.hangzhou);
       expect(find.text('研讨室预约'), findsNothing);

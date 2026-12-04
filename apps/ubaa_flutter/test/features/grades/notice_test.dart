@@ -119,7 +119,7 @@ void main() {
     await tester.pumpAndSettle();
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     expect(
-      shell.snapshots[FeatureId.grades]!.readContext!.query!.term,
+      shell.reads.snapshots[FeatureId.grades]!.readContext!.query!.term,
       '2026-2027-1',
     );
     expect(find.text('本学期'), findsOneWidget);

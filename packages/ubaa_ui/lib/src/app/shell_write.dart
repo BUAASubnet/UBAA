@@ -2,33 +2,38 @@ part of 'shell.dart';
 
 extension UbaaShellWriteActions on _UbaaMainShellState {
   BykcAgendaContext? get _bykcAgendaContext =>
-      widget.agenda.service == null && widget.agenda.failure == null
+      widget.details.agenda.service == null &&
+          widget.details.agenda.failure == null
       ? null
       : BykcAgendaContext(
-          access: widget.agenda,
+          access: widget.details.agenda,
           route: agendaRoute(
-            widget.routePolicy,
-            widget.activeRoutes,
-            schoolRoute: widget.agendaSchoolRoute,
+            widget.session.routePolicy,
+            widget.session.activeRoutes,
+            schoolRoute: widget.reads.agendaSchoolRoute,
           ),
-          epoch: (_contentEpoch, widget.readCacheEpoch, widget.agendaEpoch),
+          epoch: (
+            _contentEpoch,
+            widget.cache.readCacheEpoch,
+            widget.reads.agendaEpoch,
+          ),
         );
 
   Future<WriteOutcome?> _runBhpanWrite(
     BhpanMutation request, [
     BhpanWriteStyle style = const BhpanWriteStyle(),
   ]) async {
-    final run = widget.onRunWritePrepare,
-        confirm = widget.onConfirmWrite,
-        cancel = widget.onCancelWrite,
-        service = widget.bhpanService;
+    final run = widget.write.onRunWritePrepare,
+        confirm = widget.write.onConfirmWrite,
+        cancel = widget.write.onCancelWrite,
+        service = widget.files.bhpanService;
     if (run == null ||
         confirm == null ||
         cancel == null ||
         service == null ||
         _writeBusy)
       return null;
-    final generation = _accountGeneration, policy = widget.routePolicy;
+    final generation = _accountGeneration, policy = widget.session.routePolicy;
     _setDirectWriteActive(WriteOperation.bhpan);
     try {
       return await runBhpanWriteFlow(
@@ -40,12 +45,12 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
         run: run,
         confirm: confirm,
         cancel: cancel,
-        state: () => widget.writeState,
+        state: () => widget.write.writeState,
         isCurrent: () =>
             mounted &&
             generation == _accountGeneration &&
-            policy == widget.routePolicy &&
-            identical(service, widget.bhpanService) &&
+            policy == widget.session.routePolicy &&
+            identical(service, widget.files.bhpanService) &&
             _utilityPage == '云盘',
       );
     } finally {
@@ -54,31 +59,31 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   bool get _hasWriteCommands =>
-      widget.onRunWritePrepare != null &&
-      widget.onCancelWrite != null &&
-      widget.onConfirmWrite != null;
+      widget.write.onRunWritePrepare != null &&
+      widget.write.onCancelWrite != null &&
+      widget.write.onConfirmWrite != null;
 
   bool get _hasYgdkSubmissionCapabilities =>
       _hasWriteCommands &&
-      widget.ygdkAccess.prepareSubmit != null &&
-      widget.ygdkAccess.pickPhoto != null &&
-      widget.ygdkAccess.refreshAfterWrite != null &&
-      widget.onCommitWrite != null &&
-      widget.onDiscardWriteIntent != null;
+      widget.details.ygdkAccess.prepareSubmit != null &&
+      widget.details.ygdkAccess.pickPhoto != null &&
+      widget.details.ygdkAccess.refreshAfterWrite != null &&
+      widget.write.onCommitWrite != null &&
+      widget.write.onDiscardWriteIntent != null;
 
   bool get _writeBusy =>
       _directWriteActive != null ||
       _bykcWriteActive != null ||
-      widget.writeState.isSubmitting ||
-      widget.writeState.intent != null;
+      widget.write.writeState.isSubmitting ||
+      widget.write.writeState.intent != null;
 
   Future<void> _startBykcWrite(WriteOperation operation, int courseId) async {
-    final run = widget.onRunWritePrepare;
-    final prepare = widget.onPrepareBykcWrite;
-    final confirm = widget.onConfirmWrite;
+    final run = widget.write.onRunWritePrepare;
+    final prepare = widget.details.onPrepareBykcWrite;
+    final confirm = widget.write.onConfirmWrite;
     if (_bykcWriteActive != null ||
-        widget.writeState.isSubmitting ||
-        widget.writeState.intent != null ||
+        widget.write.writeState.isSubmitting ||
+        widget.write.writeState.intent != null ||
         !_hasWriteCommands ||
         run == null ||
         prepare == null ||
@@ -100,7 +105,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       return;
     if (!mounted || _writeBusy) return;
     final generation = _accountGeneration;
-    final policy = widget.routePolicy;
+    final policy = widget.session.routePolicy;
     final page = _readPageKeys[FeatureId.bykc]?.currentState;
     var attempted = false;
     WriteOutcome? outcome;
@@ -116,7 +121,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       );
       if (!mounted ||
           generation != _accountGeneration ||
-          policy != widget.routePolicy ||
+          policy != widget.session.routePolicy ||
           intent == null)
         return;
       attempted = true;
@@ -130,23 +135,23 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       // 过期或失效的准备结果不能在直接操作结束后变成意外确认页。
       if (mounted &&
           generation == _accountGeneration &&
-          policy == widget.routePolicy &&
+          policy == widget.session.routePolicy &&
           intent != null &&
           (outcome == null ||
-              widget.writeState.intent?.intentId == intent.intentId) &&
-          !widget.writeState.isSubmitting) {
+              widget.write.writeState.intent?.intentId == intent.intentId) &&
+          !widget.write.writeState.isSubmitting) {
         await _cancelWrite();
       }
       try {
         if (mounted &&
             generation == _accountGeneration &&
-            policy == widget.routePolicy) {
+            policy == widget.session.routePolicy) {
           final refreshed = await page?.finishBykcCourseWrite(
             refresh: attempted,
           );
           if (!mounted ||
               generation != _accountGeneration ||
-              policy != widget.routePolicy)
+              policy != widget.session.routePolicy)
             return;
           if (failure != null) {
             UbaaFeedback.showWarning(context, failure, failureDetails);
@@ -184,7 +189,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startBykcSignWrite(BykcSignAction action) async {
-    final prepare = widget.onPrepareBykcSignWrite;
+    final prepare = widget.details.onPrepareBykcSignWrite;
     if (prepare == null) return;
     await _runDirectWrite(
       prepare: () => prepare(action),
@@ -196,7 +201,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startCgyyCancelWrite(CgyyCancelAction action) async {
-    final prepare = widget.cgyyAccess.prepareCancel;
+    final prepare = widget.details.cgyyAccess.prepareCancel;
     if (prepare == null || _writeBusy) return;
     if (!await uiConfirmCancelReservation(
       context,
@@ -212,7 +217,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startLibbookReserveWrite(LibbookReserveAction action) async {
-    final prepare = widget.libbookAccess.prepareReserve;
+    final prepare = widget.loans.libbookAccess.prepareReserve;
     if (prepare == null) return;
     await _runDirectWrite(
       prepare: () => prepare(action),
@@ -222,7 +227,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startLibbookCancelWrite(LibbookCancelAction action) async {
-    final prepare = widget.libbookAccess.prepareCancel;
+    final prepare = widget.loans.libbookAccess.prepareCancel;
     if (prepare == null || _writeBusy) return;
     if (!await uiConfirmCancelReservation(
       context,
@@ -239,7 +244,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
 
   /// 确认后提交单本续借；页面只消费返回的意图原路线核对结果。
   Future<WriteOutcome?> _startLibraryLoanRenewWrite(String loanId) {
-    final prepare = widget.onPrepareLibraryLoanRenewWrite;
+    final prepare = widget.loans.onPrepareLibraryLoanRenewWrite;
     if (prepare == null) return Future.value();
     return _runDirectWrite(
       prepare: () => prepare(loanId),
@@ -256,7 +261,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startEvaluation(List<EvaluationSubmitTarget> targets) async {
-    final prepare = widget.evaluationAccess.prepareWrite;
+    final prepare = widget.details.evaluationAccess.prepareWrite;
     if (prepare == null || targets.isEmpty || _writeBusy) return;
     if (!await uiConfirmIrreversible(
       context,
@@ -273,7 +278,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startYgdkSubmitWrite(YgdkSubmitInput input) async {
-    final prepare = widget.ygdkAccess.prepareSubmit;
+    final prepare = widget.details.ygdkAccess.prepareSubmit;
     if (!_hasYgdkSubmissionCapabilities || prepare == null) return;
     await _runDirectWrite(
       prepare: () => prepare(input),
@@ -283,7 +288,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startSpocSubmitWrite(SpocSubmitInput input) async {
-    final prepare = widget.assignmentAccess.prepare;
+    final prepare = widget.details.assignmentAccess.prepare;
     if (!_hasWriteCommands || prepare == null) return;
     await _runDirectWrite(
       prepare: () => prepare(input.action, input.file.path),
@@ -293,7 +298,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _startCgyySubmitWrite(CgyySubmitInput input) async {
-    final prepare = widget.cgyyAccess.prepareSubmit;
+    final prepare = widget.details.cgyyAccess.prepareSubmit;
     if (prepare == null) return;
     await _runDirectWrite(
       prepare: () => prepare(input),
@@ -312,18 +317,18 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
     Future<bool> Function()? confirmFirst,
     bool showOutcome = true,
   }) async {
-    final run = widget.onRunWritePrepare;
-    final confirm = widget.onConfirmWrite;
+    final run = widget.write.onRunWritePrepare;
+    final confirm = widget.write.onConfirmWrite;
     if (!_hasWriteCommands || run == null || confirm == null || _writeBusy) {
       return null;
     }
     final generation = _accountGeneration;
-    final policy = widget.routePolicy;
+    final policy = widget.session.routePolicy;
     if (confirmFirst != null) {
       if (!await confirmFirst() ||
           !mounted ||
           generation != _accountGeneration ||
-          policy != widget.routePolicy ||
+          policy != widget.session.routePolicy ||
           _writeBusy) {
         return null;
       }
@@ -338,7 +343,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       intent = await run(prepare, expectedOperation: expectedOperation);
       if (mounted &&
           generation == _accountGeneration &&
-          policy == widget.routePolicy &&
+          policy == widget.session.routePolicy &&
           intent != null) {
         attempted = true;
         outcome = await confirm();
@@ -351,18 +356,18 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
       // 过期等原因未被消费的意图立即释放，避免阻塞下一次操作。
       if (mounted &&
           generation == _accountGeneration &&
-          policy == widget.routePolicy &&
+          policy == widget.session.routePolicy &&
           intent != null &&
           (outcome == null ||
-              widget.writeState.intent?.intentId == intent.intentId) &&
-          !widget.writeState.isSubmitting) {
+              widget.write.writeState.intent?.intentId == intent.intentId) &&
+          !widget.write.writeState.isSubmitting) {
         await _cancelWrite();
       }
       if (mounted) _setDirectWriteActive(null);
     }
     if (!mounted ||
         generation != _accountGeneration ||
-        policy != widget.routePolicy)
+        policy != widget.session.routePolicy)
       return null;
     if (failure != null) {
       UbaaFeedback.showWarning(context, failure, failureDetails);
@@ -373,8 +378,8 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
   }
 
   Future<void> _cancelWrite() async {
-    final cancel = widget.onCancelWrite;
-    if (cancel == null || widget.writeState.isSubmitting) return;
+    final cancel = widget.write.onCancelWrite;
+    if (cancel == null || widget.write.writeState.isSubmitting) return;
     try {
       await cancel();
     } on Object catch (error) {

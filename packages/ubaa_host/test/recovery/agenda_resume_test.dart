@@ -47,7 +47,7 @@ void main() {
         final shell = tester.widget<UbaaMainShell>(
           find.byType(UbaaMainShell, skipOffstage: false),
         );
-        final logout = shell.onLogout();
+        final logout = shell.session.onLogout();
         await accounts.settle(tester);
         await tester.pumpAndSettle();
         await logout;

@@ -66,7 +66,7 @@ void main() {
         expect(backend!.recoveryFailure?.resolvedRoute, ConnectionMode.direct);
         final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
         expect(shell.user?.username, account.username);
-        expect(shell.connectionStatus, '需要登录，当前页面会保留');
+        expect(shell.session.connectionStatus, '需要登录，当前页面会保留');
         expect(find.byTooltip('完成登录'), findsOneWidget);
         expect(
           (await backend!.cacheUsage(accountId: account.id)).accountId,

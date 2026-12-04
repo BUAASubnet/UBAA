@@ -30,7 +30,6 @@
   "ubaa_app:packages/ubaa_app/lib/src/services/session_recovery.dart:_RecoveryJob.execute": 119,
   "ubaa_app:packages/ubaa_app/lib/src/write/coordinator.dart:WriteCoordinator._confirm": 126,
   "ubaa_app:packages/ubaa_app/lib/src/write/receipt_verifier.dart:WriteReceiptVerifier.complete": 102,
-  "ubaa_host:packages/ubaa_host/lib/src/callbacks.dart:_UbaaAppHostCallbacks._buildMainShell": 131,
   "ubaa_host:packages/ubaa_host/lib/src/ubaa_app_host.dart:bootstrapUbaaHost": 105,
   "ubaa_platform:packages/ubaa_platform/lib/src/diagnostics.dart:LocalDiagnostics._restore": 106,
   "ubaa_ui:packages/ubaa_ui/lib/src/app/account/me.dart:_NetworkProductCard.build": 120,

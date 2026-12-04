@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'package:flutter/foundation.dart' show ValueListenable;
-import '../features/course_hub/pages.dart';
 import '../features/course_hub/navigation.dart';
 import '../features/course_hub/entries.dart';
 import '../features/bykc/agenda_conflicts.dart';
@@ -9,11 +7,10 @@ import '../features/bykc/detail_view.dart';
 import '../shared/layout/rail_identity.dart';
 import '../shared/dialogs/confirmation.dart';
 import 'navigation/layers.dart';
+import 'navigation/shell_inputs.dart';
 import '../features/bhpan/write_flow.dart';
 import '../features/bhpan/view.dart' show BhpanAccess, BhpanBackHandle;
-import '../features/cloud_print/access.dart';
 import '../features/agenda/view.dart';
-import '../features/agenda/format.dart' show AgendaAccess;
 import '../shared/tab_navigation.dart' show TabPager, currentTabPager;
 import '../features/health_cloud/view.dart' show healthCloudTitle;
 import 'package:clock/clock.dart';
@@ -39,27 +36,16 @@ import '../features/home/shell_helpers.dart';
 import '../features/home/shortcuts.dart';
 import '../features/course_hub/study_root.dart';
 import '../features/home/ygdk_schedule.dart';
-import '../features/schedule/access.dart' show ScheduleDetailAccess;
 import '../features/schedule/detail_view.dart' show ScheduleDetailView;
-import '../features/ygdk/access.dart' show YgdkDetailAccess;
 import '../features/ygdk/detail_view.dart' show YgdkDetailView;
-import '../features/cgyy/access.dart' show CgyyDetailAccess;
 import '../features/cgyy/detail_view.dart' show CgyyDetailView;
-import '../features/libbook/access.dart' show LibbookDetailAccess;
 import '../features/libbook/detail_view.dart' show LibbookDetailView;
-import '../features/exam/access.dart' show ExamDetailAccess;
 import '../features/exam/detail_view.dart' show ExamDetailView;
-import '../features/grades/access.dart' show GradesDetailAccess;
 import '../features/grades/detail_view.dart' show GradesDetailView;
-import '../features/evaluation/access.dart' show EvaluationDetailAccess;
 import '../features/evaluation/detail_view.dart' show EvaluationDetailView;
-import '../features/signin/access.dart' show SigninDetailAccess;
 import '../features/signin/detail_view.dart' show SigninDetailView;
-import '../theme.dart';
 import 'account/me.dart' show MeView;
 import 'profile.dart' show ProfileView;
-import 'app_service/notices.dart' show AppServiceNotices;
-import 'app_service/settings.dart' show AppServiceControls;
 import 'write_readback_notice.dart' show WriteReadbackNotice;
 import '../common/feature_detail.dart' show FeatureDetailView;
 import '../features/coursework/assignment_access.dart'
@@ -84,192 +70,36 @@ part 'shell_sync.dart';
 class UbaaMainShell extends StatefulWidget {
   const UbaaMainShell({
     required this.user,
-    required this.snapshots,
-    required this.routePolicy,
-    this.appService,
-    this.appNotices,
-    required this.onRefresh,
-    required this.onRetryFeature,
-    required this.onLogout,
-    required this.onLogoutAndClearAccount,
-    required this.onRoutePolicyChanged,
     this.initialDestination = UiDestination.home,
-    this.campusAccountService,
-    this.bhpanService,
-    this.cloudPrintService,
-    this.onPickBhpanFile,
-    this.onPickBhpanDownload,
-    this.onPreviewBhpanFile,
-    this.onBhpanDeliveryFailure,
-    this.connecting = false,
-    this.homeClock,
-    this.connectionStatus,
-    this.writeReadbacks = const [],
-    this.writeReadbackError,
-    this.onDismissWriteReadback,
-    this.onRefreshWriteReadbacks,
-    this.onReconnect,
-    this.onCompleteLogin,
-    this.appearance = const UiAppearanceSettings(),
-    this.readCacheEpoch = 0,
-    this.businessCacheEpoch = 0,
-    this.localPreferencesRevision = 0,
-    this.cacheAccountId,
-    this.canClearBusinessCache = true,
-    this.onReadCacheUsage,
-    this.onClearBusinessCache,
-    this.examAccess = const ExamDetailAccess(),
-    ScheduleDetailAccess scheduleAccess = const ScheduleDetailAccess(),
-    this.onLoadAppVersion,
-    this.ihomeService,
-    this.healthCloudRead,
-    this.financeService,
-    this.onOpenAppLink,
-    this.readLibraryLoans,
-    this.pendingLibraryLoans = const {},
-    this.onRecheckLibraryLoan,
-    this.gradesAccess = const GradesDetailAccess(),
-    YgdkDetailAccess ygdkAccess = const YgdkDetailAccess(),
-    this.homeState,
-    this.onRefreshHome,
-    this.onRetryHomeSource,
-    this.onHomeVisibilityChanged,
-    this.agendaEpoch = 0,
-    this.agendaSchoolRoute,
-    this.agenda = const AgendaAccess(),
-    this.onLoadBykcFilters,
-    this.onSaveBykcFilters,
-    this.placePreferences = const {},
-    this.onSavePlacePreference,
-    this.onLoadRecentFeatures,
-    this.onFeatureOpened,
-    this.onSaveRecentFeatures,
-    this.activeRoutes = const <ConnectionMode>[],
-    this.onReadDiagnostics,
-    this.writeState = const WriteState.idle(),
-    this.onRunWritePrepare,
-    this.onCancelWrite,
-    this.onConfirmWrite,
-    this.onFeatureQuery,
-    CgyyDetailAccess cgyyAccess = const CgyyDetailAccess(),
-    this.onPrepareBykcWrite,
-    this.onPrepareBykcSignWrite,
-    this.signinAccess = const SigninDetailAccess(),
-    LibbookDetailAccess libbookAccess = const LibbookDetailAccess(),
-    this.onPrepareLibraryLoanRenewWrite,
-    this.evaluationAccess = const EvaluationDetailAccess(),
-    AssignmentDetailAccess assignmentAccess = const AssignmentDetailAccess(),
-    this.courseHub,
-    this.onNeedCourseHub,
-    this.onLeaveCourseHub,
-    this.onRefreshCourseHub,
-    this.onSetJudgeLink,
-    this.onDiscardWriteIntent,
-    this.onCommitWrite,
+    required this.session,
+    required this.reads,
+    this.write = const ShellWriteInputs(),
+    this.cache = const ShellCacheInputs(),
+    this.home = const ShellHomeInputs(),
+    this.files = const ShellFileInputs(),
+    this.campus = const ShellCampusInputs(),
+    this.loans = const ShellLibraryInputs(),
+    this.hub = const ShellCourseHubInputs(),
+    this.app = const ShellAppInputs(),
+    this.prefs = const ShellPreferenceInputs(),
+    this.details = const ShellDetailInputs(),
     super.key,
-  }) : scheduleAccess = scheduleAccess,
-       assignmentAccess = assignmentAccess,
-       libbookAccess = libbookAccess,
-       ygdkAccess = ygdkAccess,
-       cgyyAccess = cgyyAccess;
+  });
+
   final UserSummary? user;
-  final Clock? homeClock;
-  final Map<FeatureId, FeatureSnapshot> snapshots;
-  final YgdkDetailAccess ygdkAccess;
-  final CgyyDetailAccess cgyyAccess;
-  final HomeState? homeState;
-  final ValueChanged<bool>? onHomeVisibilityChanged;
-  final Future<void> Function()? onRefreshHome;
-  final Future<void> Function(FeatureId)? onRetryHomeSource;
-  final int agendaEpoch;
-  final ConnectionMode? agendaSchoolRoute;
-  final AgendaAccess agenda;
-  final Future<BykcCourseFilters?> Function()? onLoadBykcFilters;
-  final Future<void> Function(BykcCourseFilters)? onSaveBykcFilters;
-  final Map<String, String> placePreferences;
-  final Future<void> Function(String key, String value)? onSavePlacePreference;
-  final Future<List<FeatureId>> Function()? onLoadRecentFeatures;
-  final ValueChanged<String>? onFeatureOpened;
-  final Future<void> Function(List<FeatureId>)? onSaveRecentFeatures;
-  final RoutePolicy routePolicy;
-  final AppServiceControls? appService;
-
-  /// 首页的更新与公告横幅；未接入应用服务或无需提示时为 null。
-  final AppServiceNotices? appNotices;
-  final Future<void> Function() onRefresh;
-  final Future<void> Function(FeatureId feature) onRetryFeature;
-  final Future<void> Function() onLogout;
-  final Future<void> Function() onLogoutAndClearAccount;
-  final ValueChanged<RoutePolicy> onRoutePolicyChanged;
   final UiDestination initialDestination;
-
-  final CampusAccountService? campusAccountService;
-  final BhpanService? bhpanService;
-  final CloudPrintAccess? cloudPrintService;
-  final Future<BhpanLocalFile?> Function()? onPickBhpanFile;
-  final Future<BhpanDownloadDestination?> Function(String, bool Function())?
-  onPickBhpanDownload;
-
-  final Future<BhpanDownloadDestination?> Function(String, bool Function())?
-  onPreviewBhpanFile;
-  final UiError Function(BhpanService, Object, StackTrace)?
-  onBhpanDeliveryFailure;
-
-  final bool connecting;
-  final String? connectionStatus;
-  final List<WriteReadbackHint> writeReadbacks;
-  final UiError? writeReadbackError;
-  final Future<void> Function(String)? onDismissWriteReadback;
-  final Future<void> Function()? onRefreshWriteReadbacks;
-  final VoidCallback? onReconnect;
-  final ValueChanged<BuildContext>? onCompleteLogin;
-  final UiAppearanceSettings appearance;
-
-  final int readCacheEpoch;
-  final int businessCacheEpoch;
-  final int localPreferencesRevision;
-  final String? cacheAccountId;
-  final bool canClearBusinessCache;
-  final Future<CacheUsageSummary> Function(String)? onReadCacheUsage;
-  final Future<CacheClearOutcome> Function(String)? onClearBusinessCache;
-  final ExamDetailAccess examAccess;
-  final ScheduleDetailAccess scheduleAccess;
-  final Future<String?> Function()? onLoadAppVersion;
-  final IhomeService? ihomeService;
-  final ReadHealthCloud? healthCloudRead;
-
-  /// 财务收入只读服务；为空时不显示入口。
-  final FinanceService? financeService;
-  final Future<bool> Function(AppLink)? onOpenAppLink;
-  final LibraryLoansReader? readLibraryLoans;
-  final Set<String> pendingLibraryLoans;
-  final LibraryLoanRenewStarter? onRecheckLibraryLoan;
-  final GradesDetailAccess gradesAccess;
-  final List<ConnectionMode> activeRoutes;
-
-  final String Function()? onReadDiagnostics;
-  final WriteState writeState;
-  final WritePreparationRunner? onRunWritePrepare;
-  final WriteCancellationRunner? onCancelWrite;
-  final WriteConfirmationRunner? onConfirmWrite;
-  final Future<void> Function(FeatureId feature, FeatureQuery query)?
-  onFeatureQuery;
-  final Future<WriteIntent> Function(WriteOperation operation, int courseId)?
-  onPrepareBykcWrite;
-  final BykcSignPreparer? onPrepareBykcSignWrite;
-  final SigninDetailAccess signinAccess;
-  final LibbookDetailAccess libbookAccess;
-  final LibraryLoanRenewPreparer? onPrepareLibraryLoanRenewWrite;
-  final EvaluationDetailAccess evaluationAccess;
-  final AssignmentDetailAccess assignmentAccess;
-
-  final ValueListenable<CourseHubSnapshot>? courseHub;
-  final VoidCallback? onNeedCourseHub;
-  final VoidCallback? onLeaveCourseHub;
-  final Future<void> Function()? onRefreshCourseHub;
-  final SetJudgeLink? onSetJudgeLink;
-  final WriteIntentDiscarder? onDiscardWriteIntent;
-  final Future<WriteCommitResult> Function(String intentId)? onCommitWrite;
+  final ShellSessionInputs session;
+  final ShellReadInputs reads;
+  final ShellWriteInputs write;
+  final ShellCacheInputs cache;
+  final ShellHomeInputs home;
+  final ShellFileInputs files;
+  final ShellCampusInputs campus;
+  final ShellLibraryInputs loans;
+  final ShellCourseHubInputs hub;
+  final ShellAppInputs app;
+  final ShellPreferenceInputs prefs;
+  final ShellDetailInputs details;
 
   @override
   State<UbaaMainShell> createState() => _UbaaMainShellState();
@@ -320,9 +150,11 @@ class _UbaaMainShellState extends WidgetNavigationState {
   int _contentEpoch = 0;
   int _navigationGeneration = 0;
   Object get _pageContentScope => (
-    widget.cacheAccountId ?? widget.user?.accountScope ?? widget.user?.username,
-    widget.routePolicy,
-    widget.businessCacheEpoch,
+    widget.cache.cacheAccountId ??
+        widget.user?.accountScope ??
+        widget.user?.username,
+    widget.session.routePolicy,
+    widget.cache.businessCacheEpoch,
   );
   List<FeatureId> _recentFeatures = [];
   int _recentRevision = 0;
@@ -334,8 +166,8 @@ class _UbaaMainShellState extends WidgetNavigationState {
     final generation = _accountGeneration;
     final revision = _recentRevision;
     return loadShellRecentFeatures(
-      load: widget.onLoadRecentFeatures,
-      save: widget.onSaveRecentFeatures,
+      load: widget.home.onLoadRecentFeatures,
+      save: widget.home.onSaveRecentFeatures,
       isCurrent: () =>
           mounted &&
           generation == _accountGeneration &&
@@ -349,20 +181,20 @@ class _UbaaMainShellState extends WidgetNavigationState {
     feature: feature,
     currentFeatures: _recentFeatures,
     apply: _setRecentFeatures,
-    save: widget.onSaveRecentFeatures,
+    save: widget.home.onSaveRecentFeatures,
   );
 
   void _updatePlaces(UbaaMainShell oldWidget, bool accountChanged) =>
       syncShellPlaces(
         _places,
-        widget.placePreferences,
+        widget.prefs.placePreferences,
         reset:
             accountChanged ||
-            oldWidget.placePreferences != widget.placePreferences,
+            oldWidget.prefs.placePreferences != widget.prefs.placePreferences,
       );
 
   void _savePlace(String key, String value) =>
-      saveShellPlace(_places, widget.onSavePlacePreference, key, value);
+      saveShellPlace(_places, widget.prefs.onSavePlacePreference, key, value);
 
   void _saveHomeShortcuts(String value) {
     if (!mounted) return;
@@ -381,7 +213,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
   Future<void> _loadBykcFilters() {
     final generation = _accountGeneration;
     return _bykcPrefs.load(
-      reader: widget.onLoadBykcFilters,
+      reader: widget.prefs.onLoadBykcFilters,
       isCurrentAccount: () => mounted && generation == _accountGeneration,
       notify: () {
         if (mounted) setState(() {});
@@ -393,7 +225,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
     final generation = _accountGeneration;
     return _bykcPrefs.save(
       next: value,
-      writer: widget.onSaveBykcFilters,
+      writer: widget.prefs.onSaveBykcFilters,
       isCurrentAccount: () => mounted && generation == _accountGeneration,
       notify: () {
         if (mounted) setState(() {});
@@ -413,7 +245,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
   final _depthRevision = ValueNotifier<int>(0);
   final _appBarSlot = ValueNotifier<Map<FeatureId, Widget>>(const {});
   final _pageBusy = UiBusyRegistry();
-  late final _places = <String, String>{...widget.placePreferences};
+  late final _places = <String, String>{...widget.prefs.placePreferences};
   bool _cgyyOnlyAvailable = true;
   final Set<FeatureId> _visitedFeatures = <FeatureId>{};
   FeatureId? _lastOpenedFeature;
@@ -433,8 +265,8 @@ class _UbaaMainShellState extends WidgetNavigationState {
   }
 
   late final _campusLoader = CampusAccountLoader(
-    service: widget.campusAccountService,
-    now: () => (widget.homeClock ?? clock).now(),
+    service: widget.campus.campusAccountService,
+    now: () => (widget.home.homeClock ?? clock).now(),
     changed: () => mounted ? setState(() {}) : null,
   );
   void _updateShell(VoidCallback change) => setState(change);
@@ -451,9 +283,10 @@ class _UbaaMainShellState extends WidgetNavigationState {
     final wasVisible = _hubVisible;
     _updateShell(change);
     if (wasVisible != _hubVisible) {
-      (_hubVisible ? widget.onNeedCourseHub : widget.onLeaveCourseHub)?.call();
+      (_hubVisible ? widget.hub.onNeedCourseHub : widget.hub.onLeaveCourseHub)
+          ?.call();
     }
-    if (openedFeature != null) widget.onFeatureOpened?.call(openedFeature);
+    if (openedFeature != null) widget.home.onFeatureOpened?.call(openedFeature);
   }
 
   int _lockRefreshRevision = 0;
@@ -471,7 +304,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
     _selectedIndex = widget.initialDestination.index;
     if (_selectedIndex == UiDestination.study.index)
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _hubVisible) widget.onNeedCourseHub?.call();
+        if (mounted && _hubVisible) widget.hub.onNeedCourseHub?.call();
       });
     _tabPager = PageController(keepPage: false);
     _checkYgdkSchedule();
@@ -492,32 +325,34 @@ class _UbaaMainShellState extends WidgetNavigationState {
     super.didUpdateWidget(oldWidget);
     _checkYgdkSchedule();
     Object? account(UbaaMainShell shell) =>
-        shell.cacheAccountId ??
+        shell.cache.cacheAccountId ??
         shell.user?.accountScope ??
         shell.user?.username;
     final accountChanged =
         account(oldWidget) != account(widget) ||
-        (widget.cacheAccountId == null &&
+        (widget.cache.cacheAccountId == null &&
             widget.user?.accountScope == null &&
             oldWidget.user?.schoolId != null &&
             widget.user?.schoolId != null &&
             oldWidget.user?.schoolId != widget.user?.schoolId);
     final contentChanged =
         accountChanged ||
-        oldWidget.routePolicy != widget.routePolicy ||
-        oldWidget.businessCacheEpoch != widget.businessCacheEpoch;
+        oldWidget.session.routePolicy != widget.session.routePolicy ||
+        oldWidget.cache.businessCacheEpoch != widget.cache.businessCacheEpoch;
     if (contentChanged) _contentEpoch++;
     _updatePlaces(oldWidget, accountChanged);
     if (accountChanged ||
-        oldWidget.routePolicy != widget.routePolicy ||
-        !identical(oldWidget.bhpanService, widget.bhpanService))
+        oldWidget.session.routePolicy != widget.session.routePolicy ||
+        !identical(oldWidget.files.bhpanService, widget.files.bhpanService))
       _bhpanModalScope.value++;
-    final oldCampus = oldWidget.campusAccountService;
+    final oldCampus = oldWidget.campus.campusAccountService;
     final campusChanged =
-        contentChanged || !identical(oldCampus, widget.campusAccountService);
+        contentChanged ||
+        !identical(oldCampus, widget.campus.campusAccountService);
     if (campusChanged) _resetCampusAccount(keepContent: !contentChanged);
     if ((_onMeTab || _campusLoader.campusRefreshPending) &&
-        (campusChanged || oldWidget.connecting && !widget.connecting)) {
+        (campusChanged ||
+            oldWidget.session.connecting && !widget.session.connecting)) {
       _afterCampusFrame(_ensureCampusAccountLoaded);
     }
     if (contentChanged) {
@@ -545,15 +380,15 @@ class _UbaaMainShellState extends WidgetNavigationState {
       _visiblePage.value = null;
       if (_hubVisible)
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _hubVisible) widget.onNeedCourseHub?.call();
+          if (mounted && _hubVisible) widget.hub.onNeedCourseHub?.call();
         });
       _recentRevision++;
       _recentFeatures = [];
       unawaited(_loadRecentFeatures());
       _bykcPrefs.reset();
       unawaited(_loadBykcFilters());
-    } else if (oldWidget.localPreferencesRevision !=
-        widget.localPreferencesRevision) {
+    } else if (oldWidget.cache.localPreferencesRevision !=
+        widget.cache.localPreferencesRevision) {
       _recentRevision++;
       _bykcPrefs.bumpRevision();
       _reminderRevision++;
@@ -568,9 +403,9 @@ class _UbaaMainShellState extends WidgetNavigationState {
   }
 
   void _openGradeNotice() {
-    final notice = widget.gradesAccess.scoreNotice;
+    final notice = widget.details.gradesAccess.scoreNotice;
     if (notice == null) return;
-    widget.gradesAccess.consumeNotice?.call();
+    widget.details.gradesAccess.consumeNotice?.call();
     _openHomeNavigation(gradeNoticeTarget(notice));
   }
 
@@ -594,7 +429,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
 
   @override
   void dispose() {
-    if (_hubVisible) widget.onLeaveCourseHub?.call();
+    if (_hubVisible) widget.hub.onLeaveCourseHub?.call();
     _ygdkSchedule.dispose();
     _campusLoader.dispose();
     _bhpanModalScope.value++;

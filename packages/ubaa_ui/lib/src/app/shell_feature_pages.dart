@@ -15,28 +15,28 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
         _visiblePage.value = (snapshot, title);
       }
     },
-    snapshot: widget.snapshots[feature]!,
-    cacheEpoch: widget.readCacheEpoch,
+    snapshot: widget.reads.snapshots[feature]!,
+    cacheEpoch: widget.cache.readCacheEpoch,
     businessCacheEpoch: _contentEpoch,
     onExit: () => _changeNavigation(() => _openedFeature = null),
     onDepthChanged: (depth) {
       _readDepths[feature] = depth;
       _depthRevision.value++;
     },
-    onRetry: () => widget.onRetryFeature(feature),
-    onQuery: widget.onFeatureQuery == null
+    onRetry: () => widget.reads.onRetryFeature(feature),
+    onQuery: widget.reads.onFeatureQuery == null
         ? null
         : (query) =>
               feature == FeatureId.cgyy &&
                   query.view == FeatureQueryView.cgyyLockCode
               ? Future<void>.value()
-              : widget.onFeatureQuery!(feature, query),
+              : widget.reads.onFeatureQuery!(feature, query),
     pageBuilder: (page) => PullToRefresh(
       onRefresh: () => _pull(() => _refreshFeature(feature)),
       enabled:
           _openedFeature == feature &&
           page.isCurrent &&
-          widget.writeState.intent == null &&
+          widget.write.writeState.intent == null &&
           !(feature == FeatureId.cgyy &&
               page.query?.view == FeatureQueryView.cgyyLockCode),
       child: _courseEntries(
@@ -48,14 +48,14 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
             : feature == FeatureId.schedule
             ? ScheduleDetailView.forPage(
                 page,
-                access: widget.scheduleAccess,
+                access: widget.details.scheduleAccess,
                 visible: _openedFeature == feature && page.isCurrent,
                 readCacheEpoch: _contentEpoch,
               )
             : feature == FeatureId.libbook
             ? LibbookDetailView.forPage(
                 page,
-                access: widget.libbookAccess,
+                access: widget.loans.libbookAccess,
                 onReserve: _hasWriteCommands ? _startLibbookReserveWrite : null,
                 onCancel: _hasWriteCommands ? _startLibbookCancelWrite : null,
                 writeBusy:
@@ -69,21 +69,21 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
             : feature == FeatureId.exam
             ? ExamDetailView.forPage(
                 page,
-                access: widget.examAccess,
+                access: widget.details.examAccess,
                 visible: _openedFeature == feature && page.isCurrent,
                 readCacheEpoch: _contentEpoch,
               )
             : feature == FeatureId.grades
             ? GradesDetailView.forPage(
                 page,
-                access: widget.gradesAccess,
+                access: widget.details.gradesAccess,
                 visible: _openedFeature == feature && page.isCurrent,
                 readCacheEpoch: _contentEpoch,
               )
             : feature == FeatureId.evaluation
             ? EvaluationDetailView.forPage(
                 page,
-                access: widget.evaluationAccess,
+                access: widget.details.evaluationAccess,
                 visible: _openedFeature == feature && page.isCurrent,
                 readCacheEpoch: _contentEpoch,
                 onSubmit: _hasWriteCommands ? _startEvaluation : null,
@@ -91,7 +91,7 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
             : feature == FeatureId.signin
             ? SigninDetailView.forPage(
                 page,
-                access: widget.signinAccess,
+                access: widget.details.signinAccess,
                 visible: _openedFeature == feature && page.isCurrent,
                 readCacheEpoch: _contentEpoch,
               )
@@ -124,11 +124,11 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
   YgdkDetailView _buildYgdkDetail(FeatureReadPage page) =>
       YgdkDetailView.forPage(
         page,
-        access: widget.ygdkAccess,
+        access: widget.details.ygdkAccess,
         reminder: (
           settings: _effectiveReminder,
           error: _reminderError,
-          onChanged: widget.ygdkAccess.saveReminder == null
+          onChanged: widget.details.ygdkAccess.saveReminder == null
               ? null
               : _setReminderEnabled,
         ),
@@ -141,7 +141,7 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
       CgyyDetailView.forPage(
         page,
         visible: _openedFeature == FeatureId.cgyy && page.isCurrent,
-        access: widget.cgyyAccess,
+        access: widget.details.cgyyAccess,
         presentation: (
           lockRefreshRevision: _lockRefreshRevision,
           onlyAvailable: _cgyyOnlyAvailable,
@@ -155,7 +155,7 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
 
   AssignmentDetailView _buildAssignmentDetail(FeatureReadPage page) {
     final spoc = page.snapshot.feature == FeatureId.spoc;
-    final access = widget.assignmentAccess;
+    final access = widget.details.assignmentAccess;
     return AssignmentDetailView.forPage(
       page,
       writeBusy: _directWriteActive != null || _bykcWriteActive != null,
@@ -167,27 +167,28 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
     );
   }
 
-  BykcDetailView _buildBykcDetail(FeatureReadPage page) =>
-      BykcDetailView.forPage(
-        page,
-        visible: _openedFeature == FeatureId.bykc && page.isCurrent,
-        readCacheEpoch: _contentEpoch,
-        writeBusy: _directWriteActive != null,
-        access: BykcDetailAccess(
-          chosenDetail: page.bykc.chosenDetail,
-          listCourse: page.bykc.listCourse,
-          pendingCourseId: _bykcWriteActive?.$2,
-          openChosen: page.bykc.openChosen,
-          filters: _bykcPrefs.value,
-          onFiltersChanged: (value) => unawaited(_saveBykcFilters(value)),
-          filterError: _bykcPrefs.error,
-          agenda: _bykcAgendaContext,
-          write: !_hasWriteCommands || widget.onPrepareBykcWrite == null
-              ? null
-              : _startBykcWrite,
-          sign: !_hasWriteCommands || widget.onPrepareBykcSignWrite == null
-              ? null
-              : _startBykcSignWrite,
-        ),
-      );
+  BykcDetailView _buildBykcDetail(
+    FeatureReadPage page,
+  ) => BykcDetailView.forPage(
+    page,
+    visible: _openedFeature == FeatureId.bykc && page.isCurrent,
+    readCacheEpoch: _contentEpoch,
+    writeBusy: _directWriteActive != null,
+    access: BykcDetailAccess(
+      chosenDetail: page.bykc.chosenDetail,
+      listCourse: page.bykc.listCourse,
+      pendingCourseId: _bykcWriteActive?.$2,
+      openChosen: page.bykc.openChosen,
+      filters: _bykcPrefs.value,
+      onFiltersChanged: (value) => unawaited(_saveBykcFilters(value)),
+      filterError: _bykcPrefs.error,
+      agenda: _bykcAgendaContext,
+      write: !_hasWriteCommands || widget.details.onPrepareBykcWrite == null
+          ? null
+          : _startBykcWrite,
+      sign: !_hasWriteCommands || widget.details.onPrepareBykcSignWrite == null
+          ? null
+          : _startBykcSignWrite,
+    ),
+  );
 }

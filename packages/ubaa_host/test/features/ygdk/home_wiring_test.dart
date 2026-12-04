@@ -37,7 +37,7 @@ void main() {
     final page = tester.widget<YgdkDetailView>(find.byType(YgdkDetailView));
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     final flow = tester.widget<YgdkHomeFlow>(find.byType(YgdkHomeFlow));
-    expect(page.access, same(shell.ygdkAccess));
+    expect(page.access, same(shell.details.ygdkAccess));
     final access = page.access;
     expect(flow.recordsReadback, same(access.recordsReadback));
     expect(access.recordsReadback, isNotNull, reason: 'recordsReadback');

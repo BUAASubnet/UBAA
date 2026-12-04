@@ -24,7 +24,7 @@ void main() {
       find.byType(EvaluationDetailView),
     );
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(page.access, same(shell.evaluationAccess));
+    expect(page.access, same(shell.details.evaluationAccess));
     expect(page.access.prepareWrite, isNotNull, reason: 'prepareWrite');
     final intent = await page.access.prepareWrite!([
       const EvaluationSubmitTarget(

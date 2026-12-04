@@ -27,7 +27,7 @@ void main() {
 
     final page = tester.widget<SigninDetailView>(find.byType(SigninDetailView));
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(page.access, same(shell.signinAccess));
+    expect(page.access, same(shell.details.signinAccess));
     final access = page.access;
     expect(access.fetchQr, isNotNull, reason: 'fetchQr');
     expect(await access.fetchQr!('课次', const Duration(seconds: 3)), '合成二维码');

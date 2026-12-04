@@ -32,7 +32,7 @@ void main() {
       expect(backend.submitted, backend.scanned);
       expect(backend.qrTargets, isEmpty);
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      final row = shell.snapshots[FeatureId.signin]!.details.single;
+      final row = shell.reads.snapshots[FeatureId.signin]!.details.single;
       expect((row.presentation as SigninPresentation).signStatus, 1);
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -84,7 +84,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(backend.statusReads, 1);
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      final row = shell.snapshots[FeatureId.signin]!.details.single;
+      final row = shell.reads.snapshots[FeatureId.signin]!.details.single;
       expect((row.presentation as SigninPresentation).signStatus, 1);
       await tester.pump(const Duration(seconds: 6));
       expect(backend.statusReads, 1);

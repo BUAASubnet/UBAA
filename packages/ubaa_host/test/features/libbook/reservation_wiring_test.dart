@@ -25,7 +25,7 @@ void main() {
       find.byType(LibbookDetailView),
     );
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(page.access, same(shell.libbookAccess));
+    expect(page.access, same(shell.loans.libbookAccess));
     final access = page.access;
     expect(access.prepareReserve, isNotNull, reason: 'prepareReserve');
     final reserve = await access.prepareReserve!(
