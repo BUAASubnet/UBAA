@@ -314,3 +314,136 @@ fn tracks_analyze_and_pdf_progress_and_respects_cancellation() {
         ClassroomSlideExportPhase::Failed
     );
 }
+
+fn fill_rect(img: &mut RgbImage, x0: u32, y0: u32, x1: u32, y1: u32, color: Rgb<u8>) {
+    for y in y0..y1 {
+        for x in x0..x1 {
+            img.put_pixel(x, y, color);
+        }
+    }
+}
+
+fn pillarboxed_template() -> RgbImage {
+    let mut img = RgbImage::from_pixel(320, 180, Rgb([216, 212, 214]));
+    // 4:3 内容居中嵌入 16:9 画布，左右保留黑边，模拟真实录播画面。
+    fill_rect(&mut img, 0, 0, 40, 180, Rgb([4, 4, 4]));
+    fill_rect(&mut img, 280, 0, 320, 180, Rgb([4, 4, 4]));
+    // 固定页眉 Logo 与页脚细线
+    fill_rect(&mut img, 48, 6, 86, 16, Rgb([140, 45, 75]));
+    fill_rect(&mut img, 40, 20, 280, 21, Rgb([130, 130, 150]));
+    fill_rect(&mut img, 40, 166, 280, 167, Rgb([120, 135, 130]));
+    fill_rect(&mut img, 210, 170, 250, 175, Rgb([50, 50, 50]));
+    img
+}
+
+fn encode_jpeg_quality(img: &DynamicImage, quality: u8) -> Vec<u8> {
+    let mut out = Vec::new();
+    JpegEncoder::new_with_quality(&mut out, quality)
+        .encode_image(&img.to_rgb8())
+        .unwrap();
+    out
+}
+
+#[test]
+fn consecutive_duplicates_preserve_distinct_pillarboxed_slides_and_covered_content() {
+    // Case A: 同 4:3 黑边模板下两张居中排版但内容完全不同的页面，不能因 9x8 糊平而误判重复。
+    let mut a1 = pillarboxed_template();
+    fill_rect(&mut a1, 128, 52, 192, 66, Rgb([20, 30, 180]));
+    let mut a2 = pillarboxed_template();
+    fill_rect(&mut a2, 108, 42, 212, 58, Rgb([40, 130, 90]));
+    fill_rect(&mut a2, 118, 78, 202, 92, Rgb([25, 25, 25]));
+    fill_rect(&mut a2, 100, 112, 220, 124, Rgb([30, 40, 140]));
+
+    // Case B: 满页内容切换到只有页眉页脚的空白页，原有内容大量消失，不能折叠。
+    let mut full_text = pillarboxed_template();
+    for row in [38_u32, 58, 78, 98, 118, 138] {
+        fill_rect(&mut full_text, 64, row, 256, row + 8, Rgb([28, 32, 42]));
+    }
+    let blank_template = pillarboxed_template();
+
+    // Case C: 实心弹窗/卡片遮盖原有正文第 2-3 行，属于信息丢失，不能折叠。
+    let mut before_overlay = pillarboxed_template();
+    for row in [42_u32, 64, 86, 108] {
+        fill_rect(
+            &mut before_overlay,
+            68,
+            row,
+            252,
+            row + 8,
+            Rgb([25, 28, 35]),
+        );
+    }
+    let mut after_overlay = before_overlay.clone();
+    fill_rect(&mut after_overlay, 60, 60, 260, 100, Rgb([235, 238, 240]));
+
+    // Case D1: 浅底真渐进追加（保留前两行，追加后两行）-> 前一页应折叠。
+    let mut light_step1 = pillarboxed_template();
+    fill_rect(&mut light_step1, 64, 42, 240, 50, Rgb([25, 28, 35]));
+    fill_rect(&mut light_step1, 64, 64, 220, 72, Rgb([25, 28, 35]));
+    let mut light_step2 = light_step1.clone();
+    fill_rect(&mut light_step2, 64, 90, 248, 98, Rgb([180, 30, 30]));
+    fill_rect(&mut light_step2, 64, 112, 210, 120, Rgb([25, 28, 35]));
+
+    // Case D2: 深底真渐进追加（保留标题与第 1 行亮字，追加第 2 行亮字）-> 前一页应折叠。
+    let mut dark_step1 = RgbImage::from_pixel(320, 180, Rgb([24, 28, 34]));
+    fill_rect(&mut dark_step1, 48, 28, 220, 40, Rgb([220, 228, 240]));
+    fill_rect(&mut dark_step1, 56, 62, 260, 72, Rgb([205, 215, 230]));
+    let mut dark_step2 = dark_step1.clone();
+    fill_rect(&mut dark_step2, 56, 94, 250, 104, Rgb([205, 215, 230]));
+
+    // Case E: 同画面以不同 JPEG 质量重压缩（存在轻微压缩噪点）-> 应折叠。
+    let dup_hi = encode_jpeg_quality(&DynamicImage::ImageRgb8(full_text.clone()), 90);
+    let dup_lo = encode_jpeg_quality(&DynamicImage::ImageRgb8(full_text.clone()), 75);
+
+    let dir = test_temp_dir("slides-dup-regression").unwrap();
+    let payloads = [
+        (0_u32, encode_jpeg(&DynamicImage::ImageRgb8(a1))),
+        (1, encode_jpeg(&DynamicImage::ImageRgb8(a2))),
+        (2, encode_jpeg(&DynamicImage::ImageRgb8(full_text))),
+        (3, encode_jpeg(&DynamicImage::ImageRgb8(blank_template))),
+        (4, encode_jpeg(&DynamicImage::ImageRgb8(before_overlay))),
+        (5, encode_jpeg(&DynamicImage::ImageRgb8(after_overlay))),
+        (6, encode_jpeg(&DynamicImage::ImageRgb8(light_step1))),
+        (7, encode_jpeg(&DynamicImage::ImageRgb8(light_step2))),
+        (8, encode_jpeg(&DynamicImage::ImageRgb8(dark_step1))),
+        (9, encode_jpeg(&DynamicImage::ImageRgb8(dark_step2))),
+        (10, dup_hi),
+        (11, dup_lo),
+    ];
+
+    let mut ready = Vec::new();
+    for (index, bytes) in payloads {
+        let path = dir.path().join(format!("{index:04}.jpg"));
+        fs::write(&path, &bytes).unwrap();
+        ready.push(DownloadedItem { index, path, bytes });
+    }
+
+    let plan = analyze_ready_slides_with_progress(12, &ready, None);
+    assert!(
+        !plan.items[0].duplicate_of_next,
+        "Case A: 不同 4:3 黑边页不应误折叠"
+    );
+    assert!(
+        !plan.items[2].duplicate_of_next,
+        "Case B: 满页切空白模板页不应误折叠"
+    );
+    assert!(
+        !plan.items[4].duplicate_of_next,
+        "Case C: 弹窗遮盖旧内容不应误折叠"
+    );
+    assert!(
+        plan.items[6].duplicate_of_next,
+        "Case D1: 浅底真渐进追加应折叠前一页"
+    );
+    assert!(!plan.items[7].duplicate_of_next);
+    assert!(
+        plan.items[8].duplicate_of_next,
+        "Case D2: 深底真渐进追加应折叠前一页"
+    );
+    assert!(!plan.items[9].duplicate_of_next);
+    assert!(
+        plan.items[10].duplicate_of_next,
+        "Case E: 同页重压缩重复帧应折叠前一页"
+    );
+    assert!(!plan.items[11].duplicate_of_next);
+}

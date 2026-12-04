@@ -8,7 +8,6 @@ use std::time::Duration;
 
 use futures_util::stream::{self, StreamExt as _};
 use image::codecs::jpeg::JpegEncoder;
-use image::imageops::FilterType;
 use image::metadata::Orientation;
 use image::{
     ColorType, DynamicImage, GrayImage, ImageDecoder as _, ImageFormat, ImageReader, Limits,
@@ -24,6 +23,11 @@ use crate::domain::spoc_classroom::{
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::features::signin::parse_scan_qr;
 
+#[path = "slides_dedupe.rs"]
+mod dedupe;
+
+use dedupe::{SlideFingerprint, build_slide_fingerprint, mark_consecutive_duplicates};
+
 const MAX_SLIDES: usize = 1000;
 const MAX_SINGLE_IMAGE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_TOTAL_IMAGE_BYTES: usize = 512 * 1024 * 1024;
@@ -32,7 +36,6 @@ const MAX_IMAGE_ALLOC: u64 = 128 * 1024 * 1024;
 const DOWNLOAD_CONCURRENCY: usize = 6;
 const DOWNLOAD_ATTEMPTS: usize = 3;
 const ANALYZE_THREADS: usize = 4;
-const DHASH_DUPLICATE_THRESHOLD: u32 = 6;
 const DARK_LUMA_THRESHOLD: u8 = 32;
 const DARK_RATIO_THRESHOLD: f64 = 0.92;
 const DARK_MEAN_THRESHOLD: f64 = 24.0;
@@ -40,14 +43,14 @@ const MAX_TEMP_ATTEMPTS: usize = 128;
 
 static NEXT_TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct AnalyzedMetrics {
     width: u32,
     height: u32,
     is_iclass_signin: bool,
     has_other_qr: bool,
     is_dark_blank: bool,
-    dhash: u64,
+    fingerprint: SlideFingerprint,
 }
 
 struct DownloadedItem {
@@ -378,14 +381,14 @@ fn analyze_single_image(bytes: &[u8]) -> Option<AnalyzedMetrics> {
     }
     let (is_iclass_signin, has_other_qr) = detect_qr_classification(&gray);
     let is_dark_blank = !is_iclass_signin && !has_other_qr && is_dark_blank_luma(&gray);
-    let dhash = compute_dhash(&gray);
+    let fingerprint = build_slide_fingerprint(&gray, width, height);
     Some(AnalyzedMetrics {
         width,
         height,
         is_iclass_signin,
         has_other_qr,
         is_dark_blank,
-        dhash,
+        fingerprint,
     })
 }
 
@@ -433,20 +436,6 @@ fn is_dark_blank_luma(gray: &GrayImage) -> bool {
     let dark_ratio = dark / total;
     let mean = total_sum / total;
     dark_ratio >= DARK_RATIO_THRESHOLD && mean < DARK_MEAN_THRESHOLD
-}
-
-fn compute_dhash(gray: &GrayImage) -> u64 {
-    let small = image::imageops::resize(gray, 9, 8, FilterType::Triangle);
-    let raw = small.as_raw();
-    let mut hash = 0_u64;
-    for y in 0..8_usize {
-        for x in 0..8_usize {
-            if raw[y * 9 + x] > raw[y * 9 + x + 1] {
-                hash |= 1_u64 << (y * 8 + x);
-            }
-        }
-    }
-    hash
 }
 
 fn analyze_ready_slides_with_progress(
@@ -506,7 +495,7 @@ fn analyze_ready_slides_with_progress(
             duplicate_of_next: false,
         })
         .collect();
-    let mut dhashes: Vec<Option<u64>> = vec![None; total_count];
+    let mut fingerprints: Vec<Option<SlideFingerprint>> = vec![None; total_count];
 
     for (item, maybe_metric) in ready.iter().zip(analyzed) {
         let pos = usize::try_from(item.index).unwrap_or(usize::MAX);
@@ -523,12 +512,12 @@ fn analyze_ready_slides_with_progress(
         slot.is_iclass_signin = metric.is_iclass_signin;
         slot.has_other_qr = metric.has_other_qr;
         slot.is_dark_blank = metric.is_dark_blank;
-        if let Some(hash_slot) = dhashes.get_mut(pos) {
-            *hash_slot = Some(metric.dhash);
+        if let Some(fp_slot) = fingerprints.get_mut(pos) {
+            *fp_slot = Some(metric.fingerprint);
         }
     }
 
-    mark_consecutive_duplicates(&mut items, &dhashes);
+    mark_consecutive_duplicates(&mut items, &fingerprints);
 
     let failed_count = u32::try_from(
         items
@@ -549,29 +538,6 @@ fn analyze_ready_slides_with_progress(
     ClassroomSlideExportPlan {
         items,
         failed_count,
-    }
-}
-
-fn mark_consecutive_duplicates(items: &mut [ClassroomSlideExportItem], dhashes: &[Option<u64>]) {
-    let mut prev_active: Option<(usize, u64)> = None;
-    for i in 0..items.len() {
-        let active = {
-            let item = &items[i];
-            item.local_path.is_some() && !item.is_iclass_signin && !item.is_dark_blank
-        };
-        if !active {
-            continue;
-        }
-        let Some(cur_hash) = dhashes.get(i).copied().flatten() else {
-            continue;
-        };
-        if let Some((prev_idx, prev_hash)) = prev_active
-            && (prev_hash ^ cur_hash).count_ones() <= DHASH_DUPLICATE_THRESHOLD
-            && let Some(prev_item) = items.get_mut(prev_idx)
-        {
-            prev_item.duplicate_of_next = true;
-        }
-        prev_active = Some((i, cur_hash));
     }
 }
 
