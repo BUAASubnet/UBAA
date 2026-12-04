@@ -122,11 +122,11 @@ open class ScheduleWidgetProvider : AppWidgetProvider() {
             step: Int? = null,
             options: Bundle? = null,
         ) {
-            val next = weekInstances(context, manager).mapNotNull { id ->
+            val next = weekInstances(context, manager).map { id ->
                 val targeted = id in changedIds
                 val size = options?.takeIf { targeted } ?: manager.getAppWidgetOptions(id)
                 updateWeek(context, manager, publication, now, id, size, step?.takeIf { targeted })
-            }.minOrNull()
+            }.filterNotNull().minOrNull()
             setRefresh(context, ACTION_TIMELINE, next)
         }
 
