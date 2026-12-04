@@ -83,6 +83,88 @@ fn alternate_events_keep_the_actual_names() {
 }
 
 #[test]
+fn female_events_parse_one_minute_sit_ups_and_800m() {
+    let html = RESULTS
+        .replace(
+            "立定跳远</td><td>&nbsp;</td><td></td><td></td>",
+            "立定跳远</td><td>165厘米</td><td>68</td><td>及格</td>",
+        )
+        .replace(
+            "引体向上</td><td>0次</td><td>0</td><td>不及格</td>",
+            "1分钟仰卧起坐</td><td>45次</td><td>78</td><td>及格</td>",
+        )
+        .replace(
+            "1000米跑</td><td>4.27分</td><td>60</td><td>及格</td>",
+            "800米跑</td><td>4.20分</td><td>64</td><td>及格</td>",
+        );
+    let report = parse(&html, None, SCORE).unwrap().report.unwrap();
+    let find = |name: &str| {
+        report
+            .events
+            .iter()
+            .find(|event| event.name == name)
+            .unwrap()
+    };
+    assert_eq!(find("立定跳远").result.as_deref(), Some("165厘米"));
+    assert_eq!(find("1分钟仰卧起坐").result.as_deref(), Some("45次"));
+    assert_eq!(find("1分钟仰卧起坐").score, Some(78.0));
+    assert_eq!(find("1分钟仰卧起坐").grade.as_deref(), Some("及格"));
+    assert_eq!(find("800米跑").result.as_deref(), Some("4′20″"));
+    assert_eq!(find("800米跑").score, Some(64.0));
+    assert_eq!(find("800米跑").grade.as_deref(), Some("及格"));
+}
+
+#[test]
+fn long_run_results_normalize_varied_upstream_formats_and_preserve_invalid_values() {
+    let parse_run = |event_name: &str, raw: &str| {
+        let html = RESULTS.replace(
+            "1000米跑</td><td>4.27分</td>",
+            &format!("{event_name}</td><td>{raw}</td>"),
+        );
+        let report = parse(&html, None, SCORE).unwrap().report.unwrap();
+        report
+            .events
+            .into_iter()
+            .find(|event| event.name == event_name)
+            .unwrap()
+            .result
+    };
+
+    for (event_name, raw, expected) in [
+        ("1000米跑", "5分", "5′00″"),
+        ("1000米跑", "5 分", "5′00″"),
+        ("1000米跑", "5.00分", "5′00″"),
+        ("1000米跑", "5.0分", "5′00″"),
+        ("1000米跑", "5.000分", "5′00″"),
+        ("1000米跑", "4.20分", "4′20″"),
+        ("1000米跑", "4.2分", "4′20″"),
+        ("1000米跑", "4.05分", "4′05″"),
+        ("1000米跑", "4分20秒", "4′20″"),
+        ("1000米跑", "4分5秒", "4′05″"),
+        ("1000米跑", "5分0秒", "5′00″"),
+        ("1000米跑", "4'20\"", "4′20″"),
+        ("1000米跑", "4′05″", "4′05″"),
+        ("800米跑", "4分", "4′00″"),
+        ("800米跑", "4.00分", "4′00″"),
+        ("800米跑", "4.2分", "4′20″"),
+        ("800米跑", "4.20分", "4′20″"),
+        ("1000米跑", "4.6分", "4.6分"),
+        ("1000米跑", "4.60分", "4.60分"),
+        ("1000米跑", "4.275分", "4.275分"),
+        ("1000米跑", "+5分", "+5分"),
+        ("1000米跑", "4.分", "4.分"),
+        ("1000米跑", ".20分", ".20分"),
+        ("1000米跑", "免测", "免测"),
+    ] {
+        assert_eq!(
+            parse_run(event_name, raw).as_deref(),
+            Some(expected),
+            "{event_name} raw={raw:?}"
+        );
+    }
+}
+
+#[test]
 fn redirects_restrict_authority_and_business_paths() {
     use crate::domain::ConnectionMode::{Direct, WebVpn};
     let entry = score_url(None);

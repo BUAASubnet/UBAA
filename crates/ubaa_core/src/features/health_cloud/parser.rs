@@ -81,16 +81,75 @@ fn years(doc: &Html, response_url: &str) -> (Vec<HealthCloudYear>, Option<String
 fn is_event(name: &str) -> bool {
     matches!(
         name,
-        "1000米跑" | "800米跑" | "50米跑" | "立定跳远" | "引体向上" | "仰卧起坐"
+        "1000米跑" | "800米跑" | "50米跑" | "立定跳远" | "引体向上" | "1分钟仰卧起坐" | "仰卧起坐"
     )
+}
+
+fn parse_digits_u16(value: &str) -> Option<u16> {
+    (!value.is_empty() && value.bytes().all(|b| b.is_ascii_digit()))
+        .then(|| value.parse::<u16>().ok())
+        .flatten()
+}
+
+fn parse_seconds(value: &str) -> Option<u8> {
+    if value.is_empty() || value.len() > 2 || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let seconds = value.parse::<u8>().ok()?;
+    (seconds < 60).then_some(seconds)
+}
+
+fn parse_decimal_seconds(value: &str) -> Option<u8> {
+    if value.is_empty() || !value.bytes().all(|b| b.is_ascii_digit()) {
+        return None;
+    }
+    let normalized = if value.len() > 2 {
+        if value.trim_end_matches('0').len() > 2 {
+            return None;
+        }
+        &value[..2]
+    } else {
+        value
+    };
+    let seconds = match normalized.len() {
+        1 => normalized.parse::<u8>().ok()?.checked_mul(10)?,
+        2 => normalized.parse::<u8>().ok()?,
+        _ => return None,
+    };
+    (seconds < 60).then_some(seconds)
+}
+
+fn parse_long_run_time(value: &str) -> Option<(u16, u8)> {
+    let trimmed = value.trim();
+    if let Some(body) = trimmed.strip_suffix('分').map(str::trim) {
+        if let Some((minutes, seconds)) = body.split_once('.') {
+            return Some((parse_digits_u16(minutes)?, parse_decimal_seconds(seconds)?));
+        }
+        return Some((parse_digits_u16(body)?, 0));
+    }
+    if let Some(rest) = trimmed.strip_suffix('秒')
+        && let Some((minutes, seconds)) = rest.split_once('分')
+    {
+        return Some((
+            parse_digits_u16(minutes.trim())?,
+            parse_seconds(seconds.trim())?,
+        ));
+    }
+    if let Some((minutes, rest)) = trimmed.split_once('′').or_else(|| trimmed.split_once('\'')) {
+        let rest = rest.trim();
+        let seconds = rest
+            .strip_suffix('″')
+            .or_else(|| rest.strip_suffix('"'))
+            .unwrap_or(rest)
+            .trim();
+        return Some((parse_digits_u16(minutes.trim())?, parse_seconds(seconds)?));
+    }
+    None
 }
 
 fn formatted_result(name: &str, value: &str) -> Option<String> {
     if matches!(name, "1000米跑" | "800米跑")
-        && let Some((minutes, seconds)) = value.strip_suffix('分').and_then(|s| s.split_once('.'))
-        && seconds.len() <= 2
-        && let (Ok(minutes), Ok(seconds)) = (minutes.parse::<u16>(), seconds.parse::<u8>())
-        && seconds < 60
+        && let Some((minutes, seconds)) = parse_long_run_time(value)
     {
         return Some(format!("{minutes}′{seconds:02}″"));
     }
