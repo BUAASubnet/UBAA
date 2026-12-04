@@ -56,16 +56,22 @@ final class IOSScheduleWidgetGateway
   const IOSScheduleWidgetGateway();
 }
 
+final class OhosScheduleWidgetGateway
+    extends MethodChannelScheduleWidgetGateway {
+  const OhosScheduleWidgetGateway();
+}
+
 /// 当前平台的桌面卡片发布网关；不支持桌面卡片的平台返回 null。
 ScheduleWidgetGateway? platformScheduleWidgetGateway([String? os]) =>
     switch (os ?? Platform.operatingSystem) {
       'ios' => const IOSScheduleWidgetGateway(),
       'android' => const AndroidScheduleWidgetGateway(),
+      'ohos' => const OhosScheduleWidgetGateway(),
       _ => null,
     };
 
 /// 当前平台的桌面卡片启动通道；不支持桌面卡片的平台返回 null。
 WidgetLaunchChannel? platformWidgetLaunchChannel([String? os]) =>
-    const {'ios', 'android'}.contains(os ?? Platform.operatingSystem)
+    const {'ios', 'android', 'ohos'}.contains(os ?? Platform.operatingSystem)
     ? WidgetLaunchChannel()
     : null;
