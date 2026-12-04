@@ -75,7 +75,7 @@ void main() {
     await tapVisible(tester, find.widgetWithText(Card, '合成已选课 1'));
     backend.emptyNext = true;
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.onFeatureQuery!(
+    await shell.reads.onFeatureQuery!(
       FeatureId.bykc,
       const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
     );

@@ -41,7 +41,7 @@ void main() {
     expect(find.byKey(const ValueKey('update-required-dialog')), findsNothing);
 
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.onRetryFeature(FeatureId.grades);
+    await shell.reads.onRetryFeature(FeatureId.grades);
     await tester.pumpAndSettle();
     expect(
       find.byKey(const ValueKey('update-required-dialog')),
@@ -52,7 +52,7 @@ void main() {
     expect(find.byKey(const ValueKey('update-required-dialog')), findsNothing);
     expect(opened, isEmpty);
 
-    await shell.onRetryFeature(FeatureId.grades);
+    await shell.reads.onRetryFeature(FeatureId.grades);
     await tester.pumpAndSettle();
     await tester.tap(
       find.descendant(

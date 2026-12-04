@@ -325,6 +325,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         agendaFileSaver: widget.agendaFileSaver,
         bhpanFilePicker: widget.bhpanFilePicker,
         bhpanFileSaver: widget.bhpanFileSaver,
+        bhpanFilePreviewer: widget.bhpanFilePreviewer,
         appInformation: widget.appInformation,
         urlOpener: widget.urlOpener,
         openExternalUrl: widget.openExternalUrl,

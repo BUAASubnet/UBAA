@@ -66,10 +66,10 @@ void _registerCallbackTests() {
     expect(vault.saveCount, 1);
 
     var shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(shell.onPreviewBhpanFile, isNull);
+    expect(shell.files.onPreviewBhpanFile, isNull);
     expect(shell.initialDestination, UiDestination.campus);
     backend.resetReadCalls();
-    await shell.onRefresh();
+    await shell.reads.onRefresh();
     expect(backend.loadedFeatures, [
       FeatureId.signin,
       FeatureId.spoc,
@@ -84,13 +84,13 @@ void _registerCallbackTests() {
     ]);
 
     backend.resetReadCalls();
-    await shell.onRetryFeature(FeatureId.judge);
+    await shell.reads.onRetryFeature(FeatureId.judge);
     expect(backend.loadedFeatures, <FeatureId>[FeatureId.judge]);
     expect(backend.queryCalls, isEmpty);
 
     const query = FeatureQuery(view: FeatureQueryView.scheduleWeek, week: 3);
     backend.resetReadCalls();
-    await shell.onFeatureQuery!(FeatureId.schedule, query);
+    await shell.reads.onFeatureQuery!(FeatureId.schedule, query);
     expect(backend.loadedFeatures, isEmpty);
     expect(backend.queryCalls, hasLength(1));
     expect(backend.queryCalls.single.feature, FeatureId.schedule);
@@ -99,7 +99,7 @@ void _registerCallbackTests() {
     expect(backend.queryCalls.single.query.view, FeatureQueryView.scheduleWeek);
     expect(backend.queryCalls.single.query.week, 3);
 
-    final selectIntent = await shell.onPrepareBykcWrite!(
+    final selectIntent = await shell.details.onPrepareBykcWrite!(
       WriteOperation.bykcSelectCourse,
       41001,
     );
@@ -107,7 +107,7 @@ void _registerCallbackTests() {
     expect(selectIntent.intentId, 'intent-bykc-select');
     expect(backend.bykcSelectCourseId, 41001);
 
-    final deselectIntent = await shell.onPrepareBykcWrite!(
+    final deselectIntent = await shell.details.onPrepareBykcWrite!(
       WriteOperation.bykcDeselectCourse,
       41002,
     );
@@ -115,7 +115,7 @@ void _registerCallbackTests() {
     expect(deselectIntent.intentId, 'intent-bykc-deselect');
     expect(backend.bykcDeselectCourseId, 41002);
 
-    final signIntent = await shell.onPrepareBykcSignWrite!(
+    final signIntent = await shell.details.onPrepareBykcSignWrite!(
       const BykcSignAction(
         courseId: 41003,
         kind: BykcSignKind.signIn,
@@ -135,7 +135,7 @@ void _registerCallbackTests() {
       isNot(contains(PlatformPermission.foregroundLocation)),
     );
 
-    await shell.onPrepareBykcSignWrite!(
+    await shell.details.onPrepareBykcSignWrite!(
       const BykcSignAction(
         courseId: 41003,
         kind: BykcSignKind.signOut,
@@ -152,10 +152,10 @@ void _registerCallbackTests() {
       contains(PlatformPermission.foregroundLocation),
     );
 
-    await shell.onDiscardWriteIntent!(' intent-bykc-sign ');
+    await shell.write.onDiscardWriteIntent!(' intent-bykc-sign ');
     expect(backend.discardedIntentId, 'intent-bykc-sign');
 
-    final qr = await shell.signinAccess.fetchQr!(
+    final qr = await shell.details.signinAccess.fetchQr!(
       'signin-course-41004',
       Duration.zero,
     );
@@ -163,7 +163,7 @@ void _registerCallbackTests() {
     expect(backend.signinQrRead, ('signin-course-41004', Duration.zero));
     expect(backend.signinCourseId, isNull);
 
-    final libbookCancelIntent = await shell.libbookAccess.prepareCancel!(
+    final libbookCancelIntent = await shell.loans.libbookAccess.prepareCancel!(
       const LibbookCancelAction(
         bookingId: ' booking-41005 ',
         page: 2,
@@ -177,7 +177,7 @@ void _registerCallbackTests() {
     expect(backend.libbookCancellationPage, 2);
     expect(backend.libbookCancellationLimit, 10);
 
-    final cgyyCancelIntent = await shell.cgyyAccess.prepareCancel!(
+    final cgyyCancelIntent = await shell.details.cgyyAccess.prepareCancel!(
       const CgyyCancelAction(
         orderId: 41006,
         orderStatus: 1,
@@ -199,7 +199,7 @@ void _registerCallbackTests() {
       endTime: ' 09:12 ',
       eligibility: ActionEligibility.allowed,
     );
-    final reserveIntent = await shell.libbookAccess.prepareReserve!(
+    final reserveIntent = await shell.loans.libbookAccess.prepareReserve!(
       libbookAction,
     );
     expect(reserveIntent.operation, WriteOperation.libbookReserve);
@@ -228,7 +228,7 @@ void _registerCallbackTests() {
       shareToSquare: true,
       photo: writePhoto,
     );
-    final ygdkIntent = await shell.ygdkAccess.prepareSubmit!(ygdkInput);
+    final ygdkIntent = await shell.details.ygdkAccess.prepareSubmit!(ygdkInput);
     expect(ygdkIntent.operation, WriteOperation.ygdkSubmit);
     expect(ygdkIntent.intentId, 'intent-ygdk-submit');
     expect(backend.ygdkInput?.action.classifyId, 41014);
@@ -262,7 +262,7 @@ void _registerCallbackTests() {
       isPhilosophySocialSciences: true,
       isOffSchoolJoiner: false,
     );
-    final cgyyIntent = await shell.cgyyAccess.prepareSubmit!(cgyyInput);
+    final cgyyIntent = await shell.details.cgyyAccess.prepareSubmit!(cgyyInput);
     expect(cgyyIntent.operation, WriteOperation.cgyySubmitReservation);
     expect(cgyyIntent.intentId, 'intent-cgyy-submit');
     expect(backend.cgyyInput?.actions.single.venueSiteId, 41020);
@@ -295,7 +295,7 @@ void _registerCallbackTests() {
         bpdm: '   ',
       ),
     ];
-    final evaluationIntent = await shell.evaluationAccess.prepareWrite!(
+    final evaluationIntent = await shell.details.evaluationAccess.prepareWrite!(
       evaluationTargets,
     );
     expect(evaluationIntent.operation, WriteOperation.evaluationSubmitCourses);
@@ -327,18 +327,20 @@ void _registerCallbackTests() {
       ],
     );
 
-    final commitResult = await shell.onCommitWrite!('intent-commit-41052');
+    final commitResult = await shell.write.onCommitWrite!(
+      'intent-commit-41052',
+    );
     expect(backend.committedIntentId, 'intent-commit-41052');
     expect(commitResult, same(FixtureRecordingBackend.commitResult));
 
-    expect(await shell.ygdkAccess.pickPhoto!(), same(photo));
+    expect(await shell.details.ygdkAccess.pickPhoto!(), same(photo));
     expect(permissions.requests, <PlatformPermission>[
       PlatformPermission.foregroundLocation,
       PlatformPermission.photos,
     ]);
 
     backend.resetReadCalls();
-    await shell.ygdkAccess.refreshAfterWrite!(
+    await shell.details.ygdkAccess.refreshAfterWrite!(
       expectedRoute: ConnectionMode.webvpn,
     );
     expect(backend.loadedFeatures, isEmpty);
@@ -351,19 +353,19 @@ void _registerCallbackTests() {
       ],
     );
 
-    shell.onRoutePolicyChanged(RoutePolicy.webvpn);
+    shell.session.onRoutePolicyChanged(RoutePolicy.webvpn);
     await tester.pumpAndSettle();
     shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(shell.routePolicy, RoutePolicy.webvpn);
+    expect(shell.session.routePolicy, RoutePolicy.webvpn);
     // 未接入应用服务的后端不提供隐私与统计条目。
-    expect(shell.appService, isNull);
+    expect(shell.app.appService, isNull);
 
     expect(vault.hasValue, isTrue);
-    await shell.onLogout();
+    await shell.session.onLogout();
     expect(vault.hasValue, isTrue);
     // 已退出页面的回调不能继续清理；重新显式登录后由当前页面执行。
     await expectLater(
-      shell.onLogoutAndClearAccount(),
+      shell.session.onLogoutAndClearAccount(),
       throwsA(isA<BackendException>()),
     );
     await tester.pumpAndSettle();
@@ -372,7 +374,7 @@ void _registerCallbackTests() {
     relogin.onSubmit();
     await tester.pumpAndSettle();
     shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.onLogoutAndClearAccount();
+    await shell.session.onLogoutAndClearAccount();
     expect(vault.hasValue, isFalse);
     expect(vault.clearCount, 1);
     await tester.pumpAndSettle();
@@ -498,7 +500,10 @@ void main() {
     await tester.pumpAndSettle();
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     var current = true;
-    expect(await shell.onPreviewBhpanFile!('报告.pdf', () => current), isNull);
+    expect(
+      await shell.files.onPreviewBhpanFile!('报告.pdf', () => current),
+      isNull,
+    );
     expect(previewer.name, '报告.pdf');
     current = false;
     expect(previewer.current!(), false);

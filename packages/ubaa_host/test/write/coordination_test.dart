@@ -19,9 +19,9 @@ void _registerWriteCoordinationTests() {
     await tester.pumpWidget(buildTestHost(backend: backend));
     await tester.pumpAndSettle();
     var shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(shell.writeState.phase, WritePhase.idle);
+    expect(shell.write.writeState.phase, WritePhase.idle);
 
-    final intent = await shell.onRunWritePrepare!(
+    final intent = await shell.write.onRunWritePrepare!(
       () async => WriteIntent(
         intentId: 'coordinated-host-intent',
         operation: WriteOperation.cgyySubmitReservation,
@@ -35,17 +35,17 @@ void _registerWriteCoordinationTests() {
     );
     await tester.pumpAndSettle();
     shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(identical(shell.writeState.intent, intent), isTrue);
-    expect(shell.writeState.phase, WritePhase.ready);
+    expect(identical(shell.write.writeState.intent, intent), isTrue);
+    expect(shell.write.writeState.phase, WritePhase.ready);
 
-    final outcome = await shell.onConfirmWrite!();
+    final outcome = await shell.write.onConfirmWrite!();
     expect(outcome?.result, FixtureRecordingBackend.commitResult);
     expect(backend.committedIntentId, 'coordinated-host-intent');
-    expect(await shell.onConfirmWrite!(), isNull);
+    expect(await shell.write.onConfirmWrite!(), isNull);
     await tester.pumpAndSettle();
     shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(shell.writeState.phase, WritePhase.idle);
-    expect(shell.writeState.intent, isNull);
+    expect(shell.write.writeState.phase, WritePhase.idle);
+    expect(shell.write.writeState.intent, isNull);
   });
 
   testWidgets('位置等待期间注销后不再调用博雅业务准备', (tester) async {
@@ -65,8 +65,8 @@ void _registerWriteCoordinationTests() {
     );
     await tester.pumpAndSettle();
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    final preparing = shell.onRunWritePrepare!(
-      () => shell.onPrepareBykcSignWrite!(
+    final preparing = shell.write.onRunWritePrepare!(
+      () => shell.details.onPrepareBykcSignWrite!(
         const BykcSignAction(
           courseId: 41003,
           kind: BykcSignKind.signIn,
@@ -78,7 +78,7 @@ void _registerWriteCoordinationTests() {
     );
     await tester.pump();
     expect(location.started, isTrue);
-    await shell.onLogout();
+    await shell.session.onLogout();
     location.pending.complete(PlatformLocation(lat: 39.9, lng: 116.3));
     expect(await preparing, isNull);
     await tester.pumpAndSettle();
@@ -126,7 +126,7 @@ void _registerWriteCoordinationTests() {
     await tester.pump();
     expect(picker.started, isTrue);
 
-    await shell.onLogout();
+    await shell.session.onLogout();
     await tester.pumpAndSettle();
     expect(backend.logoutCalls, 1);
     expect(find.byType(UbaaMainShell), findsNothing);

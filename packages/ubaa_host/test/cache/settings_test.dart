@@ -26,19 +26,20 @@ void main() {
             find.byType(UbaaMainShell).evaluate().isNotEmpty &&
             tester
                 .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+                .cache
                 .canClearBusinessCache,
       );
       var shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell.cacheAccountId, account.account!.id);
-      expect(shell.canClearBusinessCache, isTrue);
-      final usage = await shell.onReadCacheUsage!(account.account!.id);
+      expect(shell.cache.cacheAccountId, account.account!.id);
+      expect(shell.cache.canClearBusinessCache, isTrue);
+      final usage = await shell.cache.onReadCacheUsage!(account.account!.id);
       expect(usage.entryCount, 1);
-      await shell.onClearBusinessCache!(account.account!.id);
+      await shell.cache.onClearBusinessCache!(account.account!.id);
       await tester.pumpAndSettle();
       shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell.businessCacheEpoch, 1);
+      expect(shell.cache.businessCacheEpoch, 1);
       expect(shell.user!.username, 'synthetic');
-      expect(shell.cacheAccountId, account.account!.id);
+      expect(shell.cache.cacheAccountId, account.account!.id);
       expect((await accounts.read())!.canRestore, isTrue);
       expect(backend.cleared, 1);
       expect(backend.loggedOut, 0);

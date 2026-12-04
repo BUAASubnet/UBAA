@@ -36,7 +36,9 @@ void main() {
     // 触发一次首页刷新，产生控制器进度与快照通知
     final shellElement = tester.element(find.byType(UbaaMainShell));
     backend.pauseNextRefresh();
-    unawaited(shellBefore.onRefreshHome?.call() ?? shellBefore.onRefresh());
+    unawaited(
+      shellBefore.home.onRefreshHome?.call() ?? shellBefore.reads.onRefresh(),
+    );
     await tester.pump();
 
     final appDuring = tester.widget<MaterialApp>(find.byType(MaterialApp));
@@ -53,21 +55,39 @@ void main() {
       isTrue,
       reason: 'UiDiagnosticsScope 不应重建',
     );
-    expect(identical(shellDuring.examAccess, shellBefore.examAccess), isTrue);
     expect(
-      identical(shellDuring.scheduleAccess, shellBefore.scheduleAccess),
+      identical(shellDuring.details.examAccess, shellBefore.details.examAccess),
       isTrue,
     );
     expect(
-      identical(shellDuring.libbookAccess, shellBefore.libbookAccess),
+      identical(
+        shellDuring.details.scheduleAccess,
+        shellBefore.details.scheduleAccess,
+      ),
       isTrue,
     );
     expect(
-      identical(shellDuring.signinAccess, shellBefore.signinAccess),
+      identical(
+        shellDuring.loans.libbookAccess,
+        shellBefore.loans.libbookAccess,
+      ),
       isTrue,
     );
-    expect(identical(shellDuring.cgyyAccess, shellBefore.cgyyAccess), isTrue);
-    expect(identical(shellDuring.appearance, shellBefore.appearance), isTrue);
+    expect(
+      identical(
+        shellDuring.details.signinAccess,
+        shellBefore.details.signinAccess,
+      ),
+      isTrue,
+    );
+    expect(
+      identical(shellDuring.details.cgyyAccess, shellBefore.details.cgyyAccess),
+      isTrue,
+    );
+    expect(
+      identical(shellDuring.app.appearance, shellBefore.app.appearance),
+      isTrue,
+    );
 
     backend.completeRefresh();
     await tester.pump(const Duration(seconds: 1));
@@ -80,7 +100,7 @@ void main() {
     // 切到深色主题时 MaterialApp 重建，但 UiDiagnosticsScope 的回调保持稳定（updateShouldNotify 为 false）
     shellAfterOrBefore(
       tester,
-    ).appearance.onThemeModeChanged?.call(ThemeMode.dark);
+    ).app.appearance.onThemeModeChanged?.call(ThemeMode.dark);
     await tester.pumpAndSettle();
     final appDark = tester.widget<MaterialApp>(find.byType(MaterialApp));
     final scopeDark = tester.widget<UiDiagnosticsScope>(
@@ -138,7 +158,8 @@ void main() {
       final shells = find.byType(UbaaMainShell).evaluate();
       if (shells.isEmpty) return;
       logoutTriggered = true;
-      pendingLogout = (shells.single.widget as UbaaMainShell).onLogout();
+      pendingLogout = (shells.single.widget as UbaaMainShell).session
+          .onLogout();
     });
 
     await signIn();
@@ -154,8 +175,8 @@ void main() {
     expect(find.byType(UbaaMainShell), findsOneWidget);
 
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await shell.onSaveRecentFeatures!(const [FeatureId.grades]);
-    expect(await shell.onLoadRecentFeatures!(), [FeatureId.grades]);
+    await shell.home.onSaveRecentFeatures!(const [FeatureId.grades]);
+    expect(await shell.home.onLoadRecentFeatures!(), [FeatureId.grades]);
   });
 }
 

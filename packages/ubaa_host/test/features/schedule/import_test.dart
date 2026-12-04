@@ -56,7 +56,7 @@ void main() {
       expect(backend.importTerms, ['selected']);
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
       expect(
-        shell.scheduleAccess.imports['selected']!.status,
+        shell.details.scheduleAccess.imports['selected']!.status,
         ScheduleImportStatus.saved,
       );
       var refreshed = false;
@@ -114,7 +114,7 @@ void main() {
       find.byType(ScheduleDetailView),
     );
     final flow = tester.widget<ScheduleFlow>(find.byType(ScheduleFlow));
-    expect(page.access, same(shell.scheduleAccess));
+    expect(page.access, same(shell.details.scheduleAccess));
     expect(page.access.loadTerms, isNotNull, reason: 'loadTerms');
     expect(flow.loadTerms, same(page.access.loadTerms));
     expect(page.access.loadWeeks, isNotNull, reason: 'loadWeeks');
@@ -151,11 +151,11 @@ void main() {
     await accounts.settle(tester);
     await tester.pumpAndSettle();
     UbaaMainShell shell() => tester.widget(find.byType(UbaaMainShell));
-    expect(shell().scheduleAccess.onSave, isNotNull);
+    expect(shell().details.scheduleAccess.onSave, isNotNull);
     await backend.task.started.future;
     expect(backend.term, 'selected');
     expect(
-      shell().scheduleAccess.imports['selected']!.status,
+      shell().details.scheduleAccess.imports['selected']!.status,
       ScheduleImportStatus.running,
     );
     backend.task.pending.completeError(
@@ -164,7 +164,7 @@ void main() {
     await accounts.settle(tester);
     await tester.pumpAndSettle();
     expect(
-      shell().scheduleAccess.imports['selected']!.status,
+      shell().details.scheduleAccess.imports['selected']!.status,
       ScheduleImportStatus.failed,
     );
     await openFeature(tester, FeatureId.schedule);
@@ -187,7 +187,7 @@ void main() {
     expect(backend.importTerms, ['selected', 'selected']);
     expect(backend.weekReads, reads);
     expect(
-      shell().scheduleAccess.imports['selected']!.status,
+      shell().details.scheduleAccess.imports['selected']!.status,
       ScheduleImportStatus.saved,
     );
     expect(find.text('合成第3周'), findsOneWidget);

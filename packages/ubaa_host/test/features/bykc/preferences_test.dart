@@ -30,6 +30,7 @@ void main() {
         if (clearAccount) {
           await tester
               .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+              .session
               .onLogoutAndClearAccount();
           await tester.pumpAndSettle();
           expect(find.byType(UbaaLoginView), findsOneWidget);
@@ -60,7 +61,10 @@ void main() {
     expect(find.widgetWithText(Card, '合成美育沙河'), findsOneWidget);
     expect(find.widgetWithText(Card, '合成德育学院路'), findsNothing);
 
-    await tester.widget<UbaaMainShell>(find.byType(UbaaMainShell)).onLogout();
+    await tester
+        .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+        .session
+        .onLogout();
     await tester.pumpAndSettle();
     await _login(tester, 'fixture-a');
     await _openBykc(tester);
@@ -150,7 +154,7 @@ void main() {
     await tester.pumpWidget(_host(_BykcBackend(), store: store));
     await tester.pumpAndSettle();
     final oldShell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    await oldShell.onLogout();
+    await oldShell.session.onLogout();
     await tester.pumpAndSettle();
     await _login(tester, 'fixture-b');
     await _openBykc(tester);
@@ -158,7 +162,7 @@ void main() {
     expect(_selected(tester, '美育'), isFalse);
     expect(_selected(tester, '德育'), isTrue);
     await expectLater(
-      oldShell.onSaveBykcFilters!(BykcCourseFilters(statuses: const [])),
+      oldShell.prefs.onSaveBykcFilters!(BykcCourseFilters(statuses: const [])),
       throwsA(isA<UiError>()),
     );
     expect((await store.read('fixture-a'))!.categories, {'美育'});
@@ -204,8 +208,8 @@ void main() {
         }
         try {
           final Future<Object?> pending = saving
-              ? oldShell.onSaveBykcFilters!(saved).then((_) => null)
-              : oldShell.onLoadBykcFilters!();
+              ? oldShell.prefs.onSaveBykcFilters!(saved).then((_) => null)
+              : oldShell.prefs.onLoadBykcFilters!();
           unawaited(
             pending.then<void>(
               (_) {
@@ -219,7 +223,7 @@ void main() {
           );
           await tester.pump();
           expect(reached, isTrue);
-          await oldShell.onLogout().timeout(limit);
+          await oldShell.session.onLogout().timeout(limit);
           await tester.pumpAndSettle();
           await _login(tester, 'fixture-b').timeout(limit);
           expect(completed, isFalse);
@@ -280,6 +284,7 @@ void main() {
       await tester.pumpAndSettle();
       final clearing = tester
           .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+          .session
           .onLogoutAndClearAccount();
       if (failures.vault || failures.grade || failures.filters) {
         await expectLater(
@@ -334,6 +339,7 @@ void main() {
     await _chip(tester, '美育');
     final clearing = tester
         .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+        .session
         .onLogoutAndClearAccount();
     await tester.pumpAndSettle();
     await _backgroundAndResume(tester);
@@ -375,7 +381,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     final oldShell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    final clearing = oldShell.onLogoutAndClearAccount();
+    final clearing = oldShell.session.onLogoutAndClearAccount();
     await tester.pumpAndSettle();
     final pendingLogin = tester.widget<UbaaLoginView>(
       find.byType(UbaaLoginView),
@@ -393,7 +399,7 @@ void main() {
     await _openFilters(tester);
     await _chip(tester, '德育');
     await expectLater(
-      oldShell.onSaveBykcFilters!(BykcCourseFilters(statuses: const [])),
+      oldShell.prefs.onSaveBykcFilters!(BykcCourseFilters(statuses: const [])),
       throwsA(isA<UiError>()),
     );
 

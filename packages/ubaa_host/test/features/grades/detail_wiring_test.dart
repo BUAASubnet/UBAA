@@ -40,7 +40,7 @@ void main() {
     final page = tester.widget<GradesDetailView>(find.byType(GradesDetailView));
     UbaaMainShell shell() => tester.widget(find.byType(UbaaMainShell));
     final access = page.access;
-    expect(access, same(shell().gradesAccess));
+    expect(access, same(shell().details.gradesAccess));
     expect(access.loadAllGrades, isNotNull, reason: 'loadAllGrades');
     final aggregate = await access.loadAllGrades!(true, (_) {});
     expect(aggregate.terms.single.code, _term);
@@ -51,7 +51,7 @@ void main() {
     expect(access.consumeNotice, isNotNull, reason: 'consumeNotice');
     access.consumeNotice!();
     await tester.pump();
-    expect(shell().gradesAccess.scoreNotice, isNull);
+    expect(shell().details.gradesAccess.scoreNotice, isNull);
   });
 }
 

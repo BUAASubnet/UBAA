@@ -39,7 +39,7 @@ void main() {
       await tester.pumpAndSettle();
       UbaaMainShell shell() =>
           tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell().snapshots[feature]!.status, FeatureLoadStatus.idle);
+      expect(shell().reads.snapshots[feature]!.status, FeatureLoadStatus.idle);
       expect(backend.reads, isNot(contains(feature)));
       backend.reads.clear();
 
@@ -53,7 +53,7 @@ void main() {
       await tester.tap(card);
       await tester.pumpAndSettle();
       expect(backend.reads, [feature]);
-      expect(shell().snapshots[feature]!.status, FeatureLoadStatus.empty);
+      expect(shell().reads.snapshots[feature]!.status, FeatureLoadStatus.empty);
 
       await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();

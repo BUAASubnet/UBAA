@@ -111,7 +111,10 @@ void main() {
     final backend = _Backend();
     await tester.pumpWidget(buildTestHost(backend: backend));
     await tester.pumpAndSettle();
-    await tester.widget<UbaaMainShell>(find.byType(UbaaMainShell)).onLogout();
+    await tester
+        .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+        .session
+        .onLogout();
     await tester.pumpAndSettle();
     backend.loginGate = Completer<void>();
     final view = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));

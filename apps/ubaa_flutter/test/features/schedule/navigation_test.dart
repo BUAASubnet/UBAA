@@ -139,7 +139,7 @@ void main() {
     // 页面退出后不推进查询；登录更新仍可填充共享周课表。
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     expect(
-      shell.snapshots[FeatureId.schedule]?.readContext?.query?.view,
+      shell.reads.snapshots[FeatureId.schedule]?.readContext?.query?.view,
       isNot(FeatureQueryView.scheduleWeek),
     );
     expect(backend.scheduleReads.map((q) => (q.term, q.week)), [

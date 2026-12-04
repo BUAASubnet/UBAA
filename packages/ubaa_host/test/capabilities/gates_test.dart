@@ -27,10 +27,10 @@ void _registerCapabilityGateTests() {
     await tester.pumpAndSettle();
 
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(shell.ygdkAccess.prepareSubmit, isNull);
-    expect(shell.ygdkAccess.refreshAfterWrite, isNull);
-    expect(shell.ygdkAccess.pickPhoto, isNull);
-    expect(shell.ygdkAccess.capturePhoto, isNull);
+    expect(shell.details.ygdkAccess.prepareSubmit, isNull);
+    expect(shell.details.ygdkAccess.refreshAfterWrite, isNull);
+    expect(shell.details.ygdkAccess.pickPhoto, isNull);
+    expect(shell.details.ygdkAccess.capturePhoto, isNull);
   });
 
   testWidgets('共享宿主在权限网关缺失时整组关闭阳光打卡能力', (tester) async {
@@ -45,10 +45,10 @@ void _registerCapabilityGateTests() {
     await tester.pumpAndSettle();
 
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(shell.ygdkAccess.prepareSubmit, isNull);
-    expect(shell.ygdkAccess.refreshAfterWrite, isNull);
-    expect(shell.ygdkAccess.pickPhoto, isNull);
-    expect(shell.ygdkAccess.capturePhoto, isNull);
+    expect(shell.details.ygdkAccess.prepareSubmit, isNull);
+    expect(shell.details.ygdkAccess.refreshAfterWrite, isNull);
+    expect(shell.details.ygdkAccess.pickPhoto, isNull);
+    expect(shell.details.ygdkAccess.capturePhoto, isNull);
   });
 
   testWidgets('共享宿主在 backend 缺少写入或回读任一接口时整组关闭', (tester) async {
@@ -68,10 +68,10 @@ void _registerCapabilityGateTests() {
       await tester.pumpAndSettle();
 
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell.ygdkAccess.prepareSubmit, isNull);
-      expect(shell.ygdkAccess.pickPhoto, isNull);
-      expect(shell.ygdkAccess.capturePhoto, isNull);
-      expect(shell.ygdkAccess.refreshAfterWrite, isNull);
+      expect(shell.details.ygdkAccess.prepareSubmit, isNull);
+      expect(shell.details.ygdkAccess.pickPhoto, isNull);
+      expect(shell.details.ygdkAccess.capturePhoto, isNull);
+      expect(shell.details.ygdkAccess.refreshAfterWrite, isNull);
     }
   });
 
@@ -90,7 +90,7 @@ void _registerCapabilityGateTests() {
       await tester.pumpAndSettle();
 
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell.evaluationAccess.prepareWrite, isNull);
+      expect(shell.details.evaluationAccess.prepareWrite, isNull);
     }
   });
 
@@ -102,7 +102,7 @@ void _registerCapabilityGateTests() {
 
     backend.commitFailure = const BackendException(UbaaErrorCode.networkError);
     await expectLater(
-      shell.onCommitWrite!('intent-network-error'),
+      shell.write.onCommitWrite!('intent-network-error'),
       throwsA(
         isA<UiError>().having(
           (error) => error.code,
@@ -114,7 +114,7 @@ void _registerCapabilityGateTests() {
 
     backend.commitFailure = StateError('/private/token=secret');
     await expectLater(
-      shell.onCommitWrite!('intent-internal-error'),
+      shell.write.onCommitWrite!('intent-internal-error'),
       throwsA(
         isA<UiError>().having(
           (error) => error.code,

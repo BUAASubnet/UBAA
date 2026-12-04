@@ -37,7 +37,7 @@ void main() {
       );
       await tester.pump();
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell.connecting, isFalse);
+      expect(shell.session.connecting, isFalse);
 
       await tester.tap(find.byKey(const ValueKey('tab-我的')));
       await tester.pumpAndSettle();
@@ -66,7 +66,10 @@ void main() {
     expect(replacement.requested, isEmpty);
     expect(route.value, RoutePolicy.direct);
     expect(
-      tester.widget<UbaaMainShell>(find.byType(UbaaMainShell)).routePolicy,
+      tester
+          .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+          .session
+          .routePolicy,
       RoutePolicy.direct,
     );
     await tester.ensureVisible(direct);
@@ -98,15 +101,18 @@ void main() {
 
     await pumpUntil(() => backend.scheduleStarted.isCompleted);
     expect(
-      tester.widget<UbaaMainShell>(find.byType(UbaaMainShell)).connecting,
+      tester
+          .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+          .session
+          .connecting,
       isTrue,
     );
     backend.releaseSchedule.complete();
     await pumpUntil(() => backend.spocStarted.isCompleted);
 
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(shell.connecting, isFalse);
-    expect(shell.homeState, isNotNull);
+    expect(shell.session.connecting, isFalse);
+    expect(shell.home.homeState, isNotNull);
 
     backend.releaseSpoc.complete();
     await tester.pumpAndSettle();

@@ -22,7 +22,7 @@ void main() {
 
     final page = tester.widget<ExamDetailView>(find.byType(ExamDetailView));
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(page.access, same(shell.examAccess));
+    expect(page.access, same(shell.details.examAccess));
     expect(page.access.loadTerms, isNotNull, reason: 'loadTerms');
     backend.resetReadCalls();
     await page.access.loadTerms!(true);

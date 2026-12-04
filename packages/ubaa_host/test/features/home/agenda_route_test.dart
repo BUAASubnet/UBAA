@@ -24,13 +24,13 @@ void main() {
         UbaaMainShell shell() =>
             tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
         expect(find.text('合成上课'), findsOneWidget);
-        final source = shell().homeState!.sources[FeatureId.signin]!;
+        final source = shell().home.homeState!.sources[FeatureId.signin]!;
         final received = backend.projections;
         backend.waiting = Completer<void>();
-        shell().onRoutePolicyChanged(to);
+        shell().session.onRoutePolicyChanged(to);
         await backend.started.future;
         await tester.pump();
-        expect(shell().homeState!.projected, isFalse);
+        expect(shell().home.homeState!.projected, isFalse);
         expect(find.text('合成上课'), findsNothing);
         expect(backend.projections, received, reason: '切换窗口不进入纯投影后端');
         if (fails) {
@@ -41,23 +41,25 @@ void main() {
           backend.waiting!.complete();
         }
         await tester.pumpAndSettle();
-        expect(shell().homeState!.projected, isTrue);
+        expect(shell().home.homeState!.projected, isTrue);
         expect(
-          identical(shell().homeState!.sources[FeatureId.signin], source),
+          identical(shell().home.homeState!.sources[FeatureId.signin], source),
           isTrue,
         );
         expect(backend.projections, greaterThan(received), reason: '来源未变也恢复投影');
         final keepsSource = fails || to == RoutePolicy.auto;
         expect(find.text('合成上课'), keepsSource ? findsOneWidget : findsNothing);
         expect(
-          shell().homeState!.todos.every((todo) => todo.signinAction == null),
+          shell().home.homeState!.todos.every(
+            (todo) => todo.signinAction == null,
+          ),
           isTrue,
         );
-        await shell().onRetryFeature(FeatureId.signin);
+        await shell().reads.onRetryFeature(FeatureId.signin);
         await tester.pumpAndSettle();
         expect(find.text('合成上课'), findsOneWidget);
         expect(
-          shell().homeState!.todos.single.signinAction?.scheduleId,
+          shell().home.homeState!.todos.single.signinAction?.scheduleId,
           'synthetic-target',
         );
         expect(tester.takeException(), isNull);

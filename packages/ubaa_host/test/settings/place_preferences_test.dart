@@ -33,9 +33,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(values.nextPlaceRead, isNull);
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell.placePreferences, isEmpty);
+      expect(shell.prefs.placePreferences, isEmpty);
 
-      final saving = shell.onSavePlacePreference!(
+      final saving = shell.prefs.onSavePlacePreference!(
         UiPlaceKeys.libbookArea,
         '新分区',
       );
@@ -80,7 +80,7 @@ void main() {
         await mount();
         await pumpRecoveryUntil(tester, () => backend.profileReads > 0);
         expect(_shell(tester).user?.schoolId, isNull);
-        Future<void> save() => _shell(tester).onSavePlacePreference!(
+        Future<void> save() => _shell(tester).prefs.onSavePlacePreference!(
           UiPlaceKeys.libbookArea,
           '新分区',
         );
@@ -117,9 +117,10 @@ void main() {
           () =>
               find.byType(UbaaMainShell).evaluate().isNotEmpty &&
               _shell(tester).user?.schoolId == 'fixture-student' &&
-              _shell(tester).placePreferences[UiPlaceKeys.libbookArea] == '新分区',
+              _shell(tester).prefs.placePreferences[UiPlaceKeys.libbookArea] ==
+                  '新分区',
         );
-        expect(_shell(tester).placePreferences, expected);
+        expect(_shell(tester).prefs.placePreferences, expected);
         expect(await places.read('fixture'), expected);
         expect(await places.read('fixture-student'), isEmpty);
         await tester.pumpWidget(const SizedBox());
@@ -152,7 +153,7 @@ void main() {
       );
       await pumpRecoveryUntil(tester, () => backend.profileReads > 0);
       expect(_shell(tester).user?.schoolId, isNull);
-      await _shell(tester).onSavePlacePreference!(
+      await _shell(tester).prefs.onSavePlacePreference!(
         UiPlaceKeys.libbookArea,
         '新分区',
       );
@@ -168,12 +169,12 @@ void main() {
       expect(await places.read('fixture'), expected);
       expect(await places.read('fixture-student'), legacy);
       await tester.pumpAndSettle();
-      final shownAfterFailure = _shell(tester).placePreferences;
+      final shownAfterFailure = _shell(tester).prefs.placePreferences;
 
       values.rejectPlaceRemovals = false;
       final shell = _shell(tester);
-      shell.onRoutePolicyChanged(
-        shell.routePolicy == RoutePolicy.direct
+      shell.session.onRoutePolicyChanged(
+        shell.session.routePolicy == RoutePolicy.direct
             ? RoutePolicy.webvpn
             : RoutePolicy.direct,
       );
@@ -181,7 +182,7 @@ void main() {
       expect(await places.read('fixture-student'), isEmpty);
       expect(await places.read('fixture'), expected);
       expect(shownAfterFailure, expected);
-      expect(_shell(tester).placePreferences, shownAfterFailure);
+      expect(_shell(tester).prefs.placePreferences, shownAfterFailure);
       await tester.pumpWidget(const SizedBox());
     });
   });
@@ -197,7 +198,7 @@ void main() {
       }
 
       await mount();
-      final save = _shell(tester).onSavePlacePreference!;
+      final save = _shell(tester).prefs.onSavePlacePreference!;
       values.fail = true;
       await save(UiPlaceKeys.libbookLibrary, '新图书馆');
       values.fail = false;
@@ -205,7 +206,7 @@ void main() {
       await save(UiPlaceKeys.libbookArea, '新分区');
       await tester.pumpWidget(const SizedBox());
       await mount();
-      expect(_shell(tester).placePreferences, {
+      expect(_shell(tester).prefs.placePreferences, {
         UiPlaceKeys.libbookLibrary: '新图书馆',
         UiPlaceKeys.libbookArea: '新分区',
       });
@@ -228,12 +229,12 @@ void main() {
         await tester.pumpAndSettle();
         final oldShell = _shell(tester);
         values.fail = true;
-        await oldShell.onSavePlacePreference!(
+        await oldShell.prefs.onSavePlacePreference!(
           UiPlaceKeys.libbookLibrary,
           '退出前选择',
         );
         values.fail = false;
-        await oldShell.onLogout();
+        await oldShell.session.onLogout();
         await tester.pumpAndSettle();
 
         final login = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
@@ -241,11 +242,11 @@ void main() {
         login.onPasswordChanged('fixture-password');
         login.onSubmit();
         await tester.pumpAndSettle();
-        await oldShell.onSavePlacePreference!(
+        await oldShell.prefs.onSavePlacePreference!(
           UiPlaceKeys.libbookLibrary,
           '旧账号回调',
         );
-        await _shell(tester).onSavePlacePreference!(
+        await _shell(tester).prefs.onSavePlacePreference!(
           UiPlaceKeys.libbookArea,
           '登录后选择',
         );
@@ -274,22 +275,22 @@ void main() {
       );
       await tester.pumpAndSettle();
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell.placePreferences, {UiPlaceKeys.libbookLibrary: '合成馆'});
-      expect(shell.appearance.themeMode, ThemeMode.dark);
-      await shell.onSavePlacePreference!(UiPlaceKeys.libbookArea, '合成分区');
+      expect(shell.prefs.placePreferences, {UiPlaceKeys.libbookLibrary: '合成馆'});
+      expect(shell.app.appearance.themeMode, ThemeMode.dark);
+      await shell.prefs.onSavePlacePreference!(UiPlaceKeys.libbookArea, '合成分区');
       expect((await places.read('fixture'))[UiPlaceKeys.libbookArea], '合成分区');
-      await shell.onSavePlacePreference!('未知键', '拒绝值');
+      await shell.prefs.onSavePlacePreference!('未知键', '拒绝值');
       expect((await places.read('fixture')).containsKey('未知键'), isFalse);
       values.fail = true;
-      await shell.onSavePlacePreference!(UiPlaceKeys.libbookArea, '失败保存');
+      await shell.prefs.onSavePlacePreference!(UiPlaceKeys.libbookArea, '失败保存');
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       values.fail = false;
-      await shell.onLogoutAndClearAccount();
+      await shell.session.onLogoutAndClearAccount();
       expect(await places.read('fixture'), isEmpty);
       expect(await places.read('other'), {UiPlaceKeys.libbookLibrary: '其他馆'});
       expect(await theme.read(), 'dark');
-      await shell.onSavePlacePreference!(UiPlaceKeys.libbookArea, '旧回调');
+      await shell.prefs.onSavePlacePreference!(UiPlaceKeys.libbookArea, '旧回调');
       expect(await places.read('fixture'), isEmpty);
       await tester.pumpWidget(const SizedBox());
     });

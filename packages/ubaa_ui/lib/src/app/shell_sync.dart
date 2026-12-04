@@ -6,8 +6,10 @@ extension UbaaShellSync on _UbaaMainShellState {
       _utilityPage == null &&
       _openedFeature == null &&
       _selectedIndex == UiDestination.me.index;
-  void _resetCampusAccount({bool keepContent = false}) =>
-      _campusLoader.bind(widget.campusAccountService, keepContent: keepContent);
+  void _resetCampusAccount({bool keepContent = false}) => _campusLoader.bind(
+    widget.campus.campusAccountService,
+    keepContent: keepContent,
+  );
   void _afterCampusFrame(VoidCallback action) =>
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) action();
@@ -29,10 +31,10 @@ extension UbaaShellSync on _UbaaMainShellState {
   }
 
   void _ensureCampusAccountLoaded() =>
-      _campusLoader.ensure(online: !widget.connecting);
+      _campusLoader.ensure(online: !widget.session.connecting);
 
   Future<void> _refreshCampusAccount() =>
-      widget.connecting ? Future.value() : _campusLoader.refresh();
+      widget.session.connecting ? Future.value() : _campusLoader.refresh();
 
   Widget _buildSyncStatus(
     Future<void> Function()? refresh, {
@@ -41,16 +43,18 @@ extension UbaaShellSync on _UbaaMainShellState {
     context,
     pageBusy: _pageBusy,
     state: (
-      connecting: widget.connecting,
+      connecting: widget.session.connecting,
       pulling: _pulling != 0,
-      home: widget.homeState,
+      home: widget.home.homeState,
       featureId: feature,
-      canSaveSemester: widget.scheduleAccess.onSave != null,
+      canSaveSemester: widget.details.scheduleAccess.onSave != null,
       visiblePage: _visiblePage,
-      snapshots: widget.snapshots,
+      snapshots: widget.reads.snapshots,
       showHome: feature == null && _utilityPage == null && _selectedIndex == 0,
       showCampus:
-          feature == null && _onMeTab && widget.campusAccountService != null,
+          feature == null &&
+          _onMeTab &&
+          widget.campus.campusAccountService != null,
       campus: _campusOverview,
     ),
     refresh: refresh,

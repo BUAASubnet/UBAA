@@ -99,7 +99,7 @@ void main() {
     final begins = gateway.owners.length;
     await tester.pump();
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    final epoch = shell.agendaEpoch;
+    final epoch = shell.reads.agendaEpoch;
     final reads = backend.storage.widgetQueries.length;
     expect(reads, greaterThan(0));
     final before = DateTime.now().toUtc();
@@ -130,11 +130,14 @@ void main() {
     );
     expect(query.includeHidden, false);
     expect(
-      tester.widget<UbaaMainShell>(find.byType(UbaaMainShell)).agendaEpoch,
+      tester
+          .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+          .reads
+          .agendaEpoch,
       epoch,
     );
     expect(gateway.owners, hasLength(begins));
-    final logout = shell.onLogout();
+    final logout = shell.session.onLogout();
     await tester.pump();
     expect(gateway.owners.last, isNull);
     backend.gate!.complete(AuthStatus.signedOut);
@@ -187,6 +190,7 @@ Future<void> _logout(
 ) async {
   final logout = tester
       .widget<UbaaMainShell>(find.byType(UbaaMainShell))
+      .session
       .onLogout();
   await accounts.settle(tester);
   await logout;

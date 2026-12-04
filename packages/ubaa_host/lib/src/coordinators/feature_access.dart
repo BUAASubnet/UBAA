@@ -16,6 +16,7 @@ final class HostFeatureInputs {
     required this.agendaFileSaver,
     required this.bhpanFilePicker,
     required this.bhpanFileSaver,
+    required this.bhpanFilePreviewer,
     required this.appInformation,
     required this.urlOpener,
     required this.openExternalUrl,
@@ -25,6 +26,7 @@ final class HostFeatureInputs {
   final AgendaFileSaver agendaFileSaver;
   final BhpanFilePicker bhpanFilePicker;
   final BhpanFileSaver bhpanFileSaver;
+  final BhpanFilePreviewer bhpanFilePreviewer;
   final PlatformAppInformation? appInformation;
   final Future<bool> Function(Uri url)? urlOpener;
   final Future<bool> Function(Uri url) openExternalUrl;
@@ -415,4 +417,86 @@ final class HostFeatureAccess {
     canPrepare: _controller.hasEvaluationSubmissionBackendCapabilities,
     prepareWrite: _controller.prepareEvaluationWrite,
   );
+
+  ShellWriteInputs get shellWrite => ShellWriteInputs(
+    writeState: _controller.writeCoordinator.state,
+    onRunWritePrepare: _controller.writeCoordinator.prepareForUi,
+    onCancelWrite: _controller.writeCoordinator.cancelForUi,
+    onConfirmWrite: _controller.writeCoordinator.confirmForUi,
+    onDiscardWriteIntent: _controller.discardWriteIntent,
+    onCommitWrite: commitWrite,
+    writeReadbacks: _controller.writeReadbacks,
+    writeReadbackError: _controller.writeReadbackError,
+    onDismissWriteReadback: _controller.canClearBusinessCache
+        ? _controller.dismissWriteReadback
+        : null,
+    onRefreshWriteReadbacks: _controller.refreshWriteReadbacks,
+  );
+
+  ShellFileInputs get shellFiles {
+    final currentInputs = _inputs();
+    return ShellFileInputs(
+      bhpanService: _controller.bhpanService,
+      onPickBhpanFile: currentInputs.bhpanFilePicker.pick,
+      onPickBhpanDownload: currentInputs.bhpanFileSaver.select,
+      onPreviewBhpanFile: currentInputs.bhpanFilePreviewer.isAvailable
+          ? currentInputs.bhpanFilePreviewer.select
+          : null,
+      onBhpanDeliveryFailure: _controller.recordBhpanDeliveryFailure,
+      cloudPrintService: cloudPrintAccess,
+    );
+  }
+
+  ShellCampusInputs get shellCampus => ShellCampusInputs(
+    campusAccountService: _controller.campusAccountService,
+    ihomeService: _controller.ihomeService,
+    healthCloudRead: _controller.healthCloudRead,
+    financeService: _controller.financeService,
+  );
+
+  ShellLibraryInputs get shellLoans => ShellLibraryInputs(
+    readLibraryLoans: _controller.canReadLibraryLoans
+        ? _controller.readLibraryLoans
+        : null,
+    pendingLibraryLoans: _controller.writeCoordinator.pendingLibraryLoanIds,
+    onRecheckLibraryLoan: _controller.writeCoordinator.recheckLibraryLoan,
+    onPrepareLibraryLoanRenewWrite: _controller.canPrepareLibraryLoanRenew
+        ? _controller.prepareLibraryLoanRenew
+        : null,
+    libbookAccess: libbookAccess,
+  );
+
+  ShellReadInputs get shellReads => ShellReadInputs(
+    snapshots: _controller.snapshots,
+    onRefresh: _controller.refreshSchoolAgenda,
+    onRetryFeature: _controller.retryFeature,
+    onFeatureQuery: _cache.resolveFeatureQuery(
+      (feature, query) => _controller.refreshFeatureQuery(feature, query),
+    ),
+    agendaEpoch: _controller.agendaProjectionEpoch,
+    agendaSchoolRoute: _controller.currentAgendaRoute,
+  );
+
+  ShellDetailInputs shellDetails(LocalDataOwnerScope owner) =>
+      ShellDetailInputs(
+        agenda: agendaAccess,
+        examAccess: examAccess,
+        scheduleAccess: scheduleAccess,
+        gradesAccess: gradesAccess,
+        ygdkAccess: ygdkAccess(owner),
+        cgyyAccess: cgyyAccess(owner),
+        signinAccess: signinAccess(owner),
+        evaluationAccess: evaluationAccess,
+        assignmentAccess: assignmentAccess,
+        onPrepareBykcWrite: _cache.resolvePrepareBykcWrite(
+          (operation, courseId) =>
+              _controller.prepareBykcWrite(operation, courseId),
+        ),
+        onPrepareBykcSignWrite: _cache.resolvePrepareBykcSignWrite(
+          (action) => _controller.prepareBykcSignAction(
+            action,
+            locate: () => locationProvider.currentLocation(),
+          ),
+        ),
+      );
 }

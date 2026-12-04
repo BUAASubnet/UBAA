@@ -76,8 +76,8 @@ void main() {
         [(0, 20), (1, 20)],
       );
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell.agenda.term, 'synthetic-term');
-      expect(shell.agendaSchoolRoute, route);
+      expect(shell.details.agenda.term, 'synthetic-term');
+      expect(shell.reads.agendaSchoolRoute, route);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox());
     });

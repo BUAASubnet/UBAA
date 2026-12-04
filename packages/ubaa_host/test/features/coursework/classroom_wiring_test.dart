@@ -35,8 +35,8 @@ void main() {
     await tester.pumpAndSettle();
 
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    final access = shell.assignmentAccess.classroom!;
-    final files = shell.assignmentAccess.files!;
+    final access = shell.details.assignmentAccess.classroom!;
+    final files = shell.details.assignmentAccess.files!;
     expect(backend.selectedCourseId, isNull);
     expect(
       (await files.service?.courses())?.data.map((course) => course.courseId),
@@ -110,7 +110,7 @@ void main() {
       expect(page.feature, feature);
       if (feature == FeatureId.spoc) {
         final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-        expect(page.access, same(shell.assignmentAccess));
+        expect(page.access, same(shell.details.assignmentAccess));
         expect(page.access.files, isNotNull, reason: 'files');
         expect(page.access.classroom, isNotNull, reason: 'classroom');
         expect(page.access.prepare, isNotNull, reason: 'prepare');
