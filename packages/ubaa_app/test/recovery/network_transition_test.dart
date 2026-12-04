@@ -1,7 +1,8 @@
 import 'dart:async';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_app/runtime.dart' show RecoveryInterrupted, RecoveryStopReason;
+import 'package:ubaa_app/runtime.dart'
+    show RecoveryInterrupted, RecoveryStopReason;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
 import '../support/controller/clock_accounts.dart';
@@ -271,10 +272,7 @@ void main() {
     backend.interruptConnection = true;
     controller.onNetworkChanged();
     await tester.pumpAndSettle();
-    expect(
-      controller.error?.code,
-      UbaaErrorCode.operationConflict,
-    );
+    expect(controller.error?.code, UbaaErrorCode.operationConflict);
     expect(
       controller.sessionRecoveryStatus,
       isNot(SessionRecoveryStatus.needsLogin),

@@ -368,11 +368,8 @@ async fn run_post_login_sequence(
 
 #[tokio::test]
 async fn 无验证码登录提交后返回图像挑战时转入静默验证码并在预算内恢复_超预算不清除恢复资格() {
-    let (result, requests) = run_post_login_sequence(
-        ConnectionMode::WebVpn,
-        vec![(401, page(1, true))],
-    )
-    .await;
+    let (result, requests) =
+        run_post_login_sequence(ConnectionMode::WebVpn, vec![(401, page(1, true))]).await;
     assert!(
         result.is_ok(),
         "首次无验证码提交返回图像挑战后应转入静默识别并在预算内成功: {result:?}"
@@ -386,9 +383,9 @@ async fn 无验证码登录提交后返回图像挑战时转入静默验证码�
     assert!(!post_bodies[0].contains("captcha=a2b3c4"));
     assert!(post_bodies[1].contains("captcha=a2b3c4"));
     assert!(
-        requests
-            .iter()
-            .any(|request| request.url.contains("/captcha?captchaId=synthetic-captcha-1")),
+        requests.iter().any(|request| request
+            .url
+            .contains("/captcha?captchaId=synthetic-captcha-1")),
         "应拉取首次 POST 返回的新图像挑战"
     );
 

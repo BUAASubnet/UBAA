@@ -8,8 +8,8 @@ use crate::runtime::ClientRuntime;
 use crate::upstream::interactive_auth::ImageCaptchaPage;
 
 use super::AuthWorkflow;
-use super::captcha_image::fetch_captcha_frame;
 use super::PlainLoginOutcome;
+use super::captcha_image::fetch_captcha_frame;
 use super::interactive::{InteractivePreparation, InteractiveSubmission};
 
 const MAX_AUTOMATIC_ATTEMPTS: usize = 3;

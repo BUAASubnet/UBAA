@@ -182,10 +182,10 @@ impl AuthWorkflow {
     ) -> Result<UserProfile> {
         match self.login_once_outcome(runtime, input).await? {
             PlainLoginOutcome::Complete(profile) => Ok(profile),
-            PlainLoginOutcome::Captcha(_) => Err(upstream_changed(
-                "登录状态需要验证码，请刷新后重试",
-            )
-            .with_auth_reason(crate::error::AuthReason::VerificationIncomplete)),
+            PlainLoginOutcome::Captcha(_) => {
+                Err(upstream_changed("登录状态需要验证码，请刷新后重试")
+                    .with_auth_reason(crate::error::AuthReason::VerificationIncomplete))
+            }
         }
     }
 
@@ -313,16 +313,13 @@ impl AuthWorkflow {
     }
 }
 
-async fn follow_login_response(
-    runtime: &mut ClientRuntime,
-    response: HttpResponse,
-) -> Result<()> {
+async fn follow_login_response(runtime: &mut ClientRuntime, response: HttpResponse) -> Result<()> {
     match follow_login_response_inner(runtime, response).await? {
         LoginResponseOutcome::Complete => Ok(()),
-        LoginResponseOutcome::ImageCaptcha { .. } => Err(upstream_changed(
-            "登录状态需要验证码，请刷新后重试",
-        )
-        .with_auth_reason(crate::error::AuthReason::VerificationIncomplete)),
+        LoginResponseOutcome::ImageCaptcha { .. } => {
+            Err(upstream_changed("登录状态需要验证码，请刷新后重试")
+                .with_auth_reason(crate::error::AuthReason::VerificationIncomplete))
+        }
     }
 }
 
