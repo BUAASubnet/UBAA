@@ -11,7 +11,7 @@
 - Git、Bash、[just](https://github.com/casey/just)
 - Rustup（Rust 版本由仓库的 `rust-toolchain.toml` 自动选择）
 - Python 3.11+（含 venv、pip）
-- ShellCheck 0.11.0
+- ShellCheck 0.12.0
 - 本机平台的原生构建工具：macOS 需要 Xcode、Command Line Tools 和 CocoaPods；Linux 需要 Clang、CMake、Ninja、GTK 开发库和 libsecret 开发库；Windows 需要 Visual Studio C++ 桌面工具
 
 不需要预先安装 Flutter，下一步会安装锁定版本。完整工具表见[工具与版本](setup.md#工具与版本)。

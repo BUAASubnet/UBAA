@@ -7,9 +7,9 @@
 ## 固定基线
 
 - 仓库：<https://gitcode.com/CPF-Flutter/flutter_flutter.git>
-- tag：`3.41.10-ohos-1.0.1`
-- commit：`adaf911c35c9136a7d18fc424d714c9ec7724e60`
-- Dart：`3.11.5`
+- tag：`3.44.9+ohos-1.0.0`
+- commit：`fda3a43c32421c5cba9bcd5488b82903575e448d`
+- Dart：`3.12.2`
 - 目标架构：`ohos-arm64`
 - 构建与目标 API：OpenHarmony API 26
 
@@ -59,7 +59,7 @@ HUKS 凭据库与遥测发送器也只在这里组合，不能把平台细节下
 
 ```sh
 cd apps/ubaa_ohos
-UBAA_OHOS_FLUTTER_HOME=/absolute/path/to/flutter-ohos-3.41.10 \
+UBAA_OHOS_FLUTTER_HOME=/absolute/path/to/flutter-ohos-3.44.9 \
 UBAA_DEVECO_HOME=/absolute/path/to/DevEco-Studio.app/Contents \
 ./scripts/check-toolchain.sh
 ```

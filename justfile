@@ -80,7 +80,7 @@ check-risk *crates:
     just core-test-contract
     bash scripts/build/rust-workspace.sh risk "$@"
 
-# 维护验收和 CI 使用的严格入口；ShellCheck 缺失或版本不是 0.11.0 时立即失败。
+# 维护验收和 CI 使用的严格入口；ShellCheck 缺失或版本不是 0.12.0 时立即失败。
 [env("CARGO_INCREMENTAL", "0")]
 check-strict:
     just shell-check-strict
@@ -224,7 +224,7 @@ dependency-audit:
 shell-check:
     bash ./scripts/check/shell.sh lenient
 
-# 与 shell-check 扫描范围相同，但要求 ShellCheck 0.11.0 可执行文件存在。
+# 与 shell-check 扫描范围相同，但要求 ShellCheck 0.12.0 可执行文件存在。
 shell-check-strict:
     bash ./scripts/check/shell.sh strict
 
