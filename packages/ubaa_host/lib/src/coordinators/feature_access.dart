@@ -288,7 +288,11 @@ final class HostFeatureAccess {
 
   CgyyDetailAccess cgyyAccess(LocalDataOwnerScope owner) {
     final cached = _cache.cgyy;
-    if (cached != null && identical(cached.owner, owner)) return cached.value;
+    final canWrite = _controller.canPrepareHangzhouCgyyWrite;
+    if (cached != null &&
+        identical(cached.owner, owner) &&
+        (cached.value.hangzhou != null) == canWrite)
+      return cached.value;
     final preferences = owner.accountKey.isEmpty
         ? null
         : CgyyDefaultPreferences(
@@ -297,6 +301,13 @@ final class HostFeatureAccess {
             () => _localData().preferenceMigration,
           );
     final value = CgyyDetailAccess(
+      hangzhou: canWrite
+          ? HangzhouCgyyShellPreparers(
+              loadCaptcha: _controller.loadHangzhouCgyyCaptcha,
+              submit: _controller.prepareHangzhouCgyySubmitWrite,
+              cancel: _controller.prepareHangzhouCgyyCancelWrite,
+            )
+          : null,
       openLockDisplay: _controller.openLockDisplay,
       readLockDisplay: _controller.readLockDisplay,
       loadPurposes: _cache.loadCgyyPurposes(

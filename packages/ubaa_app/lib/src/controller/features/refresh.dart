@@ -862,6 +862,7 @@ bool _affectsAgendaOrWidgets(
   FeatureId.grades ||
   FeatureId.classroom ||
   FeatureId.libbook ||
+  FeatureId.hangzhouCgyy ||
   FeatureId.evaluation => false,
   FeatureId.schedule =>
     query == null || query.view != FeatureQueryView.scheduleTerms,

@@ -175,6 +175,7 @@ impl BridgeClient {
             .check()
             .map_err(|error| BridgeError::from_core(error, None))?;
         self.inner.clear_readers().await;
+        self.hangzhou_challenges.clear();
         self.write_intents.lock().await.clear();
         let client = inner.as_mut().ok_or_else(super::client::disposed_error)?;
         let previous = client.shared_account_guard();
@@ -239,6 +240,7 @@ impl BridgeClient {
         }
         client.bind_shared_account(None);
         self.inner.clear_readers().await;
+        self.hangzhou_challenges.clear();
         self.write_intents.lock().await.clear();
         Ok(())
     }
@@ -265,6 +267,7 @@ impl BridgeClient {
             expected_diagnostics_username,
         );
         self.inner.clear_readers().await;
+        self.hangzhou_challenges.clear();
         self.write_intents.lock().await.clear();
         Ok(())
     }

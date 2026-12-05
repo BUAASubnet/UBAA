@@ -5,6 +5,11 @@ use crate::error::Result;
 use crate::runtime::ClientRuntime;
 
 pub(crate) async fn get_usage(runtime: &mut ClientRuntime) -> Result<NetworkUsage> {
+    let account = runtime.account_name().map(str::to_owned);
+    if runtime.effective_campus() == crate::domain::CampusArea::Hangzhou {
+        let fetched_at = now(runtime)?;
+        return super::hangzhou_network::usage(runtime, account.as_deref(), fetched_at).await;
+    }
     let mut response = get(
         runtime,
         NETWORK_HOME,

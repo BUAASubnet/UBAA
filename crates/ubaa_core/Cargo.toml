@@ -66,7 +66,7 @@ required-features = ["test-contract"]
 
 [[test]]
 name = "cgyy"
-path = "tests/cgyy.rs"
+path = "tests/cgyy/main.rs"
 required-features = ["test-contract"]
 
 [[test]]

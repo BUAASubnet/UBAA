@@ -124,6 +124,7 @@ wire_enum! {
         Libbook,
         Signin,
         Cgyy,
+        HangzhouCgyy,
         Ygdk,
         Evaluation,
         CloudPrint,

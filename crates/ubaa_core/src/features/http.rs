@@ -44,7 +44,16 @@ pub(crate) async fn get_with_redirects(
         for (name, value) in headers {
             request.headers.insert((*name).into(), (*value).into());
         }
-        let response = runtime.request(request).await?;
+        let response = if matches!(feature, "杭州空间预约" | "杭州校园卡") {
+            crate::features::campus_scope::run_isolated_campus_request(
+                runtime,
+                request,
+                crate::features::campus_scope::REGIONAL_TIMEOUT,
+            )
+            .await?
+        } else {
+            runtime.request(request).await?
+        };
         if !(300..400).contains(&response.status) {
             if feature == "研讨室预约" {
                 tracing::debug!(
@@ -115,7 +124,16 @@ fn resolve_feature_redirect(
             | "cgyy.buaa.edu.cn"
             | "d.buaa.edu.cn"
     ) || (matches!(feature, "研究生课表" | "GSMIS")
-        && host.eq_ignore_ascii_case("gsmis.buaa.edu.cn")))
+        && host.eq_ignore_ascii_case("gsmis.buaa.edu.cn"))
+        || (feature == "杭州空间预约"
+            && matches!(
+                host.to_ascii_lowercase().as_str(),
+                "hzsso.buaa.edu.cn" | "hzsm.buaa.edu.cn"
+            ))
+        || (feature == crate::features::campus::HANGZHOU_CARD_FEATURE
+            && (host.eq_ignore_ascii_case("hzsso.buaa.edu.cn")
+                || (host == crate::features::campus::HANGZHOU_CARD_HOST
+                    && target.port() == Some(18080)))))
     {
         return Err(feature_redirect_error(feature));
     }

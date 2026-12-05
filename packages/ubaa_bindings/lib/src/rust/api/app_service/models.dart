@@ -239,6 +239,7 @@ enum BridgeTelemetryFeature {
   libbook,
   signin,
   cgyy,
+  hangzhouCgyy,
   ygdk,
   evaluation,
   cloudPrint,

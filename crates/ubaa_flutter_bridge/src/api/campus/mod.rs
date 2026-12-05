@@ -225,20 +225,21 @@ impl From<domain::CampusMetrics> for BridgeCampusMetrics {
 }
 
 /// 一个网络产品的流量；免费剩余是否包含套餐由结果标志说明。
+/// 杭州认证网关只给已用流量，两个剩余项为空。
 #[derive(Clone, Debug)]
 pub struct BridgeNetworkProductUsage {
     pub product_name: String,
     pub used: BridgeCampusAmount,
-    pub free_remaining: BridgeCampusAmount,
-    pub billable_remaining: BridgeCampusAmount,
+    pub free_remaining: Option<BridgeCampusAmount>,
+    pub billable_remaining: Option<BridgeCampusAmount>,
 }
 impl From<domain::NetworkProductUsage> for BridgeNetworkProductUsage {
     fn from(v: domain::NetworkProductUsage) -> Self {
         Self {
             product_name: v.product_name,
             used: v.used.into(),
-            free_remaining: v.free_remaining.into(),
-            billable_remaining: v.billable_remaining.into(),
+            free_remaining: v.free_remaining.map(Into::into),
+            billable_remaining: v.billable_remaining.map(Into::into),
         }
     }
 }
@@ -294,7 +295,19 @@ impl BridgeClient {
         catch_panic(async {
             let mut guard = self.inner.lock().await;
             let client = guard.as_mut().ok_or_else(disposed_error)?;
-            Ok(client.set_campus_preference(preference.into()).into())
+            let previous = client.account_scope().effective_campus();
+            let scope = client.set_campus_preference(preference.into());
+            if previous != scope.effective_campus() {
+                self.hangzhou_challenges.clear();
+                self.write_intents.lock().await.retain(|_, entry| {
+                    !matches!(
+                        entry.request,
+                        super::write::PendingWrite::HangzhouCgyyReserve(_)
+                            | super::write::PendingWrite::HangzhouCgyyCancel(_)
+                    )
+                });
+            }
+            Ok(scope.into())
         })
         .await
     }
@@ -407,38 +420,40 @@ impl From<domain::CachedCampusMetrics> for BridgeCampusMetrics {
     }
 }
 
-/// 在线指标与合并快照的展示投影：本次成功取在线值，本次失败但有旧值时显示旧值。
+/// 仅在网络失败时显示上次成功值，保留认证与上游协议错误。
 fn merged_metrics(
     online: domain::CampusMetrics,
     snapshot: domain::CachedCampusMetrics,
 ) -> BridgeCampusMetrics {
-    fn amount(
-        online: domain::CampusMetric<domain::CampusAmount>,
-        cached: Option<domain::CachedCampusItem<domain::CampusAmount>>,
-    ) -> BridgeCampusAmountMetric {
+    fn merge<T>(
+        online: domain::CampusMetric<T>,
+        cached: Option<domain::CachedCampusItem<T>>,
+    ) -> domain::CampusMetric<T> {
         match (&online, cached) {
-            (domain::CampusMetric::Failure { .. }, Some(item)) => cached_amount(Some(item)),
-            _ => online.into(),
-        }
-    }
-    fn count(
-        online: domain::CampusMetric<u64>,
-        cached: Option<domain::CachedCampusItem<u64>>,
-    ) -> BridgeCampusCountMetric {
-        match (&online, cached) {
-            (domain::CampusMetric::Failure { .. }, Some(item)) => cached_count(Some(item)),
-            _ => online.into(),
+            (domain::CampusMetric::Failure { error, .. }, Some(item))
+                if matches!(
+                    error.code,
+                    domain::ErrorCode::NetworkError | domain::ErrorCode::Timeout
+                ) =>
+            {
+                domain::CampusMetric::Success {
+                    value: item.value,
+                    fetched_at: item.fetched_at,
+                }
+            }
+            _ => online,
         }
     }
     BridgeCampusMetrics {
-        network_balance: amount(online.network_balance, snapshot.network_balance),
-        card_balance: amount(online.card_balance, snapshot.card_balance),
-        unread_mail: count(online.unread_mail, snapshot.unread_mail),
-        borrowed_books: count(online.borrowed_books, snapshot.borrowed_books),
-        cloud_storage_remaining: amount(
+        network_balance: merge(online.network_balance, snapshot.network_balance).into(),
+        card_balance: merge(online.card_balance, snapshot.card_balance).into(),
+        unread_mail: merge(online.unread_mail, snapshot.unread_mail).into(),
+        borrowed_books: merge(online.borrowed_books, snapshot.borrowed_books).into(),
+        cloud_storage_remaining: merge(
             online.cloud_storage_remaining,
             snapshot.cloud_storage_remaining,
-        ),
+        )
+        .into(),
     }
 }
 
@@ -705,49 +720,47 @@ mod tests {
                     value: "36.42".to_owned(),
                     unit: "G".to_owned(),
                 },
-                free_remaining: domain::CampusAmount {
+                free_remaining: Some(domain::CampusAmount {
                     value: "13.58".to_owned(),
                     unit: "G".to_owned(),
-                },
-                billable_remaining: domain::CampusAmount {
+                }),
+                billable_remaining: Some(domain::CampusAmount {
                     value: "0".to_owned(),
                     unit: "M".to_owned(),
-                },
+                }),
             }],
             remaining_excludes_packages: true,
             fetched_at: 7,
         });
         assert_eq!(usage.products.len(), 1);
-        assert_eq!(usage.products[0].billable_remaining.unit, "M");
+        assert_eq!(
+            usage.products[0].billable_remaining.as_ref().unwrap().unit,
+            "M"
+        );
         assert!(usage.remaining_excludes_packages);
         assert_eq!(usage.fetched_at, 7);
     }
 
     #[test]
-    fn 本次失败的项显示上次成功值且没有旧值时保留失败() {
-        fn failure<T>() -> domain::CampusMetric<T> {
+    fn 仅网络失败时使用旧值且没有旧值时保留错误() {
+        fn failure<T>(code: domain::ErrorCode) -> domain::CampusMetric<T> {
             domain::CampusMetric::Failure {
-                error: domain::UbaaError::new(
-                    domain::ErrorCode::UpstreamUnavailable,
-                    domain::ErrorKind::Upstream,
-                    true,
-                    "合成失败",
-                ),
+                error: domain::UbaaError::new(code, domain::ErrorKind::Upstream, true, "合成失败"),
                 fetched_at: 20,
             }
         }
         let online = domain::CampusMetrics {
-            network_balance: failure(),
+            network_balance: failure(domain::ErrorCode::NetworkError),
             card_balance: domain::CampusMetric::Success {
                 value: amount("6.17"),
                 fetched_at: 20,
             },
-            unread_mail: failure(),
+            unread_mail: failure(domain::ErrorCode::AuthenticationRequired),
             borrowed_books: domain::CampusMetric::Success {
                 value: 0,
                 fetched_at: 20,
             },
-            cloud_storage_remaining: failure(),
+            cloud_storage_remaining: failure(domain::ErrorCode::NetworkError),
         };
         let snapshot = domain::CachedCampusMetrics {
             network_balance: Some(domain::CachedCampusItem {
@@ -765,7 +778,11 @@ mod tests {
         assert_eq!(fee.value, "10.66");
         assert_eq!(merged.network_balance.fetched_at, 10);
         assert!(merged.network_balance.failure.is_none());
-        assert_eq!(merged.unread_mail.value, Some(11));
+        assert_eq!(merged.unread_mail.value, None);
+        assert_eq!(
+            merged.unread_mail.failure.unwrap().code,
+            BridgeErrorCode::AuthenticationRequired
+        );
         assert_eq!(merged.card_balance.fetched_at, 20);
         assert!(merged.cloud_storage_remaining.value.is_none());
         assert!(merged.cloud_storage_remaining.failure.is_some());

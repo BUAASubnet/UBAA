@@ -25,6 +25,7 @@ void main() {
     const pagedViews = {
       FeatureId.bykc: FeatureQueryView.summary,
       FeatureId.cgyy: FeatureQueryView.cgyyOrders,
+      FeatureId.hangzhouCgyy: FeatureQueryView.cgyyOrders,
       FeatureId.libbook: FeatureQueryView.libbookBookings,
       FeatureId.ygdk: FeatureQueryView.ygdkRecords,
     };

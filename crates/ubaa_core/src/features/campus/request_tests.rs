@@ -116,7 +116,9 @@ impl HttpTransport for Transport {
         assert_eq!(request.method, step.method);
         match &step.request_body {
             Some(body) => assert_eq!(&request.body, body),
-            None => assert_eq!(request.body.len(), 0),
+            None if step.method == HttpMethod::Get => assert_eq!(request.body.len(), 0),
+            // 带时间戳签名的表单无法逐字预置，由测试事后检查已记录的请求。
+            None => {}
         }
         let mut response = HttpResponse::new(step.status, &request.url, step.body.into_bytes());
         if let Some(location) = step.location {
@@ -973,25 +975,11 @@ fn 续借业务拒绝与结果未知分别归类() {
     });
 }
 
-#[test]
-fn 借阅引导只接受嵌套图书馆入口的统一认证服务() {
-    block_on_test(async {
-        let mut expired = Step::json(&format!("{LIB_LIST}?page=1&pageSize=20"), "");
-        expired.status = 401;
-        let steps = vec![
-            expired,
-            Step::redirect(
-                LIB_ENTRY,
-                "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fit.buaa.edu.cn%2Fhome%2F",
-            ),
-        ];
-        let (mut client, scenario, _) = runtime(ConnectionMode::Direct, steps);
-        assert!(super::super::current_loans(&mut client).await.is_err());
-        assert_eq!(scenario.lock().unwrap().requests.len(), 2);
-    });
-}
-
 #[path = "request_tests/account_scope.rs"]
 mod account_scope;
+const HZ_GATEWAY: &str = "http://10.60.0.100/cgi-bin/rad_user_info?callback=ubaa";
+#[path = "request_tests/hangzhou.rs"]
+mod hangzhou;
+
 #[path = "request_tests/library_loan_auth.rs"]
 mod library_loan_auth;

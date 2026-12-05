@@ -1,5 +1,40 @@
 use super::*;
-use crate::domain::{CampusArea, StudentKind};
+use crate::domain::{CampusArea, CampusPreference, StudentKind};
+
+#[test]
+fn 手动校区覆盖门户识别与学号分流() {
+    block_on_test(async {
+        let mut profile: serde_json::Value = serde_json::from_str(PROFILE).unwrap();
+        profile["d"]["info"]["depart"] = json!("中法航空学院");
+        let steps = vec![
+            Step::json("/personal/frontend/data/info", profile.to_string()),
+            Step::json("/personal/frontend/data/items?type=personal_data", ITEMS),
+            details("fixture-net-id", json!(1), "元"),
+            Step::json(
+                "/buaa/frontend/card/balance",
+                r#"{"e":0,"d":{"value":"2","unit":"元"}}"#,
+            ),
+            details("fixture-mail-id", json!(0), ""),
+            details("fixture-book-id", json!(0), ""),
+            details("fixture-cloud-id", json!(1), "G"),
+        ];
+        let (mut client, scenario, _) = runtime(ConnectionMode::Direct, steps);
+        *client.campus_preference.lock().unwrap() = CampusPreference::Beijing;
+        super::super::super::get_metrics(&mut client).await.unwrap();
+        assert_eq!(client.cached_detected_campus(), Some(CampusArea::Hangzhou));
+        assert!(scenario.lock().unwrap().steps.is_empty());
+
+        let gateway = Step::html(
+            HZ_GATEWAY,
+            r#"ubaa({"error":"ok","user_name":"26060000","user_balance":1.5,"sum_bytes":0})"#,
+        );
+        let (mut client, scenario, _) = runtime(ConnectionMode::Direct, vec![gateway]);
+        client.remember_account_name(Some("26060000"));
+        *client.campus_preference.lock().unwrap() = CampusPreference::Hangzhou;
+        super::super::super::get_usage(&mut client).await.unwrap();
+        assert!(scenario.lock().unwrap().steps.is_empty());
+    });
+}
 
 #[test]
 fn 门户指标读取顺带写入学段与校区() {

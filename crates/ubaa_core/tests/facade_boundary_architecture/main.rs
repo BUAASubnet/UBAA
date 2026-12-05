@@ -30,7 +30,7 @@ const TEST_CONSTRUCTORS: [(&str, &str); 6] = [
 
 const FEATURE_TEST_TARGETS: [(&str, &str); 15] = [
     ("bykc", "tests/bykc.rs"),
-    ("cgyy", "tests/cgyy.rs"),
+    ("cgyy", "tests/cgyy/main.rs"),
     ("config_security", "tests/config_security.rs"),
     ("connection", "tests/connection.rs"),
     ("contracts", "tests/contracts.rs"),

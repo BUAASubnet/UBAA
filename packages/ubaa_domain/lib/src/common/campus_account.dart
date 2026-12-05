@@ -1,6 +1,6 @@
 import 'package:meta/meta.dart';
 
-import 'error.dart' show UiError;
+import 'error.dart' show UbaaErrorCode, UiError;
 
 /// 门户的身份与学院，仅用于资料展示，不参与登录判定。
 @immutable
@@ -71,19 +71,21 @@ class CampusMetrics {
 }
 
 /// 一个网络产品的流量；免费剩余是否包含套餐由 NetworkUsage 标志说明。
+///
+/// 上游未提供的剩余项为 null。
 @immutable
 class NetworkProductUsage {
   const NetworkProductUsage({
     required this.productName,
     required this.used,
-    required this.freeRemaining,
-    required this.billableRemaining,
+    this.freeRemaining,
+    this.billableRemaining,
   });
 
   final String productName;
   final CampusAmount used;
-  final CampusAmount freeRemaining;
-  final CampusAmount billableRemaining;
+  final CampusAmount? freeRemaining;
+  final CampusAmount? billableRemaining;
 }
 
 @immutable
@@ -102,14 +104,30 @@ class NetworkUsage {
 /// 一组校园账户读取的界面状态：未开始、读取中、成功或失败。
 @immutable
 class CampusSection<T> {
-  const CampusSection.idle() : data = null, error = null, loading = false;
-  const CampusSection.loading([this.data]) : error = null, loading = true;
-  const CampusSection.ready(T this.data) : error = null, loading = false;
-  const CampusSection.failed(String this.error, [this.data]) : loading = false;
+  const CampusSection.idle()
+    : data = null,
+      error = null,
+      errorCode = null,
+      loading = false;
+  const CampusSection.loading([this.data])
+    : error = null,
+      errorCode = null,
+      loading = true;
+  const CampusSection.ready(T this.data)
+    : error = null,
+      errorCode = null,
+      loading = false;
+  const CampusSection.failed(String this.error, [this.data, this.errorCode])
+    : loading = false;
 
   final T? data;
   final String? error;
+  final UbaaErrorCode? errorCode;
   final bool loading;
+
+  bool get isNetworkFailure =>
+      errorCode == UbaaErrorCode.networkError ||
+      errorCode == UbaaErrorCode.timeout;
 }
 
 /// “我的”页面所需的门户资料、账户指标和网费流量。

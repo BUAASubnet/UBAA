@@ -9,6 +9,7 @@ final class CgyyDetailAccess {
     this.loadPurposes,
     this.loadDefaults,
     this.saveDefaults,
+    this.hangzhou,
     this.prepareCancel,
     this.prepareSubmit,
   });
@@ -18,6 +19,7 @@ final class CgyyDetailAccess {
   final Future<FeatureResult> Function(bool forceRefresh)? loadPurposes;
   final Future<CgyyReservationDefaults?> Function()? loadDefaults;
   final Future<void> Function(CgyyReservationDefaults)? saveDefaults;
+  final HangzhouCgyyShellPreparers? hangzhou;
   final CgyyCancelPreparer? prepareCancel;
   final CgyyReservationPreparer? prepareSubmit;
 }

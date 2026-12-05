@@ -34,7 +34,7 @@
       "type": "string",
       "enum": [
         "app", "auth", "schedule", "exam", "grades", "bykc", "classroom", "spoc",
-        "judge", "libbook", "signin", "cgyy", "ygdk", "evaluation",
+        "judge", "libbook", "signin", "cgyy", "hangzhou_cgyy", "ygdk", "evaluation",
         "cloud_print", "bhpan", "ihome", "portal", "network", "finance", "health_cloud"
       ]
     },

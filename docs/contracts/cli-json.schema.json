@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:ubaa:cli:json:schema:20",
+  "$id": "urn:ubaa:cli:json:schema:21",
   "title": "UBAA CLI JSON envelope",
   "oneOf": [
     { "$ref": "#/$defs/resolvedRoutedEnvelope" },
@@ -21,7 +21,7 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 20
+          "const": 21
         },
         "ok": {
           "type": "boolean"
@@ -671,10 +671,10 @@
           "$ref": "#/$defs/campusAmount"
         },
         "freeRemaining": {
-          "$ref": "#/$defs/campusAmount"
+          "anyOf": [{ "$ref": "#/$defs/campusAmount" }, { "type": "null" }]
         },
         "billableRemaining": {
-          "$ref": "#/$defs/campusAmount"
+          "anyOf": [{ "$ref": "#/$defs/campusAmount" }, { "type": "null" }]
         }
       },
       "additionalProperties": false
@@ -1396,7 +1396,7 @@
     "cgyyPurposeType": { "type": "object", "required": ["key", "name"], "properties": { "key": { "$ref": "#/$defs/i32" }, "name": { "type": "string" } }, "additionalProperties": false },
     "cgyyTimeSlot": { "type": "object", "required": ["id", "beginTime", "endTime", "label"], "properties": { "id": { "$ref": "#/$defs/i32" }, "beginTime": { "type": "string" }, "endTime": { "type": "string" }, "label": { "type": "string" } }, "additionalProperties": false },
     "cgyyReservationTarget": { "type": "object", "required": ["venueSiteId", "reservationDate", "spaceId", "timeId", "venueSpaceGroupId", "timeOrdinal"], "properties": { "venueSiteId": { "$ref": "#/$defs/positiveI32" }, "reservationDate": { "type": "string", "minLength": 1 }, "spaceId": { "$ref": "#/$defs/positiveI32" }, "timeId": { "$ref": "#/$defs/positiveI32" }, "venueSpaceGroupId": { "anyOf": [{ "$ref": "#/$defs/positiveI32" }, { "type": "null" }] }, "timeOrdinal": { "$ref": "#/$defs/nonnegativeI32" } }, "additionalProperties": false },
-    "cgyySlotStatus": { "type": "object", "required": ["timeId", "reservationStatus", "reservationEligibility", "reservationTarget", "startDate", "endDate", "tradeNo", "orderId", "useNum", "alreadyNum", "takeUp", "takeUpExplain"], "properties": { "timeId": { "$ref": "#/$defs/i32" }, "reservationStatus": { "anyOf": [{ "$ref": "#/$defs/i32" }, { "type": "null" }] }, "reservationEligibility": { "$ref": "#/$defs/actionEligibility" }, "reservationTarget": { "anyOf": [{ "$ref": "#/$defs/cgyyReservationTarget" }, { "type": "null" }] }, "startDate": { "$ref": "#/$defs/nullableString" }, "endDate": { "$ref": "#/$defs/nullableString" }, "tradeNo": { "$ref": "#/$defs/nullableString" }, "orderId": { "anyOf": [{ "$ref": "#/$defs/i32" }, { "type": "null" }] }, "useNum": { "anyOf": [{ "$ref": "#/$defs/i32" }, { "type": "null" }] }, "alreadyNum": { "anyOf": [{ "$ref": "#/$defs/i32" }, { "type": "null" }] }, "takeUp": { "type": ["boolean", "null"] }, "takeUpExplain": { "$ref": "#/$defs/nullableString" } }, "allOf": [{ "if": { "properties": { "reservationEligibility": { "const": "allowed" } }, "required": ["reservationEligibility"] }, "then": { "properties": { "reservationTarget": { "$ref": "#/$defs/cgyyReservationTarget" } }, "required": ["reservationTarget"] }, "else": { "properties": { "reservationTarget": { "type": "null" } }, "required": ["reservationTarget"] } }], "additionalProperties": false },
+    "cgyySlotStatus": { "type": "object", "required": ["timeId", "reservationStatus", "reservationEligibility", "reservationTarget", "startDate", "endDate", "tradeNo", "orderId", "useNum", "alreadyNum", "takeUp", "takeUpExplain"], "properties": { "timeId": { "$ref": "#/$defs/i32" }, "reservationStatus": { "anyOf": [{ "$ref": "#/$defs/i32" }, { "type": "null" }] }, "reservationEligibility": { "$ref": "#/$defs/actionEligibility" }, "reservationTarget": { "anyOf": [{ "$ref": "#/$defs/cgyyReservationTarget" }, { "type": "null" }] }, "startDate": { "$ref": "#/$defs/nullableString" }, "endDate": { "$ref": "#/$defs/nullableString" }, "tradeNo": { "$ref": "#/$defs/nullableString" }, "orderId": { "anyOf": [{ "$ref": "#/$defs/i32" }, { "type": "null" }] }, "useNum": { "anyOf": [{ "$ref": "#/$defs/i32" }, { "type": "null" }] }, "alreadyNum": { "anyOf": [{ "$ref": "#/$defs/i32" }, { "type": "null" }] }, "takeUp": { "type": ["boolean", "null"] }, "takeUpExplain": { "$ref": "#/$defs/nullableString" }, "adminRemark": { "$ref": "#/$defs/nullableString" } }, "allOf": [{ "if": { "properties": { "reservationEligibility": { "const": "allowed" } }, "required": ["reservationEligibility"] }, "then": { "properties": { "reservationTarget": { "$ref": "#/$defs/cgyyReservationTarget" } }, "required": ["reservationTarget"] }, "else": { "properties": { "reservationTarget": { "type": "null" } }, "required": ["reservationTarget"] } }], "additionalProperties": false },
     "cgyySpaceAvailability": { "type": "object", "required": ["spaceId", "spaceName", "venueSiteId", "venueSpaceGroupId", "slots"], "properties": { "spaceId": { "$ref": "#/$defs/i32" }, "spaceName": { "type": "string" }, "venueSiteId": { "$ref": "#/$defs/i32" }, "venueSpaceGroupId": { "anyOf": [{ "$ref": "#/$defs/i32" }, { "type": "null" }] }, "slots": { "type": "array", "items": { "$ref": "#/$defs/cgyySlotStatus" } } }, "additionalProperties": false },
     "cgyyDayInfo": { "type": "object", "required": ["venueSiteId", "reservationDate", "availableDates", "timeSlots", "spaces", "reservationTotalNum"], "properties": { "venueSiteId": { "$ref": "#/$defs/i32" }, "reservationDate": { "type": "string" }, "availableDates": { "type": "array", "items": { "type": "string" } }, "timeSlots": { "type": "array", "items": { "$ref": "#/$defs/cgyyTimeSlot" } }, "spaces": { "type": "array", "items": { "$ref": "#/$defs/cgyySpaceAvailability" } }, "reservationTotalNum": { "anyOf": [{ "$ref": "#/$defs/i32" }, { "type": "null" }] } }, "additionalProperties": false },
     "cgyyCancelOrderTarget": { "type": "object", "required": ["orderId"], "properties": { "orderId": { "$ref": "#/$defs/positiveI32" } }, "additionalProperties": false },
@@ -1954,7 +1954,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "meta"],
       "properties": {
-        "schemaVersion": { "const": 20 },
+        "schemaVersion": { "const": 21 },
         "ok": { "type": "boolean" },
         "data": {},
         "error": { "$ref": "#/$defs/error" },
@@ -2189,7 +2189,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "error", "meta"],
       "properties": {
-        "schemaVersion": { "const": 20 },
+        "schemaVersion": { "const": 21 },
         "ok": { "const": false },
         "error": { "$ref": "#/$defs/error" },
         "meta": { "$ref": "#/$defs/unresolvedRoutedMeta" }
@@ -2346,7 +2346,7 @@
       "required": ["schemaVersion", "ok", "data", "meta"],
       "properties": {
         "agendaRegistration": { "$ref": "#/$defs/agendaRegistration" },
-        "schemaVersion": { "const": 20 },
+        "schemaVersion": { "const": 21 },
         "ok": { "type": "boolean" },
         "data": { "$ref": "#/$defs/aggregateAuthData" },
         "error": { "$ref": "#/$defs/error" },
@@ -2422,7 +2422,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "data", "meta"],
       "properties": {
-        "schemaVersion": { "const": 20 },
+        "schemaVersion": { "const": 21 },
         "ok": { "const": true },
         "data": { "$ref": "#/$defs/aggregateLogoutData" },
         "meta": { "$ref": "#/$defs/aggregateMeta" }
@@ -2679,7 +2679,7 @@
       "agendaLocalCommandSuccess": {
         "type": "object",
         "properties": {
-          "schemaVersion": { "const": 20 },
+          "schemaVersion": { "const": 21 },
           "ok": { "const": true },
           "meta": {
             "type": "object",
@@ -2800,7 +2800,7 @@
             "type": "object",
             "properties": {
               "schemaVersion": {
-                "const": 20
+                "const": 21
               },
               "ok": {
                 "const": true
@@ -2936,7 +2936,7 @@
             "type": "object",
             "properties": {
               "schemaVersion": {
-                "const": 20
+                "const": 21
               },
               "ok": {
                 "const": false

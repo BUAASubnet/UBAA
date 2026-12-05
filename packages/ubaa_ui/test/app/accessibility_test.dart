@@ -86,7 +86,10 @@ void _registerResponsiveAccessibilityTests() {
         const Offset(0, 2000),
       );
       await tester.pumpAndSettle();
-      await checkSemantics(destination.features);
+      await checkSemantics([
+        for (final feature in destination.features)
+          if (featureAudience(feature).matches(AccountScope.initial)) feature,
+      ]);
     }
     await openFeature(tester, FeatureId.schedule);
     await tester.pumpAndSettle();

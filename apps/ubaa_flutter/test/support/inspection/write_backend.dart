@@ -1,6 +1,7 @@
-part of 'backend.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
 
-final class _AllWritesIntegrationBackend
+class AllWritesIntegrationBackend
     implements
         UbaaBackend,
         FeatureQueryBackend,
@@ -22,6 +23,8 @@ final class _AllWritesIntegrationBackend
   final List<WriteOperation> committedOperations = <WriteOperation>[];
   final Map<FeatureId, int> featureLoads = <FeatureId, int>{};
   int commitCalls = 0;
+
+  bool get bykcSelected => _bykcSelected;
 
   @override
   Future<AuthStatus> authStatus() async =>

@@ -50,15 +50,7 @@ FeatureResult bridgeMapCgyyDayInfo(
       final time = matching.length == 1 ? matching.single : null;
       final eligibility = _toCgyyActionEligibility(slot.reservationEligibility);
       final target = slot.reservationTarget;
-      final usable =
-          eligibility == ActionEligibility.allowed &&
-          target != null &&
-          target.venueSiteId > 0 &&
-          target.reservationDate.trim().isNotEmpty &&
-          target.spaceId > 0 &&
-          target.timeId > 0 &&
-          target.timeOrdinal >= 0 &&
-          (target.venueSpaceGroupId == null || target.venueSpaceGroupId! > 0);
+      final usable = _usableTarget(eligibility, target);
       details.add(
         FeatureDetail(
           title: '${space.spaceName} ${time?.label ?? '时段 ${slot.timeId}'}',
@@ -75,6 +67,8 @@ FeatureResult bridgeMapCgyyDayInfo(
             timeLabel: time?.label,
             startDate: slot.startDate,
             endDate: slot.endDate,
+            adminRemark: slot.adminRemark,
+            alreadyNum: _alreadyNum(data.reservationTotalNum, slot.freeNum),
           ),
           fields: bridgeCompactFields([
             bridgeField('站点 ID', '${data.venueSiteId}'),
@@ -96,7 +90,7 @@ FeatureResult bridgeMapCgyyDayInfo(
               ),
           ]),
           actions: [
-            if (usable)
+            if (usable && target != null)
               CgyyReserveAction(
                 venueSiteId: target.venueSiteId,
                 reservationDate: target.reservationDate.trim(),
@@ -118,3 +112,21 @@ FeatureResult bridgeMapCgyyDayInfo(
     resolvedRoute: route,
   );
 }
+
+/// 可预约且目标各编号齐全时，才生成可提交的预约动作。
+bool _usableTarget(
+  ActionEligibility eligibility,
+  BridgeCgyyReservationTarget? target,
+) =>
+    eligibility == ActionEligibility.allowed &&
+    target != null &&
+    target.venueSiteId > 0 &&
+    target.reservationDate.trim().isNotEmpty &&
+    target.spaceId > 0 &&
+    target.timeId > 0 &&
+    target.timeOrdinal >= 0 &&
+    (target.venueSpaceGroupId == null || target.venueSpaceGroupId! > 0);
+
+/// Bridge 只给出剩余名额；界面按官网显示“已约/总数”，在此换算回已约人数。
+int? _alreadyNum(int? total, int? free) =>
+    total == null || free == null ? null : (total - free).clamp(0, total);

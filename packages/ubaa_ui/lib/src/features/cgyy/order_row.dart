@@ -40,6 +40,7 @@ extension CgyyDetailOrderRows on _CgyyDetailListState {
           child: const Text('查看详情'),
         ),
       if (action != null && widget.onCancel != null) _cgyyCancelButton(action),
+      if (_hangzhouCancelButton(detail) case final button?) button,
     ];
     final actions = Wrap(
       alignment: WrapAlignment.end,

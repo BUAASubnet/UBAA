@@ -142,32 +142,39 @@ Future<void> mount(
   await tester.pumpWidget(
     MaterialApp(
       theme: ThemeData(platform: platform),
-      home: ShellFixture(
-        initialDestination: UiDestination.forFeature(feature),
-        user: const UserSummary(username: 'synthetic-refresh'),
-        snapshots: {
-          for (final id in FeatureId.values)
-            id: FeatureSnapshot(
-              feature: id,
-              status: id == feature ? status : FeatureLoadStatus.empty,
-              details: id == feature && status == FeatureLoadStatus.success
-                  ? const [FeatureDetail(title: '合成短列表')]
-                  : const [],
-              error: id == feature && status == FeatureLoadStatus.failure
-                  ? const UiError(
-                      code: UbaaErrorCode.networkError,
-                      title: '读取失败',
-                      message: '合成失败',
-                      retryable: true,
-                    )
-                  : null,
-            ),
-        },
-        onRetryFeature: (id) {
-          expect(id, feature);
-          return refresh();
-        },
-      ).build(),
+      home: AccountScopeScope(
+        controls: AccountScopeControls(
+          scope: feature == FeatureId.hangzhouCgyy
+              ? const AccountScope(campusPreference: CampusPreference.hangzhou)
+              : AccountScope.initial,
+        ),
+        child: ShellFixture(
+          initialDestination: UiDestination.forFeature(feature),
+          user: const UserSummary(username: 'synthetic-refresh'),
+          snapshots: {
+            for (final id in FeatureId.values)
+              id: FeatureSnapshot(
+                feature: id,
+                status: id == feature ? status : FeatureLoadStatus.empty,
+                details: id == feature && status == FeatureLoadStatus.success
+                    ? const [FeatureDetail(title: '合成短列表')]
+                    : const [],
+                error: id == feature && status == FeatureLoadStatus.failure
+                    ? const UiError(
+                        code: UbaaErrorCode.networkError,
+                        title: '读取失败',
+                        message: '合成失败',
+                        retryable: true,
+                      )
+                    : null,
+              ),
+          },
+          onRetryFeature: (id) {
+            expect(id, feature);
+            return refresh();
+          },
+        ).build(),
+      ),
     ),
   );
   await tester.pumpAndSettle();

@@ -8,15 +8,11 @@ use ubaa_core::facade::{
     CgyyReservationSubmitRequest, ConnectionMode, ErrorCode, Result, RouteClient,
 };
 
-#[path = "cgyy/cancel_authority.rs"]
 mod cancel_authority;
-#[path = "cgyy/cancel_support.rs"]
 mod cancel_support;
-#[path = "cgyy/detail_identity.rs"]
 mod detail_identity;
-#[path = "cgyy/reservation_authority.rs"]
+mod hangzhou;
 mod reservation_authority;
-#[path = "cgyy/reservation_support.rs"]
 mod reservation_support;
 
 #[test]

@@ -6,10 +6,8 @@ use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 use std::time::Duration;
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "杭州区域功能接入时调用，当前由单元测试覆盖")
-)]
+pub(crate) const REGIONAL_TIMEOUT: Duration = Duration::from_secs(30);
+
 pub(crate) fn require_direct_only_campus_route(
     runtime: &ClientRuntime,
     reason: &'static str,
@@ -24,23 +22,41 @@ pub(crate) fn require_direct_only_campus_route(
     Ok(())
 }
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "杭州区域功能接入时调用，当前由单元测试覆盖")
-)]
 pub(crate) async fn run_isolated_campus_request(
     runtime: &mut ClientRuntime,
     request: HttpRequest,
     timeout: Duration,
 ) -> Result<HttpResponse> {
-    // 请求等待传输时保留原观测，外层取消也不会清掉先前的记录。
+    isolate(runtime, async |runtime| {
+        tokio::time::timeout(timeout, runtime.request(request))
+            .await
+            .map_err(|_| {
+                UbaaError::new(ErrorCode::Timeout, ErrorKind::Network, true, "校区请求超时")
+            })?
+    })
+    .await
+}
+
+pub(crate) async fn run_isolated_campus_write(
+    runtime: &mut ClientRuntime,
+    request: HttpRequest,
+) -> Result<HttpResponse> {
+    isolate(runtime, async |runtime| {
+        runtime.request_non_idempotent(request).await
+    })
+    .await
+}
+
+async fn isolate(
+    runtime: &mut ClientRuntime,
+    send: impl AsyncFnOnce(&mut ClientRuntime) -> Result<HttpResponse>,
+) -> Result<HttpResponse> {
     let failure_domain = runtime.network_failure_domain.clone();
     let reached_domains = runtime.reached_domains.clone();
-    let response = tokio::time::timeout(timeout, runtime.request(request)).await;
+    let result = send(runtime).await;
     runtime.network_failure_domain = failure_domain;
     runtime.reached_domains = reached_domains;
-    response
-        .map_err(|_| UbaaError::new(ErrorCode::Timeout, ErrorKind::Network, true, "校区请求超时"))?
+    result
 }
 
 #[cfg(test)]
