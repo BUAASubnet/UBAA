@@ -9,6 +9,7 @@ String widgetLink(
   String owner,
   String target, {
   String? date,
+  ({String term, int number})? scheduleWeek,
   FeatureReadNavigation? navigation,
 }) => Uri(
   scheme: 'ubaa',
@@ -18,6 +19,10 @@ String widgetLink(
     'owner': owner,
     'target': target,
     if (date != null) 'date': date,
+    if (scheduleWeek != null) ...{
+      'term': scheduleWeek.term,
+      'week': '${scheduleWeek.number}',
+    },
     if (navigation != null) ...{
       'feature': navigation.feature.name,
       'view': navigation.query.view.name,
@@ -55,6 +60,25 @@ final class WidgetLaunch {
   }
 }
 
+WidgetLaunch? _scheduleWeekLaunch(Map<String, String> values) {
+  final term = values['term'];
+  final week = int.tryParse(values['week'] ?? '');
+  if (values.length != 4 || term == null || week == null || week < 1) {
+    return null;
+  }
+  return WidgetLaunch(
+    'schedule',
+    navigation: FeatureReadNavigation(
+      feature: FeatureId.schedule,
+      query: FeatureQuery(
+        view: FeatureQueryView.scheduleWeek,
+        term: term,
+        week: week,
+      ),
+    ),
+  );
+}
+
 WidgetLaunch? parseWidgetLaunch(String raw, {required String? owner}) {
   if (owner == null || owner.isEmpty) return null;
   final uri = Uri.tryParse(raw);
@@ -81,6 +105,9 @@ WidgetLaunch? parseWidgetLaunch(String raw, {required String? owner}) {
     final target = values['target'];
     if (target == 'home' || target == 'agendaTodo')
       return values.length == 2 ? WidgetLaunch(target!) : null;
+    if (target == 'schedule' &&
+        (values.containsKey('term') || values.containsKey('week')))
+      return _scheduleWeekLaunch(values);
     if (target == 'agenda' || target == 'schedule') {
       final rawDate = values['date'];
       final date = rawDate == null || rawDate.length != 10

@@ -1,4 +1,5 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
+
 import '../contracts/backend.dart';
 import '../contracts/offline.dart';
 
@@ -392,6 +393,11 @@ Map<String, Object?>? _exportWidgetSemester(
     );
     exported.add({
       'number': parsed.week.number,
+      'link': widgetLink(
+        schedule.accountId,
+        'schedule',
+        scheduleWeek: (term: item.candidate.code, number: parsed.week.number),
+      ),
       'name': parsed.title,
       'start': _day(parsed.start),
       'end': _day(parsed.end),

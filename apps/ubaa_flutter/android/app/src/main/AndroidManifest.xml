@@ -51,9 +51,16 @@
             </intent-filter>
         </activity>
         <receiver android:name=".widgets.ScheduleWidgetProvider" android:exported="false" android:label="@string/widget_week">
-            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/schedule_widget_info" />
         </receiver>
+        <service
+            android:name=".widgets.ScheduleWeekService"
+            android:exported="false"
+            android:permission="android.permission.BIND_REMOTEVIEWS" />
         <receiver android:name=".widgets.TodayScheduleWidgetProvider" android:exported="false" android:label="@string/widget_up_next">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE" /></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_up_next_info" />
