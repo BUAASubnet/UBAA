@@ -14,7 +14,7 @@
 
 - 在错误卡、行内提示或写入提示打开“错误详情”，查看错误编号和代码。分享报告时进入“设置 › 诊断信息”。
 - 登录页和启动失败页提供“诊断信息”入口。
-- Android、iOS、HarmonyOS 和 macOS 打开系统分享面板，Windows 和 Linux 提供“保存完整诊断”。在 [GitHub Issues](https://github.com/BUAASubnet/UBAA/issues) 反馈时只描述问题现象。
+- Android、iOS、HarmonyOS 和 macOS 打开系统分享面板，Windows 和 Linux 提供“保存完整诊断”。反馈可通过 [GitHub Issues](https://github.com/BUAASubnet/UBAA/issues) 或[用户群](https://qm.qq.com/q/CrGh68jCvY)提交。
 
 诊断的边界：
 
@@ -28,7 +28,7 @@
 
 设置中的“诊断信息”提供“分享完整诊断”（桌面为“保存完整诊断”）。附件的 `raw_http` 记录学校请求的方法、实际路线、请求编号、开始时间、耗时、HTTP 状态，以及遮蔽后的请求地址和响应。成功响应、重定向、认证和内部重试按请求开始顺序排列。错误摘要仍可按错误编号查找关联记录。
 
-`redacted=true` 与 `redaction_scope="allowlisted_fields"` 表示记录在写入缓冲前经过默认遮蔽。报告仍包含操作时间、连接方式和错误信息，因此 `contains_sensitive_data=true`。只私下发给你信任的维护者，不要发到群聊、论坛或 GitHub Issues 等公开场所。旧版 `schema_version=4` 的 `selected_fields` 表示当时只遮蔽指定字段。
+`redacted=true` 与 `redaction_scope="allowlisted_fields"` 表示记录在写入缓冲前经过默认遮蔽，仅保留排查所需的字段结构、操作时间、连接方式和错误信息（因仍保留这类运行时诊断元数据，字段 `contains_sensitive_data` 仍标记为 `true`）。旧版 `schema_version=4` 的 `selected_fields` 表示当时只遮蔽指定字段。
 
 - **地址。** 请求、响应和跳转地址都删除用户信息、查询和片段。Core 固定构造的学校主机可以显示。未知主机和路径整体显示为 `[已隐藏]`。已知主机只保留以字母开头、由 ASCII 字母、下划线或连字符构成且不超过 40 字符的路径段，`v1` 至 `v99`，以及上述字母段加 `action`、`do`、`html`、`htm`、`jsp`、`php`、`aspx`、`ashx` 或 `json` 扩展名。其他段使用同一个占位符。WebVPN 包装显示为 `WebVPN(d.buaa.edu.cn) → https://uc.buaa.edu.cn/api/uc/userinfo` 这样的形式，网关固定路径按同样规则显示。相对跳转先解析成绝对地址，解析失败时使用占位符。
 - **头。** 请求头和请求正文不采集。响应头只保留 `Content-Type`、`Location`、`Content-Location` 和 `Content-Encoding`。媒体类型保留有限的固定值，丢弃全部参数，其他类型显示为“其他”。两个位置头均使用地址投影并保留多值，编码只保留 `gzip`。
