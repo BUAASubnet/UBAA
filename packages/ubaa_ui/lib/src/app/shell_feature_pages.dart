@@ -64,7 +64,7 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
               )
             : feature == FeatureId.ygdk
             ? _buildYgdkDetail(page)
-            : feature == FeatureId.cgyy
+            : feature == FeatureId.cgyy || feature == FeatureId.hangzhouCgyy
             ? _buildCgyyDetail(page)
             : feature == FeatureId.exam
             ? ExamDetailView.forPage(
@@ -140,7 +140,10 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
   CgyyDetailView _buildCgyyDetail(FeatureReadPage page) =>
       CgyyDetailView.forPage(
         page,
-        visible: _openedFeature == FeatureId.cgyy && page.isCurrent,
+        visible: _openedFeature == page.snapshot.feature && page.isCurrent,
+        hangzhou: page.snapshot.feature == FeatureId.hangzhouCgyy
+            ? _hangzhouCgyyWrite
+            : null,
         access: widget.details.cgyyAccess,
         presentation: (
           lockRefreshRevision: _lockRefreshRevision,

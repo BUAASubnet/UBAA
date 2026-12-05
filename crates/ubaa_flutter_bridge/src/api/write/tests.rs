@@ -25,6 +25,7 @@ mod cgyy_reservation;
 mod command;
 mod contract;
 mod evaluation;
+mod hangzhou_reservation;
 mod libbook;
 mod libbook_cancel;
 mod library;

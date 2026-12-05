@@ -10,6 +10,7 @@ import '../../write/cgyy/draft.dart' show CgyyFormContext;
 import '../../write/cgyy/form.dart'
     show uiCollectCgyyReservation, uiCgyyActionKey;
 import '../../write_callbacks.dart';
+import '../../write/cgyy/hangzhou_form.dart' show uiAskHangzhouCgyyCancelReason;
 
 part 'order_row.dart';
 
@@ -22,6 +23,7 @@ class CgyyDetailList extends StatefulWidget {
     required this.formContext,
     required this.writesEnabled,
     required this.query,
+    this.hangzhou,
     this.onNavigate,
     this.onCancel,
     this.onSubmit,
@@ -34,6 +36,7 @@ class CgyyDetailList extends StatefulWidget {
   final bool writesEnabled;
   final FeatureQuery query;
   final Future<void> Function(FeatureReadNavigation)? onNavigate;
+  final HangzhouCgyyWriteCallbacks? hangzhou;
   final CgyyCancelStarter? onCancel;
   final CgyyReservationStarter? onSubmit;
 
@@ -112,8 +115,34 @@ class _CgyyDetailListState extends State<CgyyDetailList> {
       detail: detail,
       actions: [
         ..._cancelFields(cancel),
+        if (_hangzhouCancelButton(detail) case final button?) button,
         ..._reserveFields(context, reservation),
       ],
+    );
+  }
+
+  Widget? _hangzhouCancelButton(FeatureDetail detail) {
+    final callbacks = widget.hangzhou;
+    final action = detail.action<HangzhouCgyyCancelAction>();
+    if (callbacks == null || action == null || !action.isUsable) return null;
+    final original = widget.details;
+    return TextButton(
+      onPressed: !widget.writesEnabled
+          ? null
+          : () async {
+              final reason = await uiAskHangzhouCgyyCancelReason(context);
+              if (mounted &&
+                  reason != null &&
+                  widget.writesEnabled &&
+                  identical(original, widget.details) &&
+                  identical(callbacks, widget.hangzhou)) {
+                await callbacks.cancel(action, reason);
+              }
+            },
+      style: TextButton.styleFrom(
+        foregroundColor: Theme.of(context).colorScheme.error,
+      ),
+      child: const Text('取消预约'),
     );
   }
 

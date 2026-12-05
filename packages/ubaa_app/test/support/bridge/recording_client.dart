@@ -142,6 +142,9 @@ const _readMembers = <Symbol>{
   #cgyyPurposeTypes,
   #cgyySites,
   #classroomSearch,
+  #hangzhouCgyyDayInfo,
+  #hangzhouCgyyOrders,
+  #hangzhouCgyySites,
   #evaluationAll,
   #evaluationAllOnRoute,
   #examArrangement,
@@ -181,6 +184,9 @@ const _writeMembers = <Symbol, BridgeWriteOperation>{
   #prepareCgyySubmitReservation: BridgeWriteOperation.cgyySubmitReservation,
   #prepareCgyyCancelOrder: BridgeWriteOperation.cgyyCancelOrder,
   #prepareEvaluationSubmitCourses: BridgeWriteOperation.evaluationSubmitCourses,
+  #prepareHangzhouCgyySubmitReservation:
+      BridgeWriteOperation.hangzhouCgyySubmitReservation,
+  #prepareHangzhouCgyyCancelOrder: BridgeWriteOperation.hangzhouCgyyCancelOrder,
 };
 
 BridgeWriteIntent _bridgeIntent(BridgeWriteOperation operation) =>

@@ -68,10 +68,6 @@ impl ClientRuntime {
         (academic, campus)
     }
 
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "由后续杭州区域功能使用，当前由账号范围测试覆盖")
-    )]
     pub(crate) fn effective_campus(&self) -> CampusArea {
         let mut scope = self.account_scope();
         scope.detected_campus = scope

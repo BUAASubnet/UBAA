@@ -4154,6 +4154,7 @@ name = "ubaa_flutter_bridge"
 version = "2.2.0"
 dependencies = [
  "async-trait",
+ "base64",
  "chrono",
  "flutter_rust_bridge",
  "futures-util",

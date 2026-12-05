@@ -29,6 +29,10 @@ void main() {
       controller.snapshots[FeatureId.cgyy]?.status,
       FeatureLoadStatus.idle,
     );
+    expect(
+      controller.snapshots[FeatureId.hangzhouCgyy]?.status,
+      FeatureLoadStatus.idle,
+    );
     expect(controller.readCacheEpoch, greaterThan(epoch));
   });
 

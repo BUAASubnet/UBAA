@@ -99,6 +99,7 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
               FeatureId.libbook ||
               FeatureId.signin ||
               FeatureId.cgyy ||
+              FeatureId.hangzhouCgyy ||
               FeatureId.ygdk ||
               FeatureId.evaluation,
           _,
@@ -175,6 +176,7 @@ bool homeAgendaSource(FeatureSnapshot snapshot) {
     FeatureId.grades ||
     FeatureId.classroom ||
     FeatureId.libbook ||
+    FeatureId.hangzhouCgyy ||
     FeatureId.evaluation => false,
   };
 }

@@ -894,10 +894,10 @@
         "final BridgeRouteDecision route"
       ],
       "class BridgeNetworkProductUsage": [
-        "const new ({required this.productName, required this.used, required this.freeRemaining, required this.billableRemaining})",
-        "final BridgeCampusAmount billableRemaining",
-        "final BridgeCampusAmount freeRemaining",
+        "const new ({required this.productName, required this.used, this.freeRemaining, this.billableRemaining})",
         "final BridgeCampusAmount used",
+        "final BridgeCampusAmount? billableRemaining",
+        "final BridgeCampusAmount? freeRemaining",
         "final String productName"
       ],
       "class BridgeNetworkUsage": [
@@ -1062,11 +1062,14 @@
         "Future<BridgeRoutedBykcProfile> bykcProfile ()",
         "Future<BridgeRoutedBykcStatistics> bykcStatistics ()",
         "Future<BridgeRoutedCgyyDayInfo> cgyyDayInfo ({required int siteId, required String date})",
+        "Future<BridgeRoutedCgyyDayInfo> hangzhouCgyyDayInfo ({required int siteId, required String date})",
         "Future<BridgeRoutedCgyyLockCode> cgyyLockCode ()",
         "Future<BridgeRoutedCgyyOrder> cgyyOrderDetail ({required int id})",
         "Future<BridgeRoutedCgyyOrders> cgyyOrders ({required int page, required int size})",
+        "Future<BridgeRoutedCgyyOrders> hangzhouCgyyOrders ({required int page, required int size})",
         "Future<BridgeRoutedCgyyPurposeTypes> cgyyPurposeTypes ()",
         "Future<BridgeRoutedCgyySites> cgyySites ()",
+        "Future<BridgeRoutedCgyySites> hangzhouCgyySites ()",
         "Future<BridgeRoutedClassroomCatalog> spocClassroomCatalog ({required String kcid})",
         "Future<BridgeRoutedClassroomQuery> classroomSearch ({required int campus, required String date})",
         "Future<BridgeRoutedClassroomSession> spocClassroomSession ({required String courseId, required String subId})",
@@ -1077,6 +1080,7 @@
         "Future<BridgeRoutedExamArrangement> examArrangement ({required String term})",
         "Future<BridgeRoutedGradeOverview> gradesOverview ()",
         "Future<BridgeRoutedGrades> grades ({required String term})",
+        "Future<BridgeRoutedHangzhouCgyyCaptcha> hangzhouCgyyCaptcha ()",
         "Future<BridgeRoutedJudgeAssignmentDetail> judgeAssignment ({required String courseId, required String assignmentId})",
         "Future<BridgeRoutedJudgeAssignmentDetails> judgeAssignmentDetails ({required List<BridgeJudgeAssignmentKey> keys})",
         "Future<BridgeRoutedJudgeSummaries> judgeAssignments ({required bool includeExpired})",
@@ -1120,6 +1124,8 @@
         "Future<BridgeWriteIntent> prepareCgyyCancelOrder ({required BridgeCgyyCancelOrderRequest request})",
         "Future<BridgeWriteIntent> prepareCgyySubmitReservation ({required BridgeCgyySubmitReservationRequest request})",
         "Future<BridgeWriteIntent> prepareEvaluationSubmitCourses ({required BridgeEvaluationSubmitCoursesRequest request})",
+        "Future<BridgeWriteIntent> prepareHangzhouCgyyCancelOrder ({required BridgeHangzhouCgyyCancelRequest request})",
+        "Future<BridgeWriteIntent> prepareHangzhouCgyySubmitReservation ({required BridgeHangzhouCgyyReservationRequest request})",
         "Future<BridgeWriteIntent> prepareLibbookCancelBooking ({required BridgeLibbookCancelBookingRequest request})",
         "Future<BridgeWriteIntent> prepareLibbookReserve ({required BridgeLibbookReserveRequest request})",
         "Future<BridgeWriteIntent> prepareLibraryLoanRenew ({required BridgeLibraryLoanRenewRequest request})",
@@ -2841,12 +2847,14 @@
         "final int? venueSpaceGroupId"
       ],
       "class BridgeCgyySlotStatus": [
-        "const new ({required this.timeId, this.reservationStatus, required this.reservationEligibility, this.reservationTarget, this.startDate, this.endDate})",
+        "const new ({required this.timeId, this.reservationStatus, required this.reservationEligibility, this.reservationTarget, this.startDate, this.endDate, this.adminRemark, this.freeNum})",
         "final BridgeActionEligibility reservationEligibility",
         "final BridgeCgyyReservationTarget? reservationTarget",
+        "final String? adminRemark",
         "final String? endDate",
         "final String? startDate",
         "final int timeId",
+        "final int? freeNum",
         "final int? reservationStatus"
       ],
       "class BridgeCgyySpaceAvailability": [
@@ -2973,6 +2981,12 @@
         "final BridgeGradeStatistics? statistics",
         "final List<BridgeGrade> grades",
         "final String termCode"
+      ],
+      "class BridgeHangzhouCgyyCaptcha": [
+        "const new ({required this.challengeId, required this.originalImage, required this.jigsawImage})",
+        "final String challengeId",
+        "final Uint8List jigsawImage",
+        "final Uint8List originalImage"
       ],
       "class BridgeJudgeAssignmentDetail": [
         "const new ({required this.courseId, required this.courseName, required this.assignmentId, required this.title, this.startTime, this.dueTime, this.maxScore, this.myScore, required this.totalProblems, required this.submittedCount, required this.submissionStatus, required this.submissionStatusText, required this.problems, this.contentPlainText})",
@@ -3206,6 +3220,11 @@
       "class BridgeRoutedGrades": [
         "const new ({required this.data, required this.route})",
         "final BridgeGradeData data",
+        "final BridgeRouteDecision route"
+      ],
+      "class BridgeRoutedHangzhouCgyyCaptcha": [
+        "const new ({required this.data, required this.route})",
+        "final BridgeHangzhouCgyyCaptcha data",
         "final BridgeRouteDecision route"
       ],
       "class BridgeRoutedJudgeAssignmentDetail": [
@@ -3880,6 +3899,22 @@
         "const new ({required this.targets})",
         "final List<BridgeEvaluationSubmitTarget> targets"
       ],
+      "class BridgeHangzhouCgyyCancelRequest": [
+        "const new ({required this.orderId, required this.reason})",
+        "final String reason",
+        "final int orderId"
+      ],
+      "class BridgeHangzhouCgyyReservationRequest": [
+        "const new ({required this.venueSiteId, required this.reservationDate, required this.selections, required this.phone, required this.challengeId, required this.sliderOffsetX, required this.tapX, required this.tapY})",
+        "final List<BridgeCgyyReservationSelection> selections",
+        "final String challengeId",
+        "final String phone",
+        "final String reservationDate",
+        "final double sliderOffsetX",
+        "final int tapX",
+        "final int tapY",
+        "final int venueSiteId"
+      ],
       "class BridgeLibbookCancelBookingRequest": [
         "const new ({required this.id, required this.page, required this.limit})",
         "final String id",
@@ -3970,7 +4005,9 @@
         "cgyySubmitReservation",
         "cgyyCancelOrder",
         "evaluationSubmitCourses",
-        "spocSubmitAssignment"
+        "spocSubmitAssignment",
+        "hangzhouCgyySubmitReservation",
+        "hangzhouCgyyCancelOrder"
       ]
     },
     "write/cache.dart": {
@@ -4027,5 +4064,5 @@
       ]
     }
   },
-  "version": 99
+  "version": 100
 }

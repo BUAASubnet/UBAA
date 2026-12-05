@@ -49,6 +49,7 @@ final class ControllerReadCaches {
     FeatureId.libbook ||
     FeatureId.signin ||
     FeatureId.cgyy ||
+    FeatureId.hangzhouCgyy ||
     FeatureId.ygdk ||
     FeatureId.evaluation => _terms,
   };

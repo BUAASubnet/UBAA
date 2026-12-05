@@ -32,7 +32,8 @@ extension CgyyReservationSelection on CgyyReservationFlowState {
           child: const Text('清空选择'),
         ),
         FilledButton(
-          onPressed: _busy || widget.onSubmit == null
+          onPressed:
+              _busy || (widget.onSubmit == null && widget.hangzhou == null)
               ? null
               : () => _continueSelection(context, selected),
           child: const Text('下一步'),
@@ -80,6 +81,27 @@ extension CgyyReservationSelection on CgyyReservationFlowState {
     List<CgyyReserveAction> selected,
   ) async {
     final original = widget.snapshot;
+    if (widget.hangzhou case final hangzhou?) {
+      final draft = widget.formContext.draft;
+      final generation = draft.generation;
+      final input = await uiCollectHangzhouCgyyReservation(
+        context,
+        actions: selected,
+        selectionLabel: _selectionLabel(selected),
+        initialPhone: draft.phone,
+        loadCaptcha: hangzhou.loadCaptcha,
+      );
+      if (mounted &&
+          input != null &&
+          identical(original, widget.snapshot) &&
+          identical(widget.hangzhou, hangzhou) &&
+          identical(draft, widget.formContext.draft) &&
+          generation == draft.generation) {
+        draft.phone = input.phone;
+        await hangzhou.submit(input);
+      }
+      return;
+    }
     final input = await uiCollectCgyyReservation(
       context,
       selected.first,

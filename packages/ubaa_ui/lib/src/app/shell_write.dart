@@ -1,6 +1,16 @@
 part of 'shell.dart';
 
 extension UbaaShellWriteActions on _UbaaMainShellState {
+  /// 宿主作用域提供的杭州预约能力接到本主壳的写入管线。
+  HangzhouCgyyWriteCallbacks? get _hangzhouCgyyWrite {
+    final preparers = _hasWriteCommands ? widget.details.cgyyAccess.hangzhou : null;
+    if (!identical(_lastHangzhouPreparers, preparers)) {
+      _lastHangzhouPreparers = preparers;
+      _hangzhouCallbacks = preparers?.callbacks(_runDirectWrite);
+    }
+    return _hangzhouCallbacks;
+  }
+
   BykcAgendaContext? get _bykcAgendaContext =>
       widget.details.agenda.service == null &&
           widget.details.agenda.failure == null

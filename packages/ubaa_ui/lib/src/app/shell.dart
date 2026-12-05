@@ -250,6 +250,8 @@ class _UbaaMainShellState extends WidgetNavigationState {
   final Set<FeatureId> _visitedFeatures = <FeatureId>{};
   FeatureId? _lastOpenedFeature;
   int _accountGeneration = 0;
+  HangzhouCgyyShellPreparers? _lastHangzhouPreparers;
+  HangzhouCgyyWriteCallbacks? _hangzhouCallbacks;
   final _bhpanModalScope = ValueNotifier<int>(0);
   final _bhpanBack = BhpanBackHandle();
   final _homeKey = GlobalKey<HomeViewState>();

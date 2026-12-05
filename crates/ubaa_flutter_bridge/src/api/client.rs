@@ -17,7 +17,7 @@ use ubaa_core::facade::{
 };
 
 /// FRB 合同版本。
-pub const BRIDGE_CONTRACT_VERSION: u32 = 99;
+pub const BRIDGE_CONTRACT_VERSION: u32 = 100;
 
 /// Core 与 bridge 共用的机器错误码。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -354,6 +354,7 @@ pub struct BridgeClient {
     pub(crate) network_control: ubaa_core::facade::ClientNetworkControl,
     pub(super) close_control: ubaa_core::facade::ClientCloseControl,
     pub(crate) inner: Arc<super::read_pool::ClientPool>,
+    pub(super) hangzhou_challenges: crate::hangzhou_challenge::ChallengeStore,
     pub(crate) write_intents: tokio::sync::Mutex<HashMap<String, super::write::PendingEntry>>,
     pub(crate) auth_control: RwLock<ubaa_core::facade::InteractiveLoginCancellation>,
     pub(crate) is_disposed: AtomicBool,
@@ -397,6 +398,7 @@ impl BridgeClient {
             is_disposed: AtomicBool::new(false),
             bhpan_transfers: std::sync::Mutex::new(Vec::new()),
             inner: Arc::new(super::read_pool::ClientPool::new(client)),
+            hangzhou_challenges: crate::hangzhou_challenge::ChallengeStore::new(),
             write_intents: tokio::sync::Mutex::new(HashMap::new()),
         }
     }
@@ -411,6 +413,7 @@ impl BridgeClient {
     /// 宿主结束本机会话时立即停止原始诊断采集，无需取得客户端业务锁。
     #[flutter_rust_bridge::frb(sync)]
     pub fn end_local_session(&self) {
+        self.hangzhou_challenges.clear();
         self.auth_control
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -440,6 +443,7 @@ impl BridgeClient {
             let mut guard = self.inner.lock().await;
             *guard = None;
             self.inner.clear_readers().await;
+            self.hangzhou_challenges.clear();
             self.write_intents.lock().await.clear();
             Ok(())
         })
@@ -496,6 +500,7 @@ impl BridgeClient {
                 .map(map_login_outcome)
                 .map_err(|error| BridgeError::from_core(error, None));
             if result.is_ok() {
+                self.hangzhou_challenges.clear();
                 self.write_intents.lock().await.clear();
             }
             result
@@ -530,6 +535,7 @@ impl BridgeClient {
                 .map_err(|error| BridgeError::from_core(error, None));
             // auth_status 会刷新或清理持久化 Session 修订；旧确认意图不得
             // 跨越该认证边界继续提交。
+            self.hangzhou_challenges.clear();
             self.write_intents.lock().await.clear();
             result
         })
@@ -577,6 +583,7 @@ impl BridgeClient {
                 .logout()
                 .await
                 .map_err(|error| BridgeError::from_core(error, None));
+            self.hangzhou_challenges.clear();
             self.write_intents.lock().await.clear();
             result
         })
@@ -605,6 +612,7 @@ impl BridgeClient {
         let guard = self.inner.lock().await;
         if let Some(client) = guard.as_ref() {
             client.clear_business_session_cache();
+            self.hangzhou_challenges.clear();
             self.inner.clear_readers().await;
         }
     }
@@ -640,6 +648,7 @@ impl BridgeClient {
                 .unwrap_or_else(std::sync::PoisonError::into_inner) =
                 reopened.interactive_login_cancellation();
             *guard = Some(reopened);
+            self.hangzhou_challenges.clear();
             self.write_intents.lock().await.clear();
             let client = guard.as_ref().ok_or_else(|| disposed_error())?;
             Ok(BridgeRouteSettings {

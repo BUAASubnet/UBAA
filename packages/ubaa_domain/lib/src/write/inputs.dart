@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:meta/meta.dart';
 
 import 'actions.dart';
@@ -115,4 +117,49 @@ class CgyySubmitInput {
   final String joiners;
   final bool isPhilosophySocialSciences;
   final bool isOffSchoolJoiner;
+}
+
+/// 杭州空间预约滑块验证码：图片供用户拖动，challengeId 只用于本次预约。
+@immutable
+class HangzhouCgyyCaptcha {
+  const HangzhouCgyyCaptcha({
+    required this.challengeId,
+    required this.originalImage,
+    required this.jigsawImage,
+  });
+
+  final String challengeId;
+  final Uint8List originalImage;
+  final Uint8List jigsawImage;
+
+  @override
+  String toString() => 'HangzhouCgyyCaptcha([REDACTED])';
+}
+
+/// 杭州空间预约提交参数：目标来自读取结果的 [actions]；滑块位移由用户
+/// 亲手拖动，[tapX]/[tapY] 是用户点击“提交”时的真实屏幕坐标。
+@immutable
+class HangzhouCgyySubmitInput {
+  static const maxSelections = 48;
+
+  const HangzhouCgyySubmitInput({
+    required this.actions,
+    required this.phone,
+    required this.challengeId,
+    required this.sliderOffsetX,
+    required this.tapX,
+    required this.tapY,
+  });
+
+  final List<CgyyReserveAction> actions;
+  final String phone;
+  final String challengeId;
+
+  /// 拼图在 310 像素宽原图坐标系中的水平位移。
+  final double sliderOffsetX;
+  final int tapX;
+  final int tapY;
+
+  @override
+  String toString() => 'HangzhouCgyySubmitInput([REDACTED])';
 }

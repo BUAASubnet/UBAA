@@ -153,6 +153,7 @@ impl BridgeClient {
                 .await
                 .map(map_interactive_outcome)
                 .map_err(|error| BridgeError::from_core(error, None));
+            self.hangzhou_challenges.clear();
             self.write_intents.lock().await.clear();
             client.discard_cancelled_interactive_login();
             if !login.inner.is_active() {
@@ -248,6 +249,7 @@ impl BridgeClient {
                 .await
                 .map(map_interactive_outcome)
                 .map_err(|error| BridgeError::from_core(error, None));
+            self.hangzhou_challenges.clear();
             self.write_intents.lock().await.clear();
             client.discard_cancelled_interactive_login();
             if !login.inner.is_active() {
@@ -290,6 +292,7 @@ impl BridgeClient {
                 .await
                 .map(map_interactive_outcome)
                 .map_err(|error| BridgeError::from_core(error, None));
+            self.hangzhou_challenges.clear();
             self.write_intents.lock().await.clear();
             client.discard_cancelled_interactive_login();
             if !login.inner.is_active() {

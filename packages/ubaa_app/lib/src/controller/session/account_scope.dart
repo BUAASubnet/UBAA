@@ -98,7 +98,10 @@ mixin ControllerAccountScope on ControllerState {
     if (value == previous) return;
     internalAccountScope = value;
     final affected = <FeatureId>{
-      if (previous.effectiveCampus != value.effectiveCampus) FeatureId.cgyy,
+      if (previous.effectiveCampus != value.effectiveCampus) ...[
+        FeatureId.cgyy,
+        FeatureId.hangzhouCgyy,
+      ],
       for (final feature in FeatureId.values)
         if (featureAudience(feature).matches(previous) &&
             !featureAudience(feature).matches(value))
