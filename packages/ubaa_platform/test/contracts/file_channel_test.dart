@@ -74,7 +74,6 @@ void main() {
     'write',
     'discard',
     'writeFile',
-    'resolveFile',
     'shareReport',
     'pickFile',
     'releaseFile',
@@ -111,9 +110,9 @@ Future<void> _useFileMethod(String method, Directory root) async {
       await const SystemAgendaFileSaver(
         operatingSystem: 'ios',
       ).save('合成日历', '合成.ics', () => method != 'discard' || scopeChecks++ == 0);
-    case 'writeFile' || 'resolveFile':
+    case 'writeFile':
       final saver = SystemBhpanFileSaver(
-        operatingSystem: method == 'resolveFile' ? 'ohos' : 'ios',
+        operatingSystem: 'ohos',
         stagingDirectory: () => root.createTemp('download'),
       );
       final destination = (await saver.select('合成.pdf', _current))!;

@@ -66,7 +66,7 @@ const _channels = <String, Map<String, _Host>>{
         'releaseFile',
         'select',
         'write',
-        'resolveFile',
+        'writeFile',
         'discard',
       },
       callbacks: {},
