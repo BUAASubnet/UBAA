@@ -212,7 +212,35 @@ Future<FeatureResult> bridgeLoadHangzhouCgyyFeature(
         result.data,
         bridgeToConnectionMode(result.route.resolvedRoute),
       );
-    default:
+    case FeatureQueryView.cgyyPurposeTypes:
+    case FeatureQueryView.cgyyOrderDetail:
+    case FeatureQueryView.cgyyLockCode:
+    case FeatureQueryView.libbookAreas:
+    case FeatureQueryView.bykcDetail:
+    case FeatureQueryView.bykcProfile:
+    case FeatureQueryView.bykcChosenCourses:
+    case FeatureQueryView.bykcStatistics:
+    case FeatureQueryView.scheduleToday:
+    case FeatureQueryView.scheduleTerms:
+    case FeatureQueryView.scheduleWeeks:
+    case FeatureQueryView.scheduleWeek:
+    case FeatureQueryView.examTerms:
+    case FeatureQueryView.gradesTerms:
+    case FeatureQueryView.gradesOverview:
+    case FeatureQueryView.examArranged:
+    case FeatureQueryView.examNotArranged:
+    case FeatureQueryView.gradesScored:
+    case FeatureQueryView.gradesMissing:
+    case FeatureQueryView.evaluationPending:
+    case FeatureQueryView.libbookAreaDetail:
+    case FeatureQueryView.libbookSeats:
+    case FeatureQueryView.libbookBookings:
+    case FeatureQueryView.ygdkRecords:
+    case FeatureQueryView.spocDetail:
+    case FeatureQueryView.judgeDetail:
+    case FeatureQueryView.judgeBatchDetails:
+    case FeatureQueryView.signinPending:
+    case FeatureQueryView.signinCompleted:
       throw const BackendException(UbaaErrorCode.invalidInput);
   }
 }

@@ -70,7 +70,10 @@ pub(crate) async fn usage(
 /// 免费剩余统一以 GB 表示（保留两位），用量超过 70 GB 时为 0。
 fn free_remaining(used_bytes: u64) -> CampusAmount {
     let remaining = FREE_BYTES.saturating_sub(used_bytes);
-    #[allow(clippy::cast_precision_loss)]
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "remaining <= 70e9 < 2^53，转 f64 无精度损失"
+    )]
     let gigabytes = remaining as f64 / 1e9;
     CampusAmount {
         value: format!("{gigabytes:.2}"),
@@ -96,7 +99,10 @@ fn format_flow(bytes: u64) -> CampusAmount {
         };
     }
     let units = ["B", "KB", "MB", "GB", "TB"];
-    #[allow(clippy::cast_precision_loss)]
+    #[allow(
+        clippy::cast_precision_loss,
+        reason = "仅保留两位小数展示，f64 有效精度足够"
+    )]
     let mut value = bytes as f64;
     let mut index = 0;
     while value >= 1000.0 && index + 1 < units.len() {
@@ -120,14 +126,17 @@ async fn online_info(runtime: &mut ClientRuntime, school_id: Option<&str>) -> Re
     let response =
         crate::features::campus_scope::run_isolated_campus_request(runtime, request, TIMEOUT)
             .await
-            .map_err(|error| match error.code {
-                ErrorCode::NetworkError | ErrorCode::Timeout => UbaaError::new(
-                    error.code,
-                    ErrorKind::Network,
-                    true,
-                    "连接杭州校园网后可查看网费",
-                ),
-                _ => error,
+            .map_err(|error| {
+                if matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout) {
+                    UbaaError::new(
+                        error.code,
+                        ErrorKind::Network,
+                        true,
+                        "连接杭州校园网后可查看网费",
+                    )
+                } else {
+                    error
+                }
             })?;
     debug!(target: "ubaa::hz_network", status = response.status, body_len = response.body.len(), "收到杭州认证网关响应");
     if response.status != 200 {

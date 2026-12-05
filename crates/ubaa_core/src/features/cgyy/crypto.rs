@@ -37,7 +37,10 @@ pub(crate) fn build_captcha_solution_at(
 /// 与 JavaScript `Number#toString` 一致：整数不带小数点，其余用最短往返表示。
 fn js_number(value: f64) -> String {
     if value.fract() == 0.0 && value.abs() < 1e15 {
-        #[allow(clippy::cast_possible_truncation)]
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "已校验为整数且绝对值小于 1e15，在 i64 范围内"
+        )]
         let integer = value as i64;
         integer.to_string()
     } else {

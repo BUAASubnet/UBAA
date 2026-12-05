@@ -42,9 +42,20 @@ enum RecoveryTarget {
   connection;
 
   static RecoveryTarget fromFeature(FeatureId feature) => switch (feature) {
+    FeatureId.schedule => RecoveryTarget.schedule,
+    FeatureId.exam => RecoveryTarget.exam,
+    FeatureId.grades => RecoveryTarget.grades,
+    FeatureId.bykc => RecoveryTarget.bykc,
+    FeatureId.classroom => RecoveryTarget.classroom,
+    FeatureId.spoc => RecoveryTarget.spoc,
+    FeatureId.judge => RecoveryTarget.judge,
+    FeatureId.libbook => RecoveryTarget.libbook,
+    FeatureId.signin => RecoveryTarget.signin,
+    FeatureId.cgyy => RecoveryTarget.cgyy,
     // 杭州空间预约在 Core 复用研讨室的路线解析与会话目标。
     FeatureId.hangzhouCgyy => RecoveryTarget.cgyy,
-    _ => RecoveryTarget.values.byName(feature.name),
+    FeatureId.ygdk => RecoveryTarget.ygdk,
+    FeatureId.evaluation => RecoveryTarget.evaluation,
   };
   FeatureId? get feature => switch (this) {
     user ||

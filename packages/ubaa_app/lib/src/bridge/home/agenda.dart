@@ -20,18 +20,7 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
       final p = detail.presentation;
       switch ((snapshot.feature, p)) {
         case (FeatureId.bykc, BykcChosenPresentation p):
-          bykc.add(
-            BridgeHomeBykc(
-              courseId: p.courseId,
-              title: p.courseName,
-              teacher: p.courseTeacher,
-              place: p.coursePosition,
-              start: p.courseStartDate,
-              end: p.courseEndDate,
-              checkin: p.checkin,
-              pass: p.pass,
-            ),
-          );
+          bykc.add(_homeBykc(p));
         case (FeatureId.spoc, SpocAssignmentPresentation p) when !p.isDetail:
           spoc.add(
             BridgeHomeSpoc(
@@ -57,37 +46,11 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
             ),
           );
         case (FeatureId.cgyy, CgyyOrderPresentation p):
-          cgyy.add(
-            BridgeHomeCgyy(
-              orderId: p.id,
-              venue: p.venueName,
-              space: p.venueSpaceName,
-              site: p.siteName,
-              theme: p.theme,
-              purpose: p.purposeTypeName,
-              start: p.reservationStartDate,
-              end: p.reservationEndDate,
-              orderStatus: p.orderStatus,
-              checkStatus: p.checkStatus,
-            ),
-          );
+          cgyy.add(_homeCgyy(p));
         case (FeatureId.signin, SigninPresentation p):
           signin.add(_homeSignin(snapshot, p, detail.title, date));
         case (FeatureId.exam, ExamPresentation p) when p.arranged:
-          exam.add(
-            BridgeHomeExam(
-              term: p.requestTerm ?? query?.term ?? '',
-              title: detail.title,
-              taskId: p.taskId,
-              courseNo: p.courseNo,
-              date: p.date,
-              start: p.startTime,
-              end: p.endTime,
-              place: p.place,
-              seat: p.seat,
-              status: p.status,
-            ),
-          );
+          exam.add(_homeExam(p, query, detail.title));
         case (
           FeatureId.schedule ||
               FeatureId.exam ||
@@ -130,6 +93,47 @@ BridgeHomeAgendaInput bridgeHomeAgendaInputs(HomeTodoRequest request) {
     ygdk: ygdk,
   );
 }
+
+BridgeHomeBykc _homeBykc(BykcChosenPresentation p) => BridgeHomeBykc(
+  courseId: p.courseId,
+  title: p.courseName,
+  teacher: p.courseTeacher,
+  place: p.coursePosition,
+  start: p.courseStartDate,
+  end: p.courseEndDate,
+  checkin: p.checkin,
+  pass: p.pass,
+);
+
+BridgeHomeCgyy _homeCgyy(CgyyOrderPresentation p) => BridgeHomeCgyy(
+  orderId: p.id,
+  venue: p.venueName,
+  space: p.venueSpaceName,
+  site: p.siteName,
+  theme: p.theme,
+  purpose: p.purposeTypeName,
+  start: p.reservationStartDate,
+  end: p.reservationEndDate,
+  orderStatus: p.orderStatus,
+  checkStatus: p.checkStatus,
+);
+
+BridgeHomeExam _homeExam(
+  ExamPresentation p,
+  FeatureQuery? query,
+  String title,
+) => BridgeHomeExam(
+  term: p.requestTerm ?? query?.term ?? '',
+  title: title,
+  taskId: p.taskId,
+  courseNo: p.courseNo,
+  date: p.date,
+  start: p.startTime,
+  end: p.endTime,
+  place: p.place,
+  seat: p.seat,
+  status: p.status,
+);
 
 BridgeHomeSignin _homeSignin(
   FeatureSnapshot snapshot,
