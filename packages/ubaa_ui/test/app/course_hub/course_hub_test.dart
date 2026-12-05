@@ -194,7 +194,13 @@ void main() {
     );
     expect(study.intersection(campus), isEmpty);
     expect(study, unorderedEquals(UiDestination.study.features));
-    expect(campus, unorderedEquals(UiDestination.campus.features));
+    expect(
+      campus,
+      unorderedEquals([
+        for (final feature in UiDestination.campus.features)
+          if (featureAudience(feature).matches(AccountScope.initial)) feature,
+      ]),
+    );
   });
 
   for (final width in [402.0, 1100.0]) {
