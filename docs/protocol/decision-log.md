@@ -138,7 +138,7 @@ Direct 对象传输使用同操作当次授权给出的 HTTPS 目标及请求头
 
 ## 2026-12-05：OHOS 二进制文件交付改回原生 URI 写入
 
-此前（`2026-11-05：OHOS 下载文件交付`）将 OHOS 的云盘与导出的二进制文件改由 Dart 对 `resolveFile` 返回的本机路径执行 `create(exclusive: true)`。实测表明 HarmonyOS `DocumentSaveOptions.autoCreateEmptyFile` 为 API 23+ 能力，在更低 API 版本的设备上 `DocumentViewPicker.save()` 会忽略该选项并预先创建 0 字节占位文件，导致 Dart 侧 `create(exclusive: true)` 必然命中 `PathExistsException` 并误报同名冲突；同时 Picker 授予的是 URI 临时读写权限而非原始 POSIX 路径权限。因此改回由原生 `AgendaFilePlugin.ets` 统一通过 `writeFile` 调用 `fileIo.open(uri, READ_WRITE | CREATE | TRUNC)` 与 `fileIo.copyFile` 写入（覆盖系统保存面板预创建的 0 字节占位或用户确认替换的目标），在 `discard` 时清理预创建的 0 字节占位，并在复制失败时仅当本次选择仍拥有目标且原非已有非空文件时删除残留。
+此前（`2026-11-05：OHOS 下载文件交付`）将 OHOS 的云盘与导出的二进制文件改由 Dart 对 `resolveFile` 返回的本机路径执行 `create(exclusive: true)`。按 HarmonyOS SDK 能力定义，`DocumentSaveOptions.autoCreateEmptyFile` 属于 `SystemCapability.FileManagement.UserFileService.FolderSelection` 能力（SDK 仅在 `2in1` API 23+ 与 `tablet` API 26.0.0+ 提供，`phone` 不支持，并非仅由 API 23 版本决定）；在不支持该能力的设备（如鸿蒙手机）上 `DocumentViewPicker.save()` 会忽略该选项并预先创建 0 字节占位文件，导致 Dart 侧 `create(exclusive: true)` 必然命中 `PathExistsException` 并误报同名冲突，同时直接打开 POSIX 路径也绕过了 Picker 授予的 URI 临时读写权限。因此现已通过 `canIUse('SystemCapability.FileManagement.UserFileService.FolderSelection')` 门控 `autoCreateEmptyFile = false`，并统一由原生 `AgendaFilePlugin.ets` 通过 `writeFile` 调用 `fileIo.open(uri, READ_WRITE | CREATE | TRUNC)` 与 `fileIo.copyFile` 写入（覆盖系统保存面板预创建的 0 字节占位或用户确认替换的目标）；`discard` 时尽力清理预创建的 0 字节占位（手机端可能无删除权限，忽略清理异常），复制失败时仅在本次选择仍拥有目标且原非已有非空文件时尝试删除残留，删除失败明确上报 `cleanup_failed`。
 
 ## 2026-11-05：OHOS 下载文件交付
 

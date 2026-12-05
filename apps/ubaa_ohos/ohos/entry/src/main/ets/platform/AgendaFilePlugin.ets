@@ -272,7 +272,9 @@ export default class AgendaFilePlugin implements FlutterPlugin, MethodCallHandle
       const options = new picker.DocumentSaveOptions();
       options.newFileNames = [name];
       if (!binary) options.fileSuffixChoices = ['日历|.ics'];
-      options.autoCreateEmptyFile = false;
+      if (canIUse('SystemCapability.FileManagement.UserFileService.FolderSelection')) {
+        options.autoCreateEmptyFile = false;
+      }
       const locations = await new picker.DocumentViewPicker(this.context).save(options);
       if (this.channel === null) { result.error('closed', '保存面板已关闭', null); return; }
       this.target = locations.length === 0 ? null : locations[0];

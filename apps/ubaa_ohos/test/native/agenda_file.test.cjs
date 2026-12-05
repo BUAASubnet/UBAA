@@ -27,6 +27,7 @@ function fixture(t, mode = 'local') {
   const body = Buffer.from('synthetic pdf payload');
   fs.writeFileSync(source, body, {mode: 0o600});
   const host = mode === 'media' ? 'media' : 'docs';
+  const supportsFolderSelection = !mode.startsWith('placeholder');
   const uri = 'file://' + host + encodeURI(destination) + (mode === 'remote' ? '?networkid=synthetic' : '');
   const events = [], opened = new Set();
   class FileUri {
@@ -68,7 +69,7 @@ function fixture(t, mode = 'local') {
         assert.ok(!value.includes('://'));
         assert.equal(opened.size, 0);
         events.push('unlink');
-        if (mode === 'cleanup') throw Error('合成清理失败');
+        if (mode === 'cleanup' || mode === 'placeholder-no-delete') throw Error('合成清理失败');
         fs.unlinkSync(value);
       },
       openSync: openLocal,
@@ -83,7 +84,7 @@ function fixture(t, mode = 'local') {
           await copyPause.release;
           throw Object.assign(new Error('合成复制 I/O 失败'), {code: 13900005});
         }
-        const fail = mode === 'partial' || mode === 'cleanup';
+        const fail = mode === 'partial' || mode === 'partial-existing' || mode === 'cleanup';
         fs.writeSync(output, fail ? body.subarray(0, 4) : body);
         if (fail) throw Object.assign(new Error('合成复制 I/O 失败'), {code: 13900005});
       },
@@ -99,8 +100,10 @@ function fixture(t, mode = 'local') {
       DocumentSaveOptions: class {},
       DocumentViewPicker: class {
         async save(options) {
-          assert.equal(options.autoCreateEmptyFile, false);
-          if (mode === 'placeholder' || mode === 'placeholder-discard') {
+          if (supportsFolderSelection) {
+            assert.equal(options.autoCreateEmptyFile, false);
+          } else {
+            assert.equal(options.autoCreateEmptyFile, undefined);
             fs.writeFileSync(destination, '');
           }
           return [uri];
@@ -109,7 +112,15 @@ function fixture(t, mode = 'local') {
     },
   };
   const moduleValue = {exports: {}};
-  vm.runInNewContext(compiled, {module: moduleValue, exports: moduleValue.exports, require(name) {
+  vm.runInNewContext(compiled, {
+    canIUse(syscap) {
+      return syscap === 'SystemCapability.FileManagement.UserFileService.FolderSelection'
+        ? supportsFolderSelection
+        : false;
+    },
+    module: moduleValue,
+    exports: moduleValue.exports,
+    require(name) {
     if (name === '@kit.CoreFileKit') return core;
     if (name === '@kit.ArkTS') return {util: {}};
     if (name === '@kit.AbilityKit') return {};
@@ -149,7 +160,7 @@ function fixture(t, mode = 'local') {
   };
 }
 
-test('API 23+ 未预建空文件时 writeFile 通过授权 URI 创建并写入完整正文，且选择只能消费一次', async t => {
+test('具备 FolderSelection 能力且未预建空文件时 writeFile 通过授权 URI 创建并写入完整正文，且选择只能消费一次', async t => {
   const f = fixture(t);
   const selection = await f.select();
   assert.equal(fs.existsSync(f.destination), false);
@@ -161,7 +172,7 @@ test('API 23+ 未预建空文件时 writeFile 通过授权 URI 创建并写入�
   await assert.rejects(f.writeFile(selection), {code: 'expired'});
 });
 
-test('低于 API 23 系统预建 0 字节占位文件时，writeFile 仍能直接覆盖写入', async t => {
+test('手机端无 FolderSelection 能力并预建 0 字节占位文件时，writeFile 仍能直接覆盖写入', async t => {
   const f = fixture(t, 'placeholder');
   const selection = await f.select();
   assert.equal(fs.statSync(f.destination).size, 0);
@@ -178,12 +189,30 @@ test('预建 0 字节占位后调用 discard 会清理空文件而不留残留',
   assert.equal(fs.existsSync(f.destination), false);
 });
 
-test('已有非空文件且在系统保存面板确认后可正常写入，且复制失败不误删原文件或后续新文件', async t => {
+test('手机端无删除权限时，discard 清理预建 0 字节占位失败但仍正常返回', async t => {
+  const f = fixture(t, 'placeholder-no-delete');
+  const selection = await f.select();
+  assert.equal(fs.existsSync(f.destination), true);
+  await f.discard(selection);
+  assert.equal(fs.existsSync(f.destination), true);
+});
+
+test('已有非空文件且在系统保存面板确认后可正常覆盖写入', async t => {
   const f = fixture(t);
   fs.writeFileSync(f.destination, 'existing-content');
   const selection = await f.select();
   await f.writeFile(selection);
   assert.deepEqual(fs.readFileSync(f.destination), f.body);
+});
+
+test('已有非空文件且复制失败时，报 write_failed 且不删除目标文件', async t => {
+  const f = fixture(t, 'partial-existing');
+  fs.writeFileSync(f.destination, 'existing-content');
+  const selection = await f.select();
+  f.events.length = 0;
+  await assert.rejects(f.writeFile(selection), {code: 'write_failed'});
+  assert.equal(fs.existsSync(f.destination), true);
+  assert.equal(f.events.includes('unlink'), false);
 });
 
 test('部分复制失败先关闭再清理本次新建文件', async t => {
