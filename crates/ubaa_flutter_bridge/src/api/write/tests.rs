@@ -20,12 +20,10 @@ use ubaa_core::facade::{ErrorCode, ErrorKind, NetworkState, RoutedError, UbaaCli
 use ubaa_test_support::{ExpectedRequest, MockTransport};
 
 mod bykc;
-mod cgyy_cancel;
-mod cgyy_reservation;
+mod cgyy;
 mod command;
 mod contract;
 mod evaluation;
-mod hangzhou_reservation;
 mod libbook;
 mod libbook_cancel;
 mod library;

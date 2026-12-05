@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use ubaa_core::facade::testing::{HttpRequest, HttpResponse, HttpTransport};
 use ubaa_core::facade::{ErrorCode, ErrorKind, Result, UbaaError};
 
-use super::*;
+use super::super::*;
 use crate::api::write::commit::finish_commit_success;
 use crate::api::write::support::map_cgyy_cancel_preflight_error;
 use crate::api::write::{BridgeCgyyCancelOrderRequest, BridgeWriteOperation};
@@ -264,14 +264,14 @@ async fn 场馆取消commit重新fresh复核后恰好发送一次且意图只消
         .expect("准备取消意图");
 
     let (cache, mut repo, scopes) =
-        super::cached_commit::cgyy_cache(&root, 4, "2026-09-05", ORDER_ID).await;
+        super::super::cached_commit::cgyy_cache(&root, 4, "2026-09-05", ORDER_ID).await;
     let commit = client
         .commit_write_cached(&cache, intent.intent_id.clone())
         .await
         .expect("明确成功应返回安全结果");
     assert!(commit.error.is_none());
     assert!(commit.cache_error.is_none());
-    super::cached_commit::assert_cgyy_cache_scope(
+    super::super::cached_commit::assert_cgyy_cache_scope(
         &mut repo,
         &scopes,
         &[

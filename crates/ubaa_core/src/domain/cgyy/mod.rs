@@ -317,5 +317,7 @@ impl fmt::Debug for CgyyReservationSubmitRequest {
     }
 }
 
+mod hangzhou;
+pub use hangzhou::*;
 mod sensitive;
 pub use sensitive::CgyyLockDisplay;

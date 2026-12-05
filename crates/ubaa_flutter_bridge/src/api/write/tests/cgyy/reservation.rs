@@ -5,7 +5,7 @@ use async_trait::async_trait;
 use ubaa_core::facade::testing::{HttpRequest, HttpResponse, HttpTransport};
 use ubaa_core::facade::{ErrorCode, ErrorKind, Result, UbaaError};
 
-use super::*;
+use super::super::*;
 use crate::api::write::{
     BridgeCgyyReservationSelection, BridgeCgyySubmitReservationRequest, BridgeWriteOperation,
 };
@@ -34,7 +34,7 @@ async fn 场馆预约提交只失效目标场馆日表及订单数据() {
     )
     .await;
     let (cache, mut repo, scopes) =
-        super::cached_commit::cgyy_cache(&root, SITE_ID, RESERVATION_DATE, 42).await;
+        super::super::cached_commit::cgyy_cache(&root, SITE_ID, RESERVATION_DATE, 42).await;
     let intent = client
         .prepare_cgyy_submit_reservation(request())
         .await
@@ -50,7 +50,7 @@ async fn 场馆预约提交只失效目标场馆日表及订单数据() {
         direct.path_count("/venue-zhjs-server/api/reservation/order/submit"),
         1
     );
-    super::cached_commit::assert_cgyy_cache_scope(
+    super::super::cached_commit::assert_cgyy_cache_scope(
         &mut repo,
         &scopes,
         &[

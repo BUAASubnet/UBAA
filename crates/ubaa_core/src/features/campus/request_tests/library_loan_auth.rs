@@ -129,3 +129,25 @@ fn 借阅两类业务_cookie正常淘汰() {
         assert_evicted(&mut reopen(), "重开后");
     });
 }
+
+#[test]
+fn 借阅引导只接受嵌套图书馆入口的统一认证服务() {
+    block_on_test(async {
+        let mut expired = Step::json(&format!("{LIB_LIST}?page=1&pageSize=20"), "");
+        expired.status = 401;
+        let steps = vec![
+            expired,
+            Step::redirect(
+                LIB_ENTRY,
+                "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fit.buaa.edu.cn%2Fhome%2F",
+            ),
+        ];
+        let (mut client, scenario, _) = runtime(ConnectionMode::Direct, steps);
+        assert!(
+            super::super::super::current_loans(&mut client)
+                .await
+                .is_err()
+        );
+        assert_eq!(scenario.lock().unwrap().requests.len(), 2);
+    });
+}
