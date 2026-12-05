@@ -11,9 +11,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-part 'write_backend.dart';
+import 'inspection_lock.dart';
+import 'write_backend.dart';
+
 part 'inspection.dart';
-part 'inspection_lock.dart';
 part 'inspection_academic.dart';
 part 'inspection_contract.dart';
 part 'app.dart';

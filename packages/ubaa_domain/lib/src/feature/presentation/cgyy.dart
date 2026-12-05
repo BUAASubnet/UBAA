@@ -32,23 +32,6 @@ final class CgyyPurposePresentation extends FeaturePresentation {
   final bool isStaticFallback;
 }
 
-/// 上一次研讨室预约填写内容，仅作表单默认值，不含时段与学校写入资格。
-final class CgyyReservationDefaults {
-  const CgyyReservationDefaults({
-    this.phone = '',
-    this.theme = '',
-    this.purposeType,
-    this.joinerNum = '',
-    this.activityContent = '',
-    this.joiners = '',
-    this.isPhilosophySocialSciences = false,
-    this.isOffSchoolJoiner = false,
-  });
-  final String phone, theme, joinerNum, activityContent, joiners;
-  final int? purposeType;
-  final bool isPhilosophySocialSciences, isOffSchoolJoiner;
-}
-
 final class CgyyDayPresentation extends FeaturePresentation {
   const CgyyDayPresentation({
     required this.venueSiteId,
@@ -64,29 +47,6 @@ final class CgyyDayPresentation extends FeaturePresentation {
   final List<CgyyTimePresentation> timeSlots;
   final List<CgyySpacePresentation> spaces;
   final int? reservationTotalNum;
-}
-
-final class CgyyTimePresentation {
-  const CgyyTimePresentation({
-    required this.id,
-    required this.beginTime,
-    required this.endTime,
-    required this.label,
-  });
-  final int id;
-  final String beginTime, endTime, label;
-}
-
-final class CgyySpacePresentation {
-  const CgyySpacePresentation({
-    required this.spaceId,
-    required this.spaceName,
-    required this.venueSiteId,
-    this.venueSpaceGroupId,
-  });
-  final int spaceId, venueSiteId;
-  final String spaceName;
-  final int? venueSpaceGroupId;
 }
 
 /// 仅描述读取到的时段；可点击预约必须另取独立typed action。

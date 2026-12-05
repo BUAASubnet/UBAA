@@ -7,7 +7,6 @@
   "ubaa_app:packages/ubaa_app/lib/src/bridge/features/libbook/cache.dart:bridgeCachedLibbookProjection": 121,
   "ubaa_app:packages/ubaa_app/lib/src/bridge/features/libbook/cache_read.dart:_loadCachedLibbookFeature": 132,
   "ubaa_app:packages/ubaa_app/lib/src/bridge/features/libbook/reader.dart:bridgeLoadLibbookFeature": 106,
-  "ubaa_app:packages/ubaa_app/lib/src/bridge/home/agenda.dart:bridgeHomeAgendaInputs": 127,
   "ubaa_app:packages/ubaa_app/lib/src/bridge/home/cache.dart:bridgeCachedHomeProjection": 115,
   "ubaa_app:packages/ubaa_app/lib/src/bridge/read/cache_query.dart:bridgeReadCachedQuery": 127,
   "ubaa_app:packages/ubaa_app/lib/src/bridge/write/operations.dart:bridgeCommitWrite": 130,

@@ -1,7 +1,7 @@
 part of 'backend.dart';
 
 // 单元合同与原生旋转测试共用的合成数据，不创建真实客户端。
-final class _InspectionBackend extends _AllWritesIntegrationBackend
+final class _InspectionBackend extends AllWritesIntegrationBackend
     implements CgyyLockDisplayBackend {
   _InspectionBackend({
     this.failingReads,
@@ -14,7 +14,7 @@ final class _InspectionBackend extends _AllWritesIntegrationBackend
 
   @override
   Future<CgyyLockDisplaySession> openLockDisplay() async =>
-      _InspectionLockSession();
+      InspectionLockSession();
 
   final String _state;
   final Set<FeatureId>? failingReads;
@@ -286,7 +286,7 @@ final class _InspectionBackend extends _AllWritesIntegrationBackend
             {
               '课程 ID': '42',
               '地点': '合成报告厅',
-              '状态': _bykcSelected ? '已选' : '可选',
+              '状态': bykcSelected ? '已选' : '可选',
               '已选人数': '36',
               '容量': '80',
               '开始': '2026-09-12 14:00',
