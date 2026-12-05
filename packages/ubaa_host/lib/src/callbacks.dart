@@ -3,7 +3,7 @@ part of 'ubaa_app_host.dart';
 extension _UbaaAppHostCallbacks on _UbaaAppHostState {
   Widget _buildApplication() => MaterialApp(
     builder: (context, child) => UiDiagnosticsScope(
-      openFeedback: _openFeedbackCallback,
+      openAppLink: _openAppLinkCallback,
       exportReport: _exportReportCallback,
       exportLabel: _readyController == null
           ? (widget.diagnosticReportExporter.supportsSharing

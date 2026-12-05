@@ -30,6 +30,7 @@ void main() {
     expect(launcher.urls, [
       'https://github.com/BUAASubnet/UBAA',
       'https://github.com/BUAASubnet/UBAA/issues',
+      'https://qm.qq.com/q/CrGh68jCvY',
     ]);
     expect(
       launcher.modes,

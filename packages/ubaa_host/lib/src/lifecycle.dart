@@ -139,8 +139,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     const AccountScopeControls(scope: AccountScope.initial),
   );
   late final HostCallbackCache _callbackCache = HostCallbackCache();
-  late final Future<bool> Function() _openFeedbackCallback = () =>
-      (widget.appInformation ?? SystemAppInformation()).open(AppLink.feedback);
+  late final Future<bool> Function(AppLink) _openAppLinkCallback = (link) =>
+      (widget.appInformation ?? SystemAppInformation()).open(link);
   late final Future<String?> Function(String) _exportReportCallback =
       (summary) {
         final controller = _readyController;

@@ -63,7 +63,7 @@ Widget startupApplication({
   builder: (context, child) => UiDiagnosticsScope(
     exportReport: reportExporter.export,
     exportLabel: reportExporter.supportsSharing ? '分享诊断报告' : '保存诊断报告',
-    openFeedback: openLink == null ? null : () => openLink(AppLink.feedback),
+    openAppLink: openLink,
     child: child!,
   ),
   home: home,

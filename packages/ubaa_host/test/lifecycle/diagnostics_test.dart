@@ -118,9 +118,12 @@ void main() {
     expect(report['app_version'], '2.0.1+2100');
     expect(shared!['name'], endsWith('.json'));
     expect(appInformation.opened, isEmpty);
+    expect(find.text('请勿公开分享'), findsNothing);
     await tester.tap(find.text('打开反馈页面'));
     await tester.pumpAndSettle();
-    expect(appInformation.opened, [AppLink.feedback]);
+    await tester.tap(find.text('加入用户群'));
+    await tester.pumpAndSettle();
+    expect(appInformation.opened, [AppLink.feedback, AppLink.userGroup]);
   });
 
   testWidgets('诊断版本读取未完成时可关闭宿主且不遗留定时器', (tester) async {

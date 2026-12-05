@@ -39,12 +39,12 @@ void main() {
     );
     await _open(tester);
     expect(find.text('版本 2.3.4+17'), findsOneWidget);
-    for (final link in AppLink.values) {
+    for (final link in AppLink.aboutLinks) {
       await tester.ensureVisible(find.text(link.label));
       await tester.tap(find.text(link.label));
       await tester.pumpAndSettle();
     }
-    expect(links, AppLink.values);
+    expect(links, AppLink.aboutLinks);
     expect(find.text('链接未能打开'), findsNothing);
   });
 

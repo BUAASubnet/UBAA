@@ -127,7 +127,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('链接未能打开'), findsNothing);
         } else {
-          for (final link in AppLink.values) {
+          for (final link in AppLink.aboutLinks) {
             await tap(tester, find.text(link.label));
             if (state == 'open-error') {
               expect(find.text(link.url), findsOneWidget);
@@ -137,7 +137,7 @@ void main() {
               await tester.pumpAndSettle();
             }
           }
-          expect(info.links, AppLink.values);
+          expect(info.links, AppLink.aboutLinks);
           await leave(tester);
         }
         expect(find.widgetWithText(AppBar, '关于'), findsNothing);
