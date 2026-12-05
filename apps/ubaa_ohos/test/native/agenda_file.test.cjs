@@ -1,4 +1,4 @@
-// 执行实际 ArkTS 插件，验证保存面板授权的路径和一次性选择。
+// 执行实际 ArkTS 插件，验证保存面板授权、原生 URI 写入、失败清理与一次性选择。
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
@@ -11,6 +11,7 @@ const sourcePath = path.join(root, 'apps/ubaa_ohos/ohos/entry/src/main/ets/platf
 const compiled = ts.transpileModule(fs.readFileSync(sourcePath, 'utf8'), {
   compilerOptions: {module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2021},
 }).outputText;
+
 function fixture(t, mode = 'local') {
   const directory = createTestTempDirectory('ubaa_ohos_agenda_file');
   let plugin;
@@ -21,9 +22,13 @@ function fixture(t, mode = 'local') {
       fs.rmSync(directory, {recursive: true, force: true});
     }
   });
-  const destination = path.join(directory, '报告.txt');
+  const source = path.join(directory, 'source.pdf');
+  const destination = path.join(directory, '报告.pdf');
+  const body = Buffer.from('synthetic pdf payload');
+  fs.writeFileSync(source, body, {mode: 0o600});
   const host = mode === 'media' ? 'media' : 'docs';
   const uri = 'file://' + host + encodeURI(destination) + (mode === 'remote' ? '?networkid=synthetic' : '');
+  const events = [], opened = new Set();
   class FileUri {
     constructor(value) {this.url = new URL(value);}
     get path() {return decodeURIComponent(this.url.pathname);}
@@ -31,18 +36,78 @@ function fixture(t, mode = 'local') {
     get scheme() {return this.url.protocol.slice(0, -1);}
     isRemoteUri() {return this.url.searchParams.has('networkid');}
   }
+  const openLocal = (value, flags) => {
+    const filePath = value === uri ? destination : value;
+    assert.ok(!filePath.includes('://'));
+    events.push('open');
+    const nativeFlags =
+      (flags & 2 ? fs.constants.O_RDWR : fs.constants.O_RDONLY) |
+      (flags & 64 ? fs.constants.O_CREAT : 0) |
+      (flags & 512 ? fs.constants.O_TRUNC : 0);
+    const fd = fs.openSync(filePath, nativeFlags, 0o600);
+    opened.add(fd);
+    return {fd};
+  };
   let shared;
-  const core = {fileIo: {
-    accessSync: fs.existsSync, mkdirSync: fs.mkdirSync, listFileSync: fs.readdirSync,
-    statSync: value => ({mtime: fs.statSync(value).mtimeMs / 1000}),
-    unlinkSync: fs.unlinkSync, OpenMode: {READ_WRITE: 1, CREATE: 2, TRUNC: 4},
-    openSync: value => ({fd: fs.openSync(value, 'w')}),
-    writeSync: (fd, bytes) => fs.writeSync(fd, Buffer.from(bytes)),
-    closeSync: file => fs.closeSync(file.fd),
-  }, fileUri: {FileUri, getUriFromPath: value => 'file://' + value}, picker: {
-    DocumentSaveOptions: class {},
-    DocumentViewPicker: class {async save(options) {assert.equal(options.autoCreateEmptyFile, false);return [uri];}},
-  }};
+  const copyPause = {};
+  const core = {
+    fileIo: {
+      OpenMode: {READ_ONLY: 0, READ_WRITE: 2, CREATE: 64, TRUNC: 512},
+      accessSync: fs.existsSync,
+      mkdirSync: fs.mkdirSync,
+      listFileSync: fs.readdirSync,
+      statSync: value => ({
+        mtime: typeof value === 'number'
+          ? fs.fstatSync(value).mtimeMs / 1000
+          : fs.statSync(value).mtimeMs / 1000,
+        size: typeof value === 'number'
+          ? fs.fstatSync(value).size
+          : fs.statSync(value).size,
+      }),
+      unlinkSync(value) {
+        assert.ok(!value.includes('://'));
+        assert.equal(opened.size, 0);
+        events.push('unlink');
+        if (mode === 'cleanup') throw Error('合成清理失败');
+        fs.unlinkSync(value);
+      },
+      openSync: openLocal,
+      async open(value, flags) {return openLocal(value, flags);},
+      async copyFile(input, output) {
+        assert.equal(input, source);
+        events.push('copy');
+        if (mode === 'race' && !copyPause.firstDone) {
+          copyPause.firstDone = true;
+          fs.writeSync(output, body.subarray(0, 4));
+          copyPause.onStarted?.();
+          await copyPause.release;
+          throw Object.assign(new Error('合成复制 I/O 失败'), {code: 13900005});
+        }
+        const fail = mode === 'partial' || mode === 'cleanup';
+        fs.writeSync(output, fail ? body.subarray(0, 4) : body);
+        if (fail) throw Object.assign(new Error('合成复制 I/O 失败'), {code: 13900005});
+      },
+      writeSync: (fd, bytes) => fs.writeSync(fd, Buffer.from(bytes)),
+      closeSync(file) {
+        events.push('close');
+        fs.closeSync(file.fd);
+        opened.delete(file.fd);
+      },
+    },
+    fileUri: {FileUri, getUriFromPath: value => 'file://' + value},
+    picker: {
+      DocumentSaveOptions: class {},
+      DocumentViewPicker: class {
+        async save(options) {
+          assert.equal(options.autoCreateEmptyFile, false);
+          if (mode === 'placeholder' || mode === 'placeholder-discard') {
+            fs.writeFileSync(destination, '');
+          }
+          return [uri];
+        }
+      },
+    },
+  };
   const moduleValue = {exports: {}};
   vm.runInNewContext(compiled, {module: moduleValue, exports: moduleValue.exports, require(name) {
     if (name === '@kit.CoreFileKit') return core;
@@ -64,32 +129,99 @@ function fixture(t, mode = 'local') {
   plugin.onAttachedToEngine({getBinaryMessenger() {return {};}});
   async function invoke(method, args) {
     return new Promise((resolve, reject) => plugin.onMethodCall({method, args: new Map(Object.entries(args))}, {
-      success(value) {resolve(value);},
-      error(code) {reject(Object.assign(Error('原生文件授权失败'), {code}));},
+      success(value) {events.push('success');resolve({value, openFiles: opened.size});},
+      error(code) {events.push('error');reject(Object.assign(Error('原生文件交付失败'), {code}));},
       notImplemented() {reject(Error('未实现的入口'));},
     }));
   }
   return {
+    source,
     destination,
+    body,
+    events,
+    copyPause,
     reportDirectory: path.join(directory, 'diagnostic_reports'),
     get shared() {return shared;},
     share: (name, bytes) => invoke('shareReport', {name, bytes}),
-    select: () => invoke('select', {name: '报告.txt', kind: 'binary'}),
-    resolveFile: selection => invoke('resolveFile', {selection}),
+    select: async () => (await invoke('select', {name: '报告.pdf', kind: 'binary'})).value,
+    writeFile: (selection, file = source) => invoke('writeFile', {selection, path: file}),
+    discard: selection => invoke('discard', {selection}),
   };
 }
-test('本机 docs URI 返回解码路径，未创建文件且选择只能消费一次', async t => {
+
+test('API 23+ 未预建空文件时 writeFile 通过授权 URI 创建并写入完整正文，且选择只能消费一次', async t => {
   const f = fixture(t);
   const selection = await f.select();
-  await assert.rejects(f.resolveFile('invalid-selection'), {code: 'expired'});
-  assert.equal(await f.resolveFile(selection), f.destination);
   assert.equal(fs.existsSync(f.destination), false);
-  await assert.rejects(f.resolveFile(selection), {code: 'expired'});
+  await assert.rejects(f.writeFile('invalid-selection'), {code: 'expired'});
+  const res = await f.writeFile(selection);
+  assert.equal(res.openFiles, 0);
+  assert.deepEqual(fs.readFileSync(f.destination), f.body);
+  assert.deepEqual(f.events.slice(-2), ['close', 'success']);
+  await assert.rejects(f.writeFile(selection), {code: 'expired'});
 });
+
+test('低于 API 23 系统预建 0 字节占位文件时，writeFile 仍能直接覆盖写入', async t => {
+  const f = fixture(t, 'placeholder');
+  const selection = await f.select();
+  assert.equal(fs.statSync(f.destination).size, 0);
+  const res = await f.writeFile(selection);
+  assert.equal(res.openFiles, 0);
+  assert.deepEqual(fs.readFileSync(f.destination), f.body);
+});
+
+test('预建 0 字节占位后调用 discard 会清理空文件而不留残留', async t => {
+  const f = fixture(t, 'placeholder-discard');
+  const selection = await f.select();
+  assert.equal(fs.existsSync(f.destination), true);
+  await f.discard(selection);
+  assert.equal(fs.existsSync(f.destination), false);
+});
+
+test('已有非空文件且在系统保存面板确认后可正常写入，且复制失败不误删原文件或后续新文件', async t => {
+  const f = fixture(t);
+  fs.writeFileSync(f.destination, 'existing-content');
+  const selection = await f.select();
+  await f.writeFile(selection);
+  assert.deepEqual(fs.readFileSync(f.destination), f.body);
+});
+
+test('部分复制失败先关闭再清理本次新建文件', async t => {
+  const f = fixture(t, 'partial');
+  const selection = await f.select();
+  f.events.length = 0;
+  await assert.rejects(f.writeFile(selection), {code: 'write_failed'});
+  assert.equal(fs.existsSync(f.destination), false);
+  assert.deepEqual(f.events.slice(-3), ['close', 'unlink', 'error']);
+});
+
+test('旧保存失败返回时保留已经完成的后继同名文件', async t => {
+  const f = fixture(t, 'race');
+  let releaseFirst;
+  f.copyPause.release = new Promise(resolve => {releaseFirst = resolve;});
+  const firstStarted = new Promise(resolve => {f.copyPause.onStarted = resolve;});
+  const firstSelection = await f.select();
+  const firstWrite = f.writeFile(firstSelection);
+  await firstStarted;
+  const secondSelection = await f.select();
+  await f.writeFile(secondSelection);
+  assert.deepEqual(fs.readFileSync(f.destination), f.body);
+  releaseFirst();
+  await assert.rejects(firstWrite, {code: 'write_failed'});
+  assert.deepEqual(fs.readFileSync(f.destination), f.body);
+});
+
+test('清理失败明确报告部分文件未能清理', async t => {
+  const f = fixture(t, 'cleanup');
+  const selection = await f.select();
+  await assert.rejects(f.writeFile(selection), {code: 'cleanup_failed'});
+  assert.equal(fs.statSync(f.destination).size, 4);
+});
+
 for (const mode of ['remote', 'media']) {
   test(`拒绝非本机 docs 保存 URI：${mode}`, async t => {
     const f = fixture(t, mode);
-    await assert.rejects(f.resolveFile(await f.select()), {code: 'unsupported_destination'});
+    await assert.rejects(f.writeFile(await f.select()), {code: 'unsupported_destination'});
     assert.equal(fs.existsSync(f.destination), false);
   });
 }
