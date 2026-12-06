@@ -210,12 +210,21 @@ pub(crate) fn check_response(response: &HttpResponse, feature: &str) -> Result<(
     let text = body(response);
     let direct_final_url = crate::connection::from_webvpn_url(&response.final_url)
         .unwrap_or_else(|_| response.final_url.clone());
-    let sso_final_url = url::Url::parse(&direct_final_url)
-        .ok()
-        .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
-        .is_some_and(|host| host == "sso.buaa.edu.cn");
+    let direct_parsed = url::Url::parse(&direct_final_url).ok();
+    let direct_host = direct_parsed
+        .as_ref()
+        .and_then(|url| url.host_str().map(str::to_ascii_lowercase));
+    let sso_final_url = direct_host.as_deref() == Some("sso.buaa.edu.cn");
+    let webvpn_gateway_landing = direct_host.as_deref() == Some("d.buaa.edu.cn")
+        || (url::Url::parse(&response.final_url)
+            .ok()
+            .and_then(|url| url.host_str().map(str::to_ascii_lowercase))
+            .as_deref()
+            == Some("d.buaa.edu.cn")
+            && crate::connection::from_webvpn_url(&response.final_url).is_err());
     if response.status == 401
         || sso_final_url
+        || webvpn_gateway_landing
         || text.contains("input name=\"execution\"")
         || text.contains("统一身份认证")
     {
@@ -400,5 +409,14 @@ mod error_classification_tests {
             assert_eq!(error.diagnostic().upstream_code, None);
             assert!(!error.diagnostic().to_json().unwrap().contains("private"));
         }
+        let gateway = HttpResponse::new(
+            200,
+            "https://d.buaa.edu.cn/login",
+            b"<html><body>Gateway Login</body></html>".to_vec(),
+        );
+        assert_eq!(
+            check_response(&gateway, "测试服务").unwrap_err().code,
+            ErrorCode::AuthenticationRequired
+        );
     }
 }

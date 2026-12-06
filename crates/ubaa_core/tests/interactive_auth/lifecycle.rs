@@ -722,3 +722,49 @@ fn cancelled_cleanup_preserves_external_session_conflict_for_the_old_api() {
         }
     });
 }
+
+#[test]
+fn dropping_in_flight_interactive_prepare_future_does_not_lock_client() {
+    struct HangingTransport {
+        entered: Arc<tokio::sync::Notify>,
+    }
+    #[async_trait::async_trait]
+    impl HttpTransport for HangingTransport {
+        async fn execute(&self, _request: HttpRequest) -> Result<HttpResponse> {
+            self.entered.notify_one();
+            std::future::pending::<()>().await;
+            unreachable!()
+        }
+    }
+    run(async {
+        let entered = Arc::new(tokio::sync::Notify::new());
+        let root =
+            std::env::temp_dir().join(format!("ubaa-drop-scope-guard-{}", std::process::id()));
+        let mut client = UbaaClient::with_transports(
+            HangingTransport {
+                entered: Arc::clone(&entered),
+            },
+            HangingTransport {
+                entered: Arc::clone(&entered),
+            },
+            FileSessionStore::new(&root).unwrap(),
+        )
+        .unwrap();
+        let control = client.interactive_login_cancellation();
+        {
+            let future = client.prepare_interactive_login(SYNTHETIC_USERNAME.into());
+            tokio::pin!(future);
+            tokio::select! {
+                _ = &mut future => unreachable!("hanging transport should not finish"),
+                () = entered.notified() => {}
+            }
+        }
+        // 中途丢弃 prepare Future 后，Drop 守卫必须清理 interactive_login_scope，
+        // 即使执行 cancel_interactive_login 也不会把旧 scope 永久锁死在主客户端上。
+        control.cancel();
+        client.discard_cancelled_interactive_login();
+        let outcome = client.auth_status().await.unwrap();
+        assert_eq!(outcome.routes.len(), 2);
+        let _ = std::fs::remove_dir_all(root);
+    });
+}

@@ -187,12 +187,12 @@ impl UbaaClient {
         let ibuaa = self.ibuaa.clone();
         let (runtime, auth) = self.route_parts_for(route);
         let attempt = runtime.begin_diagnostic_verification(generation);
-        runtime.set_interactive_login_scope(scope.cloned());
+        let mut runtime = runtime.install_interactive_login_scope(scope.cloned());
         let result = attempt
-            .scope(Box::pin(ibuaa.login(runtime, auth, input, true, None)))
+            .scope(Box::pin(ibuaa.login(&mut runtime, auth, input, true, None)))
             .await
             .and_then(std::convert::identity);
-        runtime.set_interactive_login_scope(None);
+        drop(runtime);
         self.clear_on_session_conflict()?;
         if let Ok(profile) = &result
             && login_profile_matches(profile, &expected, false)
@@ -377,6 +377,12 @@ impl UbaaClient {
                 .is_err()
             {
                 tracing::warn!("注销前撤销业务会话缓存失败");
+                if let Some(dir) = &self.config_dir
+                    && let Err(error) = std::fs::remove_file(dir.join("business_session.json"))
+                    && error.kind() != std::io::ErrorKind::NotFound
+                {
+                    tracing::warn!(error = %error, "注销兜底删除 business_session.json 失败");
+                }
             }
             self.ibuaa.clear_now()
         };
@@ -498,11 +504,17 @@ impl UbaaClient {
         let ibuaa = self.ibuaa.clone();
         let (runtime, auth) = self.route_parts_for(route);
         let attempt = runtime.begin_diagnostic_verification(generation);
-        runtime.set_interactive_login_scope(scope.cloned());
+        let mut guarded = runtime.install_interactive_login_scope(scope.cloned());
         let result = attempt
-            .scope(Box::pin(ibuaa.login(runtime, auth, input, false, None)))
+            .scope(Box::pin(ibuaa.login(
+                &mut guarded,
+                auth,
+                input,
+                false,
+                None,
+            )))
             .await;
-        runtime.set_interactive_login_scope(None);
+        drop(guarded);
         let result = result?;
         if let Ok(profile) = &result
             && login_profile_matches(profile, &expected, false)

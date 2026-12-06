@@ -630,3 +630,42 @@ fn 日程信封交换成功分支顺序仍登记相同操作() {
         .swap(0, 1);
     assert_eq!(agenda_schema_operations(&schema), original);
 }
+
+#[test]
+fn 含课程关联字段的日程项输出满足公开_cli_schema() {
+    use ubaa_core::domain::agenda::{AgendaContent, AgendaItem, AgendaKind};
+    let schema: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../../docs/contracts/cli-json.schema.json"
+    ))
+    .unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    let fixture = Fixture::new();
+    let time = ubaa_core::domain::agenda::AgendaTime::new(
+        chrono::DateTime::parse_from_rfc3339("2026-12-01T09:00:00+08:00").unwrap(),
+    );
+    let content = AgendaContent {
+        kind: AgendaKind::Task,
+        title: "课程作业".into(),
+        location: None,
+        notes: None,
+        color: None,
+        start: None,
+        end: None,
+        all_day: false,
+        due: Some(time),
+        course_key: Some("code:CS101".into()),
+        course_name: Some("计算机导论".into()),
+    };
+    let mut item = AgendaItem::new(content.clone(), time);
+    item.overrides
+        .insert("2026-12-01T09:00:00+08:00".into(), content);
+    let id = item.id;
+    fixture.store.create(item).unwrap();
+    let (exit, value, _) = fixture.run(&["show", "--id", &id.to_string()], "");
+    assert_eq!(exit, 0, "{value}");
+    assert!(
+        validator.is_valid(&value),
+        "Schema 拒绝含 course_key/course_name 的日程输出：{value}"
+    );
+    fixture.finish();
+}

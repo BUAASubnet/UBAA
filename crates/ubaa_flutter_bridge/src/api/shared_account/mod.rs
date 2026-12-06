@@ -161,18 +161,21 @@ impl BridgeClient {
         if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(super::client::disposed_error());
         }
-        scope
-            .guard
-            .with_current(|| self.end_local_session())
+        let guard_for_session = scope.guard.clone();
+        tokio::task::spawn_blocking(move || guard_for_session.check())
+            .await
+            .map_err(|_| super::client::panic_error())?
             .map_err(|error| BridgeError::from_core(error, None))?;
+        self.end_local_session();
         let mut inner = self.inner.lock().await;
         if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(super::client::disposed_error());
         }
         // 等待客户端期间，共享归属可能已换到另一个账号。
-        scope
-            .guard
-            .check()
+        let guard_for_logout = scope.guard.clone();
+        tokio::task::spawn_blocking(move || guard_for_logout.check())
+            .await
+            .map_err(|_| super::client::panic_error())?
             .map_err(|error| BridgeError::from_core(error, None))?;
         self.inner.clear_readers().await;
         self.hangzhou_challenges.clear();
@@ -222,9 +225,10 @@ impl BridgeClient {
         }
         let client = inner.as_mut().ok_or_else(super::client::disposed_error)?;
         if let Some(scope) = scope {
-            scope
-                .guard
-                .check()
+            let guard = scope.guard.clone();
+            tokio::task::spawn_blocking(move || guard.check())
+                .await
+                .map_err(|_| super::client::panic_error())?
                 .map_err(|error| BridgeError::from_core(error, None))?;
             let previous = client.shared_account_guard();
             client.bind_shared_account(Some(scope.guard.clone()));

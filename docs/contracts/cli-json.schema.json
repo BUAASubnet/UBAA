@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:ubaa:cli:json:schema:21",
+  "$id": "urn:ubaa:cli:json:schema:22",
   "title": "UBAA CLI JSON envelope",
   "oneOf": [
     { "$ref": "#/$defs/resolvedRoutedEnvelope" },
@@ -21,7 +21,7 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 21
+          "const": 22
         },
         "ok": {
           "type": "boolean"
@@ -1954,7 +1954,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "meta"],
       "properties": {
-        "schemaVersion": { "const": 21 },
+        "schemaVersion": { "const": 22 },
         "ok": { "type": "boolean" },
         "data": {},
         "error": { "$ref": "#/$defs/error" },
@@ -2189,7 +2189,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "error", "meta"],
       "properties": {
-        "schemaVersion": { "const": 21 },
+        "schemaVersion": { "const": 22 },
         "ok": { "const": false },
         "error": { "$ref": "#/$defs/error" },
         "meta": { "$ref": "#/$defs/unresolvedRoutedMeta" }
@@ -2346,7 +2346,7 @@
       "required": ["schemaVersion", "ok", "data", "meta"],
       "properties": {
         "agendaRegistration": { "$ref": "#/$defs/agendaRegistration" },
-        "schemaVersion": { "const": 21 },
+        "schemaVersion": { "const": 22 },
         "ok": { "type": "boolean" },
         "data": { "$ref": "#/$defs/aggregateAuthData" },
         "error": { "$ref": "#/$defs/error" },
@@ -2422,7 +2422,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "data", "meta"],
       "properties": {
-        "schemaVersion": { "const": 21 },
+        "schemaVersion": { "const": 22 },
         "ok": { "const": true },
         "data": { "$ref": "#/$defs/aggregateLogoutData" },
         "meta": { "$ref": "#/$defs/aggregateMeta" }
@@ -2485,6 +2485,18 @@
               "due": {
                 "type": [
                   "object",
+                  "null"
+                ]
+              },
+              "course_key": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "course_name": {
+                "type": [
+                  "string",
                   "null"
                 ]
               }
@@ -2564,6 +2576,18 @@
                 "due": {
                   "type": [
                     "object",
+                    "null"
+                  ]
+                },
+                "course_key": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "course_name": {
+                  "type": [
+                    "string",
                     "null"
                   ]
                 }
@@ -2679,7 +2703,7 @@
       "agendaLocalCommandSuccess": {
         "type": "object",
         "properties": {
-          "schemaVersion": { "const": 21 },
+          "schemaVersion": { "const": 22 },
           "ok": { "const": true },
           "meta": {
             "type": "object",
@@ -2800,7 +2824,7 @@
             "type": "object",
             "properties": {
               "schemaVersion": {
-                "const": 21
+                "const": 22
               },
               "ok": {
                 "const": true
@@ -2936,7 +2960,7 @@
             "type": "object",
             "properties": {
               "schemaVersion": {
-                "const": 21
+                "const": 22
               },
               "ok": {
                 "const": false

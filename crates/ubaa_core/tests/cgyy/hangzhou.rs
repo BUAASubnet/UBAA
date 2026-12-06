@@ -283,6 +283,7 @@ struct HzTransport {
     capacity: i32,
     captcha_ok: bool,
     pay_fee: f64,
+    reject_free_pay: bool,
 }
 
 impl HzTransport {
@@ -295,6 +296,7 @@ impl HzTransport {
             capacity: 1,
             captcha_ok: true,
             pay_fee: 0.0,
+            reject_free_pay: false,
         }
     }
 }
@@ -381,7 +383,11 @@ impl HzTransport {
                 ),
             ),
             "hzsm.buaa.edu.cn/venue-server/api/venue/finances/order/pay" => {
-                ok(url, r#"{"code":200,"data":{"payFee":0.0},"message":"OK"}"#)
+                if self.reject_free_pay {
+                    ok(url, r#"{"code":400,"data":null,"message":"订单已失效"}"#)
+                } else {
+                    ok(url, r#"{"code":200,"data":{"payFee":0.0},"message":"OK"}"#)
+                }
             }
             "hzsm.buaa.edu.cn/venue-server/api/orders/cancel_tip" => ok(
                 url,
@@ -911,5 +917,24 @@ fn 杭州同一房间可一次预约多个不相邻时段() {
         .map(|item| item["timeId"].as_str().unwrap().to_owned())
         .collect();
     assert_eq!(times, ["331101", "331103"]);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
+fn 杭州免费订单确认支付返回业务拒绝时不吞没为结果未知() {
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let mut transport = HzTransport::new(Arc::clone(&requests), true);
+    transport.reject_free_pay = true;
+    let (mut client, _webvpn, root) = routed_client("reject-pay", transport);
+    let rt = runtime();
+    let challenge = rt.block_on(client.hangzhou_cgyy_captcha()).unwrap().data;
+    let error = rt
+        .block_on(client.hangzhou_cgyy_submit_reservation_if_route_matches(
+            hz_request(&challenge),
+            ConnectionMode::Direct,
+        ))
+        .unwrap_err();
+    assert_eq!(error.error.code, ErrorCode::BusinessRejected);
+    assert_eq!(error.error.message, "订单已失效");
     let _ = std::fs::remove_dir_all(&root);
 }

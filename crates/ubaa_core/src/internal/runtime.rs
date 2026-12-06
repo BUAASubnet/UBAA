@@ -284,6 +284,14 @@ impl ClientRuntime {
         self.interactive_login_scope = scope;
     }
 
+    pub(crate) fn install_interactive_login_scope(
+        &mut self,
+        scope: Option<InteractiveLoginHandle>,
+    ) -> InteractiveLoginScopeGuard<'_> {
+        self.interactive_login_scope = scope;
+        InteractiveLoginScopeGuard(self)
+    }
+
     pub(crate) fn set_required_recovery_scope(
         &mut self,
         scope: Option<crate::domain::RequiredRecoveryControl>,
@@ -556,6 +564,7 @@ impl ClientRuntime {
 
     pub(crate) fn clear_memory(&mut self) {
         self.renew_authentication_generation();
+        self.interactive_login_scope = None;
         self.judge_selected_course = None;
         self.jar = CookieJar::default();
         self.authenticated_at = None;
@@ -572,6 +581,27 @@ impl ClientRuntime {
     pub(crate) fn reset_msa(&mut self) {
         self.msa.clear();
         self.msa = Arc::default();
+    }
+}
+
+pub(crate) struct InteractiveLoginScopeGuard<'a>(&'a mut ClientRuntime);
+
+impl Drop for InteractiveLoginScopeGuard<'_> {
+    fn drop(&mut self) {
+        self.0.set_interactive_login_scope(None);
+    }
+}
+
+impl std::ops::Deref for InteractiveLoginScopeGuard<'_> {
+    type Target = ClientRuntime;
+    fn deref(&self) -> &Self::Target {
+        self.0
+    }
+}
+
+impl std::ops::DerefMut for InteractiveLoginScopeGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.0
     }
 }
 

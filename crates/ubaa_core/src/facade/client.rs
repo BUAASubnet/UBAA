@@ -164,6 +164,16 @@ impl UbaaClient {
         }
         reopened.direct_runtime.ensure_session_revision()?;
         reopened.webvpn_runtime.ensure_session_revision()?;
+        if reopened.direct_runtime.has_local_session() {
+            reopened
+                .direct_runtime
+                .remember_account_name(self.direct_runtime.account_name());
+        }
+        if reopened.webvpn_runtime.has_local_session() {
+            reopened
+                .webvpn_runtime
+                .remember_account_name(self.webvpn_runtime.account_name());
+        }
         reopened
             .direct_runtime
             .inherit_diagnostic_owner(&self.direct_runtime);

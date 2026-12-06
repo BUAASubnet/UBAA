@@ -440,13 +440,13 @@ impl<R: SyncRemote> SyncCoordinator<R> {
                 .report_async(scope, AgendaSyncStatus::OutcomeUnknown, *changed)
                 .await?);
         };
-        let current_matches = pending.confirmable_object().is_some_and(|object| {
-            versions.iter().any(|version| {
-                Publication::from_snapshot(&pending.snapshot).ok()
-                    == Some(self.remote.publication(version))
-                    && object == self.remote.object_key(version)
-            })
-        });
+        let expected_pub = Publication::from_snapshot(&pending.snapshot)?;
+        let own_version = versions
+            .iter()
+            .find(|version| self.remote.publication(version) == expected_pub);
+        let unknown_absent = own_version.is_none() && pending.is_unknown_publication();
+        let current_matches = own_version
+            .is_some_and(|version| pending.can_confirm_object(&self.remote.object_key(version)));
         let ignored = (!current_matches).then_some(scope.device_id);
         let expected = current_matches.then_some(&pending.snapshot);
         let (document, matching) = self
@@ -457,9 +457,8 @@ impl<R: SyncRemote> SyncCoordinator<R> {
             .store_blocking(move |store| store.merge_sync_at(&scope_for_merge, &document, now))
             .await?;
         if let Some(current) = matching
-            && pending.confirmable_object() == Some(self.remote.object_key(&current).as_str())
+            && pending.can_confirm_object(&self.remote.object_key(&current))
         {
-            let confirmed_pub = Publication::from_snapshot(&pending.snapshot)?;
             let sent_confirm = pending.snapshot;
             self.store_blocking(move |store| {
                 store.confirm_sync(&sent_confirm, sent_confirm.document())
@@ -467,8 +466,18 @@ impl<R: SyncRemote> SyncCoordinator<R> {
             .await?;
             self.committed = None;
             self.remote
-                .cleanup_old_own_snapshots(scope.device_id, confirmed_pub.sequence)
+                .cleanup_old_own_snapshots(scope.device_id, expected_pub.sequence)
                 .await;
+            let status = self.pending_status_async(scope).await?;
+            return Ok(self.report_async(scope, status, *changed).await?);
+        }
+        if unknown_absent {
+            let retains_body = pending.retains_body();
+            let sent_clear = pending.snapshot;
+            self.store_blocking(move |store| {
+                store.clear_absent_unknown_attempt(&sent_clear, retains_body)
+            })
+            .await?;
             let status = self.pending_status_async(scope).await?;
             return Ok(self.report_async(scope, status, *changed).await?);
         }

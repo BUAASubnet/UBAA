@@ -27,4 +27,6 @@ fn diagnostics_contract_成绩区分语法类型和业务状态且不保存成�
         assert_eq!(error.diagnostic().upstream_code, code);
         assert!(!error.diagnostic().to_json().unwrap().contains("PRIVATE"));
     }
+    assert!(parse_scores("2025-2026-1", "{}").is_err());
+    assert!(parse_scores("2025-2026-1", r#"{"code":500,"msg":"error"}"#).is_err());
 }

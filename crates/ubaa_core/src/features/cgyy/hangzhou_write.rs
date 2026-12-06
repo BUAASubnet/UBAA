@@ -409,15 +409,18 @@ async fn confirm_free_order(runtime: &mut ClientRuntime, trade_no: &str) -> Resu
     ]
     .into_iter()
     .collect();
-    send_write(
+    match send_write(
         runtime,
         "/api/venue/finances/order/pay",
         form,
         "orders.confirm_free",
     )
     .await
-    .map_err(|_| unconfirmed(trade_no))?;
-    Ok(())
+    {
+        Ok(_) => Ok(()),
+        Err(error) if error.code == ErrorCode::BusinessRejected => Err(error),
+        Err(_) => Err(unconfirmed(trade_no)),
+    }
 }
 
 /// 签名后只发送一次非幂等 POST；`code != 200` 为业务拒绝，其余不确定情况为结果未知。

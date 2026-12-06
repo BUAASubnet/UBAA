@@ -46,7 +46,7 @@ pub fn parse_term_code(term_code: &str) -> Result<ScoreTerm> {
 
 #[derive(Debug, Deserialize)]
 struct ScoreResponse {
-    #[serde(rename = "e", default)]
+    #[serde(rename = "e")]
     code: i64,
     #[serde(rename = "d", default)]
     data: BTreeMap<String, ScoreCourse>,

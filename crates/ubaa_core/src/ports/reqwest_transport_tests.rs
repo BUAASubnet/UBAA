@@ -492,3 +492,88 @@ fn new_and_reset_connections_do_not_eagerly_build_tls_clients() {
         "using ordinary client slot must construct only 1 TLS client"
     );
 }
+
+#[test]
+fn non_get_requests_use_single_attempt_client_and_do_not_retry_on_closed_keepalive() {
+    use super::super::HttpMethod;
+    assert!(super::uses_single_attempt(
+        HttpMethod::Post,
+        "https://byxt.buaa.edu.cn/select"
+    ));
+    assert!(super::uses_single_attempt(
+        HttpMethod::Put,
+        "https://bhpan.buaa.edu.cn/upload"
+    ));
+    assert!(super::uses_single_attempt(
+        HttpMethod::Delete,
+        "https://cgyy.buaa.edu.cn/cancel"
+    ));
+    assert!(!super::uses_single_attempt(
+        HttpMethod::Get,
+        "https://byxt.buaa.edu.cn/courses"
+    ));
+
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let accept_count = Arc::new(AtomicU64::new(0));
+    let accepted = Arc::clone(&accept_count);
+    let server = std::thread::spawn(move || {
+        // 第一个连接处理一次 POST /warm 后，等待同一池内复用的第二次请求到达并立即断开。
+        let (mut stream, _) = listener.accept().unwrap();
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+        accepted.fetch_add(1, Ordering::SeqCst);
+        let mut buf = [0u8; 1024];
+        let _ = stream.read(&mut buf);
+        let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok");
+        let _ = stream.flush();
+        let _ = stream.read(&mut buf);
+        drop(stream);
+        // 若底层重发 POST，则会建立第二条 TCP 连接；短等待看是否发生。
+        let _ = listener.set_nonblocking(true);
+        std::thread::sleep(std::time::Duration::from_millis(120));
+        if listener.accept().is_ok() {
+            accepted.fetch_add(1, Ordering::SeqCst);
+        }
+    });
+
+    let no_proxy_client = |single_attempt: bool| {
+        let mut builder = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none());
+        if single_attempt {
+            builder = builder.retry(reqwest::retry::never());
+        }
+        builder.build().unwrap()
+    };
+    let transport = ReqwestTransport::from_clients(
+        no_proxy_client(false),
+        no_proxy_client(false),
+        no_proxy_client(true),
+        no_proxy_client(true),
+    );
+    let rt = runtime();
+    rt.block_on(async {
+        let warm = transport
+            .execute(HttpRequest::post(
+                format!("http://{address}/warm"),
+                b"w=1".to_vec(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(warm.status, 200);
+        let err = transport
+            .execute(HttpRequest::post(
+                format!("http://{address}/write"),
+                b"x=1".to_vec(),
+            ))
+            .await
+            .expect_err("POST 在复用连接被对端关闭时不能自动重发");
+        assert_eq!(err.code, ErrorCode::NetworkError);
+    });
+    server.join().unwrap();
+    assert_eq!(
+        accept_count.load(Ordering::SeqCst),
+        1,
+        "POST 不得重连发送第二次请求"
+    );
+}

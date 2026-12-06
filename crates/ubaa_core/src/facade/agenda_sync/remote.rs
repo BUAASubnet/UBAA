@@ -72,7 +72,8 @@ impl<'a> BhpanRemote<'a> {
             if file.kind != BhpanItemKind::File {
                 return Err(RemoteError::Failed);
             }
-            let identity = Publication::parse_file_name(&file.name).map_err(RemoteError::Local)?;
+            let identity =
+                Publication::parse_file_name(&file.name).map_err(|_| RemoteError::Failed)?;
             if publications.insert(identity, file).is_some() {
                 return Err(RemoteError::Failed);
             }
@@ -387,11 +388,17 @@ impl SyncRemote for BhpanRemote<'_> {
                 Ok(prepared) => prepared,
                 Err(error) => {
                     tracing::debug!(sequence, code = ?error.code, "清理旧日程快照准备失败");
+                    if error.code == ErrorCode::OutcomeUnknown {
+                        break;
+                    }
                     continue;
                 }
             };
             if let Err(error) = self.client.bhpan_commit_write(&prepared.handle).await {
                 tracing::debug!(sequence, code = ?error.code, "清理旧日程快照移入回收站失败");
+                if error.code == ErrorCode::OutcomeUnknown {
+                    break;
+                }
             }
         }
     }
@@ -421,5 +428,70 @@ mod tests {
         assert!(
             matches!(core_error(external.clone()), RemoteError::Core(error) if error == external)
         );
+    }
+
+    #[tokio::test]
+    async fn 同步目录里的非快照杂散文件和子目录不会误报本机损坏() {
+        struct UnusedTransport;
+        #[async_trait::async_trait]
+        impl crate::ports::HttpTransport for UnusedTransport {
+            async fn execute(
+                &self,
+                _: crate::ports::HttpRequest,
+            ) -> crate::error::Result<crate::ports::HttpResponse> {
+                unreachable!()
+            }
+        }
+        struct UnusedProbe;
+        impl crate::facade::testing::GatewayProbe for UnusedProbe {
+            fn probe(&self, _: std::time::Duration) -> crate::facade::NetworkState {
+                crate::facade::NetworkState::Campus
+            }
+        }
+        let root = crate::test_tmp::test_temp_dir("ubaa_remote_stray_files").unwrap();
+        let mut config = crate::facade::testing::RouteConfig::default();
+        config.default = crate::domain::RoutePolicy::Direct;
+        let mut client = UbaaClient::with_routing(
+            UnusedTransport,
+            UnusedTransport,
+            crate::facade::testing::FileSessionStore::new(&root).unwrap(),
+            config,
+            UnusedProbe,
+        )
+        .unwrap();
+        let binding = Binding::capture(&client);
+        let scratch = root.join("scratch");
+        let mut remote = BhpanRemote::new(&mut client, binding, &scratch);
+        let items = vec![
+            BhpanItem {
+                handle: "dir-1".into(),
+                name: "恢复副本".into(),
+                kind: BhpanItemKind::Folder,
+                scope: crate::domain::bhpan::BhpanScope::Personal,
+                bytes: None,
+                created_at: None,
+                modified_at: None,
+            },
+            BhpanItem {
+                handle: "file-stray".into(),
+                name: "00000000-0000-0000-0000-000000000000-1(1).json".into(),
+                kind: BhpanItemKind::File,
+                scope: crate::domain::bhpan::BhpanScope::Personal,
+                bytes: Some(10),
+                created_at: None,
+                modified_at: None,
+            },
+        ];
+        let folder_result = remote
+            .resolve_listed_files("folder-1".into(), vec![items[0].clone()])
+            .await;
+        assert!(matches!(folder_result, Err(RemoteError::Failed)));
+        let stray_result = remote
+            .resolve_listed_files("folder-1".into(), vec![items[1].clone()])
+            .await;
+        assert!(matches!(stray_result, Err(RemoteError::Failed)));
+        drop(remote);
+        drop(client);
+        std::fs::remove_dir_all(root).unwrap();
     }
 }

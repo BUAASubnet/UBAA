@@ -86,15 +86,19 @@ impl SharedAccountGuard {
         Ok(operation())
     }
     pub(crate) fn acquire(&self) -> Result<SharedAccountPermit> {
+        self.acquire_with_timeout(Duration::from_secs(5))
+    }
+    pub(crate) fn acquire_with_timeout(&self, timeout: Duration) -> Result<SharedAccountPermit> {
         #[cfg(test)]
         self.acquire_calls.fetch_add(1, Ordering::SeqCst);
         if self.revoked.load(Ordering::SeqCst) {
             return Err(UbaaError::shared_account_conflict()
                 .with_diagnostic("shared_account", "shared_authority_revoked"));
         }
-        match self.acquire_inner(Duration::from_secs(5)) {
+        match self.acquire_inner(timeout) {
             Ok(permit) => Ok(permit),
-            Err(error) => {
+            Err(AcquireError::TransientTimeout(error)) => Err(error),
+            Err(AcquireError::Permanent(error)) => {
                 self.revoked.store(true, Ordering::SeqCst);
                 Err(error)
             }
@@ -106,35 +110,68 @@ impl SharedAccountGuard {
                 .with_diagnostic("shared_account", "shared_authority_revoked"));
         }
         self.acquire_inner(Duration::ZERO)
+            .map_err(AcquireError::into_error)
     }
-    fn acquire_inner(&self, timeout: Duration) -> Result<SharedAccountPermit> {
+    fn acquire_inner(
+        &self,
+        timeout: Duration,
+    ) -> std::result::Result<SharedAccountPermit, AcquireError> {
+        self.acquire_inner_with_timeout(timeout)
+    }
+    fn acquire_inner_with_timeout(
+        &self,
+        timeout: Duration,
+    ) -> std::result::Result<SharedAccountPermit, AcquireError> {
         let root = self.directory.as_ref();
-        let metadata = std::fs::symlink_metadata(root).map_err(conflict)?;
+        let metadata = std::fs::symlink_metadata(root)
+            .map_err(conflict)
+            .map_err(AcquireError::Permanent)?;
         if !metadata.is_dir() || metadata.file_type().is_symlink() {
-            return Err(UbaaError::shared_account_conflict());
+            return Err(AcquireError::Permanent(UbaaError::shared_account_conflict()));
         }
-        let file = open_regular(&root.join("materials.lock"))?;
+        let file = open_regular(&root.join("materials.lock")).map_err(AcquireError::Permanent)?;
         let deadline = Instant::now() + timeout;
-        while !try_shared(&file)? {
+        while !try_shared(&file).map_err(AcquireError::Permanent)? {
             #[cfg(test)]
             if let Some(hook) = &self.wait_hook {
                 hook();
             }
             if Instant::now() >= deadline {
-                return Err(UbaaError::shared_account_conflict());
+                return Err(AcquireError::TransientTimeout(
+                    UbaaError::shared_account_conflict(),
+                ));
             }
             std::thread::sleep(Duration::from_millis(10));
         }
         let permit = SharedAccountPermit(file);
-        if read_small(&root.join("transaction.v1"))? != "UBAA1:C" {
-            return Err(UbaaError::shared_account_conflict()
-                .with_diagnostic("shared_account", "shared_transaction_incomplete"));
+        if read_small(&root.join("transaction.v1")).map_err(AcquireError::Permanent)? != "UBAA1:C" {
+            return Err(AcquireError::Permanent(
+                UbaaError::shared_account_conflict()
+                    .with_diagnostic("shared_account", "shared_transaction_incomplete"),
+            ));
         }
-        if read_small(&root.join("account-generation.v1"))? != self.expected.as_ref() {
-            return Err(UbaaError::shared_account_conflict()
-                .with_diagnostic("shared_account", "shared_generation_changed"));
+        if read_small(&root.join("account-generation.v1")).map_err(AcquireError::Permanent)?
+            != self.expected.as_ref()
+        {
+            return Err(AcquireError::Permanent(
+                UbaaError::shared_account_conflict()
+                    .with_diagnostic("shared_account", "shared_generation_changed"),
+            ));
         }
         Ok(permit)
+    }
+}
+
+enum AcquireError {
+    TransientTimeout(UbaaError),
+    Permanent(UbaaError),
+}
+
+impl AcquireError {
+    fn into_error(self) -> UbaaError {
+        match self {
+            Self::TransientTimeout(error) | Self::Permanent(error) => error,
+        }
     }
 }
 #[track_caller]

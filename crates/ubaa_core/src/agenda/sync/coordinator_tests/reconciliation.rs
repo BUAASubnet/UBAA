@@ -360,7 +360,7 @@ fn another_devices_copy_cannot_acknowledge_an_unknown_pending_publication() {
                 store.clear_overlay(&key, now()).unwrap();
             }
             let sent = store.sync_snapshot().unwrap().document().clone();
-            server.lock().unwrap().unknown = true;
+            server.lock().unwrap().drop_on_unknown = true;
             let mut driver = SyncCoordinator::new(store.clone(), remote);
             driver.run(AgendaSyncAction::Push, now()).await.unwrap();
             let peer = open();
@@ -373,11 +373,11 @@ fn another_devices_copy_cannot_acknowledge_an_unknown_pending_publication() {
                     .await
                     .unwrap()
                     .status,
-                AgendaSyncStatus::OutcomeUnknown
+                AgendaSyncStatus::Pending
             );
             assert_eq!(store.unsynced_count().unwrap(), 2);
-            assert!(store.restore_sync_attempt().unwrap().is_some());
-            assert_eq!(server.lock().unwrap().published.len(), 1);
+            assert!(store.restore_sync_attempt().unwrap().is_none());
+            assert_eq!(server.lock().unwrap().published.len(), 0);
         }
     });
 }
@@ -471,5 +471,82 @@ fn local_clear_releases_directory_attempt_and_late_creation_cannot_block_next_pu
             assert_eq!(state.published.len(), 1);
             assert_eq!(state.published[0].sequence, 1);
         }
+    });
+}
+
+#[test]
+fn absent_unknown_publication_clears_attempt_and_next_push_converges_up_to_date() {
+    runtime().block_on(async {
+        let (store, remote, server) = setup();
+        store.create(event()).unwrap();
+        server.lock().unwrap().drop_on_unknown = true;
+        let mut driver = SyncCoordinator::new(store.clone(), remote);
+        assert_eq!(
+            driver
+                .run(AgendaSyncAction::Push, now())
+                .await
+                .unwrap()
+                .status,
+            AgendaSyncStatus::OutcomeUnknown
+        );
+        assert!(store.restore_sync_attempt().unwrap().is_some());
+
+        server.lock().unwrap().drop_on_unknown = false;
+        assert_eq!(
+            driver
+                .run(AgendaSyncAction::Pull, now())
+                .await
+                .unwrap()
+                .status,
+            AgendaSyncStatus::Pending
+        );
+        assert!(store.restore_sync_attempt().unwrap().is_none());
+        assert_eq!(
+            driver
+                .run(AgendaSyncAction::Push, now())
+                .await
+                .unwrap()
+                .status,
+            AgendaSyncStatus::UpToDate
+        );
+        assert_eq!(store.unsynced_count().unwrap(), 0);
+        assert_eq!(server.lock().unwrap().published.len(), 1);
+    });
+}
+
+#[test]
+fn present_unknown_none_publication_reconciles_to_up_to_date_without_reupload() {
+    runtime().block_on(async {
+        let (store, remote, server) = setup();
+        store.create(event()).unwrap();
+        server.lock().unwrap().unknown = true;
+        let mut driver = SyncCoordinator::new(store.clone(), remote);
+        assert_eq!(
+            driver
+                .run(AgendaSyncAction::Push, now())
+                .await
+                .unwrap()
+                .status,
+            AgendaSyncStatus::OutcomeUnknown
+        );
+        // 模拟无对象键的 Unknown(None) 挂起，而远端已实际落盘。
+        let restored = store.restore_sync_attempt().unwrap().unwrap();
+        store
+            .record_sync_receipt(
+                &restored.snapshot,
+                crate::agenda::sync::pending::PublicationReceipt::Unknown(None),
+            )
+            .unwrap();
+        assert_eq!(
+            driver
+                .run(AgendaSyncAction::Pull, now())
+                .await
+                .unwrap()
+                .status,
+            AgendaSyncStatus::UpToDate
+        );
+        assert_eq!(store.unsynced_count().unwrap(), 0);
+        assert!(store.restore_sync_attempt().unwrap().is_none());
+        assert_eq!(server.lock().unwrap().published.len(), 1);
     });
 }

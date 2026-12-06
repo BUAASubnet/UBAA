@@ -80,13 +80,15 @@ impl UbaaClient {
         let [direct, webvpn] = &mut context.routes;
         let shared = SharedAttempt::default();
         let native = (&*self.ibuaa, &shared);
-        self.direct_runtime
-            .set_interactive_login_scope(Some(login.clone()));
-        self.webvpn_runtime
-            .set_interactive_login_scope(Some(login.clone()));
+        let mut direct_runtime = self
+            .direct_runtime
+            .install_interactive_login_scope(Some(login.clone()));
+        let mut webvpn_runtime = self
+            .webvpn_runtime
+            .install_interactive_login_scope(Some(login.clone()));
         let outcomes = tokio::try_join!(
             Box::pin(authenticate(
-                &mut self.direct_runtime,
+                &mut direct_runtime,
                 &mut self.direct_auth,
                 native,
                 &input,
@@ -94,7 +96,7 @@ impl UbaaClient {
                 context.diagnostic_generation,
             )),
             Box::pin(authenticate(
-                &mut self.webvpn_runtime,
+                &mut webvpn_runtime,
                 &mut self.webvpn_auth,
                 native,
                 &input,
@@ -102,8 +104,7 @@ impl UbaaClient {
                 context.diagnostic_generation,
             )),
         );
-        self.direct_runtime.set_interactive_login_scope(None);
-        self.webvpn_runtime.set_interactive_login_scope(None);
+        drop((webvpn_runtime, direct_runtime));
         self.ensure_interactive_active(login)?;
         self.clear_on_session_conflict()?;
         let (direct, webvpn) = outcomes?;

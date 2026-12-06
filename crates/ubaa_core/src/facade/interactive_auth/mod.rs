@@ -166,11 +166,11 @@ impl UbaaClient {
                     pending.handle.consume();
                     let clock = Arc::clone(&self.interactive.clock);
                     let (runtime, auth) = self.route_parts_for(route);
-                    runtime.set_interactive_login_scope(Some(login.clone()));
                     let attempt = context.route_diagnostics(index, runtime);
+                    let mut runtime = runtime.install_interactive_login_scope(Some(login.clone()));
                     let result = attempt
                         .scope(auth.submit_image_answer(
-                            runtime,
+                            &mut runtime,
                             credentials,
                             &pending.page,
                             answer.answer.expose_secret(),
@@ -178,7 +178,7 @@ impl UbaaClient {
                         ))
                         .await
                         .map_err(|error| error.with_auth_stage(crate::error::AuthStage::Captcha));
-                    runtime.set_interactive_login_scope(None);
+                    drop(runtime);
                     self.ensure_interactive_active(login)?;
                     match result {
                         Ok(InteractiveSubmission::Complete(profile)) => {
@@ -222,13 +222,13 @@ impl UbaaClient {
         credentials: LoginInput,
     ) -> Result<()> {
         let (runtime, auth) = self.route_parts_for(route_at(index));
-        runtime.set_interactive_login_scope(Some(login.clone()));
         let attempt = context.route_diagnostics(index, runtime);
+        let mut runtime = runtime.install_interactive_login_scope(Some(login.clone()));
         let result = attempt
-            .scope(auth.login(runtime, credentials))
+            .scope(auth.login(&mut runtime, credentials))
             .await
             .map_err(|error| error.with_auth_stage(crate::error::AuthStage::Submission));
-        runtime.set_interactive_login_scope(None);
+        drop(runtime);
         self.ensure_interactive_active(login)?;
         match result {
             Ok(profile) => self.record_interactive_profile(context, index, profile)?,
@@ -486,14 +486,15 @@ impl UbaaClient {
         context: &mut InteractiveContext,
         index: usize,
     ) -> Result<Option<CaptchaFrame>> {
+        let login = context.login.clone();
         let (runtime, auth) = self.route_parts_for(route_at(index));
-        runtime.set_interactive_login_scope(Some(context.login.clone()));
         let attempt = context.route_diagnostics(index, runtime);
+        let mut runtime = runtime.install_interactive_login_scope(Some(login));
         let result = attempt
-            .scope(auth.prepare_interactive(runtime))
+            .scope(auth.prepare_interactive(&mut runtime))
             .await
             .map_err(|error| error.with_auth_stage(crate::error::AuthStage::LoginPage));
-        runtime.set_interactive_login_scope(None);
+        drop(runtime);
         self.ensure_interactive_active(&context.login)?;
         match result {
             Ok(page) => {
@@ -536,14 +537,15 @@ impl UbaaClient {
                     self.interactive.next_challenge,
                     (self.interactive.clock)(),
                 );
+                let login = context.login.clone();
                 let runtime = self.runtime_for(route_at(index));
-                runtime.set_interactive_login_scope(Some(context.login.clone()));
                 let attempt = context.route_diagnostics(index, runtime);
+                let mut runtime = runtime.install_interactive_login_scope(Some(login));
                 let result = attempt
-                    .scope(image::fetch_captcha_frame(runtime, &page.id))
+                    .scope(image::fetch_captcha_frame(&mut runtime, &page.id))
                     .await
                     .map_err(|error| error.with_auth_stage(crate::error::AuthStage::Captcha));
-                runtime.set_interactive_login_scope(None);
+                drop(runtime);
                 self.ensure_interactive_active(&context.login)?;
                 match result {
                     Ok(frame) => {
@@ -648,6 +650,8 @@ impl UbaaClient {
     pub(super) fn clear_interactive_state(&mut self) {
         self.verified_login = None;
         self.interactive.pending_diagnostics = None;
+        self.direct_runtime.set_interactive_login_scope(None);
+        self.webvpn_runtime.set_interactive_login_scope(None);
         let had_login = self.interactive.current_login.take().is_some();
         if self.interactive.context.take().is_some() || had_login {
             self.raw_diagnostics.discard_interactive();

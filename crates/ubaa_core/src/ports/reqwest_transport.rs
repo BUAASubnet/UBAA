@@ -78,6 +78,7 @@ impl ClientKind {
             }
             Self::Object => reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
+                .retry(reqwest::retry::never())
                 .gzip(false)
                 .connect_timeout(std::time::Duration::from_secs(10))
                 .timeout(std::time::Duration::from_mins(10))
@@ -249,7 +250,7 @@ impl ReqwestTransport {
         use_fast_connect: bool,
         request: HttpRequest,
     ) -> Result<HttpResponse> {
-        let client = if is_single_use_signin_request(&request.url) {
+        let client = if uses_single_attempt(request.method, &request.url) {
             clients.signin_client().await?
         } else if use_fast_connect {
             clients.fast_connect_client().await?
@@ -259,6 +260,10 @@ impl ReqwestTransport {
         let body_limit = response_body_limit(request.method, &request.url);
         execute_with_client(client, request, body_limit).await
     }
+}
+
+fn uses_single_attempt(method: HttpMethod, url: &str) -> bool {
+    is_single_use_signin_request(url) || method != HttpMethod::Get
 }
 
 #[async_trait]
@@ -275,7 +280,12 @@ impl HttpTransport for ReqwestTransport {
             _ => return Err(UbaaError::invalid_input("下载只支持 GET 或 POST")),
         };
         let clients = self.current_clients();
-        let mut builder = clients.client().await?.request(method, request.url);
+        let client = if uses_single_attempt(request.method, &request.url) {
+            clients.signin_client().await?
+        } else {
+            clients.client().await?
+        };
+        let mut builder = client.request(method, request.url);
         for (name, value) in request.headers {
             builder = builder.header(name, value);
         }

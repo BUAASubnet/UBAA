@@ -648,6 +648,7 @@ impl BridgeClient {
                 .unwrap_or_else(std::sync::PoisonError::into_inner) =
                 reopened.interactive_login_cancellation();
             *guard = Some(reopened);
+            Box::pin(self.inner.clear_readers()).await;
             self.hangzhou_challenges.clear();
             self.write_intents.lock().await.clear();
             let client = guard.as_ref().ok_or_else(|| disposed_error())?;

@@ -30,7 +30,7 @@ impl RestoredAttempt {
         self.body_retained
     }
 
-    /// 只有保留正文且收到明确登记回执的文件，才可进入读回确认。
+    #[cfg(test)]
     pub fn confirmable_object(&self) -> Option<&str> {
         match &self.operation {
             PendingOperation::Publication {
@@ -38,6 +38,35 @@ impl RestoredAttempt {
                 ..
             } if self.body_retained => Some(object),
             _ => None,
+        }
+    }
+
+    pub fn is_unknown_publication(&self) -> bool {
+        matches!(
+            self.operation,
+            PendingOperation::Publication {
+                receipt: PublicationReceipt::Unknown(_),
+                ..
+            }
+        )
+    }
+
+    pub fn can_confirm_object(&self, object: &str) -> bool {
+        if !self.body_retained {
+            return false;
+        }
+        match &self.operation {
+            PendingOperation::Publication {
+                receipt:
+                    PublicationReceipt::Registered(recorded)
+                    | PublicationReceipt::Unknown(Some(recorded)),
+                ..
+            } => recorded == object,
+            PendingOperation::Publication {
+                receipt: PublicationReceipt::Unknown(None),
+                ..
+            } => true,
+            _ => false,
         }
     }
 }
@@ -149,6 +178,36 @@ impl AgendaStore {
         self.access(true, true, |data| {
             self.check_sync_scope(sent, data)?;
             Self::require_sync_attempt(sent, data)?;
+            data.sync.pending = None;
+            Ok(())
+        })
+    }
+    pub(super) fn clear_absent_unknown_attempt(
+        &self,
+        sent: &AgendaSyncSnapshot,
+        retains_body: bool,
+    ) -> CacheResult<()> {
+        self.access(true, true, |data| {
+            self.check_sync_scope(sent, data)?;
+            let matched = data.sync.pending.as_ref().is_some_and(|pending| {
+                Some(pending.id()) == sent.attempt
+                    && pending.operation().publication() == sent.publication
+                    && matches!(
+                        pending.operation(),
+                        PendingOperation::Publication {
+                            receipt: PublicationReceipt::Unknown(_),
+                            ..
+                        }
+                    )
+                    && if retains_body {
+                        pending.document() == Some(&sent.document)
+                    } else {
+                        pending.document().is_none()
+                    }
+            });
+            if !matched {
+                return Err(CacheError::Superseded);
+            }
             data.sync.pending = None;
             Ok(())
         })

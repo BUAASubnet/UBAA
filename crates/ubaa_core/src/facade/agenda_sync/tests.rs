@@ -460,3 +460,55 @@ fn fork_primary_lane共享同作用域云盘token并在代次变化后隔离() {
     drop((lane_a, lane_b, lane_c, primary));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn synchronize_primary_lane_propagates_rotated_jar_and_account_name() {
+    let root = root();
+    let (mut primary, _network) = auto_client(&root, true, std::time::Duration::from_secs(60));
+    let mut lane = primary.fork_primary_lane().unwrap();
+    assert_eq!(lane.direct_runtime.account_name(), None);
+
+    primary
+        .direct_runtime
+        .remember_account_name(Some("24000001"));
+    primary
+        .direct_runtime
+        .set_scoped_cookie(
+            "CASTGC=rotated-ticket; Path=/; Secure",
+            "https://sso.buaa.edu.cn/login",
+        )
+        .unwrap();
+    primary
+        .direct_runtime
+        .refresh_authentication(&mut || {})
+        .unwrap();
+
+    assert!(lane.synchronize_primary_lane(&mut primary).unwrap());
+    assert_eq!(lane.direct_runtime.account_name(), Some("24000001"));
+    assert_eq!(
+        lane.direct_runtime
+            .cookie_value("CASTGC", "https://sso.buaa.edu.cn/login")
+            .unwrap()
+            .as_deref(),
+        Some("rotated-ticket")
+    );
+    drop((lane, primary));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn reopen_for_route_policy_preserves_account_name_on_authenticated_route() {
+    let (root, store, mut client) = fixture();
+    client
+        .direct_runtime
+        .remember_account_name(Some("24000001"));
+    client
+        .direct_runtime
+        .refresh_authentication(&mut || {})
+        .unwrap();
+    let reopened = client.reopen_for_route_policy().unwrap();
+    assert_eq!(reopened.direct_runtime.account_name(), Some("24000001"));
+    assert_eq!(reopened.webvpn_runtime.account_name(), None);
+    drop((reopened, store, client));
+    std::fs::remove_dir_all(root).unwrap();
+}

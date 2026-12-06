@@ -84,8 +84,14 @@ impl ClientRuntime {
         {
             return false;
         }
-        self.session_revision = parent.session_revision;
+        if self.session_revision != parent.session_revision {
+            self.jar = parent.jar.clone();
+            self.session_revision = parent.session_revision;
+        }
         self.diagnostic_owner = parent.diagnostic_owner;
+        if parent.account_name.is_some() {
+            self.account_name.clone_from(&parent.account_name);
+        }
         true
     }
 
@@ -105,6 +111,9 @@ impl ClientRuntime {
         // 调用方持有认证与写入的排他边界。
         self.session_revision = parent.session_revision;
         self.diagnostic_owner = parent.diagnostic_owner;
+        if parent.account_name.is_some() {
+            self.account_name.clone_from(&parent.account_name);
+        }
         self.synchronize_business_sessions(parent.business_session_account());
         true
     }
