@@ -3851,7 +3851,11 @@
       ]
     },
     "simple.dart": {
-      "String bridgeHello ()": []
+      "Stream<String> subscribeProbeEvents ()": [],
+      "String bridgeHello ()": [],
+      "bool triggerProbeEvent ({required String message})": [],
+      "int disposeProbeEvents ()": [],
+      "int probeActiveTaskCount ()": []
     },
     "write.dart": {
       "class BridgeBykcCourseRequest": [
@@ -4078,5 +4082,5 @@
       ]
     }
   },
-  "version": 103
+  "version": 104
 }
