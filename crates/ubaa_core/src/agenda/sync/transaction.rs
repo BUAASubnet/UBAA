@@ -66,7 +66,7 @@ impl RestoredAttempt {
                 receipt: PublicationReceipt::Unknown(None),
                 ..
             } => true,
-            _ => false,
+            PendingOperation::Directory { .. } => false,
         }
     }
 }

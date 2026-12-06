@@ -86,7 +86,7 @@ just check-changed base=<阶段开始提交> mode=full
 | `just structure-source-check` | 运行 `layout-check` 和 `module-check` |
 | `just structure-dart-check` | 用根 Pub 工作区的 analyzer 核对手写生产 Dart 的函数行数、参数数、构造参数数和自有枚举或 sealed 类型的 switch 兜底 |
 | `just structure-rust-check` | 离线运行 Clippy 枚举通配专项，检查 Rust lint 抑制属性的理由 |
-| `just layout-check` | 手写源码 1000 行、每目录直属源码 16 个，以及目录命名。现有超限由 A1 baseline 限定 |
+| `just layout-check` | 手写源码 1000 行以及目录命名。现有超限由 A1 baseline 限定 |
 | `just check-sensitive` | 分别扫描 index blob 与未忽略工作区候选；读取或工具失败非零 |
 | `just docs-link-check` | 只读检查 Markdown 相对目标、站内路由及标题锚点；历史范围见下文 |
 | `just tool-version-check` | 校验版本镜像及全部第三方 Action 的 SHA 锁定 |

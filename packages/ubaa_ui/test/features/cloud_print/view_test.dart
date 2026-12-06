@@ -507,7 +507,7 @@ class _Folder implements PrintDownloadFolder {
     try {
       final path = '${dir.path}/out';
       await writeToPath(path);
-      return save(name, File(path).readAsBytesSync(), current);
+      return await save(name, File(path).readAsBytesSync(), current);
     } finally {
       dir.deleteSync(recursive: true);
     }

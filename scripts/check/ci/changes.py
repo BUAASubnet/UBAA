@@ -133,8 +133,9 @@ def select(paths):
     shared = any(path.startswith(('.github/', 'scripts/')) or path == 'justfile' for path in paths)
     packages = flutter_packages(paths, shared)
     return {
-        'rust': shared or any(path.startswith(('crates/', 'tools/', 'fixtures/')) or
+        'rust': shared or any(path.startswith(('crates/', 'tools/', 'fixtures/', '.cargo/')) or
                              path in {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
+                                      'rustfmt.toml', 'deny.toml',
                                       'docs/contracts/cli-json.schema.json'} for path in paths),
         'flutter': bool(packages) or any(path.startswith(('apps/', 'packages/')) for path in paths),
         'flutter_packages': packages,

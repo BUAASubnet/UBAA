@@ -75,6 +75,11 @@ def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
         or Path(path).name == 'pubspec.yaml'
         for path in paths
     )
+    dart_guard = prod_dart or any(
+        path.startswith(('packages/ubaa_ui/test/', 'packages/ubaa_host/test/'))
+        and path.endswith('.dart')
+        for path in paths
+    )
     shell = any(
         (path.endswith('.sh') and not path.startswith(FROZEN_PREFIX))
         or path.startswith('.githooks/')
@@ -103,6 +108,7 @@ def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
         'dart': dart,
         'existing_dart': existing_dart,
         'prod_dart': prod_dart,
+        'dart_guard': dart_guard,
         'shell': shell,
         'docs': docs,
         'source': source,
@@ -118,13 +124,14 @@ def build_plan(
     base: str | None,
 ) -> list[tuple[str, list[str], dict[str, str]]]:
     flags = classify_paths(root, paths)
+    base_env = {'UBAA_STRUCTURE_BASE': base} if base else {}
     steps: list[tuple[str, list[str], dict[str, str]]] = [
         ('sensitive', ['just', 'check-sensitive'], {}),
         ('diff-check', ['git', 'diff', '--check'], {}),
         ('diff-cached-check', ['git', 'diff', '--cached', '--check'], {}),
     ]
     if flags['source'] or flags['rust'] or flags['dart']:
-        steps.append(('structure-source', ['just', 'structure-source-check'], {}))
+        steps.append(('structure-source', ['just', 'structure-source-check'], base_env))
     if flags['rust']:
         steps.append(('rust-fmt', ['cargo', 'fmt', '--all', '--', '--check'], {}))
     existing_dart: list[str] = flags['existing_dart']  # type: ignore[assignment]
@@ -142,8 +149,8 @@ def build_plan(
             ],
             {},
         ))
-    if flags['prod_dart']:
-        steps.append(('dart-guard', [sys.executable, 'scripts/check/structure/dart_guard.py'], {}))
+    if flags['dart_guard']:
+        steps.append(('dart-guard', [sys.executable, 'scripts/check/structure/dart_guard.py'], base_env))
     if flags['shell']:
         steps.append(('shell-check', ['just', 'shell-check'], {}))
     if flags['docs']:
@@ -155,7 +162,7 @@ def build_plan(
         steps.append((
             'bridge-contract',
             [sys.executable, 'scripts/check/structure/contract_shape.py', 'bridge'],
-            {},
+            base_env,
         ))
 
     if mode == 'push':
@@ -165,11 +172,11 @@ def build_plan(
                 ['cargo', 'clippy', '--locked', '--workspace', '--all-targets', '--all-features', '--', '-D', 'warnings'],
                 {},
             ))
-            steps.append(('rust-guard', [sys.executable, 'scripts/check/structure/rust_guard.py'], {}))
+            steps.append(('rust-guard', [sys.executable, 'scripts/check/structure/rust_guard.py'], base_env))
         if flags['dart']:
             steps.append(('flutter-analyze', ['bash', 'scripts/check/flutter-workspace.sh', 'analyze'], {}))
         if base:
-            steps.append(('test-diff', ['just', 'test-diff-check'], {'UBAA_STRUCTURE_BASE': base}))
+            steps.append(('test-diff', ['just', 'test-diff-check'], base_env))
     return steps
 
 

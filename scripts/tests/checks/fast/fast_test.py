@@ -41,6 +41,10 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertIn('rust-clippy', push_names)
             self.assertIn('rust-guard', push_names)
             self.assertIn('test-diff', push_names)
+            envs = {name: env for name, _, env in push_steps}
+            self.assertEqual(envs['structure-source'], {'UBAA_STRUCTURE_BASE': 'origin/dev'})
+            self.assertEqual(envs['rust-guard'], {'UBAA_STRUCTURE_BASE': 'origin/dev'})
+            self.assertEqual(envs['test-diff'], {'UBAA_STRUCTURE_BASE': 'origin/dev'})
             clippy_cmd = dict((n, c) for n, c, _ in push_steps)['rust-clippy']
             self.assertIn('--locked', clippy_cmd)
 
@@ -59,25 +63,41 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertIn('dart-guard', commit_names)
             self.assertNotIn('flutter-analyze', commit_names)
 
-            push_names = [
-                name for name, _, _ in FAST.build_plan(root, 'push', ['packages/ubaa_ui/lib/src/sample.dart'], 'origin/dev')
-            ]
+            push_steps = FAST.build_plan(root, 'push', ['packages/ubaa_ui/lib/src/sample.dart'], 'origin/dev')
+            push_names = [name for name, _, _ in push_steps]
             self.assertIn('dart-guard', push_names)
             self.assertIn('flutter-analyze', push_names)
             self.assertNotIn('dart-fmt', push_names)  # flutter-workspace.sh analyze 已包含格式检查
+            self.assertEqual(
+                {name: env for name, _, env in push_steps}['dart-guard'],
+                {'UBAA_STRUCTURE_BASE': 'origin/dev'},
+            )
 
     def test_dart_test_only_skips_dart_guard(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            target = root / 'packages/ubaa_ui/test/sample_test.dart'
-            target.parent.mkdir(parents=True)
-            target.write_text('void main() {}\n')
+            for rel in (
+                'packages/ubaa_domain/test/sample_test.dart',
+                'packages/ubaa_ui/test/sample_test.dart',
+            ):
+                target = root / rel
+                target.parent.mkdir(parents=True)
+                target.write_text('void main() {}\n')
 
-            commit_names = [
-                name for name, _, _ in FAST.build_plan(root, 'commit', ['packages/ubaa_ui/test/sample_test.dart'], None)
+            domain_names = [
+                name for name, _, _ in FAST.build_plan(
+                    root, 'commit', ['packages/ubaa_domain/test/sample_test.dart'], None,
+                )
             ]
-            self.assertIn('dart-fmt', commit_names)
-            self.assertNotIn('dart-guard', commit_names)
+            self.assertIn('dart-fmt', domain_names)
+            self.assertNotIn('dart-guard', domain_names)
+
+            ui_test_names = [
+                name for name, _, _ in FAST.build_plan(
+                    root, 'commit', ['packages/ubaa_ui/test/sample_test.dart'], None,
+                )
+            ]
+            self.assertIn('dart-guard', ui_test_names)
 
     def test_bridge_changes_trigger_contract_version_and_shape_in_commit(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -6,8 +6,8 @@
 
 勾选适用且已完成的项目，注明检查范围、结果和未运行的原因。
 
-- [ ] L1：已运行 `just check-changed`。
-- [ ] L1+：命中高风险路径时，已完成 `just check-changed` 追加的检查。
+- [ ] 已在推送前运行 `just check-fast push`（含敏感扫描、格式、结构守卫、`flutter analyze`、`cargo clippy --locked` 与 `test-diff-check`）；按需复现 CI 范围可运行 `just check-changed`。
+- [ ] 全量单测、多端构建与完整验收将由远端 CI 执行（或已附本地运行结果）。
 - [ ] 涉及协议变更时，已按[协议门禁](https://github.com/BUAASubnet/UBAA/blob/dev/AGENTS.md#协议门禁)记录来源对照，并注明各路线的验证结果或未验证原因。
 - [ ] 已运行 `just check-sensitive`，确认未提交凭据、Cookie、Token、原始上游响应、完整个人数据、验证码图片或签名密钥。
 

@@ -462,7 +462,7 @@ mod tests {
         let binding = Binding::capture(&client);
         let scratch = root.join("scratch");
         let mut remote = BhpanRemote::new(&mut client, binding, &scratch);
-        let items = vec![
+        let items = [
             BhpanItem {
                 handle: "dir-1".into(),
                 name: "恢复副本".into(),

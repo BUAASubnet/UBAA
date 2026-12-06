@@ -135,6 +135,15 @@ pub const TEXT: &str = r#"#[allow(unused_variables)]"#;
         with self.assertRaisesRegex(ValueError, r'F1 index .*:appended:allow:dead_code'):
             self.check()
 
+    def test_generic_default_equals_does_not_truncate_terminator(self):
+        parsed = gate.rust_source.Source(
+            b'pub fn generic<T = i32>() { let _x = 1; }\n'
+            b'impl<const N: usize = 4> Foo<N> { pub fn m() {} }\n'
+        )
+        labels = set(parsed.items.values())
+        self.assertIn(('fn', 'generic'), labels)
+        self.assertIn(('impl', 'Foo'), labels)
+
 
 if __name__ == '__main__':
     unittest.main()
