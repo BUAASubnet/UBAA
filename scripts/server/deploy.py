@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """服务器固定部署入口，仅接收部署密钥通过标准输入传入的运行描述。"""
+import argparse
 import fcntl
 import hashlib
 import json
@@ -126,7 +127,7 @@ def application(folder, identifier):
     with tarfile.open(folder / 'app_service.tar.gz') as package:
         package.extractall(destination, filter='data')
     run('chown', '-R', 'ubaa:ubaa', str(destination))
-    run('runuser', '-u', 'ubaa', '--', 'npm', 'ci', '--omit=dev', '--no-audit', '--no-fund', cwd=destination)
+    run('runuser', '-u', 'ubaa', '--', 'npm', 'ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', cwd=destination)
     run('systemd-run', '--quiet', '--wait', '--pipe', '--collect',
         '--property=User=ubaa', '--property=EnvironmentFile=/etc/ubaa/service.env',
         '/usr/local/bin/node', str(destination / '.generated/build/server.js'), '--migrate')
@@ -149,7 +150,6 @@ def application(folder, identifier):
             point(link, previous)
             run('systemctl', 'restart', 'ubaa-app.service')
         raise RuntimeError('新服务健康检查失败，已恢复原应用版本')
-    run('install', '-m', '755', str(destination / 'deploy.py'), '/usr/local/lib/ubaa/deploy.py')
 
 
 def docs(folder, identifier):
@@ -223,12 +223,17 @@ def publish(tag):
     run('systemctl', 'restart', 'ubaa-app.service')
 
 
-def main():
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--role', choices=('full', 'docs'), default='full')
+    args = parser.parse_args(argv)
     os.umask(0o022)
     payload = json.load(sys.stdin)
     operation = payload['operation']
     if operation not in ('app', 'docs', 'release', 'publish', 'content'):
         raise ValueError('无效部署操作')
+    if args.role == 'docs' and operation not in ('docs', 'content'):
+        raise ValueError('当前部署角色无权执行该操作')
     if not str(payload['run']).isdecimal() or not re.fullmatch('[a-f0-9]{40}', payload['sha']):
         raise ValueError('无效运行标识')
     ROOT.mkdir(parents=True, exist_ok=True)

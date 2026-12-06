@@ -206,7 +206,9 @@ jobs:
       - name: 运行完整测试分组
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
-        run: python3 scripts/check/ci/plan.py test "${{ matrix.package }}" "${{ matrix.group }}"
+          FLUTTER_PACKAGE: ${{ matrix.package }}
+          FLUTTER_GROUP: ${{ matrix.group }}
+        run: python3 scripts/check/ci/plan.py test "$FLUTTER_PACKAGE" "$FLUTTER_GROUP"
       - name: 保存失败的脱敏视觉差异
         if: failure() && matrix.group == 'golden'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

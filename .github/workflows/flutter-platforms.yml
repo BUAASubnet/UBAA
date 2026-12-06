@@ -178,14 +178,20 @@ jobs:
 
       - name: 检查无签名产物结构
         shell: bash
-        run: bash ./scripts/release/verify-flutter-artifact.sh "${{ matrix.platform }}" "${{ matrix.artifact }}" "${{ matrix.abi }}"
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ARTIFACT: ${{ matrix.artifact }}
+          ABI: ${{ matrix.abi }}
+        run: bash ./scripts/release/verify-flutter-artifact.sh "$PLATFORM" "$ARTIFACT" "$ABI"
 
       - name: 验证桌面命令入口
         if: contains(fromJSON('["linux", "windows", "macos"]'), matrix.platform)
         shell: bash
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
-        run: python3 scripts/tests/platform/desktop_command.py "${{ matrix.platform }}" "${{ matrix.artifact }}"
+          PLATFORM: ${{ matrix.platform }}
+          ARTIFACT: ${{ matrix.artifact }}
+        run: python3 scripts/tests/platform/desktop_command.py "$PLATFORM" "$ARTIFACT"
 
       - name: 运行已登记的 macOS 原生能力与 FFI 回归
         if: matrix.platform == 'macos'
@@ -204,19 +210,25 @@ jobs:
       - name: 收集复核用构建产物
         id: debug-artifact
         shell: bash
+        env:
+          SOURCE_ARTIFACT: ${{ matrix.artifact }}
+          ARTIFACT_DIR: ${{ matrix.artifact_id || matrix.platform }}
         run: |
-          source="${{ matrix.artifact }}"
-          destination="dist/flutter_debug/${{ matrix.artifact_id || matrix.platform }}"
+          destination="dist/flutter_debug/$ARTIFACT_DIR"
           mkdir -p "$destination"
-          cp -RP "$source" "$destination/"
-          printf 'path=%s/%s\n' "$destination" "${source##*/}" >> "$GITHUB_OUTPUT"
+          cp -RP "$SOURCE_ARTIFACT" "$destination/"
+          printf 'path=%s/%s\n' "$destination" "${SOURCE_ARTIFACT##*/}" >> "$GITHUB_OUTPUT"
 
       - name: 关联候选输入与实际产物
         shell: bash
+        env:
+          BUILD_RECORD_OUT: ${{ runner.temp }}/ubaa-build-record
+          ARTIFACT: ${{ matrix.artifact }}
+          PLATFORM: ${{ matrix.platform }}
         run: >-
           python3 scripts/release/build_record.py
-          --output "${{ runner.temp }}/ubaa-build-record"
-          --artifact "${{ matrix.artifact }}" --platform "${{ matrix.platform }}"
+          --output "$BUILD_RECORD_OUT"
+          --artifact "$ARTIFACT" --platform "$PLATFORM"
 
       - name: 保存构建输入与产物证据
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

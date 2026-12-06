@@ -84,10 +84,8 @@ class DeployTest(unittest.TestCase):
         folder = self.root / 'package'
         folder.mkdir()
         (folder / 'content.json').write_text(json.dumps(content))
-        (folder / 'deploy.py').write_text('')
         with tarfile.open(folder / 'app_service.tar.gz', 'w:gz') as archive:
-            for name in ['content.json', 'deploy.py']:
-                archive.add(folder / name, arcname=name)
+            archive.add(folder / 'content.json', arcname='content.json')
         return folder
 
     def test_应用部署保留线上已发布的渠道和公告(self):
@@ -164,6 +162,26 @@ class DeployTest(unittest.TestCase):
                 deploy.publish('v2.0.3')
         self.assertEqual(self.live(), live)
         self.run.assert_not_called()
+
+
+    def test_应用部署禁用npm生命周期脚本且不覆写特权部署入口(self):
+        with patch.object(deploy, 'healthy', return_value=True):
+            deploy.application(self.package(self.content()), 'secure')
+        npm_calls = [call.args for call in self.run.call_args_list if 'npm' in call.args]
+        self.assertEqual(len(npm_calls), 1)
+        self.assertIn('--ignore-scripts', npm_calls[0])
+        self.assertFalse(any('/usr/local/lib/ubaa/deploy.py' in call.args for call in self.run.call_args_list))
+
+    def test_受限docs角色仅允许文档与内容部署(self):
+        for operation in ('app', 'release', 'publish'):
+            payload = json.dumps({'operation': operation, 'run': '1', 'sha': 'a' * 40})
+            with patch.object(deploy.sys, 'stdin', io.StringIO(payload)):
+                with self.assertRaisesRegex(ValueError, '无权'):
+                    deploy.main(['--role', 'docs'])
+        payload = json.dumps({'operation': 'content', 'run': '1', 'sha': 'a' * 40, 'content': self.content()})
+        with patch.object(deploy.sys, 'stdin', io.StringIO(payload)), patch.object(deploy, 'content') as content_fn:
+            deploy.main(['--role', 'docs'])
+        content_fn.assert_called_once()
 
 
 if __name__ == '__main__':

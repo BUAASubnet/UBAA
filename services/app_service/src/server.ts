@@ -1,12 +1,16 @@
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { Readable } from "node:stream";
+import { pipeline } from "node:stream/promises";
 import { Database } from "./database";
 import { migrateSchema } from "./migrations";
 import { RateLimit, ResponseCache, type Environment } from "./environment";
 import app from "./index";
 
-import { handleDownload } from "../../../docs/site/download_worker.js";
+import {
+  getShareToken,
+  handleDownload,
+} from "../../../docs/site/download_worker.js";
 import { describe } from "../../../docs/site/download_model.js";
 
 const db = new Database(process.env.DATABASE_URL!);
@@ -17,7 +21,9 @@ const env: Environment = {
   DB: db,
   USER_KEY_SECRET: secret,
   TELEMETRY_LIMIT: new RateLimit(5),
+  TELEMETRY_IP_LIMIT: new RateLimit(60),
   ERASE_LIMIT: new RateLimit(3),
+  ERASE_IP_LIMIT: new RateLimit(20),
   BOOTSTRAP_LIMIT: new RateLimit(600),
   CACHE: new ResponseCache(),
   APP_CONFIG: {
@@ -61,13 +67,20 @@ if (process.argv.includes("--migrate")) {
             : await app.fetch(request, env);
       outgoing.writeHead(response.status, Object.fromEntries(response.headers));
       if (response.body)
-        Readable.fromWeb(
-          response.body as import("node:stream/web").ReadableStream,
-        ).pipe(outgoing);
+        await pipeline(
+          Readable.fromWeb(
+            response.body as import("node:stream/web").ReadableStream,
+          ),
+          outgoing,
+        );
       else outgoing.end();
     } catch {
-      outgoing.writeHead(500);
-      outgoing.end();
+      if (!outgoing.headersSent) {
+        outgoing.writeHead(500);
+        outgoing.end();
+      } else {
+        outgoing.destroy();
+      }
     }
   });
   server.requestTimeout = 30_000;
@@ -81,6 +94,25 @@ if (process.argv.includes("--migrate")) {
       void db.close();
     }),
   );
+}
+
+const shareTokens = new Map<
+  string,
+  { expires: number; pending: Promise<string> }
+>();
+
+function cachedShareToken(send = fetch, shareId?: string) {
+  const key = shareId ?? "";
+  const now = Date.now();
+  const cached = shareTokens.get(key);
+  if (cached && cached.expires > now) return cached.pending;
+  const pending = getShareToken(send, shareId).catch((error) => {
+    const current = shareTokens.get(key);
+    if (current?.pending === pending) shareTokens.delete(key);
+    throw error;
+  });
+  shareTokens.set(key, { expires: now + 60_000, pending });
+  return pending;
 }
 
 async function downloads(request: Request): Promise<Response> {
@@ -104,6 +136,7 @@ async function downloads(request: Request): Promise<Response> {
       fetch,
       manifest,
       source,
+      cachedShareToken,
     );
   } catch {
     return new Response(null, {

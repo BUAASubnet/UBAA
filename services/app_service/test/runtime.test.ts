@@ -1,4 +1,5 @@
 import { env, exports } from "./runtime";
+import { RateLimit } from "../src/environment";
 import { expect, it } from "vitest";
 
 it("Worker 对未知路径返回空的 404", async () => {
@@ -24,4 +25,15 @@ it("启动配置提供可用的原生限流绑定", async () => {
       success: true,
     },
   );
+});
+
+it("RateLimit 淘汰最旧键以保持窗口容量有界", async () => {
+  const limit = new RateLimit(2, 60_000, 2);
+  expect((await limit.limit({ key: "a" })).success).toBe(true);
+  expect((await limit.limit({ key: "a" })).success).toBe(true);
+  expect((await limit.limit({ key: "a" })).success).toBe(false);
+  expect((await limit.limit({ key: "b" })).success).toBe(true);
+  // 插入第三个键 c 后，最旧键 a 被淘汰，重新计数
+  expect((await limit.limit({ key: "c" })).success).toBe(true);
+  expect((await limit.limit({ key: "a" })).success).toBe(true);
 });

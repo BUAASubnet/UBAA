@@ -13,7 +13,7 @@ const stepRunning = (steps, command) => {
 };
 
 test("步骤定位只匹配独立执行的命令行", () => {
-  const command = "cargo clippy --locked --workspace --all-targets -- -D warnings";
+  const command = "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings";
   for (const run of [`# ${command}`, `echo '${command}'`, `printf '%s' '${command}'`]) {
     assert.throws(() => stepRunning([{ run }], command), { code: "ERR_ASSERTION" });
   }
@@ -95,7 +95,7 @@ test("dev Rust 执行 Clippy、Core 合同及其余工作区测试", () => {
   assert.equal(steps.find((step) => step.uses === "./.github/actions/rust_cache").with.kind, "tests");
   for (const command of [
     "cargo fmt --all -- --check",
-    "cargo clippy --locked --workspace --all-targets -- -D warnings",
+    "cargo clippy --locked --workspace --all-targets --all-features -- -D warnings",
     "just structure-rust-check",
     "just core-test-contract",
     "cargo test --locked --workspace --exclude ubaa-core",
@@ -243,8 +243,10 @@ test("dev 按选定目标复用原生作业及 FRB 漂移检查", () => {
   const jobs = workflow("flutter-platforms").jobs;
   assert.equal(jobs["native-ohos"].if, "needs.plan.outputs.ohos == 'true'");
   stepRunning(jobs["native-ohos"].steps, "just ohos-check mode=debug");
-  stepRunning(jobs["native-debug"].steps,
-    'python3 scripts/tests/platform/desktop_command.py "${{ matrix.platform }}" "${{ matrix.artifact }}"');
+  const desktop = stepRunning(jobs["native-debug"].steps,
+    'python3 scripts/tests/platform/desktop_command.py "$PLATFORM" "$ARTIFACT"');
+  assert.equal(desktop.env.PLATFORM, "${{ matrix.platform }}");
+  assert.equal(desktop.env.ARTIFACT, "${{ matrix.artifact }}");
 });
 
 test("Gradle 依赖缓存只用于非 Release 的 Android 验收", () => {
@@ -347,7 +349,8 @@ test("Flutter 原生调试产物先收集到 dist 再上传", () => {
   const native = jobs["native-debug"];
   const collect = native.steps.find((step) => step.id === "debug-artifact");
   assert.equal(collect.shell, "bash");
-  assert.match(collect.run, /dist\/flutter_debug\/\$\{\{ matrix\.artifact_id \|\| matrix\.platform \}\}/);
+  assert.equal(collect.env.ARTIFACT_DIR, "${{ matrix.artifact_id || matrix.platform }}");
+  assert.match(collect.run, /dist\/flutter_debug\/\$ARTIFACT_DIR/);
   const upload = native.steps.find((step) => step.with?.name === "ubaa-${{ matrix.artifact_id || matrix.platform }}-debug-${{ github.run_id }}");
   assert.equal(upload.with.path, "${{ steps.debug-artifact.outputs.path }}");
   const ohos = jobs["native-ohos"];

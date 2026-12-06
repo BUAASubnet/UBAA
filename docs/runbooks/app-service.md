@@ -28,7 +28,7 @@
 
 [部署工作流](../../.github/workflows/worker.yml)在 main 的相关改动或手动触发时执行服务测试、构建应用和云盘发布工具，然后保存同一次运行的 artifact。部署作业通过 SSH 传递运行编号、源码提交和短期下载地址，服务器直接从 GitHub 下载，不经过代理，不使用 Actions 上传大文件。
 
-部署前再次核对 main 的最新提交。`app-service-production` 环境保存 `UBAA_DEPLOY_KEY` 和 `UBAA_DEPLOY_HOST_KEYS`。专用 `ubaa-deploy` 用户只能运行固定部署入口，不能取得交互 Shell。学校凭据不进入 GitHub Actions。
+部署前再次核对 main 的最新提交。`app-service-production` 环境保存主部署密钥 `UBAA_DEPLOY_KEY` 与 `UBAA_DEPLOY_HOST_KEYS`。专用 `ubaa-deploy` 用户只能通过 sudo 运行 root 维护的固定部署入口 `/usr/local/lib/ubaa/deploy.py`，不能取得交互 Shell，应用部署过程也不从业务包内反向覆写该特权脚本。学校凭据不进入 GitHub Actions。
 
 服务器按顺序解包、安装生产依赖、以应用账号应用 PostgreSQL Schema、切换 `current`、重启应用并检查 `/healthz`。健康检查失败时恢复原应用指针。数据库变更采用可被上一应用版本读取的方式；回退应用不会自动撤销数据库变更。应用部署不改写已发布的渠道和公告，只有服务器上还没有 `/var/lib/ubaa/content.json` 时才用包内内容初始化。
 
@@ -40,7 +40,7 @@
 
 服务器只替换 `/var/lib/ubaa/content.json` 中的渠道和公告，不更换应用代码，然后重启应用清空响应缓存并检查 `/healthz`，失败时恢复原内容。GitHub 渠道由正式发布事件维护；已有公开发布记录时，内容发布保留线上的 GitHub 渠道。
 
-内容发布与文档站共用只允许 dev 的 `docs-production` 环境和同一部署密钥。内容发布使用单独的 `app-content-production` 并发组，避免排队时被应用部署取消；服务器部署锁使两者串行。内容发布不跳过旧提交，因为后续不改内容的提交不会再次触发发布。服务器端的 `content` 操作随 main 的应用部署安装到 `/usr/local/lib/ubaa/deploy.py`，安装前内容发布会被服务器拒绝。
+内容发布与文档站共用只允许 dev 的 `docs-production` 环境和独立的受限部署密钥（服务器 `authorized_keys` 通过 `command="sudo -n /usr/local/lib/ubaa/deploy.py --role docs"` 硬编码限制该密钥仅能执行 `docs` 与 `content` 操作，无法触及应用部署、发布包或学校凭据）。内容发布使用单独的 `app-content-production` 并发组，避免排队时被应用部署取消；服务器部署锁使两者串行。内容发布不跳过旧提交，因为后续不改内容的提交不会再次触发发布。`/usr/local/lib/ubaa/deploy.py` 由 root 单独维护并同步到服务器。
 
 ## PostgreSQL 与定时汇总
 

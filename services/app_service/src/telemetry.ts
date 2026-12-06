@@ -122,8 +122,17 @@ async function userKeys(days: TelemetryDay[], secret: string) {
 
 export async function reportTelemetry(
   request: Request,
-  env: Pick<Environment, "DB" | "TELEMETRY_LIMIT" | "USER_KEY_SECRET">,
+  env: Pick<
+    Environment,
+    "DB" | "TELEMETRY_LIMIT" | "TELEMETRY_IP_LIMIT" | "USER_KEY_SECRET"
+  >,
 ): Promise<Response> {
+  if (env.TELEMETRY_IP_LIMIT) {
+    const ip = request.headers.get("X-Real-IP") ?? "unknown";
+    if (!(await env.TELEMETRY_IP_LIMIT.limit({ key: ip })).success) {
+      return new Response(null, { status: 429 });
+    }
+  }
   const now = new Date();
   const today = campusDay(now);
   const payload = await readJson(request);

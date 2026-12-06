@@ -14,6 +14,12 @@ export async function eraseTelemetry(
   request: Request,
   env: Environment,
 ): Promise<Response> {
+  if (env.ERASE_IP_LIMIT) {
+    const ip = request.headers.get("X-Real-IP") ?? "unknown";
+    if (!(await env.ERASE_IP_LIMIT.limit({ key: ip })).success) {
+      return new Response(null, { status: 429 });
+    }
+  }
   const payload = await readJson(request);
   if (payload instanceof Response) return payload;
   if (!validateEraseRequest(payload)) return invalidPayload();

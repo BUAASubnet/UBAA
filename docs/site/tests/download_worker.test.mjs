@@ -171,3 +171,40 @@ test("浏览器网络失败时直接报告，不自动重试", async () => {
   );
   assert.equal(calls, 1);
 });
+
+test("下载页对正文中的资源名与备用地址执行 HTML 转义", async () => {
+  const customManifest = {
+    version: "2.0.0",
+    build: "99",
+    assets: [
+      {
+        name: "pkg&'test'.apk",
+        size: 4,
+        sha256: "0".repeat(64),
+        url: 'https://example.invalid/a"b<c>?d=1&e=2',
+      },
+    ],
+  };
+  const customSource = {
+    version: "2.0.0",
+    build: "99",
+    shareId: source.shareId,
+    directory: [],
+  };
+  const req = new Request(
+    `https://www.ubaa.top/downloads/v2.0.0/99/${customManifest.assets[0].name}`,
+  );
+  const response = await handleDownload(
+    req,
+    {},
+    upstream().send,
+    customManifest,
+    customSource,
+  );
+  assert.equal(response.status, 200);
+  const html = await response.text();
+  assert.ok(html.includes("<p>pkg&amp;&#39;test&#39;.apk</p>"));
+  assert.ok(
+    html.includes('href="https://example.invalid/a&quot;b&lt;c&gt;?d=1&amp;e=2"'),
+  );
+});
