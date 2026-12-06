@@ -477,30 +477,68 @@ fn 场馆取消最终发送前会话修订检查失败保留原错误且不误�
 }
 
 #[test]
-fn 场馆取消发送后所有歧义统一为不可重试_outcome_unknown_且不重放() {
+fn 场馆取消发送后所有歧义统一为不可重试错误或_outcome_unknown_且不重放() {
     let success = r#"{"code":200,"message":"取消成功"}"#.to_owned();
     let cases = [
-        ("transport", CancelReply::TransportError),
-        ("http-500", CancelReply::Response(500, success.clone())),
-        ("http-401", CancelReply::Response(401, success.clone())),
-        ("redirect", CancelReply::Response(302, success.clone())),
+        (
+            "transport",
+            CancelReply::TransportError,
+            ErrorCode::NetworkError,
+            ErrorKind::Network,
+        ),
+        (
+            "http-500",
+            CancelReply::Response(500, success.clone()),
+            ErrorCode::OutcomeUnknown,
+            ErrorKind::Upstream,
+        ),
+        (
+            "http-401",
+            CancelReply::Response(401, success.clone()),
+            ErrorCode::OutcomeUnknown,
+            ErrorKind::Upstream,
+        ),
+        (
+            "redirect",
+            CancelReply::Response(302, success.clone()),
+            ErrorCode::OutcomeUnknown,
+            ErrorKind::Upstream,
+        ),
         (
             "wrong-final-url",
             CancelReply::FinalUrl("https://sso.buaa.edu.cn/login", success.clone()),
+            ErrorCode::OutcomeUnknown,
+            ErrorKind::Upstream,
         ),
         (
             "invalid-cookie",
             CancelReply::InvalidCookie(success.clone()),
+            ErrorCode::InternalError,
+            ErrorKind::Internal,
         ),
-        ("non-json", CancelReply::Response(200, "not-json".into())),
-        ("array", CancelReply::Response(200, "[]".into())),
+        (
+            "non-json",
+            CancelReply::Response(200, "not-json".into()),
+            ErrorCode::OutcomeUnknown,
+            ErrorKind::Upstream,
+        ),
+        (
+            "array",
+            CancelReply::Response(200, "[]".into()),
+            ErrorCode::OutcomeUnknown,
+            ErrorKind::Upstream,
+        ),
         (
             "missing-code",
             CancelReply::Response(200, r#"{"message":"取消成功"}"#.into()),
+            ErrorCode::OutcomeUnknown,
+            ErrorKind::Upstream,
         ),
         (
             "noncanonical-code",
             CancelReply::Response(200, r#"{"code":"0200","message":"取消成功"}"#.into()),
+            ErrorCode::OutcomeUnknown,
+            ErrorKind::Upstream,
         ),
         (
             "other-code",
@@ -508,24 +546,28 @@ fn 场馆取消发送后所有歧义统一为不可重试_outcome_unknown_且不
                 200,
                 r#"{"code":201,"message":"系统繁忙 token=secret"}"#.into(),
             ),
+            ErrorCode::OutcomeUnknown,
+            ErrorKind::Upstream,
         ),
     ];
 
-    for (case, reply) in cases {
+    for (case, reply, expected_code, expected_kind) in cases {
         let scenario = Scenario::new([detail_response(&allowed_order_row())]).with_cancel(reply);
         let (mut client, root) = client_for(case, scenario.clone());
         let error = runtime()
             .block_on(client.cgyy_cancel_order(request()))
-            .expect_err("越过发送边界后的歧义必须归为结果未知");
+            .expect_err("越过发送边界后的歧义/传输失败必须不可重试");
         assert_eq!(
             (error.code, error.kind, error.retryable),
-            (ErrorCode::OutcomeUnknown, ErrorKind::Upstream, false),
+            (expected_code, expected_kind, false),
             "{case}"
         );
-        assert_eq!(
-            error.message, "研讨室取消请求已发送，结果未知，请刷新订单后再决定是否重试",
-            "{case}"
-        );
+        if expected_code == ErrorCode::OutcomeUnknown {
+            assert_eq!(
+                error.message, "研讨室取消请求已发送，结果未知，请刷新订单后再决定是否重试",
+                "{case}"
+            );
+        }
         for fragment in ["secret", "private", "学号", "token", "系统繁忙", "\n"] {
             assert!(
                 !error.message.contains(fragment),

@@ -36,7 +36,7 @@ fn 学业缓存按精确参数保存完整结果且磁盘重开不发送网络()
     use ubaa_core::facade::AcademicQuery;
     let root = test_root("offline-academic");
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut client = cached_client(&root, requests.clone());
+    let client = cached_client(&root, requests.clone());
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -115,7 +115,7 @@ fn 学业缓存按精确参数保存完整结果且磁盘重开不发送网络()
 fn online_today_is_saved_under_the_exact_sent_campus_date_and_reads_without_http() {
     let root = test_root("offline-today");
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut client = cached_client(&root, requests.clone());
+    let client = cached_client(&root, requests.clone());
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -165,7 +165,7 @@ fn online_today_is_saved_under_the_exact_sent_campus_date_and_reads_without_http
 fn mismatched_account_never_reads_or_caches_school_business_data() {
     let root = test_root("offline-identity");
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut client = cached_client(&root, requests.clone());
+    let client = cached_client(&root, requests.clone());
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -197,7 +197,7 @@ fn mismatched_account_never_reads_or_caches_school_business_data() {
 fn judge_summary_cache_keeps_expired_scope_and_persists_across_reopen() {
     let root = test_root("offline-judge");
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut client = cached_client(&root, requests.clone());
+    let client = cached_client(&root, requests.clone());
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -350,7 +350,7 @@ fn assert_late_cache_change_is_rejected(judge: bool, change: LateCacheChange) {
         CacheLimits::default(),
     )
     .unwrap();
-    let mut client = cached_client_transport(
+    let client = cached_client_transport(
         &root,
         LateCacheTransport {
             inner: OfflineTransport(Arc::new(std::sync::Mutex::new(Vec::new()))),
@@ -399,7 +399,7 @@ fn assert_shared_today_recovery(change: LateCacheChange, expected_classes: usize
     )
     .unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut client = cached_client_transport(
+    let client = cached_client_transport(
         &root,
         LateCacheTransport {
             inner: OfflineTransport(requests.clone()),
@@ -470,7 +470,7 @@ fn 希冀普通摘要被另一连接取代后只重试保存() {
     )
     .unwrap();
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut client = cached_client_transport(
+    let client = cached_client_transport(
         &root,
         LateCacheTransport {
             inner: OfflineTransport(requests.clone()),
@@ -634,7 +634,7 @@ fn 学业失败保留原完整内容且完整空周才可替换() {
     )
     .unwrap();
     let mode = Arc::new(AtomicUsize::new(0));
-    let mut client = cached_client_transport(
+    let client = cached_client_transport(
         &root,
         ControlledAcademicTransport {
             inner: OfflineTransport(Arc::new(std::sync::Mutex::new(Vec::new()))),
@@ -697,7 +697,7 @@ fn 学业非法范围在认证前拒绝且错账号不读取业务() {
     use ubaa_core::facade::{AcademicQuery, CacheError};
     let root = test_root("offline-academic-guards");
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let mut client = cached_client(&root, requests.clone());
+    let client = cached_client(&root, requests.clone());
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -749,7 +749,7 @@ fn 学业非法范围在认证前拒绝且错账号不读取业务() {
 fn 学业缓存容量不足仍返回在线内容但不能宣称已保存() {
     use ubaa_core::facade::{AcademicQuery, CacheError};
     let root = test_root("offline-academic-capacity");
-    let mut client = cached_client(&root, Arc::new(std::sync::Mutex::new(Vec::new())));
+    let client = cached_client(&root, Arc::new(std::sync::Mutex::new(Vec::new())));
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",

@@ -113,10 +113,10 @@ fn main_runtime_with_cache(
     let sessions = DualSessionCoordinator::new(store.clone())
         .unwrap()
         .with_business_cache(&cache);
-    let mut runtime =
+    let runtime =
         ClientRuntime::new_coordinated(ConnectionMode::Direct, transport(account), &sessions)
             .unwrap();
-    runtime.business_sessions = Some(cache);
+    *runtime.shared.business_sessions.write().unwrap() = Some(cache);
     runtime
 }
 
@@ -371,7 +371,7 @@ async fn 修复三_业务拒绝使另一实例重载且保留同路线其他范�
     .unwrap();
     for runtime in [&mut a, &mut b] {
         runtime.remember_account_name(Some(ACCOUNT));
-        runtime.business_sessions = Some(Arc::new(cache(&path)));
+        *runtime.shared.business_sessions.write().unwrap() = Some(Arc::new(cache(&path)));
     }
     assert!(
         a.fork_parallel_readonly()
@@ -386,7 +386,15 @@ async fn 修复三_业务拒绝使另一实例重载且保留同路线其他范�
         .await
         .unwrap_err();
     assert_eq!(error.code, crate::error::ErrorCode::UpstreamUnavailable);
-    b.business_sessions.as_ref().unwrap().lock().writer.drain();
+    b.shared
+        .business_sessions
+        .read()
+        .unwrap()
+        .as_ref()
+        .unwrap()
+        .lock()
+        .writer
+        .drain();
     assert!(document(&path)["routes"]["direct"]["spoc"].is_null());
     let state = a.fork_parallel_readonly().feature_state();
     assert!(

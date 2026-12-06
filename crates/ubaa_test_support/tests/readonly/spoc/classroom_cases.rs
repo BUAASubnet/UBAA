@@ -27,7 +27,7 @@ async fn 教师和未开通课程不进入后续请求() {
                 map.truncate(1);
             }
             steps.extend(map);
-            let (mut client, script, _root) = setup(vpn, steps);
+            let (client, script, _root) = setup(vpn, steps);
             let error = client
                 .spoc_classroom_catalog(&kcid())
                 .await
@@ -67,7 +67,7 @@ async fn 两条路线仅将返回200的课堂映射网页判为未开通() {
             }
             map[2] = head(&map[2].0, &fixture);
             steps.extend(map);
-            let (mut client, script, _root) = setup(vpn, steps);
+            let (client, script, _root) = setup(vpn, steps);
             let error = client
                 .spoc_classroom_catalog(&kcid())
                 .await
@@ -104,7 +104,7 @@ async fn 拒绝映射错误落点和认证链明文而不跟随() {
                 .headers
                 .insert("location".into(), vec![route(vpn, target)]);
             steps.extend(map);
-            let (mut client, script, _root) = setup(vpn, steps);
+            let (client, script, _root) = setup(vpn, steps);
             assert_eq!(
                 client
                     .spoc_classroom_catalog(&kcid())
@@ -117,7 +117,7 @@ async fn 拒绝映射错误落点和认证链明文而不跟随() {
             assert!(script.0.lock().unwrap().is_empty());
         }
         let current = route(vpn, LOGIN);
-        let (mut client, script, _root) =
+        let (client, script, _root) =
             setup(vpn, vec![head(&current, &fixture!("casapi-http-redirect"))]);
         assert_eq!(
             client
@@ -158,7 +158,7 @@ async fn 令牌带前缀可解析而缺失只报业务认证错误() {
             if !missing {
                 steps.push(transcript(vpn, &fixture!("transcript")));
             }
-            let (mut client, script, _root) = setup(vpn, steps);
+            let (client, script, _root) = setup(vpn, steps);
             let result = client.spoc_classroom_transcript("200001", TEACHER).await;
             if missing {
                 let error = result.unwrap_err().error;
@@ -180,8 +180,6 @@ async fn 自动路线重新认证且登出后不复用旧会话() {
     let mut timeout = transcript(false, &body);
     timeout.1.status = 0;
     steps.push(timeout);
-    steps.extend(identity(false, 200));
-    steps.extend(identity(true, 200));
     steps.extend(auth(true));
     steps.push(transcript(true, &body));
     for vpn in [false, true] {
@@ -194,7 +192,7 @@ async fn 自动路线重新认证且登出后不复用旧会话() {
     drop(initial);
     let store = FileSessionStore::new(&root).unwrap();
     let seeded = store.load_dual().unwrap().unwrap();
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         script.clone(),
         script.clone(),
         store.clone(),
@@ -220,7 +218,7 @@ async fn 自动路线重新认证且登出后不复用旧会话() {
             .mode,
         ConnectionMode::WebVpn
     );
-    let mut old_group = client.fork_parallel_readonly().unwrap();
+    let old_group = client.fork_parallel_readonly().unwrap();
     client.logout().await.unwrap();
     assert_eq!(client.active_routes().len(), 0);
     assert!(
@@ -239,7 +237,7 @@ async fn 自动路线重新认证且登出后不复用旧会话() {
         ErrorCode::AuthenticationRequired
     );
     store.save_dual(&seeded).unwrap();
-    let mut next = UbaaClient::with_routing(
+    let next = UbaaClient::with_routing(
         script.clone(),
         script.clone(),
         store,
@@ -298,7 +296,7 @@ async fn 认证失效只重试原读取一次并按主会话核验结果收尾()
             if uc != 0 {
                 steps.extend(identity(vpn, uc));
             }
-            let (mut client, script, root) = setup(vpn, steps);
+            let (client, script, root) = setup(vpn, steps);
             let result = client.spoc_classroom_transcript("200001", TEACHER).await;
             if uc == 0 {
                 assert_eq!(result.unwrap().data.segments.len(), 2);
@@ -343,7 +341,7 @@ async fn 状态拒绝不被响应文案改判为主会话失效() {
             vpn,
             &json!({"code":5077,"msg":"fixture-private-message"}),
         ));
-        let (mut client, script, _root) = setup(vpn, steps);
+        let (client, script, _root) = setup(vpn, steps);
         let forbidden = client
             .spoc_classroom_transcript("200001", TEACHER)
             .await
@@ -381,7 +379,7 @@ async fn 媒体主机协议和端口必须匹配且网关还原原查询() {
             json!(route(vpn, "http://resource.msa.buaa.edu.cn/test"));
         bad["data"]["playurl"]["0"] = json!("");
         steps.push(session(vpn, "100001", "200001", &bad));
-        let (mut client, script, _root) = setup(vpn, steps);
+        let (client, script, _root) = setup(vpn, steps);
         let media = client
             .spoc_classroom_session("100002", "200003")
             .await

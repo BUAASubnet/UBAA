@@ -111,7 +111,7 @@ fn 写后精确失效阻止两路线迟到结果并保留其他目标和账号()
         )
         .unwrap();
     assert_eq!(result.removed_entries, 1);
-    assert_eq!(result.cancelled_reads, 2);
+    assert_eq!(result.cancelled_reads, 0);
     assert!(
         repo.read(&scope(ConnectionMode::Direct, 1), 200)
             .unwrap()
@@ -166,7 +166,7 @@ fn 持久失效事务失败保留条目和未发送读取资格() {
     let (root, mut repo) = fixture();
     seed(&mut repo, ConnectionMode::Direct, 1);
     let ticket = repo.begin_read(scope(ConnectionMode::Direct, 1)).unwrap();
-    repo.db.execute_batch("CREATE TRIGGER synthetic_failure BEFORE DELETE ON requests BEGIN SELECT RAISE(FAIL,'synthetic'); END;").unwrap();
+    repo.db.execute_batch("CREATE TRIGGER synthetic_failure BEFORE DELETE ON entries BEGIN SELECT RAISE(FAIL,'synthetic'); END;").unwrap();
     assert!(
         repo.invalidate(
             ConnectionMode::Direct,
@@ -230,20 +230,19 @@ fn 各领域失效同时撤销两路线相关范围并保留无关日期() {
 }
 
 #[test]
-fn 请求范围密文保存且失效撤销对应票据() {
+fn 水位标记按账号作用域阻断失效前票据提交() {
     let (root, mut repo) = fixture();
     let ticket = repo.begin_read(scope(ConnectionMode::Direct, 1)).unwrap();
-    let encrypted: Vec<u8> = repo
-        .db
-        .query_row("SELECT scope FROM requests", [], |row| row.get(0))
-        .unwrap();
-    assert!(serde_json::from_slice::<CacheScope>(&encrypted).is_err());
     repo.invalidate(
         ConnectionMode::Direct,
         &CacheInvalidation::Bykc { course_id: 1 },
     )
     .unwrap();
     assert_eq!(repo.validate_read(&ticket), Err(CacheError::Superseded));
+    assert_eq!(
+        repo.publish(&ticket, payload(1), 200, CacheCompleteness::Complete),
+        Err(CacheError::Superseded)
+    );
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -296,7 +295,7 @@ fn 资源关联分页均失效_缺少资源定位只扩大本领域而不清全�
             },
         )
         .unwrap();
-    assert_eq!(report.cancelled_reads, 6);
+    assert_eq!(report.removed_entries, 0);
     for ticket in tickets {
         assert!(matches!(
             repo.validate_read(&ticket),
@@ -309,10 +308,11 @@ fn 资源关联分页均失效_缺少资源定位只扩大本领域而不清全�
 }
 
 #[test]
-fn 无效范围和损坏请求索引不能造成部分清除() {
+fn 无效范围输入不得清除已有条目或推进水位() {
     let (root, mut repo) = fixture();
     seed(&mut repo, ConnectionMode::Direct, 1);
     let ticket = repo.begin_read(scope(ConnectionMode::Direct, 1)).unwrap();
+    let seq_before = repo.mutation_seq().unwrap();
     assert!(matches!(
         repo.invalidate(
             ConnectionMode::Direct,
@@ -320,17 +320,8 @@ fn 无效范围和损坏请求索引不能造成部分清除() {
         ),
         Err(CacheError::InvalidInput)
     ));
+    assert_eq!(repo.mutation_seq().unwrap(), seq_before);
     repo.validate_read(&ticket).unwrap();
-    repo.db
-        .execute("UPDATE requests SET scope=?1", [vec![1_u8, 2, 3]])
-        .unwrap();
-    assert!(matches!(
-        repo.invalidate(
-            ConnectionMode::Direct,
-            &CacheInvalidation::Bykc { course_id: 1 }
-        ),
-        Err(CacheError::Corrupt)
-    ));
     assert!(
         repo.read(&scope(ConnectionMode::Direct, 1), 200)
             .unwrap()
@@ -341,11 +332,18 @@ fn 无效范围和损坏请求索引不能造成部分清除() {
 }
 
 #[test]
-fn 损坏请求范围不得续租或发布_不靠失效操作才发现() {
+fn 损坏水位记录不得续租或发布_不靠失效操作才发现() {
     let (root, mut repo) = fixture();
     let mut ticket = repo.begin_read(scope(ConnectionMode::Direct, 1)).unwrap();
+    let key = repo
+        .crypto
+        .index(&(&repo.account, &scope(ConnectionMode::Direct, 1).query))
+        .unwrap();
     repo.db
-        .execute("UPDATE requests SET scope=?1", [vec![1_u8, 2, 3]])
+        .execute(
+            "INSERT INTO scope_watermarks(key, invalidated_seq) VALUES(?1, -1)",
+            [key],
+        )
         .unwrap();
     assert!(matches!(
         repo.validate_read(&ticket),

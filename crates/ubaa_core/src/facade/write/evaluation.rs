@@ -1,12 +1,14 @@
-//! 评教 typed preflight 与路线原子提交入口。
+//! 评教 typed preflight 与 `&self` 直接提交入口。
 
-use crate::connection::RouteResolution;
+use crate::cache::{CacheInvalidation, CacheQuery};
 use crate::domain::{
     ConnectionMode, EvaluationBatchResult, EvaluationSubmitCoursesRequest,
     EvaluationSubmitPreflight, ReadonlyFeature,
 };
+use crate::routing::domains::RouteTarget;
 
 use super::super::client::UbaaClient;
+use super::super::command_executor::WriteCommandSpec;
 use super::super::routing::{invalid_input, routed_error};
 use super::super::types::{Operation, RoutedError, RoutedResult};
 
@@ -14,50 +16,56 @@ impl UbaaClient {
     /// fresh 读取完整 Core authority 并复核全部 typed 目标，不发送写请求。
     ///
     /// # Errors
-    ///
-    /// 输入无效、会话所有权失效、路线不可用，或任一目标当前不唯一且不可提交时返回错误。
+    /// 参数校验失败、路线不可达、未认证或上游读取失败时返回错误。
     pub async fn preflight_evaluation_submit_courses(
-        &mut self,
+        &self,
         request: &EvaluationSubmitCoursesRequest,
     ) -> RoutedResult<EvaluationSubmitPreflight> {
         validate_request(request)?;
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Evaluation))
             .await?;
-        let result = crate::features::evaluation::preflight_submit_courses(
-            self.runtime_for(resolution.mode),
-            request,
-        )
-        .await;
+        let mut rt = self.runtime_for(resolution.mode);
+        let result = crate::features::evaluation::preflight_submit_courses(&mut rt, request).await;
         self.finish_routed(resolution, result)
     }
 
-    /// 在本次唯一解析出的路线重新 fresh 复核 authority，再按请求顺序提交。
+    /// 直接提交评教并失效 `EvaluationCurrent` 与推进 `mutation_seq`。
     ///
     /// # Errors
-    ///
-    /// 输入无效、会话所有权失效、路线不可用或 fresh authority 链失败时返回错误。
+    /// 参数校验失败、未认证或评教提交失败时返回错误。
     pub async fn evaluation_submit_courses(
-        &mut self,
+        &self,
         request: EvaluationSubmitCoursesRequest,
     ) -> RoutedResult<EvaluationBatchResult> {
         validate_request(&request)?;
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Evaluation))
-            .await?;
-        self.evaluation_submit_courses_resolved(request, resolution)
-            .await
+        let req = request.clone();
+        self.execute_command_write(
+            WriteCommandSpec {
+                target: RouteTarget::Feature(ReadonlyFeature::Evaluation),
+                subsystem: Some(crate::auth::tree::SubsystemKind::Spoc),
+                impacts: vec![CacheInvalidation::Evaluation],
+                extra_queries: vec![CacheQuery::EvaluationCurrent],
+                singleflight_domains: &["evaluation"],
+                resource_name: "evaluation",
+            },
+            move |rt| {
+                let req = req.clone();
+                Box::pin(async move {
+                    rt.begin_non_idempotent_operation();
+                    crate::features::evaluation::submit_courses(rt, req).await
+                })
+            },
+        )
+        .await
     }
 
     /// 仅当唯一权威路线解析与调用方预期一致时执行 fresh commit。
     ///
-    /// 路线不一致会在 authority 读取和最终写请求之前拒绝。
-    ///
     /// # Errors
-    ///
-    /// 输入无效、解析路线变化、会话所有权失效、路线不可用或 fresh authority 链失败时返回错误。
+    /// 参数无效、路线已变化或提交失败时返回错误。
     pub async fn evaluation_submit_courses_if_route_matches(
-        &mut self,
+        &self,
         request: EvaluationSubmitCoursesRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<EvaluationBatchResult> {
@@ -71,21 +79,7 @@ impl UbaaClient {
                 resolution,
             ));
         }
-        self.evaluation_submit_courses_resolved(request, resolution)
-            .await
-    }
-
-    async fn evaluation_submit_courses_resolved(
-        &mut self,
-        request: EvaluationSubmitCoursesRequest,
-        resolution: RouteResolution,
-    ) -> RoutedResult<EvaluationBatchResult> {
-        let result = {
-            let runtime = self.runtime_for(resolution.mode);
-            runtime.begin_non_idempotent_operation();
-            crate::features::evaluation::submit_courses(runtime, request).await
-        };
-        self.finish_routed_write(resolution, result)
+        self.evaluation_submit_courses(request).await
     }
 }
 

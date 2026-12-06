@@ -19,7 +19,7 @@ mod types;
 pub use crypto::CacheKey;
 pub use store::{
     CacheClearReport, CacheInvalidation, CacheInvalidationReport, CacheRecovery, CacheUsage,
-    OfflineRepository, WriteReadbackHint, WriteReadbackOperation, WriteReadbackTicket,
+    OfflineRepository,
 };
 pub(crate) use store::{ReadBatch, SharedReadRecovery};
 pub use types::*;

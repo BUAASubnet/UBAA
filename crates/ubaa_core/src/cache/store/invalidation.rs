@@ -39,6 +39,61 @@ pub struct CacheInvalidationReport {
     pub cancelled_reads: u64,
 }
 impl CacheInvalidation {
+    fn watermark_tags(&self) -> Vec<String> {
+        match self {
+            Self::Signin { .. } | Self::Evaluation | Self::Library => Vec::new(),
+            Self::Bykc { course_id } => {
+                vec!["__bykc:lists".into(), format!("__bykc:detail:{course_id}")]
+            }
+            Self::LibBook { day, area_id } => {
+                let mut tags = vec!["__libbook:bookings".into()];
+                match (day, area_id) {
+                    (None, None) => tags.push("__libbook:all".into()),
+                    (Some(d), None) => tags.push(format!("__libbook:day:{d}")),
+                    (None, Some(a)) => tags.push(format!("__libbook:area:{a}")),
+                    (Some(d), Some(a)) => {
+                        tags.push(format!("__libbook:area_day:{a}:{d}"));
+                        tags.push(format!("__libbook:day_only:{d}"));
+                        tags.push(format!("__libbook:area_only:{a}"));
+                        tags.push("__libbook:areas_any".into());
+                    }
+                }
+                tags
+            }
+            Self::Cgyy {
+                site_id,
+                date,
+                order_id,
+            } => {
+                let mut tags = vec!["__cgyy:orders".into()];
+                if let Some(id) = order_id {
+                    tags.push(format!("__cgyy:order:{id}"));
+                } else {
+                    tags.push("__cgyy:details_all".into());
+                }
+                match (site_id, date) {
+                    (None, None) => tags.push("__cgyy:days_all".into()),
+                    (Some(s), None) => tags.push(format!("__cgyy:site:{s}")),
+                    (None, Some(d)) => tags.push(format!("__cgyy:date:{d}")),
+                    (Some(s), Some(d)) => tags.push(format!("__cgyy:site_date:{s}:{d}")),
+                }
+                tags
+            }
+            Self::Ygdk { classify_id } => {
+                vec![
+                    "__ygdk:overview".into(),
+                    format!("__ygdk:classify:{classify_id}"),
+                ]
+            }
+            Self::Spoc { assignment_id } => {
+                vec![
+                    "__spoc:lists".into(),
+                    format!("__spoc:detail:{assignment_id}"),
+                ]
+            }
+        }
+    }
+
     fn exact_entry_query(&self) -> Option<CacheQuery> {
         match self {
             Self::Signin { date } => Some(CacheQuery::SigninToday { date: date.clone() }),
@@ -178,14 +233,11 @@ pub(in crate::cache) fn invalidate_entry_decrypt_calls() -> usize {
     TEST_ENTRY_DECRYPTS.with(std::cell::Cell::get)
 }
 
-pub(super) fn scope_aad(key: &[u8]) -> Vec<u8> {
-    [b"ubaa.cache.request.scope.v1\0".as_slice(), key].concat()
-}
 impl OfflineRepository {
-    /// 原子失效关联范围，包括尚无旧数据的在途读取；不影响无关票据。
+    /// 原子失效关联范围并写入 `scope_watermarks` 单调水位，阻断先发慢读回填旧数据。
     ///
     /// # Errors
-    /// 已退出、旧句柄、参数/密文损坏或事务失败时原数据和读取票据均保持。
+    /// 已退出、旧句柄、参数/密文损坏或事务失败时均回滚。
     pub fn invalidate(
         &mut self,
         _route: ConnectionMode,
@@ -195,19 +247,22 @@ impl OfflineRepository {
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(CacheError::from)?;
-        require_active(&load_current_control(
-            &tx,
-            &self.crypto,
-            &self.account,
-            self.generation,
-        )?)?;
+        let mut control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
+        require_active(&control)?;
         impact.validate()?;
+        control.mutation_seq = control
+            .mutation_seq
+            .checked_add(1)
+            .ok_or(CacheError::Capacity)?;
+        super::save_control(&tx, &self.crypto, &self.account, &control)?;
+        let seq = i64::try_from(control.mutation_seq).map_err(|_| CacheError::Capacity)?;
         let mut report = CacheInvalidationReport {
             removed_entries: 0,
             cancelled_reads: 0,
         };
         if let Some(target_query) = impact.exact_entry_query() {
             let key = self.crypto.index(&(&self.account, &target_query))?;
+            upsert_watermark(&tx, &key, seq)?;
             if let Some(body) = super::load_body(&tx, &key)? {
                 #[cfg(test)]
                 TEST_ENTRY_DECRYPTS.with(|count| count.set(count.get() + 1));
@@ -226,7 +281,6 @@ impl OfflineRepository {
             for (key, body) in entries {
                 #[cfg(test)]
                 TEST_ENTRY_DECRYPTS.with(|count| count.set(count.get() + 1));
-                // 无法读取的旧条目仍由原单条读取隔离，不妨碍其他合法范围失效。
                 let Ok(record) = self.crypto.open::<StoredScope>(&body, &key) else {
                     continue;
                 };
@@ -236,26 +290,60 @@ impl OfflineRepository {
                 if impact.affects(&record.scope.query) {
                     tx.execute("DELETE FROM entries WHERE key=?1", [&key])
                         .map_err(CacheError::from)?;
+                    upsert_watermark(&tx, &key, seq)?;
                     self.pending_accessed.remove(&key);
                     report.removed_entries += 1;
                 }
             }
         }
-        let requests = read_rows(&tx, "SELECT key, scope FROM requests")?;
-        for (key, body) in requests {
-            let scope: CacheScope = self.crypto.open(&body, &scope_aad(&key))?;
-            if self.crypto.index(&(&self.account, &scope.query))? != key {
-                return Err(CacheError::Corrupt);
-            }
-            if impact.affects(&scope.query) {
-                tx.execute("DELETE FROM requests WHERE key=?1", [&key])
-                    .map_err(CacheError::from)?;
-                report.cancelled_reads += 1;
-            }
+        for tag in impact.watermark_tags() {
+            let tag_key = self.crypto.index(&(&self.account, tag.as_str()))?;
+            upsert_watermark(&tx, &tag_key, seq)?;
         }
         tx.commit().map_err(CacheError::from)?;
         Ok(report)
     }
+
+    /// 显式按 `CacheQuery` 列表失效并推进 `mutation_seq` 与 `scope_watermarks`。
+    ///
+    /// # Errors
+    /// 已退出、旧句柄或事务失败时回滚。
+    pub(crate) fn invalidate_queries(&mut self, queries: &[CacheQuery]) -> CacheResult<u64> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(CacheError::from)?;
+        let mut control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
+        require_active(&control)?;
+        control.mutation_seq = control
+            .mutation_seq
+            .checked_add(1)
+            .ok_or(CacheError::Capacity)?;
+        super::save_control(&tx, &self.crypto, &self.account, &control)?;
+        let seq = i64::try_from(control.mutation_seq).map_err(|_| CacheError::Capacity)?;
+        for query in queries {
+            let key = self.crypto.index(&(&self.account, query))?;
+            tx.execute("DELETE FROM entries WHERE key=?1", [&key])
+                .map_err(CacheError::from)?;
+            self.pending_accessed.remove(&key);
+            upsert_watermark(&tx, &key, seq)?;
+            for tag in query.watermark_tags() {
+                let tag_key = self.crypto.index(&(&self.account, tag.as_str()))?;
+                upsert_watermark(&tx, &tag_key, seq)?;
+            }
+        }
+        tx.commit().map_err(CacheError::from)?;
+        Ok(control.mutation_seq)
+    }
+}
+
+pub(super) fn upsert_watermark(db: &rusqlite::Connection, key: &[u8], seq: i64) -> CacheResult<()> {
+    db.execute(
+        "INSERT INTO scope_watermarks(key, invalidated_seq) VALUES(?1, ?2) ON CONFLICT(key) DO UPDATE SET invalidated_seq = MAX(invalidated_seq, excluded.invalidated_seq)",
+        rusqlite::params![key, seq],
+    )
+    .map_err(CacheError::from)?;
+    Ok(())
 }
 #[derive(serde::Deserialize)]
 struct StoredScope {

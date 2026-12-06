@@ -47,7 +47,7 @@ fn 校园快照端到端保留成功值且拒绝错误账号与退出后读取()
                 })
                 .unwrap();
             let fail = Arc::new(AtomicUsize::new(0));
-            let mut client = UbaaClient::with_routing(
+            let client = UbaaClient::with_routing(
                 CampusTransport(fail.clone()),
                 CountingTransport(Arc::new(AtomicUsize::new(0))),
                 store,

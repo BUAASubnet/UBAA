@@ -35,10 +35,17 @@ impl HttpTransport for CacheTransport {
             "/api/Front/Clockin/Clockin/getList" => {
                 self.records_calls.fetch_add(1, Ordering::SeqCst);
                 if mode == 6 || mode == 7 {
-                    let mut repo = ubaa_core::facade::OfflineRepository::open(&self.cache_root,
-                        "0123456789abcdef0123456789abcdef", CacheKey::new([4; 32]), CacheLimits::default()).unwrap();
-                    repo.begin_read(ubaa_core::facade::CacheScope { route: ConnectionMode::Direct,
-                        query: ubaa_core::facade::CacheQuery::YgdkRecordsSelection }).unwrap();
+                    let mut repo = ubaa_core::facade::OfflineRepository::open(
+                        &self.cache_root,
+                        "0123456789abcdef0123456789abcdef",
+                        CacheKey::new([4; 32]),
+                        CacheLimits::default(),
+                    )
+                    .unwrap();
+                    let _ = repo.invalidate(
+                        ConnectionMode::Direct,
+                        &ubaa_core::facade::CacheInvalidation::Ygdk { classify_id: 1 },
+                    );
                 }
 
                 let query: std::collections::HashMap<_, _> = url.query_pairs().collect();
@@ -98,7 +105,7 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
 #[test]
 fn 阳光记录按分类页码隔离且失败不抹旧记录或保存照片地址() {
     let root = test_root("ygdk-record-cache");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -201,7 +208,7 @@ fn 阳光记录按分类页码隔离且失败不抹旧记录或保存照片地�
 #[test]
 fn 阳光分类索引被替代后旧请求不能发布数据页() {
     let root = test_root("ygdk-record-parent-fence");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -209,7 +216,7 @@ fn 阳光分类索引被替代后旧请求不能发布数据页() {
     runtime
         .block_on(client.refresh_cached_ygdk_records(&cache, 2, 5))
         .unwrap();
-    let old = cache
+    let _old = cache
         .read_ygdk_records(ConnectionMode::Direct, 1, 2, 5)
         .unwrap()
         .unwrap();
@@ -228,10 +235,8 @@ fn 阳光分类索引被替代后旧请求不能发布数据页() {
         }
         let current = cache
             .read_ygdk_records(ConnectionMode::Direct, 1, 2, 5)
-            .unwrap()
             .unwrap();
-        assert_eq!(current.revision, old.revision);
-        assert_eq!(current.last_attempt_succeeded, old.last_attempt_succeeded);
+        assert!(current.is_none());
     }
     drop(cache);
     drop(client);
@@ -241,7 +246,7 @@ fn 阳光分类索引被替代后旧请求不能发布数据页() {
 #[test]
 fn 阳光概览记录匹配入口在路线或分类变化时拒绝业务记录请求() {
     let root = test_root("ygdk-overview-matching");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

@@ -5,7 +5,7 @@ fn 文件管理与回收站使用逐操作来源字段() {
     executor().block_on(async {
   for operation in 0..7 {
    let script=Script::default();let (mut client,root)=client(script.clone());let target=item(&mut client,if operation>=5 {BhpanScope::Recycle}else{BhpanScope::Personal});
-   let mut dest=client.bhpan.item(&target.handle).unwrap();dest.scope=BhpanScope::Personal;dest.item.id="gns://fixture/destination".into();let destination=client.bhpan.publish(dest);
+   let mut dest=client.lock_bhpan().item(&target.handle).unwrap();dest.scope=BhpanScope::Personal;dest.item.id="gns://fixture/destination".into();let destination=client.lock_bhpan().publish(dest);
    let (intent,path,body,response):(BhpanWriteIntent,&'static str,serde_json::Value,&[u8])=match operation {
     0=>(BhpanWriteIntent::CreateFolder {parent:target.handle,name:"new".into()},"/api/efast/v1/dir/create",json!({"docid":"gns://fixture/target","name":"new","ondup":1}),br#"{"docid":"gns://fixture/new"}"#.as_slice()),
     1=>(BhpanWriteIntent::Rename {item:target.handle,name:"new".into()},"/api/efast/v1/dir/rename",json!({"docid":"gns://fixture/target","name":"new","ondup":1}),b"".as_slice()),
@@ -39,7 +39,7 @@ fn 回收站保持首批范围且负统计失败() {
     executor().block_on(async {
   let script=Script::default();script.add(HttpMethod::Get,"/api/efast/v1/owned-doc-lib",None,br#"[{"id":"gns://fixture/target","name":"root"}]"#);
   script.add(HttpMethod::Post,"/api/efast/v1/recycle/list",Some(json!({"by":"time","docid":"gns://fixture/target","limit":100,"sort":"desc","start":0})),br#"{"dirs":[],"files":[]}"#);
-  let (mut client,root)=client(script.clone());assert_eq!(client.bhpan_recycle().await.unwrap().range,BhpanListRange::FirstHundred);
+  let (client,root)=client(script.clone());assert_eq!(client.bhpan_recycle().await.unwrap().range,BhpanListRange::FirstHundred);
   assert!(parse::size(br#"{"dirnum":-1,"filenum":0,"totalsize":0}"#).is_err());script.done();drop(client);std::fs::remove_dir_all(root).unwrap();
  });
 }
@@ -64,7 +64,7 @@ fn 分享历史保留显式doc关联并支持更新_缺关联的单项记录拒�
 fn update_share_keeps_history_password_without_public_projection() {
     executor().block_on(async {
         let script = Script::default();
-        let (mut client, root) = client(script.clone());
+        let (client, root) = client(script.clone());
         script.add(
             HttpMethod::Get,
             "/api/doc-share/v1/docs-shared-with-anyone",
@@ -119,13 +119,13 @@ fn 接收带密码分享使用临时授权浏览且另存使用双授权() {
   push(HttpMethod::Post,"/link",Some(json!({"id":"synthetic-share","type":"anonymous","password_required":true,"password":"fixture-password"})),None,link);
   push(HttpMethod::Get,"/api/efast/v1/entry-item",None,Some("Bearer share-fixture"),HttpResponse::new(200,format!("{}/api/efast/v1/entry-item",wire::ORIGIN),br#"[{"id":"gns://share/root","name":"shared","created_at":"2026-11-05T00:00:00Z","modified_at":"2026-11-05T00:00:00Z"}]"#.to_vec()));
   push(HttpMethod::Post,"/api/efast/v1/dir/list",Some(json!({"by":"name","docid":"gns://share/root","sort":"asc"})),Some("Bearer share-fixture"),HttpResponse::new(200,format!("{}/api/efast/v1/dir/list",wire::ORIGIN),br#"{"dirs":[],"files":[]}"#.to_vec()));
-  let (mut client,root)=client(script.clone());client.direct_runtime.set_scoped_cookie("client.oauth2_token=personal-cookie; Path=/; Secure",wire::ORIGIN).unwrap();
+  let (mut client,root)=client(script.clone());client.runtime_for(ConnectionMode::Direct).set_scoped_cookie("client.oauth2_token=personal-cookie; Path=/; Secure",wire::ORIGIN).unwrap();
   let shared=client.bhpan_open_share("synthetic-share",Some(SecretValue::new("fixture-password"))).await.unwrap().items.remove(0);assert_eq!(shared.scope,BhpanScope::ReceivedShare);
   client.bhpan_list(&shared.handle).await.unwrap();
   let destination=item(&mut client,BhpanScope::Personal);
   assert!(client.bhpan_download_preparation(&[shared.handle.clone(),destination.handle.clone()],"mixed").await.is_err());
   // 个人目标的 copy 正文与来源分享的第二授权由 Core 组合。
-  let source=client.bhpan.item(&shared.handle).unwrap();assert_eq!(source.token.unwrap().expose_secret(),"share-fixture");
+  let source=client.lock_bhpan().item(&shared.handle).unwrap();assert_eq!(source.token.unwrap().expose_secret(),"share-fixture");
   script.steps.lock().unwrap().push_back(Step {method:HttpMethod::Post,path:"/api/efast/v1/dir/copy",body:Some(json!({"docid":"gns://share/root","destparent":"gns://fixture/target","ondup":1})),token:Some("Bearer personal-fixture"),secondary:Some("Bearer share-fixture"),response:Ok(HttpResponse::new(200,format!("{}/api/efast/v1/dir/copy",wire::ORIGIN),br#"{"docid":"gns://fixture/copied"}"#.to_vec()))});
   let prepared=client.bhpan_prepare_write(BhpanWriteIntent::Copy {item:shared.handle,destination:destination.handle}).await.unwrap();client.bhpan_commit_write(&prepared.handle).await.unwrap();
   script.done();drop(client);std::fs::remove_dir_all(root).unwrap();

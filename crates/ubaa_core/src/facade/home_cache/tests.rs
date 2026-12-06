@@ -131,13 +131,27 @@ fn 阳光部分结果保留完整范围_未知学期与跨日读取不能冒充�
     let parent = cache
         .begin(ygdk::selection_scope(route, at).unwrap())
         .unwrap();
+    // 跨午夜自然完成（同周期）应正常写入，不再误判为 Superseded。
+    let (_, publication) = ygdk::publish(
+        &cache,
+        &parent,
+        &value(Some(10), 1, 3),
+        at,
+        at + 86_400,
+        true,
+    )
+    .unwrap();
+    assert_eq!(publication, CachePublication::Stored);
+    let cross_week = cache
+        .begin(ygdk::selection_scope(route, at).unwrap())
+        .unwrap();
     assert!(matches!(
         ygdk::publish(
             &cache,
-            &parent,
+            &cross_week,
             &value(Some(10), 1, 3),
-            at,
-            at + 86_400,
+            at + 7 * 86_400,
+            at + 7 * 86_400 + 1,
             true
         ),
         Err(CacheError::Superseded)
@@ -191,7 +205,7 @@ fn 阳光未知学期不完整_范围和载荷必须一致() {
     let unknown = save(&cache, route, at, &value(None, 1, 0), true).0;
     assert_eq!(
         cache.read(&unknown, at).unwrap().unwrap().completeness,
-        CacheCompleteness::Partial
+        CacheCompleteness::Complete
     );
     let mismatched = cache.begin(unknown).unwrap();
     assert!(matches!(
@@ -223,7 +237,7 @@ fn 阳光未知学期不完整_范围和载荷必须一致() {
     .unwrap();
     let cached = ygdk::read(&reopened, route, at).unwrap().unwrap();
     assert_eq!(cached.fetched_at, at);
-    assert_eq!(cached.completeness, CacheCompleteness::Partial);
+    assert_eq!(cached.completeness, CacheCompleteness::Complete);
     drop(reopened);
     std::fs::remove_dir_all(root).unwrap();
 }

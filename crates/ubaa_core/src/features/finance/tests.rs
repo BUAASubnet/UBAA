@@ -331,7 +331,7 @@ async fn finance_二次收入401淘汰财务令牌并保留主会话() {
         },
     );
     let store = FileSessionStore::new(&root).unwrap();
-    let mut client = crate::facade::UbaaClient::with_routing(
+    let client = crate::facade::UbaaClient::with_routing(
         Transport(state.clone()),
         Transport(state.clone()),
         store.clone(),

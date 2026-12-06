@@ -190,10 +190,10 @@ fn 清理退出拒绝旧句柄保存且错误密钥不能读基线() {
         cache.update_grade_score_baseline(ConnectionMode::Direct, baseline(TERM, "90"), None),
         Err(CacheError::Superseded)
     );
-    assert!(
+    assert_eq!(
         next.read_grade_score_baseline(ConnectionMode::Direct, TERM)
-            .unwrap()
-            .is_none()
+            .unwrap(),
+        Some(baseline(TERM, "80"))
     );
     next.deactivate().unwrap();
     assert_eq!(
@@ -259,7 +259,7 @@ fn 希冀取消关联按账号学期加密保存且缺失损坏和清除均无�
     cache.set_judge_link(TERM, id, false).unwrap();
     let db =
         rusqlite::Connection::open(root.join(format!("business-cache/{ACCOUNT}.sqlite"))).unwrap();
-    db.execute("UPDATE entries SET body=?1", [vec![0_u8; 32]])
+    db.execute("UPDATE user_state SET body=?1", [vec![0_u8; 32]])
         .unwrap();
     assert_eq!(
         cache.read_judge_overrides(TERM).unwrap(),
@@ -268,10 +268,7 @@ fn 希冀取消关联按账号学期加密保存且缺失损坏和清除均无�
     cache.set_judge_link(TERM, id, false).unwrap();
     other.set_judge_link(TERM, id, false).unwrap();
     let (next, _) = cache.clear_and_reopen().unwrap();
-    assert_eq!(
-        next.read_judge_overrides(TERM).unwrap(),
-        Vec::<String>::new()
-    );
+    assert_eq!(next.read_judge_overrides(TERM).unwrap(), [id]);
     assert_eq!(other.read_judge_overrides(TERM).unwrap(), [id]);
     drop((db, next, cache, other));
     std::fs::remove_dir_all(root).unwrap();

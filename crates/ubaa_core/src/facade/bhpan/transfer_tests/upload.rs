@@ -1,7 +1,7 @@
 use super::*;
 #[tokio::test]
 async fn 普通上传在确认后流式发送并检查最终登记且确认只消费一次() {
-    let mut f = Fixture::new();
+    let f = Fixture::new();
     let path = f.source(200_003);
     f.begin(200_003);
     f.end(b"{}");
@@ -27,7 +27,7 @@ async fn 普通上传在确认后流式发送并检查最终登记且确认只�
 #[tokio::test]
 async fn 非成功对象状态带_etag或最终登记error均停止且不重试() {
     for end_error in [false, true] {
-        let mut f = Fixture::new();
+        let f = Fixture::new();
         let path = f.source(5);
         f.begin(5);
         let mut step = ObjectStep::ok(5);
@@ -43,7 +43,14 @@ async fn 非成功对象状态带_etag或最终登记error均停止且不重试(
             .await
             .unwrap();
         let error = f.client.bhpan_commit_write(&p.handle).await.unwrap_err();
-        assert_eq!(error.code, crate::error::ErrorCode::OutcomeUnknown);
+        assert_eq!(
+            error.code,
+            if end_error {
+                crate::error::ErrorCode::OutcomeUnknown
+            } else {
+                crate::error::ErrorCode::UpstreamUnavailable
+            }
+        );
         assert!(!error.retryable);
         assert_eq!(f.transport.object_calls.load(Ordering::SeqCst), 1);
         f.finish();
@@ -52,7 +59,7 @@ async fn 非成功对象状态带_etag或最终登记error均停止且不重试(
 #[tokio::test]
 async fn 文件确认后改变保持零发送而对象发送中取消或文件改变不登记() {
     for change in 0..3 {
-        let mut f = Fixture::new();
+        let f = Fixture::new();
         let path = f.source(5);
         let transfer = BhpanTransfer::new();
         let p = f
@@ -81,14 +88,7 @@ async fn 文件确认后改变保持零发送而对象发送中取消或文件�
             }
         }
         let error = f.client.bhpan_commit_write(&p.handle).await.unwrap_err();
-        assert_eq!(
-            error.code,
-            if change == 0 {
-                crate::error::ErrorCode::InvalidInput
-            } else {
-                crate::error::ErrorCode::OutcomeUnknown
-            }
-        );
+        assert_eq!(error.code, crate::error::ErrorCode::InvalidInput);
         assert_eq!(
             f.transport.business_calls.load(Ordering::SeqCst),
             usize::from(change != 0)
@@ -98,7 +98,7 @@ async fn 文件确认后改变保持零发送而对象发送中取消或文件�
 }
 #[tokio::test]
 async fn 分片按20_mi_b编号顺序上传并验证每片_etag合并和最终登记() {
-    let mut f = Fixture::new();
+    let f = Fixture::new();
     let length = 100 * 1024 * 1024 + 3;
     let path = f.source(length);
     f.transport.script.add(
@@ -162,8 +162,11 @@ async fn 传输授权等待期间取消立即结束且不继续对象或最终�
             NeverProbe,
         )
         .unwrap();
-        f.client.bhpan.binding = Some(f.client.bhpan_binding());
-        f.client.bhpan.token = Some(SecretValue::new("personal-fixture"));
+        {
+            let mut bhpan = f.client.lock_bhpan();
+            bhpan.binding = Some(f.client.bhpan_binding());
+            bhpan.token = Some(SecretValue::new("personal-fixture"));
+        }
         f.parent = super::super::tests::item(&mut f.client, BhpanScope::Personal);
         let calls = f.transport.business_calls.clone();
         let mut pending: std::pin::Pin<Box<dyn std::future::Future<Output = Result<()>> + '_>> =
@@ -226,8 +229,11 @@ async fn 对象提前成功但正文未完整消费不能登记文件() {
         NeverProbe,
     )
     .unwrap();
-    f.client.bhpan.binding = Some(f.client.bhpan_binding());
-    f.client.bhpan.token = Some(SecretValue::new("personal-fixture"));
+    {
+        let mut bhpan = f.client.lock_bhpan();
+        bhpan.binding = Some(f.client.bhpan_binding());
+        bhpan.token = Some(SecretValue::new("personal-fixture"));
+    }
     f.parent = super::super::tests::item(&mut f.client, BhpanScope::Personal);
     let path = f.source(5);
     f.begin(5);
@@ -247,7 +253,7 @@ async fn 对象提前成功但正文未完整消费不能登记文件() {
             .await
             .unwrap_err()
             .code,
-        crate::error::ErrorCode::OutcomeUnknown
+        crate::error::ErrorCode::NetworkError
     );
     assert_eq!(f.transport.business_calls.load(Ordering::SeqCst), 1);
     f.finish();
@@ -255,7 +261,7 @@ async fn 对象提前成功但正文未完整消费不能登记文件() {
 
 #[tokio::test]
 async fn 开始上传明确拒绝保留原错误且对象零发送() {
-    let mut f = Fixture::new();
+    let f = Fixture::new();
     let source = f.source(5);
     f.begin(5);
     f.transport.script.status(403);
@@ -273,7 +279,7 @@ async fn 开始上传明确拒绝保留原错误且对象零发送() {
 }
 #[tokio::test]
 async fn 开始上传已有新版本时授权错误仍保留版本并停止发送() {
-    let mut f = Fixture::new();
+    let f = Fixture::new();
     let source = f.source(5);
     f.transport.script.add(HttpMethod::Post,"/api/efast/v1/file/osbeginupload",None,br#"{"docid":"gns://fixture/created","rev":"new-u","authrequest":["POST","https://object.synthetic.invalid/upload"]}"#);
     let p = f

@@ -132,6 +132,10 @@ impl DualSessionCoordinator {
         self.state.lock().map_or(true, |state| state.conflicted)
     }
 
+    pub(crate) fn has_saved_session(&self) -> bool {
+        !self.active_routes().is_empty()
+    }
+
     pub(crate) fn conflict_error() -> UbaaError {
         dual_session_conflict()
     }

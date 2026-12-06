@@ -15,14 +15,14 @@ impl UbaaClient {
     /// # Errors
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
-    pub async fn schedule_terms(&mut self) -> RoutedResult<Vec<Term>> {
+    pub async fn schedule_terms(&self) -> RoutedResult<Vec<Term>> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Schedule))
             .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::schedule::get_terms(self.runtime_for(resolution.mode)).await
+            crate::features::schedule::get_terms(&mut self.runtime_for(resolution.mode)).await
         );
         self.finish_routed(resolution, result)
     }
@@ -32,14 +32,15 @@ impl UbaaClient {
     /// # Errors
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
-    pub async fn schedule_weeks(&mut self, term: &str) -> RoutedResult<Vec<Week>> {
+    pub async fn schedule_weeks(&self, term: &str) -> RoutedResult<Vec<Week>> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Schedule))
             .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::schedule::get_weeks(self.runtime_for(resolution.mode), term).await
+            crate::features::schedule::get_weeks(&mut self.runtime_for(resolution.mode), term)
+                .await
         );
         self.finish_routed(resolution, result)
     }
@@ -49,7 +50,7 @@ impl UbaaClient {
     /// # Errors
     ///
     /// 参数无效，或路线解析、会话校验、上游请求或响应解析失败时返回错误。
-    pub async fn schedule_week(&mut self, term: &str, week: i32) -> RoutedResult<WeeklySchedule> {
+    pub async fn schedule_week(&self, term: &str, week: i32) -> RoutedResult<WeeklySchedule> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Schedule))
             .await?;
@@ -62,7 +63,7 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::schedule::get_week(self.runtime_for(resolution.mode), term, week)
+            crate::features::schedule::get_week(&mut self.runtime_for(resolution.mode), term, week)
                 .await
         );
         self.finish_routed(resolution, result)
@@ -73,14 +74,14 @@ impl UbaaClient {
     /// # Errors
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
-    pub async fn schedule_today(&mut self) -> RoutedResult<Vec<TodayClass>> {
+    pub async fn schedule_today(&self) -> RoutedResult<Vec<TodayClass>> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Schedule))
             .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::schedule::get_today(self.runtime_for(resolution.mode)).await
+            crate::features::schedule::get_today(&mut self.runtime_for(resolution.mode)).await
         );
         self.finish_routed(resolution, result)
     }
@@ -90,7 +91,7 @@ impl UbaaClient {
     /// # Errors
     ///
     /// 参数无效，或路线解析、会话校验、上游请求或响应解析失败时返回错误。
-    pub async fn exam_arrangement(&mut self, term: &str) -> RoutedResult<ExamArrangement> {
+    pub async fn exam_arrangement(&self, term: &str) -> RoutedResult<ExamArrangement> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Exam))
             .await?;
@@ -100,7 +101,7 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::schedule::get_exam(self.runtime_for(resolution.mode), term).await
+            crate::features::schedule::get_exam(&mut self.runtime_for(resolution.mode), term).await
         );
         self.finish_routed(resolution, result)
     }
@@ -110,14 +111,14 @@ impl UbaaClient {
     /// # Errors
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
-    pub async fn grades(&mut self, term: &str) -> RoutedResult<GradeData> {
+    pub async fn grades(&self, term: &str) -> RoutedResult<GradeData> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Grades))
             .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::grades::get_grades(self.runtime_for(resolution.mode), term).await
+            crate::features::grades::get_grades(&mut self.runtime_for(resolution.mode), term).await
         );
         self.finish_routed(resolution, result)
     }
@@ -125,28 +126,28 @@ impl UbaaClient {
     /// 读取考试系统自身的学期。
     /// # Errors
     /// 身份、会话、路线或上游请求失败时返回错误。
-    pub async fn exam_terms(&mut self) -> RoutedResult<Vec<Term>> {
+    pub async fn exam_terms(&self) -> RoutedResult<Vec<Term>> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Exam))
             .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::schedule::get_exam_terms(self.runtime_for(resolution.mode)).await
+            crate::features::schedule::get_exam_terms(&mut self.runtime_for(resolution.mode)).await
         );
         self.finish_routed(resolution, result)
     }
     /// 读取研究生完整历史成绩和统计；本科保留原逐学期流程。
     /// # Errors
     /// 身份、会话、路线或上游请求失败时返回错误。
-    pub async fn grades_overview(&mut self) -> RoutedResult<crate::domain::GradeOverview> {
+    pub async fn grades_overview(&self) -> RoutedResult<crate::domain::GradeOverview> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Grades))
             .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::grades::get_overview(self.runtime_for(resolution.mode)).await
+            crate::features::grades::get_overview(&mut self.runtime_for(resolution.mode)).await
         );
         self.finish_routed(resolution, result)
     }
@@ -157,7 +158,7 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn classroom_search(
-        &mut self,
+        &self,
         campus_id: i32,
         date: &str,
     ) -> RoutedResult<ClassroomQuery> {
@@ -167,8 +168,12 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::classroom::search(self.runtime_for(resolution.mode), campus_id, date)
-                .await
+            crate::features::classroom::search(
+                &mut self.runtime_for(resolution.mode),
+                campus_id,
+                date,
+            )
+            .await
         );
         self.finish_routed(resolution, result)
     }

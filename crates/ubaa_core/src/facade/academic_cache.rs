@@ -84,7 +84,7 @@ impl UbaaClient {
     /// # Errors
     /// 参数、身份、认证或学校读取失败保持原边界；账号退出和代次改变仍使票据失效。
     pub async fn refresh_cached_academic(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         query: AcademicQuery,
     ) -> Result<OfflineRefresh<CachePayload>, OfflineReadError> {
@@ -101,7 +101,7 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            query.read(self.runtime_for(resolution.mode)).await
+            query.read(&mut self.runtime_for(resolution.mode)).await
         );
         let data = refresh
             .read_result_async(self.finish_routed(resolution, result))
@@ -114,7 +114,7 @@ impl UbaaClient {
 
     // 校历补齐沿已核验的路线读取，教务失败由调用方降级处理。
     pub(super) async fn refresh_cached_academic_silently(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         resolution: RouteResolution,
         query: AcademicQuery,
@@ -123,11 +123,12 @@ impl UbaaClient {
             Self::prepare_resolved_cached_refresh_async(cache, resolution, query.cache_query())
                 .await?;
         let network = self.network_control();
+        let mut rt = self.runtime_for(resolution.mode);
         let result = network
             .run_read(
                 resolution.mode,
                 false,
-                Box::pin(query.read(self.runtime_for(resolution.mode))),
+                Box::pin(async move { query.read(&mut rt).await }),
             )
             .await;
         self.invalidate_recovery_on_error(&result);

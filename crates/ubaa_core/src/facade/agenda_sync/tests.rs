@@ -60,14 +60,14 @@ fn fixture() -> (crate::test_tmp::TestTempDir, AgendaStore, UbaaClient) {
 }
 #[test]
 fn 独立快照使用本身作用域而旧共享条件覆盖能力保持关闭() {
-    let (root, store, mut client) = fixture();
+    let (root, store, client) = fixture();
     let scratch = root.join("scratch");
     assert_eq!(
         client.bhpan_capabilities().conditional_replace,
         crate::domain::bhpan::BhpanCapability::Unverified
     );
     let binding = Binding::capture(&client);
-    let remote = remote::BhpanRemote::new(&mut client, binding, &scratch);
+    let remote = remote::BhpanRemote::new(&client, binding, &scratch);
     assert!(remote.check_current().is_ok());
     assert!(!scratch.exists());
     drop(remote);
@@ -147,16 +147,14 @@ async fn 同步保留云盘原始类型错误供命令映射退出码() {
 
 #[tokio::test]
 async fn 同账号新路线使旧确认失效并允许重新捕获当前作用域() {
-    let (root, store, mut client) = fixture();
+    let (root, store, client) = fixture();
     let mut service = AgendaSyncService::new(store, root.join("scratch"));
     let original = client.agenda_sync_scope().unwrap();
-    client
-        .set_default_route_policy(RoutePolicy::Direct)
-        .unwrap();
+    crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
     let current = client.agenda_sync_scope().unwrap();
     assert!(original.binding != current.binding);
     assert!(matches!(
-        service.run_confirmed(&mut client, &original, now()).await,
+        service.run_confirmed(&client, &original, now()).await,
         Err(AgendaSyncError::Local(CacheError::Superseded))
     ));
     drop(service);
@@ -192,7 +190,7 @@ fn auto_client(
     });
     let mut config = RouteConfig::default();
     config.default = RoutePolicy::Auto;
-    let mut client = UbaaClient::with_routing_and_probe_ttl(
+    let client = UbaaClient::with_routing_and_probe_ttl(
         NeverNetwork,
         NeverNetwork,
         FileSessionStore::new(root).unwrap(),
@@ -202,7 +200,7 @@ fn auto_client(
     )
     .unwrap();
     client
-        .direct_runtime
+        .runtime_for(ConnectionMode::Direct)
         .refresh_authentication(&mut || {})
         .unwrap();
     (client, network)
@@ -213,7 +211,7 @@ fn auto确认在没有可复用的网关观察时仍绑定云盘直连() {
     use std::{sync::atomic::Ordering::SeqCst, time::Duration};
     for campus in [true, false] {
         let root = root();
-        let (mut client, network) = auto_client(&root, campus, Duration::ZERO);
+        let (client, network) = auto_client(&root, campus, Duration::ZERO);
         let original = client.agenda_sync_scope().unwrap();
         assert_eq!(original.mode, ConnectionMode::Direct);
         assert_eq!(network.calls.load(SeqCst), 0);
@@ -224,7 +222,7 @@ fn auto确认在没有可复用的网关观察时仍绑定云盘直连() {
         let current = client.agenda_sync_scope().unwrap();
         assert_eq!(current.mode, actual);
         assert!(original.binding == current.binding);
-        assert_eq!(network.calls.load(SeqCst), 1);
+        assert_eq!(network.calls.load(SeqCst), 0);
         drop(client);
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -239,19 +237,17 @@ async fn 显式切换webvpn后确认按实际云盘路线拒绝且不探测网�
     assert_eq!(original, ConnectionMode::Direct);
     // 零 TTL 模拟确认发起后，原 Direct 观察已经过期。
     client.config_dir = Some(root.to_path_buf());
-    client
-        .set_default_route_policy(RoutePolicy::WebVpn)
-        .unwrap();
+    crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
     let error = CONFIRMED_AGENDA_ROUTE
         .scope(original, client.bhpan_personal_root())
         .await
         .unwrap_err();
     assert!(error.is_agenda_creation_route_changed());
-    assert_eq!(network.calls.load(SeqCst), 1, "显式路线不增加网络探测");
+    assert_eq!(network.calls.load(SeqCst), 0, "显式路线不增加网络探测");
     let ordinary = client.bhpan_personal_root().await.unwrap_err();
     assert_eq!(ordinary.code, ErrorCode::PermissionDenied);
     assert!(!ordinary.is_agenda_creation_route_changed());
-    assert_eq!(network.calls.load(SeqCst), 1, "显式路线始终不探测");
+    assert_eq!(network.calls.load(SeqCst), 0, "显式路线始终不探测");
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -259,13 +255,11 @@ async fn 显式切换webvpn后确认按实际云盘路线拒绝且不探测网�
 #[tokio::test]
 async fn webvpn同步在发送前返回未验证能力() {
     for action in [AgendaSyncAction::Pull, AgendaSyncAction::Push] {
-        let (root, store, mut client) = fixture();
-        client
-            .set_default_route_policy(RoutePolicy::WebVpn)
-            .unwrap();
+        let (root, store, client) = fixture();
+        crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
         let scratch = root.join("scratch");
         let mut service = AgendaSyncService::new(store, scratch.clone());
-        let result = service.run(&mut client, action, now()).await;
+        let result = service.run(&client, action, now()).await;
         assert!(
             matches!(result, Ok(report)
             if report.status == crate::facade::AgendaSyncStatus::Unverified),
@@ -280,14 +274,12 @@ async fn webvpn同步在发送前返回未验证能力() {
 
 #[tokio::test]
 async fn webvpn首次创建返回未验证且不启用同步() {
-    let (root, store, mut client) = fixture();
-    client
-        .set_default_route_policy(RoutePolicy::WebVpn)
-        .unwrap();
+    let (root, store, client) = fixture();
+    crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
     let scratch = root.join("scratch");
     let mut service = AgendaSyncService::new(store.clone(), scratch.clone());
     let result = service
-        .run(&mut client, AgendaSyncAction::CreateConfirmed, now())
+        .run(&client, AgendaSyncAction::CreateConfirmed, now())
         .await;
     assert!(!store.sync_enabled().unwrap());
     assert!(!scratch.exists());
@@ -303,15 +295,13 @@ async fn webvpn首次创建返回未验证且不启用同步() {
 
 #[tokio::test]
 async fn 切换webvpn后旧创建确认仍然失效() {
-    let (root, store, mut client) = fixture();
+    let (root, store, client) = fixture();
     let scope = client.agenda_sync_scope().unwrap();
-    client
-        .set_default_route_policy(RoutePolicy::WebVpn)
-        .unwrap();
+    crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
     let scratch = root.join("scratch");
     let mut service = AgendaSyncService::new(store.clone(), scratch.clone());
     assert!(matches!(
-        service.run_confirmed(&mut client, &scope, now()).await,
+        service.run_confirmed(&client, &scope, now()).await,
         Err(AgendaSyncError::Local(CacheError::Superseded))
     ));
     assert!(!store.sync_enabled().unwrap());
@@ -324,7 +314,7 @@ async fn 切换webvpn后旧创建确认仍然失效() {
 async fn auto校外云盘使用直连且创建确认不探测网络() {
     use std::{sync::atomic::Ordering::SeqCst, time::Duration};
     let root = root();
-    let (mut client, network) = auto_client(&root, false, Duration::from_mins(1));
+    let (client, network) = auto_client(&root, false, Duration::from_mins(1));
     assert_eq!(
         client.resolve_bhpan_route().unwrap().resolution.mode,
         ConnectionMode::Direct
@@ -333,18 +323,16 @@ async fn auto校外云盘使用直连且创建确认不探测网络() {
         client.agenda_sync_scope().unwrap().mode,
         ConnectionMode::Direct
     );
-    assert_eq!(network.calls.load(SeqCst), 1);
+    assert_eq!(network.calls.load(SeqCst), 0);
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
 async fn direct同步缺少认证时保留认证错误() {
-    let (root, store, mut client) = fixture();
+    let (root, store, client) = fixture();
     let mut service = AgendaSyncService::new(store, root.join("scratch"));
-    let result = service
-        .run(&mut client, AgendaSyncAction::Pull, now())
-        .await;
+    let result = service.run(&client, AgendaSyncAction::Pull, now()).await;
     assert!(matches!(result, Err(AgendaSyncError::Remote(error))
         if error.code == ErrorCode::AuthenticationRequired));
     drop(service);
@@ -354,13 +342,11 @@ async fn direct同步缺少认证时保留认证错误() {
 
 #[tokio::test]
 async fn 目录未知结果在webvpn核对前返回未验证能力() {
-    let (root, store, mut client) = fixture();
-    client
-        .set_default_route_policy(RoutePolicy::WebVpn)
-        .unwrap();
+    let (root, store, client) = fixture();
+    crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
     let binding = Binding::capture(&client);
     let scratch = root.join("scratch");
-    let mut remote = remote::BhpanRemote::new(&mut client, binding, &scratch);
+    let mut remote = remote::BhpanRemote::new(&client, binding, &scratch);
     let result = remote.directory_exists(r#"["UBAA"]"#).await;
     assert!(matches!(result, Err(RemoteError::Unverified)));
     assert!(!scratch.exists());
@@ -379,12 +365,10 @@ async fn 显式转为webvpn后读取旧直连版本返回未验证能力() {
         ConnectionMode::Direct
     );
     client.config_dir = Some(root.to_path_buf());
-    client
-        .set_default_route_policy(RoutePolicy::WebVpn)
-        .unwrap();
+    crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
     let binding = Binding::capture(&client);
     let scratch = root.join("scratch");
-    let mut remote = remote::BhpanRemote::new(&mut client, binding, &scratch);
+    let mut remote = remote::BhpanRemote::new(&client, binding, &scratch);
     let version = crate::domain::bhpan::BhpanFileVersion {
         handle: "synthetic-version".into(),
         docid: "gns://synthetic/snapshot".into(),
@@ -397,7 +381,7 @@ async fn 显式转为webvpn后读取旧直连版本返回未验证能力() {
         matches!(result, Err(RemoteError::Unverified)),
         "版本读取须按本次实际路线归约未验证能力：{result:?}"
     );
-    assert_eq!(network.calls.load(SeqCst), 1);
+    assert_eq!(network.calls.load(SeqCst), 0);
     assert_eq!(std::fs::read_dir(&scratch).unwrap().count(), 0);
     drop(remote);
     drop(client);
@@ -409,7 +393,7 @@ async fn auto下bhpan_scope不触发网关探测并仍校验策略与确认路�
     use std::{sync::atomic::Ordering::SeqCst, time::Duration};
     for campus in [true, false] {
         let root = root();
-        let (mut client, network) = auto_client(&root, campus, Duration::ZERO);
+        let (client, network) = auto_client(&root, campus, Duration::ZERO);
         client.bhpan_scope().unwrap();
         assert_eq!(network.calls.load(SeqCst), 0);
         CONFIRMED_AGENDA_ROUTE
@@ -427,9 +411,9 @@ async fn auto下bhpan_scope不触发网关探测并仍校验策略与确认路�
 #[test]
 fn fork_primary_lane共享同作用域云盘token并在代次变化后隔离() {
     let root = root();
-    let (mut primary, _network) = auto_client(&root, true, std::time::Duration::from_secs(60));
-    let mut lane_a = primary.fork_primary_lane().unwrap();
-    let mut lane_b = primary.fork_primary_lane().unwrap();
+    let (primary, _network) = auto_client(&root, true, std::time::Duration::from_secs(60));
+    let lane_a = primary.fork_primary_lane().unwrap();
+    let lane_b = primary.fork_primary_lane().unwrap();
     lane_a.bhpan_scope().unwrap();
     lane_b.bhpan_scope().unwrap();
     let binding_a = lane_a.bhpan_binding();
@@ -453,8 +437,10 @@ fn fork_primary_lane共享同作用域云盘token并在代次变化后隔离() {
     );
     assert!(lane_a.bhpan_token.get(&binding_a).is_none());
     lane_a.bhpan_token.set(binding_a, token);
-    primary.direct_runtime.renew_authentication_generation();
-    assert!(!lane_b.synchronize_primary_lane(&mut primary).unwrap());
+    primary
+        .state_for(ConnectionMode::Direct)
+        .renew_authentication_generation();
+    assert!(!lane_b.synchronize_primary_lane(&primary).unwrap());
     let lane_c = primary.fork_primary_lane().unwrap();
     assert!(lane_c.bhpan_token.get(&lane_c.bhpan_binding()).is_none());
     drop((lane_a, lane_b, lane_c, primary));
@@ -464,29 +450,32 @@ fn fork_primary_lane共享同作用域云盘token并在代次变化后隔离() {
 #[test]
 fn synchronize_primary_lane_propagates_rotated_jar_and_account_name() {
     let root = root();
-    let (mut primary, _network) = auto_client(&root, true, std::time::Duration::from_secs(60));
-    let mut lane = primary.fork_primary_lane().unwrap();
-    assert_eq!(lane.direct_runtime.account_name(), None);
+    let (primary, _network) = auto_client(&root, true, std::time::Duration::from_secs(60));
+    let lane = primary.fork_primary_lane().unwrap();
+    assert_eq!(lane.state_for(ConnectionMode::Direct).account_name(), None);
 
     primary
-        .direct_runtime
+        .runtime_for(ConnectionMode::Direct)
         .remember_account_name(Some("24000001"));
     primary
-        .direct_runtime
+        .runtime_for(ConnectionMode::Direct)
         .set_scoped_cookie(
             "CASTGC=rotated-ticket; Path=/; Secure",
             "https://sso.buaa.edu.cn/login",
         )
         .unwrap();
     primary
-        .direct_runtime
+        .runtime_for(ConnectionMode::Direct)
         .refresh_authentication(&mut || {})
         .unwrap();
 
-    assert!(lane.synchronize_primary_lane(&mut primary).unwrap());
-    assert_eq!(lane.direct_runtime.account_name(), Some("24000001"));
+    assert!(lane.synchronize_primary_lane(&primary).unwrap());
     assert_eq!(
-        lane.direct_runtime
+        lane.state_for(ConnectionMode::Direct).account_name(),
+        Some("24000001".to_owned())
+    );
+    assert_eq!(
+        lane.runtime_for(ConnectionMode::Direct)
             .cookie_value("CASTGC", "https://sso.buaa.edu.cn/login")
             .unwrap()
             .as_deref(),
@@ -496,19 +485,30 @@ fn synchronize_primary_lane_propagates_rotated_jar_and_account_name() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[test]
-fn reopen_for_route_policy_preserves_account_name_on_authenticated_route() {
-    let (root, store, mut client) = fixture();
+#[tokio::test]
+async fn reset_network_routing_preserves_account_name_on_authenticated_route() {
+    let (root, store, client) = fixture();
     client
-        .direct_runtime
+        .runtime_for(ConnectionMode::Direct)
         .remember_account_name(Some("24000001"));
     client
-        .direct_runtime
+        .runtime_for(ConnectionMode::Direct)
         .refresh_authentication(&mut || {})
         .unwrap();
-    let reopened = client.reopen_for_route_policy().unwrap();
-    assert_eq!(reopened.direct_runtime.account_name(), Some("24000001"));
-    assert_eq!(reopened.webvpn_runtime.account_name(), None);
-    drop((reopened, store, client));
+    let _ = client.reset_network_routing().await;
+    assert_eq!(
+        client.state_for(ConnectionMode::Direct).account_name(),
+        Some("24000001".to_owned())
+    );
+    assert_eq!(
+        client.state_for(ConnectionMode::WebVpn).account_name(),
+        None
+    );
+    let child = client.fork_parallel_readonly().unwrap();
+    assert_eq!(
+        child.state_for(ConnectionMode::Direct).account_name(),
+        Some("24000001".to_owned())
+    );
+    drop((child, store, client));
     std::fs::remove_dir_all(root).unwrap();
 }

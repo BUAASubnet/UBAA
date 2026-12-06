@@ -164,7 +164,7 @@ fn paths(requests: &Arc<Mutex<Vec<HttpRequest>>>) -> Vec<String> {
 #[test]
 fn 完整详情已选双路线顺序补查且主配置优先记录按内层课程首项匹配() {
     for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-        let mut h = make(
+        let h = make(
             mode,
             main_course(json!(true), config_point(10)),
             semester(),
@@ -224,7 +224,7 @@ fn 完整详情已选双路线顺序补查且主配置优先记录按内层课�
 #[test]
 fn 完整详情仅严格已选才补查且旧详情保持单次主请求() {
     for selected in [json!(false), Value::Null, json!("true"), json!(1)] {
-        let mut h = make(
+        let h = make(
             ConnectionMode::Direct,
             main_course(selected, Value::Null),
             semester(),
@@ -238,7 +238,7 @@ fn 完整详情仅严格已选才补查且旧详情保持单次主请求() {
         assert_eq!(paths(&h.requests), ["login", "queryCourseById"]);
         assert!(detail.attendance.is_none());
     }
-    let mut h = make(
+    let h = make(
         ConnectionMode::Direct,
         main_course(json!(true), config_point(10)),
         semester(),
@@ -256,7 +256,7 @@ fn 完整详情主配置缺失或损坏才回退缺考勤保持未知() {
         let record = &mut list["courseList"][1];
         record.as_object_mut().unwrap().remove("checkin");
         record.as_object_mut().unwrap().remove("pass");
-        let mut h = make(
+        let h = make(
             ConnectionMode::Direct,
             main_course(json!(true), sign),
             semester(),
@@ -283,7 +283,7 @@ fn 完整详情合法无匹配不丢主配置也不借其他课程配置() {
         json!([]),
         json!([{"id":71,"courseInfo":{"id":999,"courseSignConfig":config_point(99)}}]),
     ] {
-        let mut h = make(
+        let h = make(
             ConnectionMode::Direct,
             main_course(json!(true), config_point(10)),
             semester(),
@@ -314,7 +314,7 @@ fn 完整详情任一补查错误必须原子失败() {
         (semester(), json!({"courseList":[null]}), None),
     ];
     for (config, records, fail) in cases {
-        let mut h = make(
+        let h = make(
             ConnectionMode::Direct,
             main_course(json!(true), config_point(10)),
             config,
@@ -332,7 +332,7 @@ fn 完整详情任一补查错误必须原子失败() {
 
 #[test]
 fn 完整详情拒绝课程身份不符且不继续补查() {
-    let mut h = make(
+    let h = make(
         ConnectionMode::Direct,
         main_course(json!(true), Value::Null),
         semester(),
@@ -353,7 +353,7 @@ fn 完整显示配置不改变随后写前的已选配置优先级() {
     main_config["signStartDate"] = json!("2998-01-01 00:00:00");
     let mut records = chosen();
     records["courseList"][1]["checkin"] = json!(0);
-    let mut h = make(
+    let h = make(
         ConnectionMode::Direct,
         main_course(json!(true), json!(main_config.to_string())),
         semester(),
@@ -396,7 +396,7 @@ fn 完整显示配置不改变随后写前的已选配置优先级() {
 fn 已选回退显示配置的畸形日期类型不成为有点配置() {
     let records = json!({"courseList":[{"id":7001,"courseInfo":{"id":71,"courseSignConfig":
         json!({"signEndDate":true,"signPointList":[{"lat":10,"lng":20}]}).to_string()}}]});
-    let mut h = make(
+    let h = make(
         ConnectionMode::Direct,
         main_course(json!(true), Value::Null),
         semester(),

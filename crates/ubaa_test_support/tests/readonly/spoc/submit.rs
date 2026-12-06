@@ -86,7 +86,7 @@ async fn check_chunk_upload_export(route: ConnectionMode) {
         "Content-Disposition".into(),
         vec![format!("attachment; filename=\"{NAME}\"")],
     );
-    let (mut api, transport, root) = client(script, vpn);
+    let (api, transport, root) = client(script, vpn);
     let diagnostics = api.raw_diagnostics();
     diagnostics.enable();
     api.recover_connection_session().await.unwrap();
@@ -140,7 +140,7 @@ async fn 文件校验大小摘要和预检资格变化均不发出写请求() {
         "标识",
         "方式",
     ] {
-        let (mut api, transport, root) = client(
+        let (api, transport, root) = client(
             preflight(
                 false,
                 if case == "标识" { "other" } else { "work" },
@@ -228,7 +228,7 @@ async fn 分片恢复认证与最终单发后只读核对() {
             };
             let mut script = upload_script(case, vpn, large, size, hash);
             let (sent, submit_url) = submit_script(case, vpn, &mut script);
-            let (mut api, transport, root) = client(script, vpn);
+            let (api, transport, root) = client(script, vpn);
             if case.starts_with("超时") {
                 transport.timeout_once(submit_url);
             }
@@ -249,7 +249,12 @@ async fn 分片恢复认证与最终单发后只读核对() {
             assert_eq!(prepared.summary().submission_count, Some(0));
             let result = api.confirm_spoc_submit_assignment(prepared).await;
             match case {
-                "超时不匹配" | "回查失败" => {
+                "超时匹配" | "超时不匹配" => {
+                    let error = result.unwrap_err().error;
+                    assert_eq!(error.code, ErrorCode::Timeout, "{case}");
+                    assert!(!error.retryable, "{case}");
+                }
+                "回查失败" => {
                     assert_eq!(result.unwrap_err().error.code, ErrorCode::OutcomeUnknown);
                 }
                 "探测认证失败" | "上传认证失败" | "合并认证失败" => {
@@ -371,7 +376,7 @@ fn submit_script(case: &str, vpn: bool, script: &mut Vec<Step>) -> (bool, String
         );
         submit_url.clone_from(&entry.0);
         script.push(entry);
-        if case != "明确拒绝" {
+        if case != "明确拒绝" && !case.starts_with("超时") {
             script.push(step(RECORD,vpn,if case=="回查失败"{503}else{200},"application/json",&json!({"code":200,"content":{"tjzt":"1","scwjid":if case=="超时不匹配"{"old"}else{"file"},"tjsj":"2026-01-02 10:00:00"}}).to_string()));
         }
     }
@@ -444,7 +449,7 @@ async fn 缓存无扩展名路径使用显式文件名通过预检并上传原�
     let hash = "900150983cd24fb0d6963f7d28e17f72";
     let mut script = upload_script("秒传", false, false, 3, hash);
     let (_sent, _submit_url) = submit_script("秒传", false, &mut script);
-    let (mut api, transport, root) = client(script, false);
+    let (api, transport, root) = client(script, false);
     let cache_path = root.join("selected_550e8400-e29b-41d4-a716-446655440000");
     std::fs::write(&cache_path, b"abc").unwrap();
 
@@ -469,7 +474,7 @@ async fn 缓存无扩展名路径使用显式文件名通过预检并上传原�
 #[tokio::test]
 async fn 无效显式文件名不发出任何网络请求() {
     for invalid_name in ["", "   ", ".", "..", "sub/a.pdf", "sub\\a.pdf", "a\nb.pdf"] {
-        let (mut api, transport, root) = client(vec![], false);
+        let (api, transport, root) = client(vec![], false);
         let path = root.join(NAME);
         std::fs::write(&path, b"abc").unwrap();
         let error = match api

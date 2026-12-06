@@ -3,7 +3,7 @@ use super::*;
 fn spoc_详情前置逐页让位且正文补充只读取一次() {
     let root = test_root("spoc-detail-scan");
     let transport = Pages::default();
-    let (mut client, cache) = setup(&root, transport.clone());
+    let (client, cache) = setup(&root, transport.clone());
     rt().block_on(async {
         let mut plan = client
             .begin_spoc_detail_scan(Some(&cache), Some("fixture-user"), "a1")
@@ -45,7 +45,7 @@ fn spoc_详情前置逐页让位且正文补充只读取一次() {
 fn spoc_详情部分补充保留完整旧值_缺目标不请求正文_无缓存不声明保存() {
     let root = test_root("spoc-detail-partial");
     let transport = Pages::default();
-    let (mut client, cache) = setup(&root, transport.clone());
+    let (client, cache) = setup(&root, transport.clone());
     rt().block_on(async {
         let query = HomeQuery::SpocDetail {
             assignment_id: "a1".into(),
@@ -108,7 +108,7 @@ fn spoc_详情已完成前置也不能绕过取消清理退出和同目标新请
     for reason in 0..4 {
         let root = test_root(&format!("spoc-detail-lifecycle-{reason}"));
         let transport = Pages::default();
-        let (mut client, cache) = setup(&root, transport.clone());
+        let (client, cache) = setup(&root, transport.clone());
         rt().block_on(async {
             let mut plan = client
                 .begin_spoc_detail_scan(Some(&cache), None, "a1")
@@ -141,7 +141,7 @@ fn spoc_详情已完成前置也不能绕过取消清理退出和同目标新请
 fn spoc_详情正文在途取消后不能入库() {
     let root = test_root("spoc-detail-late");
     let transport = Pages::default();
-    let (mut client, cache) = setup(&root, transport.clone());
+    let (client, cache) = setup(&root, transport.clone());
     rt().block_on(async {
         let mut plan = client
             .begin_spoc_detail_scan(Some(&cache), None, "a1")

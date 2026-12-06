@@ -80,7 +80,7 @@ impl UbaaClient {
     /// # Errors
     /// 身份、扫描栅栏或索引读取失败时返回原分类。
     pub async fn begin_judge_refresh(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         options: JudgeRefreshOptions,
     ) -> Result<JudgeRefresh, OfflineReadError> {
@@ -88,7 +88,7 @@ impl UbaaClient {
             .await
     }
     async fn begin_judge_refresh_with_ticket(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         options: JudgeRefreshOptions,
         ticket: Option<CacheReadTicket>,
@@ -198,7 +198,7 @@ impl UbaaClient {
     /// # Errors
     /// 账号/路线、较新扫描、取消或主会话失败终止计划，不发布迟到内容。
     pub async fn next_judge_refresh(
-        &mut self,
+        &self,
         refresh: &mut JudgeRefresh,
     ) -> Result<JudgeRefreshBatch, OfflineReadError> {
         match self.advance_judge_refresh(refresh).await {
@@ -209,7 +209,7 @@ impl UbaaClient {
         }
     }
     async fn advance_judge_refresh(
-        &mut self,
+        &self,
         refresh: &mut JudgeRefresh,
     ) -> Result<JudgeRefreshBatch, OfflineReadError> {
         self.validate_judge_scan(&refresh.scan)?;

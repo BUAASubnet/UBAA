@@ -11,7 +11,7 @@ impl UbaaClient {
     /// # Errors
     /// 参数、路线、会话或上游读取失败时返回错误。
     pub async fn bykc_course_catalog(
-        &mut self,
+        &self,
         page: i32,
         size: i32,
         all: bool,
@@ -29,7 +29,7 @@ impl UbaaClient {
             self,
             resolution,
             crate::features::bykc::get_course_catalog(
-                self.runtime_for(resolution.mode),
+                &mut self.runtime_for(resolution.mode),
                 page,
                 size,
                 all,
@@ -43,7 +43,7 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 参数、路线、会话、主请求或已选补查失败时返回错误。
-    pub async fn bykc_course_full_detail(&mut self, id: i64) -> RoutedResult<BykcCourseFullDetail> {
+    pub async fn bykc_course_full_detail(&self, id: i64) -> RoutedResult<BykcCourseFullDetail> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
             .await?;
@@ -56,8 +56,11 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::bykc::get_course_full_detail(self.runtime_for(resolution.mode), id)
-                .await
+            crate::features::bykc::get_course_full_detail(
+                &mut self.runtime_for(resolution.mode),
+                id
+            )
+            .await
         );
         self.finish_routed(resolution, result)
     }

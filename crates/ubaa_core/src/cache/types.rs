@@ -15,8 +15,8 @@ use crate::domain::{BykcStatistics, BykcUserProfile, SpocAssignmentDetail, SpocA
 use crate::domain::{NetworkUsage, PortalProfile};
 use serde::{Deserialize, Serialize};
 
-/// 独立于 Session 和 Bridge 的业务缓存版本。
-pub const CACHE_SCHEMA_VERSION: u32 = 8;
+/// 独立于 Session 和 Bridge 的业务缓存版本（v9 四表结构 + 不可淘汰 `user_state` + 作用域水位）。
+pub const CACHE_SCHEMA_VERSION: u32 = 9;
 
 /// 精确业务查询；日期使用既有校园日期，不在读取时替换成今天。
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -236,6 +236,22 @@ pub enum CacheCompleteness {
     Partial,
 }
 
+/// 子作用域失败诊断记录（用于 `JudgeSummaries` / `CampusMetrics` 局部合并降级）。
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct SubscopeFailure {
+    pub scope: String,
+    pub code: String,
+    pub message: String,
+}
+
+/// 无锁读取代次栅栏：读取启动时捕获 `control` 的身份与写单调序。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ReadFence {
+    pub database_id: [u8; 16],
+    pub account_epoch: u64,
+    pub started_seq: u64,
+}
+
 /// 一个缓存范围的不可写读取记录。
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct CacheRecord {
@@ -247,6 +263,8 @@ pub struct CacheRecord {
     pub last_attempt_succeeded: bool,
     pub revision: i64,
     pub completeness: CacheCompleteness,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub failed_subscopes: Vec<SubscopeFailure>,
 }
 impl CacheRecord {
     /// 时钟倒退或上次尝试失败时不能把旧数据称为新鲜。
@@ -321,6 +339,7 @@ pub struct CacheReadTicket {
     pub(super) epoch: u64,
     pub(super) database_id: [u8; 16],
     pub(super) revision: i64,
+    pub(super) started_seq: u64,
     pub(super) generation: u64,
     pub(super) lineage: Option<i64>,
     pub(super) local: Option<std::sync::Arc<()>>,
@@ -336,6 +355,151 @@ impl CacheReadTicket {
 
     pub(crate) const fn request_revision(&self) -> i64 {
         self.revision
+    }
+}
+
+impl CacheQuery {
+    #[must_use]
+    pub(crate) const fn is_user_state(&self) -> bool {
+        match self {
+            Self::ImportedSchedules
+            | Self::JudgeLinkOverrides { .. }
+            | Self::GradeScoreBaseline { .. } => true,
+            Self::ScheduleImport { .. }
+            | Self::MaskedProfile
+            | Self::DisplayProfile
+            | Self::YgdkRecordsSelection
+            | Self::YgdkRecords { .. }
+            | Self::EvaluationCurrent
+            | Self::LibBookLibraries { .. }
+            | Self::LibBookAreas { .. }
+            | Self::LibBookAreaDetail { .. }
+            | Self::LibBookSeats { .. }
+            | Self::LibBookBookings { .. }
+            | Self::ScheduleToday { .. }
+            | Self::ScheduleWeek { .. }
+            | Self::CgyySites
+            | Self::CgyyPurposes
+            | Self::CgyyDay { .. }
+            | Self::CgyyOrders { .. }
+            | Self::CgyyDetail { .. }
+            | Self::BykcProfile
+            | Self::BykcCourses { .. }
+            | Self::BykcDetail { .. }
+            | Self::BykcChosen
+            | Self::BykcStatistics
+            | Self::ScheduleTerms
+            | Self::ExamTerms
+            | Self::ScheduleWeeks { .. }
+            | Self::Exams { .. }
+            | Self::Grades { .. }
+            | Self::GradesOverview
+            | Self::Classrooms { .. }
+            | Self::SigninToday { .. }
+            | Self::SpocSelection
+            | Self::SpocTerm { .. }
+            | Self::SpocPage { .. }
+            | Self::SpocDetail { .. }
+            | Self::YgdkOverviewSelection { .. }
+            | Self::YgdkOverviewPeriod { .. }
+            | Self::JudgeCourses
+            | Self::JudgeCourseReview { .. }
+            | Self::JudgeAssignments { .. }
+            | Self::JudgeSummaries { .. }
+            | Self::JudgeDetail { .. }
+            | Self::CampusProfile
+            | Self::CampusMetrics
+            | Self::NetworkUsage
+            | Self::FinanceIncomes => false,
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn watermark_tags(&self) -> Vec<String> {
+        match self {
+            Self::BykcProfile
+            | Self::BykcCourses { .. }
+            | Self::BykcChosen
+            | Self::BykcStatistics => {
+                vec!["__bykc:lists".into()]
+            }
+            Self::BykcDetail { course_id } => vec![format!("__bykc:detail:{course_id}")],
+            Self::LibBookBookings { .. } => vec!["__libbook:bookings".into()],
+            Self::LibBookLibraries { day } => vec![
+                "__libbook:all".into(),
+                format!("__libbook:day:{day}"),
+                format!("__libbook:day_only:{day}"),
+            ],
+            Self::LibBookAreas { day, .. } => vec![
+                "__libbook:all".into(),
+                format!("__libbook:day:{day}"),
+                format!("__libbook:day_only:{day}"),
+                "__libbook:areas_any".into(),
+            ],
+            Self::LibBookAreaDetail { area_id } => vec![
+                "__libbook:all".into(),
+                format!("__libbook:area:{area_id}"),
+                format!("__libbook:area_only:{area_id}"),
+                "__libbook:areas_any".into(),
+            ],
+            Self::LibBookSeats { area_id, day, .. } => vec![
+                "__libbook:all".into(),
+                format!("__libbook:day:{day}"),
+                format!("__libbook:area:{area_id}"),
+                format!("__libbook:area_day:{area_id}:{day}"),
+            ],
+            Self::CgyyOrders { .. } => vec!["__cgyy:orders".into()],
+            Self::CgyyDetail { order_id } => {
+                vec![
+                    "__cgyy:details_all".into(),
+                    format!("__cgyy:order:{order_id}"),
+                ]
+            }
+            Self::CgyyDay { site_id, date } => vec![
+                "__cgyy:days_all".into(),
+                format!("__cgyy:site:{site_id}"),
+                format!("__cgyy:date:{date}"),
+                format!("__cgyy:site_date:{site_id}:{date}"),
+            ],
+            Self::YgdkRecordsSelection
+            | Self::YgdkOverviewSelection { .. }
+            | Self::YgdkOverviewPeriod { .. } => vec!["__ygdk:overview".into()],
+            Self::YgdkRecords { classify_id, .. } => {
+                vec![format!("__ygdk:classify:{classify_id}")]
+            }
+            Self::SpocSelection | Self::SpocTerm { .. } | Self::SpocPage { .. } => {
+                vec!["__spoc:lists".into()]
+            }
+            Self::SpocDetail { assignment_id } => vec![format!("__spoc:detail:{assignment_id}")],
+            Self::SigninToday { .. }
+            | Self::EvaluationCurrent
+            | Self::CgyySites
+            | Self::CgyyPurposes
+            | Self::ImportedSchedules
+            | Self::ScheduleImport { .. }
+            | Self::MaskedProfile
+            | Self::DisplayProfile
+            | Self::ScheduleToday { .. }
+            | Self::ScheduleWeek { .. }
+            | Self::ScheduleTerms
+            | Self::ExamTerms
+            | Self::ScheduleWeeks { .. }
+            | Self::Exams { .. }
+            | Self::Grades { .. }
+            | Self::GradesOverview
+            | Self::GradeScoreBaseline { .. }
+            | Self::JudgeLinkOverrides { .. }
+            | Self::Classrooms { .. }
+            | Self::JudgeCourses
+            | Self::JudgeCourseReview { .. }
+            | Self::JudgeAssignments { .. }
+            | Self::JudgeSummaries { .. }
+            | Self::JudgeDetail { .. }
+            | Self::CampusProfile
+            | Self::CampusMetrics
+            | Self::NetworkUsage
+            | Self::FinanceIncomes => Vec::new(),
+        }
     }
 }
 

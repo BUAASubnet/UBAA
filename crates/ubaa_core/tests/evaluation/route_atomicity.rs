@@ -8,7 +8,7 @@ fn expected_route_mismatch_is_rejected_before_http() {
     save_both_routes(&store);
     let direct_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_calls = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         CountingTransport(Arc::clone(&direct_calls)),
         CountingTransport(Arc::clone(&webvpn_calls)),
         store,
@@ -58,7 +58,7 @@ fn empty_or_duplicate_targets_are_rejected_before_route_or_http() {
         save_both_routes(&store);
         let direct_calls = Arc::new(AtomicUsize::new(0));
         let webvpn_calls = Arc::new(AtomicUsize::new(0));
-        let mut client = UbaaClient::with_routing(
+        let client = UbaaClient::with_routing(
             CountingTransport(Arc::clone(&direct_calls)),
             CountingTransport(Arc::clone(&webvpn_calls)),
             store,

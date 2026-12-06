@@ -191,11 +191,7 @@ impl ScheduleImport {
     }
 }
 impl UbaaClient {
-    fn rebind_schedule_import_route(
-        &mut self,
-        plan: &mut ScheduleImport,
-        resolution: RouteResolution,
-    ) {
+    fn rebind_schedule_import_route(&self, plan: &mut ScheduleImport, resolution: RouteResolution) {
         if plan.resolution.mode != resolution.mode {
             let owner = self.runtime_for(resolution.mode).feature_state();
             plan.owner = Arc::downgrade(&owner);
@@ -210,7 +206,7 @@ impl UbaaClient {
     /// # Errors
     /// 参数、本地仓库、身份或所需路线恢复失败时不创建计划。
     pub async fn begin_schedule_import(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         term: &str,
     ) -> Result<ScheduleImport, OfflineReadError> {
@@ -242,7 +238,7 @@ impl UbaaClient {
             resolution,
             generation: owner.lifecycle_generation(),
             owner: Arc::downgrade(&owner),
-            route_generation: self.route_generation,
+            route_generation: self.route_generation.load(Ordering::Acquire),
             cache: cache.clone(),
             ticket,
             term: term.into(),
@@ -257,14 +253,14 @@ impl UbaaClient {
             cancellation: ScheduleImportCancellation(Arc::new(AtomicBool::new(false))),
         })
     }
-    fn validate_schedule_import(&mut self, plan: &ScheduleImport) -> Result<(), OfflineReadError> {
+    fn validate_schedule_import(&self, plan: &ScheduleImport) -> Result<(), OfflineReadError> {
         self.guard_latest_routed().map_err(OfflineReadError::Read)?;
         let owner = self.runtime_for(plan.resolution.mode).feature_state();
         if plan.finished
             || plan.cancellation.0.load(Ordering::Acquire)
             || !Weak::ptr_eq(&Arc::downgrade(&owner), &plan.owner)
             || owner.lifecycle_generation() != plan.generation
-            || self.route_generation != plan.route_generation
+            || self.route_generation.load(Ordering::Acquire) != plan.route_generation
         {
             return Err(OfflineReadError::Cache(CacheError::Superseded));
         }
@@ -276,7 +272,7 @@ impl UbaaClient {
     /// 取消、同仓库请求替代、路线或会话变化、学校失败或元数据不完整时终止计划。
     /// 共享仓库竞争只复用已完成的快照，或补发一次已收齐的本地保存。
     pub async fn next_schedule_import(
-        &mut self,
+        &self,
         plan: &mut ScheduleImport,
     ) -> Result<Routed<ScheduleImportBatch>, OfflineReadError> {
         let result = self.advance_schedule_import(plan).await;
@@ -288,7 +284,7 @@ impl UbaaClient {
         result
     }
     async fn advance_schedule_import(
-        &mut self,
+        &self,
         plan: &mut ScheduleImport,
     ) -> Result<Routed<ScheduleImportBatch>, OfflineReadError> {
         let _calendar_guard = match plan.stage {
@@ -309,7 +305,8 @@ impl UbaaClient {
                 let (resolution, result) = crate::facade::routing::read_with_fallback!(
                     self,
                     resolution,
-                    crate::features::schedule::get_terms(self.runtime_for(resolution.mode)).await
+                    crate::features::schedule::get_terms(&mut self.runtime_for(resolution.mode))
+                        .await
                 );
                 self.rebind_schedule_import_route(plan, resolution);
                 let result = self
@@ -345,7 +342,7 @@ impl UbaaClient {
                     self,
                     resolution,
                     crate::features::schedule::get_weeks_for_import(
-                        self.runtime_for(resolution.mode),
+                        &mut self.runtime_for(resolution.mode),
                         &plan.term,
                     )
                     .await
@@ -375,7 +372,7 @@ impl UbaaClient {
         })
     }
     async fn read_schedule_import_week(
-        &mut self,
+        &self,
         plan: &mut ScheduleImport,
     ) -> Result<Routed<ScheduleImportBatch>, OfflineReadError> {
         let week = plan
@@ -392,7 +389,7 @@ impl UbaaClient {
             self,
             resolution,
             crate::features::schedule::get_week_for_import(
-                self.runtime_for(resolution.mode),
+                &mut self.runtime_for(resolution.mode),
                 &plan.term,
                 week,
             )

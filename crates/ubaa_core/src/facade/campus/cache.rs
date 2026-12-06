@@ -69,7 +69,7 @@ impl UbaaClient {
     /// # Errors
     /// 原认证/业务失败保持分类；账号不符、退出和请求被替代不可降级。
     pub async fn refresh_cached_campus(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         query: CampusCacheQuery,
     ) -> Result<CampusRefresh, OfflineReadError> {
@@ -82,7 +82,8 @@ impl UbaaClient {
                 let (resolution, read) = crate::facade::routing::read_with_fallback!(
                     self,
                     resolution,
-                    crate::features::campus::get_profile(self.runtime_for(resolution.mode)).await
+                    crate::features::campus::get_profile(&mut self.runtime_for(resolution.mode))
+                        .await
                 );
                 let data = refresh
                     .read_result_async(self.finish_routed(resolution, read))
@@ -100,7 +101,8 @@ impl UbaaClient {
                 let (resolution, read) = crate::facade::routing::read_with_fallback!(
                     self,
                     resolution,
-                    crate::features::campus::get_usage(self.runtime_for(resolution.mode)).await
+                    crate::features::campus::get_usage(&mut self.runtime_for(resolution.mode))
+                        .await
                 );
                 let data = refresh
                     .read_result_async(self.finish_routed(resolution, read))
@@ -122,7 +124,8 @@ impl UbaaClient {
                 let (resolution, read) = crate::facade::routing::read_with_fallback!(
                     self,
                     resolution,
-                    crate::features::campus::get_metrics(self.runtime_for(resolution.mode)).await
+                    crate::features::campus::get_metrics(&mut self.runtime_for(resolution.mode))
+                        .await
                 );
                 let online = refresh
                     .read_result_async(self.finish_routed(resolution, read))

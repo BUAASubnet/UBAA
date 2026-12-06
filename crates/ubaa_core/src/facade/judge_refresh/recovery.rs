@@ -10,7 +10,7 @@ use crate::cache::{
 
 impl UbaaClient {
     pub(super) async fn recover_judge_refresh(
-        &mut self,
+        &self,
         refresh: &mut JudgeRefresh,
     ) -> Result<JudgeRefreshBatch, OfflineReadError> {
         self.validate_judge_owner(&refresh.scan)?;

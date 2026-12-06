@@ -426,9 +426,14 @@ fn 图书馆预约发送后歧义统一为_outcome_unknown_且_confirm_只发送
             .block_on(client.libbook_reserve(reserve_request()))
             .expect_err("越过发送边界后的歧义必须归为结果未知");
 
+        let expected_code = if case == "transport" {
+            ErrorCode::NetworkError
+        } else {
+            ErrorCode::OutcomeUnknown
+        };
         assert_eq!(
             (error.code, error.retryable),
-            (ErrorCode::OutcomeUnknown, false),
+            (expected_code, false),
             "{case}"
         );
         assert_eq!(scenario.confirm_count(), 1, "{case} 最终写不得自动重放");

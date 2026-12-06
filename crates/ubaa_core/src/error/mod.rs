@@ -85,6 +85,8 @@ pub struct UbaaError {
     auth_diagnostic: Option<AuthDiagnostic>,
     #[serde(skip)]
     private_display_message: Option<String>,
+    #[serde(skip)]
+    zero_byte_connect: bool,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -161,16 +163,7 @@ impl UbaaError {
         .with_http_status(status)
     }
 
-    pub(crate) fn write_unattempted() -> Self {
-        Self::new(
-            ErrorCode::NetworkError,
-            ErrorKind::Network,
-            false,
-            "未尝试：前一项结果待核对，本批次已停止",
-        )
-        .with_diagnostic("write", "operation_not_attempted")
-    }
-
+    #[cfg(test)]
     pub(crate) fn campus_network_write_unknown(status: u16) -> Self {
         Self::new(
             ErrorCode::OutcomeUnknown,
@@ -184,6 +177,16 @@ impl UbaaError {
 
     pub(crate) fn is_campus_network_required(&self) -> bool {
         self.diagnostic.reason.as_deref() == Some("campus_network_required")
+    }
+
+    pub(crate) fn with_zero_byte_connect_failure(mut self) -> Self {
+        self.zero_byte_connect = true;
+        self
+    }
+
+    #[must_use]
+    pub(crate) const fn is_zero_byte_connect_failure(&self) -> bool {
+        self.zero_byte_connect
     }
 
     pub(crate) fn facade_retryable(&self) -> bool {
@@ -326,6 +329,10 @@ impl UbaaError {
             )
             .with_diagnostic("network", "network_revision_changed")
         }
+    }
+
+    pub(crate) fn network_error(message: impl Into<String>) -> Self {
+        Self::new(ErrorCode::NetworkError, ErrorKind::Network, true, message)
     }
 
     /// 本机换网取消，与学校认证失败区分。
@@ -551,6 +558,7 @@ impl UbaaError {
             cause: None,
             auth_diagnostic: None,
             private_display_message: None,
+            zero_byte_connect: false,
         }
     }
 

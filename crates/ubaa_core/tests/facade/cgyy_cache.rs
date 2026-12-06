@@ -112,7 +112,7 @@ impl HttpTransport for CacheTransport {
 #[tokio::test]
 async fn 同账号研讨室场馆订单和页号独立且失效不删另一场馆和订单() {
     let root = test_root("cgyy-cache-query-source");
-    let (mut client, cache, _) = setup(&root);
+    let (client, cache, _) = setup(&root);
     let day = |site_id| CgyyCacheQuery::Day {
         site_id,
         date: "2026-03-29".into(),
@@ -281,7 +281,7 @@ fn 研讨室五范围持久化且错日期与失败不覆盖() {
 #[test]
 fn 用途静态回退不替代动态完整记录且首次回退标部分() {
     let root = test_root("cgyy-cache-fallback");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -401,7 +401,7 @@ fn check_replacement(
 #[test]
 fn 订单缓存不接收错页和缺集合且非首页空页沿请求回退() {
     let root = test_root("cgyy-cache-page-scope");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

@@ -75,6 +75,7 @@ where
         ) -> SpocOperationFuture<'a, T>
         + Send,
 {
+    crate::features::require_session(runtime)?;
     let credential = ensure_credential(runtime, false).await?;
     match operation(runtime, &credential).await {
         Err(error) if is_authentication_error(&error) => {
@@ -101,6 +102,9 @@ pub(super) async fn resolve_required_spoc_result<T>(
 ) -> crate::error::Result<T> {
     match result {
         Err(error) if is_authentication_error(&error) => {
+            if !runtime.has_local_session() {
+                return Err(error);
+            }
             resolve_spoc_business_authentication_failure(runtime).await
         }
         result => result,

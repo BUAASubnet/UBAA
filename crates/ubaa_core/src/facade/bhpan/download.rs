@@ -12,7 +12,7 @@ impl UbaaClient {
     /// # Errors
     /// 空选择、混合授权、回收站目标或授权结构错误时失败。
     pub(super) async fn bhpan_download_authorization(
-        &mut self,
+        &self,
         handles: &[String],
         name: &str,
     ) -> Result<(Vec<u8>, bool, Option<u64>)> {
@@ -20,10 +20,13 @@ impl UbaaClient {
         if handles.is_empty() {
             return Err(UbaaError::invalid_input("请选择下载目标"));
         }
-        let items = handles
-            .iter()
-            .map(|h| self.bhpan.item(h))
-            .collect::<Result<Vec<_>>>()?;
+        let items = {
+            let bhpan = self.lock_bhpan();
+            handles
+                .iter()
+                .map(|h| bhpan.item(h))
+                .collect::<Result<Vec<_>>>()?
+        };
         let first = &items[0];
         if items.iter().any(|i| {
             i.scope == BhpanScope::Recycle || i.scope != first.scope || i.context != first.context
@@ -59,8 +62,9 @@ impl UbaaClient {
                 json!({"docid":first.item.id,"authtype":"QUERY_STRING"}),
             )
         };
+        let mut rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
         let bytes = wire::api(
-            &mut self.direct_runtime,
+            &mut rt,
             &token,
             HttpMethod::Post,
             &format!("{}/file/{path}", wire::EFAST),
@@ -80,7 +84,7 @@ impl UbaaClient {
     /// # Errors
     /// 目标、授权或结构不支持时返回稳定错误。
     pub async fn bhpan_download_preparation(
-        &mut self,
+        &self,
         handles: &[String],
         name: &str,
     ) -> Result<crate::domain::bhpan::BhpanDownloadPreparation> {

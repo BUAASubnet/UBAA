@@ -13,7 +13,7 @@ fn keys() -> Vec<JudgeAssignmentKey> {
 
 #[test]
 fn 批量详情逐项保存且只读目标课程_重开后可离线访问() {
-    let (root, mut client, cache, transport) = setup("judge-batch-persistence");
+    let (root, client, cache, transport) = setup("judge-batch-persistence");
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -76,7 +76,7 @@ fn 批量详情逐项保存且只读目标课程_重开后可离线访问() {
 #[test]
 fn 批量清理退出取消与较新同目标读取阻止后续请求() {
     for action in ["clear", "logout", "cancel", "newer"] {
-        let (root, mut client, cache, transport) = setup(&format!("judge-details-{action}"));
+        let (root, client, cache, transport) = setup(&format!("judge-details-{action}"));
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -103,7 +103,7 @@ fn 批量清理退出取消与较新同目标读取阻止后续请求() {
 
 #[test]
 fn 批量详情在途清理拒绝迟到内容写回() {
-    let (root, mut client, cache, transport) = setup("judge-details-late");
+    let (root, client, cache, transport) = setup("judge-details-late");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -131,7 +131,7 @@ fn 批量详情在途清理拒绝迟到内容写回() {
 
 #[test]
 fn 批量学校失败保留旧完整详情且不写聚合摘要() {
-    let (root, mut client, cache, transport) = setup("judge-details-preserve");
+    let (root, client, cache, transport) = setup("judge-details-preserve");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -184,7 +184,7 @@ fn 批量学校失败保留旧完整详情且不写聚合摘要() {
 
 #[test]
 fn 批量缓存容量失败仍交付完整在线详情() {
-    let (root, mut client, cache, _) = setup("judge-details-capacity");
+    let (root, client, cache, _) = setup("judge-details-capacity");
     drop(cache);
     let cache = OfflineCache::open(
         &root,

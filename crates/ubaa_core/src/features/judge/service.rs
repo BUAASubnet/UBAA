@@ -18,7 +18,7 @@ const DETAIL_TTL: Duration = Duration::from_mins(2);
 const BUSINESS_REACTIVATION_LIMIT: usize = 3;
 
 async fn activate(runtime: &mut crate::runtime::ClientRuntime) -> crate::error::Result<()> {
-    runtime.judge_selected_course = None;
+    runtime.set_judge_selected_course(None);
     let response = crate::features::get_with_redirects(
         runtime,
         runtime.url(LOGIN_URL)?,
@@ -44,7 +44,7 @@ pub(super) async fn get_courses_cached(
     let mut url =
         url::Url::parse(&format!("{BASE_URL}/courselist.jsp")).map_err(|_| invalid_url())?;
     url.query_pairs_mut().append_pair("courseID", "0");
-    runtime.judge_selected_course = None;
+    runtime.set_judge_selected_course(None);
     let response = get_html(runtime, runtime.url(url.as_str())?, None).await?;
     let html = crate::features::body(&response);
     let courses = tokio::task::spawn_blocking(move || parse_courses(&html))
@@ -181,24 +181,24 @@ pub(super) async fn get_detail_cached(
     Ok(detail)
 }
 
-pub(super) async fn select_course(
+pub(crate) async fn select_course(
     runtime: &mut crate::runtime::ClientRuntime,
     course: &str,
 ) -> crate::error::Result<()> {
     let generation = runtime.feature_state().judge.generation();
     if runtime
-        .judge_selected_course
+        .judge_selected_course()
         .as_ref()
         .is_some_and(|(owner, selected)| *owner == generation && selected == course)
     {
         return Ok(());
     }
-    runtime.judge_selected_course = None;
+    runtime.set_judge_selected_course(None);
     let mut url =
         url::Url::parse(&format!("{BASE_URL}/courselist.jsp")).map_err(|_| invalid_url())?;
     url.query_pairs_mut().append_pair("courseID", course);
     get_html(runtime, runtime.url(url.as_str())?, None).await?;
-    runtime.judge_selected_course = Some((generation, course.to_owned()));
+    runtime.set_judge_selected_course(Some((generation, course.to_owned())));
     Ok(())
 }
 
@@ -213,7 +213,7 @@ async fn ensure_worker_activated(
     Ok(())
 }
 
-pub(super) fn judge_headers() -> &'static [(&'static str, &'static str)] {
+pub(crate) fn judge_headers() -> &'static [(&'static str, &'static str)] {
     &[
         (
             "Accept",
@@ -238,12 +238,12 @@ async fn request_html(
             Ok(response)
         });
     if result.is_err() {
-        runtime.judge_selected_course = None;
+        runtime.set_judge_selected_course(None);
     }
     result
 }
 
-pub(super) fn check_judge_response(
+pub(crate) fn check_judge_response(
     response: &crate::ports::HttpResponse,
 ) -> crate::error::Result<()> {
     let direct_url = crate::connection::from_webvpn_url(&response.final_url)
@@ -276,10 +276,10 @@ async fn get_html(
             request_html(runtime, runtime.url(select_url.as_str())?)
                 .await
                 .map(|_| {
-                    runtime.judge_selected_course = Some((
+                    runtime.set_judge_selected_course(Some((
                         runtime.feature_state().judge.generation(),
                         course.to_owned(),
-                    ));
+                    )));
                 })
         } else {
             Ok(())

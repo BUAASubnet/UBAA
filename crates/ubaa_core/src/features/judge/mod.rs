@@ -10,7 +10,7 @@ mod calendar;
 pub(crate) mod parallel;
 mod parser;
 pub(crate) mod scan;
-mod service;
+pub(crate) mod service;
 
 #[cfg(test)]
 mod tests;

@@ -12,26 +12,37 @@ use crate::error::UbaaError;
 use crate::ports::diagnostics::DiagnosticAttempt;
 use crate::upstream::interactive_auth::ImageCaptchaPage;
 
-pub(crate) struct InteractiveAuthState {
+pub(crate) struct InteractiveAuthController {
     pub(crate) cancellation: InteractiveLoginCancellation,
-    pub(crate) context: Option<InteractiveContext>,
-    pub(crate) current_login: Option<InteractiveLoginHandle>,
-    pub(crate) pending_diagnostics: Option<Box<PendingLoginDiagnostics>>,
-    pub(crate) clock: Arc<dyn Fn() -> Instant + Send + Sync>,
-    pub(crate) next_challenge: u64,
+    pub(crate) inner: tokio::sync::Mutex<InteractiveAuthState>,
+    pub(crate) clock: std::sync::RwLock<Arc<dyn Fn() -> Instant + Send + Sync>>,
 }
 
-impl Default for InteractiveAuthState {
+impl Default for InteractiveAuthController {
     fn default() -> Self {
         Self {
             cancellation: InteractiveLoginCancellation::default(),
-            context: None,
-            current_login: None,
-            pending_diagnostics: None,
-            clock: Arc::new(Instant::now),
-            next_challenge: 0,
+            inner: tokio::sync::Mutex::new(InteractiveAuthState::default()),
+            clock: std::sync::RwLock::new(Arc::new(Instant::now)),
         }
     }
+}
+
+impl InteractiveAuthController {
+    pub(crate) fn now(&self) -> Instant {
+        (self
+            .clock
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner))()
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct InteractiveAuthState {
+    pub(crate) context: Option<InteractiveContext>,
+    pub(crate) current_login: Option<InteractiveLoginHandle>,
+    pub(crate) pending_diagnostics: Option<Box<PendingLoginDiagnostics>>,
+    pub(crate) next_challenge: u64,
 }
 
 pub(crate) struct PendingLoginDiagnostics {

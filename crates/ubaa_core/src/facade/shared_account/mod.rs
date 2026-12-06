@@ -237,6 +237,10 @@ pub struct ClientCloseControl {
     pub(crate) webvpn: Arc<AtomicBool>,
 }
 impl ClientCloseControl {
+    pub(crate) fn new_with_shared(direct: Arc<AtomicBool>, webvpn: Arc<AtomicBool>) -> Self {
+        Self { direct, webvpn }
+    }
+
     /// 同步撤销本客户端的未发送请求；已发送请求保留结果未知语义。
     pub fn close(&self) {
         self.direct.store(true, Ordering::SeqCst);

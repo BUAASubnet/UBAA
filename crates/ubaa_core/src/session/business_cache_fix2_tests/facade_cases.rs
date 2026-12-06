@@ -26,7 +26,7 @@ async fn 修复二_交互准备后取消时两条路线已清空() {
         write_route(&observer, route);
     }
     let before = document(&path);
-    let mut client = client(
+    let client = client(
         &store,
         Sso {
             interactive_pending: true,
@@ -62,7 +62,7 @@ async fn 修复三_发现冲突和冲突终态不修改旁车() {
     let b = cache(&path);
     b.invalidate(Invalidation::RevokeAll).unwrap();
     write_route(&b, ConnectionMode::Direct);
-    let mut a = client(&store, transport(ACCOUNT));
+    let a = client(&store, transport(ACCOUNT));
     a.auth_status().await.unwrap();
     drop(a.fork_parallel_readonly().unwrap());
     let snapshot = store.load_dual_versioned().unwrap().snapshot.unwrap();
@@ -104,7 +104,7 @@ async fn 修复三_注销发出后才产生的双槽冲突不再次清理旁车(
             Ok(())
         })
     };
-    let mut a = client(
+    let a = client(
         &store,
         Sso {
             replace_on_logout: Some(replacement),
@@ -125,7 +125,7 @@ async fn 修复三_注销发出后才产生的双槽冲突不再次清理旁车(
 async fn 修复三_注销在入口发现冲突时保持旁车原样() {
     let path = root("logout-entry-conflict");
     let store = signed_in(&path);
-    let mut a = client(&store, transport(ACCOUNT));
+    let a = client(&store, transport(ACCOUNT));
     a.auth_status().await.unwrap();
     let b = cache(&path);
     write_route(&b, ConnectionMode::Direct);
@@ -149,7 +149,7 @@ async fn 修复三_首个远端注销请求处取消时墓碑已生效() {
     write_route(&b, ConnectionMode::WebVpn);
     let before = document(&path);
     let entered = Arc::new(tokio::sync::Notify::new());
-    let mut a = client(
+    let a = client(
         &store,
         Sso {
             logout_entered: Some(Arc::clone(&entered)),

@@ -127,7 +127,7 @@ fn client(script: Script) -> (UbaaClient, crate::test_tmp::TestTempDir) {
     let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_bhpan").unwrap();
     let mut config = RouteConfig::default();
     config.replace_default_policy(RoutePolicy::Direct);
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         script,
         Script::default(),
         FileSessionStore::new(&root).unwrap(),
@@ -136,11 +136,14 @@ fn client(script: Script) -> (UbaaClient, crate::test_tmp::TestTempDir) {
     )
     .unwrap();
     client
-        .direct_runtime
+        .runtime_for(ConnectionMode::Direct)
         .refresh_authentication(&mut || {})
         .unwrap();
-    client.bhpan.binding = Some(client.bhpan_binding());
-    client.bhpan.token = Some(SecretValue::new("personal-fixture"));
+    {
+        let mut bhpan = client.lock_bhpan();
+        bhpan.binding = Some(client.bhpan_binding());
+        bhpan.token = Some(SecretValue::new("personal-fixture"));
+    }
     (client, root)
 }
 pub(super) fn item(client: &mut UbaaClient, scope: BhpanScope) -> BhpanItem {
@@ -159,7 +162,7 @@ fn item_with_root(
     scope: BhpanScope,
     root_kind: crate::domain::bhpan::BhpanRootKind,
 ) -> BhpanItem {
-    client.bhpan.publish(Authority {
+    client.lock_bhpan().publish(Authority {
         item: parse::Item {
             id: "gns://fixture/target".into(),
             name: "目录".into(),
@@ -182,7 +185,7 @@ fn 目录请求与字段解析保持来源语义() {
         script.add(HttpMethod::Get,"/api/efast/v1/owned-doc-lib",None,r#"[{"id":"gns://fixture/target","name":"个人"}]"#.as_bytes());
         script.add(HttpMethod::Post,"/api/efast/v1/dir/list",Some(json!({"by":"name","docid":"gns://fixture/target","sort":"asc"})),
             br#"{"dirs":[],"files":[{"docid":"gns://fixture/file","name":"notes.txt","size":12,"modified":1700000000123456}]}"#);
-        let (mut client,root) = client(script.clone());
+        let (client,root) = client(script.clone());
         let personal = client.bhpan_personal_root().await.unwrap();
         let page = client.bhpan_list(&personal.items[0].handle).await.unwrap();
         assert_eq!(page.range,BhpanListRange::Unknown);
@@ -220,7 +223,7 @@ fn 写确认消费一次且网络响应丢失保持结果未知() {
             .bhpan_commit_write(&prepared.handle)
             .await
             .unwrap_err();
-        assert_eq!(error.code, ErrorCode::OutcomeUnknown);
+        assert_eq!(error.code, ErrorCode::NetworkError);
         assert!(!error.retryable);
         assert_eq!(
             client
@@ -279,7 +282,9 @@ fn 退出或路线变化后旧句柄不能发出业务请求() {
             })
             .await
             .unwrap();
-        client.route_generation += 1;
+        client
+            .route_generation
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         // 路线代次变化时旧确认须在认证请求前拒绝。
         assert!(client.bhpan_commit_write(&p.handle).await.is_err());
         client.clear_all_memory();
@@ -334,7 +339,7 @@ fn 同客户端账号变化后旧确认不能提交() {
             .await
             .unwrap();
         client
-            .direct_runtime
+            .runtime_for(ConnectionMode::Direct)
             .remember_account_name(Some("different-fixture-account"));
         assert!(client.bhpan_commit_write(&p.handle).await.is_err());
         script.done();
@@ -353,9 +358,9 @@ fn 显式授权请求不会附带个人会话cookie() {
             None,
             b"[]",
         );
-        let (mut client, root) = client(script.clone());
+        let (client, root) = client(script.clone());
         client
-            .direct_runtime
+            .runtime_for(ConnectionMode::Direct)
             .set_scoped_cookie(
                 "client.oauth2_token=personal-cookie; Path=/; Secure",
                 wire::ORIGIN,
@@ -443,7 +448,7 @@ fn 秒传成功与响应丢失分别记账且不重放() {
             let (mut client,root)=client(script.clone());let parent=item(&mut client,BhpanScope::Personal);let path=root.join("upload.fixture");std::fs::write(&path,b"hello").unwrap();let transfer=super::BhpanTransfer::new();
             let p=client.bhpan_prepare_fast_upload(&parent.handle,path,"notes.txt",transfer.clone()).await.unwrap();
             let result=client.bhpan_commit_write(&p.handle).await;
-            if lost {assert_eq!(result.unwrap_err().code,ErrorCode::OutcomeUnknown);assert_eq!(transfer.progress().phase,BhpanTransferPhase::OutcomeUnknown);}
+            if lost {assert_eq!(result.unwrap_err().code,ErrorCode::NetworkError);assert_eq!(transfer.progress().phase,BhpanTransferPhase::Failed);}
             else {assert!(result.is_ok());assert_eq!(transfer.progress().phase,BhpanTransferPhase::Completed);}
             assert!(client.bhpan_commit_write(&p.handle).await.is_err());script.done();drop(client);std::fs::remove_dir_all(root).unwrap();
         }
@@ -553,8 +558,11 @@ fn 重复刷新同一对象不会累积旧目标或旧分享() {
     for _ in 0..100 {
         item(&mut client, BhpanScope::Personal);
     }
-    assert_eq!(client.bhpan.items.len(), 1);
-    assert_eq!(client.bhpan.item(&first.handle).unwrap().item.name, "目录");
+    assert_eq!(client.lock_bhpan().items.len(), 1);
+    assert_eq!(
+        client.lock_bhpan().item(&first.handle).unwrap().item.name,
+        "目录"
+    );
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
 }

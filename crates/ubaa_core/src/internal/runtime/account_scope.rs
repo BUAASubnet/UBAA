@@ -7,6 +7,7 @@ use crate::session::business_cache::{BusinessMaterial, BusinessScope};
 impl ClientRuntime {
     pub(crate) fn campus_preference(&self) -> CampusPreference {
         *self
+            .shared
             .campus_preference
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -16,7 +17,7 @@ impl ClientRuntime {
         self.feature_state().cached_detected_campus()
     }
 
-    pub(crate) fn scope_account_name(&self) -> Option<&str> {
+    pub(crate) fn scope_account_name(&self) -> Option<String> {
         self.scope_is_current()
             .then(|| self.account_name())
             .flatten()
@@ -44,10 +45,16 @@ impl ClientRuntime {
         &self,
         account: &str,
     ) -> (Option<StudentKind>, Option<CampusArea>) {
-        if !self.has_local_session() || self.account_name() != Some(account) {
+        if !self.has_local_session() || self.account_name().as_deref() != Some(account) {
             return (None, None);
         }
-        let (Some(cache), Ok(now)) = (&self.business_sessions, now_seconds_at(self.now())) else {
+        let cache = self
+            .shared
+            .business_sessions
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let (Some(cache), Ok(now)) = (cache, now_seconds_at(self.now())) else {
             return (None, None);
         };
         let (_, seeds) = cache.seeds(account, self.mode(), now);
@@ -70,11 +77,12 @@ impl ClientRuntime {
 
     pub(crate) fn effective_campus(&self) -> CampusArea {
         let mut scope = self.account_scope();
+        let account = self.scope_account_name();
         scope.detected_campus = scope
             .detected_campus
-            .or_else(|| detect_campus(None, self.scope_account_name()));
+            .or_else(|| detect_campus(None, account.as_deref()));
         if scope.detected_campus.is_none()
-            && let Some(account) = self.scope_account_name()
+            && let Some(account) = account.as_deref()
         {
             scope.detected_campus = self.cached_business_account_scope(account).1;
         }

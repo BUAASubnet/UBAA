@@ -32,8 +32,8 @@ pub(crate) async fn read_user_info(
     clear_workflow: &mut (dyn FnMut() + Send),
 ) -> Result<(UserProfile, DiagnosticAttempt)> {
     let attempt = runtime
-        .diagnostics
-        .pending(runtime.diagnostics.generation());
+        .diagnostics()
+        .pending(runtime.diagnostics().generation());
     let profile = attempt
         .scope(request_user_info(runtime, clear_workflow))
         .await?;

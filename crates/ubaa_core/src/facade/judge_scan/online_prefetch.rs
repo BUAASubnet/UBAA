@@ -4,13 +4,13 @@ use crate::features::judge::parallel::PreparedDetail;
 
 impl UbaaClient {
     pub(super) async fn prepare_online_judge_details(
-        &mut self,
+        &self,
         plan: &mut JudgeOnlineScan,
     ) -> Result<Option<PreparedDetail>, OfflineReadError> {
         let mut prepared = plan.cursor.take_prepared();
         if prepared.is_none() {
             let network = self.network_control();
-            let runtime = self.runtime_for(plan.resolution.mode);
+            let mut runtime = self.runtime_for(plan.resolution.mode);
             let state = runtime.feature_state();
             let assignments: Vec<_> = plan
                 .cursor
@@ -20,6 +20,7 @@ impl UbaaClient {
                 .take_while(|a| !plan.cursor.has_prepared(a) && !plan.reusable_detail(&state, a))
                 .cloned()
                 .collect();
+            drop(state);
             if assignments.len() >= 2 {
                 let results = network
                     .run_read(
@@ -28,10 +29,13 @@ impl UbaaClient {
                             && plan.resolution.policy == crate::domain::RoutePolicy::Auto
                             && plan.resolution.diagnostic.network
                                 == crate::connection::NetworkState::OffCampus,
-                        Box::pin(crate::features::judge::parallel::read_same_course_details(
-                            runtime,
-                            &assignments,
-                        )),
+                        Box::pin(async move {
+                            crate::features::judge::parallel::read_same_course_details(
+                                &mut runtime,
+                                &assignments,
+                            )
+                            .await
+                        }),
                     )
                     .await
                     .map_err(|error| {

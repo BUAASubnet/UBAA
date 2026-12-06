@@ -29,7 +29,7 @@ impl UbaaClient {
     /// 原认证/业务失败保持分类；账号不符、退出、清理和已失效的本机任务终止读取。
     /// 同范围的仓库竞争可复用持久结果，或仅重试一次已收齐内容的本地保存。
     pub async fn refresh_cached_evaluation(
-        &mut self,
+        &self,
         cache: &OfflineCache,
     ) -> Result<EvaluationRefresh, OfflineReadError> {
         let mut plan = self.begin_evaluation_scan(Some(cache), None).await?;

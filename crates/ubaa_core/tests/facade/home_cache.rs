@@ -158,7 +158,7 @@ fn setup(
 fn 首页缓存保留实时资格但持久内容不可恢复资格且日期等于请求日期() {
     let root = test_root("home-cache-complete");
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let (mut client, cache) = setup(
+    let (client, cache) = setup(
         &root,
         HomeTransport {
             mode: Arc::new(AtomicUsize::new(0)),
@@ -207,7 +207,7 @@ fn 首页缓存保留实时资格但持久内容不可恢复资格且日期等�
 fn 首页可选步骤失败不能覆盖原完整缓存() {
     let root = test_root("home-cache-partial");
     let mode = Arc::new(AtomicUsize::new(0));
-    let (mut client, cache) = setup(
+    let (client, cache) = setup(
         &root,
         HomeTransport {
             mode: mode.clone(),
@@ -308,7 +308,7 @@ fn 首页可选步骤失败不能覆盖原完整缓存() {
 fn spoc_错页必须拒绝且缺少分页观察不能清空完整快照() {
     let root = test_root("spoc-observed-scope");
     let mode = Arc::new(AtomicUsize::new(0));
-    let (mut client, cache) = setup(
+    let (client, cache) = setup(
         &root,
         HomeTransport {
             mode: mode.clone(),

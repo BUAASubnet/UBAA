@@ -38,7 +38,7 @@ async fn prepared_existing_session_is_consumed_without_reentering_sso() {
         std::process::id()
     ));
     let _ = std::fs::remove_dir_all(&root);
-    let mut client = UbaaClient::with_transports(
+    let client = UbaaClient::with_transports(
         direct_transport,
         webvpn_transport,
         FileSessionStore::new(&root).unwrap(),

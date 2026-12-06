@@ -13,18 +13,22 @@ use crate::error::{ErrorCode, Result, UbaaError};
 use crate::features::cloud_print::{self, auth, read};
 use crate::runtime::ClientRuntime;
 
+use super::command_executor::WriteCommandSpec;
 use super::routing::read_with_fallback;
 use super::{Routed, RoutedError, RoutedResult, UbaaClient, types::Operation};
+use crate::auth::tree::SubsystemKind;
+use crate::routing::domains::RouteTarget;
 
 macro_rules! print_read {
     ($client:ident, |$runtime:ident| $read:expr) => {{
         let resolution = $client.print_route().await?;
         let (resolution, result) = read_with_fallback!($client, resolution, {
             match $client.print_runtime(resolution.mode).await {
-                Ok($runtime) => {
+                Ok(mut rt) => {
+                    let $runtime = &mut rt;
                     $runtime.reset_network_observation();
                     let result = $read;
-                    $client.finish_print_read(resolution.mode, result)
+                    $client.finish_print_read(resolution.mode, result, $runtime)
                 }
                 Err(error) => Err(error),
             }
@@ -95,23 +99,24 @@ impl PrintOptions {
 }
 
 impl UbaaClient {
-    async fn print_route(&mut self) -> std::result::Result<RouteResolution, RoutedError> {
+    async fn print_route(&self) -> std::result::Result<RouteResolution, RoutedError> {
         self.resolve_operation(Operation::CloudPrint).await
     }
 
-    async fn print_runtime(&mut self, mode: ConnectionMode) -> Result<&mut ClientRuntime> {
+    async fn print_runtime(&self, mode: ConnectionMode) -> Result<ClientRuntime> {
+        let mut guard = self.cloud_print.lock().await;
         let generation = self.runtime_for(mode).authentication_generation();
         self.runtime_for(mode).ensure_primary_client()?;
-        if self.cloud_print.as_ref().is_some_and(|runtime| {
+        if guard.as_ref().is_some_and(|runtime| {
             runtime.mode() != mode
                 || runtime.authentication_revoked()
                 || runtime.authentication_generation() != generation
                 || runtime.ensure_session_revision().is_err()
         }) {
-            self.cloud_print = None;
+            *guard = None;
         }
-        if self.cloud_print.is_none() {
-            let parent = self.runtime_for(mode);
+        if guard.is_none() {
+            let mut parent = self.runtime_for(mode);
             let mut runtime = parent.fork_with_cookie_filter(|c| {
                 mode == ConnectionMode::WebVpn
                     && matches!(
@@ -128,36 +133,49 @@ impl UbaaClient {
                 })
             });
             let login = auth::login(&mut runtime, sso.as_mut()).await;
-            record_print_observation(parent, &mut runtime);
+            record_print_observation(&mut parent, &mut runtime);
             login?;
-            self.cloud_print = Some(Box::new(runtime));
+            *guard = Some(Box::new(runtime));
         }
-        Ok(self.cloud_print.as_deref_mut().expect("已建立云打印会话"))
+        Ok(guard
+            .as_ref()
+            .expect("已建立云打印会话")
+            .fork_with_cookie_filter(|_| true))
     }
 
-    fn finish_print_read<T>(&mut self, mode: ConnectionMode, result: Result<T>) -> Result<T> {
-        if let Some(mut runtime) = self.cloud_print.take() {
-            record_print_observation(self.runtime_for(mode), &mut runtime);
-            self.cloud_print = Some(runtime);
-        }
-        self.print_result(result)
-    }
-
-    fn print_result<T>(&mut self, result: Result<T>) -> Result<T> {
+    fn finish_print_read<T>(
+        &self,
+        mode: ConnectionMode,
+        result: Result<T>,
+        runtime: &mut ClientRuntime,
+    ) -> Result<T> {
+        let mut parent = self.runtime_for(mode);
+        record_print_observation(&mut parent, runtime);
         if result
             .as_ref()
             .is_err_and(|error| error.code == ErrorCode::AuthenticationRequired)
+            && let Ok(mut guard) = self.cloud_print.try_lock()
         {
-            self.cloud_print = None;
+            *guard = None;
         }
         result
     }
 
-    pub async fn cloud_print_documents(&mut self, scans: bool) -> RoutedResult<Vec<PrintDocument>> {
+    async fn clear_print_on_auth_error<T>(&self, result: Result<T>) -> Result<T> {
+        if result
+            .as_ref()
+            .is_err_and(|error| error.code == ErrorCode::AuthenticationRequired)
+        {
+            *self.cloud_print.lock().await = None;
+        }
+        result
+    }
+
+    pub async fn cloud_print_documents(&self, scans: bool) -> RoutedResult<Vec<PrintDocument>> {
         print_read!(self, |runtime| read::documents(runtime, scans).await)
     }
 
-    pub async fn cloud_print_preview(&mut self, id: &str, page: u32) -> RoutedResult<Vec<u8>> {
+    pub async fn cloud_print_preview(&self, id: &str, page: u32) -> RoutedResult<Vec<u8>> {
         print_read!(self, |runtime| async {
             let jobs = read::documents(runtime, false).await?;
             read::preview(runtime, find(&jobs, id)?, page).await
@@ -165,7 +183,7 @@ impl UbaaClient {
         .await)
     }
 
-    pub async fn cloud_print_scan(&mut self, id: &str) -> RoutedResult<Vec<u8>> {
+    pub async fn cloud_print_scan(&self, id: &str) -> RoutedResult<Vec<u8>> {
         print_read!(self, |runtime| async {
             let jobs = read::documents(runtime, true).await?;
             read::scan_download(runtime, find(&jobs, id)?).await
@@ -174,7 +192,7 @@ impl UbaaClient {
     }
 
     pub async fn cloud_print_scan_to_file(
-        &mut self,
+        &self,
         id: &str,
         output_path: &std::path::Path,
     ) -> RoutedResult<()> {
@@ -191,7 +209,7 @@ impl UbaaClient {
     }
 
     /// 并发下载同账号的扫描原件，按传入顺序合并成一个 PDF。
-    pub async fn cloud_print_scan_pdf(&mut self, ids: Vec<String>) -> RoutedResult<Vec<u8>> {
+    pub async fn cloud_print_scan_pdf(&self, ids: Vec<String>) -> RoutedResult<Vec<u8>> {
         if ids.len() < 2 {
             return Err(unrouted(UbaaError::invalid_input("请至少选择两份扫描 PDF")));
         }
@@ -200,7 +218,7 @@ impl UbaaClient {
 
     /// 并发下载并合并扫描 PDF 后直接落盘到调用方提供的路径，避免大数组跨 FFI 复制。
     pub async fn cloud_print_scan_pdf_to_file(
-        &mut self,
+        &self,
         ids: Vec<String>,
         output_path: &std::path::Path,
     ) -> RoutedResult<()> {
@@ -216,48 +234,90 @@ impl UbaaClient {
         })
     }
 
-    /// 每个目标都从当前账号的最新列表解析；结果按请求顺序返回。
+    /// 每个目标都从当前账号的最新列表解析；结果按请求顺序返回（经由 `CommandExecutor` 串行执行）。
     pub async fn cloud_print_delete(
-        &mut self,
+        &self,
         scans: bool,
         ids: Vec<String>,
     ) -> RoutedResult<Vec<Result<()>>> {
-        valid_count(ids.len()).map_err(unrouted)?;
-        let resolution = self.print_route().await?;
-        let result = async {
-            let runtime = self.print_runtime(resolution.mode).await?;
-            match read::documents(runtime, scans).await {
-                Ok(jobs) => Ok(delete_batch(runtime, &jobs, scans, &ids).await),
-                Err(error) => self.print_result(Err(error)),
-            }
+        if let Err(err) = valid_count(ids.len()) {
+            return Err(unrouted(err));
         }
-        .await;
-        routed(resolution, result)
+        self.execute_command_write_with_client(
+            WriteCommandSpec {
+                target: RouteTarget::CloudPrint,
+                subsystem: Some(SubsystemKind::CloudPrint),
+                impacts: Vec::new(),
+                extra_queries: Vec::new(),
+                singleflight_domains: &["cloud_print"],
+                resource_name: "cloud_print",
+            },
+            move |client, rt| {
+                let ids = ids.clone();
+                Box::pin(async move {
+                    let mode = rt.mode();
+                    let mut runtime = client.print_runtime(mode).await?;
+                    match read::documents(&mut runtime, scans).await {
+                        Ok(jobs) => {
+                            rt.begin_non_idempotent_operation();
+                            let out = delete_batch(&mut runtime, &jobs, scans, &ids).await;
+                            if runtime.ctx.non_idempotent_boundary_crossed {
+                                rt.ctx.non_idempotent_boundary_crossed = true;
+                            }
+                            Ok(out)
+                        }
+                        Err(error) => client.clear_print_on_auth_error(Err(error)).await,
+                    }
+                })
+            },
+        )
+        .await
     }
 
-    /// 单批最多四个文档同时上传；各请求单次发送且不复用响应 Cookie。
+    /// 单批最多四个文档同时上传；各请求单次发送且不复用响应 Cookie（经由 `CommandExecutor`）。
     pub async fn cloud_print_upload(
-        &mut self,
+        &self,
         files: Vec<PrintFile>,
         options: PrintOptions,
     ) -> RoutedResult<Vec<Result<()>>> {
-        valid_count(files.len()).map_err(unrouted)?;
-        options.validate().map_err(unrouted)?;
-        let resolution = self.print_route().await?;
-        let result = async {
-            let runtime = self.print_runtime(resolution.mode).await?;
-            Ok(upload_batch(runtime, files, options).await)
+        if let Err(err) = valid_count(files.len()).and_then(|()| options.validate()) {
+            return Err(unrouted(err));
         }
-        .await;
-        routed(resolution, result)
+        self.execute_command_write_with_client(
+            WriteCommandSpec {
+                target: RouteTarget::CloudPrint,
+                subsystem: Some(SubsystemKind::CloudPrint),
+                impacts: Vec::new(),
+                extra_queries: Vec::new(),
+                singleflight_domains: &["cloud_print"],
+                resource_name: "cloud_print",
+            },
+            move |client, rt| {
+                let files: Vec<PrintFile> = files
+                    .iter()
+                    .map(|f| PrintFile {
+                        path: f.path.clone(),
+                        name: f.name.clone(),
+                    })
+                    .collect();
+                Box::pin(async move {
+                    let mode = rt.mode();
+                    let runtime = client.print_runtime(mode).await?;
+                    rt.begin_non_idempotent_operation();
+                    rt.ctx.non_idempotent_boundary_crossed = true;
+                    Ok(upload_batch(&runtime, files, options).await)
+                })
+            },
+        )
+        .await
     }
 
-    pub async fn cloud_print_stations(&mut self) -> RoutedResult<Vec<PrintStation>> {
+    pub async fn cloud_print_stations(&self) -> RoutedResult<Vec<PrintStation>> {
         print_read!(self, |runtime| read::stations(runtime).await)
     }
 
     pub async fn cloud_print_records(
-        &mut self,
+        &self,
         begin: &str,
         end: &str,
         kind: u8,
@@ -301,9 +361,12 @@ async fn write_scan_file(output_path: &std::path::Path, bytes: Vec<u8>) -> Resul
 }
 
 fn record_print_observation(parent: &mut ClientRuntime, lane: &mut ClientRuntime) {
-    parent.reached_domains.append(&mut lane.reached_domains);
-    if let Some(domain) = lane.network_failure_domain.take() {
-        parent.network_failure_domain = Some(domain);
+    parent
+        .ctx
+        .reached_domains
+        .extend(std::mem::take(&mut lane.ctx.reached_domains));
+    if let Some(domain) = lane.ctx.network_failure_domain.take() {
+        parent.ctx.network_failure_domain = Some(domain);
     }
 }
 
@@ -371,7 +434,6 @@ async fn delete_batch(
             Ok(job) => read::delete(runtime, job, scans).await,
             Err(error) => Err(error),
         };
-        let result = runtime.finish_non_idempotent_result(result);
         let _ = runtime.take_non_idempotent_boundary_crossed();
         let skipped = result.as_ref().err().and_then(|error| {
             if error.is_campus_network_required() {
@@ -379,8 +441,6 @@ async fn delete_batch(
                     .diagnostic()
                     .status
                     .map(UbaaError::campus_network_unattempted)
-            } else if error.code == ErrorCode::OutcomeUnknown {
-                Some(UbaaError::write_unattempted())
             } else {
                 None
             }
@@ -413,7 +473,7 @@ async fn upload_batch(
                     }
                 })
                 .await;
-            (index, lane.finish_non_idempotent_result(result))
+            (index, result)
         }
     };
     let mut pending = files.into_iter().enumerate();

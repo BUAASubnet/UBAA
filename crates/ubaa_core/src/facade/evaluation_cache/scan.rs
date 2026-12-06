@@ -184,7 +184,7 @@ impl UbaaClient {
     /// # Errors
     /// 身份、会话、已关闭缓存或参数失败时不创建计划。
     pub async fn begin_evaluation_scan(
-        &mut self,
+        &self,
         cache: Option<&OfflineCache>,
         expected_identity: Option<&str>,
     ) -> Result<EvaluationScan, OfflineReadError> {
@@ -248,7 +248,9 @@ impl UbaaClient {
             resolution,
             owner: Arc::downgrade(&owner),
             generation: owner.lifecycle_generation(),
-            route_generation: self.route_generation,
+            route_generation: self
+                .route_generation
+                .load(std::sync::atomic::Ordering::Acquire),
             cancellation: EvaluationScanCancellation(Arc::new(AtomicBool::new(false))),
             cache: cache.cloned(),
             ticket: None,
@@ -262,7 +264,7 @@ impl UbaaClient {
         Ok(plan)
     }
     fn validate_evaluation_owner(
-        &mut self,
+        &self,
         plan: &mut EvaluationScan,
         before: bool,
     ) -> Result<(), OfflineReadError> {
@@ -272,7 +274,10 @@ impl UbaaClient {
             || plan.cancellation.0.load(Ordering::Acquire)
             || !Weak::ptr_eq(&Arc::downgrade(&owner), &plan.owner)
             || owner.lifecycle_generation() != plan.generation
-            || self.route_generation != plan.route_generation
+            || self
+                .route_generation
+                .load(std::sync::atomic::Ordering::Acquire)
+                != plan.route_generation
         {
             return Err(OfflineReadError::Cache(CacheError::Superseded));
         }
@@ -283,7 +288,7 @@ impl UbaaClient {
     /// # Errors
     /// 认证、会话冲突、取消或任何生命周期失效终止计划，部分子失败保留原容错。
     pub async fn next_evaluation_scan(
-        &mut self,
+        &self,
         plan: &mut EvaluationScan,
     ) -> Result<EvaluationScanBatch, OfflineReadError> {
         let result = self.advance_evaluation_scan(plan).await;
@@ -296,7 +301,7 @@ impl UbaaClient {
         result
     }
     async fn advance_evaluation_scan(
-        &mut self,
+        &self,
         plan: &mut EvaluationScan,
     ) -> Result<EvaluationScanBatch, OfflineReadError> {
         self.validate_evaluation_owner(plan, true)?;
@@ -316,13 +321,25 @@ impl UbaaClient {
         let initial_route = resolution.mode;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(self, resolution, {
             let mut cursor = original.clone();
-            cursor
+            match cursor
                 .advance(
-                    self.runtime_for(resolution.mode),
+                    &mut self.runtime_for(resolution.mode),
                     resolution.mode != initial_route,
                 )
                 .await
-                .map(|()| cursor)
+            {
+                Ok(())
+                    if resolution.mode == crate::domain::ConnectionMode::Direct
+                        && cursor
+                            .error
+                            .as_ref()
+                            .is_some_and(crate::error::UbaaError::is_zero_byte_connect_failure) =>
+                {
+                    Err(cursor.error.take().expect("已确认存在 0 字节连接失败"))
+                }
+                Ok(()) => Ok(cursor),
+                Err(error) => Err(error),
+            }
         });
         if resolution.mode != plan.resolution.mode {
             let owner = self.runtime_for(resolution.mode).feature_state();

@@ -1,6 +1,4 @@
-use super::{
-    ClientRuntime, HttpRequest, HttpResponse, Ordering, Result, Weak, write_outcome_unknown,
-};
+use super::{ClientRuntime, HttpRequest, HttpResponse, Ordering, Result, Weak, session_conflict};
 
 impl ClientRuntime {
     /// 显式 Bearer API 使用独立 Cookie 边界，不接收或发送浏览器导航 Cookie。
@@ -12,6 +10,7 @@ impl ClientRuntime {
         self.request_bearer_only_checked(request, write, |_| Ok(()))
             .await
     }
+
     pub(crate) async fn request_bearer_only_checked<F>(
         &mut self,
         request: HttpRequest,
@@ -27,39 +26,58 @@ impl ClientRuntime {
         self.ensure_session_revision()?;
         self.check_authentication_scope()?;
         pre_send(self)?;
-        let permit = self
+        let shared_account = self
+            .shared
             .shared_account
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let permit = shared_account
             .as_ref()
             .map(crate::facade::SharedAccountGuard::acquire)
             .transpose()?;
         self.check_operation_controls()?;
         pre_send(self)?;
-        self.check_school_requests()?;
+        self.check_school_requests_async().await?;
         if write {
-            self.non_idempotent_boundary_crossed = true;
-            if let Some(observer) = self.write_observer.as_ref().and_then(Weak::upgrade) {
+            self.ctx.non_idempotent_boundary_crossed = true;
+            if let Some(observer) = self
+                .shared
+                .write_observer
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_ref()
+                .and_then(Weak::upgrade)
+            {
                 observer.store(true, Ordering::SeqCst);
             }
         }
-        let pending = self.transport.execute(request);
+        let transport = self.transport();
+        let pending: futures_util::future::BoxFuture<'_, Result<HttpResponse>> = if write {
+            Box::pin(transport.execute_write(request))
+        } else {
+            Box::pin(transport.execute(request))
+        };
         drop(permit);
-        let result = self.capture_transport(pending).await;
+        let response = self.capture_transport(pending).await.map_err(|mut error| {
+            if write {
+                error.retryable = false;
+            }
+            error
+        })?;
         if write {
-            let response = result.map_err(super::unknown_after_send)?;
-            // 已收到确定响应后，普通关闭不改写结果；账号撤销与会话替换仍使结果待核对。
-            if let Some(scope) = &self.shared_account {
-                scope.check().map_err(super::unknown_after_send)?;
+            if let Some(scope) = &shared_account {
+                scope.check()?;
             }
             if !self
+                .shared
                 .store
-                .is_revision_current(self.session_revision)
-                .map_err(super::unknown_after_send)?
+                .is_revision_current(self.current_session_revision())?
             {
-                return Err(write_outcome_unknown());
+                return Err(session_conflict());
             }
             Ok(response)
         } else {
-            let response = result?;
             self.ensure_session_revision()?;
             self.check_authentication_scope()?;
             Ok(response)

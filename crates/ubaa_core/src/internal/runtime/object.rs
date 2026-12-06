@@ -1,6 +1,6 @@
 use super::{
     Arc, AtomicBool, ClientRuntime, HttpRequest, HttpResponse, Ordering, Result, SessionStore,
-    UbaaError, Weak, session_conflict, write_outcome_unknown,
+    UbaaError, Weak, session_conflict,
 };
 use crate::domain::bhpan::transfer::BhpanTransfer;
 use crate::ports::{HttpFileRange, HttpTransferObserver};
@@ -18,6 +18,7 @@ struct Observer {
     store: Arc<dyn SessionStore>,
     revision: u64,
 }
+
 impl HttpTransferObserver for Observer {
     fn check(&self) -> Result<()> {
         if let Some(check) = &self.operation {
@@ -42,13 +43,16 @@ impl HttpTransferObserver for Observer {
         }
         Ok(())
     }
+
     fn advance(&self, bytes: u64) {
         self.transfer.advance(bytes);
     }
+
     fn set_total(&self, bytes: u64) {
         self.transfer.set_total(bytes);
     }
 }
+
 impl ClientRuntime {
     pub(crate) async fn upload_file_part(
         &mut self,
@@ -60,10 +64,7 @@ impl ClientRuntime {
         let url = request.url.clone();
         let now = self.now();
         if gateway {
-            let cookie = self.jar.cookie_header(&url, now)?;
-            if !cookie.is_empty() {
-                request.headers.insert("Cookie".into(), cookie);
-            }
+            self.prepare_request_cookie(&mut request, now)?;
         }
         let response = self
             .upload(
@@ -75,20 +76,34 @@ impl ClientRuntime {
             )
             .await?;
         if gateway {
-            self.jar.store_response(&response, &url, now)?;
+            self.with_jar_write(|jar| jar.store_response(&response, &url, now))?;
         }
         Ok(response)
     }
+
     fn object_observer(&self, transfer: &BhpanTransfer) -> Arc<dyn HttpTransferObserver> {
+        let closed = self
+            .shared
+            .consumer_closed
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let shared = self
+            .shared
+            .shared_account
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         Arc::new(Observer {
             operation: crate::facade::operation_control::current(),
             transfer: transfer.clone(),
-            closed: self.consumer_closed.clone(),
-            shared: self.shared_account.clone(),
-            store: self.store.clone(),
-            revision: self.session_revision,
+            closed,
+            shared,
+            store: Arc::clone(&self.shared.store),
+            revision: self.current_session_revision(),
         })
     }
+
     pub(crate) async fn object_upload<F>(
         &mut self,
         request: HttpRequest,
@@ -108,6 +123,7 @@ impl ClientRuntime {
         )
         .await
     }
+
     async fn upload(
         &mut self,
         endpoint: UploadEndpoint,
@@ -120,48 +136,69 @@ impl ClientRuntime {
         self.ensure_session_revision()?;
         transfer.ensure_active()?;
         let observer = self.object_observer(transfer);
-        let permit = self
+        let shared_account = self
+            .shared
             .shared_account
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let permit = shared_account
             .as_ref()
             .map(crate::facade::SharedAccountGuard::acquire)
             .transpose()?;
         self.check_operation_controls()?;
         transfer.ensure_active()?;
         pre_send()?;
-        self.check_school_requests()?;
+        self.check_school_requests_async().await?;
         transfer.ensure_active()?;
-        self.non_idempotent_boundary_crossed = true;
-        if let Some(observer) = self.write_observer.as_ref().and_then(Weak::upgrade) {
+        self.ctx.non_idempotent_boundary_crossed = true;
+        if let Some(observer) = self
+            .shared
+            .write_observer
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .and_then(Weak::upgrade)
+        {
             observer.store(true, Ordering::SeqCst);
         }
         let expected = body.as_ref().map(|range| range.length);
         let before = transfer.progress().bytes;
-        let pending = match endpoint {
-            UploadEndpoint::FixedRoute => self.transport.upload(request, body, observer),
-            UploadEndpoint::SignedObject => {
-                self.transport.upload_signed_object(request, body, observer)
+        let transport = self.transport();
+        let pending = async move {
+            match endpoint {
+                UploadEndpoint::FixedRoute => transport.upload(request, body, observer).await,
+                UploadEndpoint::SignedObject => {
+                    transport
+                        .upload_signed_object(request, body, observer)
+                        .await
+                }
             }
         };
         drop(permit);
-        let result = tokio::select! {biased;_ = transfer.cancelled()=>return Err(write_outcome_unknown()),response=self.capture_transport(pending)=>response};
-        let response = result.map_err(super::unknown_after_send)?;
+        let response = tokio::select! {
+            biased;
+            error = transfer.cancelled() => return Err(error),
+            response = self.capture_transport(Box::pin(pending)) => response,
+        }?;
         if expected
             .is_some_and(|length| transfer.progress().bytes.checked_sub(before) != Some(length))
         {
-            return Err(write_outcome_unknown());
+            return Err(UbaaError::network_error("对象上传分片未完整发送"));
         }
-        if let Some(shared) = &self.shared_account {
-            shared.check().map_err(super::unknown_after_send)?;
+        if let Some(shared) = &shared_account {
+            shared.check()?;
         }
         if !self
+            .shared
             .store
-            .is_revision_current(self.session_revision)
-            .map_err(super::unknown_after_send)?
+            .is_revision_current(self.current_session_revision())?
         {
-            return Err(write_outcome_unknown());
+            return Err(session_conflict());
         }
         Ok(response)
     }
+
     pub(crate) async fn object_download(
         &mut self,
         request: HttpRequest,
@@ -172,16 +209,26 @@ impl ClientRuntime {
         self.ensure_session_revision()?;
         transfer.ensure_active()?;
         let observer = self.object_observer(transfer);
-        let permit = self
+        let shared_account = self
+            .shared
             .shared_account
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let permit = shared_account
             .as_ref()
             .map(crate::facade::SharedAccountGuard::acquire)
             .transpose()?;
-        self.check_school_requests()?;
+        self.check_school_requests_async().await?;
         transfer.ensure_active()?;
-        let pending = self.transport.download(request, file, observer);
+        let transport = self.transport();
+        let pending = Box::pin(async move { transport.download(request, file, observer).await });
         drop(permit);
-        let response = tokio::select! {biased;error = transfer.cancelled()=>return Err(error),response=self.capture_transport(pending)=>response}?;
+        let response = tokio::select! {
+            biased;
+            error = transfer.cancelled() => return Err(error),
+            response = self.capture_transport(pending) => response,
+        }?;
         self.ensure_session_revision()?;
         transfer.ensure_active()?;
         Ok(response)

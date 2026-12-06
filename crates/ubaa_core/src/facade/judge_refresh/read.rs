@@ -15,7 +15,7 @@ pub(super) struct Step {
 }
 impl UbaaClient {
     pub(super) async fn read_judge_refresh_batch(
-        &mut self,
+        &self,
         refresh: &mut JudgeRefresh,
     ) -> Result<Step, OfflineReadError> {
         super::semester::skip_past_courses(refresh)?;
@@ -73,7 +73,7 @@ impl UbaaClient {
     }
 
     pub(super) async fn next_ready_judge_detail(
-        &mut self,
+        &self,
         refresh: &mut JudgeRefresh,
     ) -> Result<Option<Step>, OfflineReadError> {
         self.validate_judge_scan(&refresh.scan)?;
@@ -117,7 +117,7 @@ impl UbaaClient {
     }
 
     async fn finish_judge_network_batch(
-        &mut self,
+        &self,
         refresh: &mut JudgeRefresh,
         scope: Option<CacheScope>,
         assignment: Option<crate::domain::Assignment>,

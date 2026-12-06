@@ -64,8 +64,11 @@ async fn 区域请求成功或失败均保留全局路线观测() {
     ] {
         let mut runtime =
             ClientRuntime::new(ConnectionMode::Direct, outcome, store.clone()).unwrap();
-        runtime.network_failure_domain = Some(FAILURE_DOMAIN.to_owned());
-        runtime.reached_domains.insert(REACHED_DOMAIN.to_owned());
+        runtime.ctx.network_failure_domain = Some(FAILURE_DOMAIN.to_owned());
+        runtime
+            .ctx
+            .reached_domains
+            .insert(REACHED_DOMAIN.to_owned());
         let observed = run_isolated_campus_request(
             &mut runtime,
             HttpRequest::get(REQUEST_URL),
@@ -76,10 +79,13 @@ async fn 区域请求成功或失败均保留全局路线观测() {
         .map_err(|error| error.code);
         assert_eq!(observed, expected);
         assert_eq!(
-            runtime.network_failure_domain.as_deref(),
+            runtime.ctx.network_failure_domain.as_deref(),
             Some(FAILURE_DOMAIN)
         );
-        assert_eq!(runtime.reached_domains, [REACHED_DOMAIN.to_owned()].into());
+        assert_eq!(
+            runtime.ctx.reached_domains,
+            [REACHED_DOMAIN.to_owned()].into()
+        );
     }
 }
 
@@ -88,18 +94,24 @@ async fn 区域请求超时或被外层取消均保留全局路线观测() {
     let root = test_temp_dir("campus_scope").unwrap();
     let store = FileSessionStore::new(root.join("test-session")).unwrap();
     let mut runtime = ClientRuntime::new(ConnectionMode::Direct, Outcome::Wait, store).unwrap();
-    runtime.network_failure_domain = Some(FAILURE_DOMAIN.to_owned());
-    runtime.reached_domains.insert(REACHED_DOMAIN.to_owned());
+    runtime.ctx.network_failure_domain = Some(FAILURE_DOMAIN.to_owned());
+    runtime
+        .ctx
+        .reached_domains
+        .insert(REACHED_DOMAIN.to_owned());
     let error =
         run_isolated_campus_request(&mut runtime, HttpRequest::get(REQUEST_URL), Duration::ZERO)
             .await
             .unwrap_err();
     assert_eq!(error.code, ErrorCode::Timeout);
     assert_eq!(
-        runtime.network_failure_domain.as_deref(),
+        runtime.ctx.network_failure_domain.as_deref(),
         Some(FAILURE_DOMAIN)
     );
-    assert_eq!(runtime.reached_domains, [REACHED_DOMAIN.to_owned()].into());
+    assert_eq!(
+        runtime.ctx.reached_domains,
+        [REACHED_DOMAIN.to_owned()].into()
+    );
 
     let mut pending = Box::pin(run_isolated_campus_request(
         &mut runtime,
@@ -110,8 +122,11 @@ async fn 区域请求超时或被外层取消均保留全局路线观测() {
     assert!(pending.as_mut().poll(&mut context).is_pending());
     drop(pending);
     assert_eq!(
-        runtime.network_failure_domain.as_deref(),
+        runtime.ctx.network_failure_domain.as_deref(),
         Some(FAILURE_DOMAIN)
     );
-    assert_eq!(runtime.reached_domains, [REACHED_DOMAIN.to_owned()].into());
+    assert_eq!(
+        runtime.ctx.reached_domains,
+        [REACHED_DOMAIN.to_owned()].into()
+    );
 }

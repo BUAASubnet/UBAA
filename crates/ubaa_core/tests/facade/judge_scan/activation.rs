@@ -17,7 +17,7 @@ fn activation_count(transport: &ScanTransport) -> usize {
 
 #[test]
 fn cached_course_list_does_not_grant_a_new_plan_an_activation_it_never_performed() {
-    let (root, mut client, cache, transport) = setup("judge-cached-course-activation");
+    let (root, client, cache, transport) = setup("judge-cached-course-activation");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -56,7 +56,7 @@ fn cached_course_list_does_not_grant_a_new_plan_an_activation_it_never_performed
 
 #[test]
 fn segmented_cached_scan_reuses_activation_without_skipping_selection_or_data() {
-    let (root, mut client, cache, transport) = setup("judge-scan-activation");
+    let (root, client, cache, transport) = setup("judge-scan-activation");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -86,7 +86,7 @@ fn segmented_cached_scan_reuses_activation_without_skipping_selection_or_data() 
 
 #[test]
 fn segmented_online_scan_reuses_activation_only_within_its_own_plan() {
-    let (root, mut client, cache, transport) = setup("judge-online-activation");
+    let (root, client, cache, transport) = setup("judge-online-activation");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -125,7 +125,7 @@ fn segmented_online_scan_reuses_activation_only_within_its_own_plan() {
 
 #[test]
 fn reused_activation_still_reactivates_three_times_and_stops_expired_plan() {
-    let (root, mut client, cache, transport) = setup("judge-scan-reactivation");
+    let (root, client, cache, transport) = setup("judge-scan-reactivation");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -175,7 +175,7 @@ fn assert_full_coverage(transport: &ScanTransport) {
 
 #[test]
 fn 交错扫描必须恢复各自课程_连续同课程详情只选择一次() {
-    let (root, mut client, cache, transport) = setup("judge-selection-interleave");
+    let (root, client, cache, transport) = setup("judge-selection-interleave");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

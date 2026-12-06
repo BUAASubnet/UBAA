@@ -32,10 +32,11 @@ struct Binding {
 
 impl Binding {
     fn capture(client: &UbaaClient) -> Self {
+        let state = client.state_for(ConnectionMode::Direct);
         Self {
-            authentication: client.direct_runtime.authentication_generation(),
-            route: client.route_generation,
-            lifecycle: client.direct_runtime.feature_state().lifecycle_generation(),
+            authentication: state.authentication_generation(),
+            route: client.route_generation.load(Ordering::Acquire),
+            lifecycle: state.feature_state.lifecycle_generation(),
         }
     }
 }
@@ -120,7 +121,7 @@ impl AgendaSyncService {
     /// 原客户端、路线或会话已失效，或者同步失败时拒绝。
     pub async fn run_confirmed(
         &mut self,
-        client: &mut UbaaClient,
+        client: &UbaaClient,
         scope: &AgendaSyncScope,
         now: AgendaTime,
     ) -> Result<AgendaSyncReport, AgendaSyncError> {
@@ -147,7 +148,7 @@ impl AgendaSyncService {
     /// 保留本机存储和云盘的原错误。账号、路线或客户端生命期变化后拒绝旧作业。
     pub async fn run(
         &mut self,
-        client: &mut UbaaClient,
+        client: &UbaaClient,
         action: AgendaSyncAction,
         now: AgendaTime,
     ) -> Result<AgendaSyncReport, AgendaSyncError> {
@@ -155,7 +156,7 @@ impl AgendaSyncService {
         tracker.set(AgendaSyncPhase::Connecting);
         let _reset = PhaseResetGuard(self.phase_handle());
         client
-            .direct_runtime
+            .runtime_for(ConnectionMode::Direct)
             .ensure_primary_client()
             .map_err(AgendaSyncError::Remote)?;
         let binding = Binding::capture(client);

@@ -59,6 +59,7 @@ pub(crate) fn school_fixture() -> (Vec<CacheRecord>, AgendaTime) {
                 last_attempt_succeeded: true,
                 revision: 1,
                 completeness: CacheCompleteness::Complete,
+                failed_subscopes: Vec::new(),
             }
         })
         .collect();

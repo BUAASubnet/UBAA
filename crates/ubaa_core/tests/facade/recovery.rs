@@ -33,7 +33,7 @@ fn required_session_recovers_only_the_requested_feature_route() {
             calls: calls.clone(),
             response,
         };
-        let mut client = if route == ConnectionMode::Direct {
+        let client = if route == ConnectionMode::Direct {
             UbaaClient::with_routing(
                 transport,
                 CountingTransport(other.clone()),
@@ -99,7 +99,7 @@ fn 首页批次同路线只校验一次且结束后重新校验() {
             calls: calls.clone(),
             response,
         };
-        let mut client = if route == ConnectionMode::Direct {
+        let client = if route == ConnectionMode::Direct {
             UbaaClient::with_routing(
                 transport,
                 CountingTransport(other.clone()),
@@ -144,7 +144,7 @@ fn 首页批次同路线只校验一次且结束后重新校验() {
         assert_eq!(calls.load(Ordering::SeqCst), 2);
         let previous = client.begin_read_recovery_batch();
         let current = client.begin_read_recovery_batch();
-        let mut reader = client.fork_parallel_readonly().unwrap();
+        let reader = client.fork_parallel_readonly().unwrap();
         runtime
             .block_on(client.recover_required_session(ReadonlyFeature::Signin))
             .unwrap();
@@ -168,7 +168,7 @@ fn 首页批次同路线只校验一次且结束后重新校验() {
 fn required_session_without_saved_material_never_contacts_upstream() {
     let root = test_root("required-session-missing");
     let calls = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         CountingTransport(calls.clone()),
         CountingTransport(calls.clone()),
         FileSessionStore::new(&root).unwrap(),
@@ -225,7 +225,7 @@ fn required_session_distinguishes_expiration_from_temporary_failure() {
         store
             .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
             .unwrap();
-        let mut client = UbaaClient::with_routing(
+        let client = UbaaClient::with_routing(
             TaggedTransport {
                 calls: Arc::new(AtomicUsize::new(0)),
                 status,
@@ -268,7 +268,7 @@ fn required_session_auto_preserves_core_feature_route_without_guessing() {
         })
         .unwrap();
     let probe_calls = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         RecoveryTransport { calls: Arc::default(), response: ubaa_core::facade::testing::sso_fixture_response(
             200,
             "https://sso.buaa.edu.cn/serviceValidate?service=https%3A%2F%2Fbyxt.buaa.edu.cn%2Fjwapp%2Fsys%2Fhomeapp%2Findex.do%3FcontextPath%3D%2Fjwapp&ticket=ST-fixture&format=JSON",
@@ -306,7 +306,7 @@ fn required_route_login_failure_never_contacts_the_sibling_route() {
         };
         let untouched = CountingTransport(sibling.clone());
         let store = FileSessionStore::new(&root).unwrap();
-        let mut client = if route == ConnectionMode::Direct {
+        let client = if route == ConnectionMode::Direct {
             UbaaClient::with_routing(
                 failing,
                 untouched,
@@ -383,7 +383,7 @@ fn required_route_login_reuses_valid_sso_and_returns_the_pinned_profile() {
     let root = test_root("required-route-existing-sso");
     let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let sibling = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         ExistingSsoTransport(requests.clone()),
         CountingTransport(sibling.clone()),
         FileSessionStore::new(&root).unwrap(),

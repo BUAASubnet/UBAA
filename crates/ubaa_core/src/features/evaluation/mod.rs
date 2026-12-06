@@ -3,7 +3,7 @@
 
 mod parser;
 mod payload;
-mod read;
+pub(crate) mod read;
 pub(crate) mod scan;
 mod write;
 

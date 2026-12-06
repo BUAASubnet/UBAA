@@ -345,7 +345,8 @@ fn 签到与博雅读组凭据不进入旁车或主会话() {
     main.refresh_authentication(&mut || {}).unwrap();
     let saved_session = std::fs::read(store.path()).unwrap();
     main.remember_account_name(Some(ACCOUNT));
-    main.business_sessions = Some(Arc::new(BusinessSessionCache::new(&store)));
+    *main.shared.business_sessions.write().unwrap() =
+        Some(Arc::new(BusinessSessionCache::new(&store)));
     let mut worker = main.fork_parallel_readonly();
     let state = worker.feature_state();
     state.bykc.set(BykcCredential {
@@ -487,7 +488,7 @@ mod queued {
         parent.refresh_authentication(&mut || {}).unwrap();
         parent.remember_account_name(Some(ACCOUNT));
         let cache = Arc::new(BusinessSessionCache::new(&store));
-        parent.business_sessions = Some(Arc::clone(&cache));
+        *parent.shared.business_sessions.write().unwrap() = Some(Arc::clone(&cache));
         (store, coordinator, parent, cache)
     }
 

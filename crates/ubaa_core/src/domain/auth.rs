@@ -14,9 +14,15 @@ pub struct FeatureResult<T> {
     pub resolved_route: ConnectionMode,
 }
 
-/// 在普通格式化和序列化中都会遮盖内容的值。
+/// 在普通格式化和序列化中都会遮盖内容的值，离开作用域时主动擦除内存。
 #[derive(Clone, Eq, PartialEq)]
 pub struct SecretValue(String);
+
+impl Drop for SecretValue {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(&mut self.0);
+    }
+}
 
 impl SecretValue {
     /// 包装秘密值，避免格式化 trait 暴露内容。

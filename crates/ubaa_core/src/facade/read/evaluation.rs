@@ -11,14 +11,14 @@ impl UbaaClient {
     /// # Errors
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
-    pub async fn evaluation_all(&mut self) -> RoutedResult<EvaluationCoursesResponse> {
+    pub async fn evaluation_all(&self) -> RoutedResult<EvaluationCoursesResponse> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Evaluation))
             .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::evaluation::get_all(self.runtime_for(resolution.mode)).await
+            crate::features::evaluation::get_all(&mut self.runtime_for(resolution.mode)).await
         );
         self.finish_routed(resolution, result)
     }
@@ -29,11 +29,11 @@ impl UbaaClient {
     ///
     /// 会话所有权失效、指定路线未认证或上游读取失败时返回错误。
     pub async fn evaluation_all_on_route(
-        &mut self,
+        &self,
         route: ConnectionMode,
     ) -> crate::error::Result<CallerPinned<EvaluationCoursesResponse>> {
         self.guard_caller_pinned_route(route)?;
-        let result = crate::features::evaluation::get_all(self.runtime_for(route)).await;
+        let result = crate::features::evaluation::get_all(&mut self.runtime_for(route)).await;
         self.finish_caller_pinned(route, result)
     }
 }

@@ -1,6 +1,10 @@
 //! 同一运行时的只读小批次，所有请求完成后统一处理响应 Cookie。
+use futures_util::stream::{self, StreamExt as _};
+
 use super::{ClientRuntime, ErrorCode, HttpRequest, HttpResponse, Result, SystemTime};
+use crate::domain::ConnectionMode;
 use crate::error::UbaaError;
+use crate::routing::is_campus_network_page;
 
 impl ClientRuntime {
     pub(crate) async fn download_stream(
@@ -19,7 +23,8 @@ impl ClientRuntime {
         let permit = self.ensure_session_revision_with_permit()?;
         let url = request.url.clone();
         self.check_school_requests_async().await?;
-        let pending = self.transport.download_stream(request, &mut sink);
+        let transport = self.transport();
+        let pending = transport.download_stream(request, &mut sink);
         drop(permit);
         let result = self.capture_transport(pending).await;
         let head = self.finish_request_response(result, &url, session_cookies.then_some(now))?;
@@ -31,18 +36,25 @@ impl ClientRuntime {
             self.check_operation_controls()?;
             sink.deliver(head)
         };
-        if let Some(guard) = &self.shared_account {
+        let shared_account = self
+            .shared
+            .shared_account
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(guard) = &shared_account {
             guard.with_current(deliver)?
         } else {
             deliver()
         }
     }
+
     pub(super) fn prepare_request_cookie(
         &mut self,
         request: &mut HttpRequest,
         now: SystemTime,
     ) -> Result<()> {
-        let cookie = self.jar.cookie_header(&request.url, now)?;
+        let cookie = self.with_jar_write(|jar| jar.cookie_header(&request.url, now))?;
         if !cookie.is_empty() {
             request.headers.insert("Cookie".into(), cookie);
         }
@@ -54,22 +66,33 @@ impl ClientRuntime {
         request: HttpRequest,
     ) -> Result<futures_util::future::BoxFuture<'_, Result<HttpResponse>>> {
         self.check_authentication_scope()?;
+        let shared_account = self
+            .shared
+            .shared_account
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         let permit = if self.readonly_generation.is_some() {
             self.ensure_session_revision_with_permit()?
         } else {
-            self.shared_account
+            shared_account
                 .as_ref()
                 .map(crate::facade::SharedAccountGuard::acquire)
                 .transpose()?
         };
         self.check_school_requests_async().await?;
-        let pending = if crate::facade::operation_control::fast_connect() {
-            self.transport.execute_with_fast_connect(request)
-        } else {
-            self.transport.execute(request)
+        let use_fast =
+            self.ctx.use_fast_connect || crate::facade::operation_control::fast_connect();
+        let transport = self.transport();
+        let pending = async move {
+            if use_fast {
+                transport.execute_with_fast_connect(request).await
+            } else {
+                transport.execute(request).await
+            }
         };
         drop(permit);
-        Ok(self.capture_transport(pending))
+        Ok(self.capture_transport(Box::pin(pending)))
     }
 
     pub(super) fn finish_request_response(
@@ -78,25 +101,38 @@ impl ClientRuntime {
         request_url: &str,
         cookie_time: Option<SystemTime>,
     ) -> Result<HttpResponse> {
-        if let Err(error) = &result
-            && matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
-            && let Some(domain) = request_domain(request_url)
-        {
-            self.network_failure_domain = Some(domain);
-        }
+        let result = match result {
+            Ok(response) => Ok(response),
+            Err(error) => {
+                if matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
+                    && let Some(domain) = request_domain(request_url)
+                {
+                    crate::transport::context::record_task_failure_domain(&domain);
+                    self.ctx.network_failure_domain = Some(domain);
+                }
+                Err(error)
+            }
+        };
         let response = result?;
+        let shared_account = self
+            .shared
+            .shared_account
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
         if self.readonly_generation.is_some() {
             self.ensure_session_revision()?;
-        } else if let Some(scope) = &self.shared_account {
+        } else if let Some(scope) = &shared_account {
             scope.check()?;
         }
         self.check_authentication_scope()?;
         let response = self.check_campus_network_page(response, request_url)?;
         if let Some(domain) = request_domain(request_url) {
-            self.reached_domains.insert(domain);
+            crate::transport::context::record_task_reached_domain(&domain);
+            self.ctx.reached_domains.insert(domain);
         }
         if let Some(now) = cookie_time {
-            self.jar.store_response(&response, request_url, now)?;
+            self.with_jar_write(|jar| jar.store_response(&response, request_url, now))?;
         }
         Ok(response)
     }
@@ -107,7 +143,12 @@ impl ClientRuntime {
         request_url: &str,
     ) -> Result<HttpResponse> {
         if self.is_campus_network_page(&response) {
-            self.network_failure_domain = request_domain(request_url);
+            if let Some(domain) = request_domain(request_url) {
+                crate::transport::context::record_task_failure_domain(&domain);
+                self.ctx.network_failure_domain = Some(domain);
+            } else {
+                self.ctx.network_failure_domain = None;
+            }
             return Err(UbaaError::campus_network_required(response.status));
         }
         Ok(response)
@@ -119,31 +160,30 @@ impl ClientRuntime {
         request_url: &str,
     ) {
         if self.is_campus_network_page(response) {
-            self.network_failure_domain = request_domain(request_url);
-            self.campus_network_write_status = Some(response.status);
-            if let Some(observer) = &self.campus_network_write_observer {
+            let domain = request_domain(request_url);
+            if let Some(domain) = &domain {
+                crate::transport::context::record_task_failure_domain(domain);
+            }
+            self.ctx.network_failure_domain = domain;
+            self.ctx.campus_network_write_status = Some(response.status);
+            if let Some(observer) = self
+                .shared
+                .campus_network_write_observer
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .as_ref()
+            {
                 observer.store(response.status, std::sync::atomic::Ordering::Release);
             }
         }
     }
 
     fn is_campus_network_page(&self, response: &HttpResponse) -> bool {
-        self.mode() == crate::domain::ConnectionMode::Direct
-            && (200..300).contains(&response.status)
-            && response.body.len() <= 1024
-            && std::str::from_utf8(&response.body).is_ok_and(|html| {
-                html.trim_start().starts_with('<')
-                    && html
-                        .chars()
-                        .filter(|c| !c.is_whitespace())
-                        .collect::<String>()
-                        .eq_ignore_ascii_case(
-                            "<html><body><h1>请在校园网环境下访问</h1></body></html>",
-                        )
-            })
+        self.mode() == ConnectionMode::Direct
+            && is_campus_network_page(response.status, &response.body)
     }
 
-    /// 仅供已选定课程的详情 GET 使用；返回前没有在途请求。
+    /// 仅供已选定课程的详情 GET 使用（`buffer_unordered(4)`）；所有并发项收尾后才交还响应。
     pub(crate) async fn request_judge_details(
         &mut self,
         mut requests: Vec<HttpRequest>,
@@ -154,16 +194,23 @@ impl ClientRuntime {
         }
         let urls: Vec<_> = requests.iter().map(|r| r.url.clone()).collect();
         let this: &Self = self;
-        let responses =
-            futures_util::future::join_all(requests.into_iter().map(|request| async move {
-                let pending = this.send_prepared_request_async(request).await?;
-                pending.await
-            }))
-            .await;
-        Ok(responses
+        let mut indexed: Vec<(usize, Result<HttpResponse>)> =
+            stream::iter(requests.into_iter().enumerate())
+                .map(|(index, request)| async move {
+                    let outcome = match this.send_prepared_request_async(request).await {
+                        Ok(pending) => pending.await,
+                        Err(error) => Err(error),
+                    };
+                    (index, outcome)
+                })
+                .buffer_unordered(4)
+                .collect()
+                .await;
+        indexed.sort_by_key(|(index, _)| *index);
+        Ok(indexed
             .into_iter()
             .zip(urls)
-            .map(|(response, url)| self.finish_request_response(response, &url, Some(now)))
+            .map(|((_, response), url)| self.finish_request_response(response, &url, Some(now)))
             .collect())
     }
 }

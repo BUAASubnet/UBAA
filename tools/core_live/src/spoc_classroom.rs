@@ -107,6 +107,54 @@ impl ClassroomReads for UbaaClient {
     }
 }
 
+impl ClassroomReads for &UbaaClient {
+    async fn courses(&mut self) -> ReadResult<Vec<SpocCourse>> {
+        self.spoc_courses()
+            .await
+            .map(|result| result.data)
+            .map_err(|error| error.error.code)
+    }
+
+    async fn catalog(&mut self, kcid: &str) -> Result<ClassroomCatalog, CatalogFailure> {
+        self.spoc_classroom_catalog(kcid)
+            .await
+            .map(|result| result.data)
+            .map_err(|error| error.error.into())
+    }
+
+    async fn session(&mut self, course: &str, sub: &str) -> ReadResult<ClassroomSession> {
+        self.spoc_classroom_session(course, sub)
+            .await
+            .map(|result| result.data)
+            .map_err(|error| error.error.code)
+    }
+
+    async fn transcript(&mut self, sub: &str, guid: &str) -> ReadResult<Transcript> {
+        self.spoc_classroom_transcript(sub, guid)
+            .await
+            .map(|result| result.data)
+            .map_err(|error| error.error.code)
+    }
+
+    async fn summary(&mut self, sub: &str, guid: &str) -> ReadResult<ClassSummary> {
+        self.spoc_classroom_summary(sub, guid)
+            .await
+            .map(|result| result.data)
+            .map_err(|error| error.error.code)
+    }
+
+    async fn slides(&mut self, course: &str, sub: &str, guid: &str) -> ReadResult<SlideTimeline> {
+        self.spoc_classroom_slides(course, sub, guid)
+            .await
+            .map(|result| result.data)
+            .map_err(|error| error.error.code)
+    }
+
+    async fn probe(&mut self, replay: Option<&str>, live: Option<&str>) -> MediaReport {
+        media::probe(replay, live).await
+    }
+}
+
 pub(crate) async fn run(client: &mut impl ClassroomReads, evidence: &mut Evidence) {
     let courses = match client.courses().await {
         Ok(courses) => {

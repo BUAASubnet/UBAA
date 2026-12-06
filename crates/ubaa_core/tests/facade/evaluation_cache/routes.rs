@@ -1,5 +1,4 @@
 use super::*;
-use ubaa_core::facade::{ErrorKind, UbaaError};
 #[derive(Clone)]
 struct RouteTransport {
     inner: CacheTransport,
@@ -16,10 +15,7 @@ impl HttpTransport for RouteTransport {
         }
         if request.url.contains("getRequiredReviewsData") {
             if !self.vpn {
-                return Err(UbaaError::new(
-                    ErrorCode::NetworkError,
-                    ErrorKind::Network,
-                    true,
+                return Err(ubaa_core::facade::testing::zero_byte_connect_error(
                     "合成断网",
                 ));
             }
@@ -52,7 +48,7 @@ async fn 分段课程网络失败回退后保留游标并激活新路线() {
         vpn,
         activated: Arc::default(),
     };
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         route(false),
         route(true),
         store,

@@ -52,7 +52,7 @@ impl UbaaClient {
     /// 创建只在当前会话、客户端与路线策略内有效的门锁页面。
     /// # Errors
     /// 没有有效会话或路线不可用时拒绝。
-    pub fn open_cgyy_lock_display(&mut self) -> Result<CgyyLockDisplayLease> {
+    pub fn open_cgyy_lock_display(&self) -> Result<CgyyLockDisplayLease> {
         let resolution = self
             .resolve_operation_sync(Operation::Feature(ReadonlyFeature::Cgyy))
             .map_err(|e| e.error)?;
@@ -62,7 +62,7 @@ impl UbaaClient {
     /// 创建只在当前会话、客户端与路线策略内有效的门锁页面（异步非阻塞路由探测）。
     /// # Errors
     /// 没有有效会话或路线不可用时拒绝。
-    pub async fn open_cgyy_lock_display_async(&mut self) -> Result<CgyyLockDisplayLease> {
+    pub async fn open_cgyy_lock_display_async(&self) -> Result<CgyyLockDisplayLease> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
             .await
@@ -70,24 +70,29 @@ impl UbaaClient {
         Ok(self.build_cgyy_lock_display(resolution.mode))
     }
 
-    fn build_cgyy_lock_display(&mut self, route: ConnectionMode) -> CgyyLockDisplayLease {
+    fn build_cgyy_lock_display(&self, route: ConnectionMode) -> CgyyLockDisplayLease {
         let owner = self.runtime_for(route).feature_state();
         CgyyLockDisplayLease {
             generation: owner.lifecycle_generation(),
             owner: Arc::downgrade(&owner),
-            route_generation: self.route_generation,
+            route_generation: self
+                .route_generation
+                .load(std::sync::atomic::Ordering::Acquire),
             route,
             cancelled: watch::Sender::new(false),
         }
     }
-    fn validate_lock_display(&mut self, lease: &CgyyLockDisplayLease) -> Result<()> {
+    fn validate_lock_display(&self, lease: &CgyyLockDisplayLease) -> Result<()> {
         self.guard_latest_session_ownership()?;
         self.guard_caller_pinned_route(lease.route)?;
         let owner = self.runtime_for(lease.route).feature_state();
         if !lease.is_active()
             || !Weak::ptr_eq(&lease.owner, &Arc::downgrade(&owner))
             || lease.generation != owner.lifecycle_generation()
-            || lease.route_generation != self.route_generation
+            || lease.route_generation
+                != self
+                    .route_generation
+                    .load(std::sync::atomic::Ordering::Acquire)
         {
             return Err(inactive_lock_display());
         }
@@ -97,14 +102,15 @@ impl UbaaClient {
     /// # Errors
     /// 会话、页面失效或上游读取失败时返回安全错误。
     pub async fn read_cgyy_lock_display(
-        &mut self,
+        &self,
         lease: &CgyyLockDisplayLease,
     ) -> Result<CgyyLockDisplay> {
         self.validate_lock_display(lease)?;
+        let mut rt = self.runtime_for(lease.route);
         let result = tokio::select! {
             biased;
             error = lease.interrupted() => return Err(error),
-            result = crate::features::cgyy::lock_display::read(self.runtime_for(lease.route)) => result,
+            result = crate::features::cgyy::lock_display::read(&mut rt) => result,
         };
         self.validate_lock_display(lease)?;
         self.finish_caller_pinned(lease.route, result)

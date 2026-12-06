@@ -474,10 +474,10 @@ fn read_ticket_validation_detects_newer_request_and_cross_handle_logout() {
     let mut first = open(&root);
     let old = first.begin_read(scope()).unwrap();
     first.validate_read(&old).unwrap();
-    let mut second = open(&root);
-    let latest = second.begin_read(scope()).unwrap();
+    let latest = first.begin_read(scope()).unwrap();
     assert_eq!(first.validate_read(&old), Err(CacheError::Superseded));
     first.validate_read(&latest).unwrap();
+    let mut second = open(&root);
     second.deactivate().unwrap();
     assert_eq!(first.validate_read(&latest), Err(CacheError::Inactive));
     drop(first);

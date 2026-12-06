@@ -22,6 +22,7 @@ mod gateway;
 pub(crate) mod ibuaa;
 pub(crate) mod interactive;
 pub(crate) mod sso_identity;
+pub(crate) mod tree;
 
 pub(crate) enum PlainLoginOutcome {
     Complete(UserProfile),
@@ -90,10 +91,6 @@ impl LoginState {
         self.execution.as_deref()
     }
 
-    pub(crate) const fn authenticated_ready(&self) -> bool {
-        self.authenticated_profile.is_some()
-    }
-
     pub(crate) fn clear(&mut self) {
         *self = Self::default();
     }
@@ -112,6 +109,23 @@ pub(crate) struct AuthWorkflow {
 type CaptchaRecognizer = dyn Fn(&crate::domain::CaptchaFrame) -> Option<String> + Send + Sync;
 
 impl AuthWorkflow {
+    #[cfg(all(test, feature = "test-contract"))]
+    pub(crate) fn has_pending_login(&self) -> bool {
+        self.state.page().is_some() || self.state.execution().is_some()
+    }
+
+    pub(crate) fn has_captcha_recognizer(&self) -> bool {
+        #[cfg(feature = "test-contract")]
+        {
+            self.captcha_recognizer.is_some()
+        }
+        #[cfg(not(feature = "test-contract"))]
+        {
+            let _ = self;
+            false
+        }
+    }
+
     pub(crate) async fn prepare_login(&mut self, runtime: &mut ClientRuntime) -> Result<()> {
         runtime.ensure_primary_client()?;
         self.state.clear();
@@ -280,10 +294,6 @@ impl AuthWorkflow {
     pub(crate) fn clear(&mut self) {
         self.state.clear();
         self.manual_captcha = None;
-    }
-
-    pub(crate) fn has_pending_login(&self) -> bool {
-        self.state.page().is_some() || self.state.authenticated_ready()
     }
 
     async fn validate_status(&mut self, runtime: &mut ClientRuntime) -> Result<UserProfile> {

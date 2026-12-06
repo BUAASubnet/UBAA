@@ -70,7 +70,7 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, Transport) {
 #[test]
 fn 清理返回新句柄而旧克隆及独立连接不能再读取或取票() {
     let root = test_root("cache-management");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let other = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -108,7 +108,7 @@ fn 清理返回新句柄而旧克隆及独立连接不能再读取或取票() {
 #[test]
 fn 清理发生在认证返回前也不能让旧读取链取得新票据() {
     let root = test_root("cache-management-auth");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     transport.reset.store(true, Ordering::SeqCst);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -131,7 +131,7 @@ fn 清理发生在认证返回前也不能让旧读取链取得新票据() {
 #[test]
 fn 本地控制记录损坏不阻断原在线读取且不保存新内容() {
     let root = test_root("cache-management-corrupt");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let db = rusqlite::Connection::open(
         root.join("business-cache/0123456789abcdef0123456789abcdef.sqlite"),
     )

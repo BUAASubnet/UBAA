@@ -48,6 +48,10 @@ pub(super) async fn post_non_idempotent(
         .map_err(|mut error| {
             if error.code == ErrorCode::OutcomeUnknown {
                 error.message = super::WRITE_OUTCOME_MESSAGE.into();
+            } else if matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
+                && !error.retryable
+            {
+                error.message = "阳光打卡提交请求未确认完成，请刷新概览和记录后核对".into();
             }
             error
         })?;

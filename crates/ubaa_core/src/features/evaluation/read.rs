@@ -66,7 +66,10 @@ pub(super) async fn read_authority(
 pub(super) fn tasks_url(runtime: &ClientRuntime) -> Result<url::Url> {
     let mut url = parsed_runtime_url(runtime, TASKS_URL)?;
     url.query_pairs_mut()
-        .append_pair("yhdm", runtime.account_name().unwrap_or_default())
+        .append_pair(
+            "yhdm",
+            runtime.account_name().as_deref().unwrap_or_default(),
+        )
         .append_pair("pageNum", "1")
         .append_pair("pageSize", "10");
     Ok(url)

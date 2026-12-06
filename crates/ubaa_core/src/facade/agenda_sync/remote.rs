@@ -36,7 +36,7 @@ fn core_error(error: UbaaError) -> RemoteError {
 
 const COMPONENTS: [&str; 2] = ["UBAA", "agenda_snapshots"];
 pub(super) struct BhpanRemote<'a> {
-    client: &'a mut UbaaClient,
+    client: &'a UbaaClient,
     binding: Binding,
     scratch_root: &'a Path,
     creation: Option<(String, Vec<String>)>,
@@ -46,11 +46,7 @@ pub(super) struct BhpanRemote<'a> {
     last_published_name: Option<String>,
 }
 impl<'a> BhpanRemote<'a> {
-    pub(super) fn new(
-        client: &'a mut UbaaClient,
-        binding: Binding,
-        scratch_root: &'a Path,
-    ) -> Self {
+    pub(super) fn new(client: &'a UbaaClient, binding: Binding, scratch_root: &'a Path) -> Self {
         Self {
             client,
             binding,
@@ -155,7 +151,7 @@ impl SyncRemote for BhpanRemote<'_> {
     type Version = BhpanFileVersion;
     fn check_current(&self) -> Result<(), RemoteError> {
         self.client
-            .direct_runtime
+            .runtime_for(crate::domain::ConnectionMode::Direct)
             .ensure_primary_client()
             .map_err(core_error)?;
         if Binding::capture(self.client) != self.binding {
@@ -263,7 +259,14 @@ impl SyncRemote for BhpanRemote<'_> {
                     Ok(false)
                 }
             }
-            Err(error) if error.code == ErrorCode::OutcomeUnknown => Ok(false),
+            Err(error)
+                if matches!(
+                    error.code,
+                    ErrorCode::OutcomeUnknown | ErrorCode::Timeout | ErrorCode::NetworkError
+                ) =>
+            {
+                Ok(false)
+            }
             Err(error) => Err(core_error(error)),
         }
     }
@@ -356,7 +359,12 @@ impl SyncRemote for BhpanRemote<'_> {
         .map_err(core_error)?;
         let path = scratch.path();
         let result = match self.upload(identity, path, before_commit).await {
-            Err(RemoteError::Core(error)) if error.code == ErrorCode::OutcomeUnknown => {
+            Err(RemoteError::Core(error))
+                if matches!(
+                    error.code,
+                    ErrorCode::OutcomeUnknown | ErrorCode::Timeout | ErrorCode::NetworkError
+                ) =>
+            {
                 Ok(RemoteCommit::OutcomeUnknown(None))
             }
             result => result,
@@ -388,7 +396,10 @@ impl SyncRemote for BhpanRemote<'_> {
                 Ok(prepared) => prepared,
                 Err(error) => {
                     tracing::debug!(sequence, code = ?error.code, "清理旧日程快照准备失败");
-                    if error.code == ErrorCode::OutcomeUnknown {
+                    if matches!(
+                        error.code,
+                        ErrorCode::OutcomeUnknown | ErrorCode::Timeout | ErrorCode::NetworkError
+                    ) {
                         break;
                     }
                     continue;
@@ -396,7 +407,10 @@ impl SyncRemote for BhpanRemote<'_> {
             };
             if let Err(error) = self.client.bhpan_commit_write(&prepared.handle).await {
                 tracing::debug!(sequence, code = ?error.code, "清理旧日程快照移入回收站失败");
-                if error.code == ErrorCode::OutcomeUnknown {
+                if matches!(
+                    error.code,
+                    ErrorCode::OutcomeUnknown | ErrorCode::Timeout | ErrorCode::NetworkError
+                ) {
                     break;
                 }
             }
@@ -443,25 +457,27 @@ mod tests {
             }
         }
         struct UnusedProbe;
-        impl crate::facade::testing::GatewayProbe for UnusedProbe {
-            fn probe(&self, _: std::time::Duration) -> crate::facade::NetworkState {
-                crate::facade::NetworkState::Campus
+        impl crate::connection::GatewayProbe for UnusedProbe {
+            fn probe(&self, _: std::time::Duration) -> crate::connection::NetworkState {
+                crate::connection::NetworkState::Campus
             }
         }
         let root = crate::test_tmp::test_temp_dir("ubaa_remote_stray_files").unwrap();
-        let mut config = crate::facade::testing::RouteConfig::default();
-        config.default = crate::domain::RoutePolicy::Direct;
-        let mut client = UbaaClient::with_routing(
+        let config = crate::config::RouteConfig::default();
+        let client = UbaaClient::build_with_probe(
             UnusedTransport,
             UnusedTransport,
-            crate::facade::testing::FileSessionStore::new(&root).unwrap(),
+            crate::session::FileSessionStore::new(&root).unwrap(),
             config,
-            UnusedProbe,
+            crate::connection::CachingGatewayProbe::with_default_ttl(
+                Box::new(UnusedProbe) as Box<dyn crate::connection::GatewayProbe>
+            ),
+            (crate::facade::RawDiagnostics::default(), None, None),
         )
         .unwrap();
         let binding = Binding::capture(&client);
         let scratch = root.join("scratch");
-        let mut remote = BhpanRemote::new(&mut client, binding, &scratch);
+        let mut remote = BhpanRemote::new(&client, binding, &scratch);
         let items = [
             BhpanItem {
                 handle: "dir-1".into(),

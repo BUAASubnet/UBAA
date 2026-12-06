@@ -594,7 +594,7 @@ fn 同课程优先核验未提交作业而不是已提交作业() {
 
 #[test]
 fn 无持久缓存的主动刷新仍绕过活跃详情的内存缓存() {
-    let (root, mut client, cache, transport) = setup("judge-active-online");
+    let (root, client, cache, transport) = setup("judge-active-online");
     transport.semester_details.store(true, Ordering::SeqCst);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()

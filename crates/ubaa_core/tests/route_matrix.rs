@@ -530,8 +530,8 @@ fn 聚合门面只保留唯一运行时选择器和路线算法() {
         "每个公开异步业务入口都必须经过统一收尾"
     );
     assert_eq!(
-        observed.caller_pinned, 10,
-        "固定路线仅用于逐项审计的十个写后核对入口"
+        observed.caller_pinned, 6,
+        "固定路线仅用于逐项审计的六个公开查询入口"
     );
     assert_eq!(observed.caller_pinned, observed.finish_caller_pinned);
     assert_caller_pinned_route_boundaries(&facade_dir);
@@ -547,10 +547,6 @@ fn assert_caller_pinned_route_boundaries(facade_dir: &std::path::Path) {
         ("read/services.rs", "ygdk_overview_on_route"),
         ("read/services.rs", "ygdk_records_on_route"),
         ("read/evaluation.rs", "evaluation_all_on_route"),
-        ("read/write_readback.rs", "bykc_chosen_courses_on_route"),
-        ("read/write_readback.rs", "libbook_bookings_on_route"),
-        ("read/write_readback.rs", "signin_today_on_route"),
-        ("read/write_readback.rs", "library_loans_on_route"),
     ] {
         let tokens = rust_tokens(&source(&facade_dir.join(relative)));
         let body = function_body(&tokens, helper)
@@ -590,12 +586,7 @@ fn audited_route_usage(facade_dir: &std::path::Path) -> RouteUsage {
             count_sequence(&tokens, &["match", "resolution", ".", "mode"]) == 0,
             "{relative} 不得自行选择路线 runtime"
         );
-        for field in [
-            "direct_runtime",
-            "direct_auth",
-            "webvpn_runtime",
-            "webvpn_auth",
-        ] {
+        for field in ["direct_state", "webvpn_state"] {
             assert_eq!(
                 count_sequence(&tokens, &[field]),
                 0,
@@ -608,46 +599,49 @@ fn audited_route_usage(facade_dir: &std::path::Path) -> RouteUsage {
 }
 
 fn assert_route_slot_boundaries(facade_dir: &std::path::Path) {
-    let routing_tokens = rust_tokens(&source(&facade_dir.join("routing.rs")));
-    let runtime_for = function_body(&routing_tokens, "runtime_for").expect("定位 runtime_for");
+    let client_tokens = rust_tokens(&source(&facade_dir.join("client.rs")));
+    let runtime_for = function_body(&client_tokens, "runtime_for").expect("定位 runtime_for");
     assert_eq!(
-        count_sequence(runtime_for, &["self", ".", "route_parts_for", "("]),
+        count_sequence(runtime_for, &["self", ".", "open_call", "("]),
         1
     );
-    let route_parts =
-        function_body(&routing_tokens, "route_parts_for").expect("定位 route_parts_for");
-    for field in [
-        "direct_runtime",
-        "direct_auth",
-        "webvpn_runtime",
-        "webvpn_auth",
-    ] {
+    let open_call = function_body(&client_tokens, "open_call").expect("定位 open_call");
+    assert_eq!(
+        count_sequence(open_call, &["self", ".", "state_for", "("]),
+        1
+    );
+    let state_for = function_body(&client_tokens, "state_for").expect("定位 state_for");
+    for field in ["direct_state", "webvpn_state"] {
         assert_eq!(
-            count_sequence(route_parts, &["self", ".", field]),
+            count_sequence(state_for, &["self", ".", field]),
             1,
-            "route_parts_for 必须且只能映射一次 {field}"
+            "state_for 必须且只能映射一次 {field}"
         );
     }
 
     let auth_tokens = rust_tokens(&source(&facade_dir.join("auth.rs")));
-    for helper in ["prepare_route", "login_route", "auth_status_route"] {
+    for helper in [
+        "prepare_route",
+        "login_route_with_attempt",
+        "auth_status_route",
+    ] {
         let body = function_body(&auth_tokens, helper)
             .unwrap_or_else(|| panic!("定位认证路线 helper：{helper}"));
         assert_eq!(
-            count_sequence(body, &["self", ".", "route_parts_for", "("]),
+            count_sequence(body, &["self", ".", "open_call", "("]),
             1,
-            "{helper} 必须委托唯一 runtime/auth 槽位选择器"
+            "{helper} 必须委托唯一 runtime 槽位选择器"
         );
-        for field in [
-            "direct_runtime",
-            "direct_auth",
-            "webvpn_runtime",
-            "webvpn_auth",
-        ] {
+        assert_eq!(
+            count_sequence(body, &["self", ".", "auth_tree", ".", "l1_gate", "("]),
+            1,
+            "{helper} 必须委托唯一 L1 认证门控选择器"
+        );
+        for field in ["direct_state", "webvpn_state"] {
             assert_eq!(
                 count_sequence(body, &[field]),
                 0,
-                "{helper} 不得绕过 route_parts_for 访问 {field}"
+                "{helper} 不得绕过 state_for 访问 {field}"
             );
         }
     }
@@ -716,12 +710,18 @@ fn route_usage(tokens: &[String]) -> RouteUsage {
     RouteUsage {
         entry_points: count_sequence(tokens, &["pub", "async", "fn"]),
         resolve_operation: count_sequence(tokens, &["resolve_operation", "("])
-            + count_sequence(tokens, &["resolve_write_route", "("]),
+            + count_sequence(tokens, &["resolve_write_route", "("])
+            + count_sequence(tokens, &["execute_command_write", "("])
+            + count_sequence(tokens, &["execute_command_write_if_route_matches", "("]),
         caller_pinned: count_sequence(tokens, &["guard_caller_pinned_route", "("]),
-        runtime_for: count_sequence(tokens, &["runtime_for", "("]),
+        runtime_for: count_sequence(tokens, &["runtime_for", "("])
+            + count_sequence(tokens, &["execute_command_write", "("])
+            + count_sequence(tokens, &["execute_command_write_if_route_matches", "("]),
         route_parts_for: count_sequence(tokens, &["route_parts_for", "("]),
         finish_routed: count_sequence(tokens, &["finish_routed", "("])
-            + count_sequence(tokens, &["finish_routed_write", "("]),
+            + count_sequence(tokens, &["finish_routed_write", "("])
+            + count_sequence(tokens, &["execute_command_write", "("])
+            + count_sequence(tokens, &["execute_command_write_if_route_matches", "("]),
         finish_caller_pinned: count_sequence(tokens, &["finish_caller_pinned", "("]),
     }
 }
@@ -739,7 +739,7 @@ fn assert_route_case(runtime: &tokio::runtime::Runtime, case: &RouteMatrixCase) 
         .expect("保存路线矩阵会话");
 
     let events = Arc::new(Mutex::new(Vec::new()));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         MatrixTransport {
             mode: ConnectionMode::Direct,
             outcome: case.scripted_outcome,

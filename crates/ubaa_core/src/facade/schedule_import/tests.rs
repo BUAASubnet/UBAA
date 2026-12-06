@@ -16,10 +16,7 @@ fn 会话清理和路线往返不能复活旧计划_计划不延长运行时寿�
             "ubaa-import-guard-{}-{clear_session}",
             std::process::id()
         ));
-        let mut client = UbaaClient::open(&root).unwrap();
-        client
-            .set_default_route_policy(RoutePolicy::Direct)
-            .unwrap();
+        let client = UbaaClient::open_with_route_pin(&root, Some(ConnectionMode::Direct)).unwrap();
         let cache = OfflineCache::open(
             &root,
             "0123456789abcdef0123456789abcdef",
@@ -34,7 +31,7 @@ fn 会话清理和路线往返不能复活旧计划_计划不延长运行时寿�
                 query: CacheQuery::ImportedSchedules,
             })
             .unwrap();
-        let owner = client.direct_runtime.feature_state();
+        let owner = Arc::clone(&client.state_for(ConnectionMode::Direct).feature_state);
         let plan = ScheduleImport {
             resolution: resolve_route(
                 RoutePolicy::Direct,
@@ -43,7 +40,9 @@ fn 会话清理和路线往返不能复活旧计划_计划不延长运行时寿�
             ),
             owner: Arc::downgrade(&owner),
             generation: owner.lifecycle_generation(),
-            route_generation: client.route_generation,
+            route_generation: client
+                .route_generation
+                .load(std::sync::atomic::Ordering::Acquire),
             cache: cache.clone(),
             ticket,
             term: "synthetic".into(),
@@ -60,14 +59,14 @@ fn 会话清理和路线往返不能复活旧计划_计划不延长运行时寿�
         drop(owner);
         client.validate_schedule_import(&plan).unwrap();
         if clear_session {
-            client.direct_runtime.clear_feature_state();
+            client
+                .state_for(ConnectionMode::Direct)
+                .feature_state
+                .clear();
         } else {
             client
-                .set_default_route_policy(RoutePolicy::WebVpn)
-                .unwrap();
-            client
-                .set_default_route_policy(RoutePolicy::Direct)
-                .unwrap();
+                .route_generation
+                .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         }
         assert!(matches!(
             client.validate_schedule_import(&plan),

@@ -12,9 +12,6 @@ fn campus_day(now: i64) -> CacheResult<NaiveDate> {
         })
         .ok_or(CacheError::InvalidInput)
 }
-pub(super) fn same_campus_day(start: i64, end: i64) -> CacheResult<bool> {
-    Ok(campus_day(start)? == campus_day(end)?)
-}
 
 pub(super) fn selection_scope(route: ConnectionMode, now: i64) -> CacheResult<CacheScope> {
     let day = campus_day(now)?;
@@ -56,14 +53,12 @@ pub(super) fn publish(
     fetched_at: i64,
     complete: bool,
 ) -> CacheResult<(CacheScope, CachePublication)> {
-    // 组合网络请求跨校园日期时无法证明统计属于同一天，不混入周期缓存。
-    if !same_campus_day(began_at, fetched_at)?
-        || parent.scope() != &selection_scope(parent.scope().route, began_at)?
-    {
+    // 允许跨午夜自然完成，仅校对父选择范围本身仍归属于发起日期。
+    if parent.scope() != &selection_scope(parent.scope().route, began_at)? {
         return Err(CacheError::Superseded);
     }
     let scope = period_scope(parent.scope(), data)?;
-    let completeness = if complete && data.summary.term_id.is_some() {
+    let completeness = if complete {
         CacheCompleteness::Complete
     } else {
         CacheCompleteness::Partial

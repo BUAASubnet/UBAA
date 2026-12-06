@@ -1,4 +1,4 @@
-//! 在所需路线恢复期间安装控制范围，并负责中断收尾。
+//! 在所需路线恢复期间安装控制范围，并负责中断收尾（全部 `&self`）。
 mod batch;
 pub(super) use batch::ReadRecoveryBatch;
 
@@ -13,7 +13,12 @@ impl UbaaClient {
     /// 重新检测当前网络并核验所需连接；Auto 校外准备 `WebVPN` 会话。
     /// # Errors
     /// 缺少会话、认证或所有权失败保留实际需要的路线。
-    pub async fn recover_connection_session(&mut self) -> RoutedResult<AuthStatus> {
+    pub async fn recover_connection_session(&self) -> RoutedResult<AuthStatus> {
+        self.check_school_requests()
+            .map_err(|error| super::RoutedError {
+                error: error.for_facade(),
+                resolution: None,
+            })?;
         if !self.network.changing() {
             self.probe.invalidate();
         }
@@ -28,7 +33,7 @@ impl UbaaClient {
     /// # Errors
     /// 取消、期限、会话或认证失败保留原分类。
     pub async fn recover_connection_session_controlled(
-        &mut self,
+        &self,
         operation: RequiredRecoveryOperation,
     ) -> RoutedResult<AuthStatus> {
         self.recover_operation_session_controlled(
@@ -42,25 +47,26 @@ impl UbaaClient {
     /// # Errors
     /// 未支持路线、认证、取消或期限错误保留实际路线。
     pub async fn recover_bhpan_session_controlled(
-        &mut self,
+        &self,
         operation: RequiredRecoveryOperation,
     ) -> RoutedResult<AuthStatus> {
         self.recover_operation_session_controlled(super::types::Operation::Bhpan, operation)
             .await
     }
+
     /// 在云盘专用路线能力通过后读取学校身份。
     /// # Errors
     /// 未支持路线或认证失败时保留原错误。
-    pub async fn recover_bhpan_session(&mut self) -> RoutedResult<AuthStatus> {
+    pub async fn recover_bhpan_session(&self) -> RoutedResult<AuthStatus> {
         let resolved = self.resolve_operation(super::types::Operation::Bhpan).await;
         self.recover_session_for_resolution(resolved).await
     }
+
     /// 在单次控制范围内校验任务所需路线。
-    ///
     /// # Errors
     /// 原校验错误、取消及期限到达均返回带已知路线的安全错误。
     pub async fn recover_required_session_controlled(
-        &mut self,
+        &self,
         feature: ReadonlyFeature,
         operation: RequiredRecoveryOperation,
     ) -> RoutedResult<AuthStatus> {
@@ -72,11 +78,10 @@ impl UbaaClient {
     }
 
     /// 按用户资料操作解析路线，在相同控制范围内校验会话。
-    ///
     /// # Errors
     /// 保留用户路线解析、认证、取消与期限错误。
     pub async fn recover_user_session_controlled(
-        &mut self,
+        &self,
         operation: RequiredRecoveryOperation,
     ) -> RoutedResult<AuthStatus> {
         self.recover_operation_session_controlled(super::types::Operation::User, operation)
@@ -84,10 +89,9 @@ impl UbaaClient {
     }
 
     /// 校验用户资料所需路线，不提交密码。
-    ///
     /// # Errors
     /// 路线不可用或会话过期时保留原错误。
-    pub async fn recover_user_session(&mut self) -> RoutedResult<AuthStatus> {
+    pub async fn recover_user_session(&self) -> RoutedResult<AuthStatus> {
         let resolved = self
             .resolve_recovery_operation(super::types::Operation::User)
             .await;
@@ -95,10 +99,15 @@ impl UbaaClient {
     }
 
     async fn recover_operation_session_controlled(
-        &mut self,
+        &self,
         target: super::types::Operation,
         operation: RequiredRecoveryOperation,
     ) -> RoutedResult<AuthStatus> {
+        self.check_school_requests()
+            .map_err(|error| super::RoutedError {
+                error: error.for_facade(),
+                resolution: None,
+            })?;
         let control = operation.control;
         control.check().map_err(|error| super::RoutedError {
             error,
@@ -126,7 +135,7 @@ impl UbaaClient {
         let result = tokio::select! {
             biased;
             error = control.interrupted() => Err(super::RoutedError { error, resolution: Some(resolution) }),
-            result = scope.client.recover_session_for_resolution(resolved) => result,
+            result = scope.client.recover_session_for_resolution_with_control(resolved, Some(&control)) => result,
         };
         let result = control
             .check()
@@ -140,11 +149,10 @@ impl UbaaClient {
     }
 
     /// 在单次控制范围内只登录明确指定的路线。
-    ///
     /// # Errors
     /// 图像验证码统一拒绝最多自动尝试三次；其它认证错误不重放凭据或注销共享会话。
     pub async fn login_required_route_controlled(
-        &mut self,
+        &self,
         route: ConnectionMode,
         input: LoginInput,
         operation: RequiredRecoveryOperation,
@@ -155,7 +163,12 @@ impl UbaaClient {
         let result = tokio::select! {
             biased;
             error = control.interrupted() => Err(error),
-            result = scope.client.login_required_route_with_kind(route, input, RequiredLoginKind::BoundRecovery) => result,
+            result = scope.client.login_required_route_with_kind_and_control(
+                route,
+                input,
+                RequiredLoginKind::BoundRecovery,
+                Some(&control),
+            ) => result,
         };
         let result = control.check().and(result);
         scope.completed = control.interruption_reason().is_none();
@@ -163,22 +176,18 @@ impl UbaaClient {
     }
 }
 
-/// 即使调用 future 被宿主直接丢弃，也必须解除范围并收尾准备状态。
 struct InstalledRecovery<'a> {
-    client: &'a mut UbaaClient,
+    client: &'a UbaaClient,
     route: ConnectionMode,
     completed: bool,
 }
 
 impl<'a> InstalledRecovery<'a> {
     fn new(
-        client: &'a mut UbaaClient,
+        client: &'a UbaaClient,
         route: ConnectionMode,
-        control: RequiredRecoveryControl,
+        _control: RequiredRecoveryControl,
     ) -> Self {
-        client
-            .runtime_for(route)
-            .set_required_recovery_scope(Some(control));
         Self {
             client,
             route,
@@ -189,19 +198,30 @@ impl<'a> InstalledRecovery<'a> {
 
 impl Drop for InstalledRecovery<'_> {
     fn drop(&mut self) {
-        // 自身取消不能干扰收尾的所有权检查。先解除范围，再检查仍保留的 pending。
-        self.client
-            .runtime_for(self.route)
-            .set_required_recovery_scope(None);
         if !self.completed {
             if let Err(error) = self.client.guard_latest_session_ownership() {
                 tracing::debug!(code = ?error.code, kind = ?error.kind, "恢复中断收尾的会话所有权检查失败");
             }
-            self.client.verified_login = None;
-            self.client.verified_login_generations = None;
-            let (runtime, auth) = self.client.route_parts_for(self.route);
-            auth.clear();
-            runtime.clear_feature_state();
+            *self
+                .client
+                .verified_login
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            *self
+                .client
+                .verified_login_generations
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            if let Ok(mut workflow) = self
+                .client
+                .auth_tree
+                .l1_gate(self.route)
+                .workflow
+                .try_lock()
+            {
+                workflow.clear();
+            }
+            self.client.state_for(self.route).feature_state.clear();
         }
     }
 }

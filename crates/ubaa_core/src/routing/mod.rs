@@ -1,0 +1,382 @@
+//! Pure `Auto` 软路由引擎、`RouteHint`、校园网拦截页判定与换网探针。
+
+pub(crate) mod domains;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::{Duration, Instant};
+
+use async_trait::async_trait;
+
+#[cfg(feature = "test-contract")]
+use crate::config::RouteConfig;
+use crate::connection::{
+    CachingGatewayProbe, GatewayProbe, NetworkState, RouteDiagnostic, RouteResolution,
+};
+use crate::domain::{ConnectionMode, RoutePolicy};
+use crate::error::UbaaError;
+
+use self::domains::{DomainRoutes, RouteTarget, is_direct_only_target, off_campus_prefers_webvpn};
+
+const GATEWAY_PROBE_BUDGET: Duration = Duration::from_millis(500);
+const CAMPUS_BLOCK_BODY_LIMIT: usize = 1024;
+const CAMPUS_BLOCK_HTML: &str = "<html><body><h1>请在校园网环境下访问</h1></body></html>";
+
+/// 进程内全局软路由提示，仅使用无锁原子状态。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[repr(u8)]
+pub(crate) enum RouteHintState {
+    PreferDirect = 0,
+    PreferWebVpn = 1,
+}
+
+pub(crate) struct RouteHint {
+    raw: AtomicU8,
+}
+
+impl Default for RouteHint {
+    fn default() -> Self {
+        Self::new(RouteHintState::PreferDirect)
+    }
+}
+
+impl RouteHint {
+    #[must_use]
+    pub(crate) const fn new(initial: RouteHintState) -> Self {
+        Self {
+            raw: AtomicU8::new(initial as u8),
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn get(&self) -> RouteHintState {
+        match self.raw.load(Ordering::Acquire) {
+            1 => RouteHintState::PreferWebVpn,
+            _ => RouteHintState::PreferDirect,
+        }
+    }
+
+    pub(crate) fn set(&self, state: RouteHintState) {
+        self.raw.store(state as u8, Ordering::Release);
+    }
+}
+
+/// 异步网关探针擦除接口，便于 `RoutingEngine` 在生产与测试间共享实现。
+#[async_trait]
+pub(crate) trait AsyncGatewayProbe: Send + Sync {
+    async fn probe_async(&self, budget: Duration) -> NetworkState;
+    fn invalidate(&self);
+}
+
+#[async_trait]
+impl<P: GatewayProbe + 'static> AsyncGatewayProbe for Arc<CachingGatewayProbe<P>> {
+    async fn probe_async(&self, budget: Duration) -> NetworkState {
+        CachingGatewayProbe::probe_async(self, budget).await
+    }
+
+    fn invalidate(&self) {
+        CachingGatewayProbe::invalidate(self);
+    }
+}
+
+/// 软路由初始选择结果。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct RouteSelection {
+    pub(crate) resolution: RouteResolution,
+    pub(crate) use_fast_connect: bool,
+    pub(crate) allow_webvpn_fallback: bool,
+}
+
+/// 中心化纯 `Auto` 软路由引擎（可选内部 `route_pin` 仅服务于诊断 CLI）。
+pub(crate) struct RoutingEngine {
+    hint: RouteHint,
+    domain_routes: DomainRoutes,
+    probe: Arc<dyn AsyncGatewayProbe>,
+    route_pin: std::sync::RwLock<Option<ConnectionMode>>,
+    #[cfg(feature = "test-contract")]
+    test_config: std::sync::RwLock<Option<RouteConfig>>,
+}
+
+impl RoutingEngine {
+    #[cfg(not(feature = "test-contract"))]
+    #[must_use]
+    pub(crate) fn production_with_probe<P: GatewayProbe + 'static>(
+        probe: Arc<CachingGatewayProbe<P>>,
+        route_pin: Option<ConnectionMode>,
+    ) -> Self {
+        Self {
+            hint: RouteHint::default(),
+            domain_routes: DomainRoutes::new(),
+            probe: Arc::new(probe),
+            route_pin: std::sync::RwLock::new(route_pin),
+        }
+    }
+
+    #[cfg(feature = "test-contract")]
+    #[must_use]
+    pub(crate) fn for_test<P: GatewayProbe + 'static>(
+        probe: Arc<CachingGatewayProbe<P>>,
+        route_pin: Option<ConnectionMode>,
+        test_config: Option<RouteConfig>,
+    ) -> Self {
+        Self {
+            hint: RouteHint::default(),
+            domain_routes: DomainRoutes::new(),
+            probe: Arc::new(probe),
+            route_pin: std::sync::RwLock::new(route_pin),
+            test_config: std::sync::RwLock::new(test_config),
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn route_pin(&self) -> Option<ConnectionMode> {
+        *self
+            .route_pin
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    #[cfg(feature = "test-contract")]
+    pub(crate) fn set_route_pin(&self, pin: Option<ConnectionMode>) {
+        *self
+            .route_pin
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = pin;
+    }
+
+    #[cfg(feature = "test-contract")]
+    pub(crate) fn set_test_config(&self, config: Option<RouteConfig>) {
+        *self
+            .test_config
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = config;
+    }
+
+    #[must_use]
+    pub(crate) fn domain_routes(&self) -> &DomainRoutes {
+        &self.domain_routes
+    }
+
+    /// 显式刷新（如 `userRefreshing`）在探测到回到校园网时立刻切回 `PreferDirect` 并清空域名记忆。
+    pub(crate) async fn probe_for_user_refresh(&self) -> NetworkState {
+        self.probe.invalidate();
+        let state = self.probe.probe_async(GATEWAY_PROBE_BUDGET).await;
+        self.apply_probe_outcome(state);
+        state
+    }
+
+    /// 换网通知只重置连接池并启动后台 500ms 探针更新 `RouteHint`，不阻塞/取消健康请求。
+    pub(crate) async fn probe_in_background(&self) -> NetworkState {
+        self.probe.invalidate();
+        let state = self.probe.probe_async(GATEWAY_PROBE_BUDGET).await;
+        self.apply_probe_outcome(state);
+        state
+    }
+
+    /// 重置全部网络路由状态并重新探测网关。
+    pub(crate) async fn reset(&self) -> NetworkState {
+        self.domain_routes.clear();
+        self.hint.set(RouteHintState::PreferDirect);
+        self.probe.invalidate();
+        let state = self.probe.probe_async(GATEWAY_PROBE_BUDGET).await;
+        self.apply_probe_outcome(state);
+        state
+    }
+
+    fn apply_probe_outcome(&self, state: NetworkState) {
+        match state {
+            NetworkState::Campus => {
+                self.hint.set(RouteHintState::PreferDirect);
+                self.domain_routes.clear();
+            }
+            NetworkState::OffCampus => {
+                self.hint.set(RouteHintState::PreferWebVpn);
+            }
+            NetworkState::Unknown => {}
+        }
+    }
+
+    /// 解析单次请求的初始路线、是否启用 1.5s 快速建连、以及是否允许原语级 `WebVPN` 兜底。
+    pub(crate) async fn select_initial_route(
+        &self,
+        target: RouteTarget,
+        user_refreshing: bool,
+    ) -> RouteSelection {
+        if let Some(pinned) = self.pinned_or_test_selection(target) {
+            return pinned;
+        }
+
+        if is_direct_only_target(target) {
+            return RouteSelection {
+                resolution: RouteResolution {
+                    mode: ConnectionMode::Direct,
+                    policy: RoutePolicy::Auto,
+                    diagnostic: RouteDiagnostic::new(NetworkState::Unknown, ConnectionMode::Direct),
+                },
+                use_fast_connect: false,
+                allow_webvpn_fallback: false,
+            };
+        }
+
+        let network = if user_refreshing {
+            self.probe_for_user_refresh().await
+        } else {
+            let state = self.probe.probe_async(GATEWAY_PROBE_BUDGET).await;
+            if state == NetworkState::Campus {
+                self.hint.set(RouteHintState::PreferDirect);
+                self.domain_routes.clear();
+            }
+            state
+        };
+
+        let now = Instant::now();
+        let prefer_webvpn_by_hint = network == NetworkState::Unknown
+            && self.hint.get() == RouteHintState::PreferWebVpn
+            && off_campus_prefers_webvpn(target);
+        let initial_mode = if network == NetworkState::Campus {
+            ConnectionMode::Direct
+        } else if prefer_webvpn_by_hint
+            || self.domain_routes.prefers_webvpn(target, now)
+            || (network == NetworkState::OffCampus && off_campus_prefers_webvpn(target))
+        {
+            ConnectionMode::WebVpn
+        } else {
+            ConnectionMode::Direct
+        };
+
+        let use_fast_connect =
+            initial_mode == ConnectionMode::Direct && network != NetworkState::Campus;
+        RouteSelection {
+            resolution: RouteResolution {
+                mode: initial_mode,
+                policy: RoutePolicy::Auto,
+                diagnostic: RouteDiagnostic::new(network, initial_mode),
+            },
+            use_fast_connect,
+            allow_webvpn_fallback: initial_mode == ConnectionMode::Direct,
+        }
+    }
+
+    pub(crate) fn record_webvpn_fallback(&self, domain: Option<&str>) {
+        if let Some(domain) = domain {
+            self.domain_routes.remember(domain, Instant::now());
+        }
+    }
+}
+
+/// 严格判断响应是否为明确的 69 字节校园网环境拦截页。
+#[must_use]
+pub(crate) fn is_campus_network_page(status: u16, body: &[u8]) -> bool {
+    (200..300).contains(&status)
+        && body.len() <= CAMPUS_BLOCK_BODY_LIMIT
+        && std::str::from_utf8(body).is_ok_and(|html| {
+            html.trim_start().starts_with('<')
+                && html
+                    .chars()
+                    .filter(|ch| !ch.is_whitespace())
+                    .collect::<String>()
+                    .eq_ignore_ascii_case(CAMPUS_BLOCK_HTML)
+        })
+}
+
+/// 仅在 0 字节连接失败或明确校园网拦截页且非 `DIRECT_ONLY` 时允许切换至 `WebVPN`。
+#[must_use]
+pub(crate) fn should_fallback_to_webvpn(
+    error: &UbaaError,
+    direct_only: bool,
+    policy: RoutePolicy,
+) -> bool {
+    if direct_only || policy != RoutePolicy::Auto {
+        return false;
+    }
+    error.is_zero_byte_connect_failure() || error.is_campus_network_required()
+}
+
+impl RoutingEngine {
+    fn pinned_or_test_selection(&self, target: RouteTarget) -> Option<RouteSelection> {
+        if let Some(pinned) = self.route_pin() {
+            let policy = match pinned {
+                ConnectionMode::Direct => RoutePolicy::Direct,
+                ConnectionMode::WebVpn => RoutePolicy::WebVpn,
+            };
+            return Some(RouteSelection {
+                resolution: RouteResolution {
+                    mode: pinned,
+                    policy,
+                    diagnostic: RouteDiagnostic::new(NetworkState::Unknown, pinned),
+                },
+                use_fast_connect: false,
+                allow_webvpn_fallback: false,
+            });
+        }
+        #[cfg(feature = "test-contract")]
+        if let Some(config) = self
+            .test_config
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+        {
+            let explicit_policy = match target {
+                RouteTarget::Feature(feature) => config.feature(feature),
+                RouteTarget::User
+                | RouteTarget::CloudPrint
+                | RouteTarget::Bhpan
+                | RouteTarget::Authentication
+                | RouteTarget::ConnectionRecovery
+                | RouteTarget::HangzhouCgyy => config.default,
+            };
+            let mode = match explicit_policy {
+                RoutePolicy::Direct => Some(ConnectionMode::Direct),
+                RoutePolicy::WebVpn => Some(ConnectionMode::WebVpn),
+                RoutePolicy::Auto => None,
+            };
+            if let Some(mode) = mode {
+                return Some(RouteSelection {
+                    resolution: RouteResolution {
+                        mode,
+                        policy: explicit_policy,
+                        diagnostic: RouteDiagnostic::new(NetworkState::Unknown, mode),
+                    },
+                    use_fast_connect: false,
+                    allow_webvpn_fallback: false,
+                });
+            }
+        }
+        let _ = target;
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn domain_routes_respect_900s_ttl_and_exclude_direct_only() {
+        let routes = DomainRoutes::new();
+        let now = Instant::now();
+        routes.remember("spoc.buaa.edu.cn", now);
+        assert!(routes.prefers_webvpn(
+            RouteTarget::Feature(crate::domain::ReadonlyFeature::Spoc),
+            now + Duration::from_secs(899)
+        ));
+        assert!(!routes.prefers_webvpn(
+            RouteTarget::Feature(crate::domain::ReadonlyFeature::Spoc),
+            now + Duration::from_mins(15)
+        ));
+        routes.remember("bhpan.buaa.edu.cn", now);
+        assert!(!routes.prefers_webvpn(RouteTarget::Bhpan, now));
+        assert!(!domains::is_direct_only_domain("print.lib.buaa.edu.cn"));
+        assert!(domains::is_direct_only_domain("space.lib.buaa.edu.cn"));
+    }
+
+    #[test]
+    fn campus_network_block_page_detection_is_strict() {
+        assert!(is_campus_network_page(200, CAMPUS_BLOCK_HTML.as_bytes()));
+        assert!(!is_campus_network_page(
+            200,
+            b"<html><body>ok</body></html>"
+        ));
+        assert!(!is_campus_network_page(500, CAMPUS_BLOCK_HTML.as_bytes()));
+    }
+}

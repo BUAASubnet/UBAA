@@ -18,7 +18,7 @@ fn cgyy_webvpn_only_session_does_not_require_direct_session() {
     let direct_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let config = RouteConfig::parse("[route]\ndefault = \"webvpn\"\n").unwrap();
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         TaggedTransport {
             calls: direct_calls.clone(),
             status: 500,
@@ -70,7 +70,7 @@ fn cgyy_auto_uses_the_resolved_webvpn_runtime() {
     let direct_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_calls = Arc::new(AtomicUsize::new(0));
     let config = RouteConfig::parse("[route]\ndefault = \"auto\"\n").unwrap();
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         TaggedTransport {
             calls: direct_calls.clone(),
             status: 500,
@@ -89,7 +89,7 @@ fn cgyy_auto_uses_the_resolved_webvpn_runtime() {
         .build()
         .unwrap();
 
-    let error = runtime.block_on(client.cgyy_sites()).unwrap_err();
+    let error = runtime.block_on(client.signin_today()).unwrap_err();
 
     assert_eq!(error.resolution.unwrap().mode, ConnectionMode::WebVpn);
     assert_eq!(direct_calls.load(Ordering::SeqCst), 0);
@@ -114,7 +114,7 @@ fn cgyy_auto_uses_resolved_direct_runtime_when_on_campus() {
         .unwrap();
     let direct_requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let webvpn_calls = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         CgyyWebVpnTransport {
             requests: direct_requests.clone(),
         },
@@ -169,7 +169,7 @@ fn stale_writer_is_rejected_before_any_write_request() {
     let writes = Arc::new(AtomicUsize::new(0));
     let probes = Arc::new(AtomicUsize::new(0));
     let config = RouteConfig::parse("[route]\ndefault = \"auto\"\n").unwrap();
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         CountingTransport(writes.clone()),
         CountingTransport(writes.clone()),
         FileSessionStore::new(&root).unwrap(),
@@ -219,7 +219,7 @@ fn stale_reader_is_rejected_before_any_read_request() {
         .unwrap();
     let reads = Arc::new(AtomicUsize::new(0));
     let probes = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         CountingTransport(reads.clone()),
         CountingTransport(reads.clone()),
         FileSessionStore::new(&root).unwrap(),

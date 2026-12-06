@@ -1,0 +1,227 @@
+//! 每条路线的共享线程安全会话状态（`RouteSessionState`），支撑 `&self` 并发调用。
+
+use std::sync::{
+    Arc, Mutex, RwLock, Weak,
+    atomic::{AtomicBool, AtomicU64, Ordering},
+};
+use std::time::SystemTime;
+
+use crate::domain::{CampusPreference, ConnectionMode};
+use crate::error::{Result, UbaaError};
+use crate::internal::route_state::{CredentialState, RouteFeatureState};
+use crate::ports::HttpTransport;
+use crate::ports::diagnostics::{ConfirmedOwner, RawDiagnostics};
+use crate::session::business_cache::BusinessSessionCache;
+use crate::session::{
+    CoordinatedRouteSessionStore, SessionMutation, SessionSnapshot, SessionStore, VersionedSession,
+};
+use crate::transport::TransportHub;
+
+pub(crate) struct SessionMeta {
+    pub(crate) authenticated_at: Option<i64>,
+    pub(crate) last_activity: Option<i64>,
+    pub(crate) persisted_authentication: Option<Arc<SessionSnapshot>>,
+    pub(crate) account_name: Option<String>,
+    pub(crate) authentication_generation: uuid::Uuid,
+    pub(crate) authentication_revoked: Arc<AtomicBool>,
+}
+
+/// 单个路线（Direct 或 WebVPN）在 `UbaaClient` 生命周期内共享的线程安全会话状态。
+/// 所有可变状态受 `RwLock` / `Atomic*` 保护，外层只需 `&self`。
+pub(crate) struct RouteSessionState {
+    pub(crate) mode: ConnectionMode,
+    pub(crate) transport_hub: Arc<TransportHub>,
+    pub(crate) diagnostics: RawDiagnostics,
+    pub(crate) diagnostic_owner: RwLock<Option<ConfirmedOwner>>,
+    pub(crate) app_service: RwLock<Option<Arc<crate::app_service::AppService>>>,
+    pub(crate) store: Arc<dyn SessionStore>,
+    pub(crate) coordinated_store: Option<CoordinatedRouteSessionStore>,
+    pub(crate) meta: RwLock<SessionMeta>,
+    pub(crate) session_revision: AtomicU64,
+    pub(crate) feature_state: Arc<RouteFeatureState>,
+    pub(crate) campus_preference: Arc<Mutex<CampusPreference>>,
+    pub(crate) msa: RwLock<Arc<CredentialState<Arc<crate::domain::SecretValue>>>>,
+    pub(crate) judge_selected_course: RwLock<Option<(u64, String)>>,
+    pub(crate) business_sessions: RwLock<Option<Arc<BusinessSessionCache>>>,
+    pub(crate) shared_account: RwLock<Option<crate::facade::SharedAccountGuard>>,
+    pub(crate) consumer_closed: RwLock<Arc<AtomicBool>>,
+    pub(crate) clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
+    #[cfg(test)]
+    pub(crate) before_login_revocation: Mutex<Option<Box<dyn FnOnce() + Send + Sync>>>,
+    pub(crate) write_observer: RwLock<Option<Weak<AtomicBool>>>,
+    pub(crate) campus_network_write_observer: RwLock<Option<Arc<std::sync::atomic::AtomicU16>>>,
+}
+
+impl RouteSessionState {
+    pub(crate) fn from_versioned(
+        mode: ConnectionMode,
+        transport_hub: Arc<TransportHub>,
+        store: Arc<dyn SessionStore>,
+        coordinated_store: Option<CoordinatedRouteSessionStore>,
+        persisted: VersionedSession,
+        clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
+    ) -> Result<Self> {
+        let mut authenticated_at = None;
+        let mut last_activity = None;
+        let mut persisted_authentication = None;
+        let mut session_revision = persisted.revision;
+        if let Some(snapshot) = persisted.snapshot {
+            if snapshot.mode == mode {
+                transport_hub.replace_jar(mode, snapshot.cookies.clone());
+                authenticated_at = Some(snapshot.authenticated_at);
+                last_activity = Some(snapshot.last_activity);
+                persisted_authentication = Some(Arc::new(snapshot));
+            } else {
+                session_revision = match store.compare_exchange(session_revision, None)? {
+                    SessionMutation::Applied { revision } => revision,
+                    SessionMutation::Conflict => return Err(UbaaError::session_conflict()),
+                };
+            }
+        }
+        Ok(Self {
+            mode,
+            transport_hub,
+            diagnostics: RawDiagnostics::default(),
+            diagnostic_owner: RwLock::new(None),
+            app_service: RwLock::new(None),
+            store,
+            coordinated_store,
+            meta: RwLock::new(SessionMeta {
+                authenticated_at,
+                last_activity,
+                persisted_authentication,
+                account_name: None,
+                authentication_generation: uuid::Uuid::new_v4(),
+                authentication_revoked: Arc::new(AtomicBool::new(false)),
+            }),
+            session_revision: AtomicU64::new(session_revision),
+            feature_state: Arc::new(RouteFeatureState::default()),
+            campus_preference: Arc::default(),
+            msa: RwLock::new(Arc::default()),
+            judge_selected_course: RwLock::new(None),
+            business_sessions: RwLock::new(None),
+            shared_account: RwLock::new(None),
+            consumer_closed: RwLock::new(Arc::new(AtomicBool::new(false))),
+            clock,
+            #[cfg(test)]
+            before_login_revocation: Mutex::new(None),
+            write_observer: RwLock::new(None),
+            campus_network_write_observer: RwLock::new(None),
+        })
+    }
+
+    #[must_use]
+    pub(crate) fn transport(&self) -> Arc<dyn HttpTransport> {
+        Arc::clone(self.transport_hub.http_for(self.mode))
+    }
+
+    #[must_use]
+    pub(crate) fn now(&self) -> SystemTime {
+        (self.clock)()
+    }
+
+    #[must_use]
+    pub(crate) fn has_local_session(&self) -> bool {
+        self.meta
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .authenticated_at
+            .is_some()
+    }
+
+    #[must_use]
+    pub(crate) fn account_name(&self) -> Option<String> {
+        self.meta
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .account_name
+            .clone()
+    }
+
+    #[must_use]
+    pub(crate) fn current_session_revision(&self) -> u64 {
+        self.session_revision.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_session_revision(&self, revision: u64) {
+        self.session_revision.store(revision, Ordering::Release);
+    }
+
+    #[must_use]
+    pub(crate) fn authentication_generation(&self) -> uuid::Uuid {
+        self.meta
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .authentication_generation
+    }
+
+    #[must_use]
+    pub(crate) fn authentication_revoked(&self) -> bool {
+        self.meta
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .authentication_revoked
+            .load(Ordering::Acquire)
+    }
+
+    pub(crate) fn reset_msa(&self) {
+        let mut msa = self
+            .msa
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        msa.clear();
+        *msa = Arc::default();
+    }
+
+    pub(crate) fn renew_authentication_generation(&self) {
+        self.reset_msa();
+        let mut meta = self
+            .meta
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        meta.authentication_revoked.store(true, Ordering::Release);
+        meta.authentication_revoked = Arc::new(AtomicBool::new(false));
+        meta.authentication_generation = uuid::Uuid::new_v4();
+    }
+
+    pub(crate) fn clear_memory(&self) {
+        self.renew_authentication_generation();
+        *self
+            .judge_selected_course
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.transport_hub.clear_jar(self.mode);
+        {
+            let mut meta = self
+                .meta
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            meta.authenticated_at = None;
+            meta.last_activity = None;
+            meta.persisted_authentication = None;
+            meta.account_name = None;
+        }
+        *self
+            .diagnostic_owner
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.feature_state.clear();
+    }
+
+    pub(crate) fn is_store_revision_current(&self) -> bool {
+        self.store
+            .is_revision_current(self.session_revision.load(Ordering::Acquire))
+            .unwrap_or(false)
+    }
+
+    pub(crate) fn check_consumer(&self) -> Result<()> {
+        let closed = self
+            .consumer_closed
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if closed.load(Ordering::SeqCst) {
+            return Err(UbaaError::client_closed());
+        }
+        Ok(())
+    }
+}

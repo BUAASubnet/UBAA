@@ -1,0 +1,393 @@
+//! 三级单飞认证树（`AuthTree`）：
+//! - L0：跨路线共享 `l0_lock`（L0a iBUAA 静默票据 + L0b 单向事件流 5s oneshot 回填 + 冷却态）
+//! - L1：独立路线单飞栅栏（`direct_gate` / `webvpn_gate`，持有 `auth_gen` 防止 8-way 401 惊群）
+//! - L2：14 个独立业务子系统栅栏（`SubsystemGate`，互不阻塞，其中 `Judge` 串行化 `select_course`）
+
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, RwLock};
+use std::time::Duration;
+
+use tokio::sync::{Mutex as AsyncMutex, oneshot};
+use zeroize::Zeroizing;
+
+use crate::domain::{ConnectionMode, LoginInput, SecretValue};
+use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::events::{CoreEvent, CoreEventBus};
+use crate::runtime::ClientRuntime;
+
+use super::AuthWorkflow;
+use super::ibuaa::IbuaaCoordinator;
+
+/// L0b 向宿主请求安全存储密码的最大等待期限。
+pub(crate) const L0B_CREDENTIAL_TIMEOUT: Duration = Duration::from_secs(5);
+
+/// 14 个有状态业务子系统；L2 锁按子系统完全隔离，互不阻塞。
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub(crate) enum SubsystemKind {
+    Byxt = 0,
+    Portal = 1,
+    Spoc = 2,
+    Judge = 3,
+    Ygdk = 4,
+    Bykc = 5,
+    Cgyy = 6,
+    HzCgyy = 7,
+    Bhpan = 8,
+    Libbook = 9,
+    Ihome = 10,
+    Finance = 11,
+    HealthCloud = 12,
+    CloudPrint = 13,
+}
+
+impl SubsystemKind {
+    pub(crate) const COUNT: usize = 14;
+}
+
+/// 单个有状态业务子系统的 L2 独立单飞锁与版本号。
+#[derive(Default)]
+pub(crate) struct SubsystemGate {
+    lock: AsyncMutex<()>,
+    version: AtomicU64,
+}
+
+impl SubsystemGate {
+    pub(crate) async fn lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.lock.lock().await
+    }
+
+    pub(crate) fn bump_version(&self) -> u64 {
+        self.version.fetch_add(1, Ordering::AcqRel) + 1
+    }
+}
+
+/// 单个路线（Direct 或 WebVPN）的 L1 单飞认证栅栏。
+pub(crate) struct SingleflightGate {
+    lock: AsyncMutex<()>,
+    auth_gen: AtomicU64,
+    pub(crate) workflow: AsyncMutex<AuthWorkflow>,
+}
+
+impl Default for SingleflightGate {
+    fn default() -> Self {
+        Self {
+            lock: AsyncMutex::new(()),
+            auth_gen: AtomicU64::new(0),
+            workflow: AsyncMutex::new(AuthWorkflow::default()),
+        }
+    }
+}
+
+/// L1 401 单飞刷新结果。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ReauthOutcome {
+    /// 等待期间已由先行任务刷新完毕，直接复用新代次重放业务请求。
+    Coalesced { auth_gen: u64 },
+    /// 本次任务亲自完成 L1/L0 刷新并推进 `auth_gen`。
+    Refreshed { auth_gen: u64 },
+}
+
+impl SingleflightGate {
+    #[must_use]
+    pub(crate) fn current_gen(&self) -> u64 {
+        self.auth_gen.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn bump_gen(&self) -> u64 {
+        self.auth_gen.fetch_add(1, Ordering::AcqRel) + 1
+    }
+
+    /// 8-way 并发 401 仅执行一次实际重建，后续调用方对比 `auth_gen > observed_gen` 后直接跳过。
+    pub(crate) async fn run_singleflight<F, Fut>(
+        &self,
+        observed_gen: u64,
+        refresh: F,
+    ) -> Result<ReauthOutcome>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<()>>,
+    {
+        let _guard = self.lock.lock().await;
+        let current = self.auth_gen.load(Ordering::Acquire);
+        if current > observed_gen {
+            return Ok(ReauthOutcome::Coalesced { auth_gen: current });
+        }
+        refresh().await?;
+        let next = self.bump_gen();
+        Ok(ReauthOutcome::Refreshed { auth_gen: next })
+    }
+}
+
+type PendingL0bMap = BTreeMap<u64, oneshot::Sender<Option<Zeroizing<String>>>>;
+
+/// L0 -> L1 -> L2 三级单飞认证树。
+pub(crate) struct AuthTree {
+    events: Arc<CoreEventBus>,
+    l0_lock: AsyncMutex<()>,
+    l0_cooldown_until_manual: AtomicBool,
+    next_l0b_request_id: AtomicU64,
+    pending_l0b: Mutex<PendingL0bMap>,
+    known_username: RwLock<Option<String>>,
+    pub(crate) ibuaa: Arc<IbuaaCoordinator>,
+    direct_gate: SingleflightGate,
+    webvpn_gate: SingleflightGate,
+    subsystems: [SubsystemGate; SubsystemKind::COUNT],
+}
+
+impl AuthTree {
+    #[must_use]
+    pub(crate) fn new(events: Arc<CoreEventBus>, ibuaa: Arc<IbuaaCoordinator>) -> Self {
+        Self {
+            events,
+            l0_lock: AsyncMutex::new(()),
+            l0_cooldown_until_manual: AtomicBool::new(false),
+            next_l0b_request_id: AtomicU64::new(1),
+            pending_l0b: Mutex::new(BTreeMap::new()),
+            known_username: RwLock::new(None),
+            ibuaa,
+            direct_gate: SingleflightGate::default(),
+            webvpn_gate: SingleflightGate::default(),
+            subsystems: std::array::from_fn(|_| SubsystemGate::default()),
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn l1_gate(&self, mode: ConnectionMode) -> &SingleflightGate {
+        match mode {
+            ConnectionMode::Direct => &self.direct_gate,
+            ConnectionMode::WebVpn => &self.webvpn_gate,
+        }
+    }
+
+    #[must_use]
+    pub(crate) fn subsystem_gate(&self, kind: SubsystemKind) -> &SubsystemGate {
+        &self.subsystems[kind as usize]
+    }
+
+    pub(crate) fn remember_username(&self, username: Option<&str>) {
+        let trimmed = username.map(str::trim).filter(|value| !value.is_empty());
+        *self
+            .known_username
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = trimmed.map(str::to_owned);
+    }
+
+    #[must_use]
+    pub(crate) fn known_username(&self) -> Option<String> {
+        self.known_username
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    #[must_use]
+    pub(crate) fn is_l0_cooled_down(&self) -> bool {
+        self.l0_cooldown_until_manual.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn clear_l0_cooldown(&self) {
+        self.l0_cooldown_until_manual
+            .store(false, Ordering::Release);
+    }
+
+    /// 宿主响应 `CoreEvent::RequestL0bCredential` 时调用；密码在 SSO POST 后立即清零。
+    pub(crate) fn supply_l0b_credential(
+        &self,
+        request_id: u64,
+        password: Zeroizing<String>,
+    ) -> bool {
+        let sender = self
+            .pending_l0b
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&request_id);
+        match sender {
+            Some(tx) => tx.send(Some(password)).is_ok(),
+            None => false,
+        }
+    }
+
+    /// 宿主拒绝或无法提供 L0b 密码时调用，立即唤醒等待者并进入 L0 冷却。
+    pub(crate) fn decline_l0b_credential(&self, request_id: u64) -> bool {
+        let sender = self
+            .pending_l0b
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&request_id);
+        match sender {
+            Some(tx) => tx.send(None).is_ok(),
+            None => false,
+        }
+    }
+
+    /// 清除内存及待决 L0b 通道（登出/冲突时使用）。
+    pub(crate) fn clear_all(&self) {
+        self.direct_gate.bump_gen();
+        self.webvpn_gate.bump_gen();
+        for gate in &self.subsystems {
+            gate.bump_version();
+        }
+        let mut pending = self
+            .pending_l0b
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (_, tx) in std::mem::take(&mut *pending) {
+            let _ = tx.send(None);
+        }
+        self.l0_cooldown_until_manual
+            .store(false, Ordering::Release);
+    }
+
+    /// 在目标路线上执行 L1 单飞重认证；若主会话不可复用则升级至 L0（先 L0a 后 L0b）。
+    pub(crate) async fn ensure_l1_reauth(
+        &self,
+        runtime: &mut ClientRuntime,
+        observed_gen: u64,
+    ) -> Result<ReauthOutcome> {
+        let mode = runtime.mode();
+        let gate = self.l1_gate(mode);
+        gate.run_singleflight(observed_gen, || async {
+            self.reauth_under_l1_lock(runtime, &gate.workflow).await
+        })
+        .await
+    }
+
+    async fn reauth_under_l1_lock(
+        &self,
+        runtime: &mut ClientRuntime,
+        workflow_lock: &AsyncMutex<AuthWorkflow>,
+    ) -> Result<()> {
+        let mut workflow = workflow_lock.lock().await;
+        if runtime.has_local_session() {
+            let mut clear = || workflow.clear();
+            if crate::features::user::auth_status(runtime, &mut clear)
+                .await
+                .is_ok()
+            {
+                return Ok(());
+            }
+        }
+        // 主会话失效：进入 L0（先 L0a，再 L0b）。
+        let _l0_guard = self.l0_lock.lock().await;
+
+        // L0a: iBUAA 原生静默票据（仅当未开启冷却时也先尝试绑定票据恢复）。
+        if let Ok(Some(status)) = self
+            .ibuaa
+            .recover_bound_ticket(runtime, &mut workflow)
+            .await
+        {
+            self.remember_username(
+                status
+                    .user
+                    .school_id
+                    .as_deref()
+                    .or(status.user.username.as_deref()),
+            );
+            self.clear_l0_cooldown();
+            self.events.emit(CoreEvent::SessionChanged {
+                route: Some(runtime.mode()),
+                authenticated: true,
+            });
+            return Ok(());
+        }
+
+        // L0 处于冷却期时直接拒绝而不弹窗/不再发出 RequestL0bCredential；保留离线缓存可读。
+        if self.is_l0_cooled_down() {
+            return Err(UbaaError::new(
+                ErrorCode::AuthenticationRequired,
+                ErrorKind::Authentication,
+                false,
+                "需要交互认证",
+            ));
+        }
+
+        // L0b: 单向事件驱动请求凭据（5 秒 oneshot 超时）。
+        self.try_l0b_reauth(runtime, &mut workflow).await
+    }
+
+    async fn try_l0b_reauth(
+        &self,
+        runtime: &mut ClientRuntime,
+        workflow: &mut AuthWorkflow,
+    ) -> Result<()> {
+        let Some(username) = runtime.account_name().or_else(|| self.known_username()) else {
+            self.enter_cooldown("l0b_missing_username");
+            return Err(UbaaError::authentication_required("缺少账号标识，需要登录"));
+        };
+
+        let request_id = self.next_l0b_request_id.fetch_add(1, Ordering::AcqRel);
+        let (tx, rx) = oneshot::channel::<Option<Zeroizing<String>>>();
+        {
+            let mut pending = self
+                .pending_l0b
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            pending.insert(request_id, tx);
+        }
+        self.events
+            .emit(CoreEvent::RequestL0bCredential { request_id });
+
+        let wait_result = tokio::time::timeout(L0B_CREDENTIAL_TIMEOUT, rx).await;
+        self.pending_l0b
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&request_id);
+
+        let password = match wait_result {
+            Ok(Ok(Some(secret))) if !secret.is_empty() => secret,
+            Ok(Ok(Some(_) | None) | Err(_)) => {
+                self.enter_cooldown("l0b_declined");
+                return Err(UbaaError::authentication_required("需要认证"));
+            }
+            Err(_) => {
+                self.enter_cooldown("l0b_timeout");
+                return Err(UbaaError::authentication_required(
+                    "自动认证超时，需要重新登录",
+                ));
+            }
+        };
+
+        let input = LoginInput {
+            username: username.clone(),
+            password: SecretValue::new(password.as_str()),
+        };
+        drop(password);
+
+        let result = self
+            .ibuaa
+            .login(runtime, workflow, input, true, None)
+            .await?;
+        match result {
+            Ok(profile) => {
+                self.remember_username(
+                    profile.school_id.as_deref().or(profile.username.as_deref()),
+                );
+                self.clear_l0_cooldown();
+                self.events.emit(CoreEvent::SessionChanged {
+                    route: Some(runtime.mode()),
+                    authenticated: true,
+                });
+                Ok(())
+            }
+            Err(error) => {
+                let reason = if error.is_captcha_required() {
+                    "l0b_captcha_required"
+                } else if error.code == ErrorCode::InvalidCredentials {
+                    "l0b_invalid_credentials"
+                } else {
+                    "l0b_login_failed"
+                };
+                self.enter_cooldown(reason);
+                Err(error)
+            }
+        }
+    }
+
+    fn enter_cooldown(&self, reason: &str) {
+        self.l0_cooldown_until_manual.store(true, Ordering::Release);
+        self.events.emit(CoreEvent::AuthNeedsInteraction {
+            reason: reason.to_owned(),
+        });
+    }
+}

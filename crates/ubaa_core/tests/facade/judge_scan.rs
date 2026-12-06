@@ -7,7 +7,7 @@ use support::{ScanTransport, setup, setup_at};
 
 #[test]
 fn scan_returns_between_index_and_each_detail_and_reselects_after_other_work() {
-    let (root, mut client, cache, transport) = setup("judge-scan-boundaries");
+    let (root, client, cache, transport) = setup("judge-scan-boundaries");
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -58,7 +58,7 @@ fn scan_returns_between_index_and_each_detail_and_reselects_after_other_work() {
 
 #[test]
 fn superseded_and_closed_cache_plans_never_send_another_request() {
-    let (root, mut client, cache, transport) = setup("judge-scan-invalidated");
+    let (root, client, cache, transport) = setup("judge-scan-invalidated");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -88,7 +88,7 @@ fn superseded_and_closed_cache_plans_never_send_another_request() {
 }
 #[test]
 fn a_course_failure_preserves_progress_and_continues_other_courses() {
-    let (root, mut client, cache, transport) = setup("judge-scan-partial");
+    let (root, client, cache, transport) = setup("judge-scan-partial");
     transport.fail_detail.store(true, Ordering::SeqCst);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -121,8 +121,8 @@ fn a_course_failure_preserves_progress_and_continues_other_courses() {
 }
 #[test]
 fn a_scan_cannot_be_used_by_another_client() {
-    let (root, mut client, cache, transport) = setup("judge-scan-owner-a");
-    let (other_root, mut other, other_cache, other_transport) = setup("judge-scan-owner-b");
+    let (root, client, cache, transport) = setup("judge-scan-owner-a");
+    let (other_root, other, other_cache, other_transport) = setup("judge-scan-owner-b");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -142,7 +142,7 @@ fn a_scan_cannot_be_used_by_another_client() {
 
 #[test]
 fn cancellation_during_a_request_discards_the_response_and_stops_following_batches() {
-    let (root, mut client, cache, transport) = setup("judge-scan-late-cancel");
+    let (root, client, cache, transport) = setup("judge-scan-late-cancel");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -166,7 +166,7 @@ fn cancellation_during_a_request_discards_the_response_and_stops_following_batch
 }
 #[test]
 fn exhausted_business_authentication_stops_the_whole_scan_after_primary_arbitration() {
-    let (root, mut client, cache, transport) = setup("judge-scan-auth-stop");
+    let (root, client, cache, transport) = setup("judge-scan-auth-stop");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -193,7 +193,7 @@ fn exhausted_business_authentication_stops_the_whole_scan_after_primary_arbitrat
 
 #[test]
 fn primary_authentication_failure_keeps_its_original_error_classification() {
-    let (root, mut client, cache, transport) = setup("judge-scan-primary-expired");
+    let (root, client, cache, transport) = setup("judge-scan-primary-expired");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -220,7 +220,7 @@ fn primary_authentication_failure_keeps_its_original_error_classification() {
 #[test]
 fn persistent_refresh_reuses_details_after_restart_and_full_refresh_bypasses_memory_ttl() {
     use ubaa_core::facade::{CachePayload, CacheQuery, CacheScope, JudgeRefreshOptions};
-    let (root, mut client, cache, transport) = setup("judge-persistent-refresh");
+    let (root, client, cache, transport) = setup("judge-persistent-refresh");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -263,7 +263,7 @@ fn persistent_refresh_reuses_details_after_restart_and_full_refresh_bypasses_mem
                 CacheLimits::default(),
             )
             .unwrap();
-            let mut client = UbaaClient::with_routing(
+            let client = UbaaClient::with_routing(
                 transport.clone(),
                 CountingTransport(Arc::new(AtomicUsize::new(0))),
                 FileSessionStore::new(&root).unwrap(),
@@ -320,7 +320,7 @@ fn historical_course_is_rechecked_after_deadline_and_new_work_after_old_items_is
         CacheCompleteness, CachePayload, CacheQuery, CacheScope, JudgeRefreshOptions,
         OfflineRepository,
     };
-    let (root, mut client, cache, transport) = setup("judge-history-review");
+    let (root, client, cache, transport) = setup("judge-history-review");
     transport.historical_details.store(true, Ordering::SeqCst);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -416,7 +416,7 @@ fn historical_course_is_rechecked_after_deadline_and_new_work_after_old_items_is
 #[test]
 fn current_detail_is_first_and_changed_title_is_not_hidden_by_a_fresh_detail_cache() {
     use ubaa_core::facade::{JudgeAssignmentKey, JudgeRefreshOptions};
-    let (root, mut client, cache, transport) = setup("judge-current-and-changed");
+    let (root, client, cache, transport) = setup("judge-current-and-changed");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -492,7 +492,7 @@ fn historical_detail_is_checked_after_seven_days_even_when_course_index_is_reuse
     use ubaa_core::facade::{
         CacheCompleteness, CacheQuery, CacheScope, JudgeRefreshOptions, OfflineRepository,
     };
-    let (root, mut client, cache, transport) = setup("judge-history-detail-deadline");
+    let (root, client, cache, transport) = setup("judge-history-detail-deadline");
     transport.historical_details.store(true, Ordering::SeqCst);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -581,7 +581,7 @@ fn historical_detail_is_checked_after_seven_days_even_when_course_index_is_reuse
 #[test]
 fn persistent_partial_refresh_keeps_the_previous_complete_summary() {
     use ubaa_core::facade::JudgeRefreshOptions;
-    let (root, mut client, cache, transport) = setup("judge-partial-persistence");
+    let (root, client, cache, transport) = setup("judge-partial-persistence");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -649,7 +649,7 @@ fn detail_request_count(transport: &ScanTransport) -> usize {
 #[test]
 fn persistent_refresh_authentication_failure_marks_attempt_without_erasing_saved_content() {
     use ubaa_core::facade::{JudgeRefreshOptions, OfflineReadError};
-    let (root, mut client, cache, transport) = setup("judge-persistent-auth-failure");
+    let (root, client, cache, transport) = setup("judge-persistent-auth-failure");
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
         let mut warm = client.begin_judge_refresh(&cache, JudgeRefreshOptions::default()).await.unwrap();
         loop { if client.next_judge_refresh(&mut warm).await.unwrap().batch.finished { break; } }
@@ -674,7 +674,7 @@ fn progressive_summary_time_tracks_remaining_old_items_instead_of_latest_batch_t
         CacheCompleteness, CachePayload, CacheQuery, CacheScope, JudgeAssignmentSummary,
         JudgeRefreshOptions, OfflineRepository,
     };
-    let (root, mut client, cache, transport) = setup("judge-summary-source-time");
+    let (root, client, cache, transport) = setup("judge-summary-source-time");
     transport.assignment_count.store(5, Ordering::SeqCst);
     let mut repository = OfflineRepository::open(
         &root,

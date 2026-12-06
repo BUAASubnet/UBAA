@@ -537,7 +537,7 @@ fn 应用路线客户端在直连策略下读取杭州站点与我的预约() {
         .unwrap();
     let direct = Arc::new(Mutex::new(Vec::new()));
     let webvpn = Arc::new(Mutex::new(Vec::new()));
-    let mut client = ubaa_core::facade::testing::with_routing_in_config_directory(
+    let client = ubaa_core::facade::testing::with_routing_in_config_directory(
         HzTransport::new(direct.clone(), true),
         HzTransport::new(webvpn.clone(), true),
         &root,
@@ -648,7 +648,7 @@ fn find_request(requests: &Arc<Mutex<Vec<HttpRequest>>>, suffix: &str) -> HttpRe
 #[test]
 fn 杭州预约按实录字段提交并完成零元确认() {
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let (mut client, webvpn, root) =
+    let (client, webvpn, root) =
         routed_client("submit", HzTransport::new(Arc::clone(&requests), true));
     let rt = runtime();
 
@@ -739,7 +739,7 @@ fn 杭州预约按实录字段提交并完成零元确认() {
 }
 
 fn submit_error(transport: HzTransport, name: &str) -> ubaa_core::facade::RoutedError {
-    let (mut client, _webvpn, root) = routed_client(name, transport);
+    let (client, _webvpn, root) = routed_client(name, transport);
     let rt = runtime();
     let challenge = rt.block_on(client.hangzhou_cgyy_captcha()).unwrap().data;
     let error = rt
@@ -828,7 +828,7 @@ fn 杭州提交后发现需付费时不代为支付() {
 #[test]
 fn 杭州预约路线已变化时不发任何请求() {
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let (mut client, webvpn, root) =
+    let (client, webvpn, root) =
         routed_client("route", HzTransport::new(Arc::clone(&requests), true));
     let challenge = ubaa_core::facade::HangzhouCgyyCaptchaChallenge {
         token: "t".into(),
@@ -852,7 +852,7 @@ fn 杭州预约路线已变化时不发任何请求() {
 #[test]
 fn 杭州取消按订单id回查订单号再读提醒并只发送一次() {
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let (mut client, _webvpn, root) =
+    let (client, _webvpn, root) =
         routed_client("cancel", HzTransport::new(Arc::clone(&requests), true));
     let rt = runtime();
     let request = ubaa_core::facade::HangzhouCgyyCancelRequest {
@@ -891,7 +891,7 @@ fn 杭州取消按订单id回查订单号再读提醒并只发送一次() {
 #[test]
 fn 杭州同一房间可一次预约多个不相邻时段() {
     let requests = Arc::new(Mutex::new(Vec::new()));
-    let (mut client, _webvpn, root) =
+    let (client, _webvpn, root) =
         routed_client("multi", HzTransport::new(Arc::clone(&requests), true));
     let rt = runtime();
     let challenge = rt.block_on(client.hangzhou_cgyy_captcha()).unwrap().data;
@@ -925,7 +925,7 @@ fn 杭州免费订单确认支付返回业务拒绝时不吞没为结果未知()
     let requests = Arc::new(Mutex::new(Vec::new()));
     let mut transport = HzTransport::new(Arc::clone(&requests), true);
     transport.reject_free_pay = true;
-    let (mut client, _webvpn, root) = routed_client("reject-pay", transport);
+    let (client, _webvpn, root) = routed_client("reject-pay", transport);
     let rt = runtime();
     let challenge = rt.block_on(client.hangzhou_cgyy_captcha()).unwrap().data;
     let error = rt

@@ -52,8 +52,14 @@ impl PreparedDetail {
         self,
         runtime: &mut ClientRuntime,
     ) -> super::scan::ScanRead<JudgeAssignmentDetail> {
-        runtime.network_failure_domain = self.failure_domain;
-        runtime.reached_domains = self.reached_domains;
+        if let Some(domain) = &self.failure_domain {
+            crate::transport::context::record_task_failure_domain(domain);
+        }
+        for domain in &self.reached_domains {
+            crate::transport::context::record_task_reached_domain(domain);
+        }
+        runtime.set_network_failure_domain(self.failure_domain);
+        runtime.set_reached_domains(self.reached_domains);
         super::scan::finish(runtime, self.result).await
     }
 }
@@ -103,7 +109,7 @@ pub(crate) async fn read_same_course_details(
         let result = match checked {
             Err(error) if error.code == crate::error::ErrorCode::AuthenticationRequired => {
                 // 全部并发请求已收尾，恢复流程才可改变共享选课状态。
-                runtime.judge_selected_course = None;
+                runtime.set_judge_selected_course(None);
                 super::service::get_detail_cached(
                     runtime,
                     &state,
@@ -125,7 +131,7 @@ pub(crate) async fn read_same_course_details(
                 std::time::Instant::now(),
             );
         } else {
-            runtime.judge_selected_course = None;
+            runtime.set_judge_selected_course(None);
         }
         results.push(PreparedDetail {
             key: (
@@ -135,8 +141,8 @@ pub(crate) async fn read_same_course_details(
             route: runtime.mode(),
             result,
             source_at: chrono::Utc::now().timestamp(),
-            failure_domain: runtime.network_failure_domain.clone(),
-            reached_domains: runtime.reached_domains.clone(),
+            failure_domain: runtime.network_failure_domain().map(str::to_owned),
+            reached_domains: runtime.reached_domains().clone(),
         });
     }
     Ok(results)

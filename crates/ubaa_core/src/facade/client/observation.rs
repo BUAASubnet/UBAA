@@ -10,6 +10,7 @@ use std::sync::{
 pub struct WriteBoundaryObservation {
     signal: Arc<AtomicBool>,
 }
+
 impl WriteBoundaryObservation {
     /// 请求可能已被上游处理；不能据此推断成功或允许重放。
     #[must_use]
@@ -20,7 +21,7 @@ impl WriteBoundaryObservation {
 
 impl UbaaClient {
     /// 观察下一次宿主提交中的两条路线；丢弃观察者后不保留跨操作信号。
-    pub fn observe_write_boundary(&mut self) -> WriteBoundaryObservation {
+    pub fn observe_write_boundary(&self) -> WriteBoundaryObservation {
         let signal = Arc::new(AtomicBool::new(false));
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
             self.runtime_for(route)

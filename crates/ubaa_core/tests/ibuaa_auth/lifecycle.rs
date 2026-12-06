@@ -28,7 +28,7 @@ fn account_generation(fixture: &Fixture, generation: u64) -> SharedAccountGuard 
 async fn 并行静默登录只作一次失败的原生密码认证() {
     let fixture = Fixture::new();
     fixture.native.reject_password();
-    let mut client = fixture.client_for(RoutePolicy::Auto);
+    let client = fixture.client_for(RoutePolicy::Auto);
     let scope = client
         .interactive_login_cancellation()
         .begin(ACCOUNT)
@@ -127,7 +127,7 @@ async fn 命令用验票学号登记后可在新实例复用按用户名取得�
     let mut first = fixture.client();
     first.login(Fixture::dual_input()).await.unwrap();
     let identity = first.take_verified_login_identity().unwrap();
-    let registered = first.validate_login_identity(&identity).unwrap().to_owned();
+    let registered = first.validate_login_identity(&identity).unwrap().clone();
     assert_eq!(registered, school_id);
     first.consume_login_identity(&identity).unwrap();
 
@@ -306,7 +306,7 @@ async fn 无密码恢复遇到票据拒绝或传输失败时返回原认证错�
 #[tokio::test]
 async fn 授权时已返回的操作控制错误不进入普通认证() {
     let fixture = Fixture::new();
-    let mut client = fixture.client();
+    let client = fixture.client();
     client
         .login_required_route(ConnectionMode::Direct, Fixture::input())
         .await
@@ -345,7 +345,7 @@ async fn 授权时已返回的操作控制错误不进入普通认证() {
 async fn 显式登录遵守操作控制与消费者关闭() {
     for close in [false, true] {
         let fixture = Fixture::new();
-        let mut client = fixture.client();
+        let client = fixture.client();
         let control = client.close_control();
         let stop = Arc::new(AtomicBool::new(false));
         let stop_in_transport = stop.clone();

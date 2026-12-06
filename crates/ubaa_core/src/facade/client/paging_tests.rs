@@ -2,6 +2,7 @@
 use super::*;
 use crate::connection::NetworkState;
 use crate::domain::IhomeQuery;
+use crate::error::ErrorCode;
 use crate::features::bykc::{PAGING_TEST_KEY, decrypt_response};
 use crate::internal::route_state::{BykcCredential, LibBookCredential, YgdkCredential};
 use crate::ports::{HttpRequest, HttpResponse};
@@ -110,17 +111,20 @@ async fn 五项共享分页样本验证_core_校验与实际发送() {
         )
         .unwrap();
     let transport = PagingTransport::default();
-    let mut client = UbaaClient::build_with_routing(
+    let client = UbaaClient::build_with_probe(
         transport.clone(),
         transport.clone(),
         store,
-        RouteConfig::parse("[route]\ndefault=\"direct\"\n").unwrap(),
-        NoProbe,
-        crate::facade::RawDiagnostics::default(),
+        RouteConfig::default(),
+        CachingGatewayProbe::with_default_ttl(Box::new(NoProbe) as Box<dyn GatewayProbe>),
+        (crate::facade::RawDiagnostics::default(), None, None),
     )
     .unwrap();
 
-    let state = client.direct_runtime.feature_state();
+    let state = client
+        .state_for(ConnectionMode::Direct)
+        .feature_state
+        .clone();
     let token = || "synthetic".to_owned();
     state.ihome.store(state.ihome.snapshot().0, token());
     state.bykc.set(BykcCredential { token: token() });

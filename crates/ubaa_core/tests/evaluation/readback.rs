@@ -15,7 +15,7 @@ fn caller_pinned_readback_uses_only_the_requested_route_and_never_sends_final() 
     save_both_routes(&store);
     let direct = EvaluationMock::new(Scenario::one_course());
     let webvpn_calls = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         direct.clone(),
         CountingTransport(Arc::clone(&webvpn_calls)),
         store,

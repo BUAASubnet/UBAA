@@ -73,7 +73,7 @@ impl UbaaClient {
     /// # Errors
     /// 原学校错误、身份不符与退出栅栏保持；仅本地保存失败可以降级在线显示。
     pub async fn refresh_cached_bykc(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         query: BykcCacheQuery,
     ) -> Result<OfflineRefresh<BykcReadData>, OfflineReadError> {
@@ -84,7 +84,10 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            query.clone().read(self.runtime_for(resolution.mode)).await
+            query
+                .clone()
+                .read(&mut self.runtime_for(resolution.mode))
+                .await
         );
         let data = refresh
             .read_result_async(self.finish_routed(resolution, result))

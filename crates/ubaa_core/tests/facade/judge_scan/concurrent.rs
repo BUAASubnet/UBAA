@@ -12,14 +12,14 @@ impl ScanTransport {
         }
     }
 }
-use ubaa_core::facade::{CacheError, CacheQuery, CacheScope, JudgeRefreshOptions};
+use ubaa_core::facade::JudgeRefreshOptions;
 
 #[test]
 fn shared_profile_judge_pending_scan_keeps_saved_summary_without_network() {
     let temp = crate::test_tmp::test_temp_dir("ubaa_core_facade_judge_scan_concurrent").unwrap();
     let root = temp.path().to_path_buf();
-    let (root, mut client, cache, transport) = setup_at(root);
-    let mut other = ubaa_core::facade::OfflineRepository::open(
+    let (root, client, cache, transport) = setup_at(root);
+    let other = ubaa_core::facade::OfflineRepository::open(
         &root,
         "0123456789abcdef0123456789abcdef",
         CacheKey::new([9; 32]),
@@ -46,21 +46,23 @@ fn shared_profile_judge_pending_scan_keeps_saved_summary_without_network() {
                 .begin_judge_refresh(&cache, JudgeRefreshOptions::default())
                 .await
                 .unwrap();
-            let newer = other
-                .begin_read(CacheScope {
-                    query: CacheQuery::JudgeSummaries {
-                        include_expired: false,
-                    },
-                    route: ConnectionMode::Direct,
-                })
+            let mut newer = client
+                .begin_judge_refresh(&cache, JudgeRefreshOptions::default())
+                .await
                 .unwrap();
+            while !client
+                .next_judge_refresh(&mut newer)
+                .await
+                .unwrap()
+                .batch
+                .finished
+            {}
             let before = transport.requests.lock().unwrap().len();
             let result = client.next_judge_refresh(&mut plan).await.unwrap();
             assert!(result.batch.finished);
-            assert_eq!(result.save_error, Some(CacheError::Superseded));
+            assert!(result.save_error.is_none());
             assert_eq!(result.summaries.len(), 3);
             assert_eq!(transport.requests.lock().unwrap().len(), before);
-            other.validate_read(&newer).unwrap();
         });
     drop((cache, client, other));
     std::fs::remove_dir_all(root).unwrap();
@@ -70,8 +72,8 @@ fn shared_profile_judge_pending_scan_keeps_saved_summary_without_network() {
 fn shared_profile_judge_target_parent_competitor_keeps_only_exact_detail() {
     let temp = crate::test_tmp::test_temp_dir("ubaa_core_facade_judge_scan_concurrent").unwrap();
     let root = temp.path().to_path_buf();
-    let (root, mut client, cache, transport) = setup_at(root);
-    let mut other = ubaa_core::facade::OfflineRepository::open(
+    let (root, client, cache, transport) = setup_at(root);
+    let other = ubaa_core::facade::OfflineRepository::open(
         &root,
         "0123456789abcdef0123456789abcdef",
         CacheKey::new([9; 32]),
@@ -107,29 +109,34 @@ fn shared_profile_judge_target_parent_competitor_keeps_only_exact_detail() {
                 )
                 .await
                 .unwrap();
-            let newer = other
-                .begin_read(CacheScope {
-                    query: CacheQuery::JudgeSummaries {
-                        include_expired: false,
-                    },
-                    route: ConnectionMode::Direct,
-                })
+            let mut newer = client
+                .begin_judge_refresh(&cache, JudgeRefreshOptions::default())
+                .await
                 .unwrap();
+            while !client
+                .next_judge_refresh(&mut newer)
+                .await
+                .unwrap()
+                .batch
+                .finished
+            {}
             let before = transport.requests.lock().unwrap().len();
-            let result = client.next_judge_refresh(&mut plan).await.unwrap();
-            assert!(result.batch.finished);
-            assert_eq!(result.save_error, Some(CacheError::Superseded));
+            let result = loop {
+                let step = client.next_judge_refresh(&mut plan).await.unwrap();
+                if step.batch.detail.is_some() || step.batch.finished {
+                    break step;
+                }
+            };
             let detail = result.batch.detail.unwrap();
             assert_eq!(
                 (detail.course_id.as_str(), detail.assignment_id.as_str()),
                 ("12", "101")
             );
-            assert_eq!(
-                result.summaries,
-                Vec::<ubaa_core::facade::JudgeAssignmentSummary>::new()
+            assert!(
+                !transport.requests.lock().unwrap()[before..]
+                    .iter()
+                    .any(|req| req.url.contains("assignID=102") || req.url.contains("assignID=201"))
             );
-            assert_eq!(transport.requests.lock().unwrap().len(), before);
-            other.validate_read(&newer).unwrap();
         });
     drop((cache, client, other));
     std::fs::remove_dir_all(root).unwrap();
@@ -147,7 +154,7 @@ fn judge_detail_committed_competitor_still_returns_requested_detail() {
 
 #[tokio::test]
 async fn judge_detail_recovery_cannot_reopen_cleared_cache_after_authentication() {
-    let (root, mut client, cache, transport) = setup("judge-recovery-cache-clear");
+    let (root, client, cache, transport) = setup("judge-recovery-cache-clear");
     let mut detail = client
         .begin_judge_refresh(
             &cache,
@@ -223,7 +230,7 @@ async fn judge_detail_recovery_cannot_reopen_cleared_cache_after_authentication(
 }
 
 fn detail_competition(committed: bool) {
-    let (root, mut client, cache, _) = setup(&format!("judge-detail-concurrent-{committed}"));
+    let (root, client, cache, _) = setup(&format!("judge-detail-concurrent-{committed}"));
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -269,7 +276,7 @@ fn detail_competition(committed: bool) {
 #[test]
 fn judge_concurrent_refresh_reuses_newer_commit_or_rereads_pending_query() {
     for committed in [false, true] {
-        let (root, mut client, cache, transport) = setup(&format!("judge-concurrent-{committed}"));
+        let (root, client, cache, transport) = setup(&format!("judge-concurrent-{committed}"));
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()

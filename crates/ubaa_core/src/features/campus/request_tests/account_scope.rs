@@ -19,7 +19,7 @@ fn 手动校区覆盖门户识别与学号分流() {
             details("fixture-cloud-id", json!(1), "G"),
         ];
         let (mut client, scenario, _) = runtime(ConnectionMode::Direct, steps);
-        *client.campus_preference.lock().unwrap() = CampusPreference::Beijing;
+        *client.shared.campus_preference.lock().unwrap() = CampusPreference::Beijing;
         super::super::super::get_metrics(&mut client).await.unwrap();
         assert_eq!(client.cached_detected_campus(), Some(CampusArea::Hangzhou));
         assert!(scenario.lock().unwrap().steps.is_empty());
@@ -30,7 +30,7 @@ fn 手动校区覆盖门户识别与学号分流() {
         );
         let (mut client, scenario, _) = runtime(ConnectionMode::Direct, vec![gateway]);
         client.remember_account_name(Some("26060000"));
-        *client.campus_preference.lock().unwrap() = CampusPreference::Hangzhou;
+        *client.shared.campus_preference.lock().unwrap() = CampusPreference::Hangzhou;
         super::super::super::get_usage(&mut client).await.unwrap();
         assert!(scenario.lock().unwrap().steps.is_empty());
     });

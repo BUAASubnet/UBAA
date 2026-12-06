@@ -10,14 +10,19 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 路线、会话、业务登录、网络或解析错误时返回安全错误。
-    pub async fn portal_profile(&mut self) -> RoutedResult<PortalProfile> {
+    pub async fn portal_profile(&self) -> RoutedResult<PortalProfile> {
+        let _l2 = self
+            .auth_tree
+            .subsystem_gate(crate::auth::tree::SubsystemKind::Portal)
+            .lock()
+            .await;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Portal))
             .await?;
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            crate::features::campus::get_profile(self.runtime_for(route.mode)).await
+            crate::features::campus::get_profile(&mut self.runtime_for(route.mode)).await
         );
         self.finish_routed(route, result)
     }
@@ -26,14 +31,19 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 公共配置、业务登录、会话所有权或路线失败时返回整体错误。
-    pub async fn campus_metrics(&mut self) -> RoutedResult<CampusMetrics> {
+    pub async fn campus_metrics(&self) -> RoutedResult<CampusMetrics> {
+        let _l2 = self
+            .auth_tree
+            .subsystem_gate(crate::auth::tree::SubsystemKind::Portal)
+            .lock()
+            .await;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Portal))
             .await?;
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            crate::features::campus::get_metrics(self.runtime_for(route.mode)).await
+            crate::features::campus::get_metrics(&mut self.runtime_for(route.mode)).await
         );
         self.finish_routed(route, result)
     }
@@ -42,14 +52,14 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 路线、会话、业务登录、网络或 HTML 结构错误时返回安全错误。
-    pub async fn network_usage(&mut self) -> RoutedResult<NetworkUsage> {
+    pub async fn network_usage(&self) -> RoutedResult<NetworkUsage> {
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Network))
             .await?;
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            crate::features::campus::get_usage(self.runtime_for(route.mode)).await
+            crate::features::campus::get_usage(&mut self.runtime_for(route.mode)).await
         );
         self.finish_routed(route, result)
     }
@@ -60,18 +70,17 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 路线、会话、网络或借阅响应无效时返回错误。
-    pub async fn current_library_loans(&mut self) -> RoutedResult<LibraryLoans> {
+    pub async fn current_library_loans(&self) -> RoutedResult<LibraryLoans> {
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Library))
             .await?;
+        let mut rt = self.runtime_for(route.mode);
         let result = self
             .network_control()
             .run_read(
                 route.mode,
                 false,
-                Box::pin(crate::features::campus::current_loans(
-                    self.runtime_for(route.mode),
-                )),
+                Box::pin(async move { crate::features::campus::current_loans(&mut rt).await }),
             )
             .await;
         self.finish_routed(route, result)
@@ -81,16 +90,14 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 路线、会话、目标已变化或借阅响应无效时返回带路线信息的错误。
-    pub async fn preflight_library_loan_renew(
-        &mut self,
-        loan_id: &str,
-    ) -> RoutedResult<LibraryLoan> {
+    pub async fn preflight_library_loan_renew(&self, loan_id: &str) -> RoutedResult<LibraryLoan> {
         self.guard_latest_routed()?;
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Library))
             .await?;
         let result =
-            crate::features::campus::renew_preflight(self.runtime_for(route.mode), loan_id).await;
+            crate::features::campus::renew_preflight(&mut self.runtime_for(route.mode), loan_id)
+                .await;
         self.finish_routed(route, result)
     }
 }

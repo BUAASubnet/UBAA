@@ -51,7 +51,7 @@ fn save_peer(repository: &mut OfflineRepository) {
 fn 共享资料目录评教复用完整结果且写后失效不恢复() {
     for invalidated in [false, true] {
         let root = test_root("evaluation-shared-reuse");
-        let (mut client, cache, transport) = setup(&root);
+        let (client, cache, transport) = setup(&root);
         let mut other = peer(&root);
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
@@ -96,7 +96,7 @@ fn 共享资料目录评教复用完整结果且写后失效不恢复() {
 fn 共享资料目录评教未完成保留旧内容_完成后只重试本地发布() {
     for finished in [false, true] {
         let root = test_root("evaluation-shared-pending");
-        let (mut client, cache, transport) = setup(&root);
+        let (client, cache, transport) = setup(&root);
         let mut other = peer(&root);
         save_peer(&mut other);
         let rt = tokio::runtime::Builder::new_current_thread()
@@ -113,33 +113,39 @@ fn 共享资料目录评教未完成保留旧内容_完成后只重试本地发�
                     client.next_evaluation_scan(&mut plan).await.unwrap();
                 }
                 *transport.replace.lock().unwrap() = Some(other);
-            } else {
-                other.begin_read(shared_scope()).unwrap();
-            }
-            let before = transport.calls.load(Ordering::SeqCst);
-            let batch = client.next_evaluation_scan(&mut plan).await.unwrap();
-            assert_eq!(
-                transport.calls.load(Ordering::SeqCst) - before,
-                usize::from(finished)
-            );
-            assert!(batch.finished);
-            let record = cache
-                .read_evaluation(ConnectionMode::Direct)
-                .unwrap()
-                .unwrap();
-            let CachePayload::EvaluationCurrent(saved) = record.payload else {
-                panic!("必须为评教")
-            };
-            if finished {
+                let before = transport.calls.load(Ordering::SeqCst);
+                let batch = client.next_evaluation_scan(&mut plan).await.unwrap();
+                assert_eq!(transport.calls.load(Ordering::SeqCst) - before, 1);
+                assert!(batch.finished);
                 assert!(batch.complete);
                 assert!(batch.save_error.is_none());
                 assert_eq!(batch.publication, Some(CachePublication::Stored));
+                let record = cache
+                    .read_evaluation(ConnectionMode::Direct)
+                    .unwrap()
+                    .unwrap();
+                let CachePayload::EvaluationCurrent(saved) = record.payload else {
+                    panic!("必须为评教")
+                };
                 assert_eq!(saved.courses[0].kcmc, "合成评教课程");
             } else {
-                assert!(!batch.complete);
-                assert_eq!(batch.save_error, Some(CacheError::Superseded));
-                assert!(batch.error.is_none());
-                assert_eq!(batch.data.courses[0].id, "peer-course");
+                let _competing = client
+                    .begin_evaluation_scan(Some(&cache), None)
+                    .await
+                    .unwrap();
+                let before = transport.calls.load(Ordering::SeqCst);
+                assert!(matches!(
+                    client.next_evaluation_scan(&mut plan).await,
+                    Err(OfflineReadError::Cache(CacheError::Superseded))
+                ));
+                assert_eq!(transport.calls.load(Ordering::SeqCst) - before, 0);
+                let record = cache
+                    .read_evaluation(ConnectionMode::Direct)
+                    .unwrap()
+                    .unwrap();
+                let CachePayload::EvaluationCurrent(saved) = record.payload else {
+                    panic!("必须为评教")
+                };
                 assert_eq!(saved.courses[0].id, "peer-course");
             }
         });
@@ -151,7 +157,7 @@ fn 共享资料目录评教未完成保留旧内容_完成后只重试本地发�
 #[test]
 fn 评教分段每批一个完整只读边界且前置阶段不清空旧集合() {
     let root = test_root("evaluation-scan");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -191,7 +197,7 @@ fn 评教分段每批一个完整只读边界且前置阶段不清空旧集合()
 #[test]
 fn 评教课程渐进阶段不授予资格_完整后仍去重_失败保留完整旧缓存() {
     let root = test_root("evaluation-scan-partial");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -256,7 +262,7 @@ fn 评教课程渐进阶段不授予资格_完整后仍去重_失败保留完整
 #[test]
 fn 评教无缓存仍核对身份且结束后不可继续_取消和迟到课程不入库() {
     let root = test_root("evaluation-scan-online");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -305,7 +311,7 @@ fn 评教无缓存仍核对身份且结束后不可继续_取消和迟到课程�
 fn 评教新请求退出和清理拒绝旧计划且不增加请求() {
     for reason in 0..3 {
         let root = test_root(&format!("evaluation-scan-stale-{reason}"));
-        let (mut client, cache, transport) = setup(&root);
+        let (client, cache, transport) = setup(&root);
         let rt = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -339,7 +345,7 @@ fn 评教新请求退出和清理拒绝旧计划且不增加请求() {
 #[test]
 fn 评教恢复缺学校标识使用已核实用户名_两者均缺不发送业务请求() {
     let root = test_root("evaluation-scan-identity");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -373,7 +379,7 @@ fn 评教恢复缺学校标识使用已核实用户名_两者均缺不发送业�
 #[test]
 fn 评教子请求网络失败须保留可重试错误而非伪装完整空集合() {
     let root = test_root("evaluation-scan-network");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -405,7 +411,7 @@ fn 评教子请求网络失败须保留可重试错误而非伪装完整空集�
 #[test]
 fn 评教激活失败保留稳定错误且不继续任务读取() {
     let root = test_root("evaluation-scan-activation");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

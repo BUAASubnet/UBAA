@@ -82,7 +82,7 @@ impl UbaaClient {
     /// # Errors
     /// 无效目标、身份、已退出仓库或所需会话失败拒绝创建计划。
     pub async fn begin_spoc_detail_scan(
-        &mut self,
+        &self,
         cache: Option<&OfflineCache>,
         expected_identity: Option<&str>,
         assignment_id: &str,
@@ -109,7 +109,7 @@ impl UbaaClient {
         }
         Ok(plan)
     }
-    fn validate_spoc_detail(&mut self, plan: &mut SpocDetailScan) -> Result<(), OfflineReadError> {
+    fn validate_spoc_detail(&self, plan: &mut SpocDetailScan) -> Result<(), OfflineReadError> {
         self.validate_spoc_owner(&plan.list)?;
         if plan.finished {
             return Err(OfflineReadError::Cache(CacheError::Superseded));
@@ -129,7 +129,7 @@ impl UbaaClient {
     /// # Errors
     /// 目标缺失、必需正文失败、取消或任何绑定失效终止计划且不覆盖旧完整详情。
     pub async fn next_spoc_detail_scan(
-        &mut self,
+        &self,
         plan: &mut SpocDetailScan,
     ) -> Result<SpocDetailScanBatch, OfflineReadError> {
         plan.list.online_route = None;
@@ -148,7 +148,7 @@ impl UbaaClient {
         result
     }
     async fn advance_spoc_detail(
-        &mut self,
+        &self,
         plan: &mut SpocDetailScan,
     ) -> Result<SpocDetailScanBatch, OfflineReadError> {
         self.validate_spoc_detail(plan)?;
@@ -186,7 +186,7 @@ impl UbaaClient {
             self,
             resolution,
             crate::features::spoc::get_assignment_detail_for_base(
-                self.runtime_for(resolution.mode),
+                &mut self.runtime_for(resolution.mode),
                 base,
             )
             .await
@@ -213,7 +213,7 @@ impl UbaaClient {
         Ok(plan.batch(data, complete, publication))
     }
     pub(in crate::facade) async fn refresh_spoc_detail_scan(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         assignment_id: &str,
     ) -> Result<HomeRefresh, OfflineReadError> {

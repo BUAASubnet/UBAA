@@ -125,6 +125,14 @@ pub(crate) async fn submit_courses(
                 items.push(unattempted(target, Some(course_name), message));
                 continue;
             }
+            Err(error)
+                if matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
+                    && runtime.has_sent_write() =>
+            {
+                // M1 post-POST transport/timeout failure returns real failure and stops remaining batch.
+                stop_message = Some("前序课程请求网络异常，本课程未尝试");
+                EvaluationCourseOutcome::Failure
+            }
             outcome => outcome?,
         };
         if outcome == EvaluationCourseOutcome::OutcomeUnknown {
@@ -256,10 +264,13 @@ async fn submit_final(
     };
     let expected = request.url.clone();
     let response = runtime.request_non_idempotent(request).await;
-    let outcome = match response {
+
+    match response {
         Ok(response) => Ok(classify_submit_response(&response, &expected)),
         Err(error)
-            if error.code == ErrorCode::UpdateRequired || error.is_campus_network_required() =>
+            if error.code == ErrorCode::UpdateRequired
+                || error.is_campus_network_required()
+                || matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout) =>
         {
             Err(error)
         }
@@ -267,8 +278,7 @@ async fn submit_final(
             Ok(EvaluationCourseOutcome::OutcomeUnknown)
         }
         Err(_) => Ok(EvaluationCourseOutcome::Failure),
-    };
-    runtime.finish_non_idempotent_result(outcome)
+    }
 }
 
 fn classify_submit_response(

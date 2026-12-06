@@ -147,10 +147,7 @@ impl ScanTransport {
         if (self.fail_detail.load(Ordering::SeqCst) && id == "101")
             || id.parse::<usize>() == Ok(self.fail_prefetched_detail.load(Ordering::SeqCst))
         {
-            return Err(ubaa_core::facade::UbaaError::new(
-                ubaa_core::facade::ErrorCode::NetworkError,
-                ubaa_core::facade::ErrorKind::Network,
-                true,
+            return Err(ubaa_core::facade::testing::zero_byte_connect_error(
                 "合成网络故障",
             ));
         }

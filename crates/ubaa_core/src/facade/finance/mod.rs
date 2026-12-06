@@ -4,19 +4,24 @@ use super::{CachedRefresh, OfflineCache, OfflineReadError, RoutedResult, UbaaCli
 use crate::cache::{CachePayload, CacheQuery, CacheScope};
 use crate::domain::{ConnectionMode, FinanceIncomes, ReadonlyFeature};
 impl UbaaClient {
-    pub async fn finance_incomes(&mut self) -> RoutedResult<FinanceIncomes> {
+    pub async fn finance_incomes(&self) -> RoutedResult<FinanceIncomes> {
+        let _l2 = self
+            .auth_tree
+            .subsystem_gate(crate::auth::tree::SubsystemKind::Finance)
+            .lock()
+            .await;
         let route = self
             .resolve_operation(super::types::Operation::Feature(ReadonlyFeature::Finance))
             .await?;
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            crate::features::finance::incomes(self.runtime_for(route.mode)).await
+            crate::features::finance::incomes(&mut self.runtime_for(route.mode)).await
         );
         self.finish_routed(route, result)
     }
     pub async fn refresh_cached_finance(
-        &mut self,
+        &self,
         cache: &OfflineCache,
     ) -> Result<CachedRefresh<FinanceIncomes>, OfflineReadError> {
         let mut refresh = self

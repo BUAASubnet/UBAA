@@ -246,7 +246,7 @@ fn check_replacement(
 #[test]
 fn 完整博雅读取与缓存保留展示字段且不落盘资格() {
     let root = test_root("bykc-catalog-cache");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

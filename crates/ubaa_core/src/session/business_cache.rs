@@ -560,6 +560,7 @@ impl BusinessSessionCache {
         result
     }
 
+    #[cfg(all(test, feature = "test-contract"))]
     pub(crate) fn inherit_revocation_failure(&self, previous: &Self) {
         let pending = previous.lock().pending_revocation;
         if let Some(routes) = pending {

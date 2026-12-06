@@ -1,7 +1,7 @@
 use super::flows::*;
 use super::*;
 use std::time::{Duration, Instant};
-use ubaa_core::facade::testing::{HttpMethod, RouteConfig};
+use ubaa_core::facade::testing::HttpMethod;
 use ubaa_core::facade::{
     ConnectionMode, DualLoginInput, ErrorCode, LoginInput, LoginReadiness, NetworkState,
     RoutePolicy, SecretValue,
@@ -84,7 +84,7 @@ async fn 排队的旧答案不能消费刷新后的挑战或另一条路线的�
 #[tokio::test]
 async fn 直连取图期间另一实例更换网页代理会话时丢弃旧挑战() {
     tokio::time::timeout(Duration::from_secs(10), async {
-        let mut fixture = Fixture::new(RoutePolicy::Auto);
+        let fixture = Fixture::new(RoutePolicy::Auto);
         let prepared = fixture
             .client
             .prepare_interactive_login(SYNTHETIC_USERNAME.into())
@@ -96,7 +96,7 @@ async fn 直连取图期间另一实例更换网页代理会话时丢弃旧挑�
             fail: false,
         });
         fixture.direct.state.lock().unwrap().image_gate = Some(gate.clone());
-        let mut successor = UbaaClient::with_transports(
+        let successor = UbaaClient::with_transports(
             fixture.direct.clone(),
             fixture.webvpn.clone(),
             FileSessionStore::new(&fixture.root).unwrap(),
@@ -140,7 +140,7 @@ async fn 直连取图期间另一实例更换网页代理会话时丢弃旧挑�
 #[test]
 fn expired_replaced_foreign_and_changed_account_handles_are_rejected_before_http() {
     run(async {
-        let mut fixture = Fixture::new(RoutePolicy::Auto);
+        let fixture = Fixture::new(RoutePolicy::Auto);
         let elapsed = Arc::new(AtomicU64::new(0));
         let base = Instant::now();
         let clock = elapsed.clone();
@@ -153,7 +153,7 @@ fn expired_replaced_foreign_and_changed_account_handles_are_rejected_before_http
             .await
             .unwrap();
         let original = prepared.routes[0].challenge.as_ref().unwrap();
-        let mut foreign = Fixture::new(RoutePolicy::Auto);
+        let foreign = Fixture::new(RoutePolicy::Auto);
         assert!(
             foreign
                 .client
@@ -214,7 +214,7 @@ fn expired_replaced_foreign_and_changed_account_handles_are_rejected_before_http
 fn cancellation_discards_delayed_images_and_errors_before_next_route() {
     run(async {
         for fail in [false, true] {
-            let mut fixture = Fixture::new(RoutePolicy::Auto);
+            let fixture = Fixture::new(RoutePolicy::Auto);
             let gate = Arc::new(Gate {
                 started: tokio::sync::Notify::new(),
                 released: tokio::sync::Notify::new(),
@@ -242,7 +242,7 @@ fn cancellation_discards_delayed_images_and_errors_before_next_route() {
 #[test]
 fn cancellation_after_answer_send_cannot_persist_or_start_another_route() {
     run(async {
-        let mut fixture = Fixture::new(RoutePolicy::Auto);
+        let fixture = Fixture::new(RoutePolicy::Auto);
         let prepared = fixture
             .client
             .prepare_interactive_login(SYNTHETIC_USERNAME.into())
@@ -292,7 +292,7 @@ fn cancellation_after_answer_send_cannot_persist_or_start_another_route() {
 #[test]
 fn cancelled_prepare_cannot_leave_an_interactive_form_for_the_old_login_api() {
     run(async {
-        let mut fixture = Fixture::new(RoutePolicy::Auto);
+        let fixture = Fixture::new(RoutePolicy::Auto);
         let gate = Arc::new(Gate {
             started: tokio::sync::Notify::new(),
             released: tokio::sync::Notify::new(),
@@ -313,7 +313,7 @@ fn cancelled_prepare_cannot_leave_an_interactive_form_for_the_old_login_api() {
         gate.started.notified().await;
         control.cancel();
         gate.released.notify_one();
-        let mut fixture = task.await.unwrap();
+        let fixture = task.await.unwrap();
         fixture.direct.state.lock().unwrap().image_gate = None;
         let ordinary = fixture.client.login(input()).await.unwrap();
         assert_eq!(ordinary.readiness, LoginReadiness::NoneReady);
@@ -331,7 +331,7 @@ fn cancelled_prepare_cannot_leave_an_interactive_form_for_the_old_login_api() {
 #[test]
 fn queued_cancelled_or_already_prepared_intents_cannot_clear_ready_slots_again() {
     run(async {
-        let mut fixture = Fixture::new(RoutePolicy::Auto);
+        let fixture = Fixture::new(RoutePolicy::Auto);
         let control = fixture.client.interactive_login_cancellation();
         let queued = control.begin(SYNTHETIC_USERNAME).unwrap();
         control.cancel();
@@ -385,27 +385,20 @@ fn queued_cancelled_or_already_prepared_intents_cannot_clear_ready_slots_again()
 }
 
 #[test]
-fn partial_continue_selects_ready_route_for_both_fixed_mismatches_and_auto() {
+fn partial_continue_keeps_policy_and_completes_ready_route_without_reauth() {
     run(async {
-        for (policy, ready, expected) in [
-            (
-                RoutePolicy::Direct,
-                ConnectionMode::WebVpn,
-                RoutePolicy::WebVpn,
-            ),
-            (
-                RoutePolicy::WebVpn,
-                ConnectionMode::Direct,
-                RoutePolicy::Direct,
-            ),
-            (RoutePolicy::Auto, ConnectionMode::Direct, RoutePolicy::Auto),
-            (
-                RoutePolicy::Direct,
-                ConnectionMode::Direct,
-                RoutePolicy::Direct,
-            ),
+        for (policy, ready) in [
+            (RoutePolicy::Auto, ConnectionMode::Direct),
+            (RoutePolicy::Auto, ConnectionMode::WebVpn),
+            (RoutePolicy::Direct, ConnectionMode::Direct),
+            (RoutePolicy::WebVpn, ConnectionMode::WebVpn),
         ] {
-            let mut fixture = Fixture::new(policy);
+            let fixture = match (policy, ready) {
+                (RoutePolicy::Auto, ConnectionMode::WebVpn) => {
+                    Fixture::with_network(policy, NetworkState::OffCampus)
+                }
+                _ => Fixture::new(policy),
+            };
             match ready {
                 ConnectionMode::Direct => {
                     fixture.direct.state.lock().unwrap().page = PLAIN_PAGE.into();
@@ -429,14 +422,14 @@ fn partial_continue_selects_ready_route_for_both_fixed_mismatches_and_auto() {
             let completed = fixture
                 .client
                 .continue_interactive_login(&prepared.login, ready, false)
+                .await
                 .unwrap();
             assert_eq!(fixture.count(), before);
             assert_eq!(
                 completed.profile.unwrap().username.as_deref(),
                 Some(SYNTHETIC_USERNAME)
             );
-            assert_eq!(fixture.client.default_route_policy(), expected);
-            assert_eq!(RouteConfig::load(&fixture.root).unwrap().default, expected);
+            assert_eq!(fixture.client.default_route_policy(), policy);
             assert_eq!(fixture.client.active_routes(), vec![ready]);
             let user = fixture.client.get_user_info().await.unwrap();
             assert_eq!(user.resolution.mode, ready);
@@ -455,9 +448,9 @@ fn partial_continue_selects_ready_route_for_both_fixed_mismatches_and_auto() {
 }
 
 #[test]
-fn zero_ready_and_failed_policy_save_leave_no_false_home_or_reauthentication() {
+fn zero_ready_and_continue_keep_pure_auto_without_writing_route_config() {
     run(async {
-        let mut fixture = Fixture::new(RoutePolicy::WebVpn);
+        let fixture = Fixture::new(RoutePolicy::Auto);
         let zero = fixture
             .client
             .prepare_interactive_login(SYNTHETIC_USERNAME.into())
@@ -468,10 +461,11 @@ fn zero_ready_and_failed_policy_save_leave_no_false_home_or_reauthentication() {
             fixture
                 .client
                 .continue_interactive_login(&zero.login, ConnectionMode::Direct, false)
+                .await
                 .is_err()
         );
         assert_eq!(fixture.count(), before);
-        assert_eq!(fixture.client.default_route_policy(), RoutePolicy::WebVpn);
+        assert_eq!(fixture.client.default_route_policy(), RoutePolicy::Auto);
         fixture.direct.state.lock().unwrap().page = PLAIN_PAGE.into();
         let prepared = fixture
             .client
@@ -483,24 +477,15 @@ fn zero_ready_and_failed_policy_save_leave_no_false_home_or_reauthentication() {
             .submit_interactive_login(&prepared.login, input(), Vec::new())
             .await
             .unwrap();
-        std::fs::remove_file(fixture.root.join("config.toml")).unwrap();
-        std::fs::create_dir(fixture.root.join("config.toml")).unwrap();
         let before = fixture.count();
-        assert!(
-            fixture
-                .client
-                .continue_interactive_login(&prepared.login, ConnectionMode::Direct, false)
-                .is_err()
-        );
-        assert_eq!(fixture.count(), before);
-        assert_eq!(fixture.client.active_routes(), vec![ConnectionMode::Direct]);
-        std::fs::remove_dir(fixture.root.join("config.toml")).unwrap();
         fixture
             .client
-            .continue_interactive_login(&prepared.login, ConnectionMode::Direct, false)
+            .continue_interactive_login(&prepared.login, ConnectionMode::Direct, true)
+            .await
             .unwrap();
         assert_eq!(fixture.count(), before);
-        assert_eq!(fixture.client.default_route_policy(), RoutePolicy::Direct);
+        assert_eq!(fixture.client.default_route_policy(), RoutePolicy::Auto);
+        assert_eq!(fixture.client.active_routes(), vec![ConnectionMode::Direct]);
     });
 }
 
@@ -508,7 +493,7 @@ fn zero_ready_and_failed_policy_save_leave_no_false_home_or_reauthentication() {
 fn unavailable_auto_continue_is_rejected_until_explicit_ready_route_selection() {
     run(async {
         for (network, ready) in [(NetworkState::Campus, ConnectionMode::WebVpn)] {
-            let mut fixture = Fixture::with_network(RoutePolicy::Auto, network);
+            let fixture = Fixture::with_network(RoutePolicy::Auto, network);
             match ready {
                 ConnectionMode::Direct => {
                     fixture.direct.state.lock().unwrap().page = PLAIN_PAGE.into();
@@ -532,33 +517,28 @@ fn unavailable_auto_continue_is_rejected_until_explicit_ready_route_selection() 
             let error = fixture
                 .client
                 .continue_interactive_login(&prepared.login, ready, false)
+                .await
                 .expect_err("Auto 当前所选路线未就绪时必须留在交互");
             assert_eq!(error.code, ErrorCode::AuthenticationRequired);
             assert_eq!(fixture.count(), before);
             assert_eq!(fixture.client.default_route_policy(), RoutePolicy::Auto);
             assert_eq!(fixture.client.active_routes(), vec![ready]);
-            std::fs::remove_file(fixture.root.join("config.toml")).unwrap();
-            std::fs::create_dir(fixture.root.join("config.toml")).unwrap();
-            assert!(
-                fixture
-                    .client
-                    .continue_interactive_login(&prepared.login, ready, true)
-                    .is_err()
-            );
-            assert_eq!(fixture.count(), before);
-            assert_eq!(fixture.client.default_route_policy(), RoutePolicy::Auto);
-            std::fs::remove_dir(fixture.root.join("config.toml")).unwrap();
             let completed = fixture
                 .client
                 .continue_interactive_login(&prepared.login, ready, true)
+                .await
                 .unwrap();
             assert_eq!(
                 completed.profile.unwrap().username.as_deref(),
                 Some(SYNTHETIC_USERNAME)
             );
             assert_eq!(fixture.count(), before);
-            let user = fixture.client.get_user_info().await.unwrap();
-            assert_eq!(user.resolution.mode, ready);
+            // M1 下 continue_interactive_login 不写入 route_policy=webvpn，保持纯 Auto；
+            // Campus 下 get_user_info 仍先走 Direct（未登录）。
+            let err = fixture.client.get_user_info().await.unwrap_err();
+            assert_eq!(err.error.code, ErrorCode::AuthenticationRequired);
+            assert_eq!(err.resolution.unwrap().mode, ConnectionMode::Direct);
+            assert_eq!(fixture.client.default_route_policy(), RoutePolicy::Auto);
             assert_eq!(
                 fixture
                     .requests
@@ -577,7 +557,7 @@ fn unavailable_auto_continue_is_rejected_until_explicit_ready_route_selection() 
 fn new_manual_account_clears_old_cookie_preparation_and_persisted_slots() {
     run(async {
         for authenticated in [false, true] {
-            let mut fixture = Fixture::new(RoutePolicy::Auto);
+            let fixture = Fixture::new(RoutePolicy::Auto);
             for route in [&fixture.direct, &fixture.webvpn] {
                 let mut scenario = route.state.lock().unwrap();
                 scenario.page = PLAIN_PAGE.into();
@@ -624,13 +604,13 @@ fn new_manual_account_clears_old_cookie_preparation_and_persisted_slots() {
 #[test]
 fn external_session_conflict_and_logout_reject_old_challenges_before_http() {
     run(async {
-        let mut fixture = Fixture::new(RoutePolicy::Auto);
+        let fixture = Fixture::new(RoutePolicy::Auto);
         let prepared = fixture
             .client
             .prepare_interactive_login(SYNTHETIC_USERNAME.into())
             .await
             .unwrap();
-        let mut external = UbaaClient::with_transports(
+        let external = UbaaClient::with_transports(
             fixture.direct.clone(),
             fixture.webvpn.clone(),
             FileSessionStore::new(&fixture.root).unwrap(),
@@ -662,7 +642,7 @@ fn external_session_conflict_and_logout_reject_old_challenges_before_http() {
         );
         assert_eq!(fixture.count(), before);
 
-        let mut fixture = Fixture::new(RoutePolicy::Auto);
+        let fixture = Fixture::new(RoutePolicy::Auto);
         let prepared = fixture
             .client
             .prepare_interactive_login(SYNTHETIC_USERNAME.into())
@@ -691,13 +671,13 @@ fn cancelled_cleanup_preserves_external_session_conflict_for_the_old_api() {
         for (cleanup_first, check_status) in
             [(false, false), (true, false), (false, true), (true, true)]
         {
-            let mut fixture = Fixture::new(RoutePolicy::Auto);
+            let fixture = Fixture::new(RoutePolicy::Auto);
             fixture
                 .client
                 .prepare_interactive_login(SYNTHETIC_USERNAME.into())
                 .await
                 .unwrap();
-            let mut external = UbaaClient::with_transports(
+            let external = UbaaClient::with_transports(
                 fixture.direct.clone(),
                 fixture.webvpn.clone(),
                 FileSessionStore::new(&fixture.root).unwrap(),
@@ -740,7 +720,7 @@ fn dropping_in_flight_interactive_prepare_future_does_not_lock_client() {
         let entered = Arc::new(tokio::sync::Notify::new());
         let root =
             std::env::temp_dir().join(format!("ubaa-drop-scope-guard-{}", std::process::id()));
-        let mut client = UbaaClient::with_transports(
+        let client = UbaaClient::with_transports(
             HangingTransport {
                 entered: Arc::clone(&entered),
             },

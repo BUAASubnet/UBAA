@@ -1,0 +1,226 @@
+//! 纯内存域名软路由表（`TTL = 900s`，不写 `domain_routes.json`）与直连白名单。
+
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+use crate::domain::ReadonlyFeature;
+
+/// 同一域名临时偏好 `WebVPN` 的纯内存 TTL（15 分钟）。
+pub(crate) const DOMAIN_ROUTE_TTL: Duration = Duration::from_mins(15);
+
+/// 明确不走 `WebVPN` 的直连域名清单；`print.lib.buaa.edu.cn` 保留 `WebVPN` 能力。
+pub(crate) const DIRECT_ONLY_DOMAINS: &[&str] = &[
+    "space.lib.buaa.edu.cn",
+    "bhpan.buaa.edu.cn",
+    "10.60.0.100",
+    "hzsso.buaa.edu.cn",
+    "221.12.169.12",
+    "hzsm.buaa.edu.cn",
+];
+
+/// 校外已知直接走 `WebVPN` 的高概率内网业务域名。
+pub(crate) const OFF_CAMPUS_WEBVPN_DOMAINS: &[&str] = &[
+    "uc.buaa.edu.cn",
+    "judge.buaa.edu.cn",
+    "iclass.buaa.edu.cn",
+    "i.buaa.edu.cn",
+    crate::features::health_cloud::HOST,
+    "icw.buaa.edu.cn",
+    "chaxun.icw.buaa.edu.cn",
+];
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum RouteTarget {
+    User,
+    CloudPrint,
+    Bhpan,
+    Authentication,
+    ConnectionRecovery,
+    HangzhouCgyy,
+    Feature(ReadonlyFeature),
+}
+
+/// 纯内存域名软路由表，不读写磁盘文件。
+#[derive(Default)]
+pub(crate) struct DomainRoutes {
+    entries: Mutex<BTreeMap<String, Instant>>,
+}
+
+impl DomainRoutes {
+    #[must_use]
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(crate) fn prefers_webvpn(&self, target: RouteTarget, now: Instant) -> bool {
+        let target_domains = domains_for(target);
+        if target_domains.is_empty()
+            || target_domains
+                .iter()
+                .any(|domain| is_direct_only_domain(domain))
+        {
+            return false;
+        }
+        let mut guard = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.retain(|_, expires_at| *expires_at > now);
+        target_domains
+            .iter()
+            .any(|domain| guard.get(*domain).is_some_and(|expires| *expires > now))
+    }
+
+    pub(crate) fn prefers_webvpn_domain(&self, domain: &str, now: Instant) -> bool {
+        if is_direct_only_domain(domain) || !is_allowed_domain(domain) {
+            return false;
+        }
+        let mut guard = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.retain(|_, expires_at| *expires_at > now);
+        guard.get(domain).is_some_and(|expires| *expires > now)
+    }
+
+    pub(crate) fn remember(&self, domain: &str, now: Instant) {
+        if !is_allowed_domain(domain) || is_direct_only_domain(domain) {
+            return;
+        }
+        let mut guard = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.retain(|_, expires_at| *expires_at > now);
+        if let Some(expires_at) = now.checked_add(DOMAIN_ROUTE_TTL) {
+            guard.insert(domain.to_ascii_lowercase(), expires_at);
+        }
+    }
+
+    pub(crate) fn clear(&self) {
+        let mut guard = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.clear();
+    }
+
+    pub(crate) fn forget(&self, domain: &str) {
+        let mut guard = self
+            .entries
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.remove(domain);
+    }
+}
+
+#[must_use]
+pub(crate) fn is_direct_only_domain(host: &str) -> bool {
+    DIRECT_ONLY_DOMAINS
+        .iter()
+        .any(|candidate| host.eq_ignore_ascii_case(candidate))
+}
+
+#[must_use]
+pub(crate) fn is_direct_only_target(target: RouteTarget) -> bool {
+    match target {
+        RouteTarget::Bhpan
+        | RouteTarget::HangzhouCgyy
+        | RouteTarget::Feature(ReadonlyFeature::Library) => true,
+        RouteTarget::User
+        | RouteTarget::CloudPrint
+        | RouteTarget::Authentication
+        | RouteTarget::ConnectionRecovery
+        | RouteTarget::Feature(
+            ReadonlyFeature::Portal
+            | ReadonlyFeature::Network
+            | ReadonlyFeature::Finance
+            | ReadonlyFeature::Ihome
+            | ReadonlyFeature::HealthCloud
+            | ReadonlyFeature::Bykc
+            | ReadonlyFeature::Cgyy
+            | ReadonlyFeature::LibBook
+            | ReadonlyFeature::Ygdk
+            | ReadonlyFeature::Signin
+            | ReadonlyFeature::Schedule
+            | ReadonlyFeature::Exam
+            | ReadonlyFeature::Grades
+            | ReadonlyFeature::Classroom
+            | ReadonlyFeature::Spoc
+            | ReadonlyFeature::SpocClassroom
+            | ReadonlyFeature::Judge
+            | ReadonlyFeature::Evaluation,
+        ) => false,
+    }
+}
+
+#[must_use]
+pub(crate) fn off_campus_prefers_webvpn(target: RouteTarget) -> bool {
+    matches!(target, RouteTarget::ConnectionRecovery)
+        || domains_for(target)
+            .iter()
+            .any(|domain| OFF_CAMPUS_WEBVPN_DOMAINS.contains(domain))
+}
+
+#[must_use]
+pub(crate) fn is_allowed_domain(domain: &str) -> bool {
+    matches!(
+        domain.to_ascii_lowercase().as_str(),
+        "icw.buaa.edu.cn"
+            | "chaxun.icw.buaa.edu.cn"
+            | "uc.buaa.edu.cn"
+            | "byxt.buaa.edu.cn"
+            | "gsmis.buaa.edu.cn"
+            | "app.buaa.edu.cn"
+            | "spoc.buaa.edu.cn"
+            | "yjapi.msa.buaa.edu.cn"
+            | "classroom.msa.buaa.edu.cn"
+            | "judge.buaa.edu.cn"
+            | "iclass.buaa.edu.cn"
+            | "i.buaa.edu.cn"
+            | "10.212.28.38"
+            | "ygdk.buaa.edu.cn"
+            | "booking.lib.buaa.edu.cn"
+            | "print.lib.buaa.edu.cn"
+            | "bykc.buaa.edu.cn"
+            | "cgyy.buaa.edu.cn"
+            | "it.buaa.edu.cn"
+            | "zfw.buaa.edu.cn"
+    )
+}
+
+#[must_use]
+pub(crate) fn domains_for(target: RouteTarget) -> &'static [&'static str] {
+    match target {
+        RouteTarget::User => &["uc.buaa.edu.cn"],
+        RouteTarget::CloudPrint => &[crate::features::cloud_print::HOST],
+        RouteTarget::Bhpan => &["bhpan.buaa.edu.cn"],
+        RouteTarget::HangzhouCgyy => &["hzsso.buaa.edu.cn", "hzsm.buaa.edu.cn"],
+        RouteTarget::Authentication | RouteTarget::ConnectionRecovery => &[],
+        RouteTarget::Feature(feature) => match feature {
+            ReadonlyFeature::Schedule | ReadonlyFeature::Exam | ReadonlyFeature::Grades => {
+                &["byxt.buaa.edu.cn", "gsmis.buaa.edu.cn"]
+            }
+            ReadonlyFeature::Classroom => &["app.buaa.edu.cn"],
+            ReadonlyFeature::Spoc | ReadonlyFeature::Evaluation => &["spoc.buaa.edu.cn"],
+            ReadonlyFeature::SpocClassroom => &[
+                "spoc.buaa.edu.cn",
+                "yjapi.msa.buaa.edu.cn",
+                "classroom.msa.buaa.edu.cn",
+            ],
+            ReadonlyFeature::Judge => &["judge.buaa.edu.cn"],
+            ReadonlyFeature::Signin => &["iclass.buaa.edu.cn"],
+            ReadonlyFeature::Ihome => &["i.buaa.edu.cn"],
+            ReadonlyFeature::HealthCloud => &[crate::features::health_cloud::HOST],
+            ReadonlyFeature::Ygdk => &["ygdk.buaa.edu.cn", "app.buaa.edu.cn"],
+            ReadonlyFeature::LibBook => &["booking.lib.buaa.edu.cn"],
+            ReadonlyFeature::Library => &["space.lib.buaa.edu.cn"],
+            ReadonlyFeature::Bykc => &["bykc.buaa.edu.cn"],
+            ReadonlyFeature::Cgyy => &["cgyy.buaa.edu.cn"],
+            ReadonlyFeature::Portal => &["it.buaa.edu.cn"],
+            ReadonlyFeature::Network => &["zfw.buaa.edu.cn"],
+            ReadonlyFeature::Finance => &["icw.buaa.edu.cn", "chaxun.icw.buaa.edu.cn"],
+        },
+    }
+}

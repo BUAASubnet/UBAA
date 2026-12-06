@@ -7,7 +7,7 @@ use crate::cache::SharedReadRecovery;
 
 impl UbaaClient {
     pub(super) async fn recover_spoc_scan(
-        &mut self,
+        &self,
         plan: &mut SpocScan,
     ) -> Result<SpocScanBatch, OfflineReadError> {
         self.validate_spoc_owner(plan)?;

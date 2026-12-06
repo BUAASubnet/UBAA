@@ -132,7 +132,7 @@ async fn 拉取已有快照合并日程并清理临时正文() {
     let mut service = AgendaSyncService::new(store.clone(), scratch.clone());
     let report = service
         .run(
-            &mut f.client,
+            &f.client,
             AgendaSyncAction::Pull,
             t("2026-11-05T03:00:00+08:00"),
         )
@@ -216,7 +216,7 @@ async fn 快照发布只新建独立文件并在最终登记后读取当前版�
     let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
     let report = service
         .run(
-            &mut f.client,
+            &f.client,
             AgendaSyncAction::Push,
             t("2026-11-05T03:00:00+08:00"),
         )
@@ -253,7 +253,7 @@ async fn 同步目录中的子目录或非法快照名使整轮失败并保留�
         let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
         let report = service
             .run(
-                &mut f.client,
+                &f.client,
                 AgendaSyncAction::Pull,
                 t("2026-11-05T03:00:00+08:00"),
             )
@@ -359,7 +359,7 @@ async fn 确认创建两级目录后直接复用句柄不再重复从根查找()
     let scope = f.client.agenda_sync_scope().unwrap();
     let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
     let report = service
-        .run_confirmed(&mut f.client, &scope, t("2026-11-05T03:00:00+08:00"))
+        .run_confirmed(&f.client, &scope, t("2026-11-05T03:00:00+08:00"))
         .await
         .unwrap();
     assert_eq!(report.status, AgendaSyncStatus::UpToDate);
@@ -508,7 +508,7 @@ async fn 上传后核对不重复请求未变化的其它设备元数据与正�
     let mut service = AgendaSyncService::new(store.clone(), f.root.join("scratch"));
     let report = service
         .run(
-            &mut f.client,
+            &f.client,
             AgendaSyncAction::Push,
             t("2026-11-05T03:00:00+08:00"),
         )
@@ -604,7 +604,7 @@ async fn 确认上传后只将超出保留上限的本设备旧快照移入回�
 
         let report = service
             .run(
-                &mut f.client,
+                &f.client,
                 AgendaSyncAction::Push,
                 t("2026-11-05T03:00:00+08:00"),
             )

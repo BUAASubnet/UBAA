@@ -546,21 +546,26 @@ fn 场馆预约_prepare_与_commit_分别执行_fresh_authority_且不复用旧�
 }
 
 #[test]
-fn 场馆预约发送后歧义统一为_outcome_unknown_且最终_submit_只发送一次() {
+fn 场馆预约发送后歧义与传输异常均不可重试且最终_submit_只发送一次() {
     let cases = [
-        ("transport", Submit::TransportError),
+        ("transport", Submit::TransportError, ErrorCode::NetworkError),
         (
             "authentication-final-url",
             Submit::FinalUrl(
                 "https://sso.buaa.edu.cn/login",
                 r#"{"code":200,"message":"不得采信","data":{}}"#.into(),
             ),
+            ErrorCode::OutcomeUnknown,
         ),
-        ("non-json", Submit::Response(200, "not-json".into())),
+        (
+            "non-json",
+            Submit::Response(200, "not-json".into()),
+            ErrorCode::OutcomeUnknown,
+        ),
     ];
     let mut violations = Vec::new();
 
-    for (case, submit) in cases {
+    for (case, submit, expected_code) in cases {
         let scenario = Scenario::new([day_body(RESERVATION_DATE, standard_spaces(allowed_slot()))])
             .with_submit(submit);
         let (mut client, root) = client_for(case, scenario.clone());
@@ -569,10 +574,10 @@ fn 场馆预约发送后歧义统一为_outcome_unknown_且最终_submit_只发�
         )));
         match result {
             Ok(_) => violations.push(format!("{case}: 歧义响应被当作成功")),
-            Err(error) if (error.code, error.retryable) != (ErrorCode::OutcomeUnknown, false) => {
+            Err(error) if (error.code, error.retryable) != (expected_code, false) => {
                 violations.push(format!(
-                    "{case}: 得到 {:?}/retryable={}，预期 outcome_unknown/false",
-                    error.code, error.retryable
+                    "{case}: 得到 {:?}/retryable={}，预期 {:?}/false",
+                    error.code, error.retryable, expected_code
                 ));
             }
             Err(_) => {}
@@ -627,7 +632,7 @@ fn 场馆验证码最多三轮但最终_submit_不得重新进入循环() {
 
     assert_eq!(
         (error.code, error.retryable),
-        (ErrorCode::OutcomeUnknown, false)
+        (ErrorCode::NetworkError, false)
     );
     assert_eq!(
         submit_failure.path_count("/venue-zhjs-server/api/captcha/get"),

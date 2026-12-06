@@ -45,7 +45,7 @@ pub struct MockTransport {
 struct MockState {
     sso_checks: bool,
     expected: Mutex<VecDeque<ExpectedRequest>>,
-    requests: Mutex<Vec<(bool, HttpRequest)>>,
+    requests: Mutex<Vec<(bool, bool, HttpRequest)>>,
 }
 
 impl fmt::Debug for MockTransport {
@@ -142,7 +142,7 @@ impl MockTransport {
             .map(|requests| {
                 requests
                     .iter()
-                    .map(|(_, request)| request.clone())
+                    .map(|(_, _, request)| request.clone())
                     .collect()
             })
             .map_err(|_| "mock lock poisoned".into())
@@ -159,14 +159,37 @@ impl MockTransport {
             .map(|requests| {
                 requests
                     .iter()
-                    .filter(|(fast_connect, _)| *fast_connect)
-                    .map(|(_, request)| request.clone())
+                    .filter(|(fast_connect, _, _)| *fast_connect)
+                    .map(|(_, _, request)| request.clone())
                     .collect()
             })
             .map_err(|_| "mock lock poisoned".into())
     }
 
-    fn scripted_response(&self, request: HttpRequest, fast_connect: bool) -> Result<HttpResponse> {
+    /// 只返回经写入单发入口发送的请求。
+    ///
+    /// # Errors
+    /// 当模拟锁中毒时返回提示信息。
+    pub fn write_requests(&self) -> std::result::Result<Vec<HttpRequest>, String> {
+        self.state
+            .requests
+            .lock()
+            .map(|requests| {
+                requests
+                    .iter()
+                    .filter(|(_, write, _)| *write)
+                    .map(|(_, _, request)| request.clone())
+                    .collect()
+            })
+            .map_err(|_| "mock lock poisoned".into())
+    }
+
+    fn scripted_response(
+        &self,
+        request: HttpRequest,
+        fast_connect: bool,
+        is_write: bool,
+    ) -> Result<HttpResponse> {
         if self.state.sso_checks
             && (request.url.contains("cas_login%3Dtrue") || request.url == "https://d.buaa.edu.cn/")
             && let Some(response) = ubaa_core::facade::testing::sso_fixture_ticket(&request)
@@ -175,14 +198,14 @@ impl MockTransport {
                 .requests
                 .lock()
                 .map_err(|_| mock_error("mock lock poisoned"))?
-                .push((fast_connect, request));
+                .push((fast_connect, is_write, request));
             return Ok(response);
         }
         self.state
             .requests
             .lock()
             .map_err(|_| mock_error("mock lock poisoned"))?
-            .push((fast_connect, request.clone()));
+            .push((fast_connect, is_write, request.clone()));
         let expected = self
             .state
             .expected
@@ -209,11 +232,15 @@ impl HttpTransport for MockTransport {
     }
 
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
-        self.scripted_response(request, false)
+        self.scripted_response(request, false, false)
     }
 
     async fn execute_with_fast_connect(&self, request: HttpRequest) -> Result<HttpResponse> {
-        self.scripted_response(request, true)
+        self.scripted_response(request, true, false)
+    }
+
+    async fn execute_write(&self, request: HttpRequest) -> Result<HttpResponse> {
+        self.scripted_response(request, false, true)
     }
 }
 

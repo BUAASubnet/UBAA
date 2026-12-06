@@ -32,7 +32,7 @@ pub(in crate::facade) struct CacheRefresh<'cache> {
 
 impl UbaaClient {
     pub(in crate::facade) async fn prepare_cached_refresh<'cache>(
-        &mut self,
+        &self,
         cache: &'cache OfflineCache,
         feature: ReadonlyFeature,
         query: CacheQuery,

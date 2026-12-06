@@ -51,11 +51,11 @@ async fn isolate(
     runtime: &mut ClientRuntime,
     send: impl AsyncFnOnce(&mut ClientRuntime) -> Result<HttpResponse>,
 ) -> Result<HttpResponse> {
-    let failure_domain = runtime.network_failure_domain.clone();
-    let reached_domains = runtime.reached_domains.clone();
+    let failure_domain = runtime.ctx.network_failure_domain.clone();
+    let reached_domains = runtime.ctx.reached_domains.clone();
     let result = send(runtime).await;
-    runtime.network_failure_domain = failure_domain;
-    runtime.reached_domains = reached_domains;
+    runtime.ctx.network_failure_domain = failure_domain;
+    runtime.ctx.reached_domains = reached_domains;
     result
 }
 

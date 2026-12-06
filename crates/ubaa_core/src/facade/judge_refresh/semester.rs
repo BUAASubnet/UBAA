@@ -102,7 +102,7 @@ fn selected_term(terms: &[crate::domain::Term]) -> Option<&crate::domain::Term> 
 
 impl UbaaClient {
     pub(super) async fn fill_judge_calendar(
-        &mut self,
+        &self,
         scan: &JudgeScan,
         now: i64,
     ) -> Result<Option<Semester>, OfflineReadError> {
@@ -128,13 +128,12 @@ impl UbaaClient {
                 status.user
             } else {
                 let network = self.network_control();
+                let mut rt = self.runtime_for(resolution.mode);
                 let result = network
                     .run_read(
                         resolution.mode,
                         false,
-                        Box::pin(crate::auth::sso_identity::identity(
-                            self.runtime_for(resolution.mode),
-                        )),
+                        Box::pin(async move { crate::auth::sso_identity::identity(&mut rt).await }),
                     )
                     .await;
                 self.invalidate_recovery_on_error(&result);
@@ -186,7 +185,7 @@ impl UbaaClient {
     }
 
     async fn read_judge_calendar(
-        &mut self,
+        &self,
         scan: &JudgeScan,
         resolution: RouteResolution,
         query: AcademicQuery,
@@ -214,7 +213,7 @@ impl UbaaClient {
         }
     }
 
-    fn validate_judge_calendar_scan(&mut self, scan: &JudgeScan) -> Result<(), OfflineReadError> {
+    fn validate_judge_calendar_scan(&self, scan: &JudgeScan) -> Result<(), OfflineReadError> {
         crate::facade::operation_control::check()
             .map_err(|error| calendar_interrupted(scan, error))?;
         self.validate_judge_scan(scan)

@@ -381,27 +381,78 @@ fn shares(
     ))
 }
 impl UbaaClient {
-    /// 准备一次文件或分享操作，只返回绑定当前目标的确认句柄。
+    /// 直接通过 `CommandExecutor` 执行一次云盘文件或分享写入（`&self`，无 `WriteIntent` / `OutcomeUnknown`）。
+    ///
+    /// # Errors
+    /// 会话未就绪、参数无效、网络失败或上游拒绝写入时返回错误。
+    pub async fn bhpan_execute_write(&self, intent: BhpanWriteIntent) -> Result<BhpanWriteReceipt> {
+        self.execute_command_write_with_client(
+            crate::facade::command_executor::WriteCommandSpec {
+                target: crate::routing::domains::RouteTarget::Bhpan,
+                subsystem: Some(crate::auth::tree::SubsystemKind::Bhpan),
+                impacts: Vec::new(),
+                extra_queries: Vec::new(),
+                singleflight_domains: &["bhpan"],
+                resource_name: "bhpan",
+            },
+            move |client, rt| {
+                let intent = intent.clone();
+                Box::pin(async move {
+                    let token = client.bhpan_ready_unlocked().await?;
+                    let m = {
+                        let bhpan = client.lock_bhpan();
+                        if matches!(
+                            &intent,
+                            BhpanWriteIntent::CreateShare { .. }
+                                | BhpanWriteIntent::UpdateShare { .. }
+                                | BhpanWriteIntent::CancelShare { .. }
+                        ) {
+                            shares(&bhpan, intent)?.0
+                        } else {
+                            files(&bhpan, intent)?.0
+                        }
+                    };
+                    let request =
+                        wire::request(&token, m.method, &m.path, m.body, m.secondary.as_ref())?;
+                    rt.begin_non_idempotent_operation();
+                    let bytes = match wire::write_checked(rt, request, |_| Ok(())).await {
+                        Ok(bytes) => bytes,
+                        Err(error) => {
+                            client.clear_bhpan_token_on_auth_error(&token, &error);
+                            return Err(error);
+                        }
+                    };
+                    client.parse_write_receipt(m.receipt, &bytes)
+                })
+            },
+        )
+        .await
+        .map(|routed| routed.data)
+        .map_err(|routed_err| routed_err.error)
+    }
+
+    /// 准备一次文件或分享操作，只返回绑定当前目标的确认句柄（兼容 `AgendaSyncService` `before_commit`）。
     /// # Errors
     /// 句柄、对象作用域或协议输入无效时不发出业务写入。
     pub async fn bhpan_prepare_write(
-        &mut self,
+        &self,
         intent: BhpanWriteIntent,
     ) -> Result<BhpanPreparedWrite> {
         self.bhpan_ready().await?;
-        let target = summary(&self.bhpan, &intent)?;
+        let mut bhpan = self.lock_bhpan();
+        let target = summary(&bhpan, &intent)?;
         let (mutation, description) = if matches!(
             &intent,
             BhpanWriteIntent::CreateShare { .. }
                 | BhpanWriteIntent::UpdateShare { .. }
                 | BhpanWriteIntent::CancelShare { .. }
         ) {
-            shares(&self.bhpan, intent)?
+            shares(&bhpan, intent)?
         } else {
-            files(&self.bhpan, intent)?
+            files(&bhpan, intent)?
         };
         let handle = uuid::Uuid::new_v4().to_string();
-        self.bhpan.pending.insert(handle.clone(), mutation);
+        bhpan.pending.insert(handle.clone(), mutation);
         Ok(BhpanPreparedWrite {
             handle,
             description: format!("{description}：{target}"),
@@ -409,17 +460,17 @@ impl UbaaClient {
         })
     }
     /// 丢弃尚未发送的确认，无学校请求。
-    pub fn bhpan_discard_write(&mut self, handle: &str) {
-        self.bhpan.pending.remove(handle);
+    pub fn bhpan_discard_write(&self, handle: &str) {
+        self.lock_bhpan().pending.remove(handle);
     }
 
-    /// 消费一次性确认，最终业务请求至多发送一次。
+    /// 消费一次性确认，最终业务请求至多发送一次（`&self`，`reqwest::retry::never()`）。
     /// # Errors
-    /// 发送前拒绝保持明确失败，发送后的不确定收据返回不可重试的结果未知。
-    pub async fn bhpan_commit_write(&mut self, handle: &str) -> Result<BhpanWriteReceipt> {
+    /// 发送前或发送后错误保持真实网络/超时/业务错误，不再转为 `OutcomeUnknown`。
+    pub async fn bhpan_commit_write(&self, handle: &str) -> Result<BhpanWriteReceipt> {
         self.bhpan_scope()?;
         let mut m = self
-            .bhpan
+            .lock_bhpan()
             .pending
             .remove(handle)
             .ok_or_else(|| UbaaError::invalid_input("云盘确认已消费或失效，请重新选择目标"))?;
@@ -431,10 +482,16 @@ impl UbaaClient {
         if let Some(upload) = m.object_upload.take() {
             return self.commit_object_upload(upload).await;
         }
-        let token = self.bhpan_ready().await?;
+        let _gate = self
+            .auth_tree
+            .subsystem_gate(crate::auth::tree::SubsystemKind::Bhpan)
+            .lock()
+            .await;
+        let token = self.bhpan_ready_unlocked().await?;
         let request = wire::request(&token, m.method, &m.path, m.body, m.secondary.as_ref())?;
-        self.direct_runtime.begin_non_idempotent_operation();
-        let bytes = match wire::write_checked(&mut self.direct_runtime, request, |_| {
+        let mut rt = self.runtime_for(ConnectionMode::Direct);
+        rt.begin_non_idempotent_operation();
+        let bytes = match wire::write_checked(&mut rt, request, |_| {
             if let Some(upload) = &m.upload {
                 upload.source.verify()?;
                 upload.transfer.ensure_active()?;
@@ -455,8 +512,6 @@ impl UbaaClient {
                     upload.transfer.set(
                         if p.phase == BhpanTransferPhase::Cancelled {
                             BhpanTransferPhase::Cancelled
-                        } else if error.code == crate::error::ErrorCode::OutcomeUnknown {
-                            BhpanTransferPhase::OutcomeUnknown
                         } else {
                             BhpanTransferPhase::Failed
                         },
@@ -473,9 +528,6 @@ impl UbaaClient {
             upload.transfer.set(
                 match &result {
                     Ok(_) => BhpanTransferPhase::Completed,
-                    Err(error) if error.code == crate::error::ErrorCode::OutcomeUnknown => {
-                        BhpanTransferPhase::OutcomeUnknown
-                    }
                     Err(_) => BhpanTransferPhase::Failed,
                 },
                 p.bytes,
@@ -485,7 +537,7 @@ impl UbaaClient {
         result
     }
 
-    fn parse_write_receipt(&mut self, receipt: Receipt, bytes: &[u8]) -> Result<BhpanWriteReceipt> {
+    fn parse_write_receipt(&self, receipt: Receipt, bytes: &[u8]) -> Result<BhpanWriteReceipt> {
         let mut result = BhpanWriteReceipt {
             item: None,
             share: None,
@@ -509,15 +561,15 @@ impl UbaaClient {
             }
             Receipt::Item(mut a) => {
                 a.item.id = parse::field(bytes, "docid").map_err(|_| wire::unknown())?;
-                result.item = Some(self.bhpan.publish(a));
+                result.item = Some(self.lock_bhpan().publish(a));
             }
             Receipt::Share(mut s) => {
                 s.id = parse::field(bytes, "id").map_err(|_| wire::unknown())?;
                 share::id(&s.id).map_err(|_| wire::unknown())?;
-                result.share = Some(self.bhpan.publish_share(s, true));
+                result.share = Some(self.lock_bhpan().publish_share(s, true));
             }
             Receipt::UpdateShare(s) => {
-                result.share = Some(self.bhpan.publish_share(s, true));
+                result.share = Some(self.lock_bhpan().publish_share(s, true));
             }
         }
         Ok(result)

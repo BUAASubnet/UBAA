@@ -1,6 +1,6 @@
 use super::ClientRuntime;
 use crate::domain::ConnectionMode;
-use crate::error::{ErrorCode, Result};
+use crate::error::Result;
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::session::FileSessionStore;
 use async_trait::async_trait;
@@ -57,13 +57,14 @@ async fn 共享身份在发送后撤销保留结果未知且旧资格不可再�
         FileSessionStore::new(root.join("session")).unwrap(),
     )
     .unwrap();
-    runtime.shared_account = Some(crate::facade::SharedAccountGuard::new(&root, 1).unwrap());
+    *runtime.shared.shared_account.write().unwrap() =
+        Some(crate::facade::SharedAccountGuard::new(&root, 1).unwrap());
     runtime.begin_non_idempotent_operation();
     let first = runtime
         .request_non_idempotent(HttpRequest::get("https://synthetic.invalid/write"))
         .await
         .unwrap_err();
-    assert_eq!(first.code, ErrorCode::OutcomeUnknown);
+    assert!(first.is_shared_account_conflict());
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     runtime.begin_non_idempotent_operation();
     let second = runtime
@@ -104,13 +105,13 @@ async fn 普通关闭只撤销本进程发送资格并区分发送前后终态()
         store.clone(),
     )
     .unwrap();
-    runtime.consumer_closed = closed.clone();
+    *runtime.shared.consumer_closed.write().unwrap() = closed.clone();
     runtime.begin_non_idempotent_operation();
     let error = runtime
         .request_non_idempotent(HttpRequest::get("https://synthetic.invalid/write"))
         .await
         .unwrap_err();
-    assert_eq!(error.code, ErrorCode::OutcomeUnknown);
+    assert!(error.is_client_closed());
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     runtime.begin_non_idempotent_operation();
     assert!(
@@ -154,7 +155,7 @@ async fn waiting_stop(stop: &'static str) {
         FileSessionStore::new(root.join("session")).unwrap(),
     )
     .unwrap();
-    runtime.consumer_closed = closed.clone();
+    *runtime.shared.consumer_closed.write().unwrap() = closed.clone();
     let control = crate::domain::RequiredRecoveryControl::new(if stop == "写入期限" {
         std::time::Duration::ZERO
     } else {
@@ -193,7 +194,7 @@ async fn waiting_stop(stop: &'static str) {
             release.send(()).unwrap();
         }
     }));
-    runtime.shared_account = Some(scope);
+    *runtime.shared.shared_account.write().unwrap() = Some(scope);
     runtime.begin_non_idempotent_operation();
     let result = if stop == "读取关闭" {
         start.send(()).unwrap();
@@ -270,7 +271,7 @@ async fn single_http_request_does_not_double_acquire_shared_account_guard() {
     .unwrap();
     let guard = crate::facade::SharedAccountGuard::new(&root, 1).unwrap();
     let acquire_calls = guard.acquire_calls.clone();
-    runtime.shared_account = Some(guard);
+    *runtime.shared.shared_account.write().unwrap() = Some(guard);
     let mut readonly = runtime.fork_parallel_readonly();
 
     let response = readonly

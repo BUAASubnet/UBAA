@@ -44,7 +44,7 @@ pub(in crate::ports) struct TransportClients {
 #[derive(Clone, Copy)]
 enum ClientKind {
     Ordinary {
-        connect_seconds: u64,
+        connect_timeout: std::time::Duration,
         single_attempt: bool,
     },
     Object,
@@ -54,14 +54,14 @@ impl ClientKind {
     fn build(self) -> Result<reqwest::Client> {
         match self {
             Self::Ordinary {
-                connect_seconds,
+                connect_timeout,
                 single_attempt,
             } => {
                 let mut builder = reqwest::Client::builder()
                     .redirect(reqwest::redirect::Policy::none())
                     // 只协商响应压缩；正文上限继续由流式解压后的累计字节数检查。
                     .gzip(true)
-                    .connect_timeout(std::time::Duration::from_secs(connect_seconds))
+                    .connect_timeout(connect_timeout)
                     .timeout(std::time::Duration::from_secs(30))
                     .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36 Edg/130.0.0.0");
                 if single_attempt {
@@ -134,7 +134,7 @@ impl TransportClients {
         self.slot(
             &self.client,
             ClientKind::Ordinary {
-                connect_seconds: 10,
+                connect_timeout: std::time::Duration::from_secs(10),
                 single_attempt: false,
             },
         )
@@ -145,7 +145,7 @@ impl TransportClients {
         self.slot(
             &self.fast_connect_client,
             ClientKind::Ordinary {
-                connect_seconds: 2,
+                connect_timeout: std::time::Duration::from_millis(1500),
                 single_attempt: false,
             },
         )
@@ -156,7 +156,7 @@ impl TransportClients {
         self.slot(
             &self.signin_client,
             ClientKind::Ordinary {
-                connect_seconds: 10,
+                connect_timeout: std::time::Duration::from_secs(10),
                 single_attempt: true,
             },
         )
@@ -342,6 +342,13 @@ impl HttpTransport for ReqwestTransport {
         self.execute_school_request(&clients, false, request).await
     }
 
+    async fn execute_write(&self, request: HttpRequest) -> Result<HttpResponse> {
+        let clients = self.current_clients();
+        let client = clients.signin_client().await?;
+        let body_limit = response_body_limit(request.method, &request.url);
+        execute_with_client(client, request, body_limit).await
+    }
+
     fn reset_connections(&self) {
         self.desired_generation.fetch_add(1, Ordering::AcqRel);
     }
@@ -380,7 +387,13 @@ pub(crate) async fn execute_with_client(
             &error,
             started.elapsed(),
         );
-        transport_error(&error).with_diagnostic("send", diagnostic::classify(&error).as_str())
+        let err =
+            transport_error(&error).with_diagnostic("send", diagnostic::classify(&error).as_str());
+        if error.is_connect() {
+            err.with_zero_byte_connect_failure()
+        } else {
+            err
+        }
     })?;
     let status = response.status().as_u16();
     let final_url = response.url().to_string();

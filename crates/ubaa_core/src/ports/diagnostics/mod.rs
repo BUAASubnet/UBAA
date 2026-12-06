@@ -223,6 +223,7 @@ tokio::task_local! {
 }
 
 /// 归属未核验的认证过程。Future 被取消或认证失败时随作用域丢弃。
+#[derive(Clone)]
 pub(crate) struct DiagnosticAttempt(CaptureScope);
 
 impl DiagnosticAttempt {
@@ -816,6 +817,15 @@ impl<T: HttpTransport> HttpTransport for RecordingTransport<T> {
             request.url.clone(),
             AddressProjection::Route,
             self.inner.execute(request),
+        )
+        .await
+    }
+    async fn execute_write(&self, request: HttpRequest) -> Result<HttpResponse> {
+        self.capture(
+            request.method,
+            request.url.clone(),
+            AddressProjection::Route,
+            self.inner.execute_write(request),
         )
         .await
     }

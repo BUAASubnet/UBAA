@@ -185,7 +185,7 @@ fn 共享资料目录中的学期导入复用另一仓库已完成结果且不�
         .unwrap();
     let root = test_root("schedule-import-shared-complete");
     let transport = ImportTransport::default();
-    let (mut client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
+    let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
     let other = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -230,7 +230,7 @@ fn 共享资料目录中的学期导入已经收齐时只补发本地保存() {
         .unwrap();
     let root = test_root("schedule-import-shared-pending");
     let transport = ImportTransport::default();
-    let (mut client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
+    let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
     *transport.replace_on_last_week.lock().unwrap() = Some(
         ubaa_core::facade::OfflineRepository::open(
             &root,
@@ -266,7 +266,7 @@ fn 共享资料目录中的学期导入尚未收齐时保留旧缓存且不继�
     let root = test_root("schedule-import-shared-incomplete");
     let transport = ImportTransport::default();
     transport.two_terms.store(true, Ordering::SeqCst);
-    let (mut client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
+    let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
     let other = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -290,7 +290,7 @@ fn 共享资料目录中的学期导入尚未收齐时保留旧缓存且不继�
             .unwrap();
         client.next_schedule_import(&mut old).await.unwrap();
         let _pending = client
-            .begin_schedule_import(&other, "2025-2026-1")
+            .begin_schedule_import(&cache, "2025-2026-1")
             .await
             .unwrap();
         let mut different = client
@@ -302,9 +302,10 @@ fn 共享资料目录中的学期导入尚未收齐时保留旧缓存且不继�
         }
         let stored = cache.read(&scope, 1).unwrap().unwrap();
         let before = transport.requests.lock().unwrap().len();
-        let batch = client.next_schedule_import(&mut old).await.unwrap();
-        assert!(batch.data.finished);
-        assert_eq!(batch.data.save_error, Some(CacheError::Superseded));
+        assert!(matches!(
+            client.next_schedule_import(&mut old).await,
+            Err(OfflineReadError::Cache(CacheError::Superseded))
+        ));
         assert_eq!(cache.read(&scope, 1).unwrap().unwrap(), stored);
         assert_eq!(transport.requests.lock().unwrap().len(), before);
     });
@@ -320,7 +321,7 @@ fn 两路线逐元数据和单周返回_全部完成后才发布() {
     for mode in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let root = test_root("schedule-import");
         let transport = ImportTransport::default();
-        let (mut client, cache) = setup(&root, mode, transport.clone());
+        let (client, cache) = setup(&root, mode, transport.clone());
         runtime.block_on(async {
             let mut plan = client
                 .begin_schedule_import(&cache, "2025-2026-1")
@@ -370,7 +371,7 @@ fn 取消清理和较新导入不允许旧计划再发下一周() {
     for action in [0, 1, 2] {
         let root = test_root("schedule-import-cancel");
         let transport = ImportTransport::default();
-        let (mut client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
+        let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
         runtime.block_on(async {
             let mut plan = client
                 .begin_schedule_import(&cache, "2025-2026-1")
@@ -411,7 +412,7 @@ fn 部分周失败保留此前完整导入且不自动重发() {
         .unwrap();
     let root = test_root("schedule-import-partial");
     let transport = ImportTransport::default();
-    let (mut client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
+    let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
     runtime.block_on(async {
         let mut first=client.begin_schedule_import(&cache,"2025-2026-1").await.unwrap();
         for _ in 0..4 {client.next_schedule_import(&mut first).await.unwrap();}
@@ -440,7 +441,7 @@ fn 未获证实的包装码不进入完整导入_普通接口容错保持() {
     for weeks in [false, true] {
         let root = test_root("schedule-import-unknown");
         let transport = ImportTransport::default();
-        let (mut client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
+        let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
         runtime.block_on(async {
             let mut plan = client
                 .begin_schedule_import(&cache, "2025-2026-1")
@@ -475,7 +476,7 @@ fn 请求返回时已取消不发布迟到周或继续下周() {
         .unwrap();
     let root = test_root("schedule-import-late");
     let transport = ImportTransport::default();
-    let (mut client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
+    let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
     runtime.block_on(async {
         let mut plan = client
             .begin_schedule_import(&cache, "2025-2026-1")
@@ -510,7 +511,7 @@ fn facade精确读取已导入的周次与日期_不发送网络() {
         .unwrap();
     let root = test_root("schedule-import-local");
     let transport = ImportTransport::default();
-    let (mut client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
+    let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
     runtime.block_on(async {
         let mut plan = client
             .begin_schedule_import(&cache, "2025-2026-1")
@@ -566,7 +567,7 @@ fn 不同学期导入互不替代_交错完成后均保留() {
     let root = test_root("schedule-import-terms");
     let transport = ImportTransport::default();
     transport.two_terms.store(true, Ordering::SeqCst);
-    let (mut client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
+    let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
     runtime.block_on(async {
         let mut first = client
             .begin_schedule_import(&cache, "2025-2026-1")
@@ -598,7 +599,7 @@ fn 完整导入收尾不遮蔽后来完成的精确周查询_时钟回退也保�
         .unwrap();
     let root = test_root("schedule-import-later-week");
     let transport = ImportTransport::default();
-    let (mut client, cache) = setup(&root, ConnectionMode::Direct, transport);
+    let (client, cache) = setup(&root, ConnectionMode::Direct, transport);
     runtime.block_on(async {
         let mut plan = client
             .begin_schedule_import(&cache, "2025-2026-1")
@@ -661,7 +662,7 @@ fn 今日精确快照缺失时仅从已覆盖的完整导入恢复() {
     let root = test_root("schedule-import-today");
     let transport = ImportTransport::default();
     transport.weeks_today.store(true, Ordering::SeqCst);
-    let (mut client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
+    let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
     runtime.block_on(async {
         let mut plan = client
             .begin_schedule_import(&cache, "2025-2026-1")
@@ -686,7 +687,7 @@ fn 完整导入可恢复学期索引_保留原取得修订且较新普通索引�
         .build()
         .unwrap();
     let root = test_root("import-term-index");
-    let (mut client, cache) = setup(&root, ConnectionMode::Direct, ImportTransport::default());
+    let (client, cache) = setup(&root, ConnectionMode::Direct, ImportTransport::default());
     let mut repo = ubaa_core::facade::OfflineRepository::open(
         &root,
         "0123456789abcdef0123456789abcdef",

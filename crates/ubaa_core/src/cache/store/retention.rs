@@ -241,7 +241,7 @@ impl Admission<'_> {
         let existing: i64 = self
             .db
             .query_row(
-                "SELECT COALESCE(SUM(length(body)),0) FROM (SELECT body FROM entries WHERE key != ?1 UNION ALL SELECT body FROM readback_hints)",
+                "SELECT COALESCE(SUM(length(body)),0) FROM (SELECT body FROM entries WHERE key != ?1 UNION ALL SELECT body FROM user_state WHERE key != ?1)",
                 [key],
                 |r| r.get(0),
             )

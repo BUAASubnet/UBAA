@@ -130,6 +130,13 @@ pub(crate) async fn perform_signin(
     runtime: &mut crate::runtime::ClientRuntime,
     course_id: &str,
 ) -> Result<SigninActionResult> {
+    perform_signin_impl(runtime, course_id).await
+}
+
+pub(crate) async fn perform_signin_impl(
+    runtime: &mut crate::runtime::ClientRuntime,
+    course_id: &str,
+) -> Result<SigninActionResult> {
     preflight_signin(runtime, course_id).await?;
     let credential = current_credential(runtime).await?;
     let url = build_auto_signin_url(runtime.mode())?;

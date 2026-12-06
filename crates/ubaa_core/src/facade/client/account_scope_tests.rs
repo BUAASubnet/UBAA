@@ -19,13 +19,12 @@ impl HttpTransport for OfflineTransport {
 }
 
 fn offline_client(directory: &std::path::Path) -> UbaaClient {
-    let mut client = UbaaClient::build_with_routing(
+    let mut client = UbaaClient::with_routing(
         OfflineTransport,
         OfflineTransport,
         FileSessionStore::new(directory).unwrap(),
         crate::config::RouteConfig::default(),
         crate::connection::SystemGatewayProbe,
-        crate::facade::RawDiagnostics::default(),
     )
     .unwrap();
     client.config_dir = Some(directory.to_path_buf());
@@ -35,31 +34,33 @@ fn offline_client(directory: &std::path::Path) -> UbaaClient {
 #[tokio::test]
 async fn preference_is_shared_and_follows_the_account_lifecycle() {
     let directory = crate::test_tmp::test_temp_dir("campus_preference_lifecycle").unwrap();
-    let mut client = offline_client(&directory);
+    let client = offline_client(&directory);
     let reader = client.fork_parallel_readonly().unwrap();
-    let child = client.direct_runtime.fork_with_cookie_filter(|_| true);
+    let child = client
+        .runtime_for(crate::domain::ConnectionMode::Direct)
+        .fork_with_cookie_filter(|_| true);
 
     let scope = client.set_campus_preference(CampusPreference::Hangzhou);
     assert_eq!(scope.effective_campus(), CampusArea::Hangzhou);
     assert_eq!(reader.account_scope(), scope);
     assert_eq!(child.effective_campus(), CampusArea::Hangzhou);
     assert_eq!(
-        client.webvpn_runtime.effective_campus(),
+        client
+            .runtime_for(crate::domain::ConnectionMode::WebVpn)
+            .effective_campus(),
         CampusArea::Hangzhou
     );
     reader
-        .direct_runtime
-        .feature_state()
+        .state_for(crate::domain::ConnectionMode::Direct)
+        .feature_state
         .seed_detected_campus(Some(CampusArea::Hangzhou));
     reader
-        .direct_runtime
-        .feature_state()
+        .state_for(crate::domain::ConnectionMode::Direct)
+        .feature_state
         .seed_academic_identity(Some(StudentKind::Graduate));
 
-    client
-        .set_default_route_policy(RoutePolicy::WebVpn)
-        .unwrap();
-    let reopened = client.reopen_for_route_policy().unwrap();
+    crate::facade::testing::set_route_pin(&client, Some(crate::domain::ConnectionMode::WebVpn));
+    let reopened = client.fork_parallel_readonly().unwrap();
     assert_eq!(reopened.account_scope(), scope);
 
     client.logout().await.unwrap();
@@ -76,9 +77,9 @@ async fn preference_is_shared_and_follows_the_account_lifecycle() {
 #[tokio::test]
 async fn explicit_login_resets_preference_when_the_account_changes() {
     let directory = crate::test_tmp::test_temp_dir("campus_preference_login").unwrap();
-    let mut client = offline_client(&directory);
+    let client = offline_client(&directory);
     client
-        .direct_runtime
+        .state_for(crate::domain::ConnectionMode::Direct)
         .remember_account_name(Some("SY2306001"));
     client.set_campus_preference(CampusPreference::Hangzhou);
 
@@ -100,9 +101,9 @@ async fn explicit_login_resets_preference_when_the_account_changes() {
 #[test]
 fn account_scope_prefers_current_route_evidence_to_the_school_id() {
     let directory = crate::test_tmp::test_temp_dir("account_scope_route").unwrap();
-    let mut client = UbaaClient::open(&directory).unwrap();
+    let client = UbaaClient::open(&directory).unwrap();
     client
-        .webvpn_runtime
+        .state_for(crate::domain::ConnectionMode::WebVpn)
         .remember_account_name(Some("23060001"));
     assert_eq!(
         client.account_scope().detected_campus,
@@ -110,20 +111,18 @@ fn account_scope_prefers_current_route_evidence_to_the_school_id() {
     );
 
     client
-        .webvpn_runtime
-        .feature_state()
+        .state_for(crate::domain::ConnectionMode::WebVpn)
+        .feature_state
         .seed_detected_campus(Some(CampusArea::Hangzhou));
     client
-        .webvpn_runtime
-        .feature_state()
+        .state_for(crate::domain::ConnectionMode::WebVpn)
+        .feature_state
         .seed_academic_identity(Some(StudentKind::Graduate));
     client
-        .direct_runtime
-        .feature_state()
+        .state_for(crate::domain::ConnectionMode::Direct)
+        .feature_state
         .seed_academic_identity(Some(StudentKind::Undergraduate));
-    client
-        .set_default_route_policy(RoutePolicy::WebVpn)
-        .unwrap();
+    crate::facade::testing::set_route_pin(&client, Some(crate::domain::ConnectionMode::WebVpn));
 
     let scope = client.account_scope();
     assert_eq!(scope.detected_campus, Some(CampusArea::Hangzhou));

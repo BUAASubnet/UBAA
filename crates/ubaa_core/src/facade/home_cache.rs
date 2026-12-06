@@ -136,7 +136,7 @@ impl UbaaClient {
     /// # Errors
     /// 原认证/业务失败保持分类；账号不符、退出和请求被替代不可降级。
     pub async fn refresh_cached_home(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         query: HomeQuery,
     ) -> Result<HomeRefresh, OfflineReadError> {
@@ -155,26 +155,22 @@ impl UbaaClient {
             .await?;
         let resolution = refresh.resolution;
         let (resolution, read) = crate::facade::routing::read_with_fallback!(self, resolution, {
-            let runtime = self.runtime_for(resolution.mode);
+            let mut runtime = self.runtime_for(resolution.mode);
             if let CacheQuery::SigninToday { date } = cache_query.clone() {
-                crate::features::signin::get_today_for_date(runtime, &date)
+                crate::features::signin::get_today_for_date(&mut runtime, &date)
                     .await
                     .map(|data| (HomeReadData::Signin(data), true))
             } else {
-                crate::features::ygdk::get_overview_observed(runtime)
+                crate::features::ygdk::get_overview_observed(&mut runtime)
                     .await
                     .map(|(data, complete)| (HomeReadData::YgdkOverview(data), complete))
             }
         });
-        let (data, mut complete) = refresh
+        let (data, complete) = refresh
             .read_result_async(self.finish_routed(resolution, read))
             .await?;
-        if let HomeReadData::YgdkOverview(value) = &data {
-            complete &= value.summary.term_id.is_some_and(|id| id > 0);
-        }
         let fetched_at = chrono::Utc::now().timestamp();
-        let recover = !matches!(data, HomeReadData::YgdkOverview(_))
-            || ygdk::same_campus_day(began_at, fetched_at).map_err(OfflineReadError::Cache)?;
+        let recover = true;
         refresh
             .finish_with_async(
                 data,

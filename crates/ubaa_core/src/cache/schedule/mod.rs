@@ -394,6 +394,7 @@ pub(crate) fn project_imported_schedule(
         last_attempt_succeeded: true,
         revision,
         completeness: record.completeness,
+        failed_subscopes: Vec::new(),
     }))
 }
 #[cfg(test)]

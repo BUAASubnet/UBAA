@@ -89,7 +89,7 @@ async fn dual_login_keeps_direct_slot_when_webvpn_route_fails() {
     let root = std::env::temp_dir().join(format!("ubaa-dual-login-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     let file_store = FileSessionStore::new(&root).unwrap();
-    let mut client = UbaaClient::with_transports(
+    let client = UbaaClient::with_transports(
         direct_transport,
         MockTransport::with_sso_checks([]),
         file_store.clone(),
@@ -125,7 +125,7 @@ async fn dual_login_persists_both_routes_without_a_false_sibling_conflict() {
     ));
     let _ = std::fs::remove_dir_all(&root);
     let file_store = FileSessionStore::new(&root).unwrap();
-    let mut client = UbaaClient::with_transports(
+    let client = UbaaClient::with_transports(
         direct_transport,
         basic_webvpn_transport(),
         file_store.clone(),
@@ -181,7 +181,7 @@ async fn stale_aggregate_logout_preserves_both_newer_slots() {
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
     store.save_dual(&dual_snapshot("initial")).unwrap();
-    let mut client = UbaaClient::with_transports(
+    let client = UbaaClient::with_transports(
         MockTransport::with_sso_checks([]),
         MockTransport::with_sso_checks([]),
         store.clone(),
@@ -206,7 +206,7 @@ async fn aggregate_logout_opened_empty_rejects_a_later_external_session() {
     ));
     let _ = std::fs::remove_dir_all(&root);
     let store = FileSessionStore::new(&root).unwrap();
-    let mut client = UbaaClient::with_transports(
+    let client = UbaaClient::with_transports(
         MockTransport::with_sso_checks([]),
         MockTransport::with_sso_checks([]),
         store.clone(),
@@ -244,7 +244,7 @@ async fn aggregate_logout_without_slots_attempts_both_remote_routes() {
         response(503, &webvpn_url, Vec::new()),
     )]);
     let webvpn_observer = webvpn.clone();
-    let mut client =
+    let client =
         UbaaClient::with_transports(direct, webvpn, FileSessionStore::new(&root).unwrap()).unwrap();
 
     client.logout().await.unwrap();
@@ -266,7 +266,7 @@ async fn successful_aggregate_logout_advances_revision_once() {
     let store = FileSessionStore::new(&root).unwrap();
     store.save_dual(&dual_snapshot("initial")).unwrap();
     let initial_revision = store.load_dual_versioned().unwrap().revision;
-    let mut client = UbaaClient::with_transports(
+    let client = UbaaClient::with_transports(
         MockTransport::with_sso_checks([]),
         MockTransport::with_sso_checks([]),
         store.clone(),
@@ -301,7 +301,7 @@ async fn aggregate_status_conflict_clears_both_routes_and_stops_sibling_io() {
     let direct_observer = direct_transport.clone();
     let webvpn_transport = MockTransport::with_sso_checks([]);
     let webvpn_observer = webvpn_transport.clone();
-    let mut client =
+    let client =
         UbaaClient::with_transports(direct_transport, webvpn_transport, store.clone()).unwrap();
     let newer = dual_snapshot("newer");
     store.save_dual(&newer).unwrap();

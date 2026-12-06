@@ -46,7 +46,7 @@ impl UbaaClient {
     /// # Errors
     /// 无效目标、身份/生命周期冲突、本地票据或原学校读取失败保持分类。
     pub async fn begin_judge_details(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         mut keys: Vec<JudgeAssignmentKey>,
     ) -> Result<JudgeDetailsRead, OfflineReadError> {
@@ -119,7 +119,7 @@ impl UbaaClient {
     /// # Errors
     /// 取消、退出、清理或较新同目标读取拒绝迟到发布；学校错误不伪装存储错误。
     pub async fn next_judge_details(
-        &mut self,
+        &self,
         plan: &mut JudgeDetailsRead,
     ) -> Result<JudgeDetailsReadBatch, OfflineReadError> {
         let result = self.advance_judge_details(plan).await;
@@ -133,7 +133,7 @@ impl UbaaClient {
     }
 
     async fn advance_judge_details(
-        &mut self,
+        &self,
         plan: &mut JudgeDetailsRead,
     ) -> Result<JudgeDetailsReadBatch, OfflineReadError> {
         plan.validate()?;

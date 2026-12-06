@@ -4,7 +4,7 @@ use ubaa_core::facade::{JudgeOnlineOptions, JudgeRefreshOptions};
 
 #[test]
 fn 自动刷新复用有效索引和详情() {
-    let (root, mut client, cache, transport) = setup("judge-refresh-cache-budget");
+    let (root, client, cache, transport) = setup("judge-refresh-cache-budget");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -39,7 +39,7 @@ fn 自动刷新复用有效索引和详情() {
 
 #[test]
 fn 无持久缓存的重复读取仍复用内存() {
-    let (root, mut client, cache, transport) = setup("judge-online-cache-budget");
+    let (root, client, cache, transport) = setup("judge-online-cache-budget");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -87,7 +87,7 @@ fn judge_requests(transport: &ScanTransport) -> usize {
 
 #[test]
 fn 短课程复用父会话并发读取且先展示课程索引() {
-    let (root, mut client, cache, transport) = setup("judge-direct-detail-wave");
+    let (root, client, cache, transport) = setup("judge-direct-detail-wave");
     transport.detail_delay_ms.store(40, Ordering::SeqCst);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -123,7 +123,7 @@ fn 短课程复用父会话并发读取且先展示课程索引() {
 
 #[test]
 fn 连续缓存详情合并发布且保留首批索引() {
-    let (root, mut client, cache, transport) = setup("judge-cache-batching");
+    let (root, client, cache, transport) = setup("judge-cache-batching");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -161,7 +161,7 @@ fn 连续缓存详情合并发布且保留首批索引() {
 async fn 交错缓存跳过后凑满四路预取并在一批交付() {
     use ubaa_core::facade::OfflineRepository;
 
-    let (root, mut client, cache, transport) = setup("judge-interleaved-detail-wave");
+    let (root, client, cache, transport) = setup("judge-interleaved-detail-wave");
     transport.assignment_count.store(8, Ordering::SeqCst);
     transport.detail_delay_ms.store(10, Ordering::SeqCst);
     let mut repository = OfflineRepository::open(
@@ -247,7 +247,7 @@ fn save_detail(repository: &mut ubaa_core::facade::OfflineRepository, n: u32) {
 
 #[tokio::test]
 async fn 摘要排除的详情仍逐条交付以移除索引占位() {
-    let (root, mut client, cache, transport) = setup("judge-filtered-detail-wave");
+    let (root, client, cache, transport) = setup("judge-filtered-detail-wave");
     transport.historical_details.store(true, Ordering::SeqCst);
     let mut plan = client
         .begin_judge_refresh(&cache, JudgeRefreshOptions::default())
@@ -267,7 +267,7 @@ async fn 摘要排除的详情仍逐条交付以移除索引占位() {
 
 #[tokio::test]
 async fn 合并遇到预取错误时保留旧课程并丢弃余下预取() {
-    let (root, mut client, cache, transport) = setup("judge-failed-detail-wave");
+    let (root, client, cache, transport) = setup("judge-failed-detail-wave");
     transport.assignment_count.store(4, Ordering::SeqCst);
     let mut warm = client
         .begin_judge_refresh(&cache, JudgeRefreshOptions::default())
@@ -326,7 +326,7 @@ fn 已知未完成课程优先且显式课程优先级最高() {
         CacheCompleteness, CachePayload, CacheQuery, CacheScope, JudgeAssignmentSummary,
         JudgeSubmissionStatus, OfflineRepository,
     };
-    let (root, mut client, cache, _) = setup("judge-course-priority");
+    let (root, client, cache, _) = setup("judge-course-priority");
     let mut repository = OfflineRepository::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -393,7 +393,7 @@ fn 已知未完成课程优先且显式课程优先级最高() {
 
 #[test]
 fn 大课程并发上限为四且取消拒绝剩余预取() {
-    let (root, mut client, cache, transport) = setup("judge-wave-limit");
+    let (root, client, cache, transport) = setup("judge-wave-limit");
     let repository = cache_middle_of_long_course(&root, &transport);
     transport.detail_delay_ms.store(10, Ordering::SeqCst);
     tokio::runtime::Builder::new_current_thread()
@@ -448,7 +448,7 @@ fn cache_middle_of_long_course(
 
 #[test]
 fn 手动索引刷新发现新增与改名并按需重读无存储详情() {
-    let (root, mut client, cache, transport) = setup("judge-online-renamed");
+    let (root, client, cache, transport) = setup("judge-online-renamed");
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -497,7 +497,7 @@ fn 手动索引刷新发现新增与改名并按需重读无存储详情() {
 #[test]
 #[ignore = "显式测量带合成网络延迟的渐进读取，不设置机器耗时阈值"]
 fn 渐进读取首批和完整耗时基准() {
-    let (root, mut client, cache, transport) = setup("judge-progressive-benchmark");
+    let (root, client, cache, transport) = setup("judge-progressive-benchmark");
     transport.assignment_count.store(96, Ordering::SeqCst);
     transport.detail_delay_ms.store(50, Ordering::SeqCst);
     tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async {
@@ -522,7 +522,7 @@ fn 渐进读取首批和完整耗时基准() {
 
 #[test]
 fn 较新详情覆盖预取后其余作业仍按二元键交付() {
-    let (root, mut client, cache, transport) = setup("judge-prefetch-replaced");
+    let (root, client, cache, transport) = setup("judge-prefetch-replaced");
     let mut repository = cache_middle_of_long_course(&root, &transport);
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -579,7 +579,7 @@ fn 较新详情覆盖预取后其余作业仍按二元键交付() {
 #[tokio::test]
 async fn 本轮索引附带详情在强制刷新中不重复请求() {
     for online in [false, true] {
-        let (root, mut client, cache, transport) = setup("judge-index-detail");
+        let (root, client, cache, transport) = setup("judge-index-detail");
         transport.embedded_detail.store(true, Ordering::SeqCst);
         if online {
             let mut plan = client
@@ -629,7 +629,7 @@ async fn 本轮索引附带详情在强制刷新中不重复请求() {
 
 #[tokio::test]
 async fn direct预取复用父会话而不重复激活选课() {
-    let (root, mut client, cache, transport) = setup("judge-direct-parent-wave");
+    let (root, client, cache, transport) = setup("judge-direct-parent-wave");
     transport.assignment_count.store(8, Ordering::SeqCst);
     transport.detail_delay_ms.store(10, Ordering::SeqCst);
     let mut plan = client

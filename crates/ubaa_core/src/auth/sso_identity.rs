@@ -16,8 +16,8 @@ pub(crate) async fn validate_status(
     clear_workflow: &mut (dyn FnMut() + Send),
 ) -> Result<AuthStatus> {
     let attempt = runtime
-        .diagnostics
-        .pending(runtime.diagnostics.generation());
+        .diagnostics()
+        .pending(runtime.diagnostics().generation());
     let mut diagnostics = runtime.stage_status_diagnostics();
     match attempt
         .scope(validate(diagnostics.runtime, clear_workflow, false))
@@ -65,6 +65,7 @@ pub(super) async fn validate_ibuaa_login(
     if !matches(account)
         || runtime
             .account_name()
+            .as_deref()
             .is_some_and(|previous| !matches(previous))
     {
         return Err(
@@ -96,7 +97,7 @@ async fn validate(
         }
         result => result?,
     };
-    if runtime.account_name().is_some_and(|expected| {
+    if runtime.account_name().as_deref().is_some_and(|expected| {
         user.school_id.as_deref() != Some(expected) && user.username.as_deref() != Some(expected)
     }) {
         runtime

@@ -36,7 +36,7 @@ impl DetailReads {
 }
 impl UbaaClient {
     pub(super) async fn prepare_judge_details(
-        &mut self,
+        &self,
         refresh: &mut JudgeRefresh,
     ) -> Result<Option<(CacheReadTicket, PreparedDetail)>, OfflineReadError> {
         if refresh.scan.cursor.current_assignment().is_none() {
@@ -68,6 +68,7 @@ impl UbaaClient {
             .map_err(OfflineReadError::Cache)?;
         let requested: Vec<_> = assignments.iter().map(|(a, _)| a.clone()).collect();
         let route = refresh.scan.resolution.mode;
+        let mut rt = self.runtime_for(route);
         let results = self
             .network_control()
             .run_read(
@@ -76,10 +77,10 @@ impl UbaaClient {
                     && refresh.scan.resolution.policy == crate::domain::RoutePolicy::Auto
                     && refresh.scan.resolution.diagnostic.network
                         == crate::connection::NetworkState::OffCampus,
-                Box::pin(crate::features::judge::parallel::read_same_course_details(
-                    self.runtime_for(route),
-                    &requested,
-                )),
+                Box::pin(async move {
+                    crate::features::judge::parallel::read_same_course_details(&mut rt, &requested)
+                        .await
+                }),
             )
             .await
             .map_err(|error| {

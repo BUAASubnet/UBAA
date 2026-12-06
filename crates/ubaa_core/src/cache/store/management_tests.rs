@@ -1,6 +1,7 @@
 use super::*;
 use crate::cache::{CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope};
 use crate::domain::{ConnectionMode, TodayClass};
+use std::time::Duration;
 fn fixture() -> (std::path::PathBuf, OfflineRepository, CacheScope) {
     let root = std::env::temp_dir().join(format!(
         "ubaa-cache-manage-{}-{:?}",

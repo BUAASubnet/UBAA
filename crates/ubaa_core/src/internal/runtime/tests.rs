@@ -78,7 +78,7 @@ impl HttpTransport for InvalidCookieTransport {
 }
 
 #[test]
-fn 非幂等请求越过传输边界后的任何失败都归为结果未知() {
+fn 非幂等请求越过传输边界后的失败保留真实错误并标记已发送() {
     let executor = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .build()
@@ -106,9 +106,9 @@ fn 非幂等请求越过传输边界后的任何失败都归为结果未知() {
         let transport_error = runtime
             .request_non_idempotent(HttpRequest::post("https://example.test/write", Vec::new()))
             .await
-            .expect_err("进入 transport 后失败必须为结果未知");
-        assert_eq!(transport_error.code, ErrorCode::OutcomeUnknown);
-        assert!(!transport_error.retryable);
+            .expect_err("进入 transport 后失败必须保留真实网络错误");
+        assert_eq!(transport_error.code, ErrorCode::UpstreamChanged);
+        assert_ne!(transport_error.code, ErrorCode::OutcomeUnknown);
         assert_eq!(
             transport_error.diagnostic().stage.as_deref(),
             Some("receive")
@@ -120,7 +120,7 @@ fn 非幂等请求越过传输边界后的任何失败都归为结果未知() {
         assert_eq!(transport_calls.load(Ordering::Relaxed), 1);
         assert!(runtime.take_non_idempotent_boundary_crossed());
         assert!(!runtime.take_non_idempotent_boundary_crossed());
-        runtime.non_idempotent_boundary_crossed = true;
+        runtime.ctx.non_idempotent_boundary_crossed = true;
         runtime.begin_non_idempotent_operation();
         assert!(
             !runtime.take_non_idempotent_boundary_crossed(),
@@ -141,8 +141,8 @@ fn 非幂等请求越过传输边界后的任何失败都归为结果未知() {
         let cookie_error = runtime
             .request_non_idempotent(HttpRequest::post("https://example.test/write", Vec::new()))
             .await
-            .expect_err("收到响应后的 Cookie 失败必须为结果未知");
-        assert_eq!(cookie_error.code, ErrorCode::OutcomeUnknown);
+            .expect_err("收到响应后的 Cookie 失败应返回真实解析错误");
+        assert_ne!(cookie_error.code, ErrorCode::OutcomeUnknown);
         assert_eq!(cookie_calls.load(Ordering::Relaxed), 1);
         assert!(runtime.take_non_idempotent_boundary_crossed());
 
@@ -363,49 +363,75 @@ fn fork_shares_immutable_handles_and_feature_state_but_isolates_cookies() {
     let store = FileSessionStore::new(&root).expect("创建运行时测试存储");
     let mut parent =
         ClientRuntime::new(ConnectionMode::WebVpn, NoopTransport, store).expect("创建父运行时");
-    parent.jar.replace(vec![
-        StoredCookie::fixture("KEEP", "keep-value"),
-        StoredCookie::fixture("DROP", "drop-value"),
-    ]);
-    parent.authenticated_at = Some(101);
-    parent.last_activity = Some(202);
-    parent.account_name = Some("account-safe".to_owned());
-    parent.session_revision = 303;
-    parent.non_idempotent_boundary_crossed = true;
-    parent.judge_selected_course = Some((parent.feature_state.judge.generation(), "12".into()));
+    parent.with_jar_write(|jar| {
+        jar.replace(vec![
+            StoredCookie::fixture("KEEP", "keep-value"),
+            StoredCookie::fixture("DROP", "drop-value"),
+        ]);
+    });
+    {
+        let mut meta = parent.shared.meta.write().unwrap();
+        meta.authenticated_at = Some(101);
+        meta.last_activity = Some(202);
+        meta.account_name = Some("account-safe".to_owned());
+    }
+    parent.shared.set_session_revision(303);
+    parent.ctx.non_idempotent_boundary_crossed = true;
+    parent.set_judge_selected_course(Some((
+        parent.feature_state().judge.generation(),
+        "12".into(),
+    )));
 
     let mut child = parent.fork_for_readonly_with_cookie_filter(|cookie| cookie.name == "KEEP");
     assert!(
-        parent.judge_selected_course.is_none(),
+        parent.judge_selected_course().is_none(),
         "派生任务撤销父选课记忆"
     );
     assert!(
-        child.judge_selected_course.is_none(),
+        child.judge_selected_course().is_none(),
         "子任务不能继承选课记忆"
     );
-    assert!(Arc::ptr_eq(&parent.transport, &child.transport));
-    assert!(Arc::ptr_eq(&parent.store, &child.store));
-    assert!(Arc::ptr_eq(&parent.feature_state, &child.feature_state));
-    assert_eq!(child.mode, parent.mode);
-    assert_eq!(child.authenticated_at, parent.authenticated_at);
-    assert_eq!(child.last_activity, parent.last_activity);
-    assert_eq!(child.account_name, parent.account_name);
-    assert_eq!(child.session_revision, parent.session_revision);
+    assert!(Arc::ptr_eq(&parent.transport(), &child.transport()));
+    assert!(Arc::ptr_eq(&parent.shared.store, &child.shared.store));
+    assert!(Arc::ptr_eq(&parent.feature_state(), &child.feature_state()));
+    assert_eq!(child.mode(), parent.mode());
+    assert_eq!(
+        child.shared.meta.read().unwrap().authenticated_at,
+        parent.shared.meta.read().unwrap().authenticated_at
+    );
+    assert_eq!(
+        child.shared.meta.read().unwrap().last_activity,
+        parent.shared.meta.read().unwrap().last_activity
+    );
+    assert_eq!(child.account_name(), parent.account_name());
+    assert_eq!(
+        child.shared.current_session_revision(),
+        parent.shared.current_session_revision()
+    );
     assert!(!child.take_non_idempotent_boundary_crossed());
     assert!(parent.take_non_idempotent_boundary_crossed());
-    assert_eq!(child.jar.cookies().len(), 1);
-    assert_eq!(child.jar.cookies()[0].name, "KEEP");
+    assert_eq!(child.with_jar_read(|jar| jar.cookies().len()), 1);
+    assert_eq!(
+        child.with_jar_read(|jar| jar.cookies()[0].name.clone()),
+        "KEEP"
+    );
 
-    child
-        .jar
-        .replace(vec![StoredCookie::fixture("CHILD", "child-value")]);
-    assert_eq!(parent.jar.cookies().len(), 2);
-    assert_eq!(parent.jar.cookies()[0].name, "KEEP");
+    child.with_jar_write(|jar| {
+        jar.replace(vec![StoredCookie::fixture("CHILD", "child-value")]);
+    });
+    assert_eq!(parent.with_jar_read(|jar| jar.cookies().len()), 2);
+    assert_eq!(
+        parent.with_jar_read(|jar| jar.cookies()[0].name.clone()),
+        "KEEP"
+    );
 
     let other_store = FileSessionStore::new(&root).expect("创建独立运行时存储");
     let other = ClientRuntime::new(ConnectionMode::Direct, NoopTransport, other_store)
         .expect("创建独立运行时");
-    assert!(!Arc::ptr_eq(&parent.feature_state, &other.feature_state));
+    assert!(!Arc::ptr_eq(
+        &parent.feature_state(),
+        &other.feature_state()
+    ));
 
     let _ = std::fs::remove_dir_all(root);
 }

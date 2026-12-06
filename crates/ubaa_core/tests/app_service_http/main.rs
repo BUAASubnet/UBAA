@@ -83,7 +83,7 @@ async fn bootstrap_and_gate_over_http() {
 
     let count = Arc::new(AtomicUsize::new(0));
     let school = SchoolTransport(Arc::clone(&count));
-    let mut client =
+    let client =
         with_routing_in_config_directory(school.clone(), school, &root, SchoolProbe).unwrap();
     let command = Arc::new(
         client

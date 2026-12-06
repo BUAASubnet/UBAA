@@ -230,7 +230,7 @@ async fn 静默校历遇到401仍降级并作废首页身份复用() {
         (CalendarResponse::Ready, 1),
         (CalendarResponse::Unauthorized, 2),
     ] {
-        let (root, mut client, cache, transport) = setup("judge-calendar-auth-expiry");
+        let (root, client, cache, transport) = setup("judge-calendar-auth-expiry");
         client.begin_read_recovery_batch();
         client
             .recover_required_session(ReadonlyFeature::Schedule)
@@ -238,7 +238,7 @@ async fn 静默校历遇到401仍降级并作废首页身份复用() {
             .unwrap();
         assert_eq!(validation_count(&transport), 1);
         *transport.calendar.lock().unwrap() = response;
-        let mut worker = client.fork_parallel_readonly().unwrap();
+        let worker = client.fork_parallel_readonly().unwrap();
         worker
             .begin_judge_refresh(&cache, JudgeRefreshOptions::default())
             .await
@@ -270,7 +270,7 @@ async fn 跨路校历核验遇到401仍降级并作废首页身份复用() {
         .save_dual(&DualSessionSnapshot::new(Some(slot.clone()), Some(slot)))
         .unwrap();
     let alternate = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         transport.clone(),
         TaggedTransport {
             calls: alternate.clone(),
@@ -304,14 +304,14 @@ async fn 跨路校历核验遇到401仍降级并作废首页身份复用() {
 
 #[tokio::test]
 async fn 教务刷新教学周完成后希冀直接复用校历() {
-    let (root, mut client, cache, transport) = setup("judge-calendar-academic");
+    let (root, client, cache, transport) = setup("judge-calendar-academic");
     *transport.calendar.lock().unwrap() = CalendarResponse::Ready;
     client
         .refresh_cached_academic(&cache, AcademicQuery::Terms)
         .await
         .unwrap();
     transport.requests.lock().unwrap().clear();
-    let mut judge_worker = client.fork_parallel_readonly().unwrap();
+    let judge_worker = client.fork_parallel_readonly().unwrap();
     let resume = pause_calendar_request(&transport, "getTermWeeks.do");
     let mut academic = Box::pin(client.refresh_cached_academic(
         &cache,
@@ -342,10 +342,10 @@ async fn 教务刷新教学周完成后希冀直接复用校历() {
 
 #[tokio::test]
 async fn 导入学期与教学周的步骤等待同一校历刷新() {
-    let (root, mut client, cache, transport) = setup("judge-calendar-import");
+    let (root, client, cache, transport) = setup("judge-calendar-import");
     *transport.calendar.lock().unwrap() = CalendarResponse::Ready;
-    let mut academic_worker = client.fork_parallel_readonly().unwrap();
-    let mut importer = client.fork_parallel_readonly().unwrap();
+    let academic_worker = client.fork_parallel_readonly().unwrap();
+    let importer = client.fork_parallel_readonly().unwrap();
     let mut plan = importer
         .begin_schedule_import(&cache, "2025-2026-1")
         .await
@@ -386,7 +386,7 @@ async fn 导入学期与教学周的步骤等待同一校历刷新() {
 
 #[tokio::test]
 async fn 希冀补校历可在独立仓库竞争后保存教学周() {
-    let (root, mut client, cache, transport) = setup("judge-calendar-shared-repository");
+    let (root, client, cache, transport) = setup("judge-calendar-shared-repository");
     *transport.calendar.lock().unwrap() = CalendarResponse::Ready;
     let mut other = OfflineRepository::open(
         &root,
@@ -395,11 +395,6 @@ async fn 希冀补校历可在独立仓库竞争后保存教学周() {
         CacheLimits::default(),
     )
     .unwrap();
-    let resume = pause_calendar_request(&transport, "getTermWeeks.do");
-    let mut judge = Box::pin(client.begin_judge_refresh(&cache, JudgeRefreshOptions::default()));
-    wait_for_paused_request(&mut judge, &transport, &["Terms", "Weeks"]).await;
-    assert_eq!(calendar_requests(&transport), ["Terms", "Weeks"]);
-
     let query = AcademicQuery::Weeks {
         term: "2025-2026-1".into(),
     };
@@ -409,6 +404,10 @@ async fn 希冀补校历可在独立仓库竞争后保存教学周() {
             query: query.cache_query(),
         })
         .unwrap();
+    let resume = pause_calendar_request(&transport, "getTermWeeks.do");
+    let mut judge = Box::pin(client.begin_judge_refresh(&cache, JudgeRefreshOptions::default()));
+    wait_for_paused_request(&mut judge, &transport, &["Terms", "Weeks"]).await;
+    assert_eq!(calendar_requests(&transport), ["Terms", "Weeks"]);
     resume.notify_one();
     judge.await.unwrap();
     assert_eq!(other.validate_read(&pending), Err(CacheError::Superseded));
@@ -604,7 +603,7 @@ async fn 校历补齐失败或选中学期不唯一时沿用本地兜底() {
 
 #[tokio::test]
 async fn 补校历期间清除缓存仍使希冀刷新失效() {
-    let (root, mut client, cache, transport) = setup("judge-calendar-clear-cache");
+    let (root, client, cache, transport) = setup("judge-calendar-clear-cache");
     *transport.calendar.lock().unwrap() = CalendarResponse::ClearCache(cache.clone());
     let result = client
         .begin_judge_refresh(&cache, JudgeRefreshOptions::default())
@@ -621,7 +620,7 @@ async fn 补校历期间清除缓存仍使希冀刷新失效() {
 
 #[tokio::test]
 async fn 补校历期间取消后不读取教学周也不发布学期() {
-    let (root, mut client, cache, transport) = setup("judge-calendar-cancel");
+    let (root, client, cache, transport) = setup("judge-calendar-cancel");
     let cancelled = Arc::new(std::sync::atomic::AtomicBool::new(false));
     *transport.calendar.lock().unwrap() = CalendarResponse::Cancel(cancelled.clone());
     let result = ubaa_core::facade::with_operation_control(

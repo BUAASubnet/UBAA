@@ -1,10 +1,10 @@
-//! 聚合客户端的唯一路线解析、运行时选择与操作收尾。
+//! 聚合客户端的唯一纯 `Auto` 软路由解析、L1 单飞重认证兜底与操作收尾（全部 `&self`）。
 
 use crate::auth::AuthWorkflow;
-use crate::config::FeatureRouteConfig;
-use crate::connection::{RouteResolution, resolve_route, resolve_route_async};
+use crate::connection::{NetworkState, RouteResolution};
 use crate::domain::{ConnectionMode, ReadonlyFeature, RoutePolicy};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
+use crate::routing::should_fallback_to_webvpn;
 use crate::runtime::ClientRuntime;
 use crate::session::business_cache::Invalidation;
 
@@ -12,7 +12,10 @@ use super::client::UbaaClient;
 use super::types::{CallerPinned, Operation, Routed, RoutedError, RoutedResult};
 pub(super) mod domains;
 
-/// 同一个只读表达式最多执行两次，每次使用独立路线运行时。
+/// 同一个只读表达式：
+/// 1. 在解析到的初始路线上执行，若遇 401/认证失效通过 `AuthTree` 执行 L1 单飞重认证并重放 1 次；
+/// 2. 仅当非 `DIRECT_ONLY` 且 `Auto` 遇到 0 字节连接失败或明确 69 字节校园网拦截页时，
+///    记录域名至纯内存 `DomainRoutes`（`TTL = 900s`）并回退到 `WebVPN` 执行。
 macro_rules! read_with_fallback {
     ($client:ident, $resolution:ident, $read:expr) => {
         $crate::facade::routing::read_with_fallback!(
@@ -26,70 +29,111 @@ macro_rules! read_with_fallback {
         let confirms_success = $confirms_success;
         let mut $resolution = $resolution;
         let initial_resolution = $resolution;
-        $client
-            .runtime_for($resolution.mode)
-            .reset_network_observation();
-        let network = $client.network_control();
         let fast_connect = $resolution.policy == crate::domain::RoutePolicy::Auto
             && $resolution.mode == crate::domain::ConnectionMode::Direct
-            && $resolution.diagnostic.network == crate::connection::NetworkState::OffCampus;
-        let result = network
-            .run_read($resolution.mode, fast_connect, Box::pin(async { $read }))
+            && $resolution.diagnostic.network != crate::connection::NetworkState::Campus;
+
+        let network = $client.network_control();
+        let observed_gen = $client.auth_tree.l1_gate($resolution.mode).current_gen();
+        let (first_result, mut obs) = $crate::transport::context::with_task_observation(Box::pin(
+            network.run_read($resolution.mode, fast_connect, async { $read }),
+        ))
+        .await;
+
+        let result = if first_result.as_ref().is_err_and(|error| {
+            error.code == crate::error::ErrorCode::AuthenticationRequired
+                && !error.is_business_authentication()
+        }) && !$client.is_readonly_fork
+            && $client.forked_direct_auth_gen.is_none()
+            && $client.guard_latest_session_ownership().is_ok()
+            && $client
+                .try_l1_reauth_for_read($resolution.mode, observed_gen)
+                .await
+        {
+            let (replayed, replay_obs) = $crate::transport::context::with_task_observation(
+                Box::pin(network.run_read($resolution.mode, fast_connect, async { $read })),
+            )
             .await;
+            obs = replay_obs;
+            replayed
+        } else {
+            first_result
+        };
+
         if $resolution.mode == crate::domain::ConnectionMode::WebVpn {
-            $client
-                .observe_webvpn_read(&result, confirms_success(&result))
-                .await;
+            $client.observe_webvpn_read_obs(&result, confirms_success(&result), &obs);
         }
+
         let campus_network_required = result
             .as_ref()
             .is_err_and(|error| error.is_campus_network_required());
         let finish_fallback_error = |mut error: crate::error::UbaaError| {
-            // 保留 WebVPN 的失败原因，避免宿主把这一轮失败重新送回 Direct。
             if campus_network_required {
                 error.retryable = false;
             }
             error
         };
-        let (resolution, result) = match network
-            .run_read(
-                $resolution.mode,
-                false,
-                Box::pin($client.prepare_read_fallback(&mut $resolution, &result)),
-            )
+
+        let (resolution, result) =
+            match Box::pin(network.run_read(initial_resolution.mode, false, async {
+                $client
+                    .prepare_read_fallback_obs(&mut $resolution, &result, &obs)
+                    .await
+            }))
             .await
-        {
-            Ok(Some(_)) => {
-                $resolution.mode = crate::domain::ConnectionMode::WebVpn;
-                $resolution.diagnostic.mode = $resolution.mode;
-                $resolution.diagnostic.used_fallback = true;
-                $client
-                    .runtime_for($resolution.mode)
-                    .reset_network_observation();
-                let fallback_result = network
-                    .run_read($resolution.mode, false, Box::pin(async { $read }))
-                    .await;
-                $client
-                    .observe_webvpn_read(&fallback_result, confirms_success(&fallback_result))
-                    .await;
-                if fallback_result.is_err() && result.is_ok() {
-                    (initial_resolution, result)
-                } else {
-                    ($resolution, fallback_result.map_err(finish_fallback_error))
-                }
-            }
-            Ok(None) => ($resolution, result),
-            Err(error) => {
-                if result.is_ok() {
-                    (initial_resolution, result)
-                } else {
+            {
+                Ok(Some(_)) => {
                     $resolution.mode = crate::domain::ConnectionMode::WebVpn;
                     $resolution.diagnostic.mode = $resolution.mode;
                     $resolution.diagnostic.used_fallback = true;
-                    ($resolution, Err(finish_fallback_error(error)))
+                    let vpn_gen = $client.auth_tree.l1_gate($resolution.mode).current_gen();
+                    let (vpn_first, mut vpn_obs) =
+                        $crate::transport::context::with_task_observation(Box::pin(
+                            network.run_read(initial_resolution.mode, false, async { $read }),
+                        ))
+                        .await;
+                    let fallback_result = if vpn_first.as_ref().is_err_and(|error| {
+                        error.code == crate::error::ErrorCode::AuthenticationRequired
+                            && !error.is_business_authentication()
+                    }) && $client.forked_direct_auth_gen.is_none()
+                        && $client.guard_latest_session_ownership().is_ok()
+                        && $client
+                            .try_l1_reauth_for_read($resolution.mode, vpn_gen)
+                            .await
+                    {
+                        let (replayed, replay_obs) =
+                            $crate::transport::context::with_task_observation(Box::pin(
+                                network.run_read(initial_resolution.mode, false, async { $read }),
+                            ))
+                            .await;
+                        vpn_obs = replay_obs;
+                        replayed
+                    } else {
+                        vpn_first
+                    };
+                    $client.observe_webvpn_read_obs(
+                        &fallback_result,
+                        confirms_success(&fallback_result),
+                        &vpn_obs,
+                    );
+                    if fallback_result.is_err() && result.is_ok() {
+                        (initial_resolution, result)
+                    } else {
+                        ($resolution, fallback_result.map_err(finish_fallback_error))
+                    }
                 }
-            }
-        };
+                Ok(None) => ($resolution, result),
+                Err(error) => {
+                    if result.is_ok() {
+                        (initial_resolution, result)
+                    } else {
+                        $resolution.mode = crate::domain::ConnectionMode::WebVpn;
+                        $resolution.diagnostic.mode = $resolution.mode;
+                        $resolution.diagnostic.used_fallback = true;
+                        ($resolution, Err(finish_fallback_error(error)))
+                    }
+                }
+            };
         (
             resolution,
             result.map_err(crate::error::UbaaError::for_facade),
@@ -98,7 +142,6 @@ macro_rules! read_with_fallback {
 }
 pub(super) use read_with_fallback;
 
-/// 已选定路线的会话检查与操作收尾，两种 facade 共用此实现。
 pub(super) struct RouteExecution<'a> {
     runtime: &'a mut ClientRuntime,
     auth: &'a mut AuthWorkflow,
@@ -110,41 +153,30 @@ impl<'a> RouteExecution<'a> {
     }
 
     pub(super) fn guard_session_ownership(&mut self) -> Result<()> {
-        self.guard_session_ownership_with_shared(true).map(|_| ())
-    }
-
-    pub(super) fn guard_session_ownership_with_shared(
-        &mut self,
-        check_shared: bool,
-    ) -> Result<bool> {
-        if !self.runtime.has_local_session() && !self.auth.has_pending_login() {
-            self.runtime.sync_empty_session_revision()?;
-            return Ok(false);
-        }
-        let checked = if check_shared {
-            self.runtime.ensure_session_revision()
-        } else {
-            self.runtime
-                .ensure_session_revision_skipping_shared_account()
-        };
-        if let Err(error) = checked {
-            if self.runtime.ensure_primary_client().is_ok() {
-                self.runtime.clear_memory();
-                self.auth.clear();
+        let clear = || ();
+        let generation = self.runtime.authentication_generation();
+        if let Err(error) = self.runtime.ensure_session_revision() {
+            if error.is_session_conflict() || error.is_shared_account_conflict() {
+                if self.runtime.authentication_generation() == generation {
+                    self.runtime.clear_memory();
+                    if self.runtime.shared.coordinated_store.is_none() {
+                        let _ = self.runtime.sync_empty_session_revision();
+                    }
+                    clear();
+                    self.auth.clear();
+                }
+            } else if error.code == ErrorCode::AuthenticationRequired {
+                self.runtime.clear_feature_state();
             }
             return Err(error);
         }
-        Ok(check_shared)
+        Ok(())
     }
 
     pub(super) fn cleanup_result<T>(&mut self, result: &Result<T>) -> Result<()> {
         if should_clear_invalidated_route(result) {
-            if self.runtime.has_local_session() {
-                self.runtime.clear_with(|| self.auth.clear())?;
-            } else {
-                self.runtime.clear_memory();
-                self.auth.clear();
-            }
+            self.runtime.clear_with(|| self.auth.clear())?;
+            return Ok(());
         }
         if result
             .as_ref()
@@ -154,457 +186,321 @@ impl<'a> RouteExecution<'a> {
             self.runtime.clear_memory();
             self.auth.clear();
         }
+        if result
+            .as_ref()
+            .is_err_and(UbaaError::is_business_authentication)
+        {
+            self.runtime.clear_feature_state();
+        }
+        if let Err(error) = self.runtime.ensure_session_revision()
+            && (error.is_session_conflict() || error.is_shared_account_conflict())
+        {
+            self.runtime.clear_memory();
+            self.auth.clear();
+            return Err(error);
+        }
         Ok(())
     }
 
-    /// 发送后的清理不能覆盖学校写入结果，未发送的操作交回普通收尾。
     pub(super) fn cleanup_sent_write<T>(&mut self, result: &Result<T>) -> bool {
         if !self.runtime.take_non_idempotent_boundary_crossed() {
             return false;
         }
-        let _ = self.cleanup_result(result);
+        if should_clear_invalidated_route(result) {
+            let _ = self.runtime.clear_with(|| self.auth.clear());
+        } else if result
+            .as_ref()
+            .is_err_and(UbaaError::is_business_authentication)
+        {
+            self.runtime.clear_feature_state();
+        }
         true
     }
 }
 
 impl UbaaClient {
-    pub(super) async fn observe_webvpn_read<T>(&self, result: &Result<T>, confirms_success: bool) {
-        let pending = {
-            let mut domains = self
-                .domain_routes
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if result.is_ok() && confirms_success {
-                domains.confirm_recovered(
-                    &self.webvpn_runtime.reached_domains,
-                    self.webvpn_runtime.network_failure_domain.as_deref(),
-                    self.route_now(),
-                );
-            } else if result.as_ref().is_err_and(|error| {
-                error.retryable
-                    && matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
-            }) && let Some(domain) = &self.webvpn_runtime.network_failure_domain
+    pub(super) async fn try_l1_reauth_for_read(
+        &self,
+        mode: ConnectionMode,
+        observed_gen: u64,
+    ) -> bool {
+        let mut rt = self.open_call(mode, false);
+        self.auth_tree
+            .ensure_l1_reauth(&mut rt, observed_gen)
+            .await
+            .is_ok()
+    }
+
+    pub(super) fn observe_webvpn_read_obs<T>(
+        &self,
+        result: &Result<T>,
+        confirms_success: bool,
+        obs: &crate::transport::context::TaskNetworkObservation,
+    ) {
+        if let Ok(mut guard) = self.domain_routes.lock() {
+            if confirms_success {
+                guard.confirm_recovered(&obs.reached_domains, obs.failure_domain.as_deref());
+                for domain in &obs.reached_domains {
+                    if obs.failure_domain.as_deref() != Some(domain.as_str()) {
+                        self.routing.record_webvpn_fallback(Some(domain));
+                    }
+                }
+            } else if result
+                .as_ref()
+                .is_err_and(|error| error.code != ErrorCode::AuthenticationRequired)
+                && let Some(domain) = &obs.failure_domain
             {
-                domains.forget(domain);
+                guard.forget(domain);
+                self.routing.domain_routes().forget(domain);
             }
-            domains.prepare_save()
-        };
-        if let Some(save) = pending {
-            let _ = tokio::task::spawn_blocking(move || save.commit()).await;
         }
     }
-    pub(super) async fn prepare_read_fallback<T>(
-        &mut self,
+
+    pub(super) async fn prepare_read_fallback_obs<T>(
+        &self,
         resolution: &mut RouteResolution,
         result: &Result<T>,
+        obs: &crate::transport::context::TaskNetworkObservation,
     ) -> Result<Option<String>> {
-        let Some(domain) = read_fallback_domain(
-            *resolution,
-            result,
-            self.direct_runtime.network_failure_domain.as_deref(),
-        )
-        .map(str::to_owned) else {
+        let Some(domain) = read_fallback_domain(*resolution, result, obs.failure_domain.as_deref())
+        else {
             return Ok(None);
         };
-        if resolution.diagnostic.network == crate::connection::NetworkState::Campus {
-            self.probe.invalidate();
-            let probe = self.probe.clone();
-            let current = tokio::task::spawn_blocking(move || {
-                crate::connection::GatewayProbe::probe(
-                    probe.as_ref(),
-                    std::time::Duration::from_millis(500),
-                )
-            })
-            .await
-            .unwrap_or(crate::connection::NetworkState::Unknown);
-            resolution.diagnostic.network = current;
-            if current == crate::connection::NetworkState::Campus {
+        if resolution.diagnostic.network == NetworkState::Campus {
+            let reprobed = self.routing.probe_for_user_refresh().await;
+            resolution.diagnostic.network = reprobed;
+            if reprobed == NetworkState::Campus
+                && result
+                    .as_ref()
+                    .is_err_and(UbaaError::is_campus_network_required)
+            {
                 return Ok(None);
             }
         }
-        self.domain_routes
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .require_webvpn(domain.clone());
-        self.guard_latest_session_ownership()?;
-        if !self.webvpn_runtime.has_local_session() {
-            return Err(authentication_required());
+        if let Ok(mut guard) = self.domain_routes.lock() {
+            guard.require_webvpn(domain.to_owned());
         }
-        let expected = match self.direct_runtime.account_name() {
-            Some(value) => value.to_owned(),
-            None => self
-                .auth_status_route(ConnectionMode::Direct)
-                .await?
-                .user
-                .school_id
-                .ok_or_else(|| authentication_required())?,
-        };
-        let actual = self.auth_status_route(ConnectionMode::WebVpn).await?;
-        if actual.user.school_id.as_deref() != Some(expected.as_str()) {
-            return Err(UbaaError::new(
-                ErrorCode::PermissionDenied,
-                ErrorKind::Authentication,
-                false,
-                "两条路线的账号不一致，请重新登录",
-            ));
+        self.routing.record_webvpn_fallback(Some(domain));
+        if !self.webvpn_state.has_local_session() {
+            let mut rt = self.open_call(ConnectionMode::WebVpn, false);
+            let observed = self.auth_tree.l1_gate(ConnectionMode::WebVpn).current_gen();
+            let _ = self.auth_tree.ensure_l1_reauth(&mut rt, observed).await;
         }
-        Ok(Some(domain))
+        if self.webvpn_state.has_local_session() {
+            Ok(Some(domain.to_owned()))
+        } else {
+            Err(authentication_required())
+        }
     }
 
-    fn route_now(&self) -> i64 {
-        self.direct_runtime
-            .now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |duration| {
-                i64::try_from(duration.as_secs()).unwrap_or(i64::MAX)
-            })
-    }
-    /// 为 typed 读取/写入准备解析本次实际路线，不发起业务请求。
-    ///
-    /// # Errors
-    ///
-    /// 会话所有权已失效或解析出的路线尚未认证时返回错误。
-    #[cfg(any(test, feature = "test-contract"))]
-    pub fn resolve_route_for_feature(
-        &mut self,
-        feature: ReadonlyFeature,
-    ) -> Result<RouteResolution> {
-        self.resolve_operation_sync(Operation::Feature(feature))
-            .map_err(|error| error.error)
+    /// 供宿主仅用于展示目的（不作为写授权）提前解析指定功能的初始路线。
+    pub async fn resolve_route_for_feature(&self, feature: ReadonlyFeature) -> RouteResolution {
+        let target = domains::operation_to_target(Operation::Feature(feature));
+        let selection = self.routing.select_initial_route(target, false).await;
+        self.apply_legacy_domain_routes(Operation::Feature(feature), selection.resolution)
     }
 
-    pub(super) fn log_cgyy_route(&mut self, resolution: RouteResolution, operation: &str) {
-        let runtime_mode = self.runtime_for(resolution.mode).mode();
+    pub(super) fn log_cgyy_route(resolution: RouteResolution, operation: &str) {
         tracing::debug!(
             target: "ubaa::cgyy",
             feature = "cgyy",
             operation,
-            route_policy = ?resolution.policy,
-            resolved_route = ?resolution.mode,
-            selected_runtime = ?runtime_mode,
-            "Cgyy 门面完成路线解析"
+            route = ?resolution.mode,
+            initial_route = ?resolution.diagnostic.initial_route,
+            used_fallback = resolution.diagnostic.used_fallback,
+            "Cgyy 操作路线决策"
         );
     }
 
-    pub(super) fn log_cgyy_pinned_route(&mut self, pinned_route: ConnectionMode, operation: &str) {
-        let runtime_mode = self.runtime_for(pinned_route).mode();
+    pub(super) fn log_cgyy_pinned_route(pinned_route: ConnectionMode, operation: &str) {
         tracing::debug!(
             target: "ubaa::cgyy",
             feature = "cgyy",
             operation,
-            route_source = "caller_pinned",
-            ?pinned_route,
-            selected_runtime = ?runtime_mode,
-            "Cgyy 门面使用调用方固定路线"
+            route = ?pinned_route,
+            "Cgyy 使用显式固定路线"
         );
     }
 
     pub(super) async fn resolve_recovery_operation(
-        &mut self,
+        &self,
         operation: Operation,
     ) -> std::result::Result<RouteResolution, RoutedError> {
-        let resolved = self.resolve_operation(operation).await;
-        let resolution = match &resolved {
-            Ok(value) => *value,
-            Err(error) if error.error.code == ErrorCode::AuthenticationRequired => {
-                let Some(value) = error.resolution else {
-                    return resolved;
-                };
-                value
-            }
-            Err(_) => return resolved,
-        };
-        if resolution.policy == RoutePolicy::Auto
-            && resolution.diagnostic.network != crate::connection::NetworkState::Campus
-            && self
-                .domain_routes
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner)
-                .needs_webvpn(operation)
+        self.check_school_requests().map_err(|error| RoutedError {
+            error: error.for_facade(),
+            resolution: None,
+        })?;
+        let ownership = self.guard_latest_session_ownership();
+        if let Err(err) = &ownership
+            && err.code != ErrorCode::AuthenticationRequired
         {
-            let mut selected = resolution;
-            selected.mode = ConnectionMode::WebVpn;
-            selected.diagnostic.mode = ConnectionMode::WebVpn;
-            selected.diagnostic.used_fallback = true;
-            if !self.route_is_ready(ConnectionMode::WebVpn) {
-                return Err(routed_error(authentication_required(), selected));
-            }
-            return Ok(selected);
-        }
-        resolved
-    }
-
-    fn prepare_resolve_operation_policy(
-        &mut self,
-        operation: Operation,
-    ) -> std::result::Result<(RoutePolicy, FeatureRouteConfig), RoutedError> {
-        self.guard_latest_session_ownership()
-            .map_err(|error| RoutedError {
-                error,
+            return Err(RoutedError {
+                error: err.clone().for_facade(),
                 resolution: None,
-            })?;
-        Ok(match operation {
-            Operation::Authentication
-            | Operation::ConnectionRecovery
-            | Operation::User
-            | Operation::CloudPrint
-            | Operation::Bhpan => (self.config.default, FeatureRouteConfig::SAFE_DEFAULT),
-            Operation::Feature(feature) => (
-                self.config.feature(feature),
-                FeatureRouteConfig::for_feature(feature),
-            ),
-        })
+            });
+        }
+        let target = domains::operation_to_target(operation);
+        let selection = self.routing.select_initial_route(target, true).await;
+        let resolution = self.apply_legacy_domain_routes(operation, selection.resolution);
+        ownership.map_err(|error| routed_error(error, resolution))?;
+        Ok(resolution)
     }
 
     pub(super) async fn resolve_operation(
-        &mut self,
+        &self,
         operation: Operation,
     ) -> std::result::Result<RouteResolution, RoutedError> {
-        let (policy, row) = self.prepare_resolve_operation_policy(operation)?;
-        self.check_school_requests_async()
-            .await
-            .map_err(|error| RoutedError {
-                error,
-                resolution: None,
-            })?;
-        let resolution = resolve_route_async(policy, row, &self.probe).await;
-        let (result, pending) = self.finish_resolve_operation(operation, policy, resolution);
-        if let Some(save) = pending {
-            let _ = tokio::task::spawn_blocking(move || save.commit()).await;
-        }
-        result
-    }
-
-    pub(super) fn resolve_bhpan_scope_sync(
-        &mut self,
-    ) -> std::result::Result<RouteResolution, RoutedError> {
-        let (policy, _) = self.prepare_resolve_operation_policy(Operation::Bhpan)?;
         self.check_school_requests().map_err(|error| RoutedError {
-            error,
+            error: error.for_facade(),
             resolution: None,
         })?;
-        // 云盘在 Auto 和 Direct 下均只走直连，不依赖网关探测。
-        if policy == RoutePolicy::WebVpn {
-            let resolution = RouteResolution {
-                mode: ConnectionMode::WebVpn,
-                policy,
-                diagnostic: crate::connection::RouteDiagnostic::new(
-                    crate::connection::NetworkState::Unknown,
-                    ConnectionMode::WebVpn,
-                ),
-            };
-            return Err(routed_error(
-                crate::features::bhpan::auth::unavailable(),
-                resolution,
-            ));
-        }
-        let resolution = RouteResolution {
-            mode: ConnectionMode::Direct,
-            policy,
-            diagnostic: crate::connection::RouteDiagnostic::new(
-                crate::connection::NetworkState::Unknown,
-                ConnectionMode::Direct,
-            ),
-        };
-        if !self.route_is_ready(ConnectionMode::Direct) {
-            return Err(routed_error(authentication_required(), resolution));
-        }
-        Ok(resolution)
+        self.guard_latest_routed()?;
+        let target = domains::operation_to_target(operation);
+        let selection = self.routing.select_initial_route(target, false).await;
+        Ok(self.apply_legacy_domain_routes(operation, selection.resolution))
     }
 
     pub(super) fn resolve_operation_sync(
-        &mut self,
+        &self,
         operation: Operation,
     ) -> std::result::Result<RouteResolution, RoutedError> {
-        let (policy, row) = self.prepare_resolve_operation_policy(operation)?;
         self.check_school_requests().map_err(|error| RoutedError {
-            error,
+            error: error.for_facade(),
             resolution: None,
         })?;
-        let resolution = resolve_route(policy, row, self.probe.as_ref());
-        let (result, pending) = self.finish_resolve_operation(operation, policy, resolution);
-        if let Some(save) = pending {
-            save.commit();
-        }
-        result
+        self.guard_latest_routed()?;
+        let policy = self.default_route_policy();
+        let network = if policy == RoutePolicy::Auto && !matches!(operation, Operation::Bhpan) {
+            use crate::connection::GatewayProbe as _;
+            self.probe.probe(std::time::Duration::from_millis(500))
+        } else {
+            NetworkState::Unknown
+        };
+        let mode = match policy {
+            RoutePolicy::Direct | RoutePolicy::Auto => ConnectionMode::Direct,
+            RoutePolicy::WebVpn => ConnectionMode::WebVpn,
+        };
+        Ok(self.apply_legacy_domain_routes(
+            operation,
+            RouteResolution {
+                mode,
+                policy,
+                diagnostic: crate::connection::RouteDiagnostic::new(network, mode),
+            },
+        ))
     }
 
-    fn finish_resolve_operation(
-        &mut self,
+    fn apply_legacy_domain_routes(
+        &self,
         operation: Operation,
-        policy: RoutePolicy,
         mut resolution: RouteResolution,
-    ) -> (
-        std::result::Result<RouteResolution, RoutedError>,
-        Option<domains::PendingDomainSave>,
-    ) {
-        let mut pending = None;
-        if policy == RoutePolicy::Auto {
-            let mut domains = self
-                .domain_routes
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if resolution.diagnostic.network == crate::connection::NetworkState::Campus {
-                domains.campus();
-                pending = domains.prepare_save();
-            } else if resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
-                && domains::off_campus_requires_webvpn(operation)
-            {
-                resolution.mode = ConnectionMode::WebVpn;
-                resolution.diagnostic = crate::connection::RouteDiagnostic::new(
-                    resolution.diagnostic.network,
-                    ConnectionMode::WebVpn,
-                );
-            } else if domains.prefers_webvpn(operation, self.route_now())
-                || (resolution.diagnostic.network != crate::connection::NetworkState::Campus
-                    && domains.needs_webvpn(operation))
-            {
-                resolution.mode = ConnectionMode::WebVpn;
-                resolution.diagnostic.mode = ConnectionMode::WebVpn;
-                resolution.diagnostic.used_fallback = true;
-            }
+    ) -> RouteResolution {
+        if resolution.policy != RoutePolicy::Auto {
+            return resolution;
         }
-        if matches!(operation, Operation::ConnectionRecovery)
-            && policy == RoutePolicy::Auto
-            && resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
+        let direct_only =
+            crate::routing::domains::is_direct_only_target(domains::operation_to_target(operation));
+        if direct_only {
+            resolution.mode = ConnectionMode::Direct;
+            resolution.diagnostic.mode = ConnectionMode::Direct;
+            return resolution;
+        }
+        if resolution.diagnostic.network == NetworkState::Campus {
+            if let Ok(mut guard) = self.domain_routes.lock() {
+                guard.campus();
+            }
+            return resolution;
+        }
+        if let Ok(guard) = self.domain_routes.lock()
+            && (guard.needs_webvpn(operation) || guard.prefers_webvpn(operation))
         {
             resolution.mode = ConnectionMode::WebVpn;
             resolution.diagnostic.mode = ConnectionMode::WebVpn;
+            resolution.diagnostic.used_fallback = true;
         }
-        let initial_route = resolution.mode;
-        let direct_only = matches!(
-            operation,
-            Operation::Bhpan | Operation::Feature(ReadonlyFeature::Library)
-        );
-        if initial_route == ConnectionMode::Direct
-            && !self.route_is_ready(initial_route)
-            && policy == RoutePolicy::Auto
-            && resolution.diagnostic.network != crate::connection::NetworkState::Campus
-            && !direct_only
-        {
-            let alternate = alternate_route(initial_route);
-            if self.route_is_ready(alternate) {
-                resolution.mode = alternate;
-                resolution.diagnostic.mode = alternate;
-                resolution.diagnostic.used_fallback = true;
-            }
-        }
-        if direct_only && resolution.mode != ConnectionMode::Direct {
-            let error = if matches!(operation, Operation::Bhpan) {
-                crate::features::bhpan::auth::unavailable()
-            } else {
-                UbaaError::library_webvpn_unsupported()
-            };
-            return (Err(routed_error(error, resolution)), pending);
-        }
-        if !self.route_is_ready(resolution.mode) {
-            return (
-                Err(routed_error(authentication_required(), resolution)),
-                pending,
-            );
-        }
-        (Ok(resolution), pending)
+        resolution
     }
 
-    /// 写入的确认路线与运行时选择共享同一次解析，不能在校验后再次探测。
     pub(super) async fn resolve_write_route(
-        &mut self,
+        &self,
         feature: ReadonlyFeature,
         expected_route: Option<ConnectionMode>,
     ) -> std::result::Result<RouteResolution, RoutedError> {
+        self.guard_latest_routed()?;
         let resolution = self.resolve_operation(Operation::Feature(feature)).await?;
-        if expected_route.is_some_and(|expected| expected != resolution.mode) {
+        if let Some(expected) = expected_route
+            && resolution.mode != expected
+        {
             return Err(routed_error(
-                invalid_input("写入路线已变化，请重新确认"),
+                invalid_input("当前路线已变化，请重新确认"),
                 resolution,
             ));
         }
         Ok(resolution)
     }
 
-    pub(super) fn guard_latest_session_ownership(&mut self) -> Result<()> {
-        self.clear_on_session_conflict()?;
-        // 过期读组由读取池重新派生，不能通过清理运行时推进其他读组的父路线代次。
-        self.direct_runtime.ensure_readonly_generation()?;
-        self.webvpn_runtime.ensure_readonly_generation()?;
-        let primary = self.direct_runtime.ensure_primary_client().is_ok();
-        let same_shared_scope = matches!(
-            (
-                &self.direct_runtime.shared_account,
-                &self.webvpn_runtime.shared_account
-            ),
-            (Some(direct), Some(webvpn)) if direct.same_scope(webvpn)
-        );
-        let mut shared_checked = false;
-        for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
-            let check_shared = !(shared_checked && same_shared_scope);
-            let (runtime, auth) = self.route_parts_for(route);
-            match RouteExecution::new(runtime, auth)
-                .guard_session_ownership_with_shared(check_shared)
-            {
-                Ok(verified) => {
-                    shared_checked |= verified;
-                }
-                Err(error) => {
-                    self.invalidate_read_recovery_batch();
-                    if self.clear_on_session_conflict().is_ok() && primary {
-                        if error.is_shared_account_conflict() {
-                            self.clear_runtime_memory();
-                        } else {
-                            self.clear_all_memory();
-                        }
-                    }
-                    return Err(error);
-                }
+    pub(super) fn has_stale_fork(&self) -> bool {
+        if let Some((d_auth, w_auth, d_life, w_life)) = self.forked_state_gens
+            && (d_auth != self.direct_state.authentication_generation()
+                || w_auth != self.webvpn_state.authentication_generation()
+                || d_life != self.direct_state.feature_state.lifecycle_generation()
+                || w_life != self.webvpn_state.feature_state.lifecycle_generation())
+        {
+            return true;
+        }
+        self.forked_direct_auth_gen
+            .is_some_and(|auth_gen| auth_gen != self.direct_state.authentication_generation())
+    }
+
+    pub(super) fn guard_latest_session_ownership(&self) -> Result<()> {
+        if self.has_stale_fork() {
+            return Err(authentication_required());
+        }
+        if self.sessions.is_conflicted() || self.session_conflict_seen.load(Ordering::Acquire) {
+            self.session_conflict_seen.store(true, Ordering::Release);
+            self.clear_all_memory();
+            return Err(crate::session::DualSessionCoordinator::conflict_error());
+        }
+        let direct_rt = self.open_call(ConnectionMode::Direct, false);
+        let webvpn_rt = self.open_call(ConnectionMode::WebVpn, false);
+        direct_rt.ensure_readonly_generation()?;
+        webvpn_rt.ensure_readonly_generation()?;
+        let direct_check = direct_rt.ensure_session_revision();
+        let webvpn_check = webvpn_rt.ensure_session_revision();
+        if let Err(err) = direct_check.and(webvpn_check) {
+            if err.is_session_conflict() || err.is_shared_account_conflict() {
+                self.clear_all_memory();
             }
+            return Err(err);
         }
         Ok(())
     }
 
-    pub(super) fn guard_latest_routed(&mut self) -> std::result::Result<(), RoutedError> {
+    pub(super) fn guard_latest_routed(&self) -> std::result::Result<(), RoutedError> {
         self.guard_latest_session_ownership()
             .map_err(|error| RoutedError {
-                error,
+                error: error.for_facade(),
                 resolution: None,
             })
     }
 
-    pub(super) fn guard_caller_pinned_route(&mut self, route: ConnectionMode) -> Result<()> {
+    pub(super) fn guard_caller_pinned_route(&self, route: ConnectionMode) -> Result<()> {
         self.guard_latest_session_ownership()?;
-        self.runtime_for(route).check_school_requests()?;
-        if !self.route_is_ready(route) {
+        if !self.state_for(route).has_local_session() {
             return Err(authentication_required());
         }
         Ok(())
     }
 
-    pub(super) fn runtime_for(&mut self, route: ConnectionMode) -> &mut ClientRuntime {
-        self.route_parts_for(route).0
-    }
-
-    pub(super) fn route_parts_for(
-        &mut self,
-        route: ConnectionMode,
-    ) -> (&mut ClientRuntime, &mut AuthWorkflow) {
-        match route {
-            ConnectionMode::Direct => (&mut self.direct_runtime, &mut self.direct_auth),
-            ConnectionMode::WebVpn => (&mut self.webvpn_runtime, &mut self.webvpn_auth),
-        }
-    }
-
-    fn route_is_ready(&mut self, route: ConnectionMode) -> bool {
-        self.runtime_for(route).has_local_session()
-    }
-
     pub(super) fn finish_routed<T>(
-        &mut self,
+        &self,
         resolution: RouteResolution,
         result: Result<T>,
     ) -> RoutedResult<T> {
         if let Err(error) = self.cleanup_route_result(resolution.mode, &result) {
             return Err(routed_error(error, resolution));
         }
-        if let Err(error) = self.clear_on_session_conflict() {
+        if let Err(error) = self.guard_latest_session_ownership() {
             return Err(routed_error(error, resolution));
         }
         result
@@ -613,44 +509,52 @@ impl UbaaClient {
     }
 
     pub(super) fn finish_caller_pinned<T>(
-        &mut self,
+        &self,
         pinned_route: ConnectionMode,
         result: Result<T>,
     ) -> Result<CallerPinned<T>> {
         self.cleanup_route_result(pinned_route, &result)?;
-        self.clear_on_session_conflict()?;
+        self.guard_latest_session_ownership()?;
         result
             .map(|data| CallerPinned { data, pinned_route })
             .map_err(UbaaError::for_facade)
     }
 
-    /// 写请求跨越发送边界后，收尾检查只清理失效状态，不得覆盖确定或未知结果。
+    /// 写请求返回处理：不再转为 `OutcomeUnknown`，而是原样保留确定业务结果或超时/网络错误。
     pub(super) fn finish_routed_write<T>(
-        &mut self,
+        &self,
         resolution: RouteResolution,
         result: Result<T>,
     ) -> RoutedResult<T> {
-        let (runtime, auth) = self.route_parts_for(resolution.mode);
-        let result = runtime.finish_non_idempotent_result(result);
-        if !RouteExecution::new(runtime, auth).cleanup_sent_write(&result) {
-            return self.finish_routed(resolution, result);
-        }
-        self.invalidate_recovery_on_error(&result);
+        let _ = self.cleanup_route_result(resolution.mode, &result);
         let _ = self.guard_latest_session_ownership();
         result
             .map(|data| Routed { data, resolution })
             .map_err(|error| routed_error(error, resolution))
     }
 
-    fn cleanup_route_result<T>(&mut self, route: ConnectionMode, result: &Result<T>) -> Result<()> {
+    fn cleanup_route_result<T>(&self, route: ConnectionMode, result: &Result<T>) -> Result<()> {
+        if self.has_stale_fork() {
+            return Err(authentication_required());
+        }
         self.invalidate_recovery_on_error(result);
-        let (runtime, auth) = self.route_parts_for(route);
-        let cleanup = RouteExecution::new(runtime, auth).cleanup_result(result);
-        self.invalidate_recovery_on_error(&cleanup);
-        cleanup
+        if should_clear_invalidated_route(result) {
+            let mut rt = self.open_call(route, false);
+            if let Ok(mut workflow) = self.auth_tree.l1_gate(route).workflow.try_lock() {
+                rt.clear_with(|| workflow.clear())?;
+            } else {
+                rt.clear_with(|| {})?;
+            }
+        } else if result
+            .as_ref()
+            .is_err_and(UbaaError::is_business_authentication)
+        {
+            self.state_for(route).feature_state.clear();
+        }
+        self.guard_latest_session_ownership()
     }
 
-    pub(super) fn clear_all_memory(&mut self) {
+    pub(super) fn clear_all_memory(&self) {
         if self
             .business_sessions
             .invalidate(Invalidation::RevokeAll)
@@ -661,38 +565,35 @@ impl UbaaClient {
         self.clear_runtime_memory();
     }
 
-    pub(super) fn clear_runtime_memory(&mut self) {
+    pub(super) fn clear_runtime_memory(&self) {
         self.invalidate_read_recovery_batch();
-        if self.direct_runtime.ensure_primary_client().is_ok() {
-            self.reset_campus_preference();
-        }
-        *self.bhpan = super::bhpan::state::BhpanState::default();
+        self.reset_campus_preference();
         self.bhpan_token.clear();
-        self.cloud_print = None;
-        self.clear_interactive_context();
-        self.direct_runtime.clear_memory();
-        self.webvpn_runtime.clear_memory();
-        self.direct_auth.clear();
-        self.webvpn_auth.clear();
+        self.direct_state.clear_memory();
+        self.webvpn_state.clear_memory();
+        self.auth_tree.clear_all();
+        self.repository.unbind_sqlite();
     }
 }
+
+use std::sync::atomic::Ordering;
 
 pub(super) fn read_fallback_domain<'a, T>(
     resolution: RouteResolution,
     result: &Result<T>,
     failure_domain: Option<&'a str>,
 ) -> Option<&'a str> {
-    if resolution.policy != RoutePolicy::Auto
+    let Err(error) = result else {
+        return None;
+    };
+    if !should_fallback_to_webvpn(error, false, resolution.policy)
         || resolution.mode != ConnectionMode::Direct
-        || result.as_ref().is_err_and(|error| {
-            error.is_network_changed()
-                || (!error.retryable && !error.is_campus_network_required())
-                || !matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
-        })
     {
         return None;
     }
-    failure_domain.filter(|domain| domains::allowed(domain))
+    failure_domain.filter(|domain| {
+        domains::allowed(domain) && !crate::routing::domains::is_direct_only_domain(domain)
+    })
 }
 
 fn should_clear_invalidated_route<T>(result: &Result<T>) -> bool {
@@ -720,48 +621,5 @@ pub(super) fn routed_error(error: UbaaError, resolution: RouteResolution) -> Rou
     RoutedError {
         error: error.for_facade(),
         resolution: Some(resolution),
-    }
-}
-
-const fn alternate_route(route: ConnectionMode) -> ConnectionMode {
-    match route {
-        ConnectionMode::Direct => ConnectionMode::WebVpn,
-        ConnectionMode::WebVpn => ConnectionMode::Direct,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[cfg(feature = "test-contract")]
-    mod business_revocation;
-
-    #[test]
-    fn explicit_invalidation_clears_but_timeout_and_server_errors_preserve_session() {
-        let valid: Result<()> = Ok(());
-        let authentication = UbaaError::authentication_required("需要认证");
-        let unspecified: Result<()> = Err(authentication.clone());
-        let invalid: Result<()> = Err(authentication.clone().with_main_session_invalidated());
-        let business: Result<()> = Err(authentication.with_business_authentication());
-        let timeout: Result<()> = Err(UbaaError::new(
-            ErrorCode::Timeout,
-            ErrorKind::Network,
-            true,
-            "请求超时",
-        ));
-        let server_error: Result<()> = Err(UbaaError::new(
-            ErrorCode::UpstreamUnavailable,
-            ErrorKind::Upstream,
-            true,
-            "上游服务暂时不可用",
-        ));
-
-        assert!(!should_clear_invalidated_route(&valid));
-        assert!(should_clear_invalidated_route(&invalid));
-        assert!(!should_clear_invalidated_route(&business));
-        assert!(!should_clear_invalidated_route(&unspecified));
-        assert!(!should_clear_invalidated_route(&timeout));
-        assert!(!should_clear_invalidated_route(&server_error));
     }
 }

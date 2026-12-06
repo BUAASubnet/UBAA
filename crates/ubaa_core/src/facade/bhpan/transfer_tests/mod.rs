@@ -181,11 +181,14 @@ impl Fixture {
         )
         .unwrap();
         client
-            .direct_runtime
+            .runtime_for(ConnectionMode::Direct)
             .refresh_authentication(&mut || {})
             .unwrap();
-        client.bhpan.binding = Some(client.bhpan_binding());
-        client.bhpan.token = Some(SecretValue::new("personal-fixture"));
+        {
+            let mut bhpan = client.lock_bhpan();
+            bhpan.binding = Some(client.bhpan_binding());
+            bhpan.token = Some(SecretValue::new("personal-fixture"));
+        }
         let parent = super::tests::item(&mut client, BhpanScope::Personal);
         Self {
             client,
@@ -214,11 +217,12 @@ impl Fixture {
         );
     }
     fn file(&mut self, length: u64) -> BhpanItem {
-        let mut authority = self.client.bhpan.item(&self.parent.handle).unwrap();
+        let mut bhpan = self.client.lock_bhpan();
+        let mut authority = bhpan.item(&self.parent.handle).unwrap();
         authority.item.kind = BhpanItemKind::File;
         authority.item.bytes = Some(length);
         authority.item.id = "gns://fixture/file".into();
-        self.client.bhpan.publish(authority)
+        bhpan.publish(authority)
     }
     fn download_auth(&self, bytes: Vec<u8>) {
         self.transport.script.add(

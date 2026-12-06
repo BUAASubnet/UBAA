@@ -2,8 +2,8 @@
 use serde::Deserialize;
 use std::{collections::BTreeMap, env, fs, path::Path};
 use ubaa_core::facade::{
-    BhpanItem, BhpanItemKind, BhpanRootKind, BhpanWriteIntent, DualLoginInput, ErrorCode,
-    RoutePolicy, SecretValue, UbaaClient,
+    BhpanItem, BhpanItemKind, BhpanRootKind, BhpanWriteIntent, ConnectionMode, DualLoginInput,
+    ErrorCode, SecretValue, UbaaClient,
 };
 
 use ubaa_core::facade::bhpan::BhpanTransfer;
@@ -30,7 +30,7 @@ fn save(path: &Path, state: &BTreeMap<String, String>) -> Result<()> {
     Ok(())
 }
 async fn folder(
-    client: &mut UbaaClient,
+    client: &UbaaClient,
     parent: &BhpanItem,
     name: &str,
     state: &mut BTreeMap<String, String>,
@@ -52,15 +52,15 @@ async fn folder(
     if !matches.is_empty() || state.get(&key).is_some_and(|value| value != "failed") {
         return Err("目录创建结果待核对，停止重复写入".into());
     }
-    let prepared = client
-        .bhpan_prepare_write(BhpanWriteIntent::CreateFolder {
+    state.insert(key.clone(), "pending".into());
+    save(path, state)?;
+    match client
+        .bhpan_execute_write(BhpanWriteIntent::CreateFolder {
             parent: parent.handle.clone(),
             name: name.into(),
         })
-        .await?;
-    state.insert(key.clone(), "pending".into());
-    save(path, state)?;
-    match client.bhpan_commit_write(&prepared.handle).await {
+        .await
+    {
         Ok(_) => {
             state.insert(key, "complete".into());
             save(path, state)?;
@@ -68,7 +68,7 @@ async fn folder(
         Err(error) => {
             state.insert(
                 key,
-                if error.code == ErrorCode::OutcomeUnknown {
+                if matches!(error.code, ErrorCode::Timeout | ErrorCode::NetworkError) {
                     "unknown"
                 } else {
                     "failed"
@@ -87,8 +87,7 @@ async fn folder(
         .find(|item| item.name == name && item.kind == BhpanItemKind::Folder)
         .ok_or_else(|| "创建后未读到发布目录".into())
 }
-async fn authenticate(client: &mut UbaaClient) -> Result<BhpanItem> {
-    client.set_default_route_policy(RoutePolicy::Direct)?;
+async fn authenticate(client: &UbaaClient) -> Result<BhpanItem> {
     let username = env::var("UBAA_TEST_USERNAME")?;
     let password = SecretValue::new(env::var("UBAA_TEST_PASSWORD")?);
     let login = client.interactive_login_cancellation().begin(&username)?;
@@ -127,8 +126,11 @@ async fn run() -> Result<()> {
     let inspect = directory == "--inspect";
     let base = env::var("UBAA_PUBLISH_STATE").unwrap_or_else(|_| "/var/lib/ubaa/bhpan".into());
     fs::create_dir_all(&base)?;
-    let mut client = UbaaClient::open(Path::new(&base).join("session"))?;
-    let parent = authenticate(&mut client).await?;
+    let client = UbaaClient::open_with_route_pin(
+        Path::new(&base).join("session"),
+        Some(ConnectionMode::Direct),
+    )?;
+    let parent = authenticate(&client).await?;
     if inspect {
         println!("Direct 登录成功，已定位可写授权的现有发布目录");
         return Ok(());
@@ -146,39 +148,24 @@ async fn run() -> Result<()> {
         BTreeMap::new()
     };
     let version = folder(
-        &mut client,
+        &client,
         &parent,
         &format!("v{}", manifest.version),
         &mut state,
         &state_path,
     )
     .await?;
-    let build = folder(
-        &mut client,
-        &version,
-        &manifest.build,
-        &mut state,
-        &state_path,
-    )
-    .await?;
+    let build = folder(&client, &version, &manifest.build, &mut state, &state_path).await?;
     let mut assets = manifest.assets;
     assets.push(Asset {
         name: "release.json".into(),
         size: fs::metadata(directory.join("release.json"))?.len(),
     });
-    upload_assets(
-        &mut client,
-        directory,
-        &build,
-        assets,
-        &mut state,
-        &state_path,
-    )
-    .await?;
+    upload_assets(&client, directory, &build, assets, &mut state, &state_path).await?;
     Ok(())
 }
 async fn upload_assets(
-    client: &mut UbaaClient,
+    client: &UbaaClient,
     directory: &Path,
     build: &BhpanItem,
     assets: Vec<Asset>,
@@ -204,17 +191,17 @@ async fn upload_assets(
         )? {
             continue;
         }
-        let prepared = client
-            .bhpan_prepare_upload(
+        state.insert(asset.name.clone(), "pending".into());
+        save(state_path, state)?;
+        match client
+            .bhpan_upload_file(
                 &build.handle,
                 directory.join(&asset.name),
                 &asset.name,
                 BhpanTransfer::new(),
             )
-            .await?;
-        state.insert(asset.name.clone(), "pending".into());
-        save(state_path, state)?;
-        match client.bhpan_commit_write(&prepared.handle).await {
+            .await
+        {
             Ok(_) => {
                 state.insert(asset.name.clone(), "complete".into());
                 save(state_path, state)?;
@@ -222,7 +209,7 @@ async fn upload_assets(
             Err(error) => {
                 state.insert(
                     asset.name.clone(),
-                    if error.code == ErrorCode::OutcomeUnknown {
+                    if matches!(error.code, ErrorCode::Timeout | ErrorCode::NetworkError) {
                         "unknown"
                     } else {
                         "failed"

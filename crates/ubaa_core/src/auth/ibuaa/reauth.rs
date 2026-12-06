@@ -31,62 +31,10 @@ impl IbuaaCoordinator {
         let _establish = self.establish.lock().await;
         check_scope(runtime)?;
 
-        let (revision, existing_alias, previous_user_id) = {
-            let state = self.state.lock().expect("i 北航会话锁");
-            let account_matches = username.eq_ignore_ascii_case(current_account)
-                || state.account.as_ref().is_some_and(|account| {
-                    account.verified
-                        && account.matches(current_account)
-                        && account.matches(username)
-                });
-            if !account_matches {
-                return Err(
-                    UbaaError::authentication_required("重认证账号与当前登录账号不匹配")
-                        .with_auth_reason(AuthReason::IdentityMismatch),
-                );
-            }
-            let owned = state
-                .account
-                .as_ref()
-                .filter(|account| account.matches(current_account));
-            let existing_alias = owned.and_then(|account| account.alias.clone());
-            let previous_user_id =
-                owned
-                    .map(|account| account.ticket.device.user_id)
-                    .or_else(|| {
-                        self.store
-                            .as_ref()
-                            .zip(state.binding.as_ref())
-                            .filter(|(_, binding)| {
-                                binding.account.eq_ignore_ascii_case(current_account)
-                            })
-                            .and_then(|(store, binding)| store.load(binding).ok().flatten())
-                            .map(|ticket| ticket.device.user_id)
-                    });
-            (state.revision, existing_alias, previous_user_id)
-        };
+        let (revision, existing_alias, previous_user_id) =
+            self.verify_reauth_identity(current_account, username)?;
 
-        let session = match native.login_with_password(runtime, input).await {
-            Ok(session) => session,
-            Err(
-                NativeError::Stopped(error)
-                | NativeError::Transport(error)
-                | NativeError::Bridge(error),
-            ) => {
-                return Err(error);
-            }
-            Err(NativeError::Rejected(_)) => {
-                return Err(UbaaError::authentication_required(
-                    "i 北航原生重新认证未通过，请重新登录后再扫码",
-                )
-                .with_diagnostic("ibuaa_native", "native_reauth_rejected"));
-            }
-            Err(
-                error @ (NativeError::Invalid
-                | NativeError::UnsupportedIntegrity
-                | NativeError::TicketUnavailable),
-            ) => return Err(error.into_error()),
-        };
+        let session = login_native_for_reauth(native, runtime, input).await?;
 
         if previous_user_id.is_some_and(|id| id != session.ticket.device.user_id) {
             return Err(
@@ -96,8 +44,13 @@ impl IbuaaCoordinator {
         }
 
         check_scope(runtime)?;
-        let _permit = runtime
+        let shared_account = runtime
+            .shared
             .shared_account
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let _permit = shared_account
             .as_ref()
             .map(crate::facade::SharedAccountGuard::acquire)
             .transpose()?;
@@ -120,5 +73,63 @@ impl IbuaaCoordinator {
         });
         self.save_bound(&state);
         Ok(())
+    }
+
+    fn verify_reauth_identity(
+        &self,
+        current_account: &str,
+        username: &str,
+    ) -> Result<(u64, Option<String>, Option<u64>)> {
+        let state = self.state.lock().expect("i 北航会话锁");
+        let account_matches = username.eq_ignore_ascii_case(current_account)
+            || state.account.as_ref().is_some_and(|account| {
+                account.verified && account.matches(current_account) && account.matches(username)
+            });
+        if !account_matches {
+            return Err(
+                UbaaError::authentication_required("重认证账号与当前登录账号不匹配")
+                    .with_auth_reason(AuthReason::IdentityMismatch),
+            );
+        }
+        let owned = state
+            .account
+            .as_ref()
+            .filter(|account| account.matches(current_account));
+        let existing_alias = owned.and_then(|account| account.alias.clone());
+        let previous_user_id = owned
+            .map(|account| account.ticket.device.user_id)
+            .or_else(|| {
+                self.store
+                    .as_ref()
+                    .zip(state.binding.as_ref())
+                    .filter(|(_, binding)| binding.account.eq_ignore_ascii_case(current_account))
+                    .and_then(|(store, binding)| store.load(binding).ok().flatten())
+                    .map(|ticket| ticket.device.user_id)
+            });
+        Ok((state.revision, existing_alias, previous_user_id))
+    }
+}
+
+async fn login_native_for_reauth(
+    native: &super::IbuaaNativeClient,
+    runtime: &ClientRuntime,
+    input: &LoginInput,
+) -> Result<super::IbuaaSession> {
+    match native.login_with_password(runtime, input).await {
+        Ok(session) => Ok(session),
+        Err(
+            NativeError::Stopped(error)
+            | NativeError::Transport(error)
+            | NativeError::Bridge(error),
+        ) => Err(error),
+        Err(NativeError::Rejected(_)) => Err(UbaaError::authentication_required(
+            "i 北航原生重新认证未通过，请重新登录后再扫码",
+        )
+        .with_diagnostic("ibuaa_native", "native_reauth_rejected")),
+        Err(
+            error @ (NativeError::Invalid
+            | NativeError::UnsupportedIntegrity
+            | NativeError::TicketUnavailable),
+        ) => Err(error.into_error()),
     }
 }

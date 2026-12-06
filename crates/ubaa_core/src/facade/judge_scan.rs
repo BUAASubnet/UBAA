@@ -73,7 +73,7 @@ impl UbaaClient {
     /// # Errors
     /// 认证、缓存身份或索引读取失败时返回原错误分类。
     pub async fn begin_judge_scan(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         include_expired: bool,
         preferred_course: Option<&str>,
@@ -82,7 +82,7 @@ impl UbaaClient {
             .await
     }
     pub(super) async fn begin_judge_scan_with_freshness(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         include_expired: bool,
         preferred_course: Option<&str>,
@@ -98,7 +98,7 @@ impl UbaaClient {
         .await
     }
     pub(super) async fn begin_judge_scan_with_ticket(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         include_expired: bool,
         preferred_course: Option<&str>,
@@ -153,7 +153,7 @@ impl UbaaClient {
         let (resolution, read) = crate::facade::routing::read_with_fallback!(self, resolution, {
             activated = false;
             scan::courses(
-                self.runtime_for(resolution.mode),
+                &mut self.runtime_for(resolution.mode),
                 &mut activated,
                 force_fresh,
             )
@@ -196,29 +196,26 @@ impl UbaaClient {
             course_ticket,
             generation: owner.judge.generation(),
             owner: Arc::downgrade(&owner),
-            route_generation: self.route_generation,
+            route_generation: self.route_generation.load(Ordering::Acquire),
             cache: cache.clone(),
             ticket,
             cursor: JudgeScanCursor::new(courses),
             cancellation: JudgeScanCancellation(Arc::new(AtomicBool::new(false))),
         })
     }
-    pub(super) fn validate_judge_owner(
-        &mut self,
-        plan: &JudgeScan,
-    ) -> Result<(), OfflineReadError> {
+    pub(super) fn validate_judge_owner(&self, plan: &JudgeScan) -> Result<(), OfflineReadError> {
         self.guard_latest_routed().map_err(OfflineReadError::Read)?;
         let owner = self.runtime_for(plan.resolution.mode).feature_state();
         if plan.cancellation.0.load(Ordering::Acquire)
             || !Weak::ptr_eq(&Arc::downgrade(&owner), &plan.owner)
             || owner.judge.generation() != plan.generation
-            || self.route_generation != plan.route_generation
+            || self.route_generation.load(Ordering::Acquire) != plan.route_generation
         {
             return Err(OfflineReadError::Cache(CacheError::Superseded));
         }
         Ok(())
     }
-    pub(super) fn validate_judge_scan(&mut self, plan: &JudgeScan) -> Result<(), OfflineReadError> {
+    pub(super) fn validate_judge_scan(&self, plan: &JudgeScan) -> Result<(), OfflineReadError> {
         self.validate_judge_owner(plan)?;
         plan.cache
             .validate_read(&plan.ticket)
@@ -229,13 +226,13 @@ impl UbaaClient {
     /// # Errors
     /// 取消、会话替换、路线切换或较新请求使旧计划失效；认证仲裁失败停止整个扫描。
     pub async fn next_judge_scan(
-        &mut self,
+        &self,
         plan: &mut JudgeScan,
     ) -> Result<Routed<JudgeScanBatch>, OfflineReadError> {
         self.next_judge_scan_prepared(plan, None).await
     }
     pub(super) async fn next_judge_scan_prepared(
-        &mut self,
+        &self,
         plan: &mut JudgeScan,
         prepared: Option<crate::features::judge::parallel::PreparedDetail>,
     ) -> Result<Routed<JudgeScanBatch>, OfflineReadError> {
@@ -333,10 +330,9 @@ mod tests {
     fn returning_to_the_original_route_does_not_revive_an_old_plan() {
         let root =
             std::env::temp_dir().join(format!("ubaa-judge-scan-route-{}", std::process::id()));
-        let mut client = UbaaClient::open(&root).unwrap();
-        client
-            .set_default_route_policy(RoutePolicy::Direct)
-            .unwrap();
+        let client =
+            UbaaClient::open_with_route_pin(&root, Some(crate::domain::ConnectionMode::Direct))
+                .unwrap();
         let cache = OfflineCache::open(
             &root,
             "0123456789abcdef0123456789abcdef",
@@ -353,7 +349,11 @@ mod tests {
                 },
             })
             .unwrap();
-        let owner = client.direct_runtime.feature_state();
+        let owner = Arc::clone(
+            &client
+                .state_for(crate::domain::ConnectionMode::Direct)
+                .feature_state,
+        );
         let plan = JudgeScan {
             force_fresh: false,
             course_source_at: 0,
@@ -366,7 +366,9 @@ mod tests {
             ),
             generation: owner.judge.generation(),
             owner: Arc::downgrade(&owner),
-            route_generation: client.route_generation,
+            route_generation: client
+                .route_generation
+                .load(std::sync::atomic::Ordering::Acquire),
             cache: cache.clone(),
             ticket,
             cursor: JudgeScanCursor::new(Vec::new()),
@@ -375,11 +377,8 @@ mod tests {
         drop(owner);
         client.validate_judge_scan(&plan).unwrap();
         client
-            .set_default_route_policy(RoutePolicy::WebVpn)
-            .unwrap();
-        client
-            .set_default_route_policy(RoutePolicy::Direct)
-            .unwrap();
+            .route_generation
+            .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
         assert!(matches!(
             client.validate_judge_scan(&plan),
             Err(OfflineReadError::Cache(CacheError::Superseded))

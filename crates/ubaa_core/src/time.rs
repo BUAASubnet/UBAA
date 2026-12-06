@@ -22,13 +22,16 @@ pub(crate) fn shanghai_compact_date(now: SystemTime) -> String {
     shanghai_date(now).replace('-', "")
 }
 
-/// 按固定的东八区偏移将时刻转换为本地无时区时间。
-pub(crate) fn shanghai_datetime(now: SystemTime) -> NaiveDateTime {
+/// 按固定的东八区偏移返回完整带时区的 `DateTime<FixedOffset>`。
+pub(crate) fn shanghai_now(now: SystemTime) -> DateTime<FixedOffset> {
     let offset =
         FixedOffset::east_opt(SHANGHAI_OFFSET_SECONDS).expect("Asia/Shanghai 固定偏移必须有效");
-    DateTime::<Utc>::from(now)
-        .with_timezone(&offset)
-        .naive_local()
+    DateTime::<Utc>::from(now).with_timezone(&offset)
+}
+
+/// 按固定的东八区偏移将时刻转换为本地无时区时间。
+pub(crate) fn shanghai_datetime(now: SystemTime) -> NaiveDateTime {
+    shanghai_now(now).naive_local()
 }
 
 /// 将 Unix 秒时间戳按校园时区格式化。

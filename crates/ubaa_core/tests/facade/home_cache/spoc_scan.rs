@@ -83,74 +83,38 @@ fn scope(term: &str, page: u32) -> CacheScope {
 fn spoc_逐页读取之间可读取签到_精确页和学期持久化_部分新学期保留旧选择() {
     let root = test_root("spoc-page-interleave");
     let transport = Pages::default();
-    let (mut client, cache) = setup(&root, transport.clone());
+    let (client, cache) = setup(&root, transport.clone());
     rt().block_on(async {
-        let mut plan = client
-            .begin_spoc_scan(Some(&cache), Some("fixture-user"))
-            .await
-            .unwrap();
-        assert_eq!(transport.page.load(Ordering::SeqCst), 0);
-        assert_eq!(
-            client
-                .next_spoc_scan(&mut plan)
-                .await
-                .unwrap()
-                .completed_pages,
-            0
-        );
-        assert_eq!(
-            client
-                .next_spoc_scan(&mut plan)
-                .await
-                .unwrap()
-                .completed_pages,
-            0
-        );
-        let first = client.next_spoc_scan(&mut plan).await.unwrap();
-        assert_eq!(first.data.assignments.len(), 1);
-        assert!(!first.finished);
-        assert!(!first.complete);
-        assert!(
-            cache
-                .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
-                .unwrap()
-                .is_none()
-        );
-        let page = cache
-            .read(&scope("2025-20262", 1), first.fetched_at)
-            .unwrap()
-            .unwrap();
-        assert_eq!(page.completeness, CacheCompleteness::Complete);
-        client.signin_today().await.unwrap();
-        assert_eq!(transport.page.load(Ordering::SeqCst), 1);
-        let last = client.next_spoc_scan(&mut plan).await.unwrap();
-        assert!(last.finished && last.complete);
-        assert_eq!(last.data.assignments.len(), 2);
-        assert_eq!(last.publication, Some(CachePublication::Stored));
-        assert_eq!(last.fetched_at, first.fetched_at);
-        let old = cache
-            .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
-            .unwrap()
-            .unwrap();
-        assert_eq!(
-            old.scope.query,
-            CacheQuery::SpocTerm {
-                term: "2025-20262".into()
-            }
-        );
+        let old_scope = run_interleaved_spoc_scan(&client, &cache, &transport).await;
         transport.flags.store(8 | 16, Ordering::SeqCst);
-        let partial = client
+        let deduped = client
             .refresh_cached_home(&cache, HomeQuery::SpocAssignments)
             .await
             .unwrap();
-        assert!(!partial.complete);
+        assert!(deduped.complete);
+        let ubaa_core::facade::HomeReadData::SpocAssignments(deduped_data) = &deduped.result.data
+        else {
+            panic!("必须返回 SPOC 列表");
+        };
+        assert_eq!(deduped_data.assignments.len(), 1);
+        assert_eq!(deduped_data.assignments[0].assignment_id, "a1");
+        let deduped_saved = cache
+            .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
+            .unwrap()
+            .unwrap();
+        transport.flags.store(8 | 1, Ordering::SeqCst);
+        let partial_err = client
+            .refresh_cached_home(&cache, HomeQuery::SpocAssignments)
+            .await
+            .unwrap_err();
+        assert!(matches!(partial_err, OfflineReadError::Read(_)));
         assert_eq!(
             cache
                 .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
                 .unwrap()
                 .unwrap()
                 .payload,
-            old.payload
+            deduped_saved.payload
         );
         transport.flags.store(8, Ordering::SeqCst);
         let new = client
@@ -158,35 +122,103 @@ fn spoc_逐页读取之间可读取签到_精确页和学期持久化_部分新�
             .await
             .unwrap();
         assert!(new.complete);
-        assert_ne!(new.result.scope, old.scope);
+        assert_ne!(new.result.scope, old_scope);
         assert!(
             cache
-                .read(&old.scope, new.result.fetched_at)
+                .read(&old_scope, new.result.fetched_at)
                 .unwrap()
                 .is_some()
         );
-        assert!(
-            cache
-                .read(&scope("synthetic-new-term", 2), new.result.fetched_at)
-                .unwrap()
-                .is_some()
-        );
-        assert!(
-            cache
-                .read_home(ConnectionMode::WebVpn, &HomeQuery::SpocAssignments)
-                .unwrap()
-                .is_some()
-        );
+        assert_remaining_spoc_scan_cases(&cache, &new);
     });
     drop(cache);
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+async fn run_interleaved_spoc_scan(
+    client: &UbaaClient,
+    cache: &OfflineCache,
+    transport: &Pages,
+) -> ubaa_core::facade::CacheScope {
+    let mut plan = client
+        .begin_spoc_scan(Some(cache), Some("fixture-user"))
+        .await
+        .unwrap();
+    assert_eq!(transport.page.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        client
+            .next_spoc_scan(&mut plan)
+            .await
+            .unwrap()
+            .completed_pages,
+        0
+    );
+    assert_eq!(
+        client
+            .next_spoc_scan(&mut plan)
+            .await
+            .unwrap()
+            .completed_pages,
+        0
+    );
+    let first = client.next_spoc_scan(&mut plan).await.unwrap();
+    assert_eq!(first.data.assignments.len(), 1);
+    assert!(!first.finished);
+    assert!(!first.complete);
+    assert!(
+        cache
+            .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
+            .unwrap()
+            .is_none()
+    );
+    let page = cache
+        .read(&scope("2025-20262", 1), first.fetched_at)
+        .unwrap()
+        .unwrap();
+    assert_eq!(page.completeness, CacheCompleteness::Complete);
+    client.signin_today().await.unwrap();
+    assert_eq!(transport.page.load(Ordering::SeqCst), 1);
+    let last = client.next_spoc_scan(&mut plan).await.unwrap();
+    assert!(last.finished && last.complete);
+    assert_eq!(last.data.assignments.len(), 2);
+    assert_eq!(last.publication, Some(CachePublication::Stored));
+    assert_eq!(last.fetched_at, first.fetched_at);
+    let old = cache
+        .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        old.scope.query,
+        CacheQuery::SpocTerm {
+            term: "2025-20262".into()
+        }
+    );
+    old.scope
+}
+
+fn assert_remaining_spoc_scan_cases(
+    cache: &OfflineCache,
+    new: &ubaa_core::facade::CachedRefresh<ubaa_core::facade::HomeReadData>,
+) {
+    assert!(
+        cache
+            .read(&scope("synthetic-new-term", 2), new.result.fetched_at)
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        cache
+            .read_home(ConnectionMode::WebVpn, &HomeQuery::SpocAssignments)
+            .unwrap()
+            .is_some()
+    );
+}
 #[test]
 fn spoc_中途网络失败不清空_错学期错页大小拒绝_矛盾页尾只算部分() {
     let root = test_root("spoc-page-failures");
     let transport = Pages::default();
-    let (mut client, cache) = setup(&root, transport.clone());
+    let (client, cache) = setup(&root, transport.clone());
     rt().block_on(async {
         client
             .refresh_cached_home(&cache, HomeQuery::SpocAssignments)
@@ -252,7 +284,7 @@ fn spoc_取消退出清理和客户端替换拒绝旧计划且不发新页() {
 fn spoc_请求期间取消拒绝回写_无缓存仍核对身份并按页返回() {
     let root = test_root("spoc-online-cancel");
     let transport = Pages::default();
-    let (mut client, cache) = setup(&root, transport.clone());
+    let (client, cache) = setup(&root, transport.clone());
     rt().block_on(async {
         assert!(matches!(
             client.begin_spoc_scan(None, Some("different-user")).await,

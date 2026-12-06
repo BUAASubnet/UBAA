@@ -112,7 +112,7 @@ impl UbaaClient {
     /// # Errors
     /// 原认证/业务失败保持分类；账号不符、退出和请求被替代不可降级。
     pub async fn refresh_cached_libbook(
-        &mut self,
+        &self,
         cache: &OfflineCache,
         query: LibBookCacheQuery,
     ) -> Result<LibBookRefresh, OfflineReadError> {
@@ -123,7 +123,10 @@ impl UbaaClient {
         let (resolution, read) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            query.clone().read(self.runtime_for(resolution.mode)).await
+            query
+                .clone()
+                .read(&mut self.runtime_for(resolution.mode))
+                .await
         );
         let (data, complete) = refresh
             .read_result_async(self.finish_routed(resolution, read))

@@ -32,7 +32,7 @@ impl HttpTransport for RouteTransport {
 #[tokio::test]
 async fn 网络未知时分段详情断网仍在独立路线重建选课上下文() {
     for path in ["online", "refresh", "details"] {
-        let (root, mut client, cache, vpn) = setup_routes();
+        let (root, client, cache, vpn) = setup_routes();
         let (resolution, kind) = if path == "refresh" {
             let mut plan = client
                 .begin_judge_refresh(&cache, ubaa_core::facade::JudgeRefreshOptions::default())
@@ -153,7 +153,7 @@ fn setup_routes_policy(
 
 #[tokio::test]
 async fn webvpn渐进刷新课内并发且返回前收尾() {
-    let (root, mut client, cache, vpn) = setup_routes_policy("webvpn");
+    let (root, client, cache, vpn) = setup_routes_policy("webvpn");
     vpn.detail_delay_ms.store(10, Ordering::SeqCst);
     vpn.assignment_count.store(8, Ordering::SeqCst);
     let mut plan = client
@@ -178,7 +178,7 @@ async fn webvpn渐进刷新课内并发且返回前收尾() {
 #[tokio::test]
 async fn webvpn在线与明确批量详情共用四路读取() {
     for details in [false, true] {
-        let (root, mut client, cache, vpn) = setup_routes_policy("webvpn");
+        let (root, client, cache, vpn) = setup_routes_policy("webvpn");
         vpn.assignment_count.store(8, Ordering::SeqCst);
         vpn.detail_delay_ms.store(10, Ordering::SeqCst);
         if details {
@@ -226,7 +226,7 @@ async fn webvpn在线与明确批量详情共用四路读取() {
 
 #[tokio::test]
 async fn webvpn批次认证恢复在全部请求收尾后执行() {
-    let (root, mut client, cache, vpn) = setup_routes_policy("webvpn");
+    let (root, client, cache, vpn) = setup_routes_policy("webvpn");
     vpn.assignment_count.store(8, Ordering::SeqCst);
     vpn.detail_delay_ms.store(10, Ordering::SeqCst);
     vpn.reject_once.store(true, Ordering::SeqCst);
@@ -249,7 +249,7 @@ async fn webvpn批次认证恢复在全部请求收尾后执行() {
 
 #[tokio::test]
 async fn webvpn批次取消收尾但不发布迟到详情() {
-    let (root, mut client, cache, vpn) = setup_routes_policy("webvpn");
+    let (root, client, cache, vpn) = setup_routes_policy("webvpn");
     vpn.assignment_count.store(8, Ordering::SeqCst);
     vpn.detail_delay_ms.store(10, Ordering::SeqCst);
     let mut plan = client

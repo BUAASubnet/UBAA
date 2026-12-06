@@ -53,7 +53,8 @@ fn seed_account_scope_from_info(runtime: &ClientRuntime, info: &Value) {
         state.seed_academic_identity(Some(kind));
     }
     let department = info["depart"].as_str();
-    let school_id = info["xgh"].as_str().or_else(|| runtime.account_name());
+    let fallback_account = runtime.account_name();
+    let school_id = info["xgh"].as_str().or(fallback_account.as_deref());
     state.seed_detected_campus(detect_campus(department, school_id));
 }
 
@@ -199,7 +200,7 @@ pub(crate) async fn get_metrics(runtime: &mut ClientRuntime) -> Result<CampusMet
             .map(str::to_owned)
     };
     // 门户 `info.xgh` 为学工号；缺失时退回登录时记住的账号。
-    let school_id = text("xgh").or_else(|| runtime.account_name().map(str::to_owned));
+    let school_id = text("xgh").or_else(|| runtime.account_name());
     let hangzhou = runtime.effective_campus() == crate::domain::CampusArea::Hangzhou;
     let payload = json(
         runtime,

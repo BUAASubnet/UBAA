@@ -161,12 +161,12 @@ fn assert_untrusted_then_recovers(path: &Path, owner: &BusinessSessionCache) {
 async fn 修复四_聚合注销墓碑失败后正常注销并停止使用旁车() {
     let path = root("failed-logout-revocation");
     let (store, _) = prepared(&path);
-    let mut client = client(&store, transport(ACCOUNT));
+    let client = client(&store, transport(ACCOUNT));
     let owner = client.business_cache_for_test();
     block_sidecar_write(&path);
     client.logout().await.unwrap();
     assert!(store.load_dual_versioned().unwrap().snapshot.is_none());
-    assert_untrusted_then_recovers(&path, &owner);
+    assert_untrusted_then_recovers(&path, owner);
     std::fs::remove_dir_all(path).unwrap();
 }
 
@@ -187,7 +187,7 @@ async fn 修复四_sso单槽撤销失败后正常清槽并停止使用旁车() {
         sessions.route_store(ConnectionMode::Direct),
     )
     .unwrap();
-    runtime.business_sessions = Some(Arc::clone(&owner));
+    *runtime.shared.business_sessions.write().unwrap() = Some(Arc::clone(&owner));
     block_sidecar_write(&path);
     let error = crate::auth::sso_identity::validate_status(&mut runtime, &mut || {})
         .await
@@ -336,18 +336,19 @@ async fn 修复四_登录准备已保存核验结果时即轮换令牌() {
     std::fs::remove_dir_all(path).unwrap();
 }
 
-#[test]
-fn 修复四_路线策略重开保留旁车不可信状态() {
+#[tokio::test]
+async fn 修复四_路线重置保留旁车不可信状态() {
     let path = root("reopen-untrusted-sidecar");
     let (_store, _) = prepared(&path);
-    let mut client = crate::facade::UbaaClient::open(&path).unwrap();
+    let client = crate::facade::UbaaClient::open(&path).unwrap();
     block_sidecar_write(&path);
-    client
-        .set_default_route_policy(crate::domain::RoutePolicy::Direct)
-        .unwrap();
+    client.clear_business_session_cache();
+    let _ = client.reset_network_routing().await;
+    assert!(material(client.business_cache_for_test(), ConnectionMode::Direct).is_none());
     std::fs::remove_dir(path.join(".business_session.lock")).unwrap();
-    let reopened = client.reopen_for_route_policy().unwrap();
+    client.clear_business_session_cache();
+    let reopened = crate::facade::UbaaClient::open(&path).unwrap();
     let cache = reopened.business_cache_for_test();
-    assert!(material(&cache, ConnectionMode::Direct).is_none());
+    assert!(material(cache, ConnectionMode::Direct).is_none());
     std::fs::remove_dir_all(path).unwrap();
 }

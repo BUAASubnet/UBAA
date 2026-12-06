@@ -52,7 +52,7 @@ impl ScanTransport {
 
 #[test]
 fn 无持久缓存主动刷新仅重拉活跃或列表已变的详情() {
-    let (root, mut client, transport) = online_client("judge-online-settled");
+    let (root, client, transport) = online_client("judge-online-settled");
     transport
         .online_detail_variants
         .store(true, Ordering::SeqCst);
@@ -116,7 +116,7 @@ fn 无持久缓存主动刷新仅重拉活跃或列表已变的详情() {
 
 #[test]
 fn 无缓存扫描按批让位_旧项后新增仍读取_下一轮不永久排除旧课程() {
-    let (root, mut client, transport) = online_client("judge-online-history");
+    let (root, client, transport) = online_client("judge-online-history");
     transport.historical_details.store(true, Ordering::SeqCst);
     transport.add_assignment.store(true, Ordering::SeqCst);
     let rt = tokio::runtime::Builder::new_current_thread()
@@ -167,7 +167,7 @@ fn 无缓存扫描按批让位_旧项后新增仍读取_下一轮不永久排除
 }
 #[test]
 fn 无缓存显式目标只读选中课程和作业_缺目标拒绝_取消丢弃迟到返回() {
-    let (root, mut client, transport) = online_client("judge-online-keys");
+    let (root, client, transport) = online_client("judge-online-keys");
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -216,7 +216,7 @@ fn 无缓存显式目标只读选中课程和作业_缺目标拒绝_取消丢弃
 }
 #[test]
 fn 无缓存计划业务认证失效仍停止原计划() {
-    let (root, mut client, transport) = online_client("judge-online-guards");
+    let (root, client, transport) = online_client("judge-online-guards");
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -243,7 +243,7 @@ fn 无缓存计划业务认证失效仍停止原计划() {
 
 #[test]
 fn 无缓存批量目标去重且课内保留输入顺序_空目标与索引缺失拒绝() {
-    let (root, mut client, transport) = online_client("judge-online-order");
+    let (root, client, transport) = online_client("judge-online-order");
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -307,7 +307,7 @@ fn 无缓存批量目标去重且课内保留输入顺序_空目标与索引缺�
 }
 #[test]
 fn 无缓存单课程故障保留其他课程渐进内容且不冒充完整或真空集合() {
-    let (root, mut client, transport) = online_client("judge-online-partial");
+    let (root, client, transport) = online_client("judge-online-partial");
     transport.fail_detail.store(true, Ordering::SeqCst);
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -344,7 +344,7 @@ fn 无缓存单课程故障保留其他课程渐进内容且不冒充完整或�
 
 #[test]
 fn 无缓存不绕过已有本机账号身份核对() {
-    let (root, mut client, transport) = online_client("judge-online-identity");
+    let (root, client, transport) = online_client("judge-online-identity");
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

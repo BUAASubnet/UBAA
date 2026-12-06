@@ -392,28 +392,6 @@ pub(crate) fn resolve_route<P: GatewayProbe + ?Sized>(
     }
 }
 
-struct FixedProbe(NetworkState);
-
-impl GatewayProbe for FixedProbe {
-    fn probe(&self, _budget: Duration) -> NetworkState {
-        self.0
-    }
-}
-
-/// 在异步路径把必要的网关探测卸载到阻塞线程池后，委托唯一共享路线算法决策。
-pub(crate) async fn resolve_route_async<P: GatewayProbe + 'static>(
-    effective_policy: RoutePolicy,
-    row: FeatureRouteConfig,
-    probe: &Arc<CachingGatewayProbe<P>>,
-) -> RouteResolution {
-    let network = if effective_policy == RoutePolicy::Auto {
-        probe.probe_async(Duration::from_millis(500)).await
-    } else {
-        NetworkState::Unknown
-    };
-    resolve_route(effective_policy, row, &FixedProbe(network))
-}
-
 /// 冻结 SSO/用户中心认证流程中观察到的主机。
 #[derive(Clone, Debug)]
 pub struct AuthHostPolicy {

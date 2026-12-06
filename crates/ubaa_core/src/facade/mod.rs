@@ -16,6 +16,7 @@ pub mod app_service;
 pub use crate::app_service::APP_SERVICE_SCHEMA_VERSION;
 pub use agenda_sync::{AgendaSyncScope, AgendaSyncService};
 mod client;
+pub(crate) mod command_executor;
 #[path = "client/operation_control.rs"]
 pub(crate) mod operation_control;
 pub use crate::domain::bhpan::{
@@ -89,6 +90,8 @@ pub use crate::domain::{
     CaptchaAnswer, CaptchaChallenge, CaptchaFrame, InteractiveLoginCancellation,
     InteractiveLoginHandle, InteractiveLoginOutcome, InteractiveRouteResult, InteractiveRouteState,
 };
+pub use crate::events::{CoreEvent, CoreEventReceiver};
+pub use crate::repository::{BootstrapSnapshot, HomeTodoPreviewItem};
 pub use client::UbaaClient;
 pub use diagnostic::RouteClient;
 mod sensitive;
@@ -157,8 +160,7 @@ pub use crate::cache::{
     CachedGradeScoreEntry, CachedLibBookBooking, CachedLibBookBookingsPage, CachedLibBookSeat,
     CachedMaskedProfile, CachedSemesterSchedule, CachedSigninClass, CachedYgdkItem,
     CachedYgdkOverview, CachedYgdkRecord, CachedYgdkRecordsPage, CachedYgdkRecordsSelection,
-    JudgeCourseReview, OfflineRepository, WriteReadbackHint, WriteReadbackOperation,
-    WriteReadbackTicket,
+    JudgeCourseReview, OfflineRepository, ReadFence, SubscopeFailure,
 };
 
 mod libbook_cache;
@@ -195,6 +197,7 @@ pub use crate::domain::agenda::{
 };
 pub use agenda::{
     AgendaCacheObservation, AgendaQuery, AgendaQueryResult, AgendaSourceAvailability,
+    AgendaSourceState,
 };
 
 pub use crate::agenda::{AgendaExportOptions, AgendaExportResult};

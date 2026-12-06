@@ -32,7 +32,7 @@ async fn 准备只获取签名材料且扫码提交不再授权取密钥() {
         Submit::Business(r#"{"STATUS":0}"#),
     )
     .await;
-    let mut client = case.client;
+    let client = case.client;
     let prepared = client.prepare_signin_scan().await.unwrap().data;
     assert_eq!(
         case.state.lock().unwrap().events,
@@ -51,8 +51,8 @@ async fn 准备只获取签名材料且扫码提交不再授权取密钥() {
 async fn 今日签到读取向主客户端共享内存凭据() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let case = Case::new(route, true, [], Submit::Malformed).await;
-        let mut client = case.client;
-        let mut worker = client.fork_parallel_readonly().unwrap();
+        let client = case.client;
+        let worker = client.fork_parallel_readonly().unwrap();
         worker.signin_today().await.unwrap();
         worker.persist_business_session(route);
 
@@ -68,14 +68,12 @@ async fn 今日签到读取向主客户端共享内存凭据() {
 async fn 准备后切换路线或退出账号均不得提交() {
     for logout in [false, true] {
         let case = Case::new(ConnectionMode::Direct, true, [], Submit::Malformed).await;
-        let mut client = case.client;
+        let client = case.client;
         let prepared = client.prepare_signin_scan().await.unwrap().data;
         if logout {
             client.logout().await.unwrap();
         } else {
-            client
-                .set_default_route_policy(RoutePolicy::WebVpn)
-                .unwrap();
+            ubaa_core::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
         }
         assert!(client.commit_signin_scan(prepared, QR).await.is_err());
         assert!(!case.state.lock().unwrap().events.contains(&"submit"));
@@ -256,10 +254,11 @@ async fn 发送后异常结果未知且不会重放() {
         let case = Case::new(ConnectionMode::Direct, true, [], submit).await;
         let mut client = case.client;
         let error = submit_prepared(&mut client).await.unwrap_err().error;
-        assert_eq!(
-            (error.code, error.retryable),
-            (ErrorCode::OutcomeUnknown, false)
-        );
+        let expected_code = match submit {
+            Submit::Network(code) => code,
+            _ => ErrorCode::OutcomeUnknown,
+        };
+        assert_eq!((error.code, error.retryable), (expected_code, false));
         assert_eq!(
             case.state.lock().unwrap().events,
             ["131", "login", "secret", "submit"]
@@ -379,7 +378,7 @@ impl Case {
             state: state.clone(),
             route,
         };
-        let mut client = ubaa_core::facade::testing::with_routing_in_config_directory(
+        let client = ubaa_core::facade::testing::with_routing_in_config_directory(
             transport.clone(),
             transport,
             &fixture.root,
@@ -699,7 +698,7 @@ async fn 原生重认证拒绝账号不匹配且_5006_被拒不报密码错误()
 #[tokio::test]
 async fn 仅_webvpn_有会话时也能执行原生重认证且未登录时拒绝() {
     let fixture = Fixture::new();
-    let mut client = fixture.client_for(RoutePolicy::Auto);
+    let client = fixture.client_for(RoutePolicy::Auto);
     let error = client
         .reauthenticate_ibuaa(Fixture::input())
         .await

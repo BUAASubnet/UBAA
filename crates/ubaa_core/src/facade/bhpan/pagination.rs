@@ -49,7 +49,7 @@ impl UbaaClient {
     /// # Errors
     /// 名称非法、路径歧义、非目录或任一页失败时拒绝。
     pub async fn bhpan_lookup_personal_path_complete(
-        &mut self,
+        &self,
         components: &[String],
     ) -> Result<BhpanPathLookup> {
         for name in components {
@@ -82,9 +82,9 @@ impl UbaaClient {
     /// 只列举已签发的个人目录，全部分页结束后才交付条目。
     /// # Errors
     /// 标记重复、条目冲突、字段缺失或任一页失败时不返回部分目录。
-    pub async fn bhpan_list_complete(&mut self, parent: &str) -> Result<Vec<BhpanItem>> {
+    pub async fn bhpan_list_complete(&self, parent: &str) -> Result<Vec<BhpanItem>> {
         self.bhpan_scope()?;
-        let authority = self.bhpan.item(parent)?;
+        let authority = self.lock_bhpan().item(parent)?;
         authority.personal()?;
         authority.folder()?;
         let token = self.bhpan_ready().await?;
@@ -102,23 +102,15 @@ impl UbaaClient {
                 || path.clone(),
                 |marker: &String| format!("{path}&marker={}", wire::segment(marker)),
             );
-            let bytes = match wire::api(
-                &mut self.direct_runtime,
-                &token,
-                HttpMethod::Get,
-                &path,
-                None,
-                None,
-                false,
-            )
-            .await
-            {
-                Ok(bytes) => bytes,
-                Err(error) => {
-                    self.clear_bhpan_token_on_auth_error(&token, &error);
-                    return Err(error);
-                }
-            };
+            let mut rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
+            let bytes =
+                match wire::api(&mut rt, &token, HttpMethod::Get, &path, None, None, false).await {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        self.clear_bhpan_token_on_auth_error(&token, &error);
+                        return Err(error);
+                    }
+                };
             self.guard_latest_session_ownership()?;
             let page: Page = parse::json(&bytes)?;
             for (entries, kind) in [

@@ -577,3 +577,102 @@ fn non_get_requests_use_single_attempt_client_and_do_not_retry_on_closed_keepali
         "POST 不得重连发送第二次请求"
     );
 }
+
+#[test]
+fn zero_byte_connect_failure_only_for_unreached_peer_not_midstream_drop() {
+    let unused_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let refused_addr = unused_listener.local_addr().unwrap();
+    drop(unused_listener);
+
+    let midstream_listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let midstream_addr = midstream_listener.local_addr().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = midstream_listener.accept().unwrap();
+        let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(2)));
+        let mut buf = [0u8; 512];
+        let n = stream.read(&mut buf).unwrap();
+        assert!(n > 0, "midstream drop 场景必须先收到请求字节再断开");
+        drop(stream);
+    });
+
+    let no_proxy_client = || {
+        reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .unwrap()
+    };
+    let transport = ReqwestTransport::from_clients(
+        no_proxy_client(),
+        no_proxy_client(),
+        no_proxy_client(),
+        no_proxy_client(),
+    );
+
+    let rt = runtime();
+    rt.block_on(async {
+        let refused_err = transport
+            .execute_with_fast_connect(HttpRequest::get(format!("http://{refused_addr}/probe")))
+            .await
+            .expect_err("未监听端口必须返回连接错误");
+        assert_eq!(refused_err.code, ErrorCode::NetworkError);
+        assert!(
+            refused_err.is_zero_byte_connect_failure(),
+            "TCP 未建连失败必须标记为 zero_byte_connect_failure: {refused_err:?}"
+        );
+
+        let midstream_err = transport
+            .execute(HttpRequest::get(format!(
+                "http://{midstream_addr}/midstream"
+            )))
+            .await
+            .expect_err("建连并发送请求后对端直接断流必须返回网络错误");
+        assert_eq!(midstream_err.code, ErrorCode::NetworkError);
+        assert!(
+            !midstream_err.is_zero_byte_connect_failure(),
+            "TCP 已发字节后的断流严禁标记为 zero_byte_connect_failure: {midstream_err:?}"
+        );
+    });
+    server.join().unwrap();
+}
+
+#[test]
+fn redirect_policy_none_returns_302_without_following_location() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let accepted = Arc::new(AtomicU64::new(0));
+    let accepted_count = Arc::clone(&accepted);
+    let server = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        accepted_count.fetch_add(1, Ordering::SeqCst);
+        let mut buf = [0u8; 1024];
+        let _ = stream.read(&mut buf);
+        stream
+            .write_all(
+                b"HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/never-follow\r\nContent-Length: 0\r\n\r\n",
+            )
+            .unwrap();
+    });
+
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let transport =
+        ReqwestTransport::from_clients(client.clone(), client.clone(), client.clone(), client);
+    let rt = runtime();
+    let resp = rt
+        .block_on(transport.execute(HttpRequest::get(format!("http://{addr}/judge"))))
+        .expect("302 应作为普通响应直接返回而不跟随 Location");
+    server.join().unwrap();
+    assert_eq!(resp.status, 302);
+    assert_eq!(
+        resp.headers
+            .get("location")
+            .and_then(|values| values.first())
+            .map(String::as_str),
+        Some("http://127.0.0.1:1/never-follow")
+    );
+    assert_eq!(accepted.load(Ordering::SeqCst), 1);
+}

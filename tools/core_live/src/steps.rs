@@ -58,10 +58,10 @@ async fn run(args: Args) -> Result<Evidence> {
         })
     });
     let (username, password) = read_credentials()?;
-    let mut client = UbaaClient::open(&args.config_dir)?;
+    let client = UbaaClient::open_with_route_pin(&args.config_dir, Some(mode))?;
     run_with_client(
         &args,
-        &mut client,
+        &client,
         mode,
         LoginInput {
             username,
@@ -74,7 +74,7 @@ async fn run(args: Args) -> Result<Evidence> {
 
 pub(crate) async fn run_with_client(
     args: &Args,
-    client: &mut UbaaClient,
+    client: &UbaaClient,
     mode: ConnectionMode,
     input: LoginInput,
     diagnostics: Option<DiagnosticsPath>,
@@ -104,11 +104,7 @@ pub(crate) async fn run_with_client(
     result
 }
 
-async fn run_reads(
-    args: &Args,
-    client: &mut UbaaClient,
-    mut evidence: Evidence,
-) -> Result<Evidence> {
+async fn run_reads(args: &Args, client: &UbaaClient, mut evidence: Evidence) -> Result<Evidence> {
     run_auth_status(client, &mut evidence).await;
     run_user(client, &mut evidence, &args.feature).await;
     if args.feature == "auth" || args.feature == "user" {
@@ -128,7 +124,8 @@ async fn run_reads(
         run_spoc(client, &mut evidence).await;
     }
     if args.feature == crate::spoc_classroom::FEATURE {
-        crate::spoc_classroom::run(client, &mut evidence).await;
+        let mut client_ref = client;
+        crate::spoc_classroom::run(&mut client_ref, &mut evidence).await;
     }
     if args.feature == "all" || args.feature == "judge" {
         run_judge(client, &mut evidence).await;
@@ -301,14 +298,14 @@ fn read_credentials() -> Result<(String, String)> {
     Ok((username, password))
 }
 
-async fn run_auth_status(client: &mut UbaaClient, evidence: &mut Evidence) {
+async fn run_auth_status(client: &UbaaClient, evidence: &mut Evidence) {
     match client.recover_user_session().await {
         Ok(_) => evidence.pass("auth", "status", None),
         Err(error) => evidence.fail("auth", "status", error.error.code),
     }
 }
 
-async fn run_user(client: &mut UbaaClient, evidence: &mut Evidence, feature: &str) {
+async fn run_user(client: &UbaaClient, evidence: &mut Evidence, feature: &str) {
     if feature != "all" && feature != "user" {
         return;
     }
@@ -318,7 +315,7 @@ async fn run_user(client: &mut UbaaClient, evidence: &mut Evidence, feature: &st
     }
 }
 
-async fn run_schedule(client: &mut UbaaClient, evidence: &mut Evidence, feature: &str) {
+async fn run_schedule(client: &UbaaClient, evidence: &mut Evidence, feature: &str) {
     let terms = match client.schedule_terms().await {
         Ok(result) => {
             evidence.pass("schedule", "terms", Some(result.data.len()));
@@ -407,12 +404,7 @@ fn select_valid_week(weeks: &[Week]) -> Option<i32> {
         .map(|week| week.serial_number)
 }
 
-async fn run_classroom(
-    client: &mut UbaaClient,
-    evidence: &mut Evidence,
-    campus_id: i32,
-    date: &str,
-) {
+async fn run_classroom(client: &UbaaClient, evidence: &mut Evidence, campus_id: i32, date: &str) {
     match client.classroom_search(campus_id, date).await {
         Ok(result) => evidence.pass(
             "classroom",
@@ -423,7 +415,7 @@ async fn run_classroom(
     }
 }
 
-async fn run_spoc(client: &mut UbaaClient, evidence: &mut Evidence) {
+async fn run_spoc(client: &UbaaClient, evidence: &mut Evidence) {
     let result = match client.spoc_assignments_diagnostics().await {
         Ok(result) => {
             evidence.pass_with_fields(
@@ -460,7 +452,7 @@ async fn run_spoc(client: &mut UbaaClient, evidence: &mut Evidence) {
     }
 }
 
-async fn run_judge(client: &mut UbaaClient, evidence: &mut Evidence) {
+async fn run_judge(client: &UbaaClient, evidence: &mut Evidence) {
     match client.judge_assignments_diagnostics(true).await {
         Ok(result) => {
             evidence.pass_with_fields(
@@ -531,7 +523,7 @@ async fn run_judge(client: &mut UbaaClient, evidence: &mut Evidence) {
     }
 }
 
-async fn run_ygdk(client: &mut UbaaClient, evidence: &mut Evidence) {
+async fn run_ygdk(client: &UbaaClient, evidence: &mut Evidence) {
     match client.ygdk_overview().await {
         Ok(result) => evidence.pass("ygdk", "overview", Some(result.data.items.len())),
         Err(error) => evidence.fail("ygdk", "overview", error.error.code),
@@ -542,7 +534,7 @@ async fn run_ygdk(client: &mut UbaaClient, evidence: &mut Evidence) {
     }
 }
 
-async fn run_libbook(client: &mut UbaaClient, evidence: &mut Evidence, date: &str) {
+async fn run_libbook(client: &UbaaClient, evidence: &mut Evidence, date: &str) {
     let mut libraries_failed = false;
     let libraries = match client.libbook_libraries(date).await {
         Ok(result) => {
@@ -608,7 +600,7 @@ async fn run_libbook(client: &mut UbaaClient, evidence: &mut Evidence, date: &st
     }
 }
 
-async fn run_bykc(client: &mut UbaaClient, evidence: &mut Evidence) {
+async fn run_bykc(client: &UbaaClient, evidence: &mut Evidence) {
     match client.bykc_profile().await {
         Ok(_) => evidence.pass("bykc", "profile", None),
         Err(error) => evidence.fail("bykc", "profile", error.error.code),
@@ -644,7 +636,7 @@ async fn run_bykc(client: &mut UbaaClient, evidence: &mut Evidence) {
     }
 }
 
-async fn run_cgyy(client: &mut UbaaClient, evidence: &mut Evidence, date: &str) {
+async fn run_cgyy(client: &UbaaClient, evidence: &mut Evidence, date: &str) {
     let mut sites_failed = false;
     let sites = match client.cgyy_sites().await {
         Ok(result) => {
@@ -718,7 +710,7 @@ fn purpose_source_name(source: ubaa_core::facade::CgyyPurposeSource) -> &'static
     }
 }
 
-async fn run_evaluation(client: &mut UbaaClient, evidence: &mut Evidence) {
+async fn run_evaluation(client: &UbaaClient, evidence: &mut Evidence) {
     match client.evaluation_all().await {
         Ok(result) => {
             let pending = result
@@ -737,7 +729,7 @@ async fn run_evaluation(client: &mut UbaaClient, evidence: &mut Evidence) {
     }
 }
 
-async fn run_health_cloud(client: &mut UbaaClient, evidence: &mut Evidence) {
+async fn run_health_cloud(client: &UbaaClient, evidence: &mut Evidence) {
     let page = match client.health_cloud_page(None).await {
         Ok(result) => result.data,
         Err(error) => {
@@ -761,7 +753,7 @@ async fn run_health_cloud(client: &mut UbaaClient, evidence: &mut Evidence) {
     }
 }
 
-async fn run_ihome(client: &mut UbaaClient, evidence: &mut Evidence) {
+async fn run_ihome(client: &UbaaClient, evidence: &mut Evidence) {
     use ubaa_core::facade::{IhomeQuery, IhomeScope};
     for (scope, label) in [
         (IhomeScope::Public, "public"),
@@ -809,7 +801,7 @@ async fn run_ihome(client: &mut UbaaClient, evidence: &mut Evidence) {
     }
 }
 
-async fn run_campus(client: &mut UbaaClient, evidence: &mut Evidence, feature: &str) {
+async fn run_campus(client: &UbaaClient, evidence: &mut Evidence, feature: &str) {
     if matches!(feature, "all" | "portal") {
         match client.portal_profile().await {
             Ok(_) => evidence.pass("portal", "profile", None),
@@ -861,7 +853,7 @@ fn campus_metric<T>(
     }
 }
 
-async fn run_finance(client: &mut UbaaClient, evidence: &mut Evidence) {
+async fn run_finance(client: &UbaaClient, evidence: &mut Evidence) {
     match client.finance_incomes().await {
         Ok(v) => evidence.pass("finance", "incomes", Some(v.data.entries.len())),
         Err(e) => evidence.fail("finance", "incomes", e.error.code),

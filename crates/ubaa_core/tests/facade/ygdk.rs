@@ -21,7 +21,7 @@ fn ygdk_submit_expected_route_mismatch_is_rejected_before_http() {
         .unwrap();
     let direct_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_calls = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         CountingTransport(direct_calls.clone()),
         CountingTransport(webvpn_calls.clone()),
         store,
@@ -60,7 +60,7 @@ fn ygdk_invalid_input_is_rejected_before_auto_probe_or_http() {
     let _ = std::fs::remove_dir_all(&root);
     let probe_calls = Arc::new(AtomicUsize::new(0));
     let http_calls = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         CountingTransport(http_calls.clone()),
         CountingTransport(http_calls.clone()),
         FileSessionStore::new(&root).unwrap(),
@@ -116,7 +116,7 @@ fn ygdk_caller_pinned_readback_ignores_current_auto_route_without_fallback() {
     let direct_calls = Arc::new(AtomicUsize::new(0));
     let webvpn_calls = Arc::new(AtomicUsize::new(0));
     let probe_calls = Arc::new(AtomicUsize::new(0));
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         TaggedTransport {
             calls: direct_calls.clone(),
             status: 500,
@@ -130,14 +130,12 @@ fn ygdk_caller_pinned_readback_ignores_current_auto_route_without_fallback() {
         CountingProbe(probe_calls.clone()),
     )
     .unwrap();
-    let current = client
-        .resolve_route_for_feature(ReadonlyFeature::Ygdk)
-        .expect("Auto 路线应可解析");
-    assert_eq!(current.mode, ConnectionMode::Direct);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
+    let current = runtime.block_on(client.resolve_route_for_feature(ReadonlyFeature::Ygdk));
+    assert_eq!(current.mode, ConnectionMode::Direct);
 
     let overview = runtime
         .block_on(client.ygdk_overview_on_route(ConnectionMode::Direct))

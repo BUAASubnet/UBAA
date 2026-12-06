@@ -74,7 +74,7 @@ default = "{policy}"
     .unwrap()
     .save(&root)
     .unwrap();
-    let mut client = ubaa_core::facade::testing::with_routing_in_config_directory(
+    let client = ubaa_core::facade::testing::with_routing_in_config_directory(
         transport.clone(),
         transport.clone(),
         &root,
@@ -90,7 +90,7 @@ default = "{policy}"
 
 #[tokio::test]
 async fn 作废的准备不能撤销继任登录的身份票据() {
-    let (mut client, _) = 客户端("direct").await;
+    let (client, _) = 客户端("direct").await;
     let control = client.interactive_login_cancellation();
     let queued = control.begin("fixture-b").unwrap();
     let current = control.begin("fixture-a").unwrap();
@@ -140,9 +140,9 @@ async fn 并发消费同一身份票据只成功一次() {
 async fn 同代派生401撤销父已取身份能力() {
     tokio::time::timeout(test_timeout::TEST_HANG_TIMEOUT, async {
         for route in ["direct", "webvpn"] {
-            let (mut parent, transport) = 客户端(route).await;
+            let (parent, transport) = 客户端(route).await;
             let old = parent.take_verified_login_identity().unwrap();
-            let mut child = parent.fork_parallel_readonly().unwrap();
+            let child = parent.fork_parallel_readonly().unwrap();
             let gate = Arc::new(Gate::default());
             *transport.status.lock().unwrap() = 401;
             *transport.gate.lock().unwrap() = Some(gate.clone());
@@ -171,8 +171,8 @@ async fn 同代派生401撤销父已取身份能力() {
 #[tokio::test]
 async fn 同代派生401撤销父未取身份能力() {
     for route in ["direct", "webvpn"] {
-        let (mut parent, transport) = 客户端(route).await;
-        let mut child = parent.fork_parallel_readonly().unwrap();
+        let (parent, transport) = 客户端(route).await;
+        let child = parent.fork_parallel_readonly().unwrap();
         *transport.status.lock().unwrap() = 401;
         let error = child
             .recover_required_session(ReadonlyFeature::Schedule)
@@ -190,13 +190,13 @@ async fn 同代派生401撤销父未取身份能力() {
 async fn 正常刷新和临时503保留已取与未取能力() {
     for route in ["direct", "webvpn"] {
         for taken in [false, true] {
-            let (mut parent, transport) = 客户端(route).await;
+            let (parent, transport) = 客户端(route).await;
             let old = taken.then(|| parent.take_verified_login_identity().unwrap());
             parent
                 .recover_required_session(ReadonlyFeature::Schedule)
                 .await
                 .unwrap();
-            let mut child = parent.fork_parallel_readonly().unwrap();
+            let child = parent.fork_parallel_readonly().unwrap();
             child
                 .recover_required_session(ReadonlyFeature::Schedule)
                 .await
@@ -218,9 +218,9 @@ async fn 正常刷新和临时503保留已取与未取能力() {
 async fn 旧派生在途401不撤销重登能力或新读取归属() {
     for route in ["direct", "webvpn"] {
         for logout in [false, true] {
-            let (mut parent, transport) = 客户端(route).await;
+            let (parent, transport) = 客户端(route).await;
             let old = parent.take_verified_login_identity().unwrap();
-            let mut child = parent.fork_parallel_readonly().unwrap();
+            let child = parent.fork_parallel_readonly().unwrap();
             let gate = Arc::new(Gate::default());
             *transport.status.lock().unwrap() = 401;
             *transport.gate.lock().unwrap() = Some(gate.clone());
@@ -238,7 +238,7 @@ async fn 旧派生在途401不撤销重登能力或新读取归属() {
                 LoginReadiness::AllReady
             );
             let fresh = parent.take_verified_login_identity().unwrap();
-            let mut fresh_child = parent.fork_parallel_readonly().unwrap();
+            let fresh_child = parent.fork_parallel_readonly().unwrap();
             gate.finish.notify_one();
             assert_eq!(
                 pending.await.unwrap_err().error.code,
@@ -247,9 +247,7 @@ async fn 旧派生在途401不撤销重登能力或新读取归属() {
             assert!(parent.validate_login_identity(&old).is_err());
             assert_eq!(parent.validate_login_identity(&fresh).unwrap(), "fixture-a");
             assert!(
-                fresh_child
-                    .synchronize_parallel_readonly(&mut parent)
-                    .unwrap(),
+                fresh_child.synchronize_parallel_readonly(&parent).unwrap(),
                 "旧响应不得清除新父功能代次"
             );
             fresh_child
@@ -263,9 +261,9 @@ async fn 旧派生在途401不撤销重登能力或新读取归属() {
 #[tokio::test]
 async fn 并行兄弟同代失效会拒绝兄弟交付() {
     for route in ["direct", "webvpn"] {
-        let (mut parent, transport) = 客户端(route).await;
-        let mut first = parent.fork_parallel_readonly().unwrap();
-        let mut second = parent.fork_parallel_readonly().unwrap();
+        let (parent, transport) = 客户端(route).await;
+        let first = parent.fork_parallel_readonly().unwrap();
+        let second = parent.fork_parallel_readonly().unwrap();
         *transport.status.lock().unwrap() = 401;
         assert_eq!(
             first
@@ -292,9 +290,9 @@ async fn 并行兄弟同代失效会拒绝兄弟交付() {
 
 #[tokio::test]
 async fn 普通子句柄释放保留父能力且拒绝公开嵌套派生() {
-    let (mut parent, _) = 客户端("direct").await;
+    let (parent, _) = 客户端("direct").await;
     let old = parent.take_verified_login_identity().unwrap();
-    let mut child = parent.fork_parallel_readonly().unwrap();
+    let child = parent.fork_parallel_readonly().unwrap();
     assert!(child.fork_parallel_readonly().is_err());
     assert!(child.logout().await.is_err());
     drop(child);
@@ -304,9 +302,9 @@ async fn 普通子句柄释放保留父能力且拒绝公开嵌套派生() {
 #[tokio::test]
 async fn 子恢复取消或到期不扩大为共享认证撤销() {
     for cancelled in [true, false] {
-        let (mut parent, transport) = 客户端("direct").await;
+        let (parent, transport) = 客户端("direct").await;
         let old = parent.take_verified_login_identity().unwrap();
-        let mut child = parent.fork_parallel_readonly().unwrap();
+        let child = parent.fork_parallel_readonly().unwrap();
         let gate = Arc::new(Gate::default());
         *transport.gate.lock().unwrap() = Some(gate.clone());
         let control = RequiredRecoveryControl::new(Duration::from_secs(2)).unwrap();
@@ -336,13 +334,13 @@ async fn 子恢复取消或到期不扩大为共享认证撤销() {
 #[tokio::test]
 async fn 首页校验复用拒绝派生撤销和外部身份更新() {
     for route in ["direct", "webvpn"] {
-        let (mut parent, transport, root) = 客户端和目录(route).await;
+        let (parent, transport, root) = 客户端和目录(route).await;
         parent.begin_read_recovery_batch();
         parent
             .recover_required_session(ReadonlyFeature::Schedule)
             .await
             .unwrap();
-        let mut child = parent.fork_parallel_readonly().unwrap();
+        let child = parent.fork_parallel_readonly().unwrap();
         *transport.status.lock().unwrap() = 401;
         let validated = transport.validations.load(Ordering::SeqCst);
         child
@@ -373,7 +371,7 @@ async fn 首页校验复用拒绝派生撤销和外部身份更新() {
 
         *transport.status.lock().unwrap() = 200;
         parent.login(输入()).await.unwrap();
-        let mut child = parent.fork_parallel_readonly().unwrap();
+        let child = parent.fork_parallel_readonly().unwrap();
         child
             .recover_required_session(ReadonlyFeature::Schedule)
             .await
@@ -396,9 +394,9 @@ async fn 首页校验复用拒绝派生撤销和外部身份更新() {
 #[tokio::test]
 async fn 首页批次内多个读组并行时只取票验票一次() {
     for route in ["direct", "webvpn"] {
-        let (mut parent, transport) = 客户端(route).await;
-        let mut first = parent.fork_parallel_readonly().unwrap();
-        let mut second = parent.fork_parallel_readonly().unwrap();
+        let (parent, transport) = 客户端(route).await;
+        let first = parent.fork_parallel_readonly().unwrap();
+        let second = parent.fork_parallel_readonly().unwrap();
         let batch = parent.begin_read_recovery_batch();
         let validated = transport.validations.load(Ordering::SeqCst);
         let gate = Arc::new(Gate::default());
@@ -441,8 +439,8 @@ async fn 首页批次内多个读组并行时只取票验票一次() {
 #[tokio::test]
 async fn 在途校验不能回填已作废或继任首页批次() {
     for replace_batch in [false, true] {
-        let (mut parent, transport) = 客户端("direct").await;
-        let mut child = parent.fork_parallel_readonly().unwrap();
+        let (parent, transport) = 客户端("direct").await;
+        let child = parent.fork_parallel_readonly().unwrap();
         let batch = parent.begin_read_recovery_batch();
         let gate = Arc::new(Gate::default());
         *transport.gate.lock().unwrap() = Some(gate.clone());
@@ -474,13 +472,13 @@ async fn 在途校验不能回填已作废或继任首页批次() {
 
 #[tokio::test]
 async fn 首页校验复用在重新登录和路线变化后重新取身份() {
-    let (mut client, transport) = 客户端("direct").await;
+    let (client, transport) = 客户端("direct").await;
     client.begin_read_recovery_batch();
     client
         .recover_required_session(ReadonlyFeature::Schedule)
         .await
         .unwrap();
-    let mut old_login = client.fork_parallel_readonly().unwrap();
+    let old_login = client.fork_parallel_readonly().unwrap();
     client.login(输入()).await.unwrap();
     *transport.status.lock().unwrap() = 503;
     assert_eq!(
@@ -503,10 +501,11 @@ async fn 首页校验复用在重新登录和路线变化后重新取身份() {
         .recover_required_session(ReadonlyFeature::Schedule)
         .await
         .unwrap();
-    let mut old_policy = client.fork_parallel_readonly().unwrap();
-    client
-        .set_default_route_policy(ubaa_core::facade::RoutePolicy::WebVpn)
-        .unwrap();
+    let old_policy = client.fork_parallel_readonly().unwrap();
+    ubaa_core::facade::testing::set_route_pin(
+        &client,
+        Some(ubaa_core::facade::ConnectionMode::WebVpn),
+    );
     *transport.status.lock().unwrap() = 503;
     assert_eq!(
         old_policy
@@ -528,7 +527,7 @@ async fn 首页校验复用在重新登录和路线变化后重新取身份() {
         .recover_required_session(ReadonlyFeature::Schedule)
         .await
         .unwrap();
-    let mut old_logout = client.fork_parallel_readonly().unwrap();
+    let old_logout = client.fork_parallel_readonly().unwrap();
     client.logout().await.unwrap();
     *transport.status.lock().unwrap() = 401;
     let validated = transport.validations.load(Ordering::SeqCst);

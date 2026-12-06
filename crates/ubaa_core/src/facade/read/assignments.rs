@@ -15,14 +15,14 @@ impl UbaaClient {
     /// # Errors
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
-    pub async fn signin_today(&mut self) -> RoutedResult<Vec<SigninClass>> {
+    pub async fn signin_today(&self) -> RoutedResult<Vec<SigninClass>> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Signin))
             .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::signin::get_today(self.runtime_for(resolution.mode)).await
+            crate::features::signin::get_today(&mut self.runtime_for(resolution.mode)).await
         );
         self.finish_routed(resolution, result)
     }
@@ -31,7 +31,7 @@ impl UbaaClient {
     ///
     /// # Errors
     /// 课程安排标识、时间偏移、路线、会话或上游响应无效时返回错误。
-    pub async fn signin_qr(&mut self, course_id: &str, offset_ms: u32) -> RoutedResult<SigninQr> {
+    pub async fn signin_qr(&self, course_id: &str, offset_ms: u32) -> RoutedResult<SigninQr> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Signin))
             .await?;
@@ -39,7 +39,7 @@ impl UbaaClient {
             self,
             resolution,
             crate::features::signin::get_qr(
-                self.runtime_for(resolution.mode),
+                &mut self.runtime_for(resolution.mode),
                 course_id,
                 offset_ms
             )
@@ -53,14 +53,14 @@ impl UbaaClient {
     /// # Errors
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
-    pub async fn spoc_assignments(&mut self) -> RoutedResult<SpocAssignments> {
+    pub async fn spoc_assignments(&self) -> RoutedResult<SpocAssignments> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))
             .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::spoc::get_assignments(self.runtime_for(resolution.mode)).await
+            crate::features::spoc::get_assignments(&mut self.runtime_for(resolution.mode)).await
         );
         self.finish_routed(resolution, result)
     }
@@ -70,17 +70,17 @@ impl UbaaClient {
     /// # Errors
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
-    pub async fn spoc_assignments_diagnostics(
-        &mut self,
-    ) -> RoutedResult<SpocAssignmentsDiagnostics> {
+    pub async fn spoc_assignments_diagnostics(&self) -> RoutedResult<SpocAssignmentsDiagnostics> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))
             .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::spoc::get_assignments_diagnostics(self.runtime_for(resolution.mode))
-                .await
+            crate::features::spoc::get_assignments_diagnostics(
+                &mut self.runtime_for(resolution.mode),
+            )
+            .await
         );
         self.finish_routed(resolution, result)
     }
@@ -90,10 +90,7 @@ impl UbaaClient {
     /// # Errors
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
-    pub async fn spoc_assignment(
-        &mut self,
-        assignment_id: &str,
-    ) -> RoutedResult<SpocAssignmentDetail> {
+    pub async fn spoc_assignment(&self, assignment_id: &str) -> RoutedResult<SpocAssignmentDetail> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))
             .await?;
@@ -101,7 +98,7 @@ impl UbaaClient {
             self,
             resolution,
             crate::features::spoc::get_assignment_detail(
-                self.runtime_for(resolution.mode),
+                &mut self.runtime_for(resolution.mode),
                 assignment_id,
             )
             .await
@@ -115,7 +112,7 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn judge_assignments(
-        &mut self,
+        &self,
         include_expired: bool,
     ) -> RoutedResult<Vec<JudgeAssignmentSummary>> {
         let resolution = self
@@ -125,7 +122,7 @@ impl UbaaClient {
             self,
             resolution,
             crate::features::judge::get_assignments(
-                self.runtime_for(resolution.mode),
+                &mut self.runtime_for(resolution.mode),
                 include_expired,
             )
             .await
@@ -139,7 +136,7 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn judge_assignments_diagnostics(
-        &mut self,
+        &self,
         include_expired: bool,
     ) -> RoutedResult<JudgeAssignmentsDiagnostics> {
         let resolution = self
@@ -149,7 +146,7 @@ impl UbaaClient {
             self,
             resolution,
             crate::features::judge::get_assignments_diagnostics(
-                self.runtime_for(resolution.mode),
+                &mut self.runtime_for(resolution.mode),
                 include_expired,
             )
             .await
@@ -163,7 +160,7 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn judge_assignment(
-        &mut self,
+        &self,
         course_id: &str,
         assignment_id: &str,
     ) -> RoutedResult<JudgeAssignmentDetail> {
@@ -174,7 +171,7 @@ impl UbaaClient {
             self,
             resolution,
             crate::features::judge::get_assignment_detail(
-                self.runtime_for(resolution.mode),
+                &mut self.runtime_for(resolution.mode),
                 course_id,
                 assignment_id,
             )
@@ -189,7 +186,7 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn judge_assignment_details(
-        &mut self,
+        &self,
         keys: &[JudgeAssignmentKey],
     ) -> RoutedResult<Vec<JudgeAssignmentDetail>> {
         let resolution = self
@@ -198,8 +195,11 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::judge::get_assignment_details(self.runtime_for(resolution.mode), keys)
-                .await
+            crate::features::judge::get_assignment_details(
+                &mut self.runtime_for(resolution.mode),
+                keys,
+            )
+            .await
         );
         self.finish_routed(resolution, result)
     }

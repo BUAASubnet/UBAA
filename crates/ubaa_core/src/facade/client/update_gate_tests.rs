@@ -148,7 +148,7 @@ async fn 门控拒绝学校发送与路由探测并保留本机缓存日程和�
         gui.enter_basic().unwrap();
         assert_eq!(
             client
-                .direct_runtime
+                .runtime_for(ConnectionMode::Direct)
                 .request(HttpRequest::get(url))
                 .await
                 .unwrap()
@@ -165,7 +165,7 @@ async fn 门控读锁超时放行学校请求且不删除已保存门控() {
     let root = directory();
     {
         let school = School::default();
-        let mut client = UbaaClient::with_routing(
+        let client = UbaaClient::with_routing(
             school.clone(),
             school.clone(),
             FileSessionStore::new(&root).unwrap(),
@@ -199,7 +199,10 @@ async fn 门控读锁超时放行学校请求且不删除已保存门控() {
             }
             assert_eq!(gui.snapshot().unwrap().consent, consent);
             lock.execute_batch("BEGIN EXCLUSIVE").unwrap();
-            let response = client.direct_runtime.request(HttpRequest::get(url)).await;
+            let response = client
+                .runtime_for(ConnectionMode::Direct)
+                .request(HttpRequest::get(url))
+                .await;
             lock.execute_batch("ROLLBACK").unwrap();
             assert_eq!(response.unwrap().status, 503);
             assert_eq!(school.0.load(Ordering::SeqCst), index + 1);
@@ -258,7 +261,7 @@ async fn 独立进程短暂持锁时打开安装服务仍保留命令门控() {
         let command = open_installation(&root, service_config(), Surface::Command, 1);
         assert!(holder.wait().unwrap().success());
         assert!(line.contains("安装数据库已持锁"));
-        let mut client = UbaaClient::open(&root).unwrap();
+        let client = UbaaClient::open(&root).unwrap();
         client.bind_app_service(Arc::new(
             command.expect("暂时争用不能导致命令模式丢失安装服务"),
         ));
@@ -276,7 +279,7 @@ async fn assert_runtime_gate(client: &mut UbaaClient, school: &School, url: &str
         assert!(!error.retryable);
     };
     let observed = client.observe_write_boundary();
-    let runtime = &mut client.direct_runtime;
+    let mut runtime = client.runtime_for(ConnectionMode::Direct);
     expected(runtime.request(HttpRequest::get(url)).await.unwrap_err());
     expected(
         runtime

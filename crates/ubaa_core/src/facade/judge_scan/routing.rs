@@ -38,7 +38,7 @@ impl BatchData {
 }
 impl UbaaClient {
     pub(super) async fn read_judge_batch(
-        &mut self,
+        &self,
         resolution: RouteResolution,
         course: &Course,
         assignment: Option<&Assignment>,
@@ -55,10 +55,12 @@ impl UbaaClient {
                     .take()
                     .filter(|value| value.matches(resolution.mode, assignment))
                 {
-                    prepared.finish(self.runtime_for(resolution.mode)).await
+                    prepared
+                        .finish(&mut self.runtime_for(resolution.mode))
+                        .await
                 } else {
                     scan::detail(
-                        self.runtime_for(resolution.mode),
+                        &mut self.runtime_for(resolution.mode),
                         assignment,
                         &mut activated,
                         force_fresh,
@@ -73,7 +75,7 @@ impl UbaaClient {
                 }
             } else {
                 let read = scan::assignments(
-                    self.runtime_for(resolution.mode),
+                    &mut self.runtime_for(resolution.mode),
                     course,
                     &mut activated,
                     force_fresh,

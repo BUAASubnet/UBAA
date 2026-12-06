@@ -160,6 +160,10 @@ pub trait HttpTransport: Send + Sync {
     async fn execute_with_fast_connect(&self, request: HttpRequest) -> Result<HttpResponse> {
         self.execute(request).await
     }
+    /// 写入专用单发通道（`reqwest::retry::never()`），禁止自动重发。
+    async fn execute_write(&self, request: HttpRequest) -> Result<HttpResponse> {
+        self.execute(request).await
+    }
     /// 上传只发送一次，并以有界缓冲读取文件区间。
     async fn upload(
         &self,

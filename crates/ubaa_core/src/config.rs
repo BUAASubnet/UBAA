@@ -2,12 +2,21 @@
 #![allow(clippy::missing_errors_doc)]
 
 use serde::Deserialize;
-use std::fs::{File, OpenOptions};
-use std::io::{Read, Write};
-use std::path::{Path, PathBuf};
+#[cfg(any(test, feature = "test-contract"))]
+use std::fs::File;
+use std::fs::OpenOptions;
+use std::io::Read;
+#[cfg(feature = "test-contract")]
+use std::io::Write;
+use std::path::Path;
+#[cfg(feature = "test-contract")]
+use std::path::PathBuf;
+#[cfg(feature = "test-contract")]
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::domain::{ReadonlyFeature, RoutePolicy};
+#[cfg(any(test, feature = "test-contract"))]
+use crate::domain::ReadonlyFeature;
+use crate::domain::RoutePolicy;
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 
 /// 已解析的路由配置，不包含账号、Cookie 或登录状态。
@@ -170,6 +179,7 @@ impl RouteConfig {
     }
 
     /// 序列化稳定且不含秘密信息的配置结构。
+    #[cfg(any(test, feature = "test-contract"))]
     #[must_use]
     pub fn to_toml(&self) -> String {
         let mut output = format!(
@@ -194,15 +204,8 @@ impl RouteConfig {
         self.features = FeaturePolicies::default();
     }
 
-    pub(crate) fn has_same_effective_routes(&self, other: &Self) -> bool {
-        self.default == other.default
-            && self
-                .explicit_feature_policies()
-                .into_iter()
-                .all(|(feature, _)| self.feature(feature) == other.feature(feature))
-    }
-
     /// 原子写入不含秘密信息的配置文件；在支持的平台上仅授予所有者权限。
+    #[cfg(feature = "test-contract")]
     pub fn save(&self, config_dir: impl AsRef<Path>) -> Result<PathBuf> {
         let dir = config_dir.as_ref();
         std::fs::create_dir_all(dir).map_err(|_| invalid_config())?;
@@ -239,6 +242,7 @@ impl RouteConfig {
     }
 
     /// 返回功能的配置策略，未配置时回退到默认策略。
+    #[cfg(any(test, feature = "test-contract"))]
     #[must_use]
     pub fn feature(&self, feature: ReadonlyFeature) -> RoutePolicy {
         match feature {
@@ -265,6 +269,7 @@ impl RouteConfig {
         .unwrap_or(self.default)
     }
 
+    #[cfg(any(test, feature = "test-contract"))]
     fn explicit_feature_policies(&self) -> [(ReadonlyFeature, Option<RoutePolicy>); 19] {
         [
             (ReadonlyFeature::Portal, self.features.portal),
@@ -336,6 +341,7 @@ pub(crate) fn restrict_config_directory(dir: &Path) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "test-contract")]
 fn create_temporary_config(dir: &Path) -> Result<(PathBuf, File)> {
     static NEXT_TEMPORARY: AtomicU64 = AtomicU64::new(0);
 
@@ -366,6 +372,7 @@ fn create_temporary_config(dir: &Path) -> Result<(PathBuf, File)> {
     Err(invalid_config())
 }
 
+#[cfg(feature = "test-contract")]
 fn remove_temporary_config(path: &Path) {
     let _ = std::fs::remove_file(path);
 }
@@ -380,6 +387,7 @@ pub(crate) fn restrict_file_creation(options: &mut OpenOptions) {
     let _ = options;
 }
 
+#[cfg(feature = "test-contract")]
 fn restrict_open_file(file: &File) -> Result<()> {
     #[cfg(unix)]
     {
@@ -413,6 +421,7 @@ fn prevent_symlink_following(options: &mut OpenOptions) {
     let _ = options;
 }
 
+#[cfg(any(test, feature = "test-contract"))]
 fn sync_config_directory(dir: &Path) -> Result<()> {
     #[cfg(unix)]
     {
@@ -448,6 +457,7 @@ mod platform_safety_tests {
     }
 }
 
+#[cfg(any(test, feature = "test-contract"))]
 fn policy_name(policy: RoutePolicy) -> &'static str {
     match policy {
         RoutePolicy::Auto => "auto",
@@ -473,6 +483,7 @@ impl FeatureRouteConfig {
     };
 
     /// 返回只读功能有证据支持的初始矩阵行。
+    #[cfg(test)]
     #[must_use]
     pub const fn for_feature(_feature: ReadonlyFeature) -> Self {
         Self::SAFE_DEFAULT

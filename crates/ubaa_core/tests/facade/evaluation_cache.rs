@@ -147,7 +147,7 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
 #[test]
 fn 评教持久快照剥离资格且部分失败不清空旧课程() {
     let root = test_root("evaluation-cache");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

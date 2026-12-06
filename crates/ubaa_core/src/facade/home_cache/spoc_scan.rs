@@ -96,10 +96,19 @@ impl SpocScan {
         mut page: scan::Page,
     ) -> Result<Option<CachePublication>, OfflineReadError> {
         let mut publication = None;
-        for row in &page.data.assignments {
-            if !self.seen.insert(row.assignment_id.clone()) {
-                page.complete = false;
-            }
+        let before_len = page.data.assignments.len();
+        let seen = &mut self.seen;
+        page.data
+            .assignments
+            .retain(|row| seen.insert(row.assignment_id.clone()));
+        let deduped = before_len.saturating_sub(page.data.assignments.len());
+        if deduped > 0 {
+            tracing::warn!(
+                target: "ubaa::spoc::scan",
+                page = self.next_page,
+                deduplicated_count = deduped,
+                "SPOC 分页去重重复 assignment_id"
+            );
         }
         self.complete &= page.complete;
         let page_number = self.next_page;
@@ -205,7 +214,7 @@ impl SpocScan {
 }
 impl UbaaClient {
     pub(super) async fn refresh_spoc_scan(
-        &mut self,
+        &self,
         cache: &OfflineCache,
     ) -> Result<HomeRefresh, OfflineReadError> {
         let mut plan = self.begin_spoc_scan(Some(cache), None).await?;
@@ -223,7 +232,7 @@ impl UbaaClient {
     /// # Errors
     /// 身份、已退出仓库、所需会话或参数错误不创建计划。
     pub async fn begin_spoc_scan(
-        &mut self,
+        &self,
         cache: Option<&OfflineCache>,
         expected_identity: Option<&str>,
     ) -> Result<SpocScan, OfflineReadError> {
@@ -231,7 +240,7 @@ impl UbaaClient {
             .await
     }
     async fn begin_spoc_scan_with_ticket(
-        &mut self,
+        &self,
         cache: Option<&OfflineCache>,
         expected_identity: Option<&str>,
         ticket: Option<CacheReadTicket>,
@@ -278,7 +287,7 @@ impl UbaaClient {
             online_routes: Vec::new(),
             owner: Arc::downgrade(&owner),
             generation: owner.lifecycle_generation(),
-            route_generation: self.route_generation,
+            route_generation: self.route_generation.load(Ordering::Acquire),
             cancellation: SpocScanCancellation(Arc::new(AtomicBool::new(false))),
             cache: cache.cloned(),
             ticket: None,
@@ -310,19 +319,19 @@ impl UbaaClient {
         }
         Ok(plan)
     }
-    fn validate_spoc_owner(&mut self, plan: &SpocScan) -> Result<(), OfflineReadError> {
+    fn validate_spoc_owner(&self, plan: &SpocScan) -> Result<(), OfflineReadError> {
         self.guard_latest_routed().map_err(OfflineReadError::Read)?;
         let owner = self.runtime_for(plan.resolution.mode).feature_state();
         if plan.cancellation.0.load(Ordering::Acquire)
             || !Weak::ptr_eq(&Arc::downgrade(&owner), &plan.owner)
             || owner.lifecycle_generation() != plan.generation
-            || self.route_generation != plan.route_generation
+            || self.route_generation.load(Ordering::Acquire) != plan.route_generation
         {
             return Err(OfflineReadError::Cache(CacheError::Superseded));
         }
         Ok(())
     }
-    fn validate_spoc_scan(&mut self, plan: &mut SpocScan) -> Result<(), OfflineReadError> {
+    fn validate_spoc_scan(&self, plan: &mut SpocScan) -> Result<(), OfflineReadError> {
         self.validate_spoc_owner(plan)?;
         if plan.finished {
             return Err(OfflineReadError::Cache(CacheError::Superseded));
@@ -342,7 +351,7 @@ impl UbaaClient {
     /// # Errors
     /// 请求失败、明确范围错配或生命周期改变终止当前计划，禁止跳页和迟到回写。
     pub async fn next_spoc_scan(
-        &mut self,
+        &self,
         plan: &mut SpocScan,
     ) -> Result<SpocScanBatch, OfflineReadError> {
         plan.online_route = None;
@@ -360,7 +369,7 @@ impl UbaaClient {
         }
         result
     }
-    fn rebind_spoc_route(&mut self, plan: &mut SpocScan, resolution: RouteResolution) {
+    fn rebind_spoc_route(&self, plan: &mut SpocScan, resolution: RouteResolution) {
         if plan.resolution.mode != resolution.mode {
             let owner = self.runtime_for(resolution.mode).feature_state();
             plan.owner = Arc::downgrade(&owner);
@@ -372,7 +381,7 @@ impl UbaaClient {
         plan.resolution = resolution;
     }
     async fn advance_spoc_scan(
-        &mut self,
+        &self,
         plan: &mut SpocScan,
     ) -> Result<SpocScanBatch, OfflineReadError> {
         self.validate_spoc_scan(plan)?;
@@ -387,7 +396,7 @@ impl UbaaClient {
                 let (resolution, result) = crate::facade::routing::read_with_fallback!(
                     self,
                     resolution,
-                    scan::term(self.runtime_for(resolution.mode)).await
+                    scan::term(&mut self.runtime_for(resolution.mode)).await
                 );
                 self.rebind_spoc_route(plan, resolution);
                 plan.data = self
@@ -403,7 +412,8 @@ impl UbaaClient {
                 let (resolution, result) = crate::facade::routing::read_with_fallback!(
                     self,
                     resolution,
-                    scan::courses(self.runtime_for(resolution.mode), &plan.data.term_code).await
+                    scan::courses(&mut self.runtime_for(resolution.mode), &plan.data.term_code)
+                        .await
                 );
                 self.rebind_spoc_route(plan, resolution);
                 match self.finish_routed(plan.resolution, result) {
@@ -429,7 +439,7 @@ impl UbaaClient {
                     self,
                     resolution,
                     scan::page(
-                        self.runtime_for(resolution.mode),
+                        &mut self.runtime_for(resolution.mode),
                         &plan.data,
                         plan.next_page,
                         &plan.courses,

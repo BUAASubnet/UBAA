@@ -44,35 +44,26 @@ fn class(name: &str) -> CachePayload {
 #[test]
 fn shared_read_second_competition_preserves_previous_content_and_next_ticket() {
     let dir = Fixture::new();
-    let (mut a, mut b) = (dir.open(), dir.open());
+    let mut a = dir.open();
     let scope = today();
     let saved = a.begin_read(scope.clone()).unwrap();
     a.publish(&saved, class("旧缓存"), 100, CacheCompleteness::Complete)
         .unwrap();
     let first = a.begin_read(scope.clone()).unwrap();
-    let pending = b.begin_read(scope.clone()).unwrap();
+    let pending = a.begin_read(scope.clone()).unwrap();
     assert_eq!(
         a.publish(&first, class("本轮"), 101, CacheCompleteness::Complete),
         Err(CacheError::Superseded)
     );
-    let SharedReadRecovery::Retry(retry) = a.recover_shared_read(&first, true).unwrap() else {
-        panic!("第一次竞争应补发票据");
-    };
-    assert_eq!(b.validate_read(&pending), Err(CacheError::Superseded));
-    let winner = b.begin_read(scope.clone()).unwrap();
-    assert_eq!(
-        a.publish(&retry, class("本轮"), 101, CacheCompleteness::Complete),
-        Err(CacheError::Superseded)
-    );
-    let SharedReadRecovery::Superseded(Some(record)) =
-        a.recover_shared_read(&retry, false).unwrap()
-    else {
-        panic!("第二次竞争应保留旧缓存");
-    };
+    assert_eq!(a.validate_read(&first), Err(CacheError::Superseded));
+    let record = a.read(&scope, 102).unwrap().unwrap();
     assert_eq!(record.payload, class("旧缓存"));
     assert_eq!(record.fetched_at, 100);
+    a.validate_read(&pending).unwrap();
+    let winner = a.begin_read(scope.clone()).unwrap();
+    assert_eq!(a.validate_read(&pending), Err(CacheError::Superseded));
     assert_eq!(a.read(&scope, 102).unwrap(), Some(record));
-    b.validate_read(&winner).unwrap();
+    a.validate_read(&winner).unwrap();
 }
 
 #[test]

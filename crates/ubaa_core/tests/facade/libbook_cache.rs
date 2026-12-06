@@ -253,7 +253,7 @@ fn check_bookings(
 #[test]
 fn 图书馆缓存重读保留逐日时段且旧详情不扩张序列化() {
     let root = test_root("libbook-schedule-cache");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     transport.mode.store(5, Ordering::SeqCst);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -294,7 +294,7 @@ fn 图书馆缓存重读保留逐日时段且旧详情不扩张序列化() {
 #[tokio::test]
 async fn 图书馆楼馆分区座位区分在线离线部分和合法空结果() {
     let root = test_root("libbook-list-completeness");
-    let (mut client, cache, transport) = setup(&root);
+    let (client, cache, transport) = setup(&root);
     for (query, id, expected_empty) in [
         (
             LibBookCacheQuery::Libraries {
@@ -399,7 +399,7 @@ async fn 图书馆楼馆分区座位区分在线离线部分和合法空结果()
 #[tokio::test]
 async fn 普通图书馆列表区分异常形状与显式空数组() {
     let root = test_root("libbook-list-shape");
-    let (mut client, _, transport) = setup(&root);
+    let (client, _, transport) = setup(&root);
     for mode in [4, 6, 7, 0] {
         transport.mode.store(mode, Ordering::SeqCst);
         let results = [
