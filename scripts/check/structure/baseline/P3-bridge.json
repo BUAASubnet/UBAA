@@ -417,6 +417,7 @@
     "agenda/sync.dart": {
       "abstract class BridgeAgendaSyncScope implements RustOpaqueInterface": [],
       "abstract class BridgeAgendaSyncService implements RustOpaqueInterface": [
+        "BridgeAgendaSyncPhase phase ()",
         "static Future<BridgeAgendaSyncService> open ({required BridgeAgendaStore agenda, required String configDir})"
       ],
       "class BridgeAgendaSyncError implements FrbException": [
@@ -434,6 +435,15 @@
         "pull",
         "push",
         "createConfirmed"
+      ],
+      "enum BridgeAgendaSyncPhase": [
+        "idle",
+        "connecting",
+        "locating",
+        "creatingDirectory",
+        "downloading",
+        "uploading",
+        "verifying"
       ],
       "enum BridgeAgendaSyncStatus": [
         "upToDate",
@@ -4065,5 +4075,5 @@
       ]
     }
   },
-  "version": 100
+  "version": 101
 }
