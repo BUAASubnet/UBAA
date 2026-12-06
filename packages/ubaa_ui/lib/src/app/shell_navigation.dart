@@ -84,6 +84,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
 
   void _openHomeNavigation(FeatureReadNavigation target) {
     final page = _readPageKeys[target.feature]?.currentState;
+    _readDepths[target.feature] = 1;
     _changeNavigation(() {
       _openedFeature = target.feature;
       if (page == null) _pendingHomeTarget = target;
@@ -168,11 +169,10 @@ extension UbaaShellNavigation on _UbaaMainShellState {
         _openedFeature != null ||
         _hubPage != null ||
         (_utilityPage != null && !(wide && _utilityPage == '关于'));
-    final ephemeralOpen = secondaryOpen && _openedFeature == null;
+    final ephemeralOpen =
+        _hubPage != null ||
+        (_utilityPage != null && !(wide && _utilityPage == '关于'));
     final persistentFeature = _openedFeature ?? _lastOpenedFeature;
-    final outerSwipeDepth = _openedFeature != null && persistentFeature != null
-        ? (_readDepths[persistentFeature] ?? 1)
-        : 1;
     return UiShellLayers(
       wide: wide,
       secondaryOpen: secondaryOpen,
@@ -206,6 +206,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
                   _accountGeneration,
                   _utilityPage,
                   _hubPage,
+                  _courseKey,
                 )),
                 child: _utilityPage != null
                     ? _buildUtilityBody()
@@ -213,7 +214,15 @@ extension UbaaShellNavigation on _UbaaMainShellState {
               ),
             )
           : null,
-      ephemeralKey: ephemeralOpen ? (_utilityPage, _hubPage) : null,
+      ephemeralKey: ephemeralOpen
+          ? (_utilityPage, _hubPage, _courseKey)
+          : null,
+      ephemeralInnerBack: _utilityPage == '云盘'
+          ? (
+              listenable: _bhpanBack.revision,
+              isBlocked: () => _bhpanBack.hasInnerBack,
+            )
+          : null,
       featureStack: UiFeatureStackSpec(
         accountGeneration: _accountGeneration,
         openedFeature: _openedFeature,
@@ -231,8 +240,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       onEdgeSwipeBack:
           touchRefresh &&
               secondaryOpen &&
-              widget.write.writeState.intent == null &&
-              outerSwipeDepth <= 1
+              widget.write.writeState.intent == null
           ? _goBack
           : null,
       createButton: createButton,

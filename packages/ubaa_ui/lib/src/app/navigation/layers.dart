@@ -83,6 +83,7 @@ class UiShellLayers extends StatelessWidget {
     required this.root,
     this.ephemeral,
     this.ephemeralKey,
+    this.ephemeralInnerBack,
     required this.featureStack,
     this.onEdgeSwipeBack,
     this.createButton,
@@ -97,6 +98,7 @@ class UiShellLayers extends StatelessWidget {
   final UiShellPaneSpec root;
   final UiShellPaneSpec? ephemeral;
   final Object? ephemeralKey;
+  final ({Listenable listenable, bool Function() isBlocked})? ephemeralInnerBack;
   final UiFeatureStackSpec featureStack;
   final VoidCallback? onEdgeSwipeBack;
   final Widget? createButton;
@@ -119,14 +121,31 @@ class UiShellLayers extends StatelessWidget {
             enabled: featureStack.openedFeature == item,
             child: TooltipVisibility(
               visible: featureStack.openedFeature == item,
-              child: featureStack.buildFeaturePage(item),
+              child: ValueListenableBuilder<int>(
+                valueListenable: featureStack.depthRevision,
+                child: featureStack.buildFeaturePage(item),
+                builder: (context, _, child) {
+                  final active = featureStack.openedFeature == item;
+                  final d = featureStack.readDepths[item] ?? 1;
+                  return UiPageTransition(
+                    pageKey: d,
+                    order: d,
+                    active: active,
+                    onBack:
+                        header.touchRefresh &&
+                            active &&
+                            d > 1 &&
+                            !featureStack.writeBusy
+                        ? featureStack.goBack
+                        : null,
+                    child: child!,
+                  );
+                },
+              ),
             ),
           ),
       ],
     );
-    final initialDepth = feature != null
-        ? (featureStack.readDepths[feature] ?? 1)
-        : 1;
     return uiShellPane(
       maxWidth: UbaaTheme.pageMaxWidth,
       wide: wide,
@@ -138,27 +157,7 @@ class UiShellLayers extends StatelessWidget {
         rootTitle: '',
         refreshAction: featureStack.onRefreshFeature,
       ),
-      body: ValueListenableBuilder<int>(
-        valueListenable: featureStack.depthRevision,
-        child: stackChild,
-        builder: (context, _, child) {
-          final d = feature != null
-              ? (featureStack.readDepths[feature] ?? 1)
-              : initialDepth;
-          return UiPageTransition(
-            pageKey: (feature, d),
-            order: d,
-            onBack:
-                header.touchRefresh &&
-                    featureStack.openedFeature != null &&
-                    d > 1 &&
-                    !featureStack.writeBusy
-                ? featureStack.goBack
-                : null,
-            child: child!,
-          );
-        },
-      ),
+      body: stackChild,
     );
   }
 
@@ -195,6 +194,19 @@ class UiShellLayers extends StatelessWidget {
             ),
             body: ephemeralSpec.body,
           );
+    final feature = featureStack.openedFeature;
+    final Listenable? canBackListenable;
+    final bool Function()? canBack;
+    if (feature != null) {
+      canBackListenable = featureStack.depthRevision;
+      canBack = () => (featureStack.readDepths[feature] ?? 1) <= 1;
+    } else if (ephemeralInnerBack case final inner?) {
+      canBackListenable = inner.listenable;
+      canBack = () => !inner.isBlocked();
+    } else {
+      canBackListenable = null;
+      canBack = null;
+    }
     return Scaffold(
       floatingActionButton: createButton,
       body: Row(
@@ -209,6 +221,8 @@ class UiShellLayers extends StatelessWidget {
               persistentSecondary: _buildFeaturePane(context),
               persistentActive: featureStack.openedFeature != null,
               resetEpoch: resetEpoch,
+              canBackListenable: canBackListenable,
+              canBack: canBack,
               onBack: onEdgeSwipeBack,
             ),
           ),

@@ -436,6 +436,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
     _campusLoader.dispose();
     _bhpanModalScope.value++;
     _bhpanModalScope.dispose();
+    _bhpanBack.dispose();
     _visiblePage.dispose();
     _depthRevision.dispose();
     _appBarSlot.dispose();

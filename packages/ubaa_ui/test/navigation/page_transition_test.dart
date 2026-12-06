@@ -301,6 +301,164 @@ void main() {
 
     expect(childBuilds, 1, reason: '边缘拖动和回弹动画期间不应重建子树');
   });
+
+  testWidgets('UiSecondaryRouteLayer 三层叠加时 L1 保留并视差，L2 在上方且退场平滑回到 L1', (
+    tester,
+  ) async {
+    Widget? secondary;
+    Object? secondaryKey;
+    Widget? persistent;
+    var persistentActive = false;
+    var backs = 0;
+    final canBack = ValueNotifier<bool>(true);
+    addTearDown(canBack.dispose);
+
+    Future<void> mount() => tester.pumpWidget(
+      MaterialApp(
+        home: UiSecondaryRouteLayer(
+          root: const Scaffold(body: Center(child: Text('底层页'))),
+          secondary: secondary,
+          secondaryKey: secondaryKey,
+          persistentSecondary: persistent,
+          persistentActive: persistentActive,
+          canBackListenable: canBack,
+          canBack: () => canBack.value,
+          onBack: () => backs++,
+        ),
+      ),
+    );
+
+    await mount();
+    expect(find.text('底层页'), findsOneWidget);
+
+    // L0 -> L1
+    secondary = Scaffold(
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: const [Text('一级页'), TextField()],
+        ),
+      ),
+    );
+    secondaryKey = 'l1';
+    await mount();
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), '一级输入');
+
+    // L1 -> L2
+    persistent = const Scaffold(body: Center(child: Text('二级页')));
+    persistentActive = true;
+    await mount();
+    await tester.pump(const Duration(milliseconds: 80));
+
+    // L2 滑入期间：L1 保留并向左视差，L0 已 Offstage，L2 位于 L1 上方，次级遮罩出现。
+    expect(find.text('一级页'), findsOneWidget);
+    expect(tester.getCenter(find.text('一级页')).dx, lessThan(400));
+    expect(tester.getTopLeft(find.text('二级页')).dx, greaterThan(10));
+    expect(find.text('底层页'), findsNothing);
+    expect(find.text('底层页', skipOffstage: false), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey<String>('secondary-scrim-layer')),
+        matching: find.byType(ColoredBox),
+      ),
+      findsOneWidget,
+    );
+    final stack = tester.widget<Stack>(find.byType(Stack).first);
+    final l1Index = stack.children.indexWhere(
+      (c) => c.key == const ValueKey<Object>(('ephemeral', 'l1')),
+    );
+    final l2Index = stack.children.indexWhere(
+      (c) => c.key == const ValueKey<String>('persistent-secondary-layer'),
+    );
+    expect(l1Index, greaterThanOrEqualTo(0));
+    expect(l2Index, greaterThan(l1Index), reason: 'L2 必须绘制在 L1 上方');
+
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(find.text('二级页')).dx, 400);
+    expect(find.text('一级输入'), findsNothing);
+    expect(find.text('一级输入', skipOffstage: false), findsOneWidget);
+
+    // canBackListenable 动态开关 edge-back-layer
+    expect(find.byKey(const ValueKey<String>('edge-back-layer')), findsOneWidget);
+    canBack.value = false;
+    await tester.pump();
+    expect(find.byKey(const ValueKey<String>('edge-back-layer')), findsNothing);
+    canBack.value = true;
+    await tester.pump();
+    expect(find.byKey(const ValueKey<String>('edge-back-layer')), findsOneWidget);
+
+    // L2 -> L1 左缘侧滑
+    final drag = await tester.startGesture(const Offset(4, 200));
+    await drag.moveBy(const Offset(320, 0));
+    await tester.pump();
+    expect(tester.getTopLeft(find.text('二级页')).dx, greaterThan(200));
+    expect(find.text('一级页'), findsOneWidget);
+    expect(find.text('底层页'), findsNothing);
+    await drag.up();
+    await tester.pump();
+    expect(backs, 1);
+
+    // 响应 onBack：L2 向右滑出，L1 从左侧归位（不得从右侧滑入）
+    persistentActive = false;
+    await mount();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(tester.getTopLeft(find.text('二级页')).dx, greaterThan(200));
+    expect(tester.getCenter(find.text('一级页')).dx, lessThanOrEqualTo(400));
+
+    await tester.pumpAndSettle();
+    expect(find.text('一级输入'), findsOneWidget);
+    expect(find.text('二级页'), findsNothing);
+    expect(find.text('二级页', skipOffstage: false), findsOneWidget);
+
+    // L1 -> L2 -> 新 L1（如从功能页直接跳转新课程页）
+    persistentActive = true;
+    await mount();
+    await tester.pumpAndSettle();
+    persistentActive = false;
+    secondary = const Scaffold(body: Center(child: Text('新一级页')));
+    secondaryKey = 'l1-next';
+    await mount();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.text('新一级页'), findsOneWidget);
+    await tester.pumpAndSettle();
+    expect(find.text('新一级页'), findsOneWidget);
+
+    // L1 + L2 -> L0 同时退场
+    persistentActive = true;
+    await mount();
+    await tester.pumpAndSettle();
+    persistentActive = false;
+    secondary = null;
+    secondaryKey = null;
+    await mount();
+    await tester.pumpAndSettle();
+    expect(find.text('底层页'), findsOneWidget);
+    expect(find.text('新一级页'), findsNothing);
+    expect(find.text('二级页'), findsNothing);
+  });
+
+  testWidgets('UiPageTransition active 从 false 切回 true 时不播放反向滑入', (tester) async {
+    Future<void> mount(int page, bool active) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: UiPageTransition(
+            pageKey: page,
+            order: page,
+            active: active,
+            child: const Center(child: Text('内容')),
+          ),
+        ),
+      ),
+    );
+
+    await mount(2, true);
+    final rest = tester.getCenter(find.text('内容')).dx;
+    await mount(2, false);
+    await mount(1, true);
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(tester.getCenter(find.text('内容')).dx, rest);
+  });
 }
 
 class _PaintCounter extends CustomPainter {
