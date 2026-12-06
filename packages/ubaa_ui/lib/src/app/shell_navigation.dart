@@ -214,9 +214,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
               ),
             )
           : null,
-      ephemeralKey: ephemeralOpen
-          ? (_utilityPage, _hubPage, _courseKey)
-          : null,
+      ephemeralKey: ephemeralOpen ? (_utilityPage, _hubPage, _courseKey) : null,
       ephemeralInnerBack: _utilityPage == '云盘'
           ? (
               listenable: _bhpanBack.revision,

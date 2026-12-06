@@ -380,13 +380,19 @@ void main() {
     expect(find.text('一级输入', skipOffstage: false), findsOneWidget);
 
     // canBackListenable 动态开关 edge-back-layer
-    expect(find.byKey(const ValueKey<String>('edge-back-layer')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('edge-back-layer')),
+      findsOneWidget,
+    );
     canBack.value = false;
     await tester.pump();
     expect(find.byKey(const ValueKey<String>('edge-back-layer')), findsNothing);
     canBack.value = true;
     await tester.pump();
-    expect(find.byKey(const ValueKey<String>('edge-back-layer')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey<String>('edge-back-layer')),
+      findsOneWidget,
+    );
 
     // L2 -> L1 左缘侧滑
     final drag = await tester.startGesture(const Offset(4, 200));
@@ -438,7 +444,9 @@ void main() {
     expect(find.text('二级页'), findsNothing);
   });
 
-  testWidgets('UiPageTransition active 从 false 切回 true 时不播放反向滑入', (tester) async {
+  testWidgets('UiPageTransition active 从 false 切回 true 时不播放反向滑入', (
+    tester,
+  ) async {
     Future<void> mount(int page, bool active) => tester.pumpWidget(
       MaterialApp(
         home: Scaffold(

@@ -103,51 +103,7 @@ class HomeTodoCard extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         // 元信息行：来源、课程或地点、非“待××”状态；标题单独占行。
-                        Row(
-                          children: [
-                            UiTag(
-                              uiHomeFeatureLabel(
-                                item.feature,
-                                local: item.local,
-                                localKind: item.localKind,
-                              ),
-                              icon:
-                                  item.local &&
-                                      item.localKind == AgendaKind.task
-                                  ? Icons.check_circle_outline
-                                  : uiFeatureIcon(item.feature),
-                              color: uiAgendaSourceColor(
-                                item.local ? null : item.feature,
-                                theme.colorScheme,
-                                title: item.title,
-                                customColor: item.color,
-                              ),
-                            ),
-                            if (subtitle.isNotEmpty) ...[
-                              const SizedBox(width: 8),
-                              Flexible(
-                                // 不截断：窄屏大字时课程名或地点换行保留全文。
-                                child: Text(
-                                  subtitle,
-                                  style: theme.textTheme.bodyMedium?.copyWith(
-                                    color: theme.colorScheme.onSurfaceVariant,
-                                  ),
-                                ),
-                              ),
-                            ],
-                            if (moreCount > 0) ...[
-                              const SizedBox(width: 6),
-                              UiTag('另有 $moreCount 项'),
-                            ],
-                            // “待××”与时间信息重复，不显示。
-                            if (!phase.isCompleted &&
-                                status.isNotEmpty &&
-                                !status.startsWith('待')) ...[
-                              const SizedBox(width: 6),
-                              UiTag(status),
-                            ],
-                          ],
-                        ),
+                        _buildMetaRow(theme, phase, status, subtitle),
                         const SizedBox(height: 4),
                         Text(
                           item.title,
@@ -192,6 +148,55 @@ class HomeTodoCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildMetaRow(
+    ThemeData theme,
+    SigninPhase phase,
+    String status,
+    String subtitle,
+  ) => Row(
+    children: [
+      UiTag(
+        uiHomeFeatureLabel(
+          item.feature,
+          local: item.local,
+          localKind: item.localKind,
+        ),
+        icon: item.local && item.localKind == AgendaKind.task
+            ? Icons.check_circle_outline
+            : uiFeatureIcon(item.feature),
+        color: uiAgendaSourceColor(
+          item.local ? null : item.feature,
+          theme.colorScheme,
+          title: item.title,
+          customColor: item.color,
+        ),
+      ),
+      if (subtitle.isNotEmpty) ...[
+        const SizedBox(width: 8),
+        Flexible(
+          // 不截断：窄屏大字时课程名或地点换行保留全文。
+          child: Text(
+            subtitle,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+        ),
+      ],
+      if (moreCount > 0) ...[
+        const SizedBox(width: 6),
+        UiTag('另有 $moreCount 项'),
+      ],
+      // “待××”与时间信息重复，不显示。
+      if (!phase.isCompleted &&
+          status.isNotEmpty &&
+          !status.startsWith('待')) ...[
+        const SizedBox(width: 6),
+        UiTag(status),
+      ],
+    ],
+  );
 
   Widget? _trailing(bool isSignin, SigninPhase phase, ColorScheme colors) {
     if (!isSignin) {

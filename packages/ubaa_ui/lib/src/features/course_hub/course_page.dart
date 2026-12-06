@@ -324,14 +324,14 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
     ]);
     final wide = MediaQuery.sizeOf(context).width >= 740;
     final rows = _buildRows(
-      pending,
-      overdue,
-      other,
-      pendingLocal,
-      overdueLocal,
-      doneLocal,
-      notices,
-      wide,
+      assignments: (pending: pending, overdue: overdue, other: other),
+      localTodos: (
+        pending: pendingLocal,
+        overdue: overdueLocal,
+        done: doneLocal,
+      ),
+      notices: notices,
+      wide: wide,
     );
     return ListView.builder(
       key: const ValueKey('course-hub-assignments'),
@@ -341,16 +341,22 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
     );
   }
 
-  List<WidgetBuilder> _buildRows(
-    Map<FeatureId, List<CourseHubAssignment>> pending,
-    List<CourseHubAssignment> overdue,
-    List<CourseHubAssignment> other,
-    List<AgendaEntry> pendingLocal,
-    List<AgendaEntry> overdueLocal,
-    List<AgendaEntry> doneLocal,
-    ({List<String> loading, List<String> incomplete}) notices,
-    bool wide,
-  ) {
+  List<WidgetBuilder> _buildRows({
+    required ({
+      Map<FeatureId, List<CourseHubAssignment>> pending,
+      List<CourseHubAssignment> overdue,
+      List<CourseHubAssignment> other,
+    })
+    assignments,
+    required ({
+      List<AgendaEntry> pending,
+      List<AgendaEntry> overdue,
+      List<AgendaEntry> done,
+    })
+    localTodos,
+    required ({List<String> loading, List<String> incomplete}) notices,
+    required bool wide,
+  }) {
     Widget card(CourseHubAssignment a) => Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: AssignmentCard(
@@ -371,6 +377,52 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
         onTap: () => unawaited(_interactor.openDetail(entry)),
       ),
     );
+    final doneTitle = _doneSectionTitle(assignments.other, localTodos.done);
+    return [
+      ...courseHubNoticeRows(notices, onRetry: widget.onRetry),
+      for (final source in const [FeatureId.spoc, FeatureId.judge])
+        if (assignments.pending[source] case final list?) ...[
+          (_) => _GroupLabel(
+            source == FeatureId.spoc ? 'SPOC 作业' : '希冀作业',
+            count: list.length,
+          ),
+          for (final item in list) (_) => card(item),
+        ],
+      if (localTodos.pending.isNotEmpty) ...[
+        (_) => _GroupLabel('自建待办', count: localTodos.pending.length),
+        for (final entry in localTodos.pending) (_) => localCard(entry),
+      ],
+      if (assignments.pending.isEmpty && localTodos.pending.isEmpty)
+        (_) => CourseHubEmptyPending(
+          partial: notices.loading.isNotEmpty || notices.incomplete.isNotEmpty,
+        ),
+      ..._buildCollapsibleSection(
+        headerKey: const ValueKey('course-hub-overdue'),
+        title: assignments.overdue.isEmpty ? '已截止未完成' : '已截止未交',
+        expanded: _overdueOpen,
+        onToggle: () => setState(() => _overdueOpen = !_overdueOpen),
+        children: [
+          for (final item in assignments.overdue) (_) => card(item),
+          for (final entry in localTodos.overdue) (_) => localCard(entry),
+        ],
+      ),
+      ..._buildCollapsibleSection(
+        headerKey: const ValueKey('course-hub-done'),
+        title: doneTitle,
+        expanded: _otherOpen,
+        onToggle: () => setState(() => _otherOpen = !_otherOpen),
+        children: [
+          for (final item in assignments.other) (_) => card(item),
+          for (final entry in localTodos.done) (_) => localCard(entry),
+        ],
+      ),
+    ];
+  }
+
+  String _doneSectionTitle(
+    List<CourseHubAssignment> other,
+    List<AgendaEntry> doneLocal,
+  ) {
     final allOtherSubmitted = other.every((a) {
       final p = a.detail.presentation;
       return (p is SpocAssignmentPresentation &&
@@ -378,59 +430,28 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
           (p is JudgeAssignmentPresentation &&
               p.status == AssignmentSubmissionStatus.submitted);
     });
-    final doneTitle = doneLocal.isEmpty
-        ? (allOtherSubmitted ? '已提交' : '已提交与其他')
-        : other.isEmpty
-        ? '已完成'
-        : allOtherSubmitted
-        ? '已完成与已提交'
-        : '已提交与其他';
-    final overdueCount = overdue.length + overdueLocal.length;
-    final doneCount = other.length + doneLocal.length;
+    if (doneLocal.isEmpty) return allOtherSubmitted ? '已提交' : '已提交与其他';
+    if (other.isEmpty) return '已完成';
+    return allOtherSubmitted ? '已完成与已提交' : '已提交与其他';
+  }
+
+  List<WidgetBuilder> _buildCollapsibleSection({
+    required Key headerKey,
+    required String title,
+    required bool expanded,
+    required VoidCallback onToggle,
+    required List<WidgetBuilder> children,
+  }) {
+    if (children.isEmpty) return const [];
     return [
-      ...courseHubNoticeRows(notices, onRetry: widget.onRetry),
-      for (final source in const [FeatureId.spoc, FeatureId.judge])
-        if (pending[source] case final list?) ...[
-          (_) => _GroupLabel(
-            source == FeatureId.spoc ? 'SPOC 作业' : '希冀作业',
-            count: list.length,
-          ),
-          for (final item in list) (_) => card(item),
-        ],
-      if (pendingLocal.isNotEmpty) ...[
-        (_) => _GroupLabel('自建待办', count: pendingLocal.length),
-        for (final entry in pendingLocal) (_) => localCard(entry),
-      ],
-      if (pending.isEmpty && pendingLocal.isEmpty)
-        (_) => CourseHubEmptyPending(
-          partial: notices.loading.isNotEmpty || notices.incomplete.isNotEmpty,
-        ),
-      if (overdueCount > 0) ...[
-        (_) => CourseHubCollapseHeader(
-          key: const ValueKey('course-hub-overdue'),
-          title: overdue.isEmpty ? '已截止未完成' : '已截止未交',
-          count: overdueCount,
-          expanded: _overdueOpen,
-          onTap: () => setState(() => _overdueOpen = !_overdueOpen),
-        ),
-        if (_overdueOpen) ...[
-          for (final item in overdue) (_) => card(item),
-          for (final entry in overdueLocal) (_) => localCard(entry),
-        ],
-      ],
-      if (doneCount > 0) ...[
-        (_) => CourseHubCollapseHeader(
-          key: const ValueKey('course-hub-done'),
-          title: doneTitle,
-          count: doneCount,
-          expanded: _otherOpen,
-          onTap: () => setState(() => _otherOpen = !_otherOpen),
-        ),
-        if (_otherOpen) ...[
-          for (final item in other) (_) => card(item),
-          for (final entry in doneLocal) (_) => localCard(entry),
-        ],
-      ],
+      (_) => CourseHubCollapseHeader(
+        key: headerKey,
+        title: title,
+        count: children.length,
+        expanded: expanded,
+        onTap: onToggle,
+      ),
+      if (expanded) ...children,
     ];
   }
 }

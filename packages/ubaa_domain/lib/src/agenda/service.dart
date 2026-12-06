@@ -178,90 +178,28 @@ final class AgendaService {
       if (!active || generation != _generation || _disposed) return;
       if (_syncState.running && _syncState.phase == next) return;
       _setSync(
-        AgendaSyncState(
-          report: _syncState.report,
-          running: true,
-          phase: next,
-        ),
+        AgendaSyncState(report: _syncState.report, running: true, phase: next),
       );
     }
 
     setEmitPhase(updatePhase);
     _setSync(AgendaSyncState(report: _syncState.report, running: true));
     try {
-      Future<void> refreshPermission() async {
-        if (action != AgendaSyncAction.createConfirmed ||
-            generation != _generation ||
-            _disposed)
-          return;
-        final enabled = await backend.syncEnabled();
-        if (generation == _generation && !_disposed) _syncEnabled = enabled;
-      }
-
-      AgendaSyncReport report;
-      try {
-        report = await initialWork();
-      } on Object catch (error) {
-        final recover = onRecoverAuth;
-        if (recover != null && generation == _generation && !_disposed) {
-          var recovered = false;
-          try {
-            recovered = await recover(
-              error,
-              action,
-              () => updatePhase(AgendaSyncPhase.recovering),
-            );
-          } on Object {
-            try {
-              await refreshPermission();
-            } on Object {
-              /* 保留恢复错误。 */
-            }
-            rethrow;
-          }
-          if (recovered) {
-            if (generation != _generation || _disposed) {
-              throw const AgendaException(AgendaFailure.superseded);
-            }
-            updatePhase(AgendaSyncPhase.connecting);
-            try {
-              final freshWork = prepareWork();
-              report = await freshWork();
-            } on Object {
-              try {
-                await refreshPermission();
-              } on Object {
-                /* 保留原错误。 */
-              }
-              rethrow;
-            }
-          } else {
-            try {
-              await refreshPermission();
-            } on Object {
-              /* 保留原错误。 */
-            }
-            rethrow;
-          }
-        } else {
-          // 许可核对失败不能掩盖原云端操作的错误。
-          try {
-            await refreshPermission();
-          } on Object {
-            /* 保留原错误。 */
-          }
-          rethrow;
-        }
-      }
-      await refreshPermission();
-      if (generation != _generation || _disposed)
+      final report = await _runSyncWithRecovery(
+        backend: backend,
+        generation: generation,
+        action: action,
+        prepareWork: prepareWork,
+        initialWork: initialWork,
+        updatePhase: updatePhase,
+      );
+      await _refreshSyncPermission(backend, action, generation);
+      if (generation != _generation || _disposed) {
         throw const AgendaException(AgendaFailure.superseded);
+      }
       _pendingCountRequest++;
       _setSync(
-        AgendaSyncState(
-          report: report,
-          localPendingCount: report.pendingCount,
-        ),
+        AgendaSyncState(report: report, localPendingCount: report.pendingCount),
       );
       return report;
     } on Object catch (error) {
@@ -275,6 +213,78 @@ final class AgendaService {
       setEmitPhase(null);
     }
   });
+
+  Future<void> _refreshSyncPermission(
+    AgendaSyncBackend backend,
+    AgendaSyncAction action,
+    int generation,
+  ) async {
+    if (action != AgendaSyncAction.createConfirmed ||
+        generation != _generation ||
+        _disposed) {
+      return;
+    }
+    final enabled = await backend.syncEnabled();
+    if (generation == _generation && !_disposed) _syncEnabled = enabled;
+  }
+
+  Future<void> _tryRefreshSyncPermission(
+    AgendaSyncBackend backend,
+    AgendaSyncAction action,
+    int generation,
+  ) async {
+    // 许可核对失败不能掩盖原云端操作或恢复错误。
+    try {
+      await _refreshSyncPermission(backend, action, generation);
+    } on Object {
+      /* 保留原错误。 */
+    }
+  }
+
+  Future<AgendaSyncReport> _runSyncWithRecovery({
+    required AgendaSyncBackend backend,
+    required int generation,
+    required AgendaSyncAction action,
+    required AgendaSyncJob Function() prepareWork,
+    required AgendaSyncJob initialWork,
+    required void Function(AgendaSyncPhase) updatePhase,
+  }) async {
+    try {
+      return await initialWork();
+    } on Object catch (error) {
+      final recover = onRecoverAuth;
+      if (recover == null || generation != _generation || _disposed) {
+        await _tryRefreshSyncPermission(backend, action, generation);
+        rethrow;
+      }
+      final bool recovered;
+      try {
+        recovered = await recover(
+          error,
+          action,
+          () => updatePhase(AgendaSyncPhase.recovering),
+        );
+      } on Object {
+        await _tryRefreshSyncPermission(backend, action, generation);
+        rethrow;
+      }
+      if (!recovered) {
+        await _tryRefreshSyncPermission(backend, action, generation);
+        rethrow;
+      }
+      if (generation != _generation || _disposed) {
+        throw const AgendaException(AgendaFailure.superseded);
+      }
+      updatePhase(AgendaSyncPhase.connecting);
+      try {
+        final freshWork = prepareWork();
+        return await freshWork();
+      } on Object {
+        await _tryRefreshSyncPermission(backend, action, generation);
+        rethrow;
+      }
+    }
+  }
 
   void _syncAfterWrite(AgendaTime now) {
     if (!supportsSync) return;

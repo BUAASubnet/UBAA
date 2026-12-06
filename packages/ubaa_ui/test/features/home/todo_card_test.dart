@@ -215,7 +215,6 @@ void main() {
           statusLabel: '待办',
           timeLabel: '无日期',
           sortTime: DateTime.utc(9999),
-          local: true,
           localKind: AgendaKind.task,
         ),
       );
@@ -235,7 +234,6 @@ void main() {
           timeLabel: '12月5日 14:00–15:00',
           sortTime: start,
           timeWindow: (start: start, end: DateTime(2026, 12, 5, 15)),
-          local: true,
           localKind: AgendaKind.event,
         ),
       );

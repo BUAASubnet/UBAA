@@ -292,7 +292,10 @@ void main() {
       throwsStateError,
     );
     expect(recoveries, 2);
-    expect(backend.calls.where((c) => c == AgendaSyncAction.pull), hasLength(2));
+    expect(
+      backend.calls.where((c) => c == AgendaSyncAction.pull),
+      hasLength(2),
+    );
 
     await sub.cancel();
     await service.dispose();

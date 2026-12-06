@@ -130,17 +130,16 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
     }
     final wide = MediaQuery.sizeOf(context).width >= 740;
     final rows = _buildRows(
-      courses,
-      courseOf,
-      localCourseOf,
-      now,
-      pending,
-      overdue,
-      other,
-      pendingLocal,
-      overdueLocal,
-      doneLocal,
-      wide,
+      courses: courses,
+      labels: (assignment: courseOf, local: localCourseOf),
+      now: now,
+      assignments: (pending: pending, overdue: overdue, other: other),
+      localTodos: (
+        pending: pendingLocal,
+        overdue: overdueLocal,
+        done: doneLocal,
+      ),
+      wide: wide,
     );
     return PullToRefresh(
       onRefresh: widget.onRefresh ?? () async {},
@@ -153,26 +152,137 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
     );
   }
 
-  List<WidgetBuilder> _buildRows(
-    List<String> courses,
-    String Function(CourseHubAssignment) courseOf,
-    String Function(AgendaEntry) localCourseOf,
-    DateTime now,
-    List<CourseHubAssignment> pending,
-    List<CourseHubAssignment> overdue,
-    List<CourseHubAssignment> other,
-    List<AgendaEntry> pendingLocal,
-    List<AgendaEntry> overdueLocal,
-    List<AgendaEntry> doneLocal,
-    bool wide,
-  ) {
-    final hub = widget.snapshot;
-    final theme = Theme.of(context);
-    final notices = courseHubAssignmentNotices(hub, const [
+  List<WidgetBuilder> _buildRows({
+    required List<String> courses,
+    required ({
+      String Function(CourseHubAssignment) assignment,
+      String Function(AgendaEntry) local,
+    })
+    labels,
+    required DateTime now,
+    required ({
+      List<CourseHubAssignment> pending,
+      List<CourseHubAssignment> overdue,
+      List<CourseHubAssignment> other,
+    })
+    assignments,
+    required ({
+      List<AgendaEntry> pending,
+      List<AgendaEntry> overdue,
+      List<AgendaEntry> done,
+    })
+    localTodos,
+    required bool wide,
+  }) {
+    final notices = courseHubAssignmentNotices(widget.snapshot, const [
       (CourseHubSource.spocAssignments, 'SPOC 作业'),
       (CourseHubSource.judgeAssignments, '希冀作业'),
     ]);
-    Widget item(CourseHubAssignment a) => Padding(
+    Widget item(CourseHubAssignment a) =>
+        _buildAssignmentRow(a, labels.assignment, wide);
+    Widget localItem(AgendaEntry e) => _buildLocalTodoRow(e, labels.local, now);
+    final rows = <WidgetBuilder>[
+      if (courses.length > 1) (_) => _buildCourseChips(courses),
+      (_) => const SizedBox(height: 12),
+      ...courseHubNoticeRows(notices, onRetry: widget.onRefresh),
+      for (final a in assignments.pending) (_) => item(a),
+      ..._buildPendingLocalRows(localTodos.pending, localItem),
+      if (assignments.pending.isEmpty && localTodos.pending.isEmpty)
+        (_) => CourseHubEmptyPending(
+          partial: notices.loading.isNotEmpty || notices.incomplete.isNotEmpty,
+        ),
+      ..._buildCollapsibleRows(
+        title: assignments.overdue.isEmpty ? '已截止未完成' : '已截止未交',
+        expanded: _overdueOpen,
+        onToggle: () => setState(() => _overdueOpen = !_overdueOpen),
+        assignments: assignments.overdue,
+        localTodos: localTodos.overdue,
+        item: item,
+        localItem: localItem,
+      ),
+      ..._buildCollapsibleRows(
+        title: assignments.other.isEmpty ? '已完成' : '已提交与其他',
+        expanded: _otherOpen,
+        onToggle: () => setState(() => _otherOpen = !_otherOpen),
+        assignments: assignments.other,
+        localTodos: localTodos.done,
+        item: item,
+        localItem: localItem,
+      ),
+    ];
+    return rows;
+  }
+
+  Widget _buildCourseChips(List<String> courses) => SingleChildScrollView(
+    scrollDirection: Axis.horizontal,
+    child: Row(
+      children: [
+        for (final name in [null, ...courses])
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: ChoiceChip(
+              label: Text(name ?? '全部课程'),
+              selected: _course == name,
+              onSelected: (_) => setState(() => _course = name),
+            ),
+          ),
+      ],
+    ),
+  );
+
+  List<WidgetBuilder> _buildPendingLocalRows(
+    List<AgendaEntry> pendingLocal,
+    Widget Function(AgendaEntry) localItem,
+  ) {
+    if (pendingLocal.isEmpty) return const [];
+    final theme = Theme.of(context);
+    return [
+      (_) => Padding(
+        padding: const EdgeInsets.only(top: 4, bottom: 8),
+        child: Text(
+          '自建待办 · ${pendingLocal.length}',
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w500,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+        ),
+      ),
+      for (final e in pendingLocal) (_) => localItem(e),
+    ];
+  }
+
+  List<WidgetBuilder> _buildCollapsibleRows({
+    required String title,
+    required bool expanded,
+    required VoidCallback onToggle,
+    required List<CourseHubAssignment> assignments,
+    required List<AgendaEntry> localTodos,
+    required Widget Function(CourseHubAssignment) item,
+    required Widget Function(AgendaEntry) localItem,
+  }) {
+    final count = assignments.length + localTodos.length;
+    if (count == 0) return const [];
+    return [
+      (_) => CourseHubCollapseHeader(
+        title: title,
+        count: count,
+        expanded: expanded,
+        onTap: onToggle,
+      ),
+      if (expanded) ...[
+        for (final a in assignments) (_) => item(a),
+        for (final e in localTodos) (_) => localItem(e),
+      ],
+    ];
+  }
+
+  Widget _buildAssignmentRow(
+    CourseHubAssignment a,
+    String Function(CourseHubAssignment) courseOf,
+    bool wide,
+  ) {
+    final theme = Theme.of(context);
+    return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -196,7 +306,15 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
         ],
       ),
     );
-    Widget localItem(AgendaEntry e) => Padding(
+  }
+
+  Widget _buildLocalTodoRow(
+    AgendaEntry e,
+    String Function(AgendaEntry) localCourseOf,
+    DateTime now,
+  ) {
+    final theme = Theme.of(context);
+    return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -231,70 +349,5 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
         ],
       ),
     );
-    final overdueCount = overdue.length + overdueLocal.length;
-    final doneCount = other.length + doneLocal.length;
-    return [
-      if (courses.length > 1)
-        (_) => SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              for (final name in [null, ...courses])
-                Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text(name ?? '全部课程'),
-                    selected: _course == name,
-                    onSelected: (_) => setState(() => _course = name),
-                  ),
-                ),
-            ],
-          ),
-        ),
-      (_) => const SizedBox(height: 12),
-      ...courseHubNoticeRows(notices, onRetry: widget.onRefresh),
-      for (final a in pending) (_) => item(a),
-      if (pendingLocal.isNotEmpty) ...[
-        (_) => Padding(
-          padding: const EdgeInsets.only(top: 4, bottom: 8),
-          child: Text(
-            '自建待办 · ${pendingLocal.length}',
-            style: theme.textTheme.bodyMedium?.copyWith(
-              fontWeight: FontWeight.w500,
-              color: theme.colorScheme.onSurfaceVariant,
-            ),
-          ),
-        ),
-        for (final e in pendingLocal) (_) => localItem(e),
-      ],
-      if (pending.isEmpty && pendingLocal.isEmpty)
-        (_) => CourseHubEmptyPending(
-          partial: notices.loading.isNotEmpty || notices.incomplete.isNotEmpty,
-        ),
-      if (overdueCount > 0) ...[
-        (_) => CourseHubCollapseHeader(
-          title: overdue.isEmpty ? '已截止未完成' : '已截止未交',
-          count: overdueCount,
-          expanded: _overdueOpen,
-          onTap: () => setState(() => _overdueOpen = !_overdueOpen),
-        ),
-        if (_overdueOpen) ...[
-          for (final a in overdue) (_) => item(a),
-          for (final e in overdueLocal) (_) => localItem(e),
-        ],
-      ],
-      if (doneCount > 0) ...[
-        (_) => CourseHubCollapseHeader(
-          title: other.isEmpty ? '已完成' : '已提交与其他',
-          count: doneCount,
-          expanded: _otherOpen,
-          onTap: () => setState(() => _otherOpen = !_otherOpen),
-        ),
-        if (_otherOpen) ...[
-          for (final a in other) (_) => item(a),
-          for (final e in doneLocal) (_) => localItem(e),
-        ],
-      ],
-    ];
   }
 }

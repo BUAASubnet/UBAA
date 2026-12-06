@@ -410,12 +410,16 @@ void main() {
     // 2. 全部作业筛选状态在进入作业详情并返回后保留
     tester.state<ScrollableState>(studyScroll).position.jumpTo(0);
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('course-hub-quick-assignments')));
+    await tester.tap(
+      find.byKey(const ValueKey('course-hub-quick-assignments')),
+    );
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(ChoiceChip, '合成课程'));
     await tester.pumpAndSettle();
     expect(
-      tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '合成课程')).selected,
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '合成课程'))
+          .selected,
       isTrue,
     );
 
@@ -424,7 +428,9 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(
-      tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '合成课程')).selected,
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '合成课程'))
+          .selected,
       isTrue,
       reason: '从作业详情返回全部作业时应保留课程筛选状态',
     );

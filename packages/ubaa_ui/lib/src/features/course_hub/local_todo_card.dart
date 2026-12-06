@@ -12,12 +12,14 @@ import '../../shared/dialogs/scope_boundary.dart' show UiScopeBoundary;
 import '../../shared/dialogs/sheet.dart' show UiSheetBody, showUiSheet;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
 import '../../shared/text.dart' show uiNonBlank;
-import '../../shared/when.dart' show uiCampusNow, uiClock, uiDay, uiDeadlineHint;
+import '../../shared/when.dart'
+    show uiCampusNow, uiClock, uiDay, uiDeadlineHint;
 import '../../theme.dart' show UbaaTheme;
 import '../agenda/calendar_values.dart' show agendaContentConflicts;
 import '../agenda/detail_content.dart' show AgendaDetailContent;
 import '../agenda/editor.dart' show AgendaEditor;
-import '../agenda/format.dart' show AgendaAccess, agendaCachedValue, recurrenceAt;
+import '../agenda/format.dart'
+    show AgendaAccess, agendaCachedValue, recurrenceAt;
 
 /// 课程作业区展示的自建待办卡片，支持直接勾选完成与打开详情。
 class CourseHubLocalTodoCard extends StatelessWidget {
@@ -49,23 +51,6 @@ class CourseHubLocalTodoCard extends StatelessWidget {
       title: content.title,
       customColor: content.color,
     );
-    final due = agendaCachedValue(content.due);
-    final hint = due == null || entry.completed
-        ? null
-        : uiDeadlineHint(due, now: now);
-    final overdue = due != null && !entry.completed && !due.isAfter(now);
-    final dueSoon =
-        due != null &&
-        !entry.completed &&
-        due.isAfter(now) &&
-        due.difference(now) <= const Duration(days: 3);
-    final muted = theme.textTheme.bodySmall?.copyWith(
-      color: scheme.onSurfaceVariant,
-    );
-    final meta = [
-      ?uiNonBlank(content.location),
-      ?uiNonBlank(content.notes),
-    ];
     return Card.outlined(
       margin: EdgeInsets.zero,
       shape: RoundedRectangleBorder(
@@ -100,60 +85,7 @@ class CourseHubLocalTodoCard extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(4, 12, 16, 12),
                   child: Row(
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            Text(
-                              content.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w500,
-                                color: entry.completed
-                                    ? scheme.onSurfaceVariant
-                                    : null,
-                                decoration: entry.completed
-                                    ? TextDecoration.lineThrough
-                                    : null,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text.rich(
-                              TextSpan(
-                                children: [
-                                  TextSpan(
-                                    text: due == null
-                                        ? '无日期'
-                                        : '截止 ${uiDay(due, now: now)} ${uiClock(due)}',
-                                  ),
-                                  if (hint != null)
-                                    TextSpan(
-                                      text: ' · $hint',
-                                      style: overdue || dueSoon
-                                          ? TextStyle(
-                                              color: overdue
-                                                  ? scheme.error
-                                                  : UbaaTheme.warning(scheme),
-                                              fontWeight: FontWeight.w500,
-                                            )
-                                          : null,
-                                    ),
-                                ],
-                              ),
-                              style: muted,
-                            ),
-                            if (meta.isNotEmpty)
-                              Text(
-                                meta.join(' · '),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: muted,
-                              ),
-                          ],
-                        ),
-                      ),
+                      Expanded(child: _buildDetails(theme, content)),
                       if (onTap != null) ...[
                         const SizedBox(width: 4),
                         Icon(
@@ -170,6 +102,72 @@ class CourseHubLocalTodoCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildDetails(ThemeData theme, AgendaContent content) {
+    final scheme = theme.colorScheme;
+    final due = agendaCachedValue(content.due);
+    final hint = due == null || entry.completed
+        ? null
+        : uiDeadlineHint(due, now: now);
+    final overdue = due != null && !entry.completed && !due.isAfter(now);
+    final dueSoon =
+        due != null &&
+        !entry.completed &&
+        due.isAfter(now) &&
+        due.difference(now) <= const Duration(days: 3);
+    final muted = theme.textTheme.bodySmall?.copyWith(
+      color: scheme.onSurfaceVariant,
+    );
+    final meta = [?uiNonBlank(content.location), ?uiNonBlank(content.notes)];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Text(
+          content.title,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: theme.textTheme.titleMedium?.copyWith(
+            fontWeight: FontWeight.w500,
+            color: entry.completed ? scheme.onSurfaceVariant : null,
+            decoration: entry.completed ? TextDecoration.lineThrough : null,
+          ),
+        ),
+        const SizedBox(height: 4),
+        Text.rich(
+          TextSpan(
+            children: [
+              TextSpan(
+                text: due == null
+                    ? '无日期'
+                    : '截止 ${uiDay(due, now: now)} ${uiClock(due)}',
+              ),
+              if (hint != null)
+                TextSpan(
+                  text: ' · $hint',
+                  style: overdue || dueSoon
+                      ? TextStyle(
+                          color: overdue
+                              ? scheme.error
+                              : UbaaTheme.warning(scheme),
+                          fontWeight: FontWeight.w500,
+                        )
+                      : null,
+                ),
+            ],
+          ),
+          style: muted,
+        ),
+        if (meta.isNotEmpty)
+          Text(
+            meta.join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: muted,
+          ),
+      ],
     );
   }
 }
@@ -236,11 +234,7 @@ final class CourseHubLocalTodoInteractor {
       agendaAccess?.onChanged?.call();
     } on Object {
       if (_current(token, service, accountId)) {
-        UbaaFeedback.show(
-          context(),
-          '操作失败，请重试',
-          kind: UbaaFeedbackKind.error,
-        );
+        UbaaFeedback.show(context(), '操作失败，请重试', kind: UbaaFeedbackKind.error);
       }
     } finally {
       if (isMounted()) setBusy(false);
@@ -272,8 +266,7 @@ final class CourseHubLocalTodoInteractor {
             busy: isBusy() || service == null || accountId == null,
             modal: true,
             onClose: () => Navigator.pop(sheet),
-            onComplete: () =>
-                action(() => unawaited(toggleComplete(entry))),
+            onComplete: () => action(() => unawaited(toggleComplete(entry))),
             onEdit: () => action(() => unawaited(_edit(entry))),
             onDelete: () => action(() => unawaited(_delete(entry))),
             onSaveNote: (_) {},
@@ -437,11 +430,7 @@ final class CourseHubLocalTodoInteractor {
       agendaAccess?.onChanged?.call();
     } on Object {
       if (_current(token, service, accountId)) {
-        UbaaFeedback.show(
-          context(),
-          '操作失败，请重试',
-          kind: UbaaFeedbackKind.error,
-        );
+        UbaaFeedback.show(context(), '操作失败，请重试', kind: UbaaFeedbackKind.error);
       }
     } finally {
       if (isMounted()) setBusy(false);

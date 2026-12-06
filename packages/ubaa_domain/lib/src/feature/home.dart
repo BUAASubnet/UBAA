@@ -29,7 +29,6 @@ final class HomeTodo {
     this.signin,
     this.deadline,
     this.timeWindow = (start: null, end: null),
-    this.local = false,
     this.localKind,
     this.color,
   });
@@ -40,8 +39,8 @@ final class HomeTodo {
   final ({DateTime? start, DateTime? end}) timeWindow;
   DateTime? get startsAt => timeWindow.start;
   DateTime? get endsAt => timeWindow.end;
-  final bool local;
   final AgendaKind? localKind;
+  bool get local => localKind != null;
 
   /// 自建事项的颜色，格式为 #RRGGBB；学校事项由界面按来源配色。
   final String? color;
@@ -68,7 +67,6 @@ final class HomeTodo {
     deadline: deadline,
     timeWindow: timeWindow,
     soon: soon,
-    local: local,
     localKind: localKind,
     color: color,
   );
@@ -202,7 +200,6 @@ HomeTodo formatHomeTodo(
       deadline: dueTime,
       timeWindow: (start: startTime, end: endTime),
       soon: entry.soon,
-      local: true,
       localKind: local.content.kind,
       color: local.content.color,
     );

@@ -98,7 +98,8 @@ class UiShellLayers extends StatelessWidget {
   final UiShellPaneSpec root;
   final UiShellPaneSpec? ephemeral;
   final Object? ephemeralKey;
-  final ({Listenable listenable, bool Function() isBlocked})? ephemeralInnerBack;
+  final ({Listenable listenable, bool Function() isBlocked})?
+  ephemeralInnerBack;
   final UiFeatureStackSpec featureStack;
   final VoidCallback? onEdgeSwipeBack;
   final Widget? createButton;

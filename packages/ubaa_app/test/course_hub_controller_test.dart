@@ -636,10 +636,9 @@ void main() {
     await settle();
     await settle();
 
-    expect(
-      agendaHub.value.allLocalTodos.map((e) => e.local!.content.title),
-      ['初始待办'],
-    );
+    expect(agendaHub.value.allLocalTodos.map((e) => e.local!.content.title), [
+      '初始待办',
+    ]);
     expect(
       agendaHub.value.courses
           .singleWhere((c) => c.key == 'code:A')
@@ -653,10 +652,9 @@ void main() {
     await settle();
     await settle();
 
-    expect(
-      agendaHub.value.allLocalTodos.map((e) => e.local!.content.title),
-      ['更新后待办'],
-    );
+    expect(agendaHub.value.allLocalTodos.map((e) => e.local!.content.title), [
+      '更新后待办',
+    ]);
     expect(agendaBackend.queryLocalCalls, 2);
   });
 }
