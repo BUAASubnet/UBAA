@@ -12,6 +12,10 @@ final class AgendaException implements Exception {
   String toString() => '本机日程操作失败（${failure.name}）';
 }
 
+abstract interface class AgendaLocalQueryBackend {
+  Future<AgendaQueryResult> queryLocal(AgendaQuery query);
+}
+
 abstract interface class AgendaProvider {
   AgendaService get agenda;
 }
@@ -314,6 +318,12 @@ final class AgendaService {
   });
   Future<AgendaQueryResult> query(AgendaQuery query) =>
       _run(() => _backend.query(query));
+  Future<AgendaQueryResult> queryLocal(AgendaQuery query) => _run(() {
+    final backend = _backend;
+    return backend is AgendaLocalQueryBackend
+        ? (backend as AgendaLocalQueryBackend).queryLocal(query)
+        : backend.query(query);
+  });
   Future<AgendaItem> create(AgendaDraft draft, AgendaTime now) =>
       _run(() => _backend.create(draft, now), write: true, syncNow: now);
   Future<AgendaItem?> get(String itemId) => _run(() => _backend.get(itemId));

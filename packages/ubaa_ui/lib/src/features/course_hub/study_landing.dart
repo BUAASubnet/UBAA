@@ -192,6 +192,11 @@ class CourseHubLanding extends StatelessWidget {
             (a) => courseHubBucket(a.detail, now) == CourseHubBucket.pending,
           )
           .length;
+      count += course.localTodos
+          .where(
+            (e) => courseHubLocalTodoBucket(e, now) == CourseHubBucket.pending,
+          )
+          .length;
     }
     return count;
   }
@@ -341,9 +346,18 @@ class _CourseRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
-    final pending = course.assignments
-        .where((a) => courseHubBucket(a.detail, now) == CourseHubBucket.pending)
-        .length;
+    final pending =
+        course.assignments
+            .where(
+              (a) => courseHubBucket(a.detail, now) == CourseHubBucket.pending,
+            )
+            .length +
+        course.localTodos
+            .where(
+              (e) =>
+                  courseHubLocalTodoBucket(e, now) == CourseHubBucket.pending,
+            )
+            .length;
     final next = course.nextClass;
     final subtitle = next != null
         ? [courseHubWhen(next.start, now), ?next.place].join(' · ')

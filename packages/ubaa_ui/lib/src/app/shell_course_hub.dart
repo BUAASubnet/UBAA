@@ -52,6 +52,8 @@ extension _ShellCourseHub on _UbaaMainShellState {
         onFetchSigninQr: widget.details.signinAccess.fetchQr,
         onSaveSigninQr: widget.details.signinAccess.saveQr,
         onCheckSigninStatus: widget.details.signinAccess.checkStatus,
+        agendaAccess: widget.details.agenda,
+        courseHub: widget.hub.courseHub,
       ),
     ),
   );

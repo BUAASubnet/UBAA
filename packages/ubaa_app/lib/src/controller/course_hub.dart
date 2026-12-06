@@ -15,15 +15,24 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
   }
   final AppController app;
   Timer? _timer;
-  Object? _owner, _identityOwner, _localKey, _scheduleScope, _revision;
+  Object? _owner,
+      _identityOwner,
+      _localKey,
+      _agendaKey,
+      _scheduleScope,
+      _revision;
   CourseHubBackend? _backend;
   bool _needed = false, _closed = false;
   bool? _graduate;
-  int _catalogTicket = 0, _localTicket = 0, _identityTicket = 0;
+  int _catalogTicket = 0,
+      _localTicket = 0,
+      _agendaTicket = 0,
+      _identityTicket = 0;
   bool _identityTriedCached = false, _identityTriedOnline = false;
   Future<void>? _identityWork;
   List<SpocCourse> _catalog = const [];
   List<CourseHubWeek> _weeks = const [];
+  List<AgendaEntry> _localTodos = const [];
   Set<String> _overrides = const {};
   static const _idle = CourseHubSourceStatus(CourseHubSourceState.notLoaded);
   static const _loading = CourseHubSourceStatus(CourseHubSourceState.loading);
@@ -31,6 +40,7 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
   CourseHubSourceStatus _catalogStatus = _idle, _scheduleStatus = _idle;
   Future<void>? _catalogWork;
   Future<void>? _localWork;
+  Future<void>? _agendaWork;
   Future<void> _writes = Future.value();
   int _linkVersion = 0;
   bool _linksAvailable = false;
@@ -108,11 +118,15 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
       _catalog = const [];
       _catalogStatus = _idle;
       _localKey = null;
+      _agendaKey = null;
       _scheduleScope = null;
       _localTicket++;
+      _agendaTicket++;
       _localWork = null;
+      _agendaWork = null;
       _writes = Future.value();
       _weeks = const [];
+      _localTodos = const [];
       _linksAvailable = false;
       _overrides = const {};
       _scheduleStatus = _idle;
@@ -133,6 +147,7 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
       unawaited(_loadCatalog());
     if (identityOwner != null) _ensureAcademicIdentity(identityOwner);
     _syncSchedule(refreshLocal: refreshLocal);
+    _syncLocalTodos(refreshLocal: refreshLocal);
     final defaults = app.internalHomeDefaults;
     final revision = (
       defaults[FeatureId.spoc],
@@ -142,6 +157,7 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
       _catalogStatus,
       _scheduleStatus,
       _localKey,
+      _agendaKey,
       _graduate,
     );
     if (resumed || revision != _revision) {
@@ -195,6 +211,55 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
         _graduate == false) {
       _scheduleStatus = _loading;
       _localWork = _loadLocal(ticket, backend, account, route, term);
+    }
+  }
+
+  void _syncLocalTodos({required bool refreshLocal}) {
+    final service = app.agenda;
+    final account = app.cacheAccountId;
+    final agendaKey = service == null
+        ? null
+        : (account, service, app.agendaProjectionEpoch);
+    if (agendaKey == _agendaKey && !refreshLocal) return;
+    _agendaKey = agendaKey;
+    final ticket = ++_agendaTicket;
+    _agendaWork = null;
+    if (service == null) {
+      _localTodos = const [];
+      return;
+    }
+    _agendaWork = _loadLocalTodos(ticket, service);
+  }
+
+  Future<void> _loadLocalTodos(int ticket, AgendaService service) async {
+    try {
+      final today = campusDate(clock.now());
+      final from = today.subtract(const Duration(days: 180));
+      final to = today.add(const Duration(days: 365));
+      final result = await service.queryLocal(
+        AgendaQuery(
+          route: ConnectionMode.direct,
+          term: '',
+          from: agendaDate(from),
+          to: agendaDate(to),
+          now: agendaTime(today),
+          includeHidden: false,
+          ygdkEnabled: false,
+          ygdkWeekDone: false,
+          ygdkTermDone: false,
+        ),
+      );
+      if (ticket != _agendaTicket) return;
+      _localTodos = List.unmodifiable([
+        for (final entry in result.entries)
+          if (entry.local?.content.kind == AgendaKind.task &&
+              !entry.hidden &&
+              (entry.local!.content.courseKey?.trim().isNotEmpty ?? false))
+            entry,
+      ]);
+      _publish();
+    } on AgendaException {
+      if (ticket != _agendaTicket) return;
     }
   }
 
@@ -271,6 +336,7 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
     await Future.wait([
       if (_identityWork case final work?) work,
       if (_localWork case final work?) work,
+      if (_agendaWork case final work?) work,
       if (_online) ...[
         _loadCatalog(),
         app.refreshHome(
@@ -444,6 +510,7 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
         exams: details(FeatureId.exam, CourseHubSource.exams),
         grades: details(FeatureId.grades, CourseHubSource.grades),
         statuses: sources,
+        localTodos: _localTodos,
       ),
     );
     if (!courseHubSameContent(value, next)) value = next;
@@ -454,6 +521,7 @@ final class CourseHubController extends ValueNotifier<CourseHubSnapshot> {
     _closed = true;
     _identityTicket++;
     _localTicket++;
+    _agendaTicket++;
     _catalogTicket++;
     _timer?.cancel();
     _backend?.onAcademicIdentity = null;

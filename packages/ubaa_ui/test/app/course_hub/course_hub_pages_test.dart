@@ -1,12 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_ui/src/features/agenda/format.dart' show AgendaAccess;
 import 'package:ubaa_ui/src/features/course_hub/entries.dart';
 import 'package:ubaa_ui/src/features/course_hub/pages.dart';
 import 'package:ubaa_ui/src/features/course_hub/study_landing.dart';
 import 'package:ubaa_ui/src/features/coursework/assignment_content.dart';
 import 'package:ubaa_ui/src/shared/loading.dart';
 import 'package:ubaa_ui/src/write_callbacks.dart';
+import '../../agenda/support.dart';
 
 CourseHubAssignment assignment(
   String title, {
@@ -558,5 +560,236 @@ void main() {
     );
     expect(find.byType(LoadingPlaceholder), findsNothing);
     expect(find.text('仅SPOC课程'), findsOneWidget);
+  });
+
+  group('课程中心自建待办展示与交互', () {
+    AgendaEntry localTodo(
+      String id,
+      String title, {
+      required String courseKey,
+      String courseName = '合成',
+      String? due,
+      bool completed = false,
+      String? location,
+    }) {
+      final dueTime = due == null
+          ? null
+          : AgendaTime(rfc3339: due, timezone: 'Asia/Shanghai');
+      return AgendaEntry(
+        local: AgendaOccurrence(
+          itemId: id,
+          recurrenceId: due ?? 'undated',
+          content: AgendaContent(
+            kind: AgendaKind.task,
+            title: title,
+            location: location,
+            courseKey: courseKey,
+            courseName: courseName,
+            allDay: false,
+            due: dueTime,
+          ),
+          completedAt: completed
+              ? AgendaTime(
+                  rfc3339: '2026-09-07T10:00:00+08:00',
+                  timezone: 'Asia/Shanghai',
+                )
+              : null,
+          overridden: false,
+        ),
+        timing: dueTime == null
+            ? AgendaTiming(kind: AgendaTimingKind.undated)
+            : AgendaTiming(kind: AgendaTimingKind.deadline, due: dueTime),
+        sortTime: dueTime,
+        soon: false,
+        completed: completed,
+        hidden: false,
+      );
+    }
+
+    CourseHubCourse courseWithLocal(
+      String name, {
+      List<CourseHubAssignment> items = const [],
+      List<AgendaEntry> localTodos = const [],
+    }) => CourseHubCourse(
+      key: name,
+      name: name,
+      courseCode: null,
+      credit: null,
+      teachers: const [],
+      slots: const [FeatureDetail(title: '排课')],
+      nextClass: null,
+      spocCourses: const [SpocCourse(courseId: 'spoc', name: '来源课程')],
+      judgeLinks: const [],
+      assignments: items,
+      exams: const [],
+      grades: const [],
+      localTodos: localTodos,
+    );
+
+    testWidgets('课程主页展示自建待办分组、计数、折叠区，并支持直接勾选完成与详情编辑', (tester) async {
+      final memory = MemoryAgenda();
+      final service = AgendaService(memory);
+      await service.openAccount('synthetic');
+
+      final pendingDue = AgendaTime(
+        rfc3339: '2099-01-05T20:00:00+08:00',
+        timezone: 'Asia/Shanghai',
+      );
+      memory.items['t-pending'] = AgendaItem(
+        id: 't-pending',
+        content: AgendaContent(
+          kind: AgendaKind.task,
+          title: '复习笔记',
+          location: '图书馆',
+          courseKey: '合成',
+          courseName: '合成',
+          allDay: false,
+          due: pendingDue,
+        ),
+        exdates: const [],
+        overrides: const [],
+        completions: const [],
+        createdAt: pendingDue,
+        updatedAt: pendingDue,
+        locallyModified: true,
+      );
+
+      final localItems = [
+        localTodo(
+          't-pending',
+          '复习笔记',
+          courseKey: '合成',
+          due: '2099-01-05T20:00:00+08:00',
+          location: '图书馆',
+        ),
+        localTodo(
+          't-overdue',
+          '过期自建待办',
+          courseKey: '合成',
+          due: '2000-01-01T08:00:00+08:00',
+        ),
+        localTodo('t-done', '已完成自建待办', courseKey: '合成', completed: true),
+      ];
+      var changed = 0;
+      final hub = snapshot([
+        courseWithLocal(
+          '合成',
+          items: [assignment('SPOC作业')],
+          localTodos: localItems,
+        ),
+      ]);
+      final hubNotifier = ValueNotifier(hub);
+      addTearDown(hubNotifier.dispose);
+
+      await show(
+        tester,
+        CourseHubCoursePage(
+          snapshot: hub,
+          courseKey: '合成',
+          onOpenAssignment: (_) {},
+          onOpenFeature: (_) {},
+          agendaAccess: AgendaAccess(
+            service: service,
+            onChanged: () => changed++,
+          ),
+          courseHub: hubNotifier,
+        ),
+      );
+
+      expect(find.text('作业 2'), findsOneWidget);
+      expect(find.text('SPOC 作业 · 1'), findsOneWidget);
+      expect(find.text('自建待办 · 1'), findsOneWidget);
+      expect(find.text('复习笔记'), findsOneWidget);
+      expect(find.text('已截止未完成（1）'), findsOneWidget);
+      expect(find.text('已完成（1）'), findsOneWidget);
+      expect(find.text('过期自建待办'), findsNothing);
+      expect(find.text('已完成自建待办'), findsNothing);
+
+      await tester.tap(
+        find.byKey(
+          const ValueKey(
+            'course-hub-local-todo-check-t-pending:2099-01-05T20:00:00+08:00',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(changed, 1);
+      expect(
+        memory.items['t-pending']!.completions.single.completedAt,
+        isNotNull,
+      );
+
+      await tester.tap(find.text('复习笔记'));
+      await tester.pumpAndSettle();
+      expect(find.text('编辑事项'), findsOneWidget);
+      await tester.tap(find.text('编辑事项'));
+      await tester.pumpAndSettle();
+      expect(find.text('编辑事项'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('agenda-editor-course'), skipOffstage: false),
+        findsOneWidget,
+      );
+      await service.dispose();
+    });
+
+    testWidgets('全部作业页展示自建待办并支持按课程筛选，学习页统计待完成自建待办数量', (tester) async {
+      final localA = localTodo(
+        'ta',
+        '课程甲待办',
+        courseKey: '课程甲',
+        courseName: '课程甲',
+        due: '2099-01-02T12:00:00+08:00',
+      );
+      final localB = localTodo(
+        'tb',
+        '课程乙待办',
+        courseKey: '课程乙',
+        courseName: '课程乙',
+      );
+      final spocA = assignment('SPOC作业甲', courseName: '课程甲');
+      final courses = [
+        courseWithLocal('课程甲', items: [spocA], localTodos: [localA]),
+        courseWithLocal('课程乙', localTodos: [localB]),
+      ];
+      final hub = CourseHubSnapshot(
+        courses: courses,
+        allAssignments: [spocA],
+        allLocalTodos: [localA, localB],
+        sources: {
+          for (final s in CourseHubSource.values)
+            s: const CourseHubSourceStatus(CourseHubSourceState.ready),
+        },
+      );
+
+      await show(
+        tester,
+        CourseHubLanding(
+          snapshot: hub,
+          onOpenFeature: (_) {},
+          onOpenCourse: (_) {},
+          onOpenAssignments: () {},
+          onOpenSources: () {},
+          onRefresh: () async {},
+        ),
+      );
+      expect(find.text('3'), findsOneWidget);
+      expect(find.text('2 项待交'), findsOneWidget);
+      expect(find.text('1 项待交'), findsOneWidget);
+
+      await show(
+        tester,
+        CourseHubAssignmentsPage(snapshot: hub, onOpenAssignment: (_) {}),
+      );
+      expect(find.text('自建待办 · 2'), findsOneWidget);
+      expect(find.text('课程甲 · 自建待办'), findsOneWidget);
+      expect(find.text('课程乙 · 自建待办'), findsOneWidget);
+      expect(find.text('课程甲待办'), findsOneWidget);
+      expect(find.text('课程乙待办'), findsOneWidget);
+
+      await tester.tap(find.widgetWithText(ChoiceChip, '课程乙'));
+      await tester.pump();
+      expect(find.text('课程甲待办'), findsNothing);
+      expect(find.text('课程乙待办'), findsOneWidget);
+    });
   });
 }

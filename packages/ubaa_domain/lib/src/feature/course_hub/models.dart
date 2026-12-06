@@ -1,3 +1,4 @@
+import '../../agenda/school.dart';
 import '../../models.dart';
 import '../spoc_files.dart';
 
@@ -43,12 +44,14 @@ final class CourseHubSnapshot {
     this.courses = const [],
     this.sources = const {},
     this.allAssignments = const [],
+    this.allLocalTodos = const [],
   });
   final String? termCode, termName;
   final bool? graduate;
   final List<CourseHubCourse> courses;
   final Map<CourseHubSource, CourseHubSourceStatus> sources;
   final List<CourseHubAssignment> allAssignments;
+  final List<AgendaEntry> allLocalTodos;
 }
 
 typedef CourseHubNextClass = ({
@@ -74,6 +77,7 @@ final class CourseHubCourse {
     required this.assignments,
     required this.exams,
     required this.grades,
+    this.localTodos = const [],
   });
   final String key, name;
   final String? courseCode, credit;
@@ -84,6 +88,7 @@ final class CourseHubCourse {
   final List<SpocCourse> spocCourses;
   final List<CourseHubJudgeLink> judgeLinks;
   final List<CourseHubAssignment> assignments;
+  final List<AgendaEntry> localTodos;
 }
 
 final class CourseHubAssignment {

@@ -12,6 +12,7 @@ import '../support/mapping.dart' show bridgeMapError;
 final class BridgeAgendaBackend
     implements
         AgendaBackend,
+        AgendaLocalQueryBackend,
         AgendaExportBackend,
         AgendaDraftBackend,
         AgendaSyncBackend {
@@ -169,6 +170,13 @@ final class BridgeAgendaBackend
     throw const AgendaException(AgendaFailure.unavailable);
   }
 
+  @override
+  Future<AgendaQueryResult> queryLocal(AgendaQuery query) => _call(
+    () async => fromAgendaQueryResult(
+      await _store.queryLocal(query: toAgendaQuery(query)),
+    ),
+    readOnly: true,
+  );
   @override
   Future<AgendaQueryResult> query(AgendaQuery query) => _call(() async {
     final handle = _store;

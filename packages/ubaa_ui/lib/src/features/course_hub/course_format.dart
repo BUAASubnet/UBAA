@@ -5,6 +5,7 @@ import '../../common/state_panel.dart' show UiInlineRetry;
 import '../../shared/schedule_values.dart' show uiWeekdays;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart' show uiClock, uiDay, uiParseCampusTime;
+import '../agenda/format.dart' show agendaCachedValue;
 
 final _teacherSplit = RegExp(r'\s*[,，、]\s*');
 
@@ -65,6 +66,42 @@ List<CourseHubAssignment> sortCourseHubByDue(
         : a.item.detail.title.compareTo(b.item.detail.title);
   });
   return [for (final entry in keyed) entry.item];
+}
+
+CourseHubBucket courseHubLocalTodoBucket(AgendaEntry entry, DateTime now) {
+  if (entry.completed) return CourseHubBucket.other;
+  final due = agendaCachedValue(entry.local?.content.due);
+  if (due != null && !due.isAfter(now)) {
+    return CourseHubBucket.overdue;
+  }
+  return CourseHubBucket.pending;
+}
+
+List<AgendaEntry> sortCourseHubLocalTodos(Iterable<AgendaEntry> items) {
+  final keyed = [
+    for (final entry in items)
+      (entry: entry, due: agendaCachedValue(entry.local?.content.due)),
+  ];
+  keyed.sort((a, b) {
+    final x = a.due, y = b.due;
+    final order = x == null
+        ? (y == null ? 0 : 1)
+        : (y == null ? -1 : x.compareTo(y));
+    if (order != 0) return order;
+    final titleOrder = (a.entry.local?.content.title ?? '').compareTo(
+      b.entry.local?.content.title ?? '',
+    );
+    if (titleOrder != 0) return titleOrder;
+    final idOrder = (a.entry.local?.itemId ?? '').compareTo(
+      b.entry.local?.itemId ?? '',
+    );
+    return idOrder != 0
+        ? idOrder
+        : (a.entry.local?.recurrenceId ?? '').compareTo(
+            b.entry.local?.recurrenceId ?? '',
+          );
+  });
+  return [for (final item in keyed) item.entry];
 }
 
 String courseHubAssignmentCourse(FeatureDetail detail) =>

@@ -33,6 +33,7 @@ final class _Course {
   final spoc = <SpocCourse>[];
   final links = <CourseHubJudgeLink>[];
   final assignments = <CourseHubAssignment>[];
+  final localTodos = <AgendaEntry>[];
   final exams = <FeatureDetail>[], grades = <FeatureDetail>[];
   CourseHubNextClass? next;
   (int, int) first = (9, 999);
@@ -49,6 +50,7 @@ final class _Course {
     assignments: List.unmodifiable(assignments),
     exams: List.unmodifiable(exams),
     grades: List.unmodifiable(grades),
+    localTodos: List.unmodifiable(localTodos),
   );
 }
 
@@ -71,6 +73,7 @@ final class CourseHubSourceData {
     this.exams = const [],
     this.grades = const [],
     this.statuses = const {},
+    this.localTodos = const [],
   });
   final List<SpocCourse> spocCourses;
   final List<FeatureDetail> spocAssignments;
@@ -78,6 +81,7 @@ final class CourseHubSourceData {
   final List<FeatureDetail> exams;
   final List<FeatureDetail> grades;
   final Map<CourseHubSource, CourseHubSourceStatus> statuses;
+  final List<AgendaEntry> localTodos;
 }
 
 CourseHubSnapshot buildCourseHub({
@@ -141,6 +145,19 @@ CourseHubSnapshot buildCourseHub({
     if (item is JudgeAssignmentPresentation && !item.isDetail)
       add(FeatureId.judge, detail, matches[item.courseId]);
   }
+  final allLocalTodos = <AgendaEntry>[];
+  for (final entry in data.localTodos) {
+    final local = entry.local;
+    if (local == null ||
+        local.content.kind != AgendaKind.task ||
+        entry.hidden) {
+      continue;
+    }
+    final courseKey = local.content.courseKey?.trim();
+    if (courseKey == null || courseKey.isEmpty) continue;
+    allLocalTodos.add(entry);
+    courses[courseKey]?.localTodos.add(entry);
+  }
   _attachTermExamsAndGrades(
     courses: courses,
     graduate: graduate,
@@ -155,6 +172,7 @@ CourseHubSnapshot buildCourseHub({
     graduate: graduate,
     courses: List.unmodifiable(ordered.map((course) => course.freeze())),
     allAssignments: List.unmodifiable(all),
+    allLocalTodos: List.unmodifiable(allLocalTodos),
     sources: Map.unmodifiable({
       for (final source in CourseHubSource.values)
         source:
@@ -335,6 +353,9 @@ bool courseHubSameContent(CourseHubSnapshot previous, CourseHubSnapshot next) {
   }
   if (previous.allAssignments.length != next.allAssignments.length)
     return false;
+  if (!_sameLocalTodos(previous.allLocalTodos, next.allLocalTodos)) {
+    return false;
+  }
   for (final (index, after) in next.allAssignments.indexed) {
     final before = previous.allAssignments[index];
     if (before.detail != after.detail ||
@@ -355,8 +376,39 @@ bool courseHubSameContent(CourseHubSnapshot previous, CourseHubSnapshot next) {
         !listEquals(before.spocCourses, after.spocCourses) ||
         !listEquals(before.judgeLinks, after.judgeLinks) ||
         !listEquals(before.exams, after.exams) ||
-        !listEquals(before.grades, after.grades))
+        !listEquals(before.grades, after.grades) ||
+        !_sameLocalTodos(before.localTodos, after.localTodos))
       return false;
+  }
+  return true;
+}
+
+bool _sameLocalTodos(List<AgendaEntry> a, List<AgendaEntry> b) {
+  if (a.length != b.length) return false;
+  for (var i = 0; i < a.length; i++) {
+    final x = a[i], y = b[i];
+    final lx = x.local, ly = y.local;
+    if (lx == null || ly == null) {
+      if (lx != ly) return false;
+      continue;
+    }
+    final cx = lx.content, cy = ly.content;
+    if (lx.itemId != ly.itemId ||
+        lx.recurrenceId != ly.recurrenceId ||
+        x.completed != y.completed ||
+        x.hidden != y.hidden ||
+        x.note != y.note ||
+        lx.completedAt?.rfc3339 != ly.completedAt?.rfc3339 ||
+        lx.overridden != ly.overridden ||
+        cx.title != cy.title ||
+        cx.due?.rfc3339 != cy.due?.rfc3339 ||
+        cx.location != cy.location ||
+        cx.notes != cy.notes ||
+        cx.color != cy.color ||
+        cx.courseKey != cy.courseKey ||
+        cx.courseName != cy.courseName) {
+      return false;
+    }
   }
   return true;
 }

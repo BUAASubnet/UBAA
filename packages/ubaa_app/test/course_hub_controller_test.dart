@@ -5,6 +5,7 @@ import 'package:ubaa_app/src/contracts/backend.dart' show CampusAccountBackend;
 import 'package:ubaa_app/src/contracts/course_hub.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/ubaa_platform.dart';
 import 'support/controller/grades.dart';
 
 class _Backend extends FixtureGradesBackend
@@ -607,6 +608,101 @@ void main() {
     );
     await settle();
   });
+
+  test('CourseHubController 加载课程关联自建待办并在 notifyAgendaChanged 后自动更新', () async {
+    final agendaBackend = _AgendaBackend();
+    final agendaApp = _Controller(agendaBackend)
+      ..internalPhase = AppPhase.home
+      ..internalUser = const UserSummary(username: 'synthetic')
+      ..internalLocalAccount = const LocalAccount(
+        id: 'synthetic',
+        username: 'synthetic',
+      );
+    agendaApp.internalAgendaSchoolScope = (
+      accountId: 'synthetic',
+      routeGeneration: agendaApp.internalRoutePolicyGeneration,
+      term: 'term',
+      route: ConnectionMode.direct,
+    );
+    await agendaBackend.agenda.openAccount('synthetic');
+    final agendaHub = CourseHubController(agendaApp);
+    addTearDown(() {
+      agendaHub.dispose();
+      agendaApp.dispose();
+    });
+
+    agendaBackend.entries = [_localTask('t1', '初始待办', courseKey: 'code:A')];
+    agendaHub.ensureLoaded();
+    await settle();
+    await settle();
+
+    expect(
+      agendaHub.value.allLocalTodos.map((e) => e.local!.content.title),
+      ['初始待办'],
+    );
+    expect(
+      agendaHub.value.courses
+          .singleWhere((c) => c.key == 'code:A')
+          .localTodos
+          .map((e) => e.local!.content.title),
+      ['初始待办'],
+    );
+
+    agendaBackend.entries = [_localTask('t1', '更新后待办', courseKey: 'code:A')];
+    agendaApp.notifyAgendaChanged();
+    await settle();
+    await settle();
+
+    expect(
+      agendaHub.value.allLocalTodos.map((e) => e.local!.content.title),
+      ['更新后待办'],
+    );
+    expect(agendaBackend.queryLocalCalls, 2);
+  });
+}
+
+AgendaEntry _localTask(String id, String title, {String? courseKey}) =>
+    AgendaEntry(
+      local: AgendaOccurrence(
+        itemId: id,
+        recurrenceId: 'undated',
+        content: AgendaContent(
+          kind: AgendaKind.task,
+          title: title,
+          courseKey: courseKey,
+          courseName: '合成课程',
+          allDay: false,
+        ),
+        overridden: false,
+      ),
+      timing: AgendaTiming(kind: AgendaTimingKind.undated),
+      sortTime: null,
+      soon: false,
+      completed: false,
+      hidden: false,
+    );
+
+class _AgendaBackend extends _Backend
+    implements AgendaProvider, AgendaBackend, AgendaLocalQueryBackend {
+  @override
+  late final AgendaService agenda = AgendaService(this);
+  int queryLocalCalls = 0;
+  List<AgendaEntry> entries = const [];
+
+  @override
+  Future<void> openAccount(String accountId) async {}
+
+  @override
+  Future<void> deactivate() async {}
+
+  @override
+  Future<AgendaQueryResult> queryLocal(AgendaQuery query) async {
+    queryLocalCalls++;
+    return AgendaQueryResult(entries: entries, sources: const []);
+  }
+
+  @override
+  Future<AgendaQueryResult> query(AgendaQuery query) => queryLocal(query);
 }
 
 class _IdentityBackend extends _Backend
