@@ -136,14 +136,11 @@ impl ClientPool {
         }
     }
 
-    pub(crate) fn try_lock(&self) -> Result<ClientGuard<'_>, TryLockError> {
-        let barrier = self.barrier.try_write()?;
-        Ok(ClientGuard {
-            client: GuardKind::Primary(self.primary.try_write()?),
-            _read: None,
-            _write: Some(barrier),
-            _permit: None,
-            _group: None,
+    pub(crate) fn try_read_primary(&self) -> Result<ClientReadGuard<'_>, TryLockError> {
+        let barrier = self.barrier.try_read()?;
+        Ok(ClientReadGuard {
+            client: self.primary.try_read()?,
+            _read: barrier,
         })
     }
 

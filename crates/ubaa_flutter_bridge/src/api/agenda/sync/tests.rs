@@ -220,3 +220,30 @@ async fn 旧创建作用域在客户端锁后拒绝换路线和同路线重开()
         std::fs::remove_dir_all(root).unwrap();
     }
 }
+
+#[tokio::test]
+async fn 只读并发读取进行中仍可捕获创建作用域且独占锁时拒绝() {
+    let root = root();
+    let directory = root.join("core");
+    let bridge = bridge_client(&directory, core::RoutePolicy::Direct);
+    let owner = shared_owner(&root);
+    bridge.bind_shared_account(&owner, None).await.unwrap();
+    let reader = bridge
+        .inner
+        .read(Some(crate::api::read_pool::ReadGroup::Academic))
+        .await
+        .unwrap();
+    assert!(bridge.capture_agenda_sync_scope().is_ok());
+    drop(reader);
+    let held = bridge.inner.lock().await;
+    assert!(matches!(
+        bridge.capture_agenda_sync_scope(),
+        Err(BridgeAgendaSyncError {
+            local: Some(BridgeAgendaFailure::Unavailable),
+            ..
+        })
+    ));
+    drop(held);
+    drop(bridge);
+    std::fs::remove_dir_all(root).unwrap();
+}
