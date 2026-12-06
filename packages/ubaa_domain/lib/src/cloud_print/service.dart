@@ -82,7 +82,9 @@ abstract interface class CloudPrintService {
   Future<List<PrintDocument>> documents({required bool scans});
   Future<Uint8List> preview(String id, int page);
   Future<Uint8List> scan(String id);
+  Future<void> scanToFile(String id, String outputPath);
   Future<Uint8List> scanPdf(List<String> ids);
+  Future<void> scanPdfToFile(List<String> ids, String outputPath);
   Future<List<UiError?>> upload(
     List<PrintSource> sources,
     PrintOptions options,
@@ -104,6 +106,11 @@ abstract interface class CloudPrintProvider {
 /// A folder grant is scoped to one batch and released when it finishes.
 abstract interface class PrintDownloadFolder {
   Future<String> save(String name, Uint8List bytes, bool Function() current);
+  Future<String> saveFrom(
+    String name,
+    Future<void> Function(String outputPath) writeToPath,
+    bool Function() current,
+  );
   Future<void> close();
 }
 

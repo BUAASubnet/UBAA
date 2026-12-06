@@ -58,6 +58,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(backend.exports, 0);
     await tester.tap(find.text('分享完整诊断'));
+    await _waitForShare(tester, () => shared);
     await tester.pumpAndSettle();
     expect(backend.exports, 1);
     final report =
@@ -245,6 +246,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('schema_version'), findsNothing);
     await tester.tap(find.text('分享完整诊断'));
+    await _waitForShare(tester, () => shared);
     await tester.pumpAndSettle();
     final report = utf8.decode((shared!['bytes'] as List).cast<int>());
     expect(report, contains('schema_version'));
@@ -281,6 +283,7 @@ void main() {
     await tester.tap(find.text('诊断信息'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('分享完整诊断'));
+    await _waitForShare(tester, () => shared);
     await tester.pumpAndSettle();
     final report = utf8.decode((shared!['bytes'] as List).cast<int>());
     expect(report, contains('initialization'));
@@ -289,6 +292,15 @@ void main() {
     expect(report, contains('UBAA-'));
     expect(report, isNot(contains('模拟原始个人数据')));
     expect(tester.takeException(), isNull);
+  });
+}
+
+Future<void> _waitForShare(WidgetTester tester, Map? Function() read) async {
+  await tester.pump();
+  await tester.runAsync(() async {
+    for (var i = 0; i < 100 && read() == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 10));
+    }
   });
 }
 
@@ -328,7 +340,7 @@ class _RawDiagnosticBackend extends _SignedInBackend
     implements RawDiagnosticsBackend {
   int exports = 0;
   @override
-  String exportRawDiagnostics() {
+  Future<String> exportRawDiagnostics() async {
     exports++;
     return jsonEncode({
       'redacted': true,

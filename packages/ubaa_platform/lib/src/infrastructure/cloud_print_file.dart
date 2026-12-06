@@ -254,9 +254,17 @@ final class LocalPrintDownloadFolder implements PrintDownloadFolder {
   final Directory directory;
 
   @override
-  Future<String> save(
+  Future<String> save(String name, Uint8List bytes, bool Function() current) =>
+      saveFrom(
+        name,
+        (outputPath) => File(outputPath).writeAsBytes(bytes, flush: true),
+        current,
+      );
+
+  @override
+  Future<String> saveFrom(
     String name,
-    Uint8List bytes,
+    Future<void> Function(String outputPath) writeToPath,
     bool Function() current,
   ) async {
     final safe = _safeName(name);
@@ -278,7 +286,8 @@ final class LocalPrintDownloadFolder implements PrintDownloadFolder {
       }
       try {
         if (!current()) throw _changed;
-        await output.writeAsBytes(bytes, flush: true);
+        await writeToPath(output.path);
+        if (!current()) throw _changed;
         return candidate;
       } on Object catch (error) {
         try {
@@ -287,7 +296,7 @@ final class LocalPrintDownloadFolder implements PrintDownloadFolder {
           throw _saveError;
         }
         if (error is UiError) rethrow;
-        throw _saveError;
+        rethrow;
       }
     }
     throw _saveError;
@@ -302,9 +311,17 @@ final class _NativePrintFolder implements PrintDownloadFolder {
   final String token;
 
   @override
-  Future<String> save(
+  Future<String> save(String name, Uint8List bytes, bool Function() current) =>
+      saveFrom(
+        name,
+        (outputPath) => File(outputPath).writeAsBytes(bytes, flush: true),
+        current,
+      );
+
+  @override
+  Future<String> saveFrom(
     String name,
-    Uint8List bytes,
+    Future<void> Function(String outputPath) writeToPath,
     bool Function() current,
   ) async {
     Directory? staging;
@@ -312,7 +329,7 @@ final class _NativePrintFolder implements PrintDownloadFolder {
       if (!current()) throw _changed;
       staging = await (await getTemporaryDirectory()).createTemp('ubaa-scan-');
       final file = File.fromUri(staging.uri.resolve('document'));
-      await file.writeAsBytes(bytes, flush: true);
+      await writeToPath(file.path);
       if (!current()) throw _changed;
       final savedName = await withAgendaFileCapability(
         _fileChannel.invokeMethod<String>('writeFolderFile', {

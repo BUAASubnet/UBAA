@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:isolate';
 import '../../backend/unavailable.dart';
 import '../../contracts/app_service.dart';
 import 'package:flutter/foundation.dart';
@@ -121,21 +122,26 @@ mixin ControllerLifecycleActions on ControllerState, ControllerAppService {
       internalDiagnostics.exportText(issueId: issueId);
 
   /// 主动分享时才读取默认遮蔽的 HTTP 记录，不写入普通诊断存储或遥测。
-  String exportFullDiagnostics({String? summary}) {
-    final report =
-        jsonDecode(summary ?? exportDiagnostics()) as Map<String, dynamic>;
-    report['schema_version'] = 5;
-    report['report_type'] = 'full_diagnostics';
-    report['contains_sensitive_data'] = true;
+  Future<String> exportFullDiagnostics({String? summary}) async {
+    final baseSummary = summary ?? exportDiagnostics();
     final backend = internalBackend;
-    report['raw_http'] = backend is RawDiagnosticsBackend
-        ? jsonDecode((backend as RawDiagnosticsBackend).exportRawDiagnostics())
-        : {
-            'enabled': false,
-            'unavailable_reason': 'backend_unavailable',
-            'records': [],
-          };
-    return const JsonEncoder.withIndent('  ').convert(report);
+    final rawText = backend is RawDiagnosticsBackend
+        ? await (backend as RawDiagnosticsBackend).exportRawDiagnostics()
+        : null;
+    return Isolate.run(() {
+      final report = jsonDecode(baseSummary) as Map<String, dynamic>;
+      report['schema_version'] = 5;
+      report['report_type'] = 'full_diagnostics';
+      report['contains_sensitive_data'] = true;
+      report['raw_http'] = rawText != null
+          ? jsonDecode(rawText)
+          : {
+              'enabled': false,
+              'unavailable_reason': 'backend_unavailable',
+              'records': [],
+            };
+      return const JsonEncoder.withIndent('  ').convert(report);
+    });
   }
 
   Future<void> initialize({

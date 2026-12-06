@@ -117,8 +117,18 @@ final class ScopedCloudPrintService implements CloudPrintService {
   Future<Uint8List> scan(String id) =>
       _read(DiagnosticOperation.cloudPrintScan, () => delegate.scan(id));
   @override
+  Future<void> scanToFile(String id, String outputPath) => _read(
+    DiagnosticOperation.cloudPrintScan,
+    () => delegate.scanToFile(id, outputPath),
+  );
+  @override
   Future<Uint8List> scanPdf(List<String> ids) =>
       _read(DiagnosticOperation.cloudPrintScanPdf, () => delegate.scanPdf(ids));
+  @override
+  Future<void> scanPdfToFile(List<String> ids, String outputPath) => _read(
+    DiagnosticOperation.cloudPrintScanPdf,
+    () => delegate.scanPdfToFile(ids, outputPath),
+  );
   @override
   Future<List<UiError?>> upload(
     List<PrintSource> sources,

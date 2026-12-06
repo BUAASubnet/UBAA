@@ -63,8 +63,21 @@ final class BridgeCloudPrintService implements CloudPrintService {
       _run(() => context.client.cloudPrintScan(id: id));
 
   @override
+  Future<void> scanToFile(String id, String outputPath) => _run(
+    () => context.client.cloudPrintScanToFile(id: id, outputPath: outputPath),
+  );
+
+  @override
   Future<Uint8List> scanPdf(List<String> ids) =>
       _run(() => context.client.cloudPrintScanPdf(ids: ids));
+
+  @override
+  Future<void> scanPdfToFile(List<String> ids, String outputPath) => _run(
+    () => context.client.cloudPrintScanPdfToFile(
+      ids: ids,
+      outputPath: outputPath,
+    ),
+  );
 
   @override
   Future<List<UiError?>> upload(

@@ -578,7 +578,11 @@ final class AgendaService {
   Future<int> unsyncedCount() => _run(_backend.unsyncedCount);
   Future<int> clearLocalData() {
     final generation = _generation;
+    _cancelDebounce();
+    _pushQueued = false;
     return _run(() async {
+      _cancelDebounce();
+      _pushQueued = false;
       final count = await _backend.clearLocalData();
       if (generation == _generation && !_disposed) {
         _pendingCountRequest++;

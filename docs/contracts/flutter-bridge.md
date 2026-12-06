@@ -8,6 +8,7 @@ Flutter 与 OHOS 宿主通过 FRB 的 typed 接口调用 Rust Core facade。Brid
 
 - **版本协商。** Core 导出的版本以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)。图形宿主也接受 [`bridge_backend.dart`](../../packages/ubaa_app/lib/src/bridge/bridge_backend.dart) 明确列出的兼容版本。命令宿主在共享绑定前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式和 CLI 输出版本独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、短期锁码和主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
+- **杭州回读、异步诊断导出与扫描落盘。** Bridge v103 补充 `BridgeClient.hangzhouCgyyOrdersOnRoute` 供杭州场馆写后按原路线回读；将 `BridgeClient.exportRawDiagnostics` 改为异步以离开主隔离区线程；并新增 `cloudPrintScanToFile` 与 `cloudPrintScanPdfToFile` 直接将扫描件或合并 PDF 写入调用方文件，避免大数组跨 FFI 复制。
 - **SPOC 作业显式文件名。** Bridge v102 的 `BridgeClient.prepareSpocSubmitAssignment` 显式接收原始 `name` 与本地 `path`，使无扩展名的平台缓存文件（如 OHOS 选中的文件）也按用户选定文件名校验扩展名、计算提交摘要并上传。
 - **日程同步阶段查询。** Bridge v101 暴露 `BridgeClient.agendaSyncPhase` 与 `BridgeAgendaSyncPhase`，用于只读查询当前日程云盘同步的实时阶段，不暴露凭据、路径或远端响应正文。
 - **杭州预约验证码。** Bridge v100 只向 Dart 返回两张供用户拖动滑块的图片及本地挑战标识。上游令牌和密钥由 Rust 保管。准备预约时校验并消费当前会话的挑战，再交给现有写入确认流程。挑战和手机号只参与本次账号会话，不进入快照、日志或诊断。

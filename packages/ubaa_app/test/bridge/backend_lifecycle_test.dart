@@ -20,7 +20,10 @@ void main() {
       appService: null,
     );
 
-    expect(lifecycle.exportRawDiagnostics(), '{"enabled":true,"records":[]}');
+    expect(
+      await lifecycle.exportRawDiagnostics(),
+      '{"enabled":true,"records":[]}',
+    );
     lifecycle.endLocalSession();
     final close = lifecycle.dispose();
     expect(lifecycle.dispose(), same(close));
@@ -30,7 +33,7 @@ void main() {
     lifecycle.endLocalSession();
     expect(client.endCalls, 1);
     expect(client.disposeCalls, 1);
-    expect(jsonDecode(lifecycle.exportRawDiagnostics()), {
+    expect(jsonDecode(await lifecycle.exportRawDiagnostics()), {
       'enabled': false,
       'unavailable_reason': 'backend_closed',
       'records': [],
@@ -53,7 +56,8 @@ class _Client implements BridgeClient {
   int endCalls = 0;
 
   @override
-  String exportRawDiagnostics() => '{"enabled":true,"records":[]}';
+  Future<String> exportRawDiagnostics() async =>
+      '{"enabled":true,"records":[]}';
 
   @override
   void endLocalSession() => endCalls++;

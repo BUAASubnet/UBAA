@@ -142,11 +142,11 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   late final Future<bool> Function(AppLink) _openAppLinkCallback = (link) =>
       (widget.appInformation ?? SystemAppInformation()).open(link);
   late final Future<String?> Function(String) _exportReportCallback =
-      (summary) {
+      (summary) async {
         final controller = _readyController;
         final report = controller == null
             ? summary
-            : controller.exportFullDiagnostics(summary: summary);
+            : await controller.exportFullDiagnostics(summary: summary);
         return widget.diagnosticReportExporter.export(report);
       };
   DartCrashHandlers? _crashHandlers;

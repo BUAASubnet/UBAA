@@ -266,7 +266,7 @@ mixin BridgeBackendRead {
     required ConnectionMode route,
   }) => bridgeLoadEvaluationOnRoute(_context, route: route);
 
-  String exportRawDiagnostics() => _lifecycle.exportRawDiagnostics();
+  Future<String> exportRawDiagnostics() => _lifecycle.exportRawDiagnostics();
   void endLocalSession() => _lifecycle.endLocalSession();
   Future<void> deactivateOfflineAccount() =>
       _lifecycle.deactivateOfflineAccount();

@@ -994,6 +994,7 @@
         "Future<BridgeCachedWriteCommit> commitWriteCached ({required BridgeOfflineCache cache, required String intentId})",
         "Future<BridgeCallerPinnedCgyyOrder> cgyyOrderDetailOnRoute ({required BridgeConnectionMode route, required int id})",
         "Future<BridgeCallerPinnedCgyyOrders> cgyyOrdersOnRoute ({required BridgeConnectionMode route, required int page, required int size})",
+        "Future<BridgeCallerPinnedCgyyOrders> hangzhouCgyyOrdersOnRoute ({required BridgeConnectionMode route, required int page, required int size})",
         "Future<BridgeCallerPinnedEvaluation> evaluationAllOnRoute ({required BridgeConnectionMode route})",
         "Future<BridgeCallerPinnedYgdkOverview> ygdkOverviewOnRoute ({required BridgeConnectionMode route})",
         "Future<BridgeCallerPinnedYgdkRecords> ygdkRecordsOnRoute ({required BridgeConnectionMode route, required int page, required int size})",
@@ -1153,6 +1154,7 @@
         "Future<String> bhpanShareLink ({required String share})",
         "Future<String> bhpanSuggestName ({required String parent, required String name})",
         "Future<String> commandLoginUsername ({required BridgeCommandLoginIdentity identity})",
+        "Future<String> exportRawDiagnostics ()",
         "Future<Uint8List> cloudPrintPreview ({required String id, required int page})",
         "Future<Uint8List> cloudPrintScan ({required String id})",
         "Future<Uint8List> cloudPrintScanPdf ({required List<String> ids})",
@@ -1164,6 +1166,8 @@
         "Future<void> bindSharedAccount ({required BridgeSharedAccount scope, String? expectedDiagnosticsUsername})",
         "Future<void> clearBusinessSessionCache ()",
         "Future<void> clearIbuaaTicket ()",
+        "Future<void> cloudPrintScanPdfToFile ({required List<String> ids, required String outputPath})",
+        "Future<void> cloudPrintScanToFile ({required String id, required String outputPath})",
         "Future<void> consumeCommandLoginIdentity ({required BridgeCommandLoginIdentity identity})",
         "Future<void> discardWriteIntent ({required String intentId})",
         "Future<void> dispose ()",
@@ -1175,7 +1179,6 @@
         "Future<void> reauthenticateIbuaa ({required String username, required String password})",
         "Future<void> releaseRevokedSharedAccountForLogin ({required BridgeSharedAccount scope})",
         "Future<void> releaseSharedAccountForLogin ()",
-        "String exportRawDiagnostics ()",
         "int contractVersion ()",
         "static BridgeScannedSigninQr parseSigninScanQr ({required String raw})",
         "static Future<BridgeClassroomSlideExportPlan> prepareClassroomSlideExport ({required List<String> urls, required String workDir})",
@@ -4075,5 +4078,5 @@
       ]
     }
   },
-  "version": 102
+  "version": 103
 }

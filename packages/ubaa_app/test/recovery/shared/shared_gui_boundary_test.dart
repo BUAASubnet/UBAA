@@ -114,7 +114,7 @@ class _DiagnosticLogoutBackend extends _ScopedLogoutBackend
   void endLocalSession() => ended = true;
 
   @override
-  String exportRawDiagnostics() => jsonEncode({
+  Future<String> exportRawDiagnostics() async => jsonEncode({
     'records': ended ? [] : ['synthetic-prior-account-response'],
   });
 }
@@ -134,7 +134,7 @@ void main() {
       await controller.initialize();
       expect(controller.phase, AppPhase.home);
       expect(
-        controller.exportFullDiagnostics(),
+        await controller.exportFullDiagnostics(),
         contains('synthetic-prior-account-response'),
       );
       await external.retain('synthetic-other', retainSession: true);
@@ -143,7 +143,8 @@ void main() {
       expect(controller.error, isNotNull);
       expect(backend.fresh, isNull);
       expect(
-        (jsonDecode(controller.exportFullDiagnostics()) as Map)['raw_http'],
+        (jsonDecode(await controller.exportFullDiagnostics())
+            as Map)['raw_http'],
         {'records': []},
       );
     } finally {

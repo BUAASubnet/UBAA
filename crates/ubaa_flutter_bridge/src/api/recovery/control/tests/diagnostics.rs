@@ -129,7 +129,7 @@ async fn 排队的公开登录不能越过本机退出开启采集() {
         drop(busy);
         let result = queued.await;
         let report: serde_json::Value =
-            serde_json::from_str(&bridge.export_raw_diagnostics()).unwrap();
+            serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
         observed.push((
             report["enabled"].as_bool(),
             report["started_requests"].as_u64(),
@@ -199,7 +199,7 @@ async fn 显式换号验票和继续均不能提前导出新账号() {
             .await
             .unwrap();
         verify(&bridge).await.unwrap();
-        assert!(recorded(&bridge.export_raw_diagnostics(), PRIOR));
+        assert!(recorded(&bridge.export_raw_diagnostics().await, PRIOR));
         bridge.end_local_session();
         scenario.other.store(true, Ordering::SeqCst);
         let login = bridge.begin_interactive_login(OTHER.into()).unwrap();
@@ -212,7 +212,7 @@ async fn 显式换号验票和继续均不能提前导出新账号() {
             crate::api::client::BridgeLoginReadiness::Partial
         );
         assert!(
-            !recorded(&bridge.export_raw_diagnostics(), OTHER_RESPONSE),
+            !recorded(&bridge.export_raw_diagnostics().await, OTHER_RESPONSE),
             "单路验票通过还未接纳账号"
         );
         if cancelled {
@@ -247,13 +247,13 @@ async fn 显式换号验票和继续均不能提前导出新账号() {
         }
         verify(&bridge).await.unwrap();
         assert!(
-            !recorded(&bridge.export_raw_diagnostics(), OTHER_RESPONSE),
+            !recorded(&bridge.export_raw_diagnostics().await, OTHER_RESPONSE),
             "宿主尚未接纳账号"
         );
         bridge
             .finish_interactive_login_diagnostics(&login, accepted)
             .await;
-        let report = bridge.export_raw_diagnostics();
+        let report = bridge.export_raw_diagnostics().await;
         assert_eq!(recorded(&report, OTHER_RESPONSE), !cancelled && accepted);
         assert!(!report.contains(OTHER));
     }
@@ -263,7 +263,7 @@ async fn 显式换号验票和继续均不能提前导出新账号() {
 async fn 前置核验返回其他账号后重登只导出绑定账号的记录() {
     let (bridge, scenario, _root) = bridge();
     verify(&bridge).await.unwrap();
-    assert!(recorded(&bridge.export_raw_diagnostics(), PRIOR));
+    assert!(recorded(&bridge.export_raw_diagnostics().await, PRIOR));
     scenario.other.store(true, Ordering::SeqCst);
     assert_eq!(
         verify(&bridge).await.unwrap_err().code,
@@ -281,7 +281,7 @@ async fn 前置核验返回其他账号后重登只导出绑定账号的记录()
         )
         .await
         .unwrap();
-    let report = bridge.export_raw_diagnostics();
+    let report = bridge.export_raw_diagnostics().await;
     assert!(
         !recorded(&report, OTHER_RESPONSE),
         "报告包含另一账号的验票响应"
@@ -309,7 +309,7 @@ async fn 受控密码恢复核验前不可导出且取消时保留原记录() {
             () = scenario.validation_started.notified() => {},
             result = &mut login => panic!("预期等待验票：{result:?}"),
         }
-        let report = bridge.export_raw_diagnostics();
+        let report = bridge.export_raw_diagnostics().await;
         assert!(recorded(&report, PRIOR));
         assert!(!recorded(&report, RECOVERY), "身份未确认时泄露登录响应");
         if cancelled {
@@ -322,7 +322,7 @@ async fn 受控密码恢复核验前不可导出且取消时保留原记录() {
             scenario.release_validation.notify_one();
             login.await.unwrap();
         }
-        let report = bridge.export_raw_diagnostics();
+        let report = bridge.export_raw_diagnostics().await;
         assert!(recorded(&report, PRIOR));
         assert_eq!(recorded(&report, RECOVERY), !cancelled);
     }
@@ -348,7 +348,7 @@ async fn 共享绑定无法核对或已被另一消费者替换时导出为空()
         .await
         .unwrap();
     verify(&bridge).await.unwrap();
-    assert!(recorded(&bridge.export_raw_diagnostics(), PRIOR));
+    assert!(recorded(&bridge.export_raw_diagnostics().await, PRIOR));
     scenario.recovery.store(true, Ordering::SeqCst);
     scenario.pause_validation.store(true, Ordering::SeqCst);
     let bridge = Arc::new(bridge);
@@ -381,14 +381,14 @@ async fn 共享绑定无法核对或已被另一消费者替换时导出为空()
     scenario.release_validation.notify_one();
     scenario.validation_released.notified().await;
     assert!(!login.is_finished());
-    let report = bridge.export_raw_diagnostics();
+    let report = bridge.export_raw_diagnostics().await;
     assert!(!recorded(&report, PRIOR), "材料事务进行中无法确认当前绑定");
     assert!(!recorded(&report, RECOVERY));
     std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
     lock.unlock().unwrap();
-    assert!(!recorded(&bridge.export_raw_diagnostics(), PRIOR));
+    assert!(!recorded(&bridge.export_raw_diagnostics().await, PRIOR));
     assert!(login.await.unwrap().is_err());
-    let report = bridge.export_raw_diagnostics();
+    let report = bridge.export_raw_diagnostics().await;
     assert!(!recorded(&report, PRIOR));
     assert!(!recorded(&report, RECOVERY));
 }
@@ -414,7 +414,7 @@ async fn 首次恢复持久会话时核验结果必须匹配本机绑定账号�
 
     let profile = verify(&bridge).await.unwrap().profile;
     assert_eq!(profile.school_id.as_deref(), Some(OTHER));
-    let report = bridge.export_raw_diagnostics();
+    let report = bridge.export_raw_diagnostics().await;
     assert!(!recorded(&report, OTHER_RESPONSE));
     assert!(!report.contains(OTHER));
 }

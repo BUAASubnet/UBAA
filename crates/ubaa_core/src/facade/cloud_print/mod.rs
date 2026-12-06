@@ -173,12 +173,47 @@ impl UbaaClient {
         .await)
     }
 
+    pub async fn cloud_print_scan_to_file(
+        &mut self,
+        id: &str,
+        output_path: &std::path::Path,
+    ) -> RoutedResult<()> {
+        validate_scan_output_path(output_path).map_err(unrouted)?;
+        let routed = self.cloud_print_scan(id).await?;
+        let resolution = routed.resolution;
+        write_scan_file(output_path, routed.data)
+            .await
+            .map_err(|error| super::routing::routed_error(error, resolution))?;
+        Ok(Routed {
+            data: (),
+            resolution,
+        })
+    }
+
     /// 并发下载同账号的扫描原件，按传入顺序合并成一个 PDF。
     pub async fn cloud_print_scan_pdf(&mut self, ids: Vec<String>) -> RoutedResult<Vec<u8>> {
         if ids.len() < 2 {
             return Err(unrouted(UbaaError::invalid_input("请至少选择两份扫描 PDF")));
         }
         print_read!(self, |runtime| merge_scan_batch(runtime, &ids).await)
+    }
+
+    /// 并发下载并合并扫描 PDF 后直接落盘到调用方提供的路径，避免大数组跨 FFI 复制。
+    pub async fn cloud_print_scan_pdf_to_file(
+        &mut self,
+        ids: Vec<String>,
+        output_path: &std::path::Path,
+    ) -> RoutedResult<()> {
+        validate_scan_output_path(output_path).map_err(unrouted)?;
+        let routed = self.cloud_print_scan_pdf(ids).await?;
+        let resolution = routed.resolution;
+        write_scan_file(output_path, routed.data)
+            .await
+            .map_err(|error| super::routing::routed_error(error, resolution))?;
+        Ok(Routed {
+            data: (),
+            resolution,
+        })
     }
 
     /// 每个目标都从当前账号的最新列表解析；结果按请求顺序返回。
@@ -247,6 +282,22 @@ fn unrouted(error: UbaaError) -> RoutedError {
         error,
         resolution: None,
     }
+}
+
+fn validate_scan_output_path(output_path: &std::path::Path) -> Result<()> {
+    if output_path.as_os_str().is_empty() || !output_path.is_absolute() {
+        return Err(UbaaError::invalid_input("扫描输出路径无效"));
+    }
+    Ok(())
+}
+
+async fn write_scan_file(output_path: &std::path::Path, bytes: Vec<u8>) -> Result<()> {
+    let path = output_path.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        std::fs::write(&path, &bytes).map_err(|_| UbaaError::invalid_input("无法保存扫描文件"))
+    })
+    .await
+    .map_err(|_| UbaaError::invalid_input("无法保存扫描文件"))?
 }
 
 fn record_print_observation(parent: &mut ClientRuntime, lane: &mut ClientRuntime) {

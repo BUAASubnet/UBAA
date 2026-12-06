@@ -15,7 +15,7 @@ void main() {
     expect(appService.agenda, same(backend.agenda));
     expect(appService.bindSharedAccount, backend.bindSharedAccount);
     expect(appService.logoutSharedAccount, backend.logoutSharedAccount);
-    expect(read.exportRawDiagnostics(), '{"enabled":true,"records":[]}');
+    expect(await read.exportRawDiagnostics(), '{"enabled":true,"records":[]}');
     read.endLocalSession();
     expect(client.ended, isTrue);
     await read.deactivateOfflineAccount();
@@ -36,7 +36,8 @@ class _Client with FixtureBridgeAccountScope {
   int contractVersion() => currentBridgeContractVersion;
 
   @override
-  String exportRawDiagnostics() => '{"enabled":true,"records":[]}';
+  Future<String> exportRawDiagnostics() async =>
+      '{"enabled":true,"records":[]}';
 
   @override
   void endLocalSession() => ended = true;

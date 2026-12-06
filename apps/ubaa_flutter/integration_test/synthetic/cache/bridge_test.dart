@@ -38,7 +38,7 @@ void main() {
       await probeAgendaRepeat(tester, directory.path);
       await probeAgendaWriteFence(directory.path);
       client = await BridgeClient.open(configDir: directory.path);
-      final raw = jsonDecode(client.exportRawDiagnostics()) as Map;
+      final raw = jsonDecode(await client.exportRawDiagnostics()) as Map;
       expect(raw['enabled'], true);
       expect(raw['records'], isEmpty);
       final offline = client.beginNetworkChange(

@@ -12,6 +12,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   }
 
   void _goBack() {
+    if (_writeBusy) return;
     _navigationGeneration++;
     if (_openedFeature == null && _hubPage != null) {
       _changeNavigation(() => _hubPage = null);
@@ -27,7 +28,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
 
   void _selectTab(int index, {bool fromSwipe = false, DateTime? agendaDate}) {
     if (fromSwipe && index == _selectedIndex) return;
-    if (widget.write.writeState.intent != null) {
+    if (_writeBusy) {
       // 写入进行中不能换页；滑动已移动的页面退回原位。
       if (fromSwipe && _tabPager.hasClients) {
         _tabPager.jumpToPage(_selectedIndex);
@@ -58,7 +59,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   }
 
   void _openUtility(String page) {
-    if (widget.write.writeState.intent != null) return;
+    if (_writeBusy) return;
     if (page == UiDestination.settings.label &&
         MediaQuery.sizeOf(context).width >= 600) {
       _selectTab(UiDestination.settings.index);

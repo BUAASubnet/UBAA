@@ -4,6 +4,40 @@ import 'package:ubaa_app/src/contracts/backend.dart';
 import 'package:ubaa_app/src/contracts/query.dart';
 import '../state/state.dart';
 
+(FeatureId, FeatureQuery) _pinnedReadbackTarget(
+  WriteOperation operation,
+  FeatureQuery? query,
+) => switch (operation) {
+  WriteOperation.bykcSelectCourse ||
+  WriteOperation.bykcDeselectCourse ||
+  WriteOperation.bykcSignCourse => (
+    FeatureId.bykc,
+    const FeatureQuery(view: FeatureQueryView.bykcChosenCourses),
+  ),
+  WriteOperation.signinPerform => (FeatureId.signin, const FeatureQuery()),
+  WriteOperation.libbookReserve || WriteOperation.libbookCancelBooking => (
+    FeatureId.libbook,
+    query ?? libbookBookingsReadbackFirstPage,
+  ),
+  WriteOperation.cgyySubmitReservation => (
+    FeatureId.cgyy,
+    query ?? cgyyOrdersReadbackFirstPage,
+  ),
+  WriteOperation.hangzhouCgyySubmitReservation ||
+  WriteOperation.hangzhouCgyyCancelOrder => (
+    FeatureId.hangzhouCgyy,
+    query ?? cgyyOrdersReadbackFirstPage,
+  ),
+  WriteOperation.ygdkSubmit ||
+  WriteOperation.cgyyCancelOrder ||
+  WriteOperation.evaluationSubmitCourses ||
+  WriteOperation.libraryLoanRenew ||
+  WriteOperation.bhpan ||
+  WriteOperation.spocSubmitAssignment => throw const BackendException(
+    UbaaErrorCode.invalidInput,
+  ),
+};
+
 /// 固定原路线并复用统一快照回写；不重试提交、不改变全局路线偏好。
 Future<void> controllerPinnedWriteReadback(
   ControllerState controller,
@@ -18,24 +52,7 @@ Future<void> controllerPinnedWriteReadback(
     return;
   final backend = controller.internalBackend;
   if (backend is! PinnedWriteReadbackBackend) return;
-  final feature = switch (operation) {
-    WriteOperation.bykcSelectCourse ||
-    WriteOperation.bykcDeselectCourse ||
-    WriteOperation.bykcSignCourse => FeatureId.bykc,
-    WriteOperation.signinPerform => FeatureId.signin,
-    WriteOperation.libbookReserve ||
-    WriteOperation.libbookCancelBooking => FeatureId.libbook,
-    WriteOperation.cgyySubmitReservation => FeatureId.cgyy,
-    _ => throw const BackendException(UbaaErrorCode.invalidInput),
-  };
-  final readQuery = switch (feature) {
-    FeatureId.bykc => const FeatureQuery(
-      view: FeatureQueryView.bykcChosenCourses,
-    ),
-    FeatureId.libbook => query ?? libbookBookingsReadbackFirstPage,
-    FeatureId.cgyy => query ?? cgyyOrdersReadbackFirstPage,
-    _ => const FeatureQuery(),
-  };
+  final (feature, readQuery) = _pinnedReadbackTarget(operation, query);
   final scope = controller.internalCaptureSessionScope();
   final generation = controller.internalNextFeatureGeneration(feature);
   controller.internalCacheLifecycle.invalidateReads();

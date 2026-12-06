@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
@@ -408,9 +409,21 @@ class _Service implements CloudPrintService {
   }
 
   @override
+  Future<void> scanToFile(String id, String outputPath) async {
+    final bytes = await scan(id);
+    File(outputPath).writeAsBytesSync(bytes, flush: true);
+  }
+
+  @override
   Future<Uint8List> scanPdf(List<String> ids) async {
     merges.add(ids);
     return Uint8List.fromList(ids.map(int.parse).toList());
+  }
+
+  @override
+  Future<void> scanPdfToFile(List<String> ids, String outputPath) async {
+    final bytes = await scanPdf(ids);
+    File(outputPath).writeAsBytesSync(bytes, flush: true);
   }
 
   @override
@@ -481,6 +494,23 @@ class _Folder implements PrintDownloadFolder {
     expect(current(), isTrue);
     files.add((name, bytes.toList()));
     return name;
+  }
+
+  @override
+  Future<String> saveFrom(
+    String name,
+    Future<void> Function(String outputPath) writeToPath,
+    bool Function() current,
+  ) async {
+    expect(current(), isTrue);
+    final dir = Directory.systemTemp.createTempSync('ubaa-print-test-');
+    try {
+      final path = '${dir.path}/out';
+      await writeToPath(path);
+      return save(name, File(path).readAsBytesSync(), current);
+    } finally {
+      dir.deleteSync(recursive: true);
+    }
   }
 
   @override

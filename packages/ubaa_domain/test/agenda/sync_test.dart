@@ -202,6 +202,26 @@ void main() {
     await service.dispose();
   });
 
+  test('clearLocalData 取消挂起防抖计时器并不再触发旧推送', () async {
+    final backend = Backend()
+      ..enabled = true
+      ..result = const AgendaSyncReport(
+        status: AgendaSyncStatus.upToDate,
+        pendingCount: 0,
+        changedCount: 0,
+      );
+    final service = AgendaService(
+      backend,
+      syncDebounce: const Duration(milliseconds: 30),
+    );
+    await service.openAccount('same-account');
+    await service.complete('a', null, true, now);
+    await service.clearLocalData();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(backend.calls, isEmpty);
+    await service.dispose();
+  });
+
   test('在途同步期间的多次写入合并为最多一次后续同步且手动同步取消挂起防抖', () async {
     final backend = Backend()
       ..enabled = true

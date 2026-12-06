@@ -522,6 +522,24 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(NavigationRail), findsOneWidget);
   });
+
+  testWidgets('写入提交期间锁定系统返回和底部导航切换', (tester) async {
+    await mount(
+      tester,
+      tab: UiDestination.study,
+      writeState: const WriteState(phase: WritePhase.committing),
+    );
+    final popScope = tester.widget<PopScope<void>>(
+      find.byType(PopScope<void>).first,
+    );
+    expect(popScope.canPop, isFalse);
+
+    await tester.tap(find.text('首页'));
+    await tester.pumpAndSettle();
+    // 仍停留在“学习”页，不会被切回首页。
+    expect(find.widgetWithText(Card, FeatureId.grades.title), findsOneWidget);
+    expect(find.byType(HomeView), findsNothing);
+  });
 }
 
 Future<void> openGrade(WidgetTester tester) async {

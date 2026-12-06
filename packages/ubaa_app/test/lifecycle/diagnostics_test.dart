@@ -51,7 +51,7 @@ void main() {
     expect(controller.diagnostics.records, hasLength(1));
   });
 
-  test('完整诊断保留遮蔽标记和正文形状，普通摘要保持原格式', () {
+  test('完整诊断保留遮蔽标记和正文形状，普通摘要保持原格式', () async {
     final backend = _RawBackend();
     final telemetry = MockTelemetryClient();
     final controller = AppController(backend: backend, telemetry: telemetry);
@@ -61,7 +61,7 @@ void main() {
     expect(summary()['schema_version'], 3);
     expect(summary(), isNot(contains('raw_http')));
     expect(backend.exports, 0);
-    final full = jsonDecode(controller.exportFullDiagnostics()) as Map;
+    final full = jsonDecode(await controller.exportFullDiagnostics()) as Map;
     expect(full['schema_version'], 5);
     expect(full['contains_sensitive_data'], true);
     expect(full['raw_http']['redacted'], true);
@@ -352,7 +352,7 @@ class _AuthBackend extends DemoBackend {
 class _RawBackend extends DemoBackend implements RawDiagnosticsBackend {
   int exports = 0;
   @override
-  String exportRawDiagnostics() {
+  Future<String> exportRawDiagnostics() async {
     exports++;
     return jsonEncode({
       'redacted': true,

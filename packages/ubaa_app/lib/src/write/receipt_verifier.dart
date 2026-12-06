@@ -84,20 +84,7 @@ class WriteReceiptVerifier {
       } else if (operation == WriteOperation.cgyyCancelOrder) {
         cancellationVerified = await _verifyCancellation(intent, report);
       } else {
-        try {
-          final pinned = refreshPinnedAfterWrite;
-          if (operation == WriteOperation.spocSubmitAssignment) {
-            if (result?.success == true)
-              await refreshAfterWrite?.call(operation, intent.readbackQuery);
-          } else if (pinned != null) {
-            await pinned(operation, intent.readbackQuery, intent.resolvedRoute);
-          } else {
-            await refreshAfterWrite?.call(operation, intent.readbackQuery);
-          }
-        } on Object catch (cause, stackTrace) {
-          // 读取失败不改变已经闭合的提交结果。
-          report(cause, stackTrace);
-        }
+        await _refreshDefault(intent, report);
       }
     }
     if (result != null &&
@@ -129,6 +116,26 @@ class WriteReceiptVerifier {
                 _errorMessage(error!, operation, cancellationVerified)
           : _resultMessage(result, receiptVerified, cancellationVerified),
     );
+  }
+
+  Future<void> _refreshDefault(
+    WriteIntent intent,
+    void Function(Object, StackTrace) report,
+  ) async {
+    final operation = intent.operation;
+    try {
+      final pinned = refreshPinnedAfterWrite;
+      if (operation == WriteOperation.spocSubmitAssignment) {
+        await refreshAfterWrite?.call(operation, intent.readbackQuery);
+      } else if (pinned != null) {
+        await pinned(operation, intent.readbackQuery, intent.resolvedRoute);
+      } else {
+        await refreshAfterWrite?.call(operation, intent.readbackQuery);
+      }
+    } on Object catch (cause, stackTrace) {
+      // 读取失败不改变已经闭合的提交结果。
+      report(cause, stackTrace);
+    }
   }
 
   Future<void> _refreshPinned(

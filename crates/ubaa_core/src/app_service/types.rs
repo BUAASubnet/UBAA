@@ -134,6 +134,7 @@ wire_enum! {
         Network,
         Finance,
         HealthCloud,
+        LibraryLoans,
     }
 }
 

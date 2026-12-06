@@ -529,6 +529,16 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   Future<Uint8List> cloudPrintScanPdf({required List<String> ids});
 
+  Future<void> cloudPrintScanPdfToFile({
+    required List<String> ids,
+    required String outputPath,
+  });
+
+  Future<void> cloudPrintScanToFile({
+    required String id,
+    required String outputPath,
+  });
+
   Future<List<BridgePrintStation>> cloudPrintStations();
 
   Future<List<BridgeError?>> cloudPrintUpload({
@@ -699,7 +709,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
       );
 
   /// 用户主动分享完整诊断时读取默认遮蔽的 HTTP 记录，不用于遥测或普通错误展示。
-  String exportRawDiagnostics();
+  Future<String> exportRawDiagnostics();
 
   Future<BridgeFinanceRefresh> financeCached({
     required BridgeOfflineCache cache,
@@ -728,6 +738,13 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   /// 读取杭州校区空间预约（hzsm）我的预约；暂只支持直连路线。
   Future<BridgeRoutedCgyyOrders> hangzhouCgyyOrders({
+    required int page,
+    required int size,
+  });
+
+  /// 在调用方指定的已认证路线读取杭州校区空间预约我的预约，不执行 Auto 探测或回退。
+  Future<BridgeCallerPinnedCgyyOrders> hangzhouCgyyOrdersOnRoute({
+    required BridgeConnectionMode route,
     required int page,
     required int size,
   });

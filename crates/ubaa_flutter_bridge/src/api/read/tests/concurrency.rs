@@ -178,7 +178,7 @@ async fn 瞬时核验失败仅在材料未变时保留路线采集() {
         );
         transport.verification_failure.store(0, Ordering::SeqCst);
         bridge.schedule_today().await.unwrap();
-        let report = bridge.export_raw_diagnostics();
+        let report = bridge.export_raw_diagnostics().await;
         assert!(report.contains(VERIFIED_RESPONSE));
         assert!(!report.contains("fixture-user"));
         let decoded: serde_json::Value = serde_json::from_str(&report).unwrap();
@@ -236,6 +236,7 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
     assert!(
         bridge
             .export_raw_diagnostics()
+            .await
             .contains("teachingSchedule/detail.do")
     );
     let exam = bridge.exam_arrangement("synthetic-term".into());
@@ -253,18 +254,18 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
     };
     tokio::pin!(logout);
     assert!(logout.as_mut().now_or_never().is_none());
-    let empty = || {
+    let empty = async || {
         let report: serde_json::Value =
-            serde_json::from_str(&bridge.export_raw_diagnostics()).unwrap();
+            serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
         assert_eq!(report["records"], serde_json::json!([]));
         assert_eq!(report["started_requests"], 0);
     };
-    empty();
+    empty().await;
     transport.finish_exam.notify_one();
     let result = exam.await;
     if closing {
         logout.await.unwrap();
-        empty();
+        empty().await;
         return;
     }
     result.unwrap();
@@ -272,10 +273,10 @@ async fn 结束诊断时拒绝迟到响应(closing: bool) {
         () = transport.logout_started.as_ref().unwrap().notified() => {},
         result = &mut logout => panic!("远端退出应等待响应：{result:?}"),
     }
-    empty();
+    empty().await;
     transport.finish_logout.notify_one();
     logout.await.unwrap();
-    empty();
+    empty().await;
     std::fs::remove_dir_all(root).unwrap();
 }
 
@@ -520,7 +521,12 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
         .unwrap(),
     ));
     bridge.auth_status().await.unwrap();
-    assert!(bridge.export_raw_diagnostics().contains(VERIFIED_RESPONSE));
+    assert!(
+        bridge
+            .export_raw_diagnostics()
+            .await
+            .contains(VERIFIED_RESPONSE)
+    );
     let login = bridge
         .begin_interactive_login("fixture-user".into())
         .unwrap();
@@ -536,7 +542,11 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
     });
     // 旧记录清空说明准备已领取资格，文件锁仍阻止清理槽位完成。
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
-        while bridge.export_raw_diagnostics().contains(VERIFIED_RESPONSE) {
+        while bridge
+            .export_raw_diagnostics()
+            .await
+            .contains(VERIFIED_RESPONSE)
+        {
             tokio::task::yield_now().await;
         }
     })
@@ -547,7 +557,8 @@ async fn 会话文件锁释放后被取消的登录准备不能恢复诊断采�
     bridge.end_local_session();
     lock.unlock().unwrap();
     assert!(pending.await.unwrap().is_err());
-    let report: serde_json::Value = serde_json::from_str(&bridge.export_raw_diagnostics()).unwrap();
+    let report: serde_json::Value =
+        serde_json::from_str(&bridge.export_raw_diagnostics().await).unwrap();
     assert_eq!(report["records"], serde_json::json!([]));
     assert_eq!(report["enabled"], false);
     assert_eq!(report["started_requests"], 0);

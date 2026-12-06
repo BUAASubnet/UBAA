@@ -313,6 +313,29 @@ impl UbaaClient {
         self.finish_caller_pinned(route, result)
     }
 
+    /// 在调用方显式固定的已认证路线查询杭州校区空间预约我的预约，不执行策略解析或 Auto 回退。
+    ///
+    /// # Errors
+    ///
+    /// 会话所有权失效、指定路线未认证、非直连路线、参数无效或上游请求失败时返回错误。
+    pub async fn hangzhou_cgyy_orders_on_route(
+        &mut self,
+        route: ConnectionMode,
+        page: i32,
+        size: i32,
+    ) -> crate::error::Result<CallerPinned<CgyyOrdersPage>> {
+        self.guard_caller_pinned_route(route)?;
+        self.log_cgyy_pinned_route(route, "hangzhou.orders.list");
+        if page < 0 || size <= 0 {
+            return Err(invalid_input("分页参数无效"));
+        }
+        let result =
+            crate::features::cgyy::get_hangzhou_orders(self.runtime_for(route), page, size)
+                .await
+                .map_err(crate::error::UbaaError::for_facade);
+        self.finish_caller_pinned(route, result)
+    }
+
     /// 查询研讨室订单详情。
     ///
     /// # Errors

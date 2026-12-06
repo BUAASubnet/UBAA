@@ -494,7 +494,10 @@ void main() {
     );
     addTearDown(controller.dispose);
     await cachedHome(controller, first);
-    expect(first.exportRawDiagnostics(), contains('synthetic-prior-response'));
+    expect(
+      await first.exportRawDiagnostics(),
+      contains('synthetic-prior-response'),
+    );
 
     final recovering = controller.resumeSession();
     await first.disposeStarted.future;
@@ -502,12 +505,12 @@ void main() {
     try {
       expect(controller.phase, AppPhase.login);
       expect(
-        (jsonDecode(controller.exportFullDiagnostics())
+        (jsonDecode(await controller.exportFullDiagnostics())
             as Map)['raw_http']['records'],
         isEmpty,
       );
       expect(
-        (jsonDecode(first.exportRawDiagnostics()) as Map)['records'],
+        (jsonDecode(await first.exportRawDiagnostics()) as Map)['records'],
         isEmpty,
       );
     } finally {
@@ -575,7 +578,7 @@ class _DiagnosticsBackend extends Backend
   late final _bridge = BridgeBackend(_RawClient(super.dispose));
 
   @override
-  String exportRawDiagnostics() => _bridge.exportRawDiagnostics();
+  Future<String> exportRawDiagnostics() => _bridge.exportRawDiagnostics();
 
   @override
   void endLocalSession() => _bridge.endLocalSession();
@@ -593,7 +596,7 @@ class _RawClient implements BridgeClient {
   int contractVersion() => 54;
 
   @override
-  String exportRawDiagnostics() =>
+  Future<String> exportRawDiagnostics() async =>
       '{"records":[{"body":"synthetic-prior-response"}]}';
 
   @override

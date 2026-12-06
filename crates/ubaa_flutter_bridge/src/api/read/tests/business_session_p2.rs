@@ -718,7 +718,7 @@ async fn 业务会话_日志与普通诊断隐藏令牌且完整诊断不收集�
     let (error, full_report) = Box::pin(async {
         let bridge = restored(fixture.1.clone(), "direct", &transport).await;
         let error = bridge.ygdk_records(1, 10).await.unwrap_err();
-        (error, bridge.export_raw_diagnostics())
+        (error, bridge.export_raw_diagnostics().await)
     })
     .with_subscriber(subscriber)
     .await;

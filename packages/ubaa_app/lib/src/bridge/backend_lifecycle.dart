@@ -146,9 +146,9 @@ final class BridgeBackendLifecycle {
     },
   );
 
-  String exportRawDiagnostics() => _context.closed
+  Future<String> exportRawDiagnostics() async => _context.closed
       ? '{"enabled":false,"unavailable_reason":"backend_closed","records":[]}'
-      : _context.client.exportRawDiagnostics();
+      : await _context.client.exportRawDiagnostics();
 
   void endLocalSession() {
     if (!_context.closed) {

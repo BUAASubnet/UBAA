@@ -530,8 +530,8 @@ fn 聚合门面只保留唯一运行时选择器和路线算法() {
         "每个公开异步业务入口都必须经过统一收尾"
     );
     assert_eq!(
-        observed.caller_pinned, 9,
-        "固定路线仅用于逐项审计的九个写后核对入口"
+        observed.caller_pinned, 10,
+        "固定路线仅用于逐项审计的十个写后核对入口"
     );
     assert_eq!(observed.caller_pinned, observed.finish_caller_pinned);
     assert_caller_pinned_route_boundaries(&facade_dir);
@@ -542,6 +542,7 @@ fn 聚合门面只保留唯一运行时选择器和路线算法() {
 fn assert_caller_pinned_route_boundaries(facade_dir: &std::path::Path) {
     for (relative, helper) in [
         ("read/services.rs", "cgyy_orders_on_route"),
+        ("read/services.rs", "hangzhou_cgyy_orders_on_route"),
         ("read/services.rs", "cgyy_order_detail_on_route"),
         ("read/services.rs", "ygdk_overview_on_route"),
         ("read/services.rs", "ygdk_records_on_route"),

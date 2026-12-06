@@ -193,13 +193,16 @@ class _DocumentsState extends State<_Documents> {
           _progress = i / targets.length;
         });
         try {
-          final bytes = doc.merged
-              ? await widget.service.scanPdf([
-                  for (final file in doc.files) file.id,
-                ])
-              : await widget.service.scan(doc.id);
+          final saved = await folder.saveFrom(
+            doc.name,
+            (outputPath) => doc.merged
+                ? widget.service.scanPdfToFile([
+                    for (final file in doc.files) file.id,
+                  ], outputPath)
+                : widget.service.scanToFile(doc.id, outputPath),
+            _current,
+          );
           if (!_current()) return;
-          final saved = await folder.save(doc.name, bytes, _current);
           results.add((
             name: doc.name,
             ok: true,

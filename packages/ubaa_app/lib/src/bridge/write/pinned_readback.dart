@@ -57,7 +57,21 @@ Future<FeatureResult> bridgePinnedWriteReadback(
           page: orders.page,
           size: orders.size,
         );
-      default:
+      case WriteOperation.hangzhouCgyySubmitReservation:
+      case WriteOperation.hangzhouCgyyCancelOrder:
+        final orders = query ?? cgyyOrdersReadbackFirstPage;
+        return await bridgeLoadHangzhouCgyyOrdersOnRoute(
+          backend,
+          route: route,
+          page: orders.page,
+          size: orders.size,
+        );
+      case WriteOperation.ygdkSubmit:
+      case WriteOperation.cgyyCancelOrder:
+      case WriteOperation.evaluationSubmitCourses:
+      case WriteOperation.libraryLoanRenew:
+      case WriteOperation.bhpan:
+      case WriteOperation.spocSubmitAssignment:
         throw const BackendException(UbaaErrorCode.invalidInput);
     }
   } on BridgeError catch (error, stack) {

@@ -655,6 +655,27 @@ impl BridgeClient {
             .await?;
         Ok(BridgeCallerPinnedCgyyOrders { data, pinned_route })
     }
+    /// 在调用方指定的已认证路线读取杭州校区空间预约我的预约，不执行 Auto 探测或回退。
+    pub async fn hangzhou_cgyy_orders_on_route(
+        &self,
+        route: BridgeConnectionMode,
+        page: i32,
+        size: i32,
+    ) -> Result<BridgeCallerPinnedCgyyOrders, BridgeError> {
+        let (data, pinned_route) = self
+            .execute_caller_pinned_read(
+                move |client| {
+                    Box::pin(async move {
+                        client
+                            .hangzhou_cgyy_orders_on_route(route.into(), page, size)
+                            .await
+                    })
+                },
+                map_cgyy_orders,
+            )
+            .await?;
+        Ok(BridgeCallerPinnedCgyyOrders { data, pinned_route })
+    }
     pub async fn cgyy_order_detail(&self, id: i32) -> Result<BridgeRoutedCgyyOrder, BridgeError> {
         let (data, route) = self
             .execute_read(

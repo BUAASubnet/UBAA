@@ -84,6 +84,24 @@ void main() {
       _prepareCgyyReserve,
       const FeatureQuery(view: FeatureQueryView.cgyyOrders, page: 2, size: 15),
     ),
+    (
+      BridgeWriteOperation.hangzhouCgyySubmitReservation,
+      FeatureId.hangzhouCgyy,
+      BridgeConnectionMode.direct,
+      0,
+      20,
+      _prepareHangzhouCgyyReserve,
+      null,
+    ),
+    (
+      BridgeWriteOperation.hangzhouCgyyCancelOrder,
+      FeatureId.hangzhouCgyy,
+      BridgeConnectionMode.direct,
+      1,
+      10,
+      _prepareHangzhouCgyyCancel,
+      const FeatureQuery(view: FeatureQueryView.cgyyOrders, page: 1, size: 10),
+    ),
   ]) {
     final intentRoute = route == BridgeConnectionMode.direct
         ? ConnectionMode.direct
@@ -147,9 +165,11 @@ void main() {
         if (cached) controller.setAppForeground(false);
         final outcome = await writes.confirmForUi();
 
-        final method = feature == FeatureId.libbook
-            ? 'libbookBookingsOnRoute'
-            : 'cgyyOrdersOnRoute';
+        final method = switch (feature) {
+          FeatureId.libbook => 'libbookBookingsOnRoute',
+          FeatureId.hangzhouCgyy => 'hangzhouCgyyOrdersOnRoute',
+          _ => 'cgyyOrdersOnRoute',
+        };
         if (unknown) {
           expect(outcome?.result, isNull);
           expect(outcome?.error?.code, UbaaErrorCode.outcomeUnknown);
@@ -169,7 +189,8 @@ void main() {
             (call) =>
                 call.startsWith('commitWrite') ||
                 call.startsWith('libbookBookings') ||
-                call.startsWith('cgyyOrders'),
+                call.startsWith('cgyyOrders') ||
+                call.startsWith('hangzhouCgyyOrders'),
           ),
           [
             '${cached ? 'commitWriteCached' : 'commitWrite'}:intentId=${intent.intentId}',
@@ -180,7 +201,9 @@ void main() {
           controller.snapshots[feature]?.status,
           readFails
               ? FeatureLoadStatus.failure
-              : feature == FeatureId.cgyy && page == 0
+              : (feature == FeatureId.cgyy ||
+                        feature == FeatureId.hangzhouCgyy) &&
+                    page == 0
               ? FeatureLoadStatus.success
               : FeatureLoadStatus.empty,
         );
@@ -190,6 +213,34 @@ void main() {
       });
     }
   }
+
+  test('SPOC 作业结果未知时仍触发 list 刷新', () async {
+    final refreshed = <(WriteOperation, FeatureQuery?)>[];
+    final verifier = WriteReceiptVerifier(
+      refreshAfterWrite: (op, query) async => refreshed.add((op, query)),
+    );
+    const query = FeatureQuery(view: FeatureQueryView.summary);
+    final intent = WriteIntent(
+      intentId: 'spoc-unknown-1',
+      operation: WriteOperation.spocSubmitAssignment,
+      targetSummary: '提交 SPOC 作业',
+      resolvedRoute: ConnectionMode.direct,
+      warnings: const [],
+      expiresAt: DateTime.utc(2027),
+      requestDigest: 'digest',
+      readbackQuery: query,
+    );
+    await verifier.complete(
+      intent,
+      error: const UiError(
+        code: UbaaErrorCode.outcomeUnknown,
+        title: '结果未知',
+        message: '提交结果未知',
+      ),
+      isCurrent: () => true,
+    );
+    expect(refreshed, [(WriteOperation.spocSubmitAssignment, query)]);
+  });
 }
 
 Future<WriteIntent> _prepareLibbookReserve(AppController controller) =>
@@ -229,7 +280,7 @@ Future<WriteIntent> _prepareCgyyReserve(AppController controller) =>
             eligibility: ActionEligibility.allowed,
           ),
         ],
-        phone: 'phone-placeholder',
+        phone: '10000000000',
         theme: '课程讨论',
         purposeType: 2,
         joinerNum: 3,
@@ -238,6 +289,37 @@ Future<WriteIntent> _prepareCgyyReserve(AppController controller) =>
         isPhilosophySocialSciences: false,
         isOffSchoolJoiner: false,
       ),
+    );
+
+Future<WriteIntent> _prepareHangzhouCgyyReserve(AppController controller) =>
+    controller.prepareHangzhouCgyySubmitWrite(
+      const HangzhouCgyySubmitInput(
+        actions: [
+          CgyyReserveAction(
+            venueSiteId: 7,
+            reservationDate: '2026-09-04',
+            spaceId: 8,
+            timeId: 9,
+            venueSpaceGroupId: 10,
+            timeOrdinal: 0,
+            eligibility: ActionEligibility.allowed,
+          ),
+        ],
+        phone: '10000000000',
+        challengeId: 'challenge-1',
+        sliderOffsetX: 120,
+        tapX: 100,
+        tapY: 200,
+      ),
+    );
+
+Future<WriteIntent> _prepareHangzhouCgyyCancel(AppController controller) =>
+    controller.prepareHangzhouCgyyCancelWrite(
+      const HangzhouCgyyCancelAction(
+        orderId: 42,
+        eligibility: ActionEligibility.allowed,
+      ),
+      '行程变更',
     );
 
 class _ReadbackClient extends FixtureCharacterizationBridgeClient {
@@ -340,6 +422,37 @@ class _ReadbackClient extends FixtureCharacterizationBridgeClient {
     required int size,
   }) async {
     calls.add('cgyyOrdersOnRoute:route=${route.name},page=$page,size=$size');
+    if (readFails) throw _readError;
+    return BridgeCallerPinnedCgyyOrders(
+      data: BridgeCgyyOrdersPage(
+        content: page == 0
+            ? const [
+                BridgeCgyyOrder(
+                  id: 42,
+                  orderStatus: 1,
+                  checkStatus: 2,
+                  cancelEligibility: BridgeActionEligibility.denied,
+                ),
+              ]
+            : const [],
+        totalElements: 1,
+        totalPages: 1,
+        size: size,
+        number: page,
+      ),
+      pinnedRoute: route,
+    );
+  }
+
+  @override
+  Future<BridgeCallerPinnedCgyyOrders> hangzhouCgyyOrdersOnRoute({
+    required BridgeConnectionMode route,
+    required int page,
+    required int size,
+  }) async {
+    calls.add(
+      'hangzhouCgyyOrdersOnRoute:route=${route.name},page=$page,size=$size',
+    );
     if (readFails) throw _readError;
     return BridgeCallerPinnedCgyyOrders(
       data: BridgeCgyyOrdersPage(

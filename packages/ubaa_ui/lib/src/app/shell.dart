@@ -457,9 +457,12 @@ class _UbaaMainShellState extends WidgetNavigationState {
     final refreshPage = _currentRefreshAction();
     final shell = PopScope<void>(
       canPop:
-          _openedFeature == null && _utilityPage == null && _hubPage == null,
+          !_writeBusy &&
+          _openedFeature == null &&
+          _utilityPage == null &&
+          _hubPage == null,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop) _goBack();
+        if (!didPop && !_writeBusy) _goBack();
       },
       // 创建按钮叠在页面里；占位让浮动提示排在当前可见的创建按钮上方。
       child: UiCreateButtonHost(

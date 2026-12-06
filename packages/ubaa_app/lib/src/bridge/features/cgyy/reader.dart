@@ -50,6 +50,30 @@ Future<FeatureResult> bridgeLoadCgyyOrdersOnRoute(
   }
 }
 
+Future<FeatureResult> bridgeLoadHangzhouCgyyOrdersOnRoute(
+  BridgeContext backend, {
+  required ConnectionMode route,
+  required int page,
+  required int size,
+}) async {
+  if (page < 0 || size <= 0) {
+    throw const BackendException(UbaaErrorCode.invalidInput);
+  }
+  try {
+    final result = await backend.client.hangzhouCgyyOrdersOnRoute(
+      route: bridgeToBridgeConnectionMode(route),
+      page: page,
+      size: size,
+    );
+    return bridgeMapHangzhouCgyyOrdersResult(
+      result.data,
+      bridgeToConnectionMode(result.pinnedRoute),
+    );
+  } on BridgeError catch (error, stack) {
+    Error.throwWithStackTrace(bridgeMapError(error), stack);
+  }
+}
+
 Future<FeatureResult> bridgeLoadCgyyOrderDetailOnRoute(
   BridgeContext backend, {
   required ConnectionMode route,
