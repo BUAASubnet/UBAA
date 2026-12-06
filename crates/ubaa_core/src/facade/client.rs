@@ -55,6 +55,7 @@ pub struct UbaaClient {
     pub(super) business_sessions: Arc<crate::session::business_cache::BusinessSessionCache>,
     pub(super) interactive: super::interactive_auth::state::InteractiveAuthState,
     pub(super) bhpan: Box<super::bhpan::state::BhpanState>,
+    pub(super) bhpan_token: super::bhpan::state::SharedBhpanToken,
     pub(super) cloud_print: Option<Box<ClientRuntime>>,
 }
 
@@ -377,6 +378,7 @@ impl UbaaClient {
             business_sessions,
             interactive: super::interactive_auth::state::InteractiveAuthState::default(),
             bhpan: Box::default(),
+            bhpan_token: super::bhpan::state::SharedBhpanToken::default(),
             cloud_print: None,
         };
         client.direct_runtime.diagnostics = diagnostics.clone();
@@ -442,6 +444,7 @@ impl UbaaClient {
         self.invalidate_read_recovery_batch();
         self.route_generation = generation;
         *self.bhpan = super::bhpan::state::BhpanState::default();
+        self.bhpan_token.clear();
         self.cloud_print = None;
         self.config = replacement;
         if policy_changed

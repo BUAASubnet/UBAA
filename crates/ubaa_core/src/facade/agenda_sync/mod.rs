@@ -6,13 +6,22 @@ mod tests;
 use crate::{
     agenda::{
         AgendaStore,
-        sync::coordinator::{Committed, SyncCoordinator},
+        sync::coordinator::{Committed, SyncCoordinator, SyncPhaseTracker},
     },
-    cache::CacheError,
+    cache::{CacheError, CacheResult},
     domain::{ConnectionMode, RoutePolicy, bhpan::BhpanFileVersion},
-    facade::{AgendaSyncAction, AgendaSyncError, AgendaSyncReport, AgendaTime, UbaaClient},
+    facade::{
+        AgendaSyncAction, AgendaSyncError, AgendaSyncPhase, AgendaSyncReport, AgendaTime,
+        UbaaClient,
+    },
 };
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    sync::{
+        Arc,
+        atomic::{AtomicU8, Ordering},
+    },
+};
 
 #[derive(Clone, Eq, PartialEq)]
 struct Binding {
@@ -63,12 +72,20 @@ impl UbaaClient {
     }
 }
 
+struct PhaseResetGuard(Arc<AtomicU8>);
+impl Drop for PhaseResetGuard {
+    fn drop(&mut self) {
+        self.0.store(AgendaSyncPhase::Idle as u8, Ordering::Relaxed);
+    }
+}
+
 /// GUI 与 App 命令共用的同步作业。每次作业从本机库恢复待核对尝试。
 pub struct AgendaSyncService {
     store: AgendaStore,
     scratch_root: PathBuf,
     committed: Option<Committed<BhpanFileVersion>>,
     binding: Option<Binding>,
+    phase: Arc<AtomicU8>,
 }
 impl AgendaSyncService {
     #[must_use]
@@ -78,7 +95,25 @@ impl AgendaSyncService {
             scratch_root,
             committed: None,
             binding: None,
+            phase: Arc::new(AtomicU8::new(AgendaSyncPhase::Idle as u8)),
         }
+    }
+    #[must_use]
+    pub fn phase(&self) -> AgendaSyncPhase {
+        AgendaSyncPhase::from_u8(self.phase.load(Ordering::Relaxed))
+    }
+    #[must_use]
+    pub fn phase_handle(&self) -> Arc<AtomicU8> {
+        Arc::clone(&self.phase)
+    }
+    async fn store_blocking<T: Send + 'static>(
+        &self,
+        f: impl FnOnce(&AgendaStore) -> CacheResult<T> + Send + 'static,
+    ) -> CacheResult<T> {
+        let store = self.store.clone();
+        tokio::task::spawn_blocking(move || f(&store))
+            .await
+            .map_err(|_| CacheError::Unavailable)?
     }
     /// 在创建作业的各次云盘路线解析中核对原确认路线。
     /// # Errors
@@ -116,14 +151,18 @@ impl AgendaSyncService {
         action: AgendaSyncAction,
         now: AgendaTime,
     ) -> Result<AgendaSyncReport, AgendaSyncError> {
+        let tracker = SyncPhaseTracker::from_handle(self.phase_handle());
+        tracker.set(AgendaSyncPhase::Connecting);
+        let _reset = PhaseResetGuard(self.phase_handle());
         client
             .direct_runtime
             .ensure_primary_client()
             .map_err(AgendaSyncError::Remote)?;
         let binding = Binding::capture(client);
+        let guard = client.shared_account_guard();
         if !self
-            .store
-            .matches_sync_guard(client.shared_account_guard().as_ref())
+            .store_blocking(move |store| Ok(store.matches_sync_guard(guard.as_ref())))
+            .await?
         {
             return Err(crate::cache::CacheError::Superseded.into());
         }
@@ -135,7 +174,7 @@ impl AgendaSyncService {
         {
             client.agenda_sync_scope()?;
             // 明确确认已进入当前客户端和账号作用域，网络失败也保留用户许可。
-            self.store.enable_sync()?;
+            self.store_blocking(AgendaStore::enable_sync).await?;
         }
         if self.binding.as_ref().is_some_and(|old| old != &binding) {
             self.committed = None;
@@ -145,6 +184,7 @@ impl AgendaSyncService {
             self.store.clone(),
             remote::BhpanRemote::new(client, binding, &self.scratch_root),
         );
+        coordinator.phase = tracker;
         coordinator.committed = self.committed.take();
         let result = coordinator.run(action, now).await;
         self.committed = coordinator.committed;

@@ -434,7 +434,7 @@ impl UbaaClient {
         let token = self.bhpan_ready().await?;
         let request = wire::request(&token, m.method, &m.path, m.body, m.secondary.as_ref())?;
         self.direct_runtime.begin_non_idempotent_operation();
-        let bytes = wire::write_checked(&mut self.direct_runtime, request, |_| {
+        let bytes = match wire::write_checked(&mut self.direct_runtime, request, |_| {
             if let Some(upload) = &m.upload {
                 upload.source.verify()?;
                 upload.transfer.ensure_active()?;
@@ -446,22 +446,27 @@ impl UbaaClient {
             Ok(())
         })
         .await
-        .inspect_err(|error| {
-            if let Some(upload) = &m.upload {
-                let p = upload.transfer.progress();
-                upload.transfer.set(
-                    if p.phase == BhpanTransferPhase::Cancelled {
-                        BhpanTransferPhase::Cancelled
-                    } else if error.code == crate::error::ErrorCode::OutcomeUnknown {
-                        BhpanTransferPhase::OutcomeUnknown
-                    } else {
-                        BhpanTransferPhase::Failed
-                    },
-                    p.bytes,
-                    p.total,
-                );
+        {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.clear_bhpan_token_on_auth_error(&token, &error);
+                if let Some(upload) = &m.upload {
+                    let p = upload.transfer.progress();
+                    upload.transfer.set(
+                        if p.phase == BhpanTransferPhase::Cancelled {
+                            BhpanTransferPhase::Cancelled
+                        } else if error.code == crate::error::ErrorCode::OutcomeUnknown {
+                            BhpanTransferPhase::OutcomeUnknown
+                        } else {
+                            BhpanTransferPhase::Failed
+                        },
+                        p.bytes,
+                        p.total,
+                    );
+                }
+                return Err(error);
             }
-        })?;
+        };
         let result = (|| {
             let mut result = BhpanWriteReceipt {
                 item: None,

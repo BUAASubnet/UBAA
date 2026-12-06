@@ -89,9 +89,9 @@ impl UbaaClient {
             ],
         }
     }
-    fn bhpan_scope(&mut self) -> Result<()> {
+    pub(in crate::facade) fn bhpan_scope(&mut self) -> Result<()> {
         self.direct_runtime.ensure_primary_client()?;
-        let result = self.resolve_operation_sync(Operation::Bhpan);
+        let result = self.resolve_bhpan_scope_sync();
         if let Some(expected) = super::agenda_sync::confirmed_agenda_route() {
             let actual = match &result {
                 Ok(resolution) => Some(resolution.mode),
@@ -109,7 +109,7 @@ impl UbaaClient {
         }
         Ok(())
     }
-    fn bhpan_binding(&self) -> state::Binding {
+    pub(in crate::facade) fn bhpan_binding(&self) -> state::Binding {
         state::Binding {
             authentication: self.direct_runtime.authentication_generation(),
             route: self.route_generation,
@@ -117,15 +117,36 @@ impl UbaaClient {
             account: self.direct_runtime.account_name().map(str::to_owned),
         }
     }
+    pub(super) fn clear_bhpan_token_on_auth_error(&mut self, token: &SecretValue, error: &UbaaError) {
+        if error.code == crate::error::ErrorCode::PermissionDenied
+            && error.kind == crate::error::ErrorKind::Authentication
+        {
+            if self
+                .bhpan
+                .token
+                .as_ref()
+                .is_some_and(|cached| cached.expose_secret() == token.expose_secret())
+            {
+                self.bhpan.token = None;
+            }
+            self.bhpan_token.clear_if_matches(token);
+        }
+    }
     async fn bhpan_ready(&mut self) -> Result<SecretValue> {
         self.bhpan_scope().map_err(UbaaError::for_facade)?;
         if let Some(token) = &self.bhpan.token {
             return Ok(token.clone());
         }
+        let binding = self.bhpan_binding();
+        if let Some(token) = self.bhpan_token.get(&binding) {
+            self.bhpan.token = Some(token.clone());
+            return Ok(token);
+        }
         let token = auth::login(&mut self.direct_runtime)
             .await
             .map_err(UbaaError::for_facade)?;
         self.bhpan.token = Some(token.clone());
+        self.bhpan_token.set(binding, token.clone());
         Ok(token)
     }
     fn bhpan_page(
@@ -175,6 +196,7 @@ impl UbaaClient {
     /// 会话、路线或回调无效时返回安全错误。
     pub async fn bhpan_login(&mut self) -> Result<()> {
         *self.bhpan = state::BhpanState::default();
+        self.bhpan_token.clear();
         self.bhpan_ready().await.map(|_| ())
     }
     /// 浏览个人、共享、部门或群组文档库。
@@ -182,7 +204,13 @@ impl UbaaClient {
     /// 认证、网络或必需字段无效时失败。
     pub async fn bhpan_roots(&mut self, kind: BhpanRootKind) -> Result<BhpanPage> {
         let token = self.bhpan_ready().await?;
-        let items = read::roots(&mut self.direct_runtime, &token, kind).await?;
+        let items = match read::roots(&mut self.direct_runtime, &token, kind).await {
+            Ok(items) => items,
+            Err(error) => {
+                self.clear_bhpan_token_on_auth_error(&token, &error);
+                return Err(error);
+            }
+        };
         self.bhpan_page(items, BhpanScope::Personal, kind, None, None, "")
     }
     /// 读取唯一的个人文档库。
@@ -190,7 +218,13 @@ impl UbaaClient {
     /// 返回数量不为一或认证失效时失败。
     pub async fn bhpan_personal_root(&mut self) -> Result<BhpanPage> {
         let token = self.bhpan_ready().await?;
-        let root = read::personal(&mut self.direct_runtime, &token).await?;
+        let root = match read::personal(&mut self.direct_runtime, &token).await {
+            Ok(root) => root,
+            Err(error) => {
+                self.clear_bhpan_token_on_auth_error(&token, &error);
+                return Err(error);
+            }
+        };
         self.bhpan_page(
             vec![root],
             BhpanScope::Personal,
@@ -214,7 +248,15 @@ impl UbaaClient {
             Some(token) => token.clone(),
             None => self.bhpan_ready().await?,
         };
-        let items = read::list(&mut self.direct_runtime, &token, &a.item.id, false).await?;
+        let items = match read::list(&mut self.direct_runtime, &token, &a.item.id, false).await {
+            Ok(items) => items,
+            Err(error) => {
+                if a.token.is_none() {
+                    self.clear_bhpan_token_on_auth_error(&token, &error);
+                }
+                return Err(error);
+            }
+        };
         self.bhpan_page(
             items,
             a.scope,

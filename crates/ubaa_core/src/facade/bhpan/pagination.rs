@@ -102,7 +102,7 @@ impl UbaaClient {
                 || path.clone(),
                 |marker: &String| format!("{path}&marker={}", wire::segment(marker)),
             );
-            let bytes = wire::api(
+            let bytes = match wire::api(
                 &mut self.direct_runtime,
                 &token,
                 HttpMethod::Get,
@@ -111,7 +111,14 @@ impl UbaaClient {
                 None,
                 false,
             )
-            .await?;
+            .await
+            {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    self.clear_bhpan_token_on_auth_error(&token, &error);
+                    return Err(error);
+                }
+            };
             self.guard_latest_session_ownership()?;
             let page: Page = parse::json(&bytes)?;
             for (entries, kind) in [

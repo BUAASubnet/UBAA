@@ -78,7 +78,7 @@ impl UbaaClient {
         if let Some(rev) = revision {
             body["rev"] = json!(rev);
         }
-        let bytes = wire::api(
+        let bytes = match wire::api(
             &mut self.direct_runtime,
             &token,
             HttpMethod::Post,
@@ -87,7 +87,14 @@ impl UbaaClient {
             None,
             false,
         )
-        .await?;
+        .await
+        {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.clear_bhpan_token_on_auth_error(&token, &error);
+                return Err(error);
+            }
+        };
         let metadata: Metadata = parse::json(&bytes)?;
         if metadata.docid != authority.item.id
             || metadata.rev.is_empty()
@@ -135,9 +142,9 @@ impl UbaaClient {
         authority.personal()?;
         let token = self.bhpan_ready().await?;
         let url = format!("{}/file/osdownload", wire::EFAST);
-        let bytes = tokio::select! {
+        let bytes = match tokio::select! {
             biased;
-            error=transfer.cancelled()=>return Err(error),
+            error=transfer.cancelled()=>Err(error),
             result=wire::api(
             &mut self.direct_runtime,
             &token,
@@ -146,7 +153,13 @@ impl UbaaClient {
             Some(json!({"docid":version.docid,"rev":version.rev,"authtype":"QUERY_STRING"})),
             None,
             false,
-        )=>result?,
+        )=>result,
+        } {
+            Ok(bytes) => bytes,
+            Err(error) => {
+                self.clear_bhpan_token_on_auth_error(&token, &error);
+                return Err(error);
+            }
         };
         let value: Value = parse::json(&bytes)?;
         if value.get("rev").and_then(Value::as_str) != Some(&version.rev)

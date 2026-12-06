@@ -10,7 +10,7 @@ pub use verified_identity::VerifiedLoginIdentity;
 mod agenda_sync;
 pub mod bhpan;
 pub mod cloud_print;
-pub use crate::agenda::sync::AgendaSyncError;
+pub use crate::agenda::sync::{AgendaSyncError, AgendaSyncPhase};
 #[path = "client/app_service.rs"]
 pub mod app_service;
 pub use crate::app_service::APP_SERVICE_SCHEMA_VERSION;

@@ -117,6 +117,11 @@ impl UbaaClient {
         };
         self.direct_runtime.begin_non_idempotent_operation();
         let result = self.run_object_upload(&mut upload, &token).await;
+        if let Err(error) = &result
+            && upload.parent.token.is_none()
+        {
+            self.clear_bhpan_token_on_auth_error(&token, error);
+        }
         let sent = self.direct_runtime.take_non_idempotent_boundary_crossed();
         let uncertain = sent && !upload.initial_rejection;
         let result = if result.is_err() && uncertain {

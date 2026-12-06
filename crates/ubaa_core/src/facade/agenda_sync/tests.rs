@@ -403,3 +403,60 @@ async fn 显式转为webvpn后读取旧直连版本返回未验证能力() {
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn auto下bhpan_scope不触发网关探测并仍校验策略与确认路线() {
+    use std::{sync::atomic::Ordering::SeqCst, time::Duration};
+    for campus in [true, false] {
+        let root = root();
+        let (mut client, network) = auto_client(&root, campus, Duration::ZERO);
+        client.bhpan_scope().unwrap();
+        assert_eq!(network.calls.load(SeqCst), 0);
+        CONFIRMED_AGENDA_ROUTE
+            .scope(ConnectionMode::WebVpn, async {
+                let error = client.bhpan_scope().unwrap_err();
+                assert!(error.is_agenda_creation_route_changed());
+            })
+            .await;
+        assert_eq!(network.calls.load(SeqCst), 0);
+        drop(client);
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}
+
+#[test]
+fn fork_primary_lane共享同作用域云盘token并在代次变化后隔离() {
+    let root = root();
+    let (mut primary, _network) = auto_client(&root, true, std::time::Duration::from_secs(60));
+    let mut lane_a = primary.fork_primary_lane().unwrap();
+    let mut lane_b = primary.fork_primary_lane().unwrap();
+    lane_a.bhpan_scope().unwrap();
+    lane_b.bhpan_scope().unwrap();
+    let binding_a = lane_a.bhpan_binding();
+    let token = crate::domain::SecretValue::new("synthetic-bhpan-token");
+    lane_a.bhpan_token.set(binding_a.clone(), token.clone());
+    assert_eq!(
+        lane_b
+            .bhpan_token
+            .get(&lane_b.bhpan_binding())
+            .map(|value| value.expose_secret().to_owned()),
+        Some("synthetic-bhpan-token".to_owned())
+    );
+    lane_b.clear_bhpan_token_on_auth_error(
+        &token,
+        &UbaaError::new(
+            ErrorCode::PermissionDenied,
+            ErrorKind::Authentication,
+            false,
+            "expired",
+        ),
+    );
+    assert!(lane_a.bhpan_token.get(&binding_a).is_none());
+    lane_a.bhpan_token.set(binding_a, token);
+    primary.direct_runtime.renew_authentication_generation();
+    assert!(lane_b.synchronize_primary_lane(&mut primary).unwrap() == false);
+    let lane_c = primary.fork_primary_lane().unwrap();
+    assert!(lane_c.bhpan_token.get(&lane_c.bhpan_binding()).is_none());
+    drop((lane_a, lane_b, lane_c, primary));
+    std::fs::remove_dir_all(root).unwrap();
+}

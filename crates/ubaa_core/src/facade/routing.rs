@@ -375,6 +375,41 @@ impl UbaaClient {
         result
     }
 
+    pub(super) fn resolve_bhpan_scope_sync(&mut self) -> std::result::Result<RouteResolution, RoutedError> {
+        let (policy, _) = self.prepare_resolve_operation_policy(Operation::Bhpan)?;
+        self.check_school_requests().map_err(|error| RoutedError {
+            error,
+            resolution: None,
+        })?;
+        // 云盘在 Auto 和 Direct 下均只走直连，不依赖网关探测。
+        if policy == RoutePolicy::WebVpn {
+            let resolution = RouteResolution {
+                mode: ConnectionMode::WebVpn,
+                policy,
+                diagnostic: crate::connection::RouteDiagnostic::new(
+                    crate::connection::NetworkState::Unknown,
+                    ConnectionMode::WebVpn,
+                ),
+            };
+            return Err(routed_error(
+                crate::features::bhpan::auth::unavailable(),
+                resolution,
+            ));
+        }
+        let resolution = RouteResolution {
+            mode: ConnectionMode::Direct,
+            policy,
+            diagnostic: crate::connection::RouteDiagnostic::new(
+                crate::connection::NetworkState::Unknown,
+                ConnectionMode::Direct,
+            ),
+        };
+        if !self.route_is_ready(ConnectionMode::Direct) {
+            return Err(routed_error(authentication_required(), resolution));
+        }
+        Ok(resolution)
+    }
+
     pub(super) fn resolve_operation_sync(
         &mut self,
         operation: Operation,
@@ -630,6 +665,7 @@ impl UbaaClient {
             self.reset_campus_preference();
         }
         *self.bhpan = super::bhpan::state::BhpanState::default();
+        self.bhpan_token.clear();
         self.cloud_print = None;
         self.clear_interactive_context();
         self.direct_runtime.clear_memory();

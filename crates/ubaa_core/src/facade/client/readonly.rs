@@ -39,6 +39,7 @@ impl UbaaClient {
             business_sessions: Arc::clone(&self.business_sessions),
             interactive: super::interactive_auth::state::InteractiveAuthState::default(),
             bhpan: Box::default(),
+            bhpan_token: super::bhpan::state::SharedBhpanToken::default(),
             cloud_print: None,
         })
     }
@@ -87,6 +88,7 @@ impl UbaaClient {
             business_sessions: Arc::clone(&self.business_sessions),
             interactive: super::interactive_auth::state::InteractiveAuthState::default(),
             bhpan: Box::default(),
+            bhpan_token: self.bhpan_token.clone(),
             cloud_print: None,
         })
     }
