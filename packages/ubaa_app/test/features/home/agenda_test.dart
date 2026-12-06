@@ -47,9 +47,9 @@ void main() {
     expect(api.handle.calls, 1);
     expect(api.calls, 2);
   });
-  test('首页投影包含近期未完成的自建日程，并可识别完成事项', () async {
+  test('首页投影包含近期自建日程与无日期待办，并区分 localKind', () async {
     api.handle.activation.complete();
-    api.handle.localEntries = [_localEntry(), _localEntry(completed: true)];
+    api.handle.projectEntries = [_localEntry(), _localUndatedTaskEntry()];
     final backend = BridgeAgendaBackend(
       BridgeContext(_Client(), configDirectory: '/synthetic'),
     );
@@ -57,12 +57,17 @@ void main() {
 
     final result = await backend.projectHomeTodos(request(account: alias));
 
-    expect(result.todos.map((item) => item.title), ['自建复习']);
-    expect(result.todos.single.feature, FeatureId.schedule);
-    expect(result.todos.single.local, isTrue);
-    expect(result.todos.single.navigation, isNull);
-    expect(result.todos.single.color, '#336699');
-    expect(result.todos.single.withoutSigninAction().color, '#336699');
+    expect(result.todos.map((item) => item.title), ['自建复习', '无日期自建待办']);
+    expect(result.todos[0].feature, FeatureId.schedule);
+    expect(result.todos[0].local, isTrue);
+    expect(result.todos[0].localKind, AgendaKind.event);
+    expect(result.todos[0].navigation, isNull);
+    expect(result.todos[0].color, '#336699');
+    expect(result.todos[0].withoutSigninAction().color, '#336699');
+    expect(result.todos[1].local, isTrue);
+    expect(result.todos[1].localKind, AgendaKind.task);
+    expect(result.todos[1].timeLabel, '无日期');
+    expect(result.todos[1].withoutSigninAction().localKind, AgendaKind.task);
   });
   test('日程覆盖损坏单独报告，缓存写入失败仍交付已取得学校结果', () async {
     api.handle.activation.complete();
@@ -451,7 +456,7 @@ class _Handle implements BridgeAgendaStore {
   final activation = Completer<void>();
   int calls = 0;
   bool failure = false;
-  List<BridgeAgendaEntry> localEntries = const [];
+  List<BridgeAgendaEntry> projectEntries = const [];
   @override
   Future<void> activate() => activation.future;
   @override
@@ -462,17 +467,30 @@ class _Handle implements BridgeAgendaStore {
     calls++;
     if (failure)
       throw const BridgeAgendaError(failure: BridgeAgendaFailure.corrupt);
-    return [];
+    return projectEntries;
   }
-
-  @override
-  Future<BridgeAgendaQueryResult> queryLocal({
-    required BridgeAgendaQuery query,
-  }) async => BridgeAgendaQueryResult(entries: localEntries, sources: const []);
 
   @override
   dynamic noSuchMethod(Invocation i) => super.noSuchMethod(i);
 }
+
+BridgeAgendaEntry _localUndatedTaskEntry() => BridgeAgendaEntry(
+  local: BridgeAgendaOccurrence(
+    itemId: 'local-task-id',
+    recurrenceId: 'undated',
+    content: BridgeAgendaContent(
+      kind: BridgeAgendaKind.task,
+      title: '无日期自建待办',
+      color: '#336699',
+      allDay: false,
+    ),
+    overridden: false,
+  ),
+  timing: BridgeAgendaTiming(kind: BridgeAgendaTimingKind.undated),
+  soon: false,
+  completed: false,
+  hidden: false,
+);
 
 BridgeAgendaEntry _localEntry({bool completed = false}) {
   final start = BridgeAgendaTime(

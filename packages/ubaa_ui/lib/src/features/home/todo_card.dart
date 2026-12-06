@@ -8,18 +8,21 @@ import '../../theme.dart';
 import 'todo_grid.dart' show HomeTodoGridScope;
 
 /// 首页待办和加载提示使用的来源短名。
-String uiHomeFeatureLabel(FeatureId feature, {bool local = false}) =>
-    switch ((feature, local)) {
-      (FeatureId.schedule, true) => '我的日程',
-      (FeatureId.exam, _) => '考试',
-      (FeatureId.bykc, _) => '博雅',
-      (FeatureId.spoc, _) => 'SPOC',
-      (FeatureId.judge, _) => '希冀',
-      (FeatureId.cgyy, _) => '研讨室',
-      (FeatureId.signin, _) => '每日课程',
-      (FeatureId.ygdk, _) => '阳光打卡',
-      (_, _) => feature.title,
-    };
+String uiHomeFeatureLabel(
+  FeatureId feature, {
+  bool local = false,
+  AgendaKind? localKind,
+}) => switch ((feature, local)) {
+  (FeatureId.schedule, true) => localKind == AgendaKind.task ? '待办' : '日程',
+  (FeatureId.exam, _) => '考试',
+  (FeatureId.bykc, _) => '博雅',
+  (FeatureId.spoc, _) => 'SPOC',
+  (FeatureId.judge, _) => '希冀',
+  (FeatureId.cgyy, _) => '研讨室',
+  (FeatureId.signin, _) => '每日课程',
+  (FeatureId.ygdk, _) => '阳光打卡',
+  (_, _) => feature.title,
+};
 
 /// 首页待办卡片：来源标签与课程等补充信息同处一行，标题单独占行。
 class HomeTodoCard extends StatelessWidget {
@@ -106,8 +109,13 @@ class HomeTodoCard extends StatelessWidget {
                               uiHomeFeatureLabel(
                                 item.feature,
                                 local: item.local,
+                                localKind: item.localKind,
                               ),
-                              icon: uiFeatureIcon(item.feature),
+                              icon:
+                                  item.local &&
+                                      item.localKind == AgendaKind.task
+                                  ? Icons.check_circle_outline
+                                  : uiFeatureIcon(item.feature),
                               color: uiAgendaSourceColor(
                                 item.local ? null : item.feature,
                                 theme.colorScheme,
@@ -133,6 +141,7 @@ class HomeTodoCard extends StatelessWidget {
                             ],
                             // “待××”与时间信息重复，不显示。
                             if (!phase.isCompleted &&
+                                status.isNotEmpty &&
                                 !status.startsWith('待')) ...[
                               const SizedBox(width: 6),
                               UiTag(status),

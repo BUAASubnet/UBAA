@@ -1,20 +1,22 @@
 //! 首页复用学校投影，不读取学校或业务缓存，也不伪造缓存观察时间。
-use super::{AgendaStore, SchoolAgendaContext, projection, school};
+use super::{AgendaStore, SchoolAgendaContext, expand_agenda, projection, school};
 use crate::{
     cache::{
         CacheError, CacheResult, CachedBykcChosenCourse, CachedCgyyOrder, CachedSemesterSchedule,
         CachedSigninClass, CachedYgdkOverview,
     },
     domain::agenda::{
-        AgendaEntry, AgendaEntryItem, AgendaTime, SchoolAgendaItem, SchoolAgendaOverlay,
+        AgendaEntry, AgendaEntryItem, AgendaItem, AgendaKind, AgendaOccurrence, AgendaTime,
+        SchoolAgendaItem, SchoolAgendaOverlay,
     },
     domain::{
         Exam, JudgeAssignmentSummary, JudgeSubmissionStatus, SpocAssignmentSummary,
         SpocSubmissionStatus, Week,
     },
 };
-use chrono::NaiveDate;
+use chrono::{Duration, NaiveDate};
 use std::collections::{BTreeMap, BTreeSet};
+use uuid::Uuid;
 
 #[derive(Clone, Debug)]
 pub enum HomeAgendaRead {
@@ -103,7 +105,9 @@ pub fn project_home_agenda(
         _ => 6,
     });
     items.sort_by_key(|v| v.sort_time);
-    let merge = |overlays: &BTreeMap<String, SchoolAgendaOverlay>| {
+    let merge = |overlays: &BTreeMap<String, SchoolAgendaOverlay>,
+                 local_items: &BTreeMap<Uuid, AgendaItem>|
+     -> CacheResult<Vec<AgendaEntry>> {
         let mut rows = Vec::new();
         for mut item in items {
             let key = super::operations::overlay_key(&item.key)?;
@@ -132,13 +136,93 @@ pub fn project_home_agenda(
                 item: AgendaEntryItem::School(item),
             });
         }
+        project_local_items(local_items.values(), now, &mut rows)?;
+        if rows.len() > usize::from(u16::MAX) {
+            return Err(CacheError::Capacity);
+        }
+        rows.sort_by_key(|row| (row.sort_time().is_none(), row.sort_time()));
         Ok(rows)
     };
     if let Some(agenda) = agenda {
-        agenda.access(true, false, |data| merge(&data.overlays))
+        agenda.access(true, false, |data| merge(&data.overlays, &data.items))
     } else {
-        merge(&BTreeMap::new())
+        merge(&BTreeMap::new(), &BTreeMap::new())
     }
+}
+
+fn project_local_items<'a>(
+    items: impl Iterator<Item = &'a AgendaItem>,
+    now: AgendaTime,
+    rows: &mut Vec<AgendaEntry>,
+) -> CacheResult<()> {
+    let today = now.datetime.date_naive();
+    let near_end = today
+        .checked_add_signed(Duration::days(8))
+        .ok_or(CacheError::InvalidInput)?;
+    let far_end = today
+        .checked_add_signed(Duration::days(366))
+        .ok_or(CacheError::InvalidInput)?;
+    let push = |rows: &mut Vec<AgendaEntry>, occ: AgendaOccurrence| {
+        rows.push(AgendaEntry {
+            completed: false,
+            hidden: false,
+            note: occ.content.notes.clone(),
+            item: AgendaEntryItem::Local(occ),
+        });
+    };
+    let task_open = |occ: &AgendaOccurrence| {
+        occ.completed_at.is_none() && occ.content.due.is_none_or(|due| due > now)
+    };
+    for item in items {
+        if item.deleted_at.is_some() {
+            continue;
+        }
+        match item.content.kind {
+            AgendaKind::Event => {
+                for occ in expand_agenda(item, today, near_end)? {
+                    if occ.completed_at.is_none() {
+                        push(rows, occ);
+                    }
+                }
+            }
+            AgendaKind::Task if item.rrule.is_none() => {
+                let effective_due = item
+                    .content
+                    .due
+                    .and_then(|d| item.overrides.get(&d.recurrence_id()).map(|o| o.due))
+                    .unwrap_or(item.content.due);
+                let day = effective_due.map_or(today, |d| d.datetime.date_naive());
+                let next_day = day
+                    .checked_add_signed(Duration::days(1))
+                    .ok_or(CacheError::InvalidInput)?;
+                for occ in expand_agenda(item, day, next_day)? {
+                    if task_open(&occ) {
+                        push(rows, occ);
+                    }
+                }
+            }
+            AgendaKind::Task => {
+                let near: Vec<_> = expand_agenda(item, today, near_end)?
+                    .into_iter()
+                    .filter(task_open)
+                    .collect();
+                if !near.is_empty() {
+                    for occ in near {
+                        push(rows, occ);
+                    }
+                } else if let Some(first) = expand_agenda(item, near_end, far_end)?
+                    .into_iter()
+                    .find(task_open)
+                {
+                    push(rows, first);
+                }
+            }
+        }
+        if rows.len() > usize::from(u16::MAX) {
+            return Err(CacheError::Capacity);
+        }
+    }
+    Ok(())
 }
 
 fn signin(

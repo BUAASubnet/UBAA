@@ -82,6 +82,9 @@ bool sameTodos(List<HomeTodo> a, List<HomeTodo> b) {
         x.timeLabel != y.timeLabel ||
         x.sortTime != y.sortTime ||
         x.soon != y.soon ||
+        x.local != y.local ||
+        x.localKind != y.localKind ||
+        x.color != y.color ||
         x.deadline != y.deadline ||
         x.startsAt != y.startsAt ||
         x.endsAt != y.endsAt ||

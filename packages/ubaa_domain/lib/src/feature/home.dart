@@ -30,6 +30,7 @@ final class HomeTodo {
     this.deadline,
     this.timeWindow = (start: null, end: null),
     this.local = false,
+    this.localKind,
     this.color,
   });
   final String id, title, subtitle, statusLabel, timeLabel;
@@ -40,6 +41,7 @@ final class HomeTodo {
   DateTime? get startsAt => timeWindow.start;
   DateTime? get endsAt => timeWindow.end;
   final bool local;
+  final AgendaKind? localKind;
 
   /// 自建事项的颜色，格式为 #RRGGBB；学校事项由界面按来源配色。
   final String? color;
@@ -67,6 +69,7 @@ final class HomeTodo {
     timeWindow: timeWindow,
     soon: soon,
     local: local,
+    localKind: localKind,
     color: color,
   );
   final bool soon;
@@ -179,8 +182,8 @@ HomeTodo formatHomeTodo(
         : homeCampusTime(DateTime.parse(start));
     final endTime = end == null ? null : homeCampusTime(DateTime.parse(end));
     final dueTime = due == null ? null : homeCampusTime(DateTime.parse(due));
-    final label = dueTime != null
-        ? '${_relativeHomeTime(dueTime, now)} 截止'
+    final label = local.content.kind == AgendaKind.task
+        ? (dueTime == null ? '无日期' : '${_relativeHomeTime(dueTime, now)} 截止')
         : _homeRange(startTime, endTime, now);
     final courseName = local.content.courseName?.trim();
     final location = local.content.location?.trim();
@@ -192,14 +195,15 @@ HomeTodo formatHomeTodo(
       id: 'local:${local.itemId}:${local.recurrenceId}',
       feature: FeatureId.schedule,
       title: local.content.title,
-      subtitle: subtitleParts.isEmpty ? '我的日程' : subtitleParts.join(' · '),
-      statusLabel: '我的日程',
+      subtitle: subtitleParts.join(' · '),
+      statusLabel: local.content.kind == AgendaKind.task ? '待办' : '',
       timeLabel: label,
-      sortTime: startTime ?? dueTime ?? now,
+      sortTime: startTime ?? dueTime ?? DateTime.utc(9999),
       deadline: dueTime,
       timeWindow: (start: startTime, end: endTime),
       soon: entry.soon,
       local: true,
+      localKind: local.content.kind,
       color: local.content.color,
     );
   }

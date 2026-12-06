@@ -237,39 +237,8 @@ final class BridgeAgendaBackend
     } else {
       rows = await agendaProjectHome(values: values, context: ctx);
     }
-    if (handle != null) {
-      try {
-        final local = await handle.queryLocal(query: _homeLocalQuery(request));
-        rows = [...rows, ...local.entries.where(_includeHomeLocalEntry)];
-      } on BridgeAgendaError catch (e) {
-        failure ??= AgendaFailure.values.byName(e.failure.name);
-      }
-    }
     return bridgeHomeTodoProjection(rows, request, overlayFailure: failure);
   }
-
-  BridgeAgendaQuery _homeLocalQuery(HomeTodoRequest request) {
-    final now = homeCampusTime(request.now);
-    final from = homeDateKey(now);
-    final to = homeDateKey(now.add(const Duration(days: 8)));
-    return BridgeAgendaQuery(
-      route: BridgeConnectionMode.direct,
-      term: '',
-      from: from,
-      to: to,
-      now: bridgeHomeAgendaContext(request).now,
-      includeHidden: false,
-      ygdkEnabled: false,
-      ygdkWeekDone: false,
-      ygdkTermDone: false,
-    );
-  }
-
-  bool _includeHomeLocalEntry(BridgeAgendaEntry entry) =>
-      entry.local != null &&
-      !entry.completed &&
-      !entry.hidden &&
-      entry.timing.kind != BridgeAgendaTimingKind.undated;
 
   @override
   Future<AgendaItem> create(AgendaDraft draft, AgendaTime now) => _call(

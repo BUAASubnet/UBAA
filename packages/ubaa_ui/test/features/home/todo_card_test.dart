@@ -203,5 +203,44 @@ void main() {
       );
       expect(find.textContaining('还有', findRichText: true), findsNothing);
     });
+
+    testWidgets('自建待办显示「待办」且无重复状态标签，自建日程显示「日程」', (tester) async {
+      await pumpCard(
+        tester,
+        HomeTodo(
+          id: 'local:task:undated',
+          feature: FeatureId.schedule,
+          title: '整理复习笔记',
+          subtitle: '高等数学',
+          statusLabel: '待办',
+          timeLabel: '无日期',
+          sortTime: DateTime.utc(9999),
+          local: true,
+          localKind: AgendaKind.task,
+        ),
+      );
+      expect(find.text('待办'), findsOneWidget);
+      expect(find.text('高等数学'), findsOneWidget);
+      expect(find.text('无日期', findRichText: true), findsOneWidget);
+
+      final start = DateTime(2026, 12, 5, 14);
+      await pumpCard(
+        tester,
+        HomeTodo(
+          id: 'local:event:1',
+          feature: FeatureId.schedule,
+          title: '组会',
+          subtitle: '',
+          statusLabel: '',
+          timeLabel: '12月5日 14:00–15:00',
+          sortTime: start,
+          timeWindow: (start: start, end: DateTime(2026, 12, 5, 15)),
+          local: true,
+          localKind: AgendaKind.event,
+        ),
+      );
+      expect(find.text('日程'), findsOneWidget);
+      expect(find.text('我的日程'), findsNothing);
+    });
   });
 }
