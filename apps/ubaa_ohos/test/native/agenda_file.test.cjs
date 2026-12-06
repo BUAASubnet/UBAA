@@ -26,13 +26,16 @@ function fixture(t, mode = 'local') {
   const destination = path.join(directory, '报告.pdf');
   const body = Buffer.from('synthetic pdf payload');
   fs.writeFileSync(source, body, {mode: 0o600});
+  const folderPath = path.join(directory, 'picked_folder');
   const host = mode === 'media' ? 'media' : 'docs';
-  const supportsFolderSelection = !mode.startsWith('placeholder');
+  const supportsFolderSelection = !mode.startsWith('placeholder') && !mode.startsWith('no-folder-syscap');
   const uri = 'file://' + host + encodeURI(destination) + (mode === 'remote' ? '?networkid=synthetic' : '');
+  const folderUri = 'file://' + host + encodeURI(folderPath) + (mode === 'folder-remote' ? '?networkid=synthetic' : '');
   const events = [], opened = new Set();
   class FileUri {
     constructor(value) {this.url = new URL(value);}
     get path() {return decodeURIComponent(this.url.pathname);}
+    get name() {return path.posix.basename(decodeURIComponent(this.url.pathname));}
     get authority() {return this.url.host;}
     get scheme() {return this.url.protocol.slice(0, -1);}
     isRemoteUri() {return this.url.searchParams.has('networkid');}
@@ -49,7 +52,7 @@ function fixture(t, mode = 'local') {
     opened.add(fd);
     return {fd};
   };
-  let shared;
+  let shared, lastPickerMode;
   const copyPause = {};
   const core = {
     fileIo: {
@@ -97,15 +100,37 @@ function fixture(t, mode = 'local') {
     },
     fileUri: {FileUri, getUriFromPath: value => 'file://' + value},
     picker: {
+      DocumentSelectMode: {FILE: 0, FOLDER: 1, MIXED: 2},
+      DocumentPickerMode: {DEFAULT: 0, DOWNLOAD: 1},
+      DocumentSelectOptions: class {},
       DocumentSaveOptions: class {},
       DocumentViewPicker: class {
+        async select(options) {
+          if (options.selectMode === 1) {
+            assert.equal(supportsFolderSelection, true);
+            assert.equal(options.maxSelectNumber, 1);
+            if (mode === 'folder-cancel') return [];
+            fs.mkdirSync(folderPath, {recursive: true});
+            lastPickerMode = 'select-folder';
+            return [folderUri];
+          }
+          return [uri];
+        }
         async save(options) {
+          if (options.pickerMode === 1) {
+            assert.equal(supportsFolderSelection, false);
+            if (mode === 'no-folder-syscap-cancel') return [];
+            fs.mkdirSync(folderPath, {recursive: true});
+            lastPickerMode = 'save-download';
+            return [folderUri];
+          }
           if (supportsFolderSelection) {
             assert.equal(options.autoCreateEmptyFile, false);
           } else {
             assert.equal(options.autoCreateEmptyFile, undefined);
             fs.writeFileSync(destination, '');
           }
+          lastPickerMode = 'save-file';
           return [uri];
         }
       },
@@ -122,7 +147,7 @@ function fixture(t, mode = 'local') {
     exports: moduleValue.exports,
     require(name) {
     if (name === '@kit.CoreFileKit') return core;
-    if (name === '@kit.ArkTS') return {util: {}};
+    if (name === '@kit.ArkTS') return {util: {generateRandomUUID: () => 'uuid-1'}};
     if (name === '@kit.AbilityKit') return {};
     if (name === '@kit.ArkData') return {uniformTypeDescriptor: {UniformDataType: {FILE: 'general.file'}}};
     if (name === '@kit.ShareKit') return {systemShare: {
@@ -148,15 +173,21 @@ function fixture(t, mode = 'local') {
   return {
     source,
     destination,
+    folderPath,
     body,
     events,
     copyPause,
     reportDirectory: path.join(directory, 'diagnostic_reports'),
     get shared() {return shared;},
+    get lastPickerMode() {return lastPickerMode;},
     share: (name, bytes) => invoke('shareReport', {name, bytes}),
-    select: async () => (await invoke('select', {name: '报告.pdf', kind: 'binary'})).value,
+    select: async (name = '报告.pdf', kind = 'binary') => (await invoke('select', {name, kind})).value,
+    write: (selection, bytes) => invoke('write', {selection, bytes}),
     writeFile: (selection, file = source) => invoke('writeFile', {selection, path: file}),
     discard: selection => invoke('discard', {selection}),
+    selectFolder: async () => (await invoke('selectFolder', {})).value,
+    writeFolderFile: (selection, name, file = source) => invoke('writeFolderFile', {selection, name, path: file}),
+    discardFolder: selection => invoke('discardFolder', {selection}),
   };
 }
 
@@ -268,4 +299,73 @@ test('分享诊断使用实际 UTF-8 文件并保留最近附件', async t => {
   assert.equal(f.shared.utd, 'general.file');
   assert.equal(fs.existsSync(expired), false);
   assert.equal(fs.existsSync(recent), true);
+});
+
+test('具备 FolderSelection 时 selectFolder 走 FOLDER 模式，writeFolderFile 避让重名并在 discardFolder 后失效', async t => {
+  const f = fixture(t);
+  const selection = await f.selectFolder();
+  assert.equal(f.lastPickerMode, 'select-folder');
+  assert.ok(selection);
+  assert.equal((await f.writeFolderFile(selection, '报告.pdf')).value, '报告.pdf');
+  assert.equal((await f.writeFolderFile(selection, '报告.pdf')).value, '报告 (1).pdf');
+  assert.deepEqual(fs.readFileSync(path.join(f.folderPath, '报告.pdf')), f.body);
+  assert.deepEqual(fs.readFileSync(path.join(f.folderPath, '报告 (1).pdf')), f.body);
+  await f.discardFolder(selection);
+  await assert.rejects(f.writeFolderFile(selection, '报告.pdf'), {code: 'expired'});
+  await assert.rejects(f.discardFolder(selection), {code: 'expired'});
+});
+
+test('手机端无 FolderSelection 时 selectFolder 回退 DOWNLOAD 模式写入目录且拒绝非法目标或名称', async t => {
+  const f = fixture(t, 'no-folder-syscap');
+  const selection = await f.selectFolder();
+  assert.equal(f.lastPickerMode, 'save-download');
+  assert.equal((await f.writeFolderFile(selection, '扫描件.pdf')).value, '扫描件.pdf');
+  assert.deepEqual(fs.readFileSync(path.join(f.folderPath, '扫描件.pdf')), f.body);
+  for (const invalid of ['', '   ', '.', '..', 'sub/a.pdf', 'sub\\a.pdf', 'a\nb.pdf']) {
+    await assert.rejects(f.writeFolderFile(selection, invalid), {code: 'invalid'});
+  }
+  await assert.rejects(f.selectFolder(), {code: 'busy'});
+  await f.discardFolder(selection);
+
+  const canceled = fixture(t, 'no-folder-syscap-cancel');
+  assert.equal(await canceled.selectFolder(), null);
+
+  const remote = fixture(t, 'folder-remote');
+  await assert.rejects(remote.selectFolder(), {code: 'unsupported_destination'});
+});
+
+test('writeFolderFile 部分复制失败时先关闭再清理新建文件', async t => {
+  const f = fixture(t, 'partial');
+  const selection = await f.selectFolder();
+  f.events.length = 0;
+  await assert.rejects(f.writeFolderFile(selection, '失败件.pdf'), {code: 'write_failed'});
+  assert.equal(fs.existsSync(path.join(f.folderPath, '失败件.pdf')), false);
+  assert.deepEqual(f.events.slice(-3), ['close', 'unlink', 'error']);
+
+  const unlinkedFail = fixture(t, 'cleanup');
+  const sel2 = await unlinkedFail.selectFolder();
+  await assert.rejects(unlinkedFail.writeFolderFile(sel2, '失败件.pdf'), {code: 'cleanup_failed'});
+  assert.equal(fs.statSync(path.join(unlinkedFail.folderPath, '失败件.pdf')).size, 4);
+});
+
+test('write 与 shareReport 接收非零 byteOffset 的 Uint8Array 子视图时只写入精确切片字节', async t => {
+  const f = fixture(t);
+  const ics = 'BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n';
+  const icsBytes = Buffer.from(ics, 'utf8');
+  const paddedIcs = new Uint8Array(icsBytes.length + 8);
+  paddedIcs.fill(0x58);
+  paddedIcs.set(icsBytes, 4);
+  const icsView = new Uint8Array(paddedIcs.buffer, 4, icsBytes.length);
+  const selection = await f.select('课程表.ics', 'ics');
+  await f.write(selection, icsView);
+  assert.equal(fs.readFileSync(f.destination, 'utf8'), ics);
+
+  const report = '{"schema_version":3,"events":[]}';
+  const reportBytes = Buffer.from(report, 'utf8');
+  const paddedReport = new Uint8Array(reportBytes.length + 10);
+  paddedReport.fill(0x5a);
+  paddedReport.set(reportBytes, 5);
+  const reportView = new Uint8Array(paddedReport.buffer, 5, reportBytes.length);
+  await f.share('UBAA-report-42.json', reportView);
+  assert.equal(fs.readFileSync(new URL(f.shared.uri), 'utf8'), report);
 });

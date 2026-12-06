@@ -60,7 +60,9 @@ const _channels = <String, Map<String, _Host>>{
       path: '$_ohos/AgendaFilePlugin.ets',
       methods: {
         'shareReport',
-        'pickFolder',
+        'selectFolder',
+        'writeFolderFile',
+        'discardFolder',
         'pickFile',
         'pickFiles',
         'releaseFile',

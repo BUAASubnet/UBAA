@@ -78,7 +78,6 @@ void main() {
     'pickFile',
     'releaseFile',
     'pickFiles',
-    'pickFolder',
     'selectFolder',
     'writeFolderFile',
     'discardFolder',
@@ -130,18 +129,20 @@ Future<void> _useFileMethod(String method, Directory root) async {
       await file.release();
     case 'pickFiles':
       await const SystemCloudPrintFiles(operatingSystem: 'android').pick();
-    case 'pickFolder' || 'selectFolder':
-      await SystemCloudPrintFiles(
-        operatingSystem: method == 'pickFolder' ? 'ohos' : 'ios',
-      ).pickFolder(_current);
+    case 'selectFolder':
+      for (final os in ['ios', 'ohos']) {
+        await SystemCloudPrintFiles(operatingSystem: os).pickFolder(_current);
+      }
     case 'writeFolderFile' || 'discardFolder':
-      final folder = (await const SystemCloudPrintFiles(
-        operatingSystem: 'ios',
-      ).pickFolder(_current))!;
-      if (method == 'writeFolderFile') {
-        await folder.save('合成.pdf', Uint8List(1), _current);
-      } else {
-        await folder.close();
+      for (final os in ['ios', 'ohos']) {
+        final folder = (await SystemCloudPrintFiles(
+          operatingSystem: os,
+        ).pickFolder(_current))!;
+        if (method == 'writeFolderFile') {
+          await folder.save('合成.pdf', Uint8List(1), _current);
+        } else {
+          await folder.close();
+        }
       }
     case 'renderScanPdf':
       await const SystemCloudPrintFiles(

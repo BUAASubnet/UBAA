@@ -152,7 +152,7 @@ final class SystemCloudPrintFiles {
     if (!current()) return null;
     try {
       final os = _os;
-      if (os == 'android' || os == 'ios') {
+      if (os == 'android' || os == 'ios' || os == 'ohos') {
         final token = await withAgendaFileCapability(
           _fileChannel.invokeMethod<String>('selectFolder'),
         );
@@ -162,11 +162,7 @@ final class SystemCloudPrintFiles {
         await folder.close();
         return null;
       }
-      final path = os == 'ohos'
-          ? await withAgendaFileCapability(
-              _fileChannel.invokeMethod<String>('pickFolder'),
-            )
-          : await selector.getDirectoryPath();
+      final path = await selector.getDirectoryPath();
       if (path == null || !current()) return null;
       return LocalPrintDownloadFolder(Directory(path));
     } on UiError {
@@ -252,7 +248,7 @@ String _safeName(String name) {
   return safe;
 }
 
-/// A local filesystem path from the desktop or HarmonyOS system folder picker.
+/// A local filesystem path from the desktop folder picker.
 final class LocalPrintDownloadFolder implements PrintDownloadFolder {
   const LocalPrintDownloadFolder(this.directory);
   final Directory directory;
