@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import '../../write_callbacks.dart';
 import '../../shared/dialogs/confirmation.dart';
 import '../../shared/dialogs/scope_boundary.dart';
 import '../../shared/feedback.dart';
@@ -9,17 +8,20 @@ import '../../shared/feedback.dart';
 /// 写入的确认方式。
 ///
 /// [confirmed] 为 true 表示用户已在发起界面明确确认（例如输入名称后点「新建」，
-/// 或批量操作开头的统一确认），此时只要 Core 没有给出警告就直接提交。
+/// 或批量操作开头的统一确认），此时直接提交。
 class BhpanWriteStyle {
-  const BhpanWriteStyle({this.confirmed = false, this.note});
+  const BhpanWriteStyle({this.confirmed = false, this.note, this.summary});
   final bool confirmed;
 
   /// 显示在确认内容最前面的补充说明，例如「云端没有相同文件，将完整上传」。
   final String? note;
+
+  /// 确认摘要（默认由 [request] 推导）。
+  final String? summary;
 }
 
 typedef BhpanWriteRunner =
-    Future<WriteOutcome?> Function(
+    Future<ActionResult?> Function(
       BhpanMutation request, [
       BhpanWriteStyle style,
     ]);
@@ -41,7 +43,7 @@ typedef BhpanWriteRunner =
       BhpanMutationKind.upload => ('上传文件', '上传', false),
     };
 
-/// 写入成功后的简短结论；失败和结果不明仍沿用统一的提交结果文案。
+/// 写入成功后的简短结论；失败仍沿用统一的提交结果文案。
 String bhpanDoneText(BhpanMutationKind kind) => switch (kind) {
   BhpanMutationKind.createFolder => '已新建文件夹',
   BhpanMutationKind.rename => '已重命名',
@@ -59,17 +61,16 @@ String bhpanDoneText(BhpanMutationKind kind) => switch (kind) {
 void bhpanShowOutcome(
   BuildContext context,
   BhpanMutationKind kind,
-  WriteOutcome outcome,
+  ActionResult result,
 ) {
-  final result = outcome.result;
-  if (result != null && result.success && !result.outcomeUnknown) {
+  if (result.success) {
     UbaaFeedback.show(
       context,
       bhpanDoneText(kind),
       kind: UbaaFeedbackKind.success,
     );
   } else {
-    UbaaFeedback.showOutcome(context, outcome);
+    UbaaFeedback.showActionResult(context, result);
   }
 }
 
@@ -80,57 +81,54 @@ String? _consequence(BhpanMutationKind kind) => switch (kind) {
   _ => null,
 };
 
-/// 仅编排确认展示，意图与提交状态仍由 App 的唯一 WriteCoordinator 拥有。
-Future<WriteOutcome?> runBhpanWriteFlow({
+String _defaultSummary(BhpanMutation request) => switch (request.kind) {
+  BhpanMutationKind.createFolder => '新建文件夹「${request.name ?? ''}」',
+  BhpanMutationKind.rename => '重命名为「${request.name ?? ''}」',
+  BhpanMutationKind.move => '移动所选项目到目标目录',
+  BhpanMutationKind.copy => '复制所选项目到目标目录',
+  BhpanMutationKind.recycle => '将所选项目移入回收站',
+  BhpanMutationKind.restore => '从回收站恢复所选项目',
+  BhpanMutationKind.deleteForever => '永久删除所选项目',
+  BhpanMutationKind.createShare => '创建分享链接',
+  BhpanMutationKind.updateShare => '保存分享设置',
+  BhpanMutationKind.cancelShare => '取消当前分享链接',
+  BhpanMutationKind.uploadFast => '秒传「${request.name ?? ''}」',
+  BhpanMutationKind.upload => '上传「${request.name ?? ''}」',
+};
+
+/// 前端确认并直接执行网盘写入，不再使用两段式意图协商。
+Future<ActionResult?> runBhpanWriteFlow({
   required BuildContext context,
   required BhpanMutation request,
-  required BhpanService service,
   required ValueListenable<int> generation,
-  required WritePreparationRunner run,
-  required WriteConfirmationRunner confirm,
-  required WriteCancellationRunner cancel,
-  required WriteState Function() state,
+  required Future<ActionResult> Function(BhpanMutation request) execute,
   required bool Function() isCurrent,
   BhpanWriteStyle style = const BhpanWriteStyle(),
 }) async {
-  WriteIntent? intent;
-  try {
-    intent = await run(
-      () => service.prepare(request),
-      expectedOperation: WriteOperation.bhpan,
-    );
-    if (!isCurrent() || intent == null || !context.mounted) return null;
-    // Core 给出警告时，即使发起界面已确认，也必须让用户看到再决定。
-    if (!style.confirmed || intent.warnings.isNotEmpty) {
-      final accepted =
-          await showDialog<bool>(
-            context: context,
-            builder: (c) => UiScopeBoundary(
-              generation: generation,
-              child: _ConfirmDialog(
-                kind: request.kind,
-                intent: intent!,
-                note: style.note,
-              ),
+  if (!isCurrent() || !context.mounted) return null;
+  if (!style.confirmed) {
+    final accepted =
+        await showDialog<bool>(
+          context: context,
+          builder: (c) => UiScopeBoundary(
+            generation: generation,
+            child: _ConfirmDialog(
+              kind: request.kind,
+              summary: style.summary ?? _defaultSummary(request),
+              note: style.note,
             ),
-          ) ==
-          true;
-      if (!accepted || !isCurrent()) return null;
-    }
-    return await confirm();
-  } finally {
-    final current = state();
-    if (intent != null &&
-        current.intent?.intentId == intent.intentId &&
-        !current.isSubmitting)
-      await cancel();
+          ),
+        ) ==
+        true;
+    if (!accepted || !isCurrent()) return null;
   }
+  return await execute(request);
 }
 
 class _ConfirmDialog extends StatelessWidget {
-  const _ConfirmDialog({required this.kind, required this.intent, this.note});
+  const _ConfirmDialog({required this.kind, required this.summary, this.note});
   final BhpanMutationKind kind;
-  final WriteIntent intent;
+  final String summary;
   final String? note;
   @override
   Widget build(BuildContext context) {
@@ -158,10 +156,7 @@ class _ConfirmDialog extends StatelessWidget {
               color: colors.surfaceContainerHigh,
               borderRadius: BorderRadius.circular(12),
             ),
-            child: Text(
-              intent.targetSummary,
-              style: theme.textTheme.bodyMedium,
-            ),
+            child: Text(summary, style: theme.textTheme.bodyMedium),
           ),
           if (consequence != null) ...[
             const SizedBox(height: 12),
@@ -170,19 +165,6 @@ class _ConfirmDialog extends StatelessWidget {
               style: theme.textTheme.bodyMedium?.copyWith(
                 color: danger ? colors.error : colors.onSurfaceVariant,
               ),
-            ),
-          ],
-          for (final warning in intent.warnings) ...[
-            const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Icon(Icons.info_outline, size: 18, color: colors.tertiary),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(warning, style: theme.textTheme.bodySmall),
-                ),
-              ],
             ),
           ],
         ],

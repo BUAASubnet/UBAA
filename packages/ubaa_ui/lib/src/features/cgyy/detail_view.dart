@@ -29,8 +29,8 @@ class CgyyDetailView extends FeatureDetailView {
     CgyyCancelStarter? onCancel,
     CgyyReservationStarter? onSubmit,
   }) : paging = page.paging,
-       onCancel = access.prepareCancel == null ? null : onCancel,
-       onSubmit = access.prepareSubmit == null ? null : onSubmit,
+       onCancel = access.cancel == null ? null : onCancel,
+       onSubmit = access.submit == null ? null : onSubmit,
        super(
          key: page.pageKey,
          feature: page.snapshot.feature,

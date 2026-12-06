@@ -1,6 +1,6 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_app/src/contracts/backend.dart';
+import 'package:ubaa_app/src/bridge/bridge_exceptions.dart';
 part 'cache_failures.dart';
 part 'time.dart';
 
@@ -181,8 +181,6 @@ UbaaErrorCode bridgeTypedErrorCode(BridgeErrorCode code) => switch (code) {
   BridgeErrorCode.parseError => UbaaErrorCode.parseError,
   BridgeErrorCode.internalError ||
   BridgeErrorCode.clientDisposed => UbaaErrorCode.internalError,
-  BridgeErrorCode.confirmationRequired => UbaaErrorCode.confirmationRequired,
-  BridgeErrorCode.intentExpired => UbaaErrorCode.intentExpired,
   BridgeErrorCode.operationConflict => UbaaErrorCode.operationConflict,
   BridgeErrorCode.outcomeUnknown => UbaaErrorCode.outcomeUnknown,
   BridgeErrorCode.updateRequired => UbaaErrorCode.updateRequired,

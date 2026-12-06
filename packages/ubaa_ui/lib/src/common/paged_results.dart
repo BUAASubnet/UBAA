@@ -165,12 +165,9 @@ class PagedResults {
           readContext: incoming.readContext,
         );
       }
-      if ((incoming.resolvedRoute != null &&
-              previous.resolvedRoute != null &&
-              incoming.resolvedRoute != previous.resolvedRoute) ||
-          (incoming.evidence?.accountId != null &&
-              previous.evidence?.accountId != null &&
-              incoming.evidence?.accountId != previous.evidence?.accountId)) {
+      if (incoming.evidence?.accountId != null &&
+          previous.evidence?.accountId != null &&
+          incoming.evidence?.accountId != previous.evidence?.accountId) {
         reset();
         fail('列表已更新，请刷新');
         return incoming.copyWith(

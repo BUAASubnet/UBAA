@@ -1,12 +1,15 @@
 import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as startup;
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../../support/host_harness.dart';
 
@@ -27,6 +30,7 @@ void main() {
     await tester.pump();
     expect(takes, 1);
   });
+
   testWidgets('取组件链接异常只丢弃本次，返回前台仍可再取', (tester) async {
     var takes = 0;
     _mockTake(tester, () async {
@@ -41,6 +45,7 @@ void main() {
     await tester.pump();
     expect(takes, 2);
   });
+
   testWidgets('同一宿主退出换号后，新首页首帧重新取组件链接', (tester) async {
     var takes = 0;
     _mockTake(tester, () async {
@@ -53,16 +58,21 @@ void main() {
     await _login(tester, accounts, 'fixture-other');
     expect(takes, 2);
   });
+
   testWidgets('主界面未挂载时收到的组件链接，首帧只派发最新一条', (tester) async {
     _mockTake(tester, () async => null);
-    final (accounts, owner) = await _mountLaunchHost(tester, signedIn: false);
+    final (accounts, _) = await _mountLaunchHost(tester, signedIn: false);
     expect(find.byType(UbaaMainShell), findsNothing);
     for (final date in ['2050-02-20', '2050-03-21']) {
       final raw = Uri(
         scheme: 'ubaa',
         host: 'widget',
         path: '/open',
-        queryParameters: {'owner': owner, 'target': 'agenda', 'date': date},
+        queryParameters: {
+          'owner': 'fixture-user',
+          'target': 'agenda',
+          'date': date,
+        },
       );
       final reply = await tester.binding.defaultBinaryMessenger
           .handlePlatformMessage(
@@ -79,72 +89,54 @@ void main() {
     );
     expect(find.text('2050年3月').hitTestable(), findsOneWidget);
   });
-  testWidgets('宿主从本地账号发布组件且退出立即撤销，不等待线上认证', (tester) async {
-    final backend = _Backend()..gate = Completer<AuthStatus>();
+
+  testWidgets('宿主从本地账号发布组件且退出立即撤销，不等待线上请求', (tester) async {
+    final pause = AsyncPause();
+    var released = false;
+    void releasePause() {
+      if (released) return;
+      released = true;
+      pause.release();
+    }
+
+    addTearDown(releasePause);
+    final client = FakeBridgeSessionClient()
+      ..savedSession = true
+      ..corePauseFor = (id) => id == CoreSlotId.scheduleToday ? pause : null;
     final gateway = _Gateway();
     final accounts = await startup.widgetAccounts(tester);
-    final owner = (await tester.runAsync(accounts.read))!.account!.id;
     await tester.pumpWidget(
       buildTestHost(
-        backend: backend,
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+        ),
         localAccountStore: accounts,
+        preferenceValues: acceptedPrivacyPreferences(),
         scheduleWidgetGateway: gateway,
       ),
     );
     await accounts.settle(tester);
-    expect(gateway.owners, contains(owner));
+    expect(gateway.owners, contains('fixture-user'));
     await tester.pump(const Duration(milliseconds: 1500));
     await accounts.settle(tester);
-    expect(gateway.published, [owner]);
-    final begins = gateway.owners.length;
+    expect(gateway.published, contains('fixture-user'));
+    expect(gateway.published.toSet(), {'fixture-user'});
     await tester.pump();
+
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    final epoch = shell.reads.agendaEpoch;
-    final reads = backend.storage.widgetQueries.length;
-    expect(reads, greaterThan(0));
-    final before = DateTime.now().toUtc();
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
     await tester.pump();
     await accounts.settle(tester);
-    expect(backend.storage.widgetQueries.length, greaterThan(reads));
-    final query = backend.storage.widgetQueries.last;
-    final after = DateTime.now().toUtc();
-    expect(query.from, query.now.rfc3339.substring(0, 10));
-    final queriedAt = DateTime.parse(query.now.rfc3339);
-    final beforeMinute = DateTime.utc(
-      before.year,
-      before.month,
-      before.day,
-      before.hour,
-      before.minute,
-    );
-    expect(
-      queriedAt.isBefore(beforeMinute),
-      isFalse,
-      reason: '查询时间 $queriedAt 早于触发时间下限 $beforeMinute',
-    );
-    expect(
-      queriedAt.isAfter(after),
-      isFalse,
-      reason: '查询时间 $queriedAt 晚于读取时间 $after',
-    );
-    expect(query.includeHidden, false);
-    expect(
-      tester
-          .widget<UbaaMainShell>(find.byType(UbaaMainShell))
-          .reads
-          .agendaEpoch,
-      epoch,
-    );
-    expect(gateway.owners, hasLength(begins));
-    final logout = shell.session.onLogout();
+    expect(gateway.published.length, greaterThan(1));
+    expect(gateway.owners.last, 'fixture-user');
+
+    await tester.runAsync(shell.session.onLogout);
     await tester.pump();
     expect(gateway.owners.last, isNull);
-    backend.gate!.complete(AuthStatus.signedOut);
+    releasePause();
     await accounts.settle(tester);
     await tester.pumpAndSettle();
-    await logout;
-    expect(gateway.published, [owner]);
     await tester.pumpWidget(const SizedBox());
   });
 }
@@ -174,8 +166,13 @@ Future<(startup.WidgetAccounts, String)> _mountLaunchHost(
   if (!signedIn) await tester.runAsync(accounts.signOut);
   await tester.pumpWidget(
     buildTestHost(
-      backend: _Backend()..signedIn = signedIn,
+      backend: FakeBridgeAdapter(
+        openClientFactory: () => FakeBridgeSessionClient(),
+        accountClientFactory: (accountId, _) =>
+            FakeBridgeSessionClient(accountId: accountId),
+      ),
       localAccountStore: accounts,
+      preferenceValues: acceptedPrivacyPreferences(),
       widgetLaunchChannel: WidgetLaunchChannel(),
     ),
   );
@@ -188,12 +185,10 @@ Future<void> _logout(
   WidgetTester tester,
   startup.WidgetAccounts accounts,
 ) async {
-  final logout = tester
-      .widget<UbaaMainShell>(find.byType(UbaaMainShell))
-      .session
-      .onLogout();
+  await tester.runAsync(
+    tester.widget<UbaaMainShell>(find.byType(UbaaMainShell)).session.onLogout,
+  );
   await accounts.settle(tester);
-  await logout;
   await tester.pumpAndSettle();
   expect(find.byType(UbaaLoginView), findsOneWidget);
 }
@@ -210,49 +205,6 @@ Future<void> _login(
   await accounts.settle(tester);
   await tester.pumpAndSettle();
   expect(find.byType(UbaaMainShell), findsOneWidget);
-}
-
-class _Backend extends startup.FakeRecoveryBackend
-    implements OfflineQueryBackend, AgendaProvider {
-  final storage = _LocalAgenda();
-  @override
-  late final agenda = AgendaService(storage);
-  int queries = 0;
-  @override
-  Future<void> login(LoginInput input) async {
-    await super.login(input);
-    username = input.username;
-  }
-
-  @override
-  Future<OfflineQueryRead> readCachedQuery(
-    FeatureId feature,
-    FeatureQuery query,
-    RoutePolicy policy,
-  ) async {
-    queries++;
-    return const OfflineQueryRead(null);
-  }
-}
-
-class _LocalAgenda implements AgendaBackend {
-  final widgetQueries = <AgendaQuery>[];
-  @override
-  Future<void> openAccount(String accountId) async {}
-  @override
-  Future<void> deactivate() async {}
-  @override
-  Future<AgendaQueryResult> query(AgendaQuery query) async {
-    if (DateTime.parse(
-          query.to,
-        ).difference(DateTime.parse(query.from)).inDays ==
-        28)
-      widgetQueries.add(query);
-    return AgendaQueryResult(entries: [], sources: []);
-  }
-
-  @override
-  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _Gateway implements ScheduleWidgetGateway {

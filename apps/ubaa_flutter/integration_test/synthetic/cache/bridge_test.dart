@@ -7,15 +7,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../support/rust_library.dart';
-import 'agenda_probe.dart';
-import 'home_todo_probe.dart';
-import 'agenda_write_probe.dart';
 import 'agenda_delivery_probe.dart';
+import 'agenda_probe.dart';
 import 'agenda_repeat_probe.dart';
-import 'recovery_control_probe.dart';
+import 'agenda_write_probe.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -32,7 +29,6 @@ void main() {
     BridgeOfflineCache? second;
     BridgeClient? client;
     try {
-      await probeHomeTodos(directory.path);
       await probeAgenda(directory.path);
       await probeAgendaDelivery(tester, directory.path);
       await probeAgendaRepeat(tester, directory.path);
@@ -54,25 +50,16 @@ void main() {
       );
       offline.finish();
       online.finish();
-      await probeRecoveryControl(client);
-      for (final (policy, route) in [
-        (BridgeRoutePolicy.direct, BridgeConnectionMode.direct),
-        (BridgeRoutePolicy.webVpn, BridgeConnectionMode.webVpn),
-      ]) {
-        await client.setDefaultRoutePolicy(policy: policy);
-        await expectLater(
-          client.cloudPrintDocuments(scans: false),
-          throwsA(
-            isA<BridgeError>()
-                .having(
-                  (error) => error.code,
-                  '缺少会话',
-                  BridgeErrorCode.authenticationRequired,
-                )
-                .having((error) => error.resolvedRoute, '云打印所需路线穿过 FFI', route),
+      await expectLater(
+        client.cloudPrintDocuments(scans: false),
+        throwsA(
+          isA<BridgeError>().having(
+            (error) => error.code,
+            '缺少会话',
+            BridgeErrorCode.authenticationRequired,
           ),
-        );
-      }
+        ),
+      );
       await expectLater(
         client.cloudPrintScanPdf(ids: const []),
         throwsA(
@@ -85,7 +72,6 @@ void main() {
               .having((error) => error.resolvedRoute, '选路前错误没有路线', isNull),
         ),
       );
-      await client.setDefaultRoutePolicy(policy: BridgeRoutePolicy.direct);
       final cloud = await client.bhpanCapabilities();
       expect(cloud.directMetadata, BridgeBhpanCapability.available);
       expect(cloud.objectTransfer, BridgeBhpanCapability.available);
@@ -123,23 +109,6 @@ void main() {
             '云盘缺会话在网络前拒绝',
             BridgeErrorCode.authenticationRequired,
           ),
-        ),
-      );
-      await expectLater(
-        client.recoverRequiredSession(feature: BridgeRecoveryFeature.schedule),
-        throwsA(
-          isA<BridgeError>()
-              .having(
-                (error) => error.code,
-                '缺少会话',
-                BridgeErrorCode.authenticationRequired,
-              )
-              .having(
-                (error) => error.resolvedRoute,
-                'Core 目标路线',
-                BridgeConnectionMode.direct,
-              )
-              .having((error) => error.cacheFailure, '学校认证错误不是本地存储错误', isNull),
         ),
       );
       await expectLater(
@@ -214,17 +183,6 @@ void main() {
         expectedIdentity: 'synthetic',
         key: key,
       );
-      expect(await first.writeReadbackHints(), isEmpty);
-      await expectLater(
-        first.dismissWriteReadback(id: 'invalid'),
-        throwsA(
-          isA<BridgeError>().having(
-            (error) => error.cacheFailure,
-            '本机提示RPC保留无效输入分类',
-            BridgeCacheFailure.invalidInput,
-          ),
-        ),
-      );
       await expectLater(
         client.beginJudgeDetails(
           cache: first,
@@ -249,16 +207,6 @@ void main() {
             (error) => error.cacheFailure,
             '无效批量参数不允许在线回退',
             BridgeCacheFailure.invalidInput,
-          ),
-        ),
-      );
-      await expectLater(
-        client.commitWriteCached(cache: first, intentId: 'synthetic-missing'),
-        throwsA(
-          isA<BridgeError>().having(
-            (error) => error.code,
-            '新提交 RPC 拒绝不存在的意图且不触发学校请求',
-            BridgeErrorCode.intentExpired,
           ),
         ),
       );
@@ -544,16 +492,6 @@ void main() {
       );
       await first.deactivate();
       await expectLater(
-        second.writeReadbackHints(),
-        throwsA(
-          isA<BridgeError>().having(
-            (error) => error.cacheFailure,
-            '退出不能读取旧账号核对提示',
-            BridgeCacheFailure.inactive,
-          ),
-        ),
-      );
-      await expectLater(
         second.readToday(route: BridgeConnectionMode.direct),
         throwsA(
           isA<BridgeError>()
@@ -686,10 +624,12 @@ void main() {
       await expectLater(beforeRecovery.usage(), throwsA(isA<BridgeError>()));
       beforeRecovery.dispose();
       await _checkGradeBaseline(second, directory.path, key);
-      final backend = BridgeBackend(client);
-      await backend.dispose();
+      final liveClient = await const LiveBridgeAdapter().open(
+        configDir: directory.path,
+      );
+      await liveClient.dispose();
       await expectLater(
-        backend.recoverRequiredSession(FeatureId.schedule),
+        liveClient.resetNetworkRouting(),
         throwsA(
           isA<BackendException>()
               .having((error) => error.clientDisposed, '原生失效分类', isTrue)

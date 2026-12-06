@@ -1,8 +1,7 @@
 part of 'backend.dart';
 
 // 单元合同与原生旋转测试共用的合成数据，不创建真实客户端。
-final class _InspectionBackend extends AllWritesIntegrationBackend
-    implements CgyyLockDisplayBackend {
+final class _InspectionBackend extends AllWritesIntegrationBackend {
   _InspectionBackend({
     this.failingReads,
     this.beforeRead,
@@ -11,10 +10,6 @@ final class _InspectionBackend extends AllWritesIntegrationBackend
       defaultValue: 'normal',
     ),
   }) : _state = state;
-
-  @override
-  Future<CgyyLockDisplaySession> openLockDisplay() async =>
-      InspectionLockSession();
 
   final String _state;
   final Set<FeatureId>? failingReads;
@@ -232,9 +227,9 @@ final class _InspectionBackend extends AllWritesIntegrationBackend
             _item('题目二：递归边界', {'状态': '未通过', '得分': '0', '满分': '20'}),
         ];
       case FeatureId.signin:
-        final completed = committedOperations.contains(
-          WriteOperation.signinPerform,
-        );
+        final completed =
+            committedOperations.contains(WriteOperation.signinPerform) ||
+            committedOperations.contains(WriteOperation.signinCommitScan);
         if ((v == FeatureQueryView.signinCompleted && !completed) ||
             (v == FeatureQueryView.signinPending && completed)) {
           return [];

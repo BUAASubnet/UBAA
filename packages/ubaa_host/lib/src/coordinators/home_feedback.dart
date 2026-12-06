@@ -6,48 +6,45 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 /// 宿主首页错误提示与去重消费协调器。
 final class HostHomeFeedback {
   HostHomeFeedback({
-    required AppController controller,
+    required AppSession session,
     required GlobalKey<ScaffoldMessengerState> messengerKey,
     required GlobalKey<NavigatorState> navigatorKey,
     required bool Function() isDisposed,
-  }) : _controller = controller,
+  }) : _session = session,
        _messengerKey = messengerKey,
        _navigatorKey = navigatorKey,
        _isDisposed = isDisposed {
-    _controller.addListener(_show);
+    _session.error.addListener(_show);
   }
 
-  final AppController _controller;
+  final AppSession _session;
   final GlobalKey<ScaffoldMessengerState> _messengerKey;
   final GlobalKey<NavigatorState> _navigatorKey;
   final bool Function() _isDisposed;
 
   UiError? _scheduled;
+  UiError? _lastShown;
 
   void _show() {
-    if (_isDisposed() || _controller.phase != AppPhase.home) return;
-    final error = _controller.error;
-    if (error == null || identical(error, _scheduled)) return;
+    if (_isDisposed() || _session.phase.value != AppPhase.home) return;
+    final error = _session.error.value;
+    if (error == null ||
+        identical(error, _scheduled) ||
+        identical(error, _lastShown)) {
+      return;
+    }
     _scheduled = error;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (identical(_scheduled, error)) {
-        _scheduled = null;
-      }
+      if (identical(_scheduled, error)) _scheduled = null;
       if (_isDisposed() ||
-          _controller.phase != AppPhase.home ||
-          !identical(_controller.error, error)) {
+          _session.phase.value != AppPhase.home ||
+          !identical(_session.error.value, error)) {
         return;
       }
-      if (error.code == UbaaErrorCode.updateRequired) {
-        // 门控由应用服务状态和主动操作信号呈现；清掉全局错误以允许下次恢复。
-        _controller.clearError();
-        return;
-      }
+      if (error.code == UbaaErrorCode.updateRequired) return;
       final messenger = _messengerKey.currentState;
       if (messenger == null) return;
-      // 首页绘制完成后消费一次，避免各只读来源的刷新反复显示同一提示。
-      _controller.recordPresentedError(error);
-      _controller.clearError();
+      _lastShown = error;
       UbaaFeedback.showOn(
         messenger,
         error.message,
@@ -61,6 +58,6 @@ final class HostHomeFeedback {
   }
 
   void dispose() {
-    _controller.removeListener(_show);
+    _session.error.removeListener(_show);
   }
 }

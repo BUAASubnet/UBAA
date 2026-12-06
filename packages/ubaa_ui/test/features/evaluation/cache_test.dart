@@ -61,6 +61,5 @@ Widget _page(FeatureLoadStatus status) => MaterialApp(
               : const [],
         ),
     },
-    routePolicy: RoutePolicy.direct,
   ).build(),
 );

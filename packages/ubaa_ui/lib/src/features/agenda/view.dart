@@ -55,7 +55,7 @@ class AgendaView extends StatefulWidget {
     required this.scopeKey,
     this.projectionKey,
     this.syncScopeKey,
-    required this.route,
+    this.route = ConnectionMode.direct,
     required this.term,
     required this.onOpenSchool,
     this.onSaveFile,
@@ -138,8 +138,6 @@ class AgendaViewState extends State<AgendaView> {
     widget.service,
     widget.service?.accountGeneration,
     widget.scopeKey,
-    widget.syncScopeKey,
-    widget.route,
     widget.term,
   );
   // 同账号自动恢复时保留列表和草稿，路线、学期变化只更新查询。
@@ -177,12 +175,7 @@ class AgendaViewState extends State<AgendaView> {
     }
   }
 
-  Object get _syncKey => (
-    widget.service,
-    service.accountGeneration,
-    widget.syncScopeKey,
-    widget.route,
-  );
+  Object get _syncKey => (widget.service, service.accountGeneration);
 
   void _listenSync() {
     unawaited(_syncSubscription?.cancel());
@@ -360,7 +353,7 @@ class AgendaViewState extends State<AgendaView> {
 
   AgendaQuery query({DateTime? start, DateTime? end, bool? hidden}) =>
       AgendaQuery(
-        route: widget.route,
+        route: ConnectionMode.direct,
         term: widget.term,
         from: agendaDate(start ?? from),
         to: agendaDate(end ?? to),

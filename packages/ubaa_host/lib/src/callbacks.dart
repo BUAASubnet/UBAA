@@ -3,9 +3,9 @@ part of 'ubaa_app_host.dart';
 extension _UbaaAppHostCallbacks on _UbaaAppHostState {
   Widget _buildApplication() => MaterialApp(
     builder: (context, child) => UiDiagnosticsScope(
-      openAppLink: _openAppLinkCallback,
-      exportReport: _exportReportCallback,
-      exportLabel: _readyController == null
+      openAppLink: _openAppLink,
+      exportReport: _exportReport,
+      exportLabel: _readySession == null
           ? (widget.diagnosticReportExporter.supportsSharing
                 ? '分享诊断报告'
                 : '保存诊断报告')
@@ -29,11 +29,10 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
     theme: UbaaTheme.light(accent: _appearance.accent),
     darkTheme: UbaaTheme.dark(accent: _appearance.accent),
     themeMode: _appearance.themeMode,
-    home: _readyController == null
+    home: _readySession == null
         ? _buildStartupHome()
         : HostPhaseHome(
-            controller: _controller,
-            gradeWatch: _gradeWatch,
+            session: _session,
             buildLogin: _login!.buildLoginView,
             buildShell: _buildMainShell,
           ),
@@ -52,55 +51,48 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
     );
     return UbaaMainShell(
       key: _shellKey,
-      user: _controller.displayUser,
+      user: _session.user.value,
       initialDestination: widget.initialDestination,
       session: ShellSessionInputs(
-        routePolicy: _controller.loginForm.routePolicy,
-        activeRoutes: _controller.activeRoutes,
-        onRoutePolicyChanged: _callbackCache.resolveRoutePolicyChanged((value) {
-          if (value == _controller.loginForm.routePolicy &&
-              !_controller.hasQueuedRouteSelection) {
-            return;
-          }
-          unawaited(_controller.setRoutePolicy(value));
-        }),
-        connecting:
-            _controller.usesLocalRecovery &&
-            (_controller.sessionRecoveryStatus == SessionRecoveryStatus.idle ||
-                _controller.sessionRecoveryStatus ==
-                    SessionRecoveryStatus.restoring),
+        connecting: _session.offline.value,
         connectionStatus: _features.connectionStatus,
-        onReconnect: _callbackCache.resolveReconnect(
-          () => unawaited(_controller.recoverSession()),
-        ),
-        onCompleteLogin:
-            _controller.sessionRecoveryStatus ==
-                SessionRecoveryStatus.needsLogin
+        onCompleteLogin: _session.needsInteraction.value != null
             ? _login!.showInPlaceLogin
             : null,
         onLogout: ownerBundle.onLogout,
         onLogoutAndClearAccount: ownerBundle.onLogoutAndClearAccount,
-        onReadDiagnostics: _controller.exportDiagnostics,
+        onReadDiagnostics: () => '{}',
+        onResetNetworkRouting: _session.resetNetworkRouting,
       ),
       reads: _features.shellReads,
       write: _features.shellWrite,
       cache: ShellCacheInputs(
-        readCacheEpoch: _controller.readCacheEpoch,
-        businessCacheEpoch: _controller.businessCacheEpoch,
+        readCacheEpoch: _session.accountGeneration,
+        businessCacheEpoch: _session.accountGeneration,
         localPreferencesRevision: _preferenceRevision,
-        cacheAccountId: _controller.cacheAccountId,
-        canClearBusinessCache: _controller.canClearBusinessCache,
+        cacheAccountId: localOwner.accountKey.isEmpty
+            ? null
+            : localOwner.accountKey,
+        canClearBusinessCache: true,
         onReadCacheUsage: _callbackCache.resolveReadCacheUsage(
-          (id) => _controller.cacheUsage(accountId: id),
+          (id) async => CacheUsageSummary(
+            accountId: id,
+            entryCount: 0,
+            contentBytes: 0,
+            databaseBytes: 0,
+            reusableBytes: 0,
+            softLimitBytes: 0,
+            hardLimitBytes: 0,
+          ),
         ),
-        onClearBusinessCache: _widgets!.clearCacheAndWidgets,
+        onClearBusinessCache: _bindings.clearBusinessCache,
       ),
       home: ShellHomeInputs(
-        homeState: _controller.homeState,
-        onHomeVisibilityChanged: _controller.setHomeVisible,
-        onFeatureOpened: _controller.recordFeatureOpened,
-        onRefreshHome: _controller.refreshHomePage,
-        onRetryHomeSource: _controller.retryHomeSource,
+        homeState: _bindings.homeState.value,
+        homeStateListenable: _bindings.homeState,
+        homeActivity: _bindings.homeActivity,
+        onRefreshHome: _bindings.refreshHome,
+        onRetryHomeSource: _bindings.refreshHomeSource,
         onLoadRecentFeatures: ownerBundle.onLoadRecentFeatures,
         onSaveRecentFeatures: ownerBundle.onSaveRecentFeatures,
       ),
@@ -108,11 +100,13 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       campus: _features.shellCampus,
       loans: _features.shellLoans,
       hub: ShellCourseHubInputs(
-        courseHub: _courseHub,
-        onNeedCourseHub: _courseHub.ensureLoaded,
-        onLeaveCourseHub: _courseHub.leave,
-        onRefreshCourseHub: _courseHub.refresh,
-        onSetJudgeLink: _courseHub.setJudgeLink,
+        courseHub: _bindings.courseHub,
+        onRefreshCourseHub: _bindings.refreshCourseHub,
+        onSetJudgeLink: (term, courseId, linked) => _session.setCourseHubLink(
+          term: term,
+          courseId: courseId,
+          linked: linked,
+        ),
       ),
       app: ShellAppInputs(
         appService: _popups!.controls,

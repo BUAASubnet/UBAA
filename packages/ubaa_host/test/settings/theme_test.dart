@@ -3,12 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_test_support/ubaa_test_support.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../support/host_harness.dart';
 
@@ -16,7 +15,7 @@ void main() {
   testWidgets('宿主所有系统控件使用中文而非仅手写菜单提示', (tester) async {
     await tester.pumpWidget(
       buildTestHost(
-        backend: _CountingBackend(),
+        backend: FakeBridgeAdapter(),
         credentialVault: MemoryCredentialVault(),
       ),
     );
@@ -28,6 +27,7 @@ void main() {
     expect(labels.cancelButtonLabel, '取消');
     expect(labels.datePickerHelpText, '选择日期');
   });
+
   testWidgets('个人页主题选择在本次宿主运行中保持且导航重建不查询', (tester) async {
     _setSize(tester);
     const channel = MethodChannel('cn.edu.buaa.ubaa/appearance');
@@ -39,7 +39,11 @@ void main() {
       return null;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-    final backend = _CountingBackend();
+    final client = FakeBridgeSessionClient(accountId: 'fixture-student');
+    final backend = FakeBridgeAdapter(
+      openClientFactory: () => client,
+      accountClientFactory: (_, _) => client,
+    );
     final vault = MemoryCredentialVault();
     Future<void> mount() async {
       await tester.pumpWidget(
@@ -47,6 +51,7 @@ void main() {
           key: const ValueKey<String>('same-host'),
           nativeThemeSync: NativeThemeSync(enabled: true),
           backend: backend,
+          preferenceValues: acceptedPrivacyPreferences(),
           credentialVault: vault,
         ),
       );
@@ -55,11 +60,11 @@ void main() {
 
     await mount();
     await _login(tester);
-    final calls = backend.featureLoads;
     final hostState = tester.state(find.byType(UbaaAppHost));
     await _profile(tester);
+    final calls =
+        client.fetchedCoreSlots.length + client.fetchedDynamicSlots.length;
     final theme = find.byType(SegmentedButton<ThemeMode>);
-    // 旧宿主没有主题选择；此断言应先产生功能缺失 RED。
     expect(theme, findsOneWidget);
     expect(
       tester.widget<SegmentedButton<ThemeMode>>(theme).selected.single,
@@ -93,18 +98,66 @@ void main() {
     );
     await _choose(tester, '跟随系统');
     expect(_mode(tester), ThemeMode.system);
-    expect(backend.featureLoads, calls);
+    expect(
+      client.fetchedCoreSlots.length + client.fetchedDynamicSlots.length,
+      calls,
+    );
     expect(nativeModes, ['system', 'dark', 'light', 'system']);
+  });
+
+  testWidgets('设置诊断排障无连接模式，点击重置网络连接与路由状态直连会话重置', (tester) async {
+    _setSize(tester);
+    final client = FakeBridgeSessionClient();
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+        ),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: 'fixture-user',
+            username: 'fixture-user',
+          ),
+        ),
+        preferenceValues: acceptedPrivacyPreferences(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _profile(tester);
+    expect(find.text('连接模式'), findsNothing);
+
+    final resetBtn = find.byKey(
+      const ValueKey('settings-reset-network-routing'),
+    );
+    await tester.scrollUntilVisible(
+      resetBtn,
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+    expect(resetBtn, findsOneWidget);
+    expect(client.resetNetworkRoutingCalls, 0);
+    await tester.tap(resetBtn);
+    await tester.pumpAndSettle();
+    expect(client.resetNetworkRoutingCalls, 1);
   });
 
   testWidgets('设备主题跨宿主恢复，迟到读取不能覆盖用户选择或通知原生旧值', (tester) async {
     _setSize(tester);
+    const channel = MethodChannel('cn.edu.buaa.ubaa/appearance');
+    addTearDown(
+      () => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        channel,
+        null,
+      ),
+    );
     final preferences = acceptedPrivacyPreferences();
     await tester.pumpWidget(
       buildTestHost(
         key: const ValueKey<String>('first-run'),
         preferenceValues: preferences,
-        backend: _CountingBackend(),
+        backend: FakeBridgeAdapter(),
         credentialVault: MemoryCredentialVault(),
       ),
     );
@@ -120,7 +173,7 @@ void main() {
       buildTestHost(
         key: const ValueKey<String>('second-run'),
         preferenceValues: preferences,
-        backend: _CountingBackend(),
+        backend: FakeBridgeAdapter(),
         credentialVault: MemoryCredentialVault(),
       ),
     );
@@ -139,22 +192,19 @@ void main() {
       ThemeMode.dark,
     );
     await tester.pumpWidget(const SizedBox.shrink());
-    // 在同一个测试时钟内继续验证恢复与用户选择的竞争。
     {
-      const channel = MethodChannel('cn.edu.buaa.ubaa/appearance');
       final modes = <Object?>[];
       final messenger = tester.binding.defaultBinaryMessenger;
       messenger.setMockMethodCallHandler(channel, (call) async {
         modes.add(call.arguments);
         return null;
       });
-      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
-      final preferences = _DelayedThemePreferences();
+      final delayedPrefs = _DelayedThemePreferences();
       await tester.pumpWidget(
         buildTestHost(
-          backend: _CountingBackend(),
+          backend: FakeBridgeAdapter(),
           credentialVault: MemoryCredentialVault(),
-          preferenceValues: preferences,
+          preferenceValues: delayedPrefs,
           nativeThemeSync: NativeThemeSync(enabled: true),
         ),
       );
@@ -162,7 +212,7 @@ void main() {
       await _login(tester);
       await _profile(tester);
       await _choose(tester, '深色');
-      preferences.theme.complete('light');
+      delayedPrefs.theme.complete('light');
       await tester.pumpAndSettle();
       expect(_mode(tester), ThemeMode.dark);
       expect(modes, ['dark']);
@@ -177,7 +227,7 @@ void main() {
         buildTestHost(
           key: ValueKey<String>(key),
           preferenceValues: preferences,
-          backend: _CountingBackend(),
+          backend: FakeBridgeAdapter(),
           credentialVault: MemoryCredentialVault(),
         ),
       );
@@ -223,16 +273,6 @@ void main() {
       UbaaTheme.light(accent: UbaaAccent.teal).colorScheme.primary,
     );
   });
-}
-
-class _CountingBackend extends DemoBackend {
-  _CountingBackend() : super(loginDelay: Duration.zero);
-  int featureLoads = 0;
-  @override
-  Future<FeatureResult> loadFeature(FeatureId feature) {
-    featureLoads++;
-    return super.loadFeature(feature);
-  }
 }
 
 void _setSize(WidgetTester tester) {

@@ -501,6 +501,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
         _current,
         (_current.query ?? const FeatureQuery()).copyWith(
           page: PagedResults.firstPage(widget.snapshot.feature),
+          fullRefresh: true,
         ),
       );
     }
@@ -508,7 +509,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
             _current.query == null ||
             widget.onQuery == null
         ? widget.onRetry()
-        : _query(_current, _current.query!);
+        : _query(_current, _current.query!.copyWith(fullRefresh: true));
   }
 
   Future<void> _query(ReadFrame frame, FeatureQuery query) async {

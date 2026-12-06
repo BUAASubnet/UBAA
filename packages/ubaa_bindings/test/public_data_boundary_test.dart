@@ -221,7 +221,6 @@ void main() {
 
   final client = File('lib/src/rust/api/client.dart').readAsStringSync();
   final read = File('lib/src/rust/api/read.dart').readAsStringSync();
-  final write = File('lib/src/rust/api/write.dart').readAsStringSync();
 
   test('评教不恢复已移除的局部读取入口', () {
     expect(client, isNot(contains('evaluationPending')));

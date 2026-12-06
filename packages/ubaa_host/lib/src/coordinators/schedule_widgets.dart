@@ -9,40 +9,38 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 /// 宿主桌面小组件发布、撤销与点击跳转协调器。
 final class ScheduleWidgetCoordinator {
   ScheduleWidgetCoordinator({
-    required AppController controller,
+    required AppSession session,
     required ScheduleWidgetGateway? gateway,
     required WidgetLaunchChannel? launch,
     required GlobalKey<WidgetNavigationState> shellKey,
-    required GlobalKey<ScaffoldMessengerState> messengerKey,
     required bool Function() isDisposed,
-  }) : _controller = controller,
-       _publisher = gateway != null ? ScheduleWidgetPublisher(gateway) : null,
+  }) : _session = session,
+       _gateway = gateway,
        _launch = launch,
        _shellKey = shellKey,
-       _messengerKey = messengerKey,
        _isDisposed = isDisposed {
-    if (_publisher != null) {
-      _controller.addListener(_sync);
+    if (_gateway != null) {
+      _session.phase.addListener(_sync);
+      _session.store.scheduleToday.addListener(_sync);
+      _session.store.scheduleWeeks.addListener(_sync);
     }
     _launch?.listen(_launchLink);
-    if (_launch != null) _controller.addListener(_syncLaunchOwner);
+    if (_launch != null) _session.phase.addListener(_syncLaunchOwner);
   }
 
-  final AppController _controller;
-  final ScheduleWidgetPublisher? _publisher;
+  final AppSession _session;
+  final ScheduleWidgetGateway? _gateway;
   final WidgetLaunchChannel? _launch;
   final GlobalKey<WidgetNavigationState> _shellKey;
-  final GlobalKey<ScaffoldMessengerState> _messengerKey;
   final bool Function() _isDisposed;
 
   String? _coldOwner;
   String? _pendingLink;
-  (String?, Object)? _stamp;
 
   String? get _homeOwner {
-    final owner = _controller.scheduleWidgetOwner;
+    final owner = _session.user.value?.username;
     return !_isDisposed() &&
-            _controller.phase == AppPhase.home &&
+            _session.phase.value == AppPhase.home &&
             owner?.isNotEmpty == true
         ? owner
         : null;
@@ -94,78 +92,67 @@ final class ScheduleWidgetCoordinator {
     final owner = _homeOwner;
     final target = parseWidgetLaunch(raw, owner: owner);
     if (target == null) return;
-    await shell.openWidget(
-      target,
-      _controller.widgetWeekOn,
-      () => owner == _homeOwner,
-    );
+    await shell.openWidget(target, (day) async {
+      final weeks = _session.store.scheduleWeeks.value.data?.details
+          .map((d) => d.presentation)
+          .whereType<WeekPresentation>();
+      return homeWeekOn(weeks ?? const [], day);
+    }, () => owner == _homeOwner);
   }
 
   Future<void> revoke() async {
-    await _publisher?.update(
-      null,
-      (_) => throw const BackendException(UbaaErrorCode.operationConflict),
-    );
-  }
-
-  Future<CacheClearOutcome> clearCacheAndWidgets(String accountId) async {
-    final result = _controller.clearBusinessCache(accountId: accountId);
-    final values = await Future.wait<Object?>([result, revoke()]);
-    return values.first! as CacheClearOutcome;
+    final gateway = _gateway;
+    if (gateway == null) return;
+    try {
+      await gateway.begin(null);
+    } on Object {}
   }
 
   void _sync() => publish();
 
   void publish({bool immediate = false}) {
-    final publisher = _publisher;
-    if (_isDisposed() ||
-        publisher == null ||
-        _controller.phase == AppPhase.splash ||
-        _controller.phase == AppPhase.checkingSession) {
-      return;
-    }
-    final stamp = (
-      _controller.scheduleWidgetOwner,
-      _controller.scheduleWidgetRevision,
-    );
-    if (!immediate && stamp == _stamp) return;
-    _stamp = stamp;
-    unawaited(
-      publisher
-          .update(
-            stamp.$1,
-            _controller.readScheduleWidgets,
-            immediate: immediate,
-          )
-          .catchError((Object error) {
-            if (_isDisposed() ||
-                stamp != _stamp ||
-                error is BackendException &&
-                    error.code == UbaaErrorCode.operationConflict) {
-              return;
-            }
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (!_isDisposed() && stamp == _stamp) {
-                final messenger = _messengerKey.currentState;
-                if (messenger != null) {
-                  UbaaFeedback.showOn(
-                    messenger,
-                    '桌面小组件更新失败，请刷新课表后重试',
-                    kind: UbaaFeedbackKind.warning,
-                  );
-                }
-              }
-            });
-          }),
-    );
+    final gateway = _gateway;
+    final owner = _homeOwner;
+    if (_isDisposed() || gateway == null || owner == null) return;
+    unawaited(() async {
+      try {
+        final scope = await gateway.begin(owner);
+        if (_isDisposed() || _homeOwner != owner) return;
+        final snapshot = await readScheduleWidgetSnapshot(
+          readCache: (query) async {
+            final res = query.view == FeatureQueryView.scheduleTerms
+                ? _session.store.scheduleTerms.value.data
+                : query.view == FeatureQueryView.scheduleWeeks
+                ? _session.store.scheduleWeeks.value.data
+                : _session.store.scheduleToday.value.data;
+            if (res == null) return null;
+            return CachedFeatureProjection(
+              accountId: owner,
+              feature: FeatureId.schedule,
+              route: ConnectionMode.direct,
+              query: query,
+              complete: true,
+              details: res.details,
+              overview: res.overview,
+              fetchedAt: res.evidence?.fetchedAt ?? DateTime.now(),
+            );
+          },
+          owner: owner,
+          isCurrent: () => !_isDisposed() && _homeOwner == owner,
+        );
+        if (_isDisposed() || _homeOwner != owner) return;
+        await gateway.publish(scope, snapshot);
+      } on Object {}
+    }());
   }
 
   void dispose() {
     _launch?.dispose();
-    if (_publisher != null) {
-      _controller.removeListener(_sync);
+    if (_gateway != null) {
+      _session.phase.removeListener(_sync);
+      _session.store.scheduleToday.removeListener(_sync);
+      _session.store.scheduleWeeks.removeListener(_sync);
     }
-    if (_launch != null) _controller.removeListener(_syncLaunchOwner);
-    _publisher?.dispose();
+    if (_launch != null) _session.phase.removeListener(_syncLaunchOwner);
   }
 }

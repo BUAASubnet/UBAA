@@ -1,6 +1,6 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart' show YgdkReminderStore;
-import '../controller/state/state.dart' show LocalDataOwnerScope;
+import '../bridge/bridge_exceptions.dart' show LocalDataOwnerScope;
 
 /// 在偏好迁移后，使用同一个账号作用域读取和保存阳光打卡提醒。
 final class YgdkReminderPreferences {

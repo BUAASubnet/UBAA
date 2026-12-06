@@ -45,16 +45,9 @@ class UiFeatureStackSpec {
 }
 
 class UiLibraryLoansConfig {
-  const UiLibraryLoansConfig({
-    required this.read,
-    required this.pending,
-    required this.recheck,
-    required this.renew,
-  });
+  const UiLibraryLoansConfig({required this.read, required this.renew});
 
   final LibraryLoansReader? read;
-  final Set<String> pending;
-  final LibraryLoanRenewStarter? recheck;
   final LibraryLoanRenewStarter? renew;
 }
 
@@ -294,8 +287,6 @@ class UiShellUtilityBody extends StatelessWidget {
     '当前借阅' when libraryLoans.read != null => LibraryLoansView(
       key: ValueKey(scopeKey),
       read: libraryLoans.read!,
-      pending: libraryLoans.pending,
-      recheck: libraryLoans.recheck,
       renew: libraryLoans.renew,
     ),
     '关于' => AboutView(loadVersion: onLoadAppVersion, openLink: onOpenAppLink),

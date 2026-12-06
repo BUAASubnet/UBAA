@@ -1,11 +1,6 @@
-import 'dart:async';
-
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_test_support/async_pause.dart';
-import 'package:ubaa_test_support/recovery.dart' show FakeRecoveryBackend;
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/navigation.dart';
 import '../support/home_shell_harness.dart';
@@ -20,71 +15,42 @@ const _profile = UserSummary(
 );
 
 void main() {
-  testWidgets('首页恢复重建期间点击已选的直连可撤回暂存路线', (tester) async {
-    final factory = AsyncPause();
-    final saved = ValueNotifier(RoutePolicy.direct);
-    addTearDown(saved.dispose);
-    final previous = _RouteBackend(saved);
-    final replacement = _RouteBackend(saved);
-    final controller = AppController(
-      backend: previous,
-      backendFactory: () async {
-        await factory.pause();
-        return replacement;
-      },
-    );
-    addTearDown(controller.dispose);
-    await controller.initialize();
+  testWidgets('设置移除常规连接模式并仅在诊断与排障保留重置网络与路由按钮', (tester) async {
+    var resets = 0;
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(390, 1200);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
-        home: ListenableBuilder(
-          listenable: controller,
-          builder: (context, _) => ShellFixture(
-            user: controller.user,
-            snapshots: controller.snapshots,
-            routePolicy: controller.loginForm.routePolicy,
-            connecting:
-                controller.sessionRecoveryStatus ==
-                SessionRecoveryStatus.restoring,
-            onFeatureQuery: (_, _) async {},
-            onRoutePolicyChanged: (policy) {
-              unawaited(controller.setRoutePolicy(policy));
-            },
-          ).build(),
-        ),
+        home: ShellFixture(
+          user: _profile,
+          snapshots: {
+            for (final feature in FeatureId.values)
+              feature: FeatureSnapshot(feature: feature),
+          },
+          onResetNetworkRouting: () async => resets++,
+        ).build(),
       ),
     );
     await tester.pumpAndSettle();
     await openUtility(tester, '设置');
-    previous.authError = const BackendException(
-      UbaaErrorCode.internalError,
-      clientDisposed: true,
+    expect(find.text('连接模式'), findsNothing);
+    expect(find.byKey(const ValueKey('route-policy-auto')), findsNothing);
+    expect(find.byKey(const ValueKey('route-policy-direct')), findsNothing);
+    expect(find.byKey(const ValueKey('route-policy-webvpn')), findsNothing);
+
+    expect(find.text('诊断与排障'), findsOneWidget);
+    final resetBtn = find.byKey(
+      const ValueKey('settings-reset-network-routing'),
     );
-    final recovering = controller.resumeSession();
-    try {
-      await tester.pump();
-      await tester.runAsync(
-        () => factory.reached.timeout(const Duration(seconds: 5)),
-      );
-      final webvpn = find.byKey(const ValueKey('route-policy-webvpn'));
-      final direct = find.byKey(const ValueKey('route-policy-direct'));
-      await tester.ensureVisible(webvpn);
-      await tester.tap(webvpn);
-      await tester.pump();
-      expect(tester.widget<ListTile>(direct).selected, isTrue);
-      await tester.ensureVisible(direct);
-      await tester.tap(direct);
-      expect(controller.hasQueuedRouteSelection, isFalse);
-    } finally {
-      factory.release();
-      await tester.pumpAndSettle();
-      await recovering;
-    }
-    expect(previous.requested, isEmpty);
-    expect(replacement.requested, isEmpty);
-    expect(saved.value, RoutePolicy.direct);
-    expect(controller.loginForm.routePolicy, RoutePolicy.direct);
+    await tester.ensureVisible(resetBtn);
+    await tester.pumpAndSettle();
+    expect(find.text('重置网络连接与路由状态'), findsOneWidget);
+    await tester.tap(resetBtn);
+    await tester.pumpAndSettle();
+    expect(resets, 1);
   });
 
   testWidgets('遮罩资料保持联系人保护且在线更新不退出个人页', (tester) async {
@@ -174,27 +140,6 @@ void main() {
     expect(find.text('new@example.invalid'), findsNothing);
     expect(tester.takeException(), isNull);
   });
-}
-
-class _RouteBackend extends FakeRecoveryBackend
-    implements RoutePolicyBackend, RouteSettingsBackend {
-  _RouteBackend(this.saved);
-
-  final ValueNotifier<RoutePolicy> saved;
-  final requested = <RoutePolicy>[];
-
-  @override
-  Future<BackendRouteSettings> routeSettings() async => BackendRouteSettings(
-    defaultPolicy: saved.value,
-    activeRoutes: ConnectionMode.values,
-  );
-
-  @override
-  Future<BackendRouteSettings> setDefaultRoutePolicy(RoutePolicy policy) async {
-    requested.add(policy);
-    saved.value = policy;
-    return routeSettings();
-  }
 }
 
 Future<void> _tap(WidgetTester tester, String label) async {

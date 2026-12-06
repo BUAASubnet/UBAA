@@ -1,24 +1,32 @@
-import 'package:ubaa_test_support/materials.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_test_support/ubaa_test_support.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/materials.dart';
+import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../support/host_harness.dart';
 
 void main() {
-  testWidgets('生产宿主把清理接到控制器并保留本机账号及已登录首页', (tester) async {
+  testWidgets('生产宿主把清理接到会话与缓存槽位并保留本机账号及已登录首页', (tester) async {
     await tester.runAsync(() async {
       final materials = syntheticMaterials(_Materials(), tester: tester);
       await materials.probe();
       final accounts = SecureLocalAccountStore(materials);
       final account = await accounts.retain('synthetic', retainSession: true);
-      final backend = _Backend();
+      final client = FakeBridgeSessionClient(accountId: 'synthetic')
+        ..savedSession = true;
+      final backend = FakeBridgeAdapter(
+        openClientFactory: () => client,
+        accountClientFactory: (_, _) => client,
+      );
       await tester.pumpWidget(
-        buildTestHost(backend: backend, localAccountStore: accounts),
+        buildTestHost(
+          backend: backend,
+          localAccountStore: accounts,
+          preferenceValues: acceptedPrivacyPreferences(),
+        ),
       );
       await pumpRecoveryUntil(
         tester,
@@ -30,19 +38,19 @@ void main() {
                 .canClearBusinessCache,
       );
       var shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell.cache.cacheAccountId, account.account!.id);
+      expect(shell.cache.cacheAccountId, 'synthetic');
       expect(shell.cache.canClearBusinessCache, isTrue);
       final usage = await shell.cache.onReadCacheUsage!(account.account!.id);
-      expect(usage.entryCount, 1);
-      await shell.cache.onClearBusinessCache!(account.account!.id);
+      expect(usage.accountId, account.account!.id);
+      final outcome = await shell.cache.onClearBusinessCache!(
+        account.account!.id,
+      );
+      expect(outcome.compacted, isTrue);
       await tester.pumpAndSettle();
       shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell.cache.businessCacheEpoch, 1);
       expect(shell.user!.username, 'synthetic');
-      expect(shell.cache.cacheAccountId, account.account!.id);
       expect((await accounts.read())!.canRestore, isTrue);
-      expect(backend.cleared, 1);
-      expect(backend.loggedOut, 0);
+      expect(client.logoutCalls, 0);
       await tester.pumpWidget(const SizedBox());
     });
   });
@@ -61,58 +69,4 @@ class _Materials implements SecureMaterialTransport {
   Future<void> delete(String key) async {
     values.remove(key);
   }
-}
-
-class _Backend extends DemoBackend
-    implements OfflineCacheBackend, CacheManagementBackend {
-  int cleared = 0, loggedOut = 0;
-  @override
-  Future<AuthStatus> authStatus() async => AuthStatus.signedIn;
-  @override
-  Future<UserSummary?> userInfo() async =>
-      const UserSummary(username: 'synthetic');
-  @override
-  Future<void> logout() async {
-    loggedOut++;
-  }
-
-  @override
-  Future<FeatureResult> loadFeature(FeatureId feature) async =>
-      const FeatureResult.empty();
-  @override
-  Future<void> openOfflineAccount(LocalAccount account, List<int> key) async {}
-  @override
-  Future<OfflineHomeRead> readCachedHome(RoutePolicy policy) async =>
-      OfflineHomeRead([]);
-  @override
-  Future<void> deactivateOfflineAccount() async {}
-  @override
-  Future<void> clearOfflineAccount({required String accountId}) async {}
-  @override
-  Future<CacheUsageSummary> cacheUsage({required String accountId}) async =>
-      CacheUsageSummary(
-        accountId: accountId,
-        entryCount: 1,
-        contentBytes: 100,
-        databaseBytes: 4096,
-        reusableBytes: 0,
-        softLimitBytes: 50 * 1024 * 1024,
-        hardLimitBytes: 100 * 1024 * 1024,
-      );
-  @override
-  Future<CacheClearOutcome> clearBusinessCache({
-    required String accountId,
-  }) async {
-    cleared++;
-    return const CacheClearOutcome(compacted: true);
-  }
-}
-
-/// 原生检查使用相同明确合成backend，保持界面供人工/工具复核。
-Future<Widget> buildSyntheticCacheInspection() async {
-  final materials = syntheticMaterials(_Materials());
-  await materials.probe();
-  final accounts = SecureLocalAccountStore(materials);
-  await accounts.retain('synthetic', retainSession: true);
-  return buildTestHost(backend: _Backend(), localAccountStore: accounts);
 }

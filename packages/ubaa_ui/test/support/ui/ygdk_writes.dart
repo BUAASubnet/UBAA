@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
-import '../write_harness.dart';
 import '../navigation.dart';
+import '../write_harness.dart';
 
 Map<FeatureId, FeatureSnapshot> fixtureYgdkSnapshots() =>
     <FeatureId, FeatureSnapshot>{
@@ -42,12 +42,10 @@ Future<YgdkPhotoInput> fixtureValidYgdkPhoto() async => YgdkPhotoInput(
 Future<void> fixturePumpYgdkShell(
   WidgetTester tester, {
   required Key key,
-  YgdkSubmitPreparer? prepare,
+  YgdkSubmitExecutor? submit,
   YgdkPhotoPicker? picker,
   YgdkPhotoPicker? camera,
-  Future<WriteCommitResult> Function(String intentId)? commit,
-  WriteIntentDiscarder? discard,
-  YgdkSubmissionRefresher? refresh,
+  Future<void> Function(WriteOperation, FeatureQuery?)? onWriteCompleted,
 }) => tester.pumpWidget(
   MaterialApp(
     theme: UbaaTheme.light(),
@@ -55,18 +53,14 @@ Future<void> fixturePumpYgdkShell(
       key: key,
       user: const UserSummary(username: 'student'),
       snapshots: fixtureYgdkSnapshots(),
-      routePolicy: RoutePolicy.auto,
       onRefresh: () async {},
       onRetryFeature: (_) async {},
-      onPrepareYgdkSubmitWrite: prepare,
+      onSubmitYgdk: submit,
       onPickYgdkPhoto: picker,
       onCaptureYgdkPhoto: camera,
-      onCommitWrite: commit,
-      onRefreshYgdkAfterWrite: refresh,
-      onDiscardWriteIntent: discard,
+      onWriteCompleted: onWriteCompleted,
       onLogout: () async {},
       onLogoutAndClearAccount: () async {},
-      onRoutePolicyChanged: (_) {},
     ),
   ),
 );

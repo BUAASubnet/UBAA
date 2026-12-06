@@ -1,8 +1,7 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 import '../agenda/format.dart';
-import 'shell_helpers.dart' show agendaRoute;
 
-/// 只查询当前账号、路线和学期的本地课表，不触发学校读取。
+/// 只查询当前账号和学期的本地课表，不触发学校读取或按路线过滤。
 final class YgdkScheduleCheck {
   Object? _scope;
   int _revision = 0;
@@ -11,16 +10,12 @@ final class YgdkScheduleCheck {
   Future<void> update({
     required Object? owner,
     required Object epoch,
-    required RoutePolicy policy,
-    required List<ConnectionMode> active,
-    required ConnectionMode? schoolRoute,
     required AgendaService? service,
     required String term,
     required DateTime now,
     required void Function() changed,
   }) async {
-    final route = agendaRoute(policy, active, schoolRoute: schoolRoute);
-    final scope = (owner, epoch, service, route, term);
+    final scope = (owner, epoch, service, term);
     if (_scope == scope) return;
     _scope = scope;
     final revision = ++_revision;
@@ -30,7 +25,7 @@ final class YgdkScheduleCheck {
       final campus = campusDate(now);
       final result = await service.query(
         AgendaQuery(
-          route: route,
+          route: ConnectionMode.direct,
           term: term,
           from: '${campus.year - 1}-01-01',
           to: '${campus.year + 2}-01-01',

@@ -1,10 +1,10 @@
-/// 跨 package 共用的确定性 Flutter 测试夹具。
+/// 跨 package 共用的确定性 Flutter 测试夹具（v2）。
 library;
 
-export 'backend_rebuild.dart';
-export 'demo_backend.dart';
-export 'grades.dart';
-export 'lock_display.dart';
-export 'navigation.dart';
+export 'async_pause.dart';
+export 'demo_classroom.dart';
+export 'fake_bridge.dart';
+export 'home_todos.dart';
+export 'materials.dart';
+export 'privacy.dart';
 export 'recovery.dart';
-export 'write_cache.dart';

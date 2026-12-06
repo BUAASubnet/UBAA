@@ -71,10 +71,6 @@ void main() {
     expect(find.byType(AlertDialog), findsNothing);
 
     backend.direct = true;
-    await tester.pumpWidget(app(service, route: ConnectionMode.direct));
-    await tester.pumpAndSettle();
-    expect(backend.calls.map((call) => call.$2), [AgendaSyncAction.pull]);
-    await openAgendaDataSheet(tester);
     final refresh = find.widgetWithText(FilledButton, '刷新');
     expect(refresh, findsOneWidget);
     expect(tester.widget<ButtonStyleButton>(refresh).onPressed, isNotNull);

@@ -10,8 +10,8 @@ final class CgyyDetailAccess {
     this.loadDefaults,
     this.saveDefaults,
     this.hangzhou,
-    this.prepareCancel,
-    this.prepareSubmit,
+    this.cancel,
+    this.submit,
   });
 
   final CgyyLockDisplayOpen? openLockDisplay;
@@ -19,7 +19,7 @@ final class CgyyDetailAccess {
   final Future<FeatureResult> Function(bool forceRefresh)? loadPurposes;
   final Future<CgyyReservationDefaults?> Function()? loadDefaults;
   final Future<void> Function(CgyyReservationDefaults)? saveDefaults;
-  final HangzhouCgyyShellPreparers? hangzhou;
-  final CgyyCancelPreparer? prepareCancel;
-  final CgyyReservationPreparer? prepareSubmit;
+  final HangzhouCgyyShellCallbacks? hangzhou;
+  final CgyyCancelExecutor? cancel;
+  final CgyyReservationExecutor? submit;
 }

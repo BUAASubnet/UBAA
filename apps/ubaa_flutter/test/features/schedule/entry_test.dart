@@ -1,4 +1,5 @@
 import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import 'dart:async';
 
@@ -48,6 +49,12 @@ void main() {
         preferenceValues: acceptedPrivacyPreferences(),
         backend: backend,
         credentialVault: MemoryCredentialVault(),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: 'synthetic',
+            username: 'synthetic',
+          ),
+        ),
       ),
     );
     await tester.pump();
@@ -117,6 +124,12 @@ void main() {
         preferenceValues: acceptedPrivacyPreferences(),
         backend: backend,
         credentialVault: MemoryCredentialVault(),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: 'synthetic',
+            username: 'synthetic',
+          ),
+        ),
       ),
     );
     await tester.pump();
@@ -139,6 +152,12 @@ void main() {
         preferenceValues: acceptedPrivacyPreferences(),
         backend: backend,
         credentialVault: MemoryCredentialVault(),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: 'synthetic',
+            username: 'synthetic',
+          ),
+        ),
       ),
     );
     await tester.pump();

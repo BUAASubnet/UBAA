@@ -1,4 +1,5 @@
 import 'dart:async';
+
 import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -26,20 +27,20 @@ class HostLocalDataStores {
 
 class HostLocalData {
   HostLocalData({
-    required AppController Function() controller,
+    required AppSession Function() session,
     required HostLocalDataStores stores,
     required bool Function() isMounted,
     required Future<void> Function(LocalDataOwnerScope) restorePlaces,
     required VoidCallback preferencesChanged,
     required Future<void> Function() revokeScheduleWidgets,
-  }) : _controller = controller,
+  }) : _session = session,
        _stores = stores,
        _isMounted = isMounted,
        _restorePlaces = restorePlaces,
        _preferencesChanged = preferencesChanged,
        _revokeScheduleWidgets = revokeScheduleWidgets;
 
-  final AppController Function() _controller;
+  final AppSession Function() _session;
   final HostLocalDataStores _stores;
   final bool Function() _isMounted;
   final Future<void> Function(LocalDataOwnerScope) _restorePlaces;
@@ -82,10 +83,6 @@ class HostLocalData {
       _campusPreferenceOwner = owner;
       campusPreferenceChanged = (value) => _setCampusPreference(owner, value);
     }
-    if (_controller().isRebuildingBackend) {
-      _campusRestoreRequired = true;
-      return;
-    }
     if (_campusRestoreRequired || (migrating && _savedCampusChoice == null)) {
       _campusRestoreRequired = false;
       unawaited(_restoreCampusPreference(owner));
@@ -99,10 +96,8 @@ class HostLocalData {
       owner.checkCurrent();
       final value = await _stores.campusPreferenceStore.read(owner.accountKey);
       owner.checkCurrent();
-      final controller = _controller();
-      if (revision == _campusPreferenceRevision &&
-          !controller.isRebuildingBackend) {
-        await controller.setCampusPreference(value);
+      if (revision == _campusPreferenceRevision && !_session().isDisposed) {
+        await _session().setCampusPreference(value);
       }
     } on Object {
       // 偏好损坏或账号已离开时，继续使用当前校区状态。
@@ -116,7 +111,6 @@ class HostLocalData {
     try {
       owner.checkCurrent();
       final revision = ++_campusPreferenceRevision;
-      // 保存与别名迁移按调用顺序执行，自动识别也可以覆盖旧别名。
       final write = preferenceMigration.then((_) async {
         owner.checkCurrent();
         if (revision != _campusPreferenceRevision) return;
@@ -130,10 +124,8 @@ class HostLocalData {
       );
       await write;
       owner.checkCurrent();
-      final controller = _controller();
-      if (revision == _campusPreferenceRevision &&
-          !controller.isRebuildingBackend) {
-        await controller.setCampusPreference(value);
+      if (revision == _campusPreferenceRevision && !_session().isDisposed) {
+        await _session().setCampusPreference(value);
       }
     } on BackendException catch (error) {
       throw UbaaErrorMapper.fromException(error);
@@ -146,12 +138,15 @@ class HostLocalData {
     }
   }
 
-  void migratePreferences(LocalDataOwnerScope owner) {
+  void migratePreferences(
+    LocalDataOwnerScope owner, {
+    List<String> aliases = const [],
+  }) {
     if (_preferenceOwner != owner.accountKey) {
       _preferenceOwner = owner.accountKey;
       _preferenceAliases.clear();
     }
-    for (final alias in owner.identities) {
+    for (final alias in aliases) {
       if (alias == owner.accountKey || !_preferenceAliases.add(alias)) continue;
       preferenceMigration = preferenceMigration.then((_) async {
         var retry = false;
@@ -164,7 +159,6 @@ class HostLocalData {
               owner.accountKey,
             );
           } finally {
-            // 规范键的合并值可能已写入，即使旧键清理失败也要重读。
             owner.checkCurrent();
             if (_isMounted()) await _restorePlaces(owner);
           }
@@ -227,7 +221,8 @@ class HostLocalData {
 
   Future<void> logoutLocalOwner(LocalDataOwnerScope owner) async {
     owner.checkCurrent();
-    await Future.wait([_controller().logout(), _revokeScheduleWidgets()]);
+    await _session().logout();
+    await _revokeScheduleWidgets();
   }
 
   Future<BykcCourseFilters?> readBykcFilters(LocalDataOwnerScope owner) async {
@@ -260,43 +255,47 @@ class HostLocalData {
     }
   }
 
-  Future<void> logoutAndClearLocalData(LocalDataOwnerScope owner) async {
+  Future<void> logoutAndClearLocalData(
+    LocalDataOwnerScope owner, {
+    List<String> aliases = const [],
+  }) async {
     owner.checkCurrent();
-    await Future.wait([
-      _clearAccountLocalData(owner),
-      _revokeScheduleWidgets(),
-    ]);
+    await _clearAccountLocalData(owner, aliases: aliases);
+    await _revokeScheduleWidgets();
   }
 
-  Future<void> _clearAccountLocalData(LocalDataOwnerScope owner) async {
+  Future<void> _clearAccountLocalData(
+    LocalDataOwnerScope owner, {
+    List<String> aliases = const [],
+  }) async {
     owner.checkCurrent();
+    final identities = {
+      if (owner.accountKey.isNotEmpty) owner.accountKey,
+      ...aliases,
+    };
     try {
-      await _controller().logout(
-        clearSavedCredential: true,
-        clearLocalData: () async {
-          (Object, StackTrace)? failure;
-          for (final identity in owner.identities) {
-            for (final clear in [
-              _stores.gradeScoreStore.clearAccount,
-              _stores.reminderStore.clear,
-              _stores.bykcFilterStore.clearAccount,
-              _stores.cgyyDefaultsStore.clearAccount,
-              _stores.recentFeatureStore.clearAccount,
-              _stores.placeStore.clearAccount,
-              _stores.campusPreferenceStore.clearAccount,
-            ]) {
-              try {
-                await clear(identity);
-              } on Object catch (error, stack) {
-                failure ??= (error, stack);
-              }
-            }
+      await _session().logout(clearAccount: true);
+      (Object, StackTrace)? failure;
+      for (final identity in identities) {
+        for (final clear in [
+          _stores.gradeScoreStore.clearAccount,
+          _stores.reminderStore.clear,
+          _stores.bykcFilterStore.clearAccount,
+          _stores.cgyyDefaultsStore.clearAccount,
+          _stores.recentFeatureStore.clearAccount,
+          _stores.placeStore.clearAccount,
+          _stores.campusPreferenceStore.clearAccount,
+        ]) {
+          try {
+            await clear(identity);
+          } on Object catch (error, stack) {
+            failure ??= (error, stack);
           }
-          if (failure != null) {
-            Error.throwWithStackTrace(failure.$1, failure.$2);
-          }
-        },
-      );
+        }
+      }
+      if (failure != null) {
+        Error.throwWithStackTrace(failure.$1, failure.$2);
+      }
     } on Object {
       throw const UiError(
         code: UbaaErrorCode.internalError,

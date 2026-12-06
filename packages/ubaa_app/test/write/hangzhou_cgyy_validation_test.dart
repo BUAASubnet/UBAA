@@ -1,6 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/src/contracts/backend.dart';
-import 'package:ubaa_app/src/write/cgyy_validation.dart';
+import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 CgyyReserveAction _action(int timeId, int ordinal) => CgyyReserveAction(

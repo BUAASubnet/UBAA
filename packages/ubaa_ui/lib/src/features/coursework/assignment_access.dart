@@ -1,5 +1,5 @@
 import '../../write_callbacks.dart'
-    show SpocSubmitFilePicker, SpocSubmitPreparer;
+    show SpocSubmitExecutor, SpocSubmitFilePicker;
 import 'spoc_classroom_access.dart';
 import 'spoc_files_access.dart';
 
@@ -8,12 +8,12 @@ final class AssignmentDetailAccess {
   const AssignmentDetailAccess({
     this.files,
     this.classroom,
-    this.prepare,
+    this.submit,
     this.pickFile,
   });
 
   final SpocFilesAccess? files;
   final SpocClassroomAccess? classroom;
-  final SpocSubmitPreparer? prepare;
+  final SpocSubmitExecutor? submit;
   final SpocSubmitFilePicker? pickFile;
 }

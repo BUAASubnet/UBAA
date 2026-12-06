@@ -18,7 +18,8 @@ void main() {
     expect(find.widgetWithText(TextButton, '重试'), findsNothing);
     await mount(tester, date: '2026-09-21', empty: true, failSupplement: true);
     expect(find.text('缓存博雅待办'), findsOneWidget);
-    expect(find.widgetWithText(TextButton, '重试'), findsWidgets);
+    expect(find.text('部分更新失败'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-source-warning')), findsNothing);
   });
   testWidgets('存储空间不足在首页及作业页独立提示且保留在线内容', (tester) async {
     tester.view.physicalSize = const Size(900, 1800);
@@ -85,7 +86,10 @@ void main() {
   testWidgets('跨校园午夜后不把昨日缓存课程放在今日下', (tester) async {
     await mount(tester, date: '2026-09-20');
     expect(find.text('昨日合成课程'), findsNothing);
-    expect(find.text('暂无今日课表'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('home-schedule-skeleton')),
+      findsOneWidget,
+    );
     await tester.pumpWidget(const SizedBox());
   });
 }
@@ -221,7 +225,6 @@ Future<void> mount(
                       ],
               ).toSnapshot(),
             },
-            activeRoutes: const [],
           ),
         ),
       ),

@@ -189,7 +189,10 @@ class _CourseHubAssignmentsPageState extends State<CourseHubAssignmentsPage> {
       ..._buildPendingLocalRows(localTodos.pending, localItem),
       if (assignments.pending.isEmpty && localTodos.pending.isEmpty)
         (_) => CourseHubEmptyPending(
-          partial: notices.loading.isNotEmpty || notices.incomplete.isNotEmpty,
+          partial: courseHubHasIncompleteSources(widget.snapshot, const [
+            CourseHubSource.spocAssignments,
+            CourseHubSource.judgeAssignments,
+          ]),
         ),
       ..._buildCollapsibleRows(
         title: assignments.overdue.isEmpty ? '已截止未完成' : '已截止未交',

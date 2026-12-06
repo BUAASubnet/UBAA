@@ -1,0 +1,424 @@
+import 'package:meta/meta.dart';
+
+/// 资源存储介质分类，与 Rust Repository 双模式严格对齐。
+enum ResourceBacking { sqliteBacked, memoryOnly }
+
+/// 常驻核心槽位标识。
+enum CoreSlotId {
+  scheduleToday,
+  scheduleWeek,
+  scheduleWeeks,
+  scheduleTerms,
+  homeTodos,
+  spocAssignments,
+  judgeSummaries,
+  courseHub,
+  campusProfile,
+  campusMetrics,
+  evaluation,
+  ygdk,
+  bykcChosen,
+  cgyyOrders,
+  signinToday,
+  exams,
+  grades,
+  importedSchedule,
+}
+
+extension CoreSlotPolicy on CoreSlotId {
+  ResourceBacking get backing => ResourceBacking.sqliteBacked;
+
+  Duration get staleTime => switch (this) {
+    CoreSlotId.scheduleToday ||
+    CoreSlotId.scheduleWeek ||
+    CoreSlotId.homeTodos ||
+    CoreSlotId.spocAssignments ||
+    CoreSlotId.judgeSummaries ||
+    CoreSlotId.courseHub ||
+    CoreSlotId.ygdk ||
+    CoreSlotId.bykcChosen ||
+    CoreSlotId.cgyyOrders ||
+    CoreSlotId.signinToday => const Duration(minutes: 4),
+    CoreSlotId.scheduleWeeks ||
+    CoreSlotId.campusMetrics => const Duration(minutes: 5),
+    CoreSlotId.evaluation => const Duration(minutes: 15),
+    CoreSlotId.scheduleTerms ||
+    CoreSlotId.campusProfile ||
+    CoreSlotId.exams ||
+    CoreSlotId.grades => const Duration(minutes: 30),
+    CoreSlotId.importedSchedule => const Duration(hours: 4),
+  };
+}
+
+/// 按引用计数管理的动态槽位键（无订阅者 60s 后回收并取消在途请求）。
+@immutable
+sealed class DynamicResourceKey {
+  const DynamicResourceKey();
+
+  ResourceBacking get backing => ResourceBacking.memoryOnly;
+  Duration get staleTime => const Duration(minutes: 4);
+}
+
+final class CgyyDayKey extends DynamicResourceKey {
+  const CgyyDayKey({
+    required this.siteId,
+    required this.date,
+    this.hangzhou = false,
+  });
+
+  final int siteId;
+  final String date;
+  final bool hangzhou;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CgyyDayKey &&
+      other.siteId == siteId &&
+      other.date == date &&
+      other.hangzhou == hangzhou;
+
+  @override
+  int get hashCode => Object.hash(CgyyDayKey, siteId, date, hangzhou);
+}
+
+final class CgyyOrderDetailKey extends DynamicResourceKey {
+  const CgyyOrderDetailKey(this.orderId);
+
+  final int orderId;
+
+  @override
+  ResourceBacking get backing => ResourceBacking.sqliteBacked;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CgyyOrderDetailKey && other.orderId == orderId;
+
+  @override
+  int get hashCode => Object.hash(CgyyOrderDetailKey, orderId);
+}
+
+final class CgyyOrdersKey extends DynamicResourceKey {
+  const CgyyOrdersKey({this.page = 0, this.size = 20, this.hangzhou = false});
+
+  final int page;
+  final int size;
+  final bool hangzhou;
+
+  @override
+  ResourceBacking get backing =>
+      hangzhou ? ResourceBacking.memoryOnly : ResourceBacking.sqliteBacked;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CgyyOrdersKey &&
+      other.page == page &&
+      other.size == size &&
+      other.hangzhou == hangzhou;
+
+  @override
+  int get hashCode => Object.hash(CgyyOrdersKey, page, size, hangzhou);
+}
+
+final class LibbookLibrariesKey extends DynamicResourceKey {
+  const LibbookLibrariesKey(this.day);
+
+  final String day;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LibbookLibrariesKey && other.day == day;
+
+  @override
+  int get hashCode => Object.hash(LibbookLibrariesKey, day);
+}
+
+final class LibbookAreasKey extends DynamicResourceKey {
+  const LibbookAreasKey({
+    required this.premisesId,
+    this.storeyId,
+    required this.day,
+  });
+
+  final String premisesId;
+  final String? storeyId;
+  final String day;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LibbookAreasKey &&
+      other.premisesId == premisesId &&
+      other.storeyId == storeyId &&
+      other.day == day;
+
+  @override
+  int get hashCode => Object.hash(LibbookAreasKey, premisesId, storeyId, day);
+}
+
+final class LibbookAreaDetailKey extends DynamicResourceKey {
+  const LibbookAreaDetailKey(this.areaId);
+
+  final String areaId;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LibbookAreaDetailKey && other.areaId == areaId;
+
+  @override
+  int get hashCode => Object.hash(LibbookAreaDetailKey, areaId);
+}
+
+final class LibbookSeatsKey extends DynamicResourceKey {
+  const LibbookSeatsKey({
+    required this.areaId,
+    required this.day,
+    required this.segment,
+    required this.startTime,
+    required this.endTime,
+  });
+
+  final String areaId;
+  final String day;
+  final String segment;
+  final String startTime;
+  final String endTime;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LibbookSeatsKey &&
+      other.areaId == areaId &&
+      other.day == day &&
+      other.segment == segment &&
+      other.startTime == startTime &&
+      other.endTime == endTime;
+
+  @override
+  int get hashCode =>
+      Object.hash(LibbookSeatsKey, areaId, day, segment, startTime, endTime);
+}
+
+final class LibbookBookingsKey extends DynamicResourceKey {
+  const LibbookBookingsKey({this.page = 1, this.limit = 20});
+
+  final int page;
+  final int limit;
+
+  @override
+  bool operator ==(Object other) =>
+      other is LibbookBookingsKey && other.page == page && other.limit == limit;
+
+  @override
+  int get hashCode => Object.hash(LibbookBookingsKey, page, limit);
+}
+
+final class BhpanDirKey extends DynamicResourceKey {
+  const BhpanDirKey({required this.dirId, this.page = 0, this.size = 50});
+
+  final String dirId;
+  final int page;
+  final int size;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BhpanDirKey &&
+      other.dirId == dirId &&
+      other.page == page &&
+      other.size == size;
+
+  @override
+  int get hashCode => Object.hash(BhpanDirKey, dirId, page, size);
+}
+
+final class BykcCoursesKey extends DynamicResourceKey {
+  const BykcCoursesKey({this.page = 1, this.size = 8, this.all = false});
+
+  final int page;
+  final int size;
+  final bool all;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BykcCoursesKey &&
+      other.page == page &&
+      other.size == size &&
+      other.all == all;
+
+  @override
+  int get hashCode => Object.hash(BykcCoursesKey, page, size, all);
+}
+
+final class BykcCourseDetailKey extends DynamicResourceKey {
+  const BykcCourseDetailKey({required this.courseId, this.full = false});
+
+  final int courseId;
+  final bool full;
+
+  @override
+  bool operator ==(Object other) =>
+      other is BykcCourseDetailKey &&
+      other.courseId == courseId &&
+      other.full == full;
+
+  @override
+  int get hashCode => Object.hash(BykcCourseDetailKey, courseId, full);
+}
+
+final class ClassroomsKey extends DynamicResourceKey {
+  const ClassroomsKey({required this.campus, required this.date});
+
+  final int campus;
+  final String date;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ClassroomsKey && other.campus == campus && other.date == date;
+
+  @override
+  int get hashCode => Object.hash(ClassroomsKey, campus, date);
+}
+
+final class ScheduleWeekKey extends DynamicResourceKey {
+  const ScheduleWeekKey({required this.term, required this.week});
+
+  final String term;
+  final int week;
+
+  @override
+  ResourceBacking get backing => ResourceBacking.sqliteBacked;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScheduleWeekKey && other.term == term && other.week == week;
+
+  @override
+  int get hashCode => Object.hash(ScheduleWeekKey, term, week);
+}
+
+final class ScheduleWeeksKey extends DynamicResourceKey {
+  const ScheduleWeeksKey(this.term);
+
+  final String term;
+
+  @override
+  ResourceBacking get backing => ResourceBacking.sqliteBacked;
+
+  @override
+  bool operator ==(Object other) =>
+      other is ScheduleWeeksKey && other.term == term;
+
+  @override
+  int get hashCode => Object.hash(ScheduleWeeksKey, term);
+}
+
+final class ExamArrangementKey extends DynamicResourceKey {
+  const ExamArrangementKey(this.term);
+
+  final String term;
+
+  @override
+  ResourceBacking get backing => ResourceBacking.sqliteBacked;
+
+  @override
+  Duration get staleTime => const Duration(minutes: 30);
+
+  @override
+  bool operator ==(Object other) =>
+      other is ExamArrangementKey && other.term == term;
+
+  @override
+  int get hashCode => Object.hash(ExamArrangementKey, term);
+}
+
+final class GradesTermKey extends DynamicResourceKey {
+  const GradesTermKey(this.term);
+
+  final String term;
+
+  @override
+  ResourceBacking get backing => ResourceBacking.sqliteBacked;
+
+  @override
+  Duration get staleTime => const Duration(minutes: 30);
+
+  @override
+  bool operator ==(Object other) =>
+      other is GradesTermKey && other.term == term;
+
+  @override
+  int get hashCode => Object.hash(GradesTermKey, term);
+}
+
+final class SpocDetailKey extends DynamicResourceKey {
+  const SpocDetailKey(this.assignmentId);
+
+  final String assignmentId;
+
+  @override
+  ResourceBacking get backing => ResourceBacking.sqliteBacked;
+
+  @override
+  bool operator ==(Object other) =>
+      other is SpocDetailKey && other.assignmentId == assignmentId;
+
+  @override
+  int get hashCode => Object.hash(SpocDetailKey, assignmentId);
+}
+
+final class JudgeDetailKey extends DynamicResourceKey {
+  const JudgeDetailKey({required this.courseId, required this.assignmentId});
+
+  final String courseId;
+  final String assignmentId;
+
+  @override
+  ResourceBacking get backing => ResourceBacking.sqliteBacked;
+
+  @override
+  bool operator ==(Object other) =>
+      other is JudgeDetailKey &&
+      other.courseId == courseId &&
+      other.assignmentId == assignmentId;
+
+  @override
+  int get hashCode => Object.hash(JudgeDetailKey, courseId, assignmentId);
+}
+
+final class YgdkRecordsKey extends DynamicResourceKey {
+  const YgdkRecordsKey({this.classifyId, this.page = 1, this.size = 20});
+
+  final int? classifyId;
+  final int page;
+  final int size;
+
+  @override
+  bool operator ==(Object other) =>
+      other is YgdkRecordsKey &&
+      other.classifyId == classifyId &&
+      other.page == page &&
+      other.size == size;
+
+  @override
+  int get hashCode => Object.hash(YgdkRecordsKey, classifyId, page, size);
+}
+
+final class LibraryLoansKey extends DynamicResourceKey {
+  const LibraryLoansKey();
+
+  @override
+  bool operator ==(Object other) => other is LibraryLoansKey;
+
+  @override
+  int get hashCode => (LibraryLoansKey).hashCode;
+}
+
+final class CloudPrintKey extends DynamicResourceKey {
+  const CloudPrintKey({required this.scans});
+
+  final bool scans;
+
+  @override
+  bool operator ==(Object other) =>
+      other is CloudPrintKey && other.scans == scans;
+
+  @override
+  int get hashCode => Object.hash(CloudPrintKey, scans);
+}

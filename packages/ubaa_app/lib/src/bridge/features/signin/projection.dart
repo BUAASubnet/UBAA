@@ -1,6 +1,6 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_app/src/backend.dart';
+import 'package:ubaa_app/src/bridge/bridge_exceptions.dart';
 import '../../assignments/projection.dart' show bridgeToSigninActionEligibility;
 import '../../support/mapping.dart' show bridgeCountResult;
 part 'home_cache_projection.dart';

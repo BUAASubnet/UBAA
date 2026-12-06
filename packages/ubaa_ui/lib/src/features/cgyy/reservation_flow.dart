@@ -5,7 +5,7 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/write_callbacks.dart';
-import '../../shared/loading.dart' show LoadingPlaceholder, UiReportBusy;
+import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../common/error_card.dart' show FriendlyErrorCard;
 import '../../write/cgyy/draft.dart' show CgyyFormContext;
 import '../../write/cgyy/form.dart'
@@ -292,11 +292,7 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
     return Column(
       children: [
         buildInlineChips(context),
-        // 切换日期、楼层时的读取进度显示在标题栏右上角；保留 2 像素间距不改布局。
-        UiReportBusy(
-          busy: _busy && day != null,
-          child: const SizedBox(height: 2),
-        ),
+        const SizedBox(height: 2),
         Expanded(
           child:
               day == null &&

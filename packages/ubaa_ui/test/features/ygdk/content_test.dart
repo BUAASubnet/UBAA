@@ -1,6 +1,3 @@
-import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_test_support/async_pause.dart';
-import 'package:ubaa_test_support/recovery.dart' as support;
 import 'package:ubaa_ui/src/features/ygdk/home_flow.dart';
 import 'package:ubaa_ui/src/write/ygdk/draft.dart';
 import 'package:ubaa_ui/ubaa_ui.dart' show UiDestination;
@@ -114,37 +111,52 @@ void main() {
     expect(find.text('填写阳光打卡信息'), findsOneWidget);
     expect(find.widgetWithText(TextField, '开始时间'), findsOneWidget);
   });
-  testWidgets('废弃的首页阳光读取保留内容，继任读取成功前不可新增打卡', (tester) async {
-    const limit = Duration(seconds: 5);
-    late final AsyncPause reading;
-    late final AsyncPause factory;
-    final previous = _RebuildingYgdkBackend();
-    final controller = (await tester.runAsync(() async {
-      reading = AsyncPause();
-      factory = AsyncPause();
-      final app = AppController(
-        backend: previous,
-        backendFactory: () async {
-          await factory.pause();
-          return _RebuildingYgdkBackend();
-        },
-        localAccountStore: await support.savedAccounts(),
-      );
-      await app.initialize().timeout(limit);
-      await app.recoverSession(refreshHomeAfter: false).timeout(limit);
-      await app.retryFeature(FeatureId.ygdk).timeout(limit);
-      return app;
-    }))!;
-    addTearDown(controller.dispose);
+  testWidgets('旧的阳光快照保留展示内容，非成功态恢复前禁用新增打卡', (tester) async {
     final draft = YgdkFormDraft();
     addTearDown(draft.dispose);
+    FeatureSnapshot makeYgdk(
+      FeatureLoadStatus status, {
+      bool allowAction = true,
+    }) => FeatureSnapshot(
+      feature: FeatureId.ygdk,
+      status: status,
+      overview: const YgdkOverview(
+        termCount: 0,
+        weekCount: 0,
+        weekTarget: 3,
+        classifyId: 31,
+        classifyName: '合成体育',
+        defaultItemId: 7,
+        defaultItemName: '合成运动项目',
+        records: _records,
+      ),
+      details: [
+        FeatureDetail(
+          title: '合成运动项目',
+          actions: [
+            if (allowAction)
+              const YgdkSubmitAction(
+                classifyId: 31,
+                itemId: 7,
+                eligibility: ActionEligibility.allowed,
+              ),
+          ],
+        ),
+      ],
+    );
 
-    Future<void> mountSnapshot() async {
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Scaffold(
-            body: YgdkHomeFlow(
-              snapshot: controller.snapshots[FeatureId.ygdk]!,
+    final snapshot = ValueNotifier<FeatureSnapshot>(
+      makeYgdk(FeatureLoadStatus.success),
+    );
+    addTearDown(snapshot.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: ValueListenableBuilder<FeatureSnapshot>(
+            valueListenable: snapshot,
+            builder: (context, current, _) => YgdkHomeFlow(
+              snapshot: current,
               formContext: YgdkFormContext(draft: draft),
               query: const FeatureQuery(),
               cacheEpoch: 0,
@@ -154,9 +166,9 @@ void main() {
             ),
           ),
         ),
-      );
-      await tester.pump();
-    }
+      ),
+    );
+    await tester.pump();
 
     VoidCallback? addAction() => tester
         .widget<FloatingActionButton>(
@@ -166,51 +178,14 @@ void main() {
           ),
         )
         .onPressed;
-    Future<void>? pending;
-    Future<void>? recovering;
-    var readReleased = false;
-    try {
-      await mountSnapshot();
-      expect(addAction(), isNotNull);
-      await tester.runAsync(() async {
-        previous.pause = reading;
-        pending = controller.retryFeature(FeatureId.ygdk);
-        await reading.reached.timeout(limit);
-        previous.authError = const BackendException(
-          UbaaErrorCode.internalError,
-          clientDisposed: true,
-        );
-        recovering = controller.recoverSession(refreshHomeAfter: false);
-        await factory.reached.timeout(limit);
-        reading.release();
-        readReleased = true;
-        await pending!.timeout(limit);
-      });
-      await mountSnapshot();
-      final stale = controller.snapshots[FeatureId.ygdk]!;
-      expect(stale.status, FeatureLoadStatus.stale);
-      expect(stale.details.single.title, '合成运动项目');
-      expect(find.text('合成历史运动'), findsOneWidget);
-      expect([
-        for (final snapshots in [
-          controller.homeSnapshots,
-          controller.snapshots,
-        ])
-          snapshots[FeatureId.ygdk]!.details.single.action<YgdkSubmitAction>(),
-        addAction(),
-      ], everyElement(isNull));
-    } finally {
-      await tester.runAsync(() async {
-        if (!readReleased) reading.release();
-        factory.release();
-        await pending?.timeout(limit);
-        await recovering?.timeout(limit);
-      });
-    }
-    await tester.runAsync(
-      () => controller.retryFeature(FeatureId.ygdk).timeout(limit),
-    );
-    await mountSnapshot();
+
+    expect(addAction(), isNotNull);
+    snapshot.value = makeYgdk(FeatureLoadStatus.stale, allowAction: false);
+    await tester.pump();
+    expect(find.text('合成历史运动'), findsOneWidget);
+    expect(addAction(), isNull);
+    snapshot.value = makeYgdk(FeatureLoadStatus.success, allowAction: true);
+    await tester.pump();
     expect(addAction(), isNotNull);
   });
 
@@ -333,64 +308,17 @@ Future<void> _open(
               resolvedRoute: ConnectionMode.direct,
             ),
         },
-        routePolicy: RoutePolicy.direct,
         onRefresh: () async {},
         onRetryFeature: (_) async {},
         onFeatureQuery: (_, __) async {},
-        onPrepareBykcWrite: (_, __) async => throw StateError('禁止写入'),
-        onPrepareYgdkSubmitWrite: (_) async => throw StateError('禁止写入'),
+        onBykcCourseAction: (_, __) async => throw StateError('禁止写入'),
+        onSubmitYgdk: (_) async => throw StateError('禁止写入'),
         onPickYgdkPhoto: () async => null,
-        onRefreshYgdkAfterWrite: ({required expectedRoute}) async {},
-        onDiscardWriteIntent: (_) async {},
-        onCommitWrite: (_) async => throw StateError('禁止提交'),
         onLogout: () async {},
         onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
       ),
     ),
   );
   await tester.pumpAndSettle();
   if (navigate) await openFeature(tester, FeatureId.ygdk);
-}
-
-class _RebuildingYgdkBackend extends support.FakeRecoveryBackend {
-  AsyncPause? pause;
-
-  @override
-  Future<FeatureResult> loadFeature(FeatureId feature) async {
-    if (feature != FeatureId.ygdk) return const FeatureResult.empty();
-    final wait = pause;
-    pause = null;
-    await wait?.pause();
-    return FeatureResult.success(
-      resolvedRoute: ConnectionMode.direct,
-      evidence: DataEvidence(
-        accountId: 'synthetic',
-        origin: DataOrigin.online,
-        fetchedAt: DateTime(2026, 9, 22),
-        complete: true,
-        savedForOffline: false,
-      ),
-      details: const [
-        FeatureDetail(
-          title: '合成运动项目',
-          actions: [
-            YgdkSubmitAction(
-              classifyId: 31,
-              itemId: 7,
-              eligibility: ActionEligibility.allowed,
-            ),
-          ],
-        ),
-      ],
-      overview: const YgdkOverview(
-        termCount: 1,
-        classifyId: 31,
-        classifyName: '合成体育',
-        defaultItemId: 7,
-        defaultItemName: '合成运动项目',
-        records: _records,
-      ),
-    );
-  }
 }

@@ -5,9 +5,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
     show ExternalLibrary;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/app_service_host.dart';
-import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 
 void main() {
   final directory = Platform.environment['UBAA_CONFIG_DIR'];
@@ -19,43 +17,29 @@ void main() {
     }
     await RustLib.init(externalLibrary: ExternalLibrary.open(library));
     Future<String> readVersion() async => '2.1.0-rc.1+15';
-    final backend = await createProductionBackend(
-      openAppService: (configDirectory) => openConfiguredAppService(
-        configDirectory: configDirectory,
-        surface: BridgeAppServiceSurface.gui,
-        release: false,
-        readVersion: readVersion,
-      ),
-    );
-    expect(backend, isA<BridgeBackend>());
-    final gui = AppController(backend: backend);
+    final gui = (await openConfiguredAppService(
+      configDirectory: directory,
+      surface: BridgeAppServiceSurface.gui,
+      release: false,
+      readVersion: readVersion,
+    ))!;
     final command = (await openConfiguredAppService(
       configDirectory: directory,
       surface: BridgeAppServiceSurface.command,
       release: false,
       readVersion: readVersion,
     ))!;
-    final bootstrapArrived = Completer<void>();
-    void observeBootstrap() {
-      if (gui.appUpdate != null && !bootstrapArrived.isCompleted) {
-        bootstrapArrived.complete();
-      }
-    }
-
-    gui.addListener(observeBootstrap);
     try {
       if (reopened) {
-        expect(
-          (await gui.refreshAppService()).erase,
-          AppServiceEraseStatus.pending,
-        );
-        expect(gui.appService.telemetryEnabled, isFalse);
-        expect(gui.appService.consent, AppServiceConsent.basic);
-        expect(gui.appUpdate, isNull);
-        expect(gui.pendingAnnouncements, isEmpty);
+        final reopenedState = await gui.state();
+        expect(reopenedState.erasePending, isTrue);
+        expect(reopenedState.telemetryEnabled, isFalse);
+        expect(reopenedState.consent, BridgeAppServiceConsent.basic);
+        expect(reopenedState.update, isNull);
+        expect(reopenedState.announcements, isEmpty);
         expect((await command.state()).erasePending, isTrue);
         await Future.wait([
-          gui.uploadAppService(force: true),
+          gui.upload(force: true, budgetMillis: 2000),
           uploadConfiguredCommandAppService(
             resolveDirectory: () async => directory,
             budget: const Duration(seconds: 2),
@@ -63,28 +47,41 @@ void main() {
             readVersion: readVersion,
           ),
         ]);
-        expect(gui.appService.erase, AppServiceEraseStatus.idle);
+        expect((await gui.state()).erasePending, isFalse);
         expect((await command.state()).erasePending, isFalse);
         // 只恢复 SQLite 中的同意，读取上次启动配置，不触发控制器重新拉取。
-        await (backend as AppServiceBackend).agreeAppService();
+        await gui.agree();
         final restored = await command.state();
         expect(restored.update?.gateActive, isTrue);
         expect(restored.announcements, isEmpty);
         return;
       }
 
-      expect(
-        (await gui.refreshAppService()).consent,
-        AppServiceConsent.unasked,
-      );
+      expect((await gui.state()).consent, BridgeAppServiceConsent.unasked);
       expect((await command.state()).consent, BridgeAppServiceConsent.unasked);
-      await (backend as AppServiceBackend).agreeAppService();
-      expect((await gui.refreshAppService()).consent, AppServiceConsent.agreed);
-      expect(gui.appService.telemetryEnabled, isTrue);
+      final agreed = await gui.agree();
+      expect(agreed.consent, BridgeAppServiceConsent.agreed);
+      expect(agreed.telemetryEnabled, isTrue);
       expect((await command.state()).consent, BridgeAppServiceConsent.agreed);
-      await gui.refreshAppBootstrap(force: true);
-      await gui.recordAppStarted();
-      gui.recordFeatureOpened('finance');
+      var guiState = await gui.refreshBootstrap(force: true);
+      expect(
+        await gui.enqueueCounter(
+          event: BridgeTelemetryCounter.appStarted,
+          feature: BridgeTelemetryFeature.app,
+          route: BridgeTelemetryRoute.none,
+          result: BridgeTelemetryResult.success,
+        ),
+        isTrue,
+      );
+      expect(
+        await gui.enqueueCounter(
+          event: BridgeTelemetryCounter.featureOpened,
+          feature: BridgeTelemetryFeature.finance,
+          route: BridgeTelemetryRoute.none,
+          result: BridgeTelemetryResult.success,
+        ),
+        isTrue,
+      );
       expect(
         await command.enqueueCounter(
           event: BridgeTelemetryCounter.writeCompleted,
@@ -109,13 +106,16 @@ void main() {
         ),
         isTrue,
       );
-      await gui.uploadAppService(force: true);
-      await bootstrapArrived.future.timeout(const Duration(seconds: 10));
-      expect(gui.appUpdate?.status, AppUpdateStatus.updateRequired);
-      expect(gui.appUpdate?.latestVersion, '2.2.0+17');
-      expect(gui.appUpdate?.gateActive, isTrue);
-      final notice = gui.pendingAnnouncements.single;
-      expect(notice.level, AppAnnouncementLevel.popup);
+      await gui.upload(force: true);
+      guiState = await gui.state();
+      if (guiState.update == null) {
+        guiState = await gui.refreshBootstrap(force: true);
+      }
+      expect(guiState.update?.status, BridgeAppUpdateStatus.updateRequired);
+      expect(guiState.update?.latestVersion, '2.2.0+17');
+      expect(guiState.update?.gateActive, isTrue);
+      final notice = guiState.announcements.single;
+      expect(notice.level, BridgeAppAnnouncementLevel.popup);
       expect(notice.body, '合成公告正文');
       final commandState = await command.refreshBootstrap(force: true);
       expect(commandState.update?.status, BridgeAppUpdateStatus.updateRequired);
@@ -143,13 +143,21 @@ void main() {
       } finally {
         await schoolClient.dispose();
       }
-      await gui.markAnnouncementRead(notice.id);
-      expect(gui.pendingAnnouncements, isEmpty);
+      final afterRead = await gui.markAnnouncementRead(id: notice.id);
+      expect(afterRead.announcements, isEmpty);
       expect((await command.state()).announcements, isEmpty);
-      await gui.recordAppCrash(StateError('合成错误消息'), null);
-      await gui.uploadAppService(force: true);
+      await gui.enqueueError(
+        event: BridgeTelemetryError.crash,
+        feature: BridgeTelemetryFeature.app,
+        route: BridgeTelemetryRoute.none,
+        errorCode: 'StateError',
+        errorKind: BridgeErrorKind.internal,
+        retryable: false,
+        diagnosticJson: '{"error":"合成错误消息"}',
+      );
+      await gui.upload(force: true);
       expect(
-        (await gui.setProductTelemetryEnabled(false)).telemetryEnabled,
+        (await gui.setTelemetry(enabled: false)).telemetryEnabled,
         isFalse,
       );
       expect((await command.state()).telemetryEnabled, isFalse);
@@ -163,23 +171,13 @@ void main() {
         isFalse,
       );
       expect((await command.upload(force: false)).batchesSent, 0);
-      expect(
-        (await gui.setProductTelemetryEnabled(true)).telemetryEnabled,
-        isTrue,
-      );
-      await gui.uploadAppService(force: true);
-      await gui.setProductTelemetryEnabled(false);
-      expect(
-        (await gui.withdrawPrivacyConsent()).consent,
-        AppServiceConsent.basic,
-      );
-      expect(
-        await gui.eraseUploadedTelemetry(),
-        AppServiceEraseOutcome.pending,
-      );
-      expect(gui.appService.erase, AppServiceEraseStatus.pending);
+      expect((await gui.setTelemetry(enabled: true)).telemetryEnabled, isTrue);
+      await gui.upload(force: true);
+      await gui.setTelemetry(enabled: false);
+      expect((await gui.enterBasic()).consent, BridgeAppServiceConsent.basic);
+      expect(await gui.erase(), BridgeAppServiceEraseOutcome.pending);
+      expect((await gui.state()).erasePending, isTrue);
     } finally {
-      gui.removeListener(observeBootstrap);
       gui.dispose();
       command.dispose();
     }

@@ -16,9 +16,6 @@ extension UbaaShellReminders on _UbaaMainShellState {
           widget.user?.username,
       epoch: (widget.reads.agendaEpoch, widget.cache.businessCacheEpoch),
       service: widget.details.agenda.service,
-      policy: widget.session.routePolicy,
-      active: widget.session.activeRoutes,
-      schoolRoute: widget.reads.agendaSchoolRoute,
       term: widget.details.agenda.term,
       now: (widget.home.homeClock ?? clock).now(),
       changed: () {
@@ -32,13 +29,14 @@ extension UbaaShellReminders on _UbaaMainShellState {
     _publishedReminderEnabled = value?.enabled;
     widget.details.ygdkAccess.publishReminder?.call(value);
     if (value?.enabled == true) {
+      final home = _effectiveHomeState;
       final weeks =
-          widget.home.homeState?.week?.details
+          home?.week?.details
               .map((d) => d.presentation)
               .whereType<WeekPresentation>()
               .toList() ??
           const [];
-      final ygdk = widget.home.homeState?.sources[FeatureId.ygdk];
+      final ygdk = home?.sources[FeatureId.ygdk];
       if (weeks.length == 1 &&
           ygdk?.status == FeatureLoadStatus.success &&
           ygdk?.overview is YgdkOverview) {

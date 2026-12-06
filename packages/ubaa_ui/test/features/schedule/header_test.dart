@@ -30,7 +30,7 @@ void main() {
     expect(harness.loads, 1);
   });
 
-  testWidgets('切换周次立即显示元数据日期，保留正文快照；跨学期和路线不混用', (tester) async {
+  testWidgets('切换周次立即显示元数据日期，保留正文快照；跨学期不混用', (tester) async {
     final harness = _Harness();
     await tester.pumpWidget(harness.build());
     await tester.pumpAndSettle();
@@ -41,22 +41,12 @@ void main() {
       week: 2,
     );
     harness.status = FeatureLoadStatus.loading;
-    harness.route = null;
     await tester.pumpWidget(harness.build());
     await tester.pump();
     expect(harness.header?.number, 2);
     expect(harness.header?.headerDateLabels.first, '9-14');
     expect(find.text('第2周'), findsOneWidget);
     expect(find.text('原有正文'), findsOneWidget);
-
-    harness.route = ConnectionMode.webvpn;
-    await tester.pumpWidget(harness.build());
-    expect(harness.header, isNull);
-    harness.status = FeatureLoadStatus.success;
-    await tester.pumpWidget(harness.build());
-    await tester.pumpAndSettle();
-    expect(harness.loads, 2);
-    expect(harness.header?.headerDateLabels.first, '10-5');
 
     harness.query = const FeatureQuery(
       view: FeatureQueryView.scheduleWeek,
@@ -99,25 +89,6 @@ void main() {
     await tester.fling(find.text('原有正文'), const Offset(200, 0), 900);
     await tester.pumpAndSettle();
     expect(harness.queries.map((q) => q.week), [2], reason: '第1周没有上一周');
-  });
-
-  testWidgets('旧路线迟到元数据不能覆盖新路线', (tester) async {
-    final pending = Completer<FeatureResult>();
-    final harness = _Harness()..pending = pending.future;
-    await tester.pumpWidget(harness.build());
-    await tester.pump();
-    harness.route = ConnectionMode.webvpn;
-    harness.pending = null;
-    await tester.pumpWidget(harness.build());
-    await tester.pumpAndSettle();
-    pending.complete(
-      FeatureResult.success(
-        details: [_week(1)],
-        resolvedRoute: ConnectionMode.direct,
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(harness.header?.headerDateLabels.first, '10-5');
   });
 
   testWidgets('学期列表返回后顶栏选择学期按钮展示当前学期名称', (tester) async {

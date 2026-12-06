@@ -1,4 +1,5 @@
 import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 import 'dart:async';
 
@@ -20,6 +21,12 @@ Future<void> mount(
       preferenceValues: acceptedPrivacyPreferences(),
       backend: backend,
       credentialVault: MemoryCredentialVault(),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(
+          id: 'synthetic',
+          username: 'synthetic',
+        ),
+      ),
       initialDestination: UiDestination.study,
     ),
   );
@@ -118,7 +125,7 @@ void main() {
     final backend = ScheduleNavigationBackend();
     await mount(tester, backend);
     backend.fail = true;
-    await tap(tester, find.byTooltip('刷新当前查询'));
+    await tap(tester, find.byTooltip('刷新'));
     expect(find.text('7日'), findsOneWidget);
     expect(find.text('合成教学第4周'), findsOneWidget);
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));

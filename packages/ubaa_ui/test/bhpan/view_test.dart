@@ -22,7 +22,7 @@ class MoveFiles extends Files {
 Future<void> mount(
   WidgetTester tester,
   Files files, {
-  Future<WriteOutcome?> Function(BhpanMutation, [BhpanWriteStyle])? run,
+  Future<ActionResult?> Function(BhpanMutation, [BhpanWriteStyle])? run,
   BhpanBackHandle? back,
 }) async {
   tester.view.physicalSize = const Size(1000, 1000);
@@ -129,14 +129,10 @@ void main() {
       files,
       run: (value, [_ = const BhpanWriteStyle()]) async {
         requests.add(value);
-        return const WriteOutcome(
-          operation: WriteOperation.bhpan,
-          message: '提交结果不确定，请先刷新核对',
-          error: UiError(
-            code: UbaaErrorCode.outcomeUnknown,
-            title: '结果待核对',
-            message: '请勿重复提交',
-          ),
+        throw const UiError(
+          code: UbaaErrorCode.outcomeUnknown,
+          title: '结果待核对',
+          message: '请勿重复提交',
         );
       },
     );
@@ -152,7 +148,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(requests.map((r) => r.target), ['folder']);
     expect(requests.single.kind, BhpanMutationKind.recycle);
-    expect(find.text('提交结果不确定，请先刷新核对'), findsOneWidget);
     expect(find.text('课程资料：结果未确认'), findsOneWidget);
     expect(find.text('报告.txt：尚未执行'), findsOneWidget);
   });

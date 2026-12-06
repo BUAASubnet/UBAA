@@ -3,6 +3,7 @@ import 'package:ubaa_ui/ubaa_ui.dart' show UiDestination;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_flutter/main.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -151,6 +152,12 @@ Future<RoomBackend> _open(
       preferenceValues: acceptedPrivacyPreferences(),
       backend: backend,
       credentialVault: MemoryCredentialVault(),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(
+          id: 'synthetic',
+          username: 'synthetic',
+        ),
+      ),
       initialDestination: UiDestination.campus,
     ),
   );

@@ -360,24 +360,30 @@ void main() {
     expect(tester.widget<HomeView>(home).visible, isTrue);
     expect(TickerMode.of(tester.element(home)), isTrue);
   });
-  testWidgets('写入期间底栏与滑动均保留当前分组', (tester) async {
+  testWidgets('写入期间导航栏与外部组件入口均锁定在当前分组', (tester) async {
+    final writeGate = Completer<ActionResult>();
     await mount(
       tester,
       tab: UiDestination.study,
-      writeState: WriteState(
-        phase: WritePhase.committing,
-        intent: WriteIntent(
-          intentId: 'synthetic',
-          operation: WriteOperation.bykcSelectCourse,
-          targetSummary: '合成课程',
-          resolvedRoute: ConnectionMode.direct,
-          warnings: const [],
-          expiresAt: DateTime(2099),
-          requestDigest: 'synthetic',
+      onBykcCourseAction: (_, __) => writeGate.future,
+      bykcDetails: const [
+        FeatureDetail(
+          title: '合成博雅',
+          actions: [
+            BykcSelectAction(
+              courseId: 42,
+              eligibility: ActionEligibility.allowed,
+            ),
+          ],
         ),
-      ),
+      ],
     );
-    await tester.drag(find.byType(PageView), const Offset(-350, 0));
+    tester.view.physicalSize = const Size(900, 874);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Card, FeatureId.bykc.title));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, '选课'));
+    await tester.pump();
     await tester
         .state<WidgetNavigationState>(find.byType(UbaaMainShell))
         .openWidget(
@@ -385,16 +391,22 @@ void main() {
           (_) async => fail('写入期间不读取周索引'),
           () => true,
         );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byType(NavigationDestination).at(UiDestination.campus.index),
-    );
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(AppBar, '学习'), findsOneWidget);
+    await tester.pump();
+    await tester.tap(find.byTooltip('校园'));
+    await tester.pump();
+    expect(find.widgetWithText(AppBar, FeatureId.bykc.title), findsOneWidget);
     expect(
-      tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
+      tester.widget<NavigationRail>(find.byType(NavigationRail)).selectedIndex,
       UiDestination.study.index,
     );
+    writeGate.complete(
+      const ActionResult(
+        operation: WriteOperation.bykcSelectCourse,
+        success: true,
+        message: '已选课',
+      ),
+    );
+    await tester.pumpAndSettle();
   });
   testWidgets('换账号清除页面状态后，底栏与分页仍保持同一分组', (tester) async {
     await mount(tester);
@@ -463,23 +475,27 @@ void main() {
     expect(find.widgetWithText(AppBar, '校园'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
-  testWidgets('设置页把当前模式和其他模式的点击都交给宿主', (tester) async {
-    final changed = <RoutePolicy>[];
+  testWidgets('设置页移除路线选择并在诊断与排障提供重置网络连接与路由状态', (tester) async {
     await mount(
       tester,
       tab: UiDestination.settings,
-      onRoutePolicyChanged: changed.add,
+      onResetNetworkRouting: () async {},
     );
-    await tester.ensureVisible(find.byKey(const ValueKey('route-policy-auto')));
-    await tester.tap(find.byKey(const ValueKey('route-policy-auto')));
-    await tester.pumpAndSettle();
-    expect(changed, [RoutePolicy.auto]);
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('route-policy-webvpn')),
+    expect(find.text('连接模式'), findsNothing);
+    expect(find.byKey(const ValueKey('route-policy-auto')), findsNothing);
+    expect(find.byKey(const ValueKey('route-policy-webvpn')), findsNothing);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('settings-reset-network-routing')),
+      300,
+      scrollable: find.descendant(
+        of: find.byType(ListView).last,
+        matching: find.byType(Scrollable),
+      ),
     );
-    await tester.tap(find.byKey(const ValueKey('route-policy-webvpn')));
-    await tester.pumpAndSettle();
-    expect(changed, [RoutePolicy.auto, RoutePolicy.webvpn]);
+    expect(
+      find.byKey(const ValueKey('settings-reset-network-routing')),
+      findsOneWidget,
+    );
   });
   testWidgets('少量查询条件按内容展开而不固定占据大半屏', (tester) async {
     await mount(tester, tab: UiDestination.study);
@@ -523,22 +539,47 @@ void main() {
     expect(find.byType(NavigationRail), findsOneWidget);
   });
 
-  testWidgets('写入提交期间锁定系统返回和底部导航切换', (tester) async {
+  testWidgets('写入提交期间锁定系统返回和导航切换', (tester) async {
+    final writeGate = Completer<ActionResult>();
     await mount(
       tester,
       tab: UiDestination.study,
-      writeState: const WriteState(phase: WritePhase.committing),
+      onBykcCourseAction: (_, __) => writeGate.future,
+      bykcDetails: const [
+        FeatureDetail(
+          title: '合成博雅',
+          actions: [
+            BykcSelectAction(
+              courseId: 42,
+              eligibility: ActionEligibility.allowed,
+            ),
+          ],
+        ),
+      ],
     );
+    tester.view.physicalSize = const Size(900, 874);
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(Card, FeatureId.bykc.title));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(OutlinedButton, '选课'));
+    await tester.pump();
     final popScope = tester.widget<PopScope<void>>(
       find.byType(PopScope<void>).first,
     );
     expect(popScope.canPop, isFalse);
 
-    await tester.tap(find.text('首页'));
-    await tester.pumpAndSettle();
-    // 仍停留在“学习”页，不会被切回首页。
-    expect(find.widgetWithText(Card, FeatureId.grades.title), findsOneWidget);
+    await tester.tap(find.byTooltip('首页'));
+    await tester.pump();
+    expect(find.widgetWithText(AppBar, FeatureId.bykc.title), findsOneWidget);
     expect(find.byType(HomeView), findsNothing);
+    writeGate.complete(
+      const ActionResult(
+        operation: WriteOperation.bykcSelectCourse,
+        success: true,
+        message: '已选课',
+      ),
+    );
+    await tester.pumpAndSettle();
   });
 }
 
@@ -553,12 +594,13 @@ Future<void> mount(
   WidgetTester tester, {
   UiDestination tab = UiDestination.home,
   String username = 'synthetic',
-  WriteState writeState = const WriteState.idle(),
   List<FeatureQuery>? queries,
   AgendaService? service,
   Clock? homeClock,
   HomeTodoReader? project,
-  ValueChanged<RoutePolicy>? onRoutePolicyChanged,
+  Future<ActionResult> Function(WriteOperation, int)? onBykcCourseAction,
+  Future<void> Function()? onResetNetworkRouting,
+  List<FeatureDetail>? bykcDetails,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(402, 874);
@@ -574,21 +616,21 @@ Future<void> mount(
           initialDestination: tab,
           agenda: AgendaAccess(service: service, term: ''),
           homeClock: homeClock,
-          writeState: writeState,
+          onBykcCourseAction: onBykcCourseAction,
+          onResetNetworkRouting: onResetNetworkRouting,
           snapshots: {
             for (final id in FeatureId.values)
               id: FeatureSnapshot(
                 feature: id,
                 status: FeatureLoadStatus.success,
-                resolvedRoute: ConnectionMode.direct,
-                details: [FeatureDetail(title: '合成${id.title}')],
+                details: id == FeatureId.bykc && bykcDetails != null
+                    ? bykcDetails
+                    : [FeatureDetail(title: '合成${id.title}')],
               ),
           },
-          activeRoutes: const [ConnectionMode.direct],
           onFeatureQuery: (_, query) async {
             queries?.add(query);
           },
-          onRoutePolicyChanged: onRoutePolicyChanged ?? (_) {},
         ),
       ),
     ),

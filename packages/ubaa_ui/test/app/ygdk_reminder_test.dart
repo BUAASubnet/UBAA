@@ -15,9 +15,6 @@ void main() {
       owner: 'synthetic',
       epoch: epoch++,
       service: service,
-      policy: RoutePolicy.auto,
-      active: const [],
-      schoolRoute: ConnectionMode.webvpn,
       term: 'current',
       now: DateTime.utc(2026, 11),
       changed: () {},
@@ -32,7 +29,6 @@ void main() {
         ]) {
       backend.read = (query) async {
         expect(query.term, 'current');
-        expect(query.route, ConnectionMode.webvpn);
         expect(query.includeHidden, true);
         expect(DateTime.parse(query.from).isBefore(DateTime.utc(2026)), true);
         return _courses(courses);
@@ -56,9 +52,6 @@ void main() {
       owner: owner,
       epoch: 0,
       service: source,
-      policy: RoutePolicy.direct,
-      active: const [],
-      schoolRoute: null,
       term: 'current',
       now: DateTime.utc(2026, 11),
       changed: () {},

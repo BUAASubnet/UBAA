@@ -1,4 +1,5 @@
 import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart' show UiDestination;
 
 import 'dart:async';
@@ -40,6 +41,9 @@ Widget _app(PlatformAppInformation information) => UbaaFlutterApp(
   preferenceValues: acceptedPrivacyPreferences(),
   backend: CourseworkBackend()..signedIn = true,
   credentialVault: MemoryCredentialVault(),
+  localAccountStore: MemoryLocalAccountStore(
+    initialAccount: const LocalAccount(id: 'synthetic', username: 'synthetic'),
+  ),
   appInformation: information,
   initialDestination: UiDestination.study,
 );

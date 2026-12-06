@@ -18,13 +18,19 @@ extension _ShellCourseHub on _UbaaMainShellState {
   }
 
   Widget _buildStudyRoot() {
-    final grid = FeatureGridView(
+    Widget buildGrid(HomeState? homeState) => FeatureGridView(
       features: UiDestination.study.features,
-      homeState: widget.home.homeState,
+      homeState: homeState,
       snapshots: widget.reads.snapshots,
       onFeatureTap: _openFeatureList,
       onRetryFeature: widget.reads.onRetryFeature,
     );
+    final grid = widget.home.homeStateListenable != null
+        ? ValueListenableBuilder<HomeState>(
+            valueListenable: widget.home.homeStateListenable!,
+            builder: (_, homeState, _) => buildGrid(homeState),
+          )
+        : buildGrid(widget.home.homeState);
     return buildStudyRoot(
       grid: grid,
       courseHub: widget.hub.courseHub,

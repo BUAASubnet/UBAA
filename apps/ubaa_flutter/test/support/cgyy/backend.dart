@@ -6,17 +6,12 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../assignments/backend.dart';
 part 'data.dart';
 
-/// 研讨室原生验收只使用显式合成数据；基础commit方法一律拒绝。
-class RoomBackend extends CourseworkBackend
-    implements
-        CgyyWriteBackend,
-        CancellationWriteBackend,
-        CgyyLockDisplayBackend {
+/// 研讨室原生验收只使用显式合成数据。
+class RoomBackend extends CourseworkBackend {
   RoomBackend({super.state}) {
     signedIn = true;
   }
-  @override
-  Future<CgyyLockDisplaySession> openLockDisplay() async => _RoomLockSession();
+
   final roomReads = <FeatureQuery>[];
   final preparedRooms = <CgyySubmitInput>[];
   final preparedOrders = <int>[];
@@ -50,56 +45,26 @@ class RoomBackend extends CourseworkBackend
   }
 
   @override
-  Future<WriteIntent> prepareCgyySubmitReservation(
+  Future<ActionResult> handleCgyySubmitReservation(
     CgyySubmitInput input,
   ) async {
     preparedRooms.add(input);
-    return _intent(WriteOperation.cgyySubmitReservation, '合成研讨室');
-  }
-
-  @override
-  Future<WriteIntent> prepareCgyyCancelOrder({required int id}) async {
-    preparedOrders.add(id);
-    return _intent(WriteOperation.cgyyCancelOrder, '合成研讨室订单 $id');
-  }
-
-  @override
-  Future<WriteIntent> prepareLibbookCancelBooking({
-    required String id,
-    required int page,
-    required int limit,
-  }) async => throw StateError('研讨室测试不准备图书馆写入');
-  WriteIntent _intent(WriteOperation operation, String target) => WriteIntent(
-    intentId: 'rooms-${preparedRooms.length}-${preparedOrders.length}',
-    operation: operation,
-    targetSummary: target,
-    resolvedRoute: ConnectionMode.direct,
-    warnings: const ['显式合成数据，仅准备与取消'],
-    expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-    requestDigest: 'synthetic-digest',
-  );
-}
-
-class _RoomLockSession implements CgyyLockDisplaySession {
-  final _events = StreamController<void>.broadcast(sync: true);
-  bool _closed = false;
-  @override
-  Stream<void> get cancelled => _events.stream;
-  @override
-  Future<CgyyLockDisplay> read() async {
-    if (_closed) throw const BackendException(UbaaErrorCode.invalidInput);
-    return CgyyLockDisplay(
-      code: '001234',
-      reservationReference: 'synthetic-reference',
-      orderName: '合成预约人',
+    commitCalls++;
+    return const ActionResult(
+      operation: WriteOperation.cgyySubmitReservation,
+      success: true,
+      message: '合成操作已提交',
     );
   }
 
   @override
-  void cancel() {
-    if (_closed) return;
-    _closed = true;
-    _events.add(null);
-    unawaited(_events.close());
+  Future<ActionResult> handleCgyyCancelOrder(int orderId) async {
+    preparedOrders.add(orderId);
+    commitCalls++;
+    return const ActionResult(
+      operation: WriteOperation.cgyyCancelOrder,
+      success: true,
+      message: '合成操作已提交',
+    );
   }
 }

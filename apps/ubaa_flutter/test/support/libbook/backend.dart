@@ -6,9 +6,8 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../assignments/backend.dart';
 part 'data.dart';
 
-/// 显式合成图书馆宿主；复用离线认证并在内存中消费合成意图。
-class LibraryBackend extends CourseworkBackend
-    implements LibbookWriteBackend, CancellationWriteBackend {
+/// 显式合成图书馆宿主；复用离线认证并在内存中消费直接写入。
+class LibraryBackend extends CourseworkBackend {
   LibraryBackend({super.state}) {
     signedIn = true;
   }
@@ -45,67 +44,26 @@ class LibraryBackend extends CourseworkBackend
   }
 
   @override
-  Future<WriteIntent> prepareLibbookReserve({
-    required String areaId,
-    required String seatId,
-    required String day,
-    required String segment,
-    required String startTime,
-    required String endTime,
-  }) async {
-    preparedSeats.add(
-      LibbookReserveAction(
-        areaId: areaId,
-        seatId: seatId,
-        day: day,
-        segment: segment,
-        startTime: startTime,
-        endTime: endTime,
-        eligibility: ActionEligibility.allowed,
-      ),
-    );
-    return _intent(WriteOperation.libbookReserve, '合成座位 $seatId');
-  }
-
-  @override
-  Future<WriteIntent> prepareLibbookCancelBooking({
-    required String id,
-    required int page,
-    required int limit,
-  }) async {
-    preparedBookings.add((id, page, limit));
-    return _intent(WriteOperation.libbookCancelBooking, '合成预约 $id');
-  }
-
-  @override
-  Future<WriteIntent> prepareCgyyCancelOrder({required int id}) async =>
-      throw StateError('图书馆测试不准备研讨室写入');
-  final _operations = <String, WriteOperation>{};
-  @override
-  Future<WriteCommitResult> commitWrite(String intentId) async {
-    final operation = _operations.remove(intentId);
-    if (operation == null) throw StateError('合成意图不存在或已消费');
+  Future<ActionResult> handleLibbookReserve(LibbookReserveAction action) async {
+    preparedSeats.add(action);
     commitCalls++;
-    return WriteCommitResult(
-      operation: operation,
+    return const ActionResult(
+      operation: WriteOperation.libbookReserve,
       success: true,
       message: '合成操作已提交',
-      outcomeUnknown: false,
-      resolvedRoute: ConnectionMode.direct,
     );
   }
 
-  WriteIntent _intent(WriteOperation operation, String target) {
-    final id = 'library-${preparedSeats.length}-${preparedBookings.length}';
-    _operations[id] = operation;
-    return WriteIntent(
-      intentId: id,
-      operation: operation,
-      targetSummary: target,
-      resolvedRoute: ConnectionMode.direct,
-      warnings: const ['显式合成目标，仅在内存中提交'],
-      expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-      requestDigest: 'synthetic-digest',
+  @override
+  Future<ActionResult> handleLibbookCancelBooking(
+    LibbookCancelAction action,
+  ) async {
+    preparedBookings.add((action.bookingId, action.page, action.limit));
+    commitCalls++;
+    return const ActionResult(
+      operation: WriteOperation.libbookCancelBooking,
+      success: true,
+      message: '合成操作已提交',
     );
   }
 }

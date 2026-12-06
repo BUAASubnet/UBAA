@@ -50,8 +50,8 @@ class LibbookDetailView extends FeatureDetailView {
     backLabel: page.backLabel,
     onSwitchView: page.onSwitchView,
     access: access,
-    onReserve: access.prepareReserve == null ? null : onReserve,
-    onCancel: access.prepareCancel == null ? null : onCancel,
+    onReserve: access.reserve == null ? null : onReserve,
+    onCancel: access.cancel == null ? null : onCancel,
   );
 
   final LibbookDetailAccess access;

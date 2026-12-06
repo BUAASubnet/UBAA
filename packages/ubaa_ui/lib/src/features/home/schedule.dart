@@ -9,7 +9,7 @@ import '../../common/section.dart' show UiSectionHeader;
 
 typedef HomeScheduleRoute = ({String label, ConnectionMode? route});
 
-class HomeScheduleSection extends StatelessWidget {
+class HomeScheduleSection extends StatefulWidget {
   const HomeScheduleSection({
     super.key,
     required this.state,
@@ -25,9 +25,30 @@ class HomeScheduleSection extends StatelessWidget {
   final VoidCallback onOpenSchedule;
   final VoidCallback? onRetry;
   final Widget? trailing;
+
+  @override
+  State<HomeScheduleSection> createState() => _HomeScheduleSectionState();
+}
+
+class _HomeScheduleSectionState extends State<HomeScheduleSection> {
+  String? _dayKey;
+  bool _wasSkeleton = false;
+  bool _hadResolved = false;
+  bool _fadedIn = false;
+  List<FeatureDetail> _lastCourses = const [];
+
   @override
   Widget build(BuildContext context) {
+    final state = widget.state;
     final day = state.day, tomorrow = state.tomorrow;
+    final dayKey = '${day.year}-${day.month}-${day.day}:$tomorrow';
+    if (_dayKey != dayKey) {
+      _dayKey = dayKey;
+      _wasSkeleton = false;
+      _hadResolved = false;
+      _fadedIn = false;
+      _lastCourses = const [];
+    }
     final snapshot = state.snapshot;
     final courses =
         snapshot.details
@@ -38,7 +59,7 @@ class HomeScheduleSection extends StatelessWidget {
     final week = overview is HomeScheduleOverview
         ? homeWeekOn([overview.week], day)
         : homeWeekOn(
-            weekResult?.details
+            widget.weekResult?.details
                     .map((d) => d.presentation)
                     .whereType<WeekPresentation>() ??
                 [],
@@ -47,95 +68,125 @@ class HomeScheduleSection extends StatelessWidget {
     final error = snapshot.error;
     final loading =
         snapshot.status == FeatureLoadStatus.loading &&
-        (snapshot.evidence?.complete == false ||
-            (snapshot.evidence == null && snapshot.updatedAt == null));
+        (snapshot.evidence == null && snapshot.updatedAt == null);
+    if (courses.isNotEmpty) {
+      _lastCourses = courses;
+    }
+    final effectiveCourses = courses.isNotEmpty
+        ? courses
+        : (_hadResolved &&
+              snapshot.status == FeatureLoadStatus.loading &&
+              _lastCourses.isNotEmpty)
+        ? _lastCourses
+        : courses;
+    if (effectiveCourses.isEmpty &&
+        !loading &&
+        snapshot.status != FeatureLoadStatus.loading) {
+      _lastCourses = const [];
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         UiSectionHeader(
           title: tomorrow ? '明日课表' : '今日课表',
           titleTooltip: '打开课表',
-          onTitleTap: onOpenSchedule,
+          onTitleTap: widget.onOpenSchedule,
           subtitle:
               '${day.month}月${day.day}日 · ${uiWeekdays[day.weekday - 1]}${week == null ? '' : ' · 第${week.number}周'}',
-          trailing: trailing,
+          trailing: widget.trailing,
         ),
-        AnimatedSwitcher(
+        AnimatedSize(
           duration: const Duration(milliseconds: 200),
-          layoutBuilder: (currentChild, previousChildren) => Stack(
-            alignment: Alignment.topCenter,
-            children: [...previousChildren, ?currentChild],
-          ),
-          child: _buildBody(loading, courses),
+          alignment: Alignment.topCenter,
+          child: _buildBody(loading, effectiveCourses),
         ),
         if (error != null)
-          UiInlineRetry(message: error.message, error: error, onRetry: onRetry),
+          UiInlineRetry(
+            message: error.message,
+            error: error,
+            onRetry: widget.onRetry,
+          ),
       ],
     );
   }
 
+  Widget _fadeOnce(Widget child) {
+    if (!_wasSkeleton || _fadedIn) return child;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0, end: 1),
+      duration: const Duration(milliseconds: 200),
+      onEnd: () => _fadedIn = true,
+      builder: (context, opacity, child) =>
+          Opacity(opacity: opacity, child: child),
+      child: child,
+    );
+  }
+
   Widget _buildBody(bool loading, List<FeatureDetail> courses) {
+    final state = widget.state;
     final day = state.day, tomorrow = state.tomorrow, remote = state.remote;
     final snapshot = state.snapshot;
     if (courses.isNotEmpty) {
-      return Column(
-        key: const ValueKey('home-schedule-courses'),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final detail in courses)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 12),
-              child: _CourseCard(
-                detail: detail,
-                day: day,
-                now: now,
-                onTap: onOpenSchedule,
+      _hadResolved = true;
+      return _fadeOnce(
+        Column(
+          key: const ValueKey('home-schedule-courses'),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (final detail in courses)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 12),
+                child: _CourseCard(
+                  detail: detail,
+                  day: day,
+                  now: widget.now,
+                  onTap: widget.onOpenSchedule,
+                ),
               ),
-            ),
-        ],
+          ],
+        ),
       );
     }
-    if (loading) {
+    final isInitialUnresolved =
+        !_hadResolved &&
+        (loading ||
+            (!remote &&
+                snapshot.evidence == null &&
+                snapshot.updatedAt == null &&
+                snapshot.status == FeatureLoadStatus.idle));
+    if (isInitialUnresolved) {
+      _wasSkeleton = true;
       return const LoadingPlaceholder(
-        key: ValueKey('home-schedule-loading'),
+        key: ValueKey('home-schedule-skeleton'),
         compact: true,
       );
     }
-    if (!remote &&
-        snapshot.evidence == null &&
-        snapshot.updatedAt == null &&
-        snapshot.status == FeatureLoadStatus.idle) {
-      return const SizedBox(
-        key: ValueKey('home-schedule-prestart'),
-        height: 120,
-        child: UiSkeleton(compact: true),
-      );
-    }
+    _hadResolved = true;
     final error = snapshot.error;
-    return Card(
-      key: const ValueKey('home-schedule-empty'),
-      child: ListTile(
-        leading: const Icon(Icons.calendar_today),
-        title: Text(
-          error != null
-              ? '课表读取失败，请重试'
-              : remote
-              ? snapshot.status == FeatureLoadStatus.idle
-                    ? '暂无今日课表'
-                    : tomorrow
-                    ? '明天没有课程安排'
-                    : '今天没有课程安排'
-              // 本地完整缓存与联网确认的空课表用同一文案，刷新后不跳变。
-              : (snapshot.evidence?.origin == DataOrigin.persisted &&
-                        snapshot.evidence!.complete) ||
-                    snapshot.status == FeatureLoadStatus.empty
-              ? '今天没有课程安排'
-              : snapshot.evidence?.complete == false
-              ? '课表暂未加载完整'
-              : '暂无课程安排',
+    return _fadeOnce(
+      Card(
+        key: const ValueKey('home-schedule-empty'),
+        child: ListTile(
+          leading: const Icon(Icons.calendar_today),
+          title: Text(
+            error != null
+                ? '课表读取失败，请重试'
+                : remote
+                ? snapshot.status == FeatureLoadStatus.idle
+                      ? '暂无今日课表'
+                      : tomorrow
+                      ? '明天没有课程安排'
+                      : '今天没有课程安排'
+                // 本地完整缓存与联网确认的空课表用同一文案，刷新后不跳变。
+                : (snapshot.evidence?.origin == DataOrigin.persisted &&
+                          snapshot.evidence!.complete) ||
+                      snapshot.status == FeatureLoadStatus.empty
+                ? '今天没有课程安排'
+                : '暂无课程安排',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: widget.onOpenSchedule,
         ),
-        trailing: const Icon(Icons.chevron_right),
-        onTap: onOpenSchedule,
       ),
     );
   }

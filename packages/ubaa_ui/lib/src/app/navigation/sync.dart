@@ -1,104 +1,231 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import '../../shared/loading.dart';
 import '../../shared/sync_status.dart';
 import '../../features/home/shell_helpers.dart';
 
 typedef UiShellSyncState = ({
-  bool connecting,
   bool pulling,
   HomeState? home,
+  ValueListenable<HomeState>? homeListenable,
+  ValueListenable<SyncActivity>? homeActivity,
   FeatureId? featureId,
   bool canSaveSemester,
   ValueListenable<(FeatureSnapshot, String)?> visiblePage,
   Map<FeatureId, FeatureSnapshot> snapshots,
+  Map<FeatureId, ValueListenable<FeatureSnapshot>> snapshotListenables,
   bool showHome,
   bool showCampus,
   CampusAccountOverview? campus,
+  ValueListenable<CampusAccountOverview>? campusListenable,
 });
+
+SyncActivity _snapshotActivity(FeatureSnapshot? snapshot, bool pulling) {
+  if (pulling || snapshot?.status != FeatureLoadStatus.loading) {
+    return SyncActivity.idle;
+  }
+  if (snapshot?.refining ?? false) return SyncActivity.silentRevalidating;
+  final hasData =
+      (snapshot?.details.isNotEmpty ?? false) ||
+      snapshot?.overview != null ||
+      snapshot?.updatedAt != null ||
+      snapshot?.evidence != null;
+  return hasData
+      ? SyncActivity.silentRevalidating
+      : SyncActivity.initialLoading;
+}
+
+SyncActivity _homeEffectiveActivity(
+  HomeState? home,
+  SyncActivity? rawActivity,
+  bool pulling,
+) {
+  if (pulling || (home?.offline ?? false)) return SyncActivity.idle;
+  if (rawActivity != null) return rawActivity;
+  if (home == null || !home.busy) return SyncActivity.idle;
+  return home.projected
+      ? SyncActivity.silentRevalidating
+      : SyncActivity.initialLoading;
+}
 
 Widget shellSyncStatus(
   BuildContext context, {
-  required UiBusyRegistry pageBusy,
   required UiShellSyncState state,
   required Future<void> Function()? refresh,
 }) {
   final (
-    :connecting,
     :pulling,
     :home,
+    :homeListenable,
+    :homeActivity,
     :featureId,
     :canSaveSemester,
     :visiblePage,
     :snapshots,
+    :snapshotListenables,
     :showHome,
     :showCampus,
     :campus,
+    :campusListenable,
   ) = state;
   Widget status(
     Object key,
-    bool busy,
+    SyncActivity activity,
     DateTime? updatedAt, {
     String? notice,
     VoidCallback? onShowDetails,
-  }) => ListenableBuilder(
-    listenable: pageBusy,
-    builder: (context, _) => UiSyncStatus(
-      key: ValueKey(key),
-      // 下拉刷新已有下拉指示器，期间标题栏不再重复转圈。
-      // 页面内的首次读取只登记忙碌（LoadingPlaceholder），也在这里显示。
-      busy:
-          (busy || connecting || pageBusy.busy) &&
-          !pulling &&
-          !(key == 'home' && (home?.offline ?? false)),
-      updatedAt: updatedAt,
-      notice: notice,
-      onShowDetails: onShowDetails,
-      onRefresh: refresh,
-      refreshTooltip:
-          featureId == null ||
-              (featureId == FeatureId.schedule && canSaveSemester)
-          ? '刷新'
-          : '刷新当前查询',
-    ),
+  }) => UiSyncStatus(
+    key: ValueKey(key),
+    activity: activity,
+    updatedAt: updatedAt,
+    notice: notice,
+    onShowDetails: onShowDetails,
+    onRefresh: refresh,
+    refreshTooltip:
+        featureId == null ||
+            (featureId == FeatureId.schedule && canSaveSemester)
+        ? '刷新'
+        : '刷新当前查询',
   );
   if (featureId case final feature?) {
-    return ValueListenableBuilder<(FeatureSnapshot, String)?>(
-      valueListenable: visiblePage,
-      builder: (context, page, _) {
-        final snapshot = page?.$1.feature == feature
-            ? page!.$1
-            : snapshots[feature];
-        return status(
-          ('feature', feature),
-          snapshot?.status == FeatureLoadStatus.loading &&
-              !(snapshot?.refining ?? false),
-          // 只有已保存数据时显示其读取时间，与“更新于”语义一致。
-          snapshot?.updatedAt ?? snapshot?.evidence?.fetchedAt,
-        );
-      },
+    return _buildFeatureSyncStatus(
+      feature: feature,
+      visiblePage: visiblePage,
+      snapshotListenables: snapshotListenables,
+      snapshots: snapshots,
+      pulling: pulling,
+      status: status,
     );
   }
   if (showHome) {
-    // App 汇总首页全部来源，含博雅、研讨室和当前展示日期课表。
-    return status(
-      'home',
-      !(home?.offline ?? false) && (home?.busy ?? false),
-      home?.updatedAt,
-      notice: homeSyncNotice(home),
-      onShowDetails: home == null
-          ? null
-          : () => showHomeSyncDetails(context, home),
+    return _buildHomeSyncStatus(
+      context: context,
+      home: home,
+      homeListenable: homeListenable,
+      homeActivity: homeActivity,
+      pulling: pulling,
+      status: status,
     );
   }
   if (showCampus) {
-    final o = campus;
+    return _buildCampusSyncStatus(
+      campus: campus,
+      campusListenable: campusListenable,
+      pulling: pulling,
+      status: status,
+    );
+  }
+  return status('other', SyncActivity.idle, null);
+}
+
+typedef _StatusBuilder =
+    Widget Function(
+      Object scope,
+      SyncActivity activity,
+      DateTime? updatedAt, {
+      String? notice,
+      VoidCallback? onShowDetails,
+    });
+
+Widget _buildFeatureSyncStatus({
+  required FeatureId feature,
+  required ValueListenable<(FeatureSnapshot, String)?> visiblePage,
+  required Map<FeatureId, ValueListenable<FeatureSnapshot>> snapshotListenables,
+  required Map<FeatureId, FeatureSnapshot> snapshots,
+  required bool pulling,
+  required _StatusBuilder status,
+}) {
+  Widget buildForSnapshot(
+    FeatureSnapshot? pageSnap,
+    FeatureSnapshot? fallback,
+  ) {
+    final snapshot = pageSnap?.feature == feature ? pageSnap : fallback;
+    return status(
+      ('feature', feature),
+      _snapshotActivity(snapshot, pulling),
+      snapshot?.updatedAt ?? snapshot?.evidence?.fetchedAt,
+    );
+  }
+
+  final slotListenable = snapshotListenables[feature];
+  return ValueListenableBuilder<(FeatureSnapshot, String)?>(
+    valueListenable: visiblePage,
+    builder: (context, page, _) {
+      if (slotListenable != null) {
+        return ValueListenableBuilder<FeatureSnapshot>(
+          valueListenable: slotListenable,
+          builder: (context, slotSnap, _) =>
+              buildForSnapshot(page?.$1, slotSnap),
+        );
+      }
+      return buildForSnapshot(page?.$1, snapshots[feature]);
+    },
+  );
+}
+
+Widget _buildHomeSyncStatus({
+  required BuildContext context,
+  required HomeState? home,
+  required ValueListenable<HomeState>? homeListenable,
+  required ValueListenable<SyncActivity>? homeActivity,
+  required bool pulling,
+  required _StatusBuilder status,
+}) {
+  Widget buildHomeStatus(HomeState? effectiveHome, SyncActivity? activity) =>
+      status(
+        'home',
+        _homeEffectiveActivity(effectiveHome, activity, pulling),
+        effectiveHome?.updatedAt,
+        notice: homeSyncNotice(effectiveHome),
+        onShowDetails: effectiveHome == null
+            ? null
+            : () => showHomeSyncDetails(context, effectiveHome),
+      );
+
+  if (homeListenable != null) {
+    return ValueListenableBuilder<HomeState>(
+      valueListenable: homeListenable,
+      builder: (context, liveHome, _) {
+        if (homeActivity != null) {
+          return ValueListenableBuilder<SyncActivity>(
+            valueListenable: homeActivity,
+            builder: (context, act, _) => buildHomeStatus(liveHome, act),
+          );
+        }
+        return buildHomeStatus(liveHome, null);
+      },
+    );
+  }
+  if (homeActivity != null) {
+    return ValueListenableBuilder<SyncActivity>(
+      valueListenable: homeActivity,
+      builder: (context, act, _) => buildHomeStatus(home, act),
+    );
+  }
+  return buildHomeStatus(home, null);
+}
+
+Widget _buildCampusSyncStatus({
+  required CampusAccountOverview? campus,
+  required ValueListenable<CampusAccountOverview>? campusListenable,
+  required bool pulling,
+  required _StatusBuilder status,
+}) {
+  Widget buildCampusStatus(CampusAccountOverview? o) {
     final metrics = o?.metrics.data;
+    final loading =
+        o != null &&
+        (o.identity.loading || o.metrics.loading || o.network.loading);
+    final hasData =
+        o?.identity.data != null || metrics != null || o?.network.data != null;
+    final activity = (!loading || pulling)
+        ? SyncActivity.idle
+        : (hasData
+              ? SyncActivity.silentRevalidating
+              : SyncActivity.initialLoading);
     return status(
       'me',
-      o != null &&
-          (o.identity.loading || o.metrics.loading || o.network.loading),
+      activity,
       uiOldestUpdate([
         o?.identity.data?.fetchedAt,
         o?.network.data?.fetchedAt,
@@ -109,9 +236,16 @@ Widget shellSyncStatus(
           metrics?.borrowedBooks,
           metrics?.cloudStorageRemaining,
         ])
-          if (metric is CampusMetricValue) metric!.fetchedAt,
+          if (metric is CampusMetricValue) metric?.fetchedAt,
       ]),
     );
   }
-  return status('other', false, null);
+
+  if (campusListenable != null) {
+    return ValueListenableBuilder<CampusAccountOverview>(
+      valueListenable: campusListenable,
+      builder: (context, liveCampus, _) => buildCampusStatus(liveCampus),
+    );
+  }
+  return buildCampusStatus(campus);
 }

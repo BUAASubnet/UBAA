@@ -3,12 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_test_support/materials.dart';
 import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../support/host_harness.dart';
 
@@ -28,10 +28,19 @@ void main() {
       final restore = Completer<void>();
       values.nextPlaceRead = restore.future;
       await tester.pumpWidget(
-        buildTestHost(backend: _Backend(), preferenceValues: values),
+        buildTestHost(
+          backend: _placeBackend(),
+          localAccountStore: MemoryLocalAccountStore(
+            initialAccount: const LocalAccount(
+              id: 'fixture',
+              username: 'fixture',
+            ),
+          ),
+          preferenceValues: values,
+        ),
       );
       await tester.pumpAndSettle();
-      expect(values.nextPlaceRead, isNull);
+      await pumpRecoveryUntil(tester, () => values.nextPlaceRead == null);
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
       expect(shell.prefs.placePreferences, isEmpty);
 
@@ -52,7 +61,7 @@ void main() {
   });
 
   for (final migrationFails in [false, true]) {
-    testWidgets(migrationFails ? '迁移写失败后保存，重启仍合并旧地点' : '学号晚发布前保存地点，重启仍合并旧地点', (
+    testWidgets(migrationFails ? '迁移写失败后保存，重启仍合并旧地点' : '激活前保存或迁移旧地点，重启仍合并旧地点', (
       tester,
     ) async {
       await tester.runAsync(() async {
@@ -68,36 +77,28 @@ void main() {
         final accounts = SecureLocalAccountStore(materials);
         await accounts.retain('fixture', retainSession: true);
 
-        final profile = Completer<UserSummary?>();
-        final backend = _Backend(profile: profile.future);
         Future<void> mount() => tester.pumpWidget(
           buildTestHost(
-            backend: backend,
+            backend: _placeBackend(schoolId: 'fixture-student'),
             preferenceValues: values,
             localAccountStore: accounts,
           ),
         );
+        if (migrationFails) {
+          values.rejectPlaceWritesContaining = '原图书馆';
+        }
         await mount();
-        await pumpRecoveryUntil(tester, () => backend.profileReads > 0);
-        expect(_shell(tester).user?.schoolId, isNull);
-        Future<void> save() => _shell(tester).prefs.onSavePlacePreference!(
+        await pumpRecoveryUntil(
+          tester,
+          () =>
+              find.byType(UbaaMainShell).evaluate().isNotEmpty &&
+              _shell(tester).user?.schoolId == 'fixture-student',
+        );
+        await _shell(tester).prefs.onSavePlacePreference!(
           UiPlaceKeys.libbookArea,
           '新分区',
         );
         if (migrationFails) {
-          values.rejectPlaceWritesContaining = '原图书馆';
-        } else {
-          await save();
-        }
-        profile.complete(
-          const UserSummary(username: 'fixture', schoolId: 'fixture-student'),
-        );
-        await pumpRecoveryUntil(
-          tester,
-          () => _shell(tester).user?.schoolId == 'fixture-student',
-        );
-        if (migrationFails) {
-          await save();
           expect(values.rejectedPlaceWrites, greaterThan(0));
           expect(await places.read('fixture-student'), legacy);
           expect(await places.read('fixture'), {
@@ -142,26 +143,23 @@ void main() {
       final accounts = SecureLocalAccountStore(materials);
       await accounts.retain('fixture', retainSession: true);
 
-      final profile = Completer<UserSummary?>();
-      final backend = _Backend(profile: profile.future);
       await tester.pumpWidget(
         buildTestHost(
-          backend: backend,
+          backend: _placeBackend(schoolId: 'fixture-student'),
           preferenceValues: values,
           localAccountStore: accounts,
         ),
       );
-      await pumpRecoveryUntil(tester, () => backend.profileReads > 0);
-      expect(_shell(tester).user?.schoolId, isNull);
+      await pumpRecoveryUntil(
+        tester,
+        () =>
+            find.byType(UbaaMainShell).evaluate().isNotEmpty &&
+            values.rejectedPlaceRemovals > 0,
+      );
       await _shell(tester).prefs.onSavePlacePreference!(
         UiPlaceKeys.libbookArea,
         '新分区',
       );
-
-      profile.complete(
-        const UserSummary(username: 'fixture', schoolId: 'fixture-student'),
-      );
-      await pumpRecoveryUntil(tester, () => values.rejectedPlaceRemovals > 0);
       const expected = {
         UiPlaceKeys.libbookLibrary: '原图书馆',
         UiPlaceKeys.libbookArea: '新分区',
@@ -172,12 +170,9 @@ void main() {
       final shownAfterFailure = _shell(tester).prefs.placePreferences;
 
       values.rejectPlaceRemovals = false;
-      final shell = _shell(tester);
-      shell.session.onRoutePolicyChanged(
-        shell.session.routePolicy == RoutePolicy.direct
-            ? RoutePolicy.webvpn
-            : RoutePolicy.direct,
-      );
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
+      await tester.pump();
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await pumpRecoveryUntil(tester, () => values.removedPlaces > 0);
       expect(await places.read('fixture-student'), isEmpty);
       expect(await places.read('fixture'), expected);
@@ -192,9 +187,21 @@ void main() {
       final values = _Preferences();
       Future<void> mount() async {
         await tester.pumpWidget(
-          buildTestHost(backend: _Backend(), preferenceValues: values),
+          buildTestHost(
+            backend: _placeBackend(),
+            localAccountStore: MemoryLocalAccountStore(
+              initialAccount: const LocalAccount(
+                id: 'fixture',
+                username: 'fixture',
+              ),
+            ),
+            preferenceValues: values,
+          ),
         );
-        await tester.pumpAndSettle();
+        await pumpRecoveryUntil(
+          tester,
+          () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
+        );
       }
 
       await mount();
@@ -221,12 +228,21 @@ void main() {
         final places = _openPlaces(values);
         await tester.pumpWidget(
           buildTestHost(
-            backend: _Backend(),
+            backend: _placeBackend(),
+            localAccountStore: MemoryLocalAccountStore(
+              initialAccount: const LocalAccount(
+                id: 'fixture',
+                username: 'fixture',
+              ),
+            ),
             preferenceValues: values,
             credentialVault: MemoryCredentialVault(),
           ),
         );
-        await tester.pumpAndSettle();
+        await pumpRecoveryUntil(
+          tester,
+          () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
+        );
         final oldShell = _shell(tester);
         values.fail = true;
         await oldShell.prefs.onSavePlacePreference!(
@@ -241,7 +257,10 @@ void main() {
         login.onUsernameChanged(username);
         login.onPasswordChanged('fixture-password');
         login.onSubmit();
-        await tester.pumpAndSettle();
+        await pumpRecoveryUntil(
+          tester,
+          () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
+        );
         await oldShell.prefs.onSavePlacePreference!(
           UiPlaceKeys.libbookLibrary,
           '旧账号回调',
@@ -251,8 +270,9 @@ void main() {
           '登录后选择',
         );
         expect(await places.read(username), {UiPlaceKeys.libbookArea: '登录后选择'});
-        if (username != 'fixture')
+        if (username != 'fixture') {
           expect(await places.read('fixture'), isEmpty);
+        }
         await tester.pumpWidget(const SizedBox());
       });
     });
@@ -271,7 +291,16 @@ void main() {
       final theme = ThemePreferenceStore(values: values);
       await theme.write('dark');
       await tester.pumpWidget(
-        buildTestHost(backend: _Backend(), preferenceValues: values),
+        buildTestHost(
+          backend: _placeBackend(),
+          localAccountStore: MemoryLocalAccountStore(
+            initialAccount: const LocalAccount(
+              id: 'fixture',
+              username: 'fixture',
+            ),
+          ),
+          preferenceValues: values,
+        ),
       );
       await tester.pumpAndSettle();
       final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
@@ -306,36 +335,35 @@ PlacePreferenceStore _openPlaces(_Preferences values) => PlacePreferenceStore(
   values: values,
 );
 
-class _Backend extends DemoBackend {
-  _Backend({this.profile}) : super(loginDelay: Duration.zero);
-
-  final Future<UserSummary?>? profile;
-  String? _username = 'fixture';
-  int profileReads = 0;
-
-  @override
-  Future<AuthStatus> authStatus() async =>
-      _username == null ? AuthStatus.signedOut : AuthStatus.signedIn;
-  @override
-  Future<UserSummary?> userInfo() async {
-    profileReads++;
-    if (profile case final pending?) return pending;
-    return _username == null ? null : UserSummary(username: _username!);
+FakeBridgeAdapter _placeBackend({String? schoolId}) {
+  BootstrapData bootstrapFor(String username) {
+    final base = sampleBootstrapData(accountId: username);
+    final profile = UserSummary(
+      username: username,
+      schoolId: username == 'fixture' ? schoolId : null,
+    );
+    return BootstrapData(
+      todaySchedule: base.todaySchedule,
+      weekSchedule: base.weekSchedule,
+      homeTodos: base.homeTodos,
+      maskedProfile: profile,
+      displayProfile: profile,
+      campusProfile: base.campusProfile,
+      mutationSeq: base.mutationSeq,
+      accountEpoch: base.accountEpoch,
+      fetchedAt: base.fetchedAt,
+    );
   }
 
-  @override
-  Future<void> login(LoginInput input) async {
-    _username = input.username;
-  }
-
-  @override
-  Future<void> logout() async {
-    _username = null;
-  }
-
-  @override
-  Future<FeatureResult> loadFeature(FeatureId feature) async =>
-      const FeatureResult.empty();
+  return FakeBridgeAdapter(
+    openClientFactory: () => FakeBridgeSessionClient(accountId: 'fixture'),
+    accountClientFactory: (accountId, _) =>
+        FakeBridgeSessionClient(accountId: accountId),
+    bootstrapByAccount: {
+      'fixture': bootstrapFor('fixture'),
+      'other': bootstrapFor('other'),
+    },
+  );
 }
 
 class _Preferences implements PreferenceValues {

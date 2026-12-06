@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_host/ubaa_host.dart';
@@ -7,9 +9,9 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 
 /// 每次构造使用独立的已同意隐私协议的内存偏好，场景可传入自己的实例。
 UbaaAppHost buildTestHost({
-  UbaaBackend? backend,
+  BridgeAdapter? backend,
   Stream<bool>? networkChanges,
-  BackendFactory? backendFactory,
+  FutureOr<BridgeAdapter> Function()? backendFactory,
   CredentialVault? credentialVault,
   LocalAccountStore? localAccountStore,
   PlatformPhotoPicker? photoPicker,

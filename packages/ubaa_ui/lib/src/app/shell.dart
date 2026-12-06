@@ -17,7 +17,6 @@ import 'package:clock/clock.dart';
 import 'package:flutter/material.dart';
 import '../shared/app_bar_slot.dart' show UiAppBarSlot;
 import '../shared/create_button.dart' show UiCreateButtonHost;
-import '../shared/loading.dart' show UiBusyRegistry, UiBusyScope;
 import '../shared/place_memory.dart' show UiPlaceMemory, UiPlaceKeys;
 import '../shared/layout/refresh_shortcuts.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -46,7 +45,6 @@ import '../features/evaluation/detail_view.dart' show EvaluationDetailView;
 import '../features/signin/detail_view.dart' show SigninDetailView;
 import 'account/me.dart' show MeView;
 import 'profile.dart' show ProfileView;
-import 'write_readback_notice.dart' show WriteReadbackNotice;
 import '../common/feature_detail.dart' show FeatureDetailView;
 import '../features/coursework/assignment_access.dart'
     show AssignmentDetailAccess;
@@ -153,9 +151,10 @@ class _UbaaMainShellState extends WidgetNavigationState {
     widget.cache.cacheAccountId ??
         widget.user?.accountScope ??
         widget.user?.username,
-    widget.session.routePolicy,
     widget.cache.businessCacheEpoch,
   );
+  HomeState? get _effectiveHomeState =>
+      widget.home.homeStateListenable?.value ?? widget.home.homeState;
   List<FeatureId> _recentFeatures = [];
   int _recentRevision = 0;
   void _setRecentFeatures(List<FeatureId> value) {
@@ -244,13 +243,12 @@ class _UbaaMainShellState extends WidgetNavigationState {
   final Map<FeatureId, int> _readDepths = {};
   final _depthRevision = ValueNotifier<int>(0);
   final _appBarSlot = ValueNotifier<Map<FeatureId, Widget>>(const {});
-  final _pageBusy = UiBusyRegistry();
   late final _places = <String, String>{...widget.prefs.placePreferences};
   bool _cgyyOnlyAvailable = true;
   final Set<FeatureId> _visitedFeatures = <FeatureId>{};
   FeatureId? _lastOpenedFeature;
   int _accountGeneration = 0;
-  HangzhouCgyyShellPreparers? _lastHangzhouPreparers;
+  HangzhouCgyyShellCallbacks? _lastHangzhouCallbacks;
   HangzhouCgyyWriteCallbacks? _hangzhouCallbacks;
   final _bhpanModalScope = ValueNotifier<int>(0);
   final _bhpanBack = BhpanBackHandle();
@@ -339,12 +337,10 @@ class _UbaaMainShellState extends WidgetNavigationState {
             oldWidget.user?.schoolId != widget.user?.schoolId);
     final contentChanged =
         accountChanged ||
-        oldWidget.session.routePolicy != widget.session.routePolicy ||
         oldWidget.cache.businessCacheEpoch != widget.cache.businessCacheEpoch;
     if (contentChanged) _contentEpoch++;
     _updatePlaces(oldWidget, accountChanged);
     if (accountChanged ||
-        oldWidget.session.routePolicy != widget.session.routePolicy ||
         !identical(oldWidget.files.bhpanService, widget.files.bhpanService))
       _bhpanModalScope.value++;
     final oldCampus = oldWidget.campus.campusAccountService;
@@ -440,7 +436,6 @@ class _UbaaMainShellState extends WidgetNavigationState {
     _visiblePage.dispose();
     _depthRevision.dispose();
     _appBarSlot.dispose();
-    _pageBusy.dispose();
     _tabPager.dispose();
     super.dispose();
   }
@@ -469,17 +464,14 @@ class _UbaaMainShellState extends WidgetNavigationState {
         builder: (_, createButton) => UiAppBarSlot(
           slot: _appBarSlot,
           isAlive: () => mounted,
-          child: UiBusyScope(
-            busy: _pageBusy,
-            child: UiPlaceMemory(
-              values: _places,
-              onChanged: _savePlace,
-              child: _buildTwoLayerShell(
-                context,
-                wide: wide,
-                touchRefresh: touchRefresh,
-                createButton: createButton,
-              ),
+          child: UiPlaceMemory(
+            values: _places,
+            onChanged: _savePlace,
+            child: _buildTwoLayerShell(
+              context,
+              wide: wide,
+              touchRefresh: touchRefresh,
+              createButton: createButton,
             ),
           ),
         ),

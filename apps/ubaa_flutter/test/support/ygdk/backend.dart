@@ -6,9 +6,8 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../assignments/backend.dart';
 part 'data.dart';
 
-/// 仅显式合成阳光数据；不使用FRB、账号或网络，commit拒绝执行。
-class SportsBackend extends CourseworkBackend
-    implements YgdkWriteBackend, YgdkSubmissionReadbackBackend {
+/// 仅显式合成阳光数据；不使用FRB、账号或网络。
+class SportsBackend extends CourseworkBackend {
   SportsBackend({super.state}) {
     signedIn = true;
   }
@@ -65,43 +64,8 @@ class SportsBackend extends CourseworkBackend
   }
 
   @override
-  Future<FeatureResult> loadYgdkOverviewOnRoute({
-    required ConnectionMode route,
-  }) async {
-    pinnedReads.add('overview:${route.name}');
-    return sportsData(
-      const FeatureQuery(),
-      state,
-      version: recordVersion,
-      includeRecords: false,
-    );
-  }
-
-  @override
-  Future<FeatureResult> loadYgdkRecordsOnRoute({
-    required ConnectionMode route,
-    required int page,
-    required int size,
-  }) async {
-    pinnedReads.add('records:${route.name}:$page:$size');
-    return sportsData(
-      FeatureQuery(view: FeatureQueryView.ygdkRecords, page: page, size: size),
-      state,
-      version: recordVersion,
-    );
-  }
-
-  @override
-  Future<WriteIntent> prepareYgdkSubmit(YgdkSubmitInput input) async {
+  Future<ActionResult> handleYgdkSubmit(YgdkSubmitInput input) async {
     prepared.add(input);
-    return WriteIntent(
-      intentId: 'sports-${prepared.length}',
-      operation: WriteOperation.ygdkSubmit,
-      targetSummary: '合成体育项目 ${input.action.itemId}',
-      resolvedRoute: ConnectionMode.direct,
-      warnings: const ['显式合成数据，仅准备与取消'],
-      expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-      requestDigest: 'synthetic-digest',
-    );
+    throw StateError('只读测试不允许提交阳光打卡');
   }
 }

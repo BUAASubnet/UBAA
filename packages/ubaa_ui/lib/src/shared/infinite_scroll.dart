@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
-import 'loading.dart' show UiReportBusy;
 import '../common/state_panel.dart';
 
 /// 在主列表接近底部时续载，忽略嵌套文本、横向表格和后台导航页。
@@ -70,22 +69,18 @@ class _InfiniteScrollState extends State<InfiniteScroll> {
             if (notification.depth == 0) _consider(notification.metrics);
             return false;
           },
-          // 续载进度交给标题栏状态显示，列表底部不再插入进度行，避免视口跳动。
-          child: UiReportBusy(
-            busy: widget.loading,
-            child: Column(
-              children: [
-                Expanded(child: widget.child),
-                if (!widget.loading && widget.error != null)
-                  Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: UiInlineRetry(
-                      message: widget.error!,
-                      onRetry: widget.onLoadMore,
-                    ),
+          child: Column(
+            children: [
+              Expanded(child: widget.child),
+              if (!widget.loading && widget.error != null)
+                Padding(
+                  padding: const EdgeInsets.all(8),
+                  child: UiInlineRetry(
+                    message: widget.error!,
+                    onRetry: widget.onLoadMore,
                   ),
-              ],
-            ),
+                ),
+            ],
           ),
         ),
       );

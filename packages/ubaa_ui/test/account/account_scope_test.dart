@@ -33,11 +33,8 @@ void main() {
           child: Scaffold(
             body: ProfileView(
               user: null,
-              routePolicy: RoutePolicy.auto,
-              onRoutePolicyChanged: (_) {},
               onLogout: () async {},
               onLogoutAndClearAccount: () async {},
-              activeRoutes: const [ConnectionMode.direct],
               settingsOnly: true,
             ),
           ),

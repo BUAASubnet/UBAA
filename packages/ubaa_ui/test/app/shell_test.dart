@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 void _registerShellTests() {
@@ -21,7 +20,6 @@ void _registerShellTests() {
           captcha: '',
           rememberPassword: false,
           autoLogin: false,
-          routePolicy: RoutePolicy.auto,
           error: null,
           isLoading: false,
           credentialPersistenceAvailable: false,

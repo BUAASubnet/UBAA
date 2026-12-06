@@ -12,8 +12,9 @@ import 'package:ubaa_platform/shared_accounts.dart';
 import '../../../../ubaa_platform/test/support/shared_account_worker.dart'
     show syntheticWindowsMaterials;
 import '../../../../ubaa_platform/test/support/test_tmp.dart';
-import '../../support/bridge/fixtures.dart'
-    show currentBridgeContractVersion, FixtureBridgeAccountScope;
+import 'package:ubaa_app/src/bridge/contract_version.dart';
+
+const currentBridgeContractVersion = supportedBridgeContractVersion;
 
 class FakeBridgeOpaque {
   @override
@@ -35,28 +36,18 @@ class _Agenda extends FakeBridgeOpaque implements BridgeAgendaStore {
   void dispose() {}
 }
 
-class _Control extends FakeBridgeOpaque
-    implements BridgeRequiredRecoveryControl {
-  @override
-  void cancel() {}
-  @override
-  void dispose() {}
-}
-
 class FakeCommandApi extends FakeBridgeOpaque implements RustLibApi {
-  final timeouts = <int>[];
   @override
   dynamic noSuchMethod(Invocation invocation) {
     final name = invocation.memberName.toString();
-    if (name.contains('BridgeSharedAccountCapture'))
+    if (name.contains('BridgeSharedAccountCapture')) {
       return Future<BridgeSharedAccount>.value(_Scope());
-    if (name.contains('BridgeAgendaStoreOpenShared'))
+    }
+    if (name.contains('BridgeAgendaStoreOpenShared')) {
       return Future<BridgeAgendaStore>.value(_Agenda());
-    if (name.contains('BridgeOfflineCacheOpenShared'))
+    }
+    if (name.contains('BridgeOfflineCacheOpenShared')) {
       return Future<BridgeOfflineCache>.value(_Cache());
-    if (name.contains('BridgeRequiredRecoveryControlNew')) {
-      timeouts.add(invocation.namedArguments[#timeoutMillis] as int);
-      return _Control();
     }
     return super.noSuchMethod(invocation);
   }
@@ -143,21 +134,13 @@ class FakeCommandResult extends FakeBridgeOpaque
   Future<bool> authenticationSucceeded() async => false;
   @override
   Future<BridgeCommandResult> registrationSucceeded() async => this;
-  @override
-  Future<BridgeCommandResult> recoveryFailed({
-    required BridgeCommandFailure failure,
-  }) async => FakeCommandResult(failure.name, code: 3);
 }
 
 class FakeCommandAttempt extends FakeBridgeOpaque
     implements BridgeCommandAttempt {
-  FakeCommandAttempt(this.result, {this.recoveryTarget});
+  FakeCommandAttempt(this.result);
   @override
   BridgeCommandResult result;
-  @override
-  BridgeRecoveryFeature? recoveryTarget;
-  @override
-  BridgeConnectionMode? route = BridgeConnectionMode.direct;
 }
 
 class FakeCommand extends FakeBridgeOpaque implements BridgeCommand {
@@ -176,9 +159,6 @@ class FakeCommand extends FakeBridgeOpaque implements BridgeCommand {
     auth: auth,
     schoolCache: false,
     agendaSync: false,
-    recoveryTarget: kind == BridgeCommandClass.schoolWrite
-        ? BridgeRecoveryFeature.signin
-        : null,
   );
   @override
   Future<BridgeCommandInput> inputRequest({
@@ -213,15 +193,15 @@ class FakeCommand extends FakeBridgeOpaque implements BridgeCommand {
   }
 }
 
-class FakeCommandClient extends FakeBridgeOpaque
-    with FixtureBridgeAccountScope {
+class FakeCommandClient extends FakeBridgeOpaque implements BridgeClient {
   FakeCommandClient(this.invoke);
   final Future<BridgeCommandAttempt> Function(int attempt) invoke;
-  int attempts = 0, recoveries = 0, logins = 0, disposals = 0, logouts = 0;
+  int attempts = 0, logins = 0, disposals = 0, logouts = 0;
   final ticketAccounts = <String?>[];
-  final recoveryTicketAccounts = <String?>[];
   @override
   int contractVersion() => currentBridgeContractVersion;
+  @override
+  Stream<BridgeEvent> subscribeEvents() => const Stream<BridgeEvent>.empty();
   @override
   Future<void> bindSharedAccount({
     required BridgeSharedAccount scope,
@@ -242,32 +222,16 @@ class FakeCommandClient extends FakeBridgeOpaque
   Future<BridgeCommandAttempt> executeCachedCommand({
     required BridgeCommand command,
     required String expectedIdentity,
-    required BridgeOfflineCache cache,
+    required String accountId,
+    required String configDir,
+    required List<int> cacheKey,
+    required bool requireCache,
   }) => invoke(++attempts);
   @override
   Future<BridgeCommandAttempt> executeCommandLogout({
     required BridgeCommand command,
     required BridgeSharedAccount scope,
   }) => invoke(++attempts);
-  @override
-  Future<BridgeRouteSettings> routeSettings() async =>
-      const BridgeRouteSettings(
-        defaultPolicy: BridgeRoutePolicy.direct,
-        activeRoutes: [BridgeConnectionMode.direct],
-      );
-  @override
-  Future<BridgeRequiredSession> recoverRequiredSessionControlled({
-    required BridgeRecoveryFeature feature,
-    required BridgeRequiredRecoveryControl control,
-  }) async {
-    recoveries++;
-    recoveryTicketAccounts.add(ticketAccounts.lastOrNull);
-    return const BridgeRequiredSession(
-      route: BridgeConnectionMode.direct,
-      profile: BridgeUserProfile(username: 'synthetic-a'),
-    );
-  }
-
   @override
   Future<void> dispose() async {
     disposals++;

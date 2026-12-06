@@ -174,5 +174,40 @@ class UiError {
   );
 
   @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is UiError &&
+          code == other.code &&
+          title == other.title &&
+          message == other.message &&
+          actionLabel == other.actionLabel &&
+          retryable == other.retryable &&
+          issueId == other.issueId &&
+          kind == other.kind &&
+          resolvedRoute == other.resolvedRoute &&
+          initializationFailure == other.initializationFailure &&
+          authStage == other.authStage &&
+          authReason == other.authReason &&
+          diagnostic == other.diagnostic &&
+          technicalDetail == other.technicalDetail;
+
+  @override
+  int get hashCode => Object.hash(
+    code,
+    title,
+    message,
+    actionLabel,
+    retryable,
+    issueId,
+    kind,
+    resolvedRoute,
+    initializationFailure,
+    authStage,
+    authReason,
+    diagnostic,
+    technicalDetail,
+  );
+
+  @override
   String toString() => 'UiError(${code.wireName}, retryable: $retryable)';
 }

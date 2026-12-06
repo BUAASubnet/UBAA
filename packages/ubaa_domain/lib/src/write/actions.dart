@@ -1,6 +1,6 @@
 import 'package:meta/meta.dart';
 
-import 'intent.dart';
+import 'models.dart';
 
 /// Core 对当前目标写入资格的封闭判定。
 ///

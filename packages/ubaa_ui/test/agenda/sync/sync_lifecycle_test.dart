@@ -269,25 +269,6 @@ void main() {
       isEmpty,
     );
   });
-  testWidgets('有效路线变化撤销旧创建确认', (tester) async {
-    size(tester);
-    final backend = Backend()..result = needsCreation;
-    final service = AgendaService(backend);
-    await service.openAccount('fixture-a');
-    await tester.pumpWidget(app(service));
-    await tester.pumpAndSettle();
-    await openAgendaDataSheet(tester);
-    await tester.tap(find.widgetWithText(FilledButton, '创建云端日程'));
-    await tester.pumpAndSettle();
-    expect(find.text('确认创建'), findsOneWidget);
-    await tester.pumpWidget(app(service, route: ConnectionMode.webvpn));
-    await tester.pumpAndSettle();
-    expect(find.text('确认创建'), findsNothing);
-    expect(backend.calls.map((call) => call.$2), [
-      AgendaSyncAction.pull,
-      AgendaSyncAction.pull,
-    ]);
-  });
   testWidgets('后台合并后回到保留状态的日程页应读取已落库的事项', (tester) async {
     size(tester);
     final backend = Backend()..first = Completer<AgendaSyncReport>();

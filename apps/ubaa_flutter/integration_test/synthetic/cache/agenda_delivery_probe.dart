@@ -3,16 +3,15 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
-import 'package:ubaa_ui/src/features/agenda/view.dart';
 import 'package:ubaa_ui/src/features/agenda/format.dart'
     show agendaTime, campusDate;
+import 'package:ubaa_ui/src/features/agenda/view.dart';
+import 'package:ubaa_ui/ubaa_ui.dart';
 
-import '../../../../../packages/ubaa_app/test/runtime/shared_recovery_probe.dart'
-    show openAccounts;
+import '_bridge_agenda.dart';
 
 /// 真实 FFI、明文日程库与文件写出。只使用独立别名和合成内容。
 Future<void> probeAgendaDelivery(WidgetTester tester, String directory) async {
@@ -23,8 +22,8 @@ Future<void> probeAgendaDelivery(WidgetTester tester, String directory) async {
     retainSession: true,
   );
   final alias = account.account!.id;
-  final backend = await BridgeBackend.open(root.path);
-  final service = backend.agenda;
+  final backend = BridgeAgendaBackend(root.path);
+  final service = AgendaService(backend);
   AgendaTime at(int day, [int hour = 9]) => AgendaTime(
     rfc3339:
         '2026-11-${day.toString().padLeft(2, '0')}T${hour.toString().padLeft(2, '0')}:00:00+08:00',
@@ -49,11 +48,15 @@ Future<void> probeAgendaDelivery(WidgetTester tester, String directory) async {
     ygdkWeekDone: false,
     ygdkTermDone: false,
   );
+  BridgeSharedAccount? scope;
   try {
-    await backend.setDefaultRoutePolicy(RoutePolicy.direct);
-    await backend.bindSharedAccount(
-      await accounts.bindSnapshot((await accounts.capture())!),
+    final binding = await accounts.bindSnapshot((await accounts.capture())!);
+    scope = await BridgeSharedAccount.capture(
+      directory: binding.directory,
+      generation: BigInt.from(binding.generation),
+      retainSession: binding.snapshot.state.canRestore,
     );
+    backend.bindSharedScope(scope);
     await service.openAccount(alias);
     final item = await service.create(
       AgendaDraft(
@@ -75,7 +78,6 @@ Future<void> probeAgendaDelivery(WidgetTester tester, String directory) async {
           body: AgendaView(
             service: service,
             scopeKey: alias,
-            route: ConnectionMode.direct,
             term: 'synthetic',
             display: AgendaDisplayOptions(now: DateTime(2026, 11, 5, 9)),
             onOpenSchool: (_) => fail('合成本机事项不应请求学校'),
@@ -173,6 +175,7 @@ Future<void> probeAgendaDelivery(WidgetTester tester, String directory) async {
   } finally {
     await tester.pumpWidget(const SizedBox());
     await service.dispose();
+    scope?.dispose();
     await backend.dispose();
   }
 }

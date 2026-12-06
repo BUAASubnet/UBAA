@@ -79,7 +79,7 @@ class Files implements BhpanService {
   Future<String> shareLink(String share) async =>
       'https://bhpan.buaa.edu.cn/link/synthetic';
   @override
-  Future<WriteIntent> prepare(BhpanMutation request) async =>
+  Future<BhpanReceipt> execute(BhpanMutation request) async =>
       throw UnimplementedError();
 }
 

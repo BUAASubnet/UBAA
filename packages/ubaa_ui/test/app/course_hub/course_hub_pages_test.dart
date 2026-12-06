@@ -309,7 +309,8 @@ void main() {
     expect(find.text('已交练习'), findsNothing);
     await page([], partial: true);
     expect(find.text('没有待交作业'), findsNothing);
-    expect(find.text('希冀作业未加载完整'), findsOneWidget);
+    expect(find.text('已加载的作业里没有待交项'), findsOneWidget);
+    expect(find.text('希冀作业未加载完整'), findsNothing);
     await tester.tap(find.text('信息'));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('course-hub-judge-judge')));
@@ -351,7 +352,8 @@ void main() {
       ),
     );
     expect(find.text('没有待交作业'), findsNothing);
-    expect(find.textContaining('未加载完整'), findsOneWidget);
+    expect(find.text('已加载的作业里没有待交项'), findsOneWidget);
+    expect(find.textContaining('未加载完整'), findsNothing);
   });
 
   testWidgets('全部作业按课程筛选，未归属项使用来源课程名', (tester) async {
@@ -547,8 +549,8 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('正在更新希冀作业'), findsOneWidget);
-    expect(find.text('SPOC 作业未加载完整'), findsOneWidget);
-    expect(find.text('重试'), findsOneWidget);
+    expect(find.text('SPOC 作业未加载完整'), findsNothing);
+    expect(find.text('重试'), findsNothing);
     expect(find.text('没有待交作业'), findsNothing);
     expect(find.text('已加载的作业里没有待交项'), findsOneWidget);
   });

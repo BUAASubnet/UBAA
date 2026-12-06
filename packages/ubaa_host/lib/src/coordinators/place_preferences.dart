@@ -64,6 +64,7 @@ final class HostPlacePreferences {
       if (!UiPlaceKeys.all.contains(key)) return;
       _values = {..._values, key: value};
       _pendingEdits[key] = (value: value, revision: ++_editRevision);
+      if (!_isDisposed()) _onChanged();
       // 迁移和保存共用存储队列，保存只提交显式选择。
       await _migration();
       owner.checkCurrent();

@@ -1,5 +1,4 @@
 import 'models.dart';
-import '../write/intent.dart';
 
 abstract interface class BhpanService {
   Future<BhpanDownloadReceipt> download(
@@ -22,7 +21,7 @@ abstract interface class BhpanService {
   Future<String> suggestName(String parent, String name);
   Future<List<BhpanShare>> shares({String? item});
   Future<String> shareLink(String share);
-  Future<WriteIntent> prepare(BhpanMutation request);
+  Future<BhpanReceipt> execute(BhpanMutation request);
 }
 
 abstract interface class BhpanProvider {

@@ -39,13 +39,10 @@ void _registerFeatureRenderingTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
-          activeRoutes: const <ConnectionMode>[ConnectionMode.direct],
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onLogout: () async {},
           onLogoutAndClearAccount: () async => clearedAccount = true,
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -62,7 +59,8 @@ void _registerFeatureRenderingTests() {
     expect(find.byTooltip('返回'), findsNothing);
     await openUtility(tester, '设置');
     await tester.pumpAndSettle();
-    expect(find.text('直连'), findsWidgets);
+    expect(find.text('直连'), findsNothing);
+    expect(find.text('连接模式'), findsNothing);
     await tester.scrollUntilVisible(
       find.text('退出并清除本机数据'),
       200,
@@ -157,43 +155,28 @@ void _registerFeatureInputTests() {
               : const <FeatureDetail>[],
         ),
     };
-    var prepareCalls = 0;
-    var commitCalls = 0;
+    var submitCalls = 0;
+    var completedCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareCgyySubmitWrite: (input) async {
-            prepareCalls++;
+          onSubmitCgyy: (input) async {
+            submitCalls++;
             expect(input.actions.first.venueSiteId, 3);
             expect(input.actions.first.reservationDate, '2026-09-03');
             expect(input.actions.map((action) => action.spaceId), <int>[4, 4]);
             expect(input.actions.map((action) => action.timeId), <int>[5, 6]);
             expect(input.phone, 'phone-placeholder');
             expect(input.purposeType, 2);
-            return WriteIntent(
-              intentId: 'cgyy-reserve-1',
-              operation: WriteOperation.cgyySubmitReservation,
-              targetSummary: '提交研讨室预约',
-              resolvedRoute: ConnectionMode.direct,
-              warnings: const <String>['如需验证码，材料只在本次操作内使用'],
-              expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-              requestDigest: 'digest',
-            );
-          },
-          onCommitWrite: (intentId) async {
-            commitCalls++;
-            expect(intentId, 'cgyy-reserve-1');
-            return const WriteCommitResult(
+            return const ActionResult(
               operation: WriteOperation.cgyySubmitReservation,
               success: true,
               message: '研讨室预约结果已提交，请刷新订单确认',
-              outcomeUnknown: false,
               cgyyReceipt: CgyyReservationReceipt(
                 orderId: 42,
                 venueSiteId: 3,
@@ -202,13 +185,9 @@ void _registerFeatureInputTests() {
               ),
             );
           },
-          onVerifyCgyyReceipt: (receipt) async {
-            expect(receipt.orderId, 42);
-            return true;
-          },
+          onWriteCompleted: (_, __) async => completedCalls++,
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -225,8 +204,8 @@ void _registerFeatureInputTests() {
     await fixtureFillCgyyForm(tester, joiners: '合成参与人');
     await tester.tap(find.text('提交预约'));
     await tester.pumpAndSettle();
-    expect(prepareCalls, 1);
-    expect(commitCalls, 1);
+    expect(submitCalls, 1);
+    expect(completedCalls, 1);
     expect(find.text('研讨室预约结果已提交，请刷新订单确认'), findsOneWidget);
   });
 
@@ -264,10 +243,9 @@ void _registerFeatureInputTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareYgdkSubmitWrite: (input) async {
+          onSubmitYgdk: (input) async {
             prepareCalls++;
             expect(identical(input.action, expectedAction), isTrue);
             expect(input.action.classifyId, 31);
@@ -275,14 +253,12 @@ void _registerFeatureInputTests() {
             expect(input.startTime, '2026-09-01 08:00');
             expect(input.endTime, '2026-09-01 09:00');
             expect(input.photo.fileName, 'photo-placeholder.png');
-            return WriteIntent(
-              intentId: 'ygdk-1',
+            commitCalls++;
+            return const ActionResult(
               operation: WriteOperation.ygdkSubmit,
-              targetSummary: '提交阳光打卡',
-              resolvedRoute: ConnectionMode.direct,
-              warnings: const <String>['提交后请刷新记录确认'],
-              expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-              requestDigest: 'ygdk-digest',
+              success: true,
+              message: '阳光打卡结果已提交，请刷新记录确认',
+              ygdkReceipt: YgdkSubmitReceipt(recordId: 41),
             );
           },
           onPickYgdkPhoto: () async => YgdkPhotoInput(
@@ -293,26 +269,9 @@ void _registerFeatureInputTests() {
             fileName: 'photo-placeholder.png',
             mimeType: 'image/png',
           ),
-          onCommitWrite: (intentId) async {
-            commitCalls++;
-            expect(intentId, 'ygdk-1');
-            return const WriteCommitResult(
-              operation: WriteOperation.ygdkSubmit,
-              success: true,
-              message: '阳光打卡结果已提交，请刷新记录确认',
-              outcomeUnknown: false,
-              resolvedRoute: ConnectionMode.direct,
-              ygdkReceipt: YgdkSubmitReceipt(recordId: 41),
-            );
-          },
-          onDiscardWriteIntent: (_) async {},
-          onRefreshYgdkAfterWrite: ({required expectedRoute}) async {
-            ygdkRefreshCalls++;
-            expect(expectedRoute, ConnectionMode.direct);
-          },
+          onWriteCompleted: (_, __) async => ygdkRefreshCalls++,
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -382,20 +341,15 @@ void _registerFeatureInputTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareYgdkSubmitWrite: (_) async {
+          onSubmitYgdk: (_) async {
             prepareCalls++;
-            throw StateError('不应进入 prepare');
+            throw StateError('不应提交');
           },
           onPickYgdkPhoto: fixtureValidYgdkPhoto,
-          onCommitWrite: (_) async => throw StateError('不应进入 commit'),
-          onRefreshYgdkAfterWrite: ({required expectedRoute}) async {},
-          onDiscardWriteIntent: (_) async {},
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -454,10 +408,9 @@ void _registerFeatureInputTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareLibbookReserve: (action) async {
+          onReserveLibbook: (action) async {
             prepareCalls++;
             expect(identical(action, expectedAction), isTrue);
             expect(action.areaId, 'area-authority');
@@ -467,31 +420,15 @@ void _registerFeatureInputTests() {
             expect(action.startTime, '10:00');
             expect(action.endTime, '12:00');
             expect(action.eligibility, ActionEligibility.allowed);
-            return WriteIntent(
-              intentId: 'reserve-seat-authority',
-              operation: WriteOperation.libbookReserve,
-              targetSummary:
-                  'area-authority / seat-authority / 2026-09-02 '
-                  'segment-authority',
-              resolvedRoute: ConnectionMode.direct,
-              warnings: const <String>['请确认座位、日期和时段'],
-              expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-              requestDigest: 'digest',
-            );
-          },
-          onCommitWrite: (intentId) async {
             commitCalls++;
-            expect(intentId, 'reserve-seat-authority');
-            return const WriteCommitResult(
+            return const ActionResult(
               operation: WriteOperation.libbookReserve,
               success: true,
               message: '预约结果已提交，请刷新预约记录确认',
-              outcomeUnknown: false,
             );
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -529,12 +466,10 @@ void _registerFeatureCollectionTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -585,12 +520,10 @@ void _registerFeatureCollectionTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -641,7 +574,6 @@ void _registerFeatureCollectionTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
           onFeatureQuery: (feature, query) async {
@@ -650,7 +582,6 @@ void _registerFeatureCollectionTests() {
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -689,13 +620,11 @@ void _registerFeatureCollectionTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async => retryCalls++,
           onFeatureQuery: onQuery,
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -731,13 +660,11 @@ void _registerFeatureCollectionTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async => retryCalls++,
           onFeatureQuery: onQuery,
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );

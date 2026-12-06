@@ -175,7 +175,7 @@ void main() {
     expect(feed.error, isNull);
   });
 
-  test('路线变化或重复页不能并入原列表', () {
+  test('重复页不能并入原列表', () {
     final feed = PagedResults();
     const query = FeatureQuery(view: FeatureQueryView.cgyyOrders);
     final first = page(1, [1, 2]);
@@ -183,14 +183,6 @@ void main() {
     final next = feed.begin(first, query)!;
     final merged = feed.accept(page(1, [1, 2]), next);
     expect(merged.details.length, 2);
-    expect(feed.error, isNotNull);
-    feed.reset();
-    feed.accept(first, query);
-    feed.begin(first, query);
-    expect(
-      feed.accept(page(2, [3], route: ConnectionMode.webvpn), next).details,
-      isEmpty,
-    );
     expect(feed.error, isNotNull);
   });
 }

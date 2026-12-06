@@ -3,16 +3,15 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/src/features/agenda/view.dart';
-import 'package:ubaa_ui/src/features/agenda/list_content.dart'
-    show AgendaEntryTile;
 import 'package:ubaa_ui/src/features/agenda/format.dart'
     show agendaTime, campusDate;
+import 'package:ubaa_ui/src/features/agenda/list_content.dart'
+    show AgendaEntryTile;
+import 'package:ubaa_ui/src/features/agenda/view.dart';
 
-import '../../../../../packages/ubaa_app/test/runtime/shared_recovery_probe.dart'
-    show openAccounts;
+import '_bridge_agenda.dart';
 
 /// 通过真实编辑器和 FFI 验证系列平移保留单次删除。
 Future<void> probeAgendaRepeat(WidgetTester tester, String directory) async {
@@ -25,8 +24,8 @@ Future<void> probeAgendaRepeat(WidgetTester tester, String directory) async {
       retainSession: true,
     );
     final alias = account.account!.id;
-    final backend = await BridgeBackend.open(root.path);
-    final service = backend.agenda;
+    final backend = BridgeAgendaBackend(root.path);
+    final service = AgendaService(backend);
     AgendaTime at(int day, [int hour = 9]) => AgendaTime(
       rfc3339:
           '2026-11-${day.toString().padLeft(2, '0')}T${hour.toString().padLeft(2, '0')}:00:00+08:00',
@@ -44,11 +43,15 @@ Future<void> probeAgendaRepeat(WidgetTester tester, String directory) async {
       ygdkTermDone: false,
     );
     final label = scope == AgendaEditScope.all ? '全部' : '此次及以后';
+    BridgeSharedAccount? sharedScope;
     try {
-      await backend.setDefaultRoutePolicy(RoutePolicy.direct);
-      await backend.bindSharedAccount(
-        await accounts.bindSnapshot((await accounts.capture())!),
+      final binding = await accounts.bindSnapshot((await accounts.capture())!);
+      sharedScope = await BridgeSharedAccount.capture(
+        directory: binding.directory,
+        generation: BigInt.from(binding.generation),
+        retainSession: binding.snapshot.state.canRestore,
       );
+      backend.bindSharedScope(sharedScope);
       await service.openAccount(alias);
       final item = await service.create(
         AgendaDraft(
@@ -82,7 +85,6 @@ Future<void> probeAgendaRepeat(WidgetTester tester, String directory) async {
             body: AgendaView(
               service: service,
               scopeKey: alias,
-              route: ConnectionMode.direct,
               term: 'synthetic',
               display: AgendaDisplayOptions(now: DateTime(2026, 11, 5, 9)),
               onOpenSchool: (_) => fail('本机编辑不读取学校'),
@@ -123,9 +125,9 @@ Future<void> probeAgendaRepeat(WidgetTester tester, String directory) async {
       await tester.pumpAndSettle();
       final day = scope == AgendaEditScope.all ? 6 : 7;
       for (final field in ['start', 'end']) {
-        final target = find.byKey(ValueKey('agenda-$field-date'));
-        await tester.ensureVisible(target);
-        await tester.tap(target);
+        final dateTarget = find.byKey(ValueKey('agenda-$field-date'));
+        await tester.ensureVisible(dateTarget);
+        await tester.tap(dateTarget);
         await tester.pumpAndSettle();
         final dialog = find.byType(DatePickerDialog);
         await tester.tap(
@@ -166,6 +168,8 @@ Future<void> probeAgendaRepeat(WidgetTester tester, String directory) async {
       expect(moved!.exdates.single.rfc3339, at(9).rfc3339);
     } finally {
       await tester.pumpWidget(const SizedBox());
+      await service.dispose();
+      sharedScope?.dispose();
       await backend.dispose();
     }
   }

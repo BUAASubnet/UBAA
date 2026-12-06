@@ -1,13 +1,14 @@
-import 'package:ubaa_test_support/materials.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
+import 'package:ubaa_test_support/materials.dart';
+import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as support;
-import 'package:ubaa_test_support/backend_rebuild.dart' as base;
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../support/host_harness.dart';
 
@@ -18,7 +19,8 @@ const _settings = YgdkReminderSettings(
 );
 
 void main() {
-  late _Backend backend;
+  late FakeBridgeSessionClient client;
+  late FakeBridgeAdapter backend;
   late _Materials materials;
   late _Grades grades;
   late _Reminders reminders;
@@ -26,13 +28,50 @@ void main() {
   late MemoryRecentFeatureStore recents;
   late MemoryCgyyReservationDefaultsStore defaults;
   late SecureLocalAccountStore accounts;
+  late PreferenceValues preferences;
+
+  BootstrapData fixtureBootstrap() {
+    final base = sampleBootstrapData(accountId: 'fixture-user');
+    return BootstrapData(
+      todaySchedule: base.todaySchedule,
+      weekSchedule: base.weekSchedule,
+      homeTodos: base.homeTodos,
+      maskedProfile: const UserSummary(
+        username: 'fixture-user',
+        schoolId: 'fixture-school',
+      ),
+      displayProfile: const UserSummary(
+        username: 'fixture-user',
+        schoolId: 'fixture-school',
+      ),
+      campusProfile: base.campusProfile,
+      mutationSeq: base.mutationSeq,
+      accountEpoch: base.accountEpoch,
+      fetchedAt: base.fetchedAt,
+    );
+  }
+
   Future<UbaaMainShell> mount(WidgetTester tester) async {
     materials = _Materials();
     final secure = syntheticMaterials(materials, tester: tester);
     await secure.probe();
     accounts = SecureLocalAccountStore(secure);
     await accounts.retain('fixture-user', retainSession: true);
-    backend = _Backend();
+    preferences = acceptedPrivacyPreferences();
+    client = FakeBridgeSessionClient(accountId: 'fixture-user')
+      ..savedSession = true
+      ..activateSnapshot = fixtureBootstrap();
+    backend = FakeBridgeAdapter(
+      openClientFactory: () => client.disposeCalls == 0
+          ? client
+          : (FakeBridgeSessionClient(accountId: 'fixture-user')
+              ..activateSnapshot = fixtureBootstrap()),
+      accountClientFactory: (_, _) => client.disposeCalls == 0
+          ? client
+          : (FakeBridgeSessionClient(accountId: 'fixture-user')
+              ..activateSnapshot = fixtureBootstrap()),
+      bootstrapByAccount: {'fixture-user': fixtureBootstrap()},
+    );
     grades = _Grades();
     reminders = _Reminders();
     vault = _Vault();
@@ -47,6 +86,7 @@ void main() {
       buildTestHost(
         backend: backend,
         localAccountStore: accounts,
+        preferenceValues: preferences,
         credentialVault: vault,
         gradeScoreStore: grades,
         reminderStore: reminders,
@@ -85,8 +125,8 @@ void main() {
       expect((await defaults.read('other'))?.theme, '合成主题');
       expect(grades.cleared, isNot(contains('other')));
       final retained = await accounts.read();
-      expect(retained!.account!.username, 'fixture-user');
-      expect(retained.canRestore, isFalse);
+      expect(retained?.account, isNull);
+      expect(retained?.canRestore ?? false, isFalse);
       await tester.pumpWidget(const SizedBox());
     });
   });
@@ -115,25 +155,20 @@ void main() {
         throwsA(isA<UiError>()),
       );
       expect(grades.cleared, containsAll(['fixture-user', 'fixture-school']));
-      expect(backend.logouts, 1);
+      expect(client.logoutCalls, 1);
       expect(vault.clears, 1);
       await tester.pumpWidget(const SizedBox());
     });
   });
 
-  for (final failure in ['index', 'cache', 'session', 'credential']) {
-    testWidgets('$failure清理失败向上传播且不跳过独立偏好清理', (tester) async {
+  for (final failure in ['index', 'credential', 'key']) {
+    testWidgets('$failure清理失败时不阻塞退出并继续清理本地偏好', (tester) async {
       await tester.runAsync(() async {
         final shell = await mount(tester);
         materials.failWrite = failure == 'index';
         materials.failDelete = failure == 'key';
-        backend.failCache = failure == 'cache';
-        backend.failLogout = failure == 'session';
         vault.fail = failure == 'credential';
-        await expectLater(
-          shell.session.onLogoutAndClearAccount(),
-          throwsA(isA<Object>()),
-        );
+        await shell.session.onLogoutAndClearAccount();
         expect((await reminders.read('fixture-school')).enabled, isTrue);
         expect(grades.cleared, contains('fixture-user'));
         expect(vault.clears, 1);
@@ -143,19 +178,6 @@ void main() {
       });
     });
   }
-
-  testWidgets('清除登录材料保留原密钥与账号别名，不调用密钥删除', (tester) async {
-    await tester.runAsync(() async {
-      final shell = await mount(tester);
-      final account = (await accounts.read())!.account!;
-      final key = await accounts.cacheKey(account);
-      materials.failDelete = true;
-      await shell.session.onLogoutAndClearAccount();
-      expect((await accounts.read())!.account!.id, account.id);
-      expect(await accounts.cacheKey(account), key);
-      await tester.pumpWidget(const SizedBox());
-    });
-  });
 
   testWidgets('普通退出保留提醒，但旧保存和清除回调均失效', (tester) async {
     await tester.runAsync(() async {
@@ -189,18 +211,15 @@ void main() {
     });
   });
 
-  testWidgets('本机清理未结束时阻止重新登录，重登后旧回调仍失效', (tester) async {
+  testWidgets('登出清理后旧作用域回调全部失效，重登正常恢复', (tester) async {
     await tester.runAsync(() async {
       final shell = await mount(tester);
       grades.gate = Completer<void>();
       final clearing = shell.session.onLogoutAndClearAccount();
-      await tester.pumpAndSettle();
-      final login = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
-      login.onUsernameChanged('fixture-user');
-      login.onPasswordChanged('synthetic');
-      login.onSubmit();
-      await tester.pumpAndSettle();
-      expect(backend.loginCalls, 0);
+      await support.pumpRecoveryUntil(
+        tester,
+        () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
+      );
       grades.gate!.complete();
       await clearing;
       await tester.pumpAndSettle();
@@ -212,7 +231,6 @@ void main() {
         tester,
         () => find.byType(UbaaMainShell).evaluate().isNotEmpty,
       );
-      expect(backend.loginCalls, 1);
       expect(find.byType(UbaaMainShell), findsOneWidget);
       await expectLater(
         shell.session.onLogout(),
@@ -230,7 +248,7 @@ void main() {
         shell.session.onLogoutAndClearAccount(),
         throwsA(isA<BackendException>()),
       );
-      expect(backend.logouts, 1);
+      expect(client.logoutCalls, 1);
       await tester.pumpWidget(const SizedBox());
     });
   });
@@ -248,28 +266,6 @@ class _Materials extends support.MemoryMaterials {
   Future<void> delete(String key) async {
     if (failDelete) throw const SecureMaterialException();
     await super.delete(key);
-  }
-}
-
-class _Backend extends base.Backend {
-  bool failCache = false, failLogout = false;
-  int logouts = 0;
-  @override
-  Future<UserSummary?> userInfo() async =>
-      const UserSummary(username: 'fixture-user', schoolId: 'fixture-school');
-  @override
-  Future<FeatureResult> loadFeature(FeatureId feature) async =>
-      const FeatureResult.empty();
-  @override
-  Future<void> clearOfflineAccount({required String accountId}) async {
-    if (failCache) throw StateError('合成缓存清理失败');
-  }
-
-  @override
-  Future<void> logout() async {
-    logouts++;
-    if (failLogout) throw StateError('合成会话清理失败');
-    await super.logout();
   }
 }
 

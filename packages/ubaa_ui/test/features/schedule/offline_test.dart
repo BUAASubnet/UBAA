@@ -47,7 +47,6 @@ void main() {
                       ? snapshot
                       : FeatureSnapshot(feature: feature),
               },
-              routePolicy: RoutePolicy.direct,
               scheduleAccess: ScheduleDetailAccess(
                 loadWeeks: (_, _) async => const FeatureResult.empty(),
               ),
@@ -277,7 +276,6 @@ void main() {
                       ? snapshot
                       : FeatureSnapshot(feature: feature),
               },
-              routePolicy: RoutePolicy.direct,
               scheduleAccess: ScheduleDetailAccess(
                 loadWeeks: (term, _) async => FeatureResult.success(
                   details: details(
@@ -401,7 +399,6 @@ Future<void> _show(
                   ? snapshot
                   : FeatureSnapshot(feature: feature),
           },
-          routePolicy: RoutePolicy.direct,
           scheduleAccess: ScheduleDetailAccess(
             loadTerms: loadTerms,
             loadWeeks: (term, _) async => FeatureResult.success(

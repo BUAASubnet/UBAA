@@ -145,7 +145,6 @@ Future<void> mount(
           snapshots: {
             for (final f in FeatureId.values) f: FeatureSnapshot(feature: f),
           },
-          routePolicy: RoutePolicy.direct,
           cacheAccountId: id,
           onReadCacheUsage:
               onRead ??

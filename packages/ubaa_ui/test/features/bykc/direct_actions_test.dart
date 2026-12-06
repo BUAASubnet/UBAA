@@ -67,7 +67,7 @@ void main() {
 
   for (final chosen in [false, true]) {
     testWidgets('${chosen ? '已选' : '可选'}列表按钮直接提交一次且不触发卡片导航', (tester) async {
-      final gate = Completer<WriteCommitResult>();
+      final gate = Completer<ActionResult>();
       final state = await mount(
         tester,
         chosen: chosen,
@@ -96,7 +96,7 @@ void main() {
       expect(state.commits, 1);
       gate.complete(result(state.operation));
       await tester.pumpAndSettle();
-      expect(state.readbacks, 1);
+      expect(state.queries.length, before + 1);
       expect(find.widgetWithText(AppBar, FeatureId.bykc.title), findsOneWidget);
       expect(state.commits, 1);
     });
@@ -105,16 +105,19 @@ void main() {
     testWidgets('列表选课${unknown ? '结果未知' : '失败'}保留页面且不自动重试', (tester) async {
       final state = await mount(
         tester,
-        commit: () async => result(
-          WriteOperation.bykcSelectCourse,
-          success: false,
-          unknown: unknown,
-        ),
+        commit: () async => unknown
+            ? throw const UiError(
+                code: UbaaErrorCode.outcomeUnknown,
+                title: '结果待核对',
+                message: '请勿重复提交',
+              )
+            : result(WriteOperation.bykcSelectCourse, success: false),
       );
+      final before = state.queries.length;
       await tester.tap(actionButton('选课'));
       await tester.pumpAndSettle();
       expect(state.commits, 1);
-      expect(state.readbacks, unknown ? 1 : 0);
+      expect(state.queries.length, before);
       expect(find.widgetWithText(AppBar, FeatureId.bykc.title), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       expect(state.commits, 1);
@@ -138,17 +141,12 @@ void main() {
   });
 }
 
-WriteCommitResult result(
-  WriteOperation operation, {
-  bool success = true,
-  bool unknown = false,
-}) => WriteCommitResult(
-  operation: operation,
-  success: success,
-  outcomeUnknown: unknown,
-  message: success ? '操作成功' : '操作未完成',
-  resolvedRoute: ConnectionMode.direct,
-);
+ActionResult result(WriteOperation operation, {bool success = true}) =>
+    ActionResult(
+      operation: operation,
+      success: success,
+      message: success ? '操作成功' : '操作未完成',
+    );
 
 class Scenario {
   Scenario(this.chosen, this.allowed);
@@ -217,7 +215,7 @@ Future<Scenario> mount(
   bool chosen = false,
   bool allowed = true,
   AgendaAccess agenda = const AgendaAccess(),
-  required Future<WriteCommitResult> Function() commit,
+  required Future<ActionResult> Function() commit,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(1100, 1200);
@@ -233,7 +231,6 @@ Future<Scenario> mount(
           return coordinatedShell(
             user: const UserSummary(username: 'synthetic'),
             agenda: agenda,
-            routePolicy: RoutePolicy.direct,
             snapshots: {
               for (final feature in FeatureId.values)
                 feature: feature == FeatureId.bykc
@@ -247,29 +244,16 @@ Future<Scenario> mount(
               state.revision++;
               update(() => state.snapshot = state.make(query));
             },
-            onPrepareBykcWrite: (operation, id) async {
+            onBykcCourseAction: (operation, id) {
               state.targets.add((operation, id));
-              return WriteIntent(
-                intentId: 'synthetic-intent',
-                operation: operation,
-                targetSummary: '合成课程',
-                resolvedRoute: ConnectionMode.direct,
-                warnings: const [],
-                expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-                requestDigest: 'synthetic',
-              );
-            },
-            onCommitWrite: (_) {
               state.commits++;
               return commit();
             },
-            onWriteSuccess: (_, __) async {
+            onWriteCompleted: (_, __) async {
               state.readbacks++;
             },
-            onDiscardWriteIntent: (_) async {},
             onLogout: () async {},
             onLogoutAndClearAccount: () async {},
-            onRoutePolicyChanged: (_) {},
           );
         },
       ),

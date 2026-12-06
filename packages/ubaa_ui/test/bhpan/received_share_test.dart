@@ -41,7 +41,7 @@ class ReceivedFiles extends Files {
 Future<void> openReceived(
   WidgetTester tester,
   ReceivedFiles files, {
-  Future<WriteOutcome?> Function(BhpanMutation, [BhpanWriteStyle])? run,
+  Future<ActionResult?> Function(BhpanMutation, [BhpanWriteStyle])? run,
 }) async {
   tester.view.physicalSize = const Size(1000, 1000);
   tester.view.devicePixelRatio = 1;
@@ -171,15 +171,10 @@ void main() {
       files,
       run: (request, [_ = const BhpanWriteStyle()]) async {
         mutations.add(request);
-        return const WriteOutcome(
+        return const ActionResult(
           operation: WriteOperation.bhpan,
+          success: true,
           message: '已另存',
-          result: WriteCommitResult(
-            operation: WriteOperation.bhpan,
-            success: true,
-            outcomeUnknown: false,
-            message: '已另存',
-          ),
         );
       },
     );

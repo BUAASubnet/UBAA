@@ -12,6 +12,12 @@ Widget createInspectionApp({
     failingReads: failingReads,
     beforeRead: beforeRead,
   ),
+  localAccountStore: MemoryLocalAccountStore(
+    initialAccount: const LocalAccount(
+      id: '2020000099',
+      username: '2020000099',
+    ),
+  ),
   credentialVault: MemoryCredentialVault(),
   media: UbaaHostMedia(
     permissionGateway: MemoryPermissionGateway(

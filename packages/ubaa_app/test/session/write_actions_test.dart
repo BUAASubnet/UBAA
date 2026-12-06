@@ -1,0 +1,128 @@
+import 'dart:typed_data';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
+void main() {
+  test(
+    '直接写操作直连 Bridge 执行并触发对应槽位轻量刷新（无 WriteIntent / OutcomeUnknown）',
+    () async {
+      final client = FakeBridgeSessionClient(accountId: 'writer')
+        ..remoteCoreData[CoreSlotId.bykcChosen] = const FeatureResult.success(
+          summary: '已选 1 门',
+        );
+      final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
+      final accounts = MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id-w', username: 'writer'),
+      );
+      final session = AppSession(
+        configDir: '/tmp/ubaa-writes',
+        bridge: adapter,
+        localAccountStore: accounts,
+      );
+      addTearDown(session.dispose);
+
+      await session.bootstrap(triggerStartupRevalidation: false);
+
+      final bykcRes = await session.bykcSelectCourse(
+        const BykcSelectAction(
+          courseId: 42,
+          eligibility: ActionEligibility.allowed,
+        ),
+      );
+      expect(bykcRes.success, isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(client.writeOperations, contains(WriteOperation.bykcSelectCourse));
+      expect(client.fetchedCoreSlots, contains(CoreSlotId.bykcChosen));
+
+      final scan = await session.prepareSigninScan();
+      final qr = session.parseSigninScanQr('raw-qr');
+      expect(qr.courseId, '1');
+      final scanRes = await scan.commit('raw-qr');
+      expect(scanRes.operation, WriteOperation.signinCommitScan);
+      expect(scanRes.success, isTrue);
+
+      final ygdkRes = await session.ygdkSubmit(
+        YgdkSubmitInput(
+          action: const YgdkSubmitAction(
+            classifyId: 1,
+            itemId: 2,
+            eligibility: ActionEligibility.allowed,
+          ),
+          startTime: '2026-09-21 08:00',
+          endTime: '2026-09-21 08:30',
+          place: '沙河操场',
+          shareToSquare: false,
+          photo: YgdkPhotoInput(
+            bytes: Uint8List.fromList(<int>[1, 2, 3, 4]),
+            fileName: 'run.jpg',
+            mimeType: 'image/jpeg',
+          ),
+        ),
+      );
+      expect(ygdkRes.operation, WriteOperation.ygdkSubmit);
+      expect(ygdkRes.success, isTrue);
+
+      final cgyyRes = await session.cgyySubmitReservation(
+        const CgyySubmitInput(
+          actions: <CgyyReserveAction>[
+            CgyyReserveAction(
+              venueSiteId: 10,
+              reservationDate: '2026-09-21',
+              spaceId: 20,
+              timeId: 30,
+              venueSpaceGroupId: null,
+              timeOrdinal: 1,
+              eligibility: ActionEligibility.allowed,
+            ),
+          ],
+          phone: '10000000000',
+          theme: '小组讨论',
+          purposeType: 1,
+          joinerNum: 3,
+          activityContent: '课程研讨',
+          joiners: '张三',
+          isPhilosophySocialSciences: false,
+          isOffSchoolJoiner: false,
+        ),
+      );
+      expect(cgyyRes.operation, WriteOperation.cgyySubmitReservation);
+      expect(cgyyRes.success, isTrue);
+    },
+  );
+
+  test('直接写操作透传 Bridge 异常为 BackendException 且不自动重试', () async {
+    var attempts = 0;
+    final client = FakeBridgeSessionClient(accountId: 'writer')
+      ..onWrite = (op) async {
+        attempts++;
+        throw const BackendException(UbaaErrorCode.networkError);
+      };
+    final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(id: 'id-w2', username: 'writer'),
+    );
+    final session = AppSession(
+      configDir: '/tmp/ubaa-write-fail',
+      bridge: adapter,
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+
+    await session.bootstrap(triggerStartupRevalidation: false);
+    await expectLater(
+      session.libraryLoanRenew('loan-1'),
+      throwsA(
+        isA<BackendException>().having(
+          (e) => e.code,
+          'code',
+          UbaaErrorCode.networkError,
+        ),
+      ),
+    );
+    expect(attempts, 1);
+  });
+}

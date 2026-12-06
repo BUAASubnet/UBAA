@@ -25,6 +25,5 @@ export 'common/error_card.dart'
         uiShowDiagnosticsDialog,
         uiErrorDetailsAction;
 export 'features/cgyy/lock_display.dart' show UbaaCgyyLockDisplayView;
-export 'write/confirmation.dart' show WriteConfirmationView;
 
 export 'features/agenda/format.dart' show AgendaAccess;

@@ -2,27 +2,24 @@ import 'dart:async';
 
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
+import '../synthetic_bridge.dart';
 
 part 'data.dart';
 
 /// 仅供原生测试的合成数据，不访问FRB、网络或真实账号。
-class CourseworkBackend
-    implements
-        UbaaBackend,
-        FeatureQueryBackend,
-        RouteSettingsBackend,
-        SigninWriteBackend,
-        EvaluationWriteBackend,
-        EvaluationSubmissionReadbackBackend {
-  CourseworkBackend({this.state = 'normal'});
+class CourseworkBackend extends SyntheticBridgeBackend {
+  CourseworkBackend({this.state = 'normal'}) {
+    signedIn = false;
+  }
+
   final String state;
-  bool signedIn = false;
   final reads = <(FeatureId, FeatureQuery)>[];
   final _defaultReads = <bool>[];
   final preparedSignin = <String>[];
   final preparedEvaluation = <List<EvaluationSubmitTarget>>[];
   final discarded = <String>[];
-  int commitCalls = 0;
   bool _holdNext = false;
   Completer<void>? _pendingRead;
   void holdNextRead() {
@@ -35,33 +32,16 @@ class CourseworkBackend
   }
 
   bool get hasPendingRead => _pendingRead != null && !_pendingRead!.isCompleted;
-  @override
-  Future<AuthStatus> authStatus() async =>
-      signedIn ? AuthStatus.signedIn : AuthStatus.signedOut;
+
   @override
   Future<UserSummary?> userInfo() async => signedIn
       ? const UserSummary(username: 'coursework-fixture', displayName: '合成作业同学')
       : null;
-  @override
-  Future<void> prepareLogin(RoutePolicy policy) async {}
-  @override
-  Future<void> login(LoginInput input) async {
-    signedIn = true;
-  }
 
-  @override
-  Future<void> logout() async {
-    signedIn = false;
-  }
-
-  @override
-  Future<BackendRouteSettings> routeSettings() async => BackendRouteSettings(
-    defaultPolicy: RoutePolicy.auto,
-    activeRoutes: signedIn ? [ConnectionMode.direct] : [],
-  );
   @override
   Future<FeatureResult> loadFeature(FeatureId feature) =>
       _read(feature, const FeatureQuery(), defaultRead: true);
+
   @override
   Future<FeatureResult> loadFeatureQuery(
     FeatureId feature,
@@ -104,40 +84,18 @@ class CourseworkBackend
   }
 
   @override
-  Future<FeatureResult> loadEvaluationOnRoute({
-    required ConnectionMode route,
-  }) => loadFeature(FeatureId.evaluation);
-  @override
-  Future<WriteIntent> prepareSigninPerform({required String courseId}) async {
-    preparedSignin.add(courseId);
-    return _intent(WriteOperation.signinPerform, courseId);
+  Future<SigninScanHandle> handlePrepareSigninScan() async {
+    preparedSignin.add('1');
+    return FakeSigninScanHandle(
+      onCommit: (_) async => throw StateError('本测试不允许提交写入'),
+    );
   }
 
   @override
-  Future<WriteIntent> prepareEvaluationSubmitCourses(
+  Future<ActionResult> handleEvaluationSubmitCourses(
     List<EvaluationSubmitTarget> targets,
   ) async {
     preparedEvaluation.add(List.unmodifiable(targets));
-    return _intent(WriteOperation.evaluationSubmitCourses, '合成评教目标');
-  }
-
-  WriteIntent _intent(WriteOperation operation, String summary) => WriteIntent(
-    intentId:
-        'coursework-${preparedSignin.length}-${preparedEvaluation.length}',
-    operation: operation,
-    targetSummary: summary,
-    resolvedRoute: ConnectionMode.direct,
-    warnings: const ['合成测试仅准备与取消，不提交'],
-    expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-    requestDigest: 'synthetic-digest',
-  );
-  @override
-  Future<void> discardWriteIntent(String intentId) async {
-    discarded.add(intentId);
-  }
-
-  @override
-  Future<WriteCommitResult> commitWrite(String intentId) async {
     commitCalls++;
     throw StateError('本测试不允许提交写入');
   }

@@ -443,7 +443,7 @@ class _BhpanViewState extends State<BhpanView> {
     );
   }
 
-  Future<WriteOutcome?> _mutate(
+  Future<ActionResult?> _mutate(
     BhpanMutation request, [
     BhpanWriteStyle style = const BhpanWriteStyle(),
     bool rethrowErrors = false,
@@ -458,7 +458,7 @@ class _BhpanViewState extends State<BhpanView> {
       final result = await run(request, style);
       if (!_current(generation) || result == null) return null;
       bhpanShowOutcome(context, request.kind, result);
-      final share = result.result?.bhpanReceipt?.share;
+      final share = result.bhpanReceipt?.share;
       if (share != null) {
         await bhpanShowShareLink(
           context,
@@ -467,8 +467,7 @@ class _BhpanViewState extends State<BhpanView> {
           boundary: _dialogScope,
           isCurrent: () => _current(generation),
         );
-      } else if (result.error == null ||
-          result.error?.code == UbaaErrorCode.outcomeUnknown) {
+      } else if (result.success) {
         _mutationActivity = null;
         _working = false;
         await _load(keep: true);
@@ -518,7 +517,7 @@ class _BhpanViewState extends State<BhpanView> {
     _ => _writable,
   };
 
-  Future<WriteOutcome?> _action(
+  Future<ActionResult?> _action(
     BhpanAction action,
     BhpanItem item, {
     BhpanWriteStyle style = const BhpanWriteStyle(),
@@ -742,6 +741,7 @@ class _BhpanViewState extends State<BhpanView> {
           destination: destination?.handle,
         ),
         const BhpanWriteStyle(confirmed: true),
+        true,
       ),
       isCurrent: () => mounted && identical(service, _service),
     );
@@ -812,45 +812,38 @@ class _BhpanViewState extends State<BhpanView> {
       }
     }
 
-    // 刷新目录时同样在标题栏右上角显示“更新中”。
-    return UiReportBusy(
-      busy: _loading && _page != null,
-      child: CallbackShortcuts(
-        bindings: {
-          const SingleActivator(LogicalKeyboardKey.escape): escape,
-          const SingleActivator(LogicalKeyboardKey.keyF, meta: true):
-              _openSearch,
-          const SingleActivator(LogicalKeyboardKey.keyF, control: true):
-              _openSearch,
-        },
-        child: Focus(
-          focusNode: _keys,
-          autofocus: true,
-          child: Stack(
-            children: [
-              // 云盘行内边距按手机 16 设计；宽屏补齐到页面统一左右边线。
+    return CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): escape,
+        const SingleActivator(LogicalKeyboardKey.keyF, meta: true): _openSearch,
+        const SingleActivator(LogicalKeyboardKey.keyF, control: true):
+            _openSearch,
+      },
+      child: Focus(
+        focusNode: _keys,
+        autofocus: true,
+        child: Stack(
+          children: [
+            // 云盘行内边距按手机 16 设计；宽屏补齐到页面统一左右边线。
+            Positioned.fill(
+              child: Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal:
+                      UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width) -
+                      16,
+                ),
+                child: body,
+              ),
+            ),
+            if (showFab)
               Positioned.fill(
-                child: Padding(
-                  padding: EdgeInsets.symmetric(
-                    horizontal:
-                        UbaaTheme.pagePadding(
-                          MediaQuery.sizeOf(context).width,
-                        ) -
-                        16,
-                  ),
-                  child: body,
+                child: BhpanCreateMenu(
+                  enabled: !_busy,
+                  onUpload: _canUpload ? _upload : null,
+                  onNewFolder: _canCreateFolder ? _newFolder : null,
                 ),
               ),
-              if (showFab)
-                Positioned.fill(
-                  child: BhpanCreateMenu(
-                    enabled: !_busy,
-                    onUpload: _canUpload ? _upload : null,
-                    onNewFolder: _canCreateFolder ? _newFolder : null,
-                  ),
-                ),
-            ],
-          ),
+          ],
         ),
       ),
     );

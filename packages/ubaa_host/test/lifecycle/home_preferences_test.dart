@@ -3,15 +3,22 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/recovery.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
-import 'package:ubaa_test_support/privacy.dart';
 
 import '../support/host_harness.dart';
 
 void main() {
   testWidgets('地点偏好挂起时首页已显示并开始恢复', (tester) async {
     final accounts = await widgetAccounts(tester);
-    final backend = FakeRecoveryBackend()..gate = Completer();
+    final refreshPause = AsyncPause();
+    final client = FakeBridgeSessionClient()
+      ..savedSession = true
+      ..corePauseFor = (_) => refreshPause;
+    final backend = FakeBridgeAdapter(
+      openClientFactory: () => client,
+      accountClientFactory: (_, _) => client,
+    );
     final preferences = _Preferences();
     await tester.pumpWidget(
       buildTestHost(
@@ -21,25 +28,35 @@ void main() {
       ),
     );
     await accounts.settle(tester);
-    for (var i = 0; i < 15; i++) {
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    expect(find.byType(UbaaMainShell), findsOneWidget);
-    expect(backend.authCalls, 1);
-    preferences.gate.complete(null);
-    backend.gate!.completeError(StateError('合成网络不可用'));
     await tester.pump();
+    expect(find.byType(UbaaMainShell), findsOneWidget);
+    expect(preferences.readStarted, isTrue);
+    await refreshPause.reached;
+    expect(client.fetchedCoreSlots, isNotEmpty);
+    refreshPause.release();
+    await tester.pumpAndSettle();
+    expect(find.byType(UbaaMainShell), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
 }
 
 class _Preferences implements PreferenceValues {
-  final gate = Completer<String?>();
+  final _inner = acceptedPrivacyPreferences();
+  final gate = Completer<void>();
+  bool readStarted = false;
+
   @override
-  Future<String?> read(String key) =>
-      key.contains('.places.') ? gate.future : acceptedPrivacyVersion(key);
+  Future<String?> read(String key) async {
+    if (key.contains('places')) {
+      readStarted = true;
+      await gate.future;
+    }
+    return _inner.read(key);
+  }
+
   @override
-  Future<void> write(String key, String value) async {}
+  Future<void> write(String key, String value) => _inner.write(key, value);
+
   @override
-  Future<void> remove(String key) async {}
+  Future<void> remove(String key) => _inner.remove(key);
 }

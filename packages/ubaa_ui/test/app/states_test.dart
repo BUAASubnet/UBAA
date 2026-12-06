@@ -7,7 +7,7 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/common/feature_detail.dart';
 import '../support/write_harness.dart';
 import '../support/navigation.dart';
-import '../support/ui/writes.dart' show fixturePumpBykcCommitError;
+import '../support/ui/writes.dart' show fixturePumpBykcError;
 
 void _registerBykcStateTests() {
   testWidgets('博雅选课只使用 typed action 且不依赖展示字段名称和值', (tester) async {
@@ -43,26 +43,20 @@ void _registerBykcStateTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareBykcWrite: (operation, courseId) async {
+          onBykcCourseAction: (operation, courseId) async {
             prepareCalls++;
             expect(operation, WriteOperation.bykcSelectCourse);
             expect(courseId, 73);
-            return WriteIntent(
-              intentId: 'typed-select-73',
-              operation: operation,
-              targetSummary: '选择课程 73',
-              resolvedRoute: ConnectionMode.direct,
-              warnings: const <String>[],
-              expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-              requestDigest: 'digest',
+            return const ActionResult(
+              operation: WriteOperation.bykcSelectCourse,
+              success: true,
+              message: '已选课',
             );
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -114,13 +108,11 @@ void _registerBykcStateTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareBykcWrite: (_, _) async => throw StateError('已满课程不应触发准备回调'),
+          onBykcCourseAction: (_, _) async => throw StateError('已满课程不应触发写入回调'),
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -200,16 +192,14 @@ void _registerBykcStateTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareBykcWrite: (_, __) async {
+          onBykcCourseAction: (_, __) async {
             prepareCalls++;
-            throw StateError('不可选课程不应触发准备回调');
+            throw StateError('不可选课程不应触发写入回调');
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -270,29 +260,22 @@ void _registerBykcStateTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareBykcSignWrite: (action) async {
+          onBykcSign: (action, {double? lat, double? lng}) async {
             calls.add((
               action.courseId,
               action.signType,
               action.requiresCoordinates,
             ));
-            return WriteIntent(
-              intentId: 'typed-sign-${action.courseId}-${action.signType}',
+            return const ActionResult(
               operation: WriteOperation.bykcSignCourse,
-              targetSummary: '博雅课程 ${action.courseId} 上课类型 ${action.signType}',
-              resolvedRoute: ConnectionMode.direct,
-              warnings: const <String>[],
-              expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-              requestDigest: 'digest',
+              success: true,
+              message: '已签到',
             );
           },
-          onDiscardWriteIntent: (_) async {},
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -379,16 +362,14 @@ void _registerBykcStateTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareBykcSignWrite: (_) async {
+          onBykcSign: (_, {double? lat, double? lng}) async {
             prepareCalls++;
-            throw StateError('不可上课课程不应触发准备回调');
+            throw StateError('不可上课课程不应触发写入回调');
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -441,14 +422,12 @@ void _registerBykcStateTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareBykcSignWrite: (_) async =>
+          onBykcSign: (_, {double? lat, double? lng}) async =>
               throw StateError('普通博雅摘要详情不应提供上课入口'),
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -498,29 +477,23 @@ void _registerBykcStateTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareBykcWrite: (operation, courseId) async {
+          onBykcCourseAction: (operation, courseId) async {
             if (operation == WriteOperation.bykcSelectCourse) {
               selectCalls++;
             } else if (operation == WriteOperation.bykcDeselectCourse) {
               deselectCalls++;
               deselectCourseIds.add(courseId);
             }
-            return WriteIntent(
-              intentId: 'status-${operation.name}',
+            return ActionResult(
               operation: operation,
-              targetSummary: '课程 $courseId',
-              resolvedRoute: ConnectionMode.direct,
-              warnings: const <String>[],
-              expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-              requestDigest: 'digest',
+              success: true,
+              message: '完成',
             );
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -640,15 +613,13 @@ void _registerCgyyStateTest() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareCgyyCancelWrite: (_) async {
-            fail('状态不可取消的订单不应触发准备回调');
+          onCancelCgyy: (_) async {
+            fail('状态不可取消的订单不应触发取消回调');
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -692,15 +663,12 @@ void _registerSharedStateTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
-          activeRoutes: const <ConnectionMode>[ConnectionMode.direct],
           onRefresh: () async {},
           onRetryFeature: (_) async {
             retryCalls++;
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -853,36 +821,22 @@ void _registerSharedStateTests() {
         ),
     };
     var refreshCalls = 0;
-    final intent = WriteIntent(
-      intentId: 'unknown-intent',
-      operation: WriteOperation.bykcSelectCourse,
-      targetSummary: '选择课程 42',
-      resolvedRoute: ConnectionMode.direct,
-      warnings: const <String>[],
-      expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-      requestDigest: 'digest',
-    );
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareBykcWrite: (_, __) async => intent,
-          onCommitWrite: (_) async => const WriteCommitResult(
-            operation: WriteOperation.bykcSelectCourse,
-            success: false,
+          onBykcCourseAction: (_, __) async => throw const UiError(
+            code: UbaaErrorCode.outcomeUnknown,
+            title: '结果待核对',
             message: '上游响应超时',
-            outcomeUnknown: true,
-            resolvedRoute: ConnectionMode.direct,
           ),
-          onWriteSuccess: (_, __) async => refreshCalls++,
+          onWriteCompleted: (_, __) async => refreshCalls++,
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -893,11 +847,11 @@ void _registerSharedStateTests() {
 
     expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsOneWidget);
     expect(find.text('上游响应超时'), findsNothing);
-    expect(refreshCalls, 1);
+    expect(refreshCalls, 0);
   });
 
   testWidgets('确定性 typed 提交错误显示安全普通提示而不误报结果不确定', (tester) async {
-    final refreshCalls = await fixturePumpBykcCommitError(
+    final refreshCalls = await fixturePumpBykcError(
       tester,
       const UiError(
         code: UbaaErrorCode.operationConflict,
@@ -912,7 +866,7 @@ void _registerSharedStateTests() {
   });
 
   testWidgets('typed outcomeUnknown 提交错误只显示固定禁止重试提示', (tester) async {
-    final refreshCalls = await fixturePumpBykcCommitError(
+    final refreshCalls = await fixturePumpBykcError(
       tester,
       const UiError(
         code: UbaaErrorCode.outcomeUnknown,
@@ -923,11 +877,11 @@ void _registerSharedStateTests() {
 
     expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsOneWidget);
     expect(find.text('不应直接展示的自定义文案'), findsNothing);
-    expect(refreshCalls, 1);
+    expect(refreshCalls, 0);
   });
 
   testWidgets('未知提交异常提示结果不确定且先核对', (tester) async {
-    final refreshCalls = await fixturePumpBykcCommitError(
+    final refreshCalls = await fixturePumpBykcError(
       tester,
       Exception('/private/session?token=secret'),
     );
@@ -935,7 +889,7 @@ void _registerSharedStateTests() {
     expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsOneWidget);
     expect(find.text('操作失败，请刷新后重试'), findsNothing);
     expect(find.textContaining('secret'), findsNothing);
-    expect(refreshCalls, 1);
+    expect(refreshCalls, 0);
   });
 }
 

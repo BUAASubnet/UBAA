@@ -98,15 +98,10 @@ Widget _app(
   CampusAccountService service, {
   String account = 'synthetic',
   bool connecting = false,
-  RoutePolicy routePolicy = RoutePolicy.auto,
   Clock? now,
   LibraryLoansReader? readLibraryLoans,
   ValueChanged<String>? onFeatureOpened,
-  LibraryLoanRenewPreparer? onPrepareLibraryLoanRenewWrite,
-  WritePreparationRunner? onRunWritePrepare,
-  WriteConfirmationRunner? onConfirmWrite,
-  WriteCancellationRunner? onCancelWrite,
-  WriteState writeState = const WriteState.idle(),
+  LibraryLoanRenewExecutor? onLibraryLoanRenew,
 }) => MaterialApp(
   home: ShellFixture(
     user: UserSummary(username: account, displayName: '测试同学'),
@@ -115,17 +110,11 @@ Widget _app(
     homeClock: now,
     readLibraryLoans: readLibraryLoans,
     onFeatureOpened: onFeatureOpened,
-    onPrepareLibraryLoanRenewWrite: onPrepareLibraryLoanRenewWrite,
-    onRunWritePrepare: onRunWritePrepare,
-    onConfirmWrite: onConfirmWrite,
-    onCancelWrite: onCancelWrite,
-    onDiscardWriteIntent: (_) async {},
-    writeState: writeState,
+    onLibraryLoanRenew: onLibraryLoanRenew,
     snapshots: {
       for (final feature in FeatureId.values)
         feature: FeatureSnapshot(feature: feature),
     },
-    routePolicy: routePolicy,
   ).build(),
 );
 
@@ -221,32 +210,14 @@ void main() {
         canRenewTimes: 1,
       ),
     ];
-    var prepared = 0;
-    var committed = 0;
-    final intent = WriteIntent(
-      intentId: 'intent-library',
-      operation: WriteOperation.libraryLoanRenew,
-      targetSummary: '《合成书目》',
-      resolvedRoute: ConnectionMode.direct,
-      warnings: const <String>[],
-      expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-      requestDigest: 'digest',
-    );
+    var renewed = 0;
     await tester.pumpWidget(
       _app(
         _FakeCampusService(),
         readLibraryLoans: () async => loans,
-        onPrepareLibraryLoanRenewWrite: (loanId) async {
+        onLibraryLoanRenew: (loanId) async {
           expect(loanId, 'loan-1');
-          prepared++;
-          return intent;
-        },
-        onRunWritePrepare: (prepare, {required expectedOperation}) async {
-          expect(expectedOperation, WriteOperation.libraryLoanRenew);
-          return prepare();
-        },
-        onConfirmWrite: () async {
-          committed++;
+          renewed++;
           loans = const [
             LibraryLoan(
               id: 'loan-1',
@@ -256,25 +227,12 @@ void main() {
               canRenewTimes: 0,
             ),
           ];
-          return WriteOutcome(
+          return const ActionResult(
             operation: WriteOperation.libraryLoanRenew,
+            success: true,
             message: '续借成功',
-            result: const WriteCommitResult(
-              operation: WriteOperation.libraryLoanRenew,
-              success: true,
-              message: '续借成功',
-              outcomeUnknown: false,
-              resolvedRoute: ConnectionMode.direct,
-            ),
-            libraryLoanRenewReadback: LibraryLoanRenewReadback(
-              loanId: 'loan-1',
-              loans: loans,
-              route: ConnectionMode.direct,
-              status: LibraryRenewStatus.applied,
-            ),
           );
         },
-        onCancelWrite: () async {},
       ),
     );
     await tester.pumpAndSettle();
@@ -284,44 +242,33 @@ void main() {
     await tester.tap(find.widgetWithText(FilledButton, '续借'));
     await tester.pumpAndSettle();
     expect(find.text('续借这本书？'), findsOneWidget);
-    expect(prepared, 0);
+    expect(renewed, 0);
     await tester.tap(find.text('确认续借'));
     await tester.pumpAndSettle();
-    expect(prepared, 1);
-    expect(committed, 1);
+    expect(renewed, 1);
     expect(find.text('续借 2 次'), findsOneWidget);
     expect(find.text('不可续借'), findsOneWidget);
     expect(
-      find.descendant(
-        of: find.byType(SnackBar),
-        matching: find.textContaining(RegExp(r'^续借成功，应还日期 (?:2027年)?1月5日$')),
-      ),
+      find.descendant(of: find.byType(SnackBar), matching: find.text('续借成功')),
       findsOneWidget,
     );
   });
 
-  testWidgets('续借准备阶段资格失效时提示查看借阅记录', (tester) async {
+  testWidgets('续借资格失效时提示查看借阅记录', (tester) async {
     tester.view.physicalSize = const Size(390, 1600);
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
-    var commits = 0;
     await tester.pumpWidget(
       _app(
         _FakeCampusService(),
         readLibraryLoans: () async => const [
           LibraryLoan(id: 'loan-1', title: '合成书目', canRenewTimes: 1),
         ],
-        onPrepareLibraryLoanRenewWrite: (_) async => throw mapCoreErrorJson({
+        onLibraryLoanRenew: (_) async => throw mapCoreErrorJson({
           'code': 'invalid_input',
           'diagnostic':
-              '{"source":"crates/ubaa_core/src/error/mod.rs:1","stage":"prepare","reason":"library_renew_unavailable"}',
+              '{"source":"crates/ubaa_core/src/error/mod.rs:1","stage":"execute","reason":"library_renew_unavailable"}',
         }),
-        onRunWritePrepare: (prepare, {required expectedOperation}) => prepare(),
-        onConfirmWrite: () async {
-          commits++;
-          return null;
-        },
-        onCancelWrite: () async {},
       ),
     );
     await tester.pumpAndSettle();
@@ -343,7 +290,6 @@ void main() {
         .map((text) => text.data)
         .toList();
     expect(messages, contains('这本书当前不可续借，请刷新后查看借阅记录'));
-    expect(commits, 0);
   });
 
   testWidgets('待还图书每次续借被拒绝时显示本次学校原因', (tester) async {
@@ -368,27 +314,11 @@ void main() {
             ),
           ];
         },
-        onPrepareLibraryLoanRenewWrite: (_) async => WriteIntent(
-          intentId: 'intent-library-rejected',
+        onLibraryLoanRenew: (_) async => ActionResult(
           operation: WriteOperation.libraryLoanRenew,
-          targetSummary: '《合成书目》',
-          resolvedRoute: ConnectionMode.direct,
-          warnings: const <String>[],
-          expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-          requestDigest: 'digest',
-        ),
-        onRunWritePrepare: (prepare, {required expectedOperation}) async =>
-            prepare(),
-        onConfirmWrite: () async => WriteOutcome(
-          operation: WriteOperation.libraryLoanRenew,
+          success: false,
           message: reasons[committed++],
-          error: const UiError(
-            code: UbaaErrorCode.businessRejected,
-            title: '操作未完成',
-            message: '学校服务未接受本次操作',
-          ),
         ),
-        onCancelWrite: () async {},
       ),
     );
     await tester.pumpAndSettle();
@@ -407,70 +337,6 @@ void main() {
       expect(committed, index + 1);
       expect(readCalls, 1);
     }
-  });
-
-  testWidgets('确认弹窗期间切换路线会丢弃旧续借操作', (tester) async {
-    tester.view.physicalSize = const Size(390, 1600);
-    tester.view.devicePixelRatio = 1;
-    addTearDown(tester.view.reset);
-    var prepared = 0;
-    var committed = 0;
-    final intent = WriteIntent(
-      intentId: 'intent-library-route',
-      operation: WriteOperation.libraryLoanRenew,
-      targetSummary: '《合成书目》',
-      resolvedRoute: ConnectionMode.direct,
-      warnings: const <String>[],
-      expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-      requestDigest: 'digest',
-    );
-    Widget app(RoutePolicy policy) => _app(
-      _FakeCampusService(),
-      routePolicy: policy,
-      readLibraryLoans: () async => const [
-        LibraryLoan(
-          id: 'loan-1',
-          title: '合成书目',
-          dueDate: '2026-12-01',
-          renewTimes: 1,
-          canRenewTimes: 1,
-        ),
-      ],
-      onPrepareLibraryLoanRenewWrite: (_) async {
-        prepared++;
-        return intent;
-      },
-      onRunWritePrepare: (prepare, {required expectedOperation}) async {
-        return prepare();
-      },
-      onConfirmWrite: () async {
-        committed++;
-        return const WriteOutcome(
-          operation: WriteOperation.libraryLoanRenew,
-          message: '续借成功',
-          error: UiError(
-            code: UbaaErrorCode.operationConflict,
-            title: '已失效',
-            message: '操作已失效',
-          ),
-        );
-      },
-      onCancelWrite: () async {},
-    );
-    await tester.pumpWidget(app(RoutePolicy.auto));
-    await tester.pumpAndSettle();
-    await _openMe(tester);
-    await tester.tap(find.byKey(const ValueKey('me-metric-books')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '续借'));
-    await tester.pumpAndSettle();
-    expect(find.text('续借这本书？'), findsOneWidget);
-    await tester.pumpWidget(app(RoutePolicy.webvpn));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('确认续借'));
-    await tester.pumpAndSettle();
-    expect(prepared, 0);
-    expect(committed, 0);
   });
 
   test('缓存读取期间恢复在线会继续刷新校园账户', () async {

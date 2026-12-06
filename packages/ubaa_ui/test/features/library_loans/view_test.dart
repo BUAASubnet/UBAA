@@ -100,17 +100,6 @@ void main() {
     await withClock(Clock.fixed(DateTime(2026, 11, 17, 9)), () async {
       var current = loan();
       String? renewed;
-      final outcome = WriteOutcome(
-        operation: WriteOperation.libraryLoanRenew,
-        message: '续借成功',
-        result: const WriteCommitResult(
-          operation: WriteOperation.libraryLoanRenew,
-          success: true,
-          message: '续借成功',
-          outcomeUnknown: false,
-          resolvedRoute: ConnectionMode.direct,
-        ),
-      );
       await pump(
         tester,
         read: () async => [current],
@@ -121,16 +110,10 @@ void main() {
             renewTimes: 2,
             canRenewTimes: 1,
           );
-          return WriteOutcome(
+          return const ActionResult(
             operation: WriteOperation.libraryLoanRenew,
-            message: outcome.message,
-            result: outcome.result,
-            libraryLoanRenewReadback: LibraryLoanRenewReadback(
-              loanId: selected,
-              loans: [current],
-              route: ConnectionMode.direct,
-              status: LibraryRenewStatus.applied,
-            ),
+            success: true,
+            message: '续借成功',
           );
         },
       );
@@ -144,140 +127,70 @@ void main() {
     });
   });
 
-  testWidgets('结果未知时只读核对已变化的记录并提示成功', (tester) async {
-    await withClock(Clock.fixed(DateTime(2026, 11, 17, 9)), () async {
-      var current = loan();
-      await pump(
-        tester,
-        read: () async => [current],
-        renew: (selected) async {
-          current = loan(dueDate: '2027-01-05', renewTimes: 2);
-          return WriteOutcome(
-            operation: WriteOperation.libraryLoanRenew,
-            message: '结果未确认，请刷新后查看，勿重复提交',
-            result: const WriteCommitResult(
-              operation: WriteOperation.libraryLoanRenew,
-              success: false,
-              message: '结果未确认',
-              outcomeUnknown: true,
-              resolvedRoute: ConnectionMode.direct,
-            ),
-            libraryLoanRenewReadback: LibraryLoanRenewReadback(
-              loanId: selected,
-              loans: [current],
-              route: ConnectionMode.direct,
-              status: LibraryRenewStatus.applied,
-            ),
-          );
-        },
-      );
-      await tester.tap(find.widgetWithText(FilledButton, '续借'));
-      await tester.pumpAndSettle();
-      expect(find.textContaining('续借成功'), findsWidgets);
-      expect(find.textContaining('勿重复提交'), findsNothing);
-    });
-  });
-
-  testWidgets('结果未知且记录未变化时不升级为成功', (tester) async {
+  testWidgets('续借失败直接展示原因且不自动刷新或重发', (tester) async {
+    var reads = 0;
+    var renews = 0;
     await pump(
       tester,
-      read: () async => [loan()],
-      renew: (selected) async => WriteOutcome(
-        operation: WriteOperation.libraryLoanRenew,
-        message: '结果未确认，请刷新后查看，勿重复提交',
-        result: const WriteCommitResult(
+      read: () async {
+        reads++;
+        return [loan()];
+      },
+      renew: (_) async {
+        renews++;
+        return const ActionResult(
           operation: WriteOperation.libraryLoanRenew,
           success: false,
-          message: '结果未确认',
-          outcomeUnknown: true,
-          resolvedRoute: ConnectionMode.direct,
-        ),
-        libraryLoanRenewReadback: LibraryLoanRenewReadback(
-          loanId: selected,
-          loans: [loan()],
-          route: ConnectionMode.direct,
-          status: LibraryRenewStatus.unchanged,
-        ),
-      ),
+          message: '不可续借：已达到上限',
+        );
+      },
     );
     await tester.tap(find.widgetWithText(FilledButton, '续借'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('续借未生效'), findsOneWidget);
-    expect(find.textContaining('勿重复提交'), findsNothing);
+    expect(renews, 1);
+    expect(reads, 1);
+    expect(find.text('不可续借：已达到上限'), findsOneWidget);
   });
 
-  testWidgets('待核对记录禁用续借并单独提供只读核对', (tester) async {
-    var checks = 0;
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: LibraryLoansView(
-            read: () async => [loan()],
-            pending: const {'loan-1'},
-            renew: (_) => throw StateError('不得提交'),
-            recheck: (_) async {
-              checks++;
-              return null;
-            },
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.widgetWithText(FilledButton, '续借'), findsNothing);
-    expect(find.text('待核对'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, '核对'));
-    await tester.pumpAndSettle();
-    expect(checks, 1);
-  });
-
-  testWidgets('续借核对替换在途的普通刷新，迟到数据不覆盖核对结果', (tester) async {
+  testWidgets('续借提交期间按钮防重入，且续借后可继续正常刷新', (tester) async {
     final stale = Completer<List<LibraryLoan>>();
     final fresh = Completer<List<LibraryLoan>>();
-    final pendingRenewal = Completer<WriteOutcome>();
+    final pendingRenewal = Completer<ActionResult>();
+    var current = loan();
     var reads = 0;
+    var renews = 0;
     await pump(
       tester,
       read: () async => switch (++reads) {
-        1 => [loan()],
+        1 => [current],
         2 => await stale.future,
         _ => await fresh.future,
       },
-      renew: (_) => pendingRenewal.future,
+      renew: (_) {
+        renews++;
+        return pendingRenewal.future;
+      },
     );
     await tester.tap(find.byTooltip('刷新'));
     await tester.pump();
     expect(reads, 2);
     await tester.tap(find.widgetWithText(FilledButton, '续借'));
     await tester.pump();
+    await tester.tap(find.widgetWithText(FilledButton, '处理中'));
+    await tester.pump();
+    expect(renews, 1);
+
+    current = loan(renewTimes: 2);
     pendingRenewal.complete(
-      WriteOutcome(
+      const ActionResult(
         operation: WriteOperation.libraryLoanRenew,
+        success: true,
         message: '续借成功',
-        result: const WriteCommitResult(
-          operation: WriteOperation.libraryLoanRenew,
-          success: true,
-          message: '续借成功',
-          outcomeUnknown: false,
-          resolvedRoute: ConnectionMode.direct,
-        ),
-        libraryLoanRenewReadback: LibraryLoanRenewReadback(
-          loanId: 'loan-1',
-          loans: [loan(renewTimes: 2)],
-          route: ConnectionMode.direct,
-          status: LibraryRenewStatus.applied,
-        ),
       ),
     );
     await tester.pump();
-    expect(find.text('续借 2 次'), findsOneWidget);
-
-    await tester.tap(find.byTooltip('刷新'));
-    await tester.pump();
-    expect(reads, 3);
     stale.complete([loan()]);
     await tester.pump();
-    expect(find.text('续借 2 次'), findsOneWidget);
     final refresh = find.byWidgetPredicate(
       (widget) => widget is IconButton && widget.tooltip == '刷新',
     );
@@ -287,36 +200,32 @@ void main() {
     expect(find.text('续借 3 次'), findsOneWidget);
   });
 
-  testWidgets('宿主重建后同一读取回调保留在途的续借核对', (tester) async {
+  testWidgets('宿主重建后同一读取回调保留在途续借', (tester) async {
     final reader = _LoanReader();
-    final pendingRenewal = Completer<WriteOutcome>();
-    await pump(tester, read: reader.read, renew: (_) => pendingRenewal.future);
+    final pendingRenewal = Completer<ActionResult>();
+    var calls = 0;
+    await pump(
+      tester,
+      read: () async => [loan(renewTimes: calls == 0 ? 1 : 2)],
+      renew: (_) {
+        calls++;
+        return pendingRenewal.future;
+      },
+    );
     await tester.tap(find.widgetWithText(FilledButton, '续借'));
     await tester.pump();
 
     await pump(tester, read: reader.read, renew: (_) => pendingRenewal.future);
     expect(reader.calls, 1);
     pendingRenewal.complete(
-      WriteOutcome(
+      const ActionResult(
         operation: WriteOperation.libraryLoanRenew,
+        success: true,
         message: '续借成功',
-        result: const WriteCommitResult(
-          operation: WriteOperation.libraryLoanRenew,
-          success: true,
-          message: '续借成功',
-          outcomeUnknown: false,
-          resolvedRoute: ConnectionMode.direct,
-        ),
-        libraryLoanRenewReadback: LibraryLoanRenewReadback(
-          loanId: 'loan-1',
-          loans: [loan(renewTimes: 2)],
-          route: ConnectionMode.direct,
-          status: LibraryRenewStatus.applied,
-        ),
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text('续借 2 次'), findsOneWidget);
+    expect(calls, 1);
   });
 
   testWidgets('不可续借时按钮禁用', (tester) async {

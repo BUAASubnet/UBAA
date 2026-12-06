@@ -287,7 +287,6 @@ Future<Scenario> mount(
         builder: (_, rebuild) => coordinatedShell(
           user: const UserSummary(username: 'synthetic'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.direct,
           onRefresh: () async {},
           onRetryFeature: (feature) async {
             state.refreshes++;
@@ -328,14 +327,8 @@ Future<Scenario> mount(
                   }
                   return signed;
                 },
-          onWritePrepareAttempt: (_) => state.prepares++,
-          onCommitWrite: (_) async {
-            state.commits++;
-            throw StateError('二维码流程不得提交写入');
-          },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     ),

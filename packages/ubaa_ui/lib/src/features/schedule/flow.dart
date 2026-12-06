@@ -90,15 +90,6 @@ class ScheduleFlowState extends State<ScheduleFlow> {
       _started = false;
       _selectionNeeded = false;
     }
-    final route = widget.snapshot.resolvedRoute;
-    if (route != null &&
-        route != (_weeks?.resolvedRoute ?? old.snapshot.resolvedRoute) &&
-        !_hasAccountWeeks) {
-      _generation++;
-      _weeks = null;
-      _weeksTerm = null;
-      _metadataAttempt = null;
-    }
     if (!widget.visible && old.visible) {
       _generation++;
       _metadataAttempt = null;
@@ -134,13 +125,6 @@ class ScheduleFlowState extends State<ScheduleFlow> {
   bool get _hasSavedRead =>
       widget.snapshot.evidence?.origin == DataOrigin.persisted &&
       widget.snapshot.evidence?.complete == true;
-
-  // 同账号的教学周缓存按学期匹配；原始采集路线不影响日历日期。
-  bool get _hasAccountWeeks =>
-      _weeks?.evidence?.origin == DataOrigin.persisted &&
-      _weeks?.evidence?.complete == true &&
-      widget.snapshot.evidence?.complete == true &&
-      _weeks?.evidence?.accountId == widget.snapshot.evidence?.accountId;
 
   bool get _settled =>
       ({
@@ -410,10 +394,9 @@ class ScheduleFlowState extends State<ScheduleFlow> {
           if (_hasSavedRead) FeatureLoadStatus.loading,
         }.contains(widget.snapshot.status) ||
         !_sameQuery(widget.snapshot.readContext?.query, q) ||
-        _weeks?.resolvedRoute == null ||
-        (_weeks?.resolvedRoute != widget.snapshot.resolvedRoute &&
-            !_hasAccountWeeks))
+        _weeks == null) {
       return null;
+    }
     final matching = _weekCandidates(q!.term!)
         .where((d) => (d.presentation! as WeekPresentation).number == q.week)
         .toList();
@@ -426,19 +409,10 @@ class ScheduleFlowState extends State<ScheduleFlow> {
     final visible = _visibleWeek;
     if (visible != null) return visible;
     final q = widget.query;
-    final route = widget.snapshot.resolvedRoute;
-    // 未缓存周的加载快照尚无路线；沿用同一 epoch 的元数据，收到明确路线后核对。
-    final awaitingRoute =
-        route == null &&
-        widget.snapshot.status == FeatureLoadStatus.loading &&
-        _sameQuery(widget.snapshot.readContext?.query, q);
     if (!uiIsWeeklyScheduleQuery(q) ||
         q?.term == null ||
         q?.week == null ||
-        _weeks?.resolvedRoute == null ||
-        (!awaitingRoute &&
-            _weeks?.resolvedRoute != route &&
-            !_hasAccountWeeks)) {
+        _weeks == null) {
       return null;
     }
     final matching = _weekCandidates(q!.term!)

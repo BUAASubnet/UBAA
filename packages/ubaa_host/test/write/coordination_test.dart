@@ -4,56 +4,21 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/recovery.dart' show widgetAccounts;
 import 'package:ubaa_ui/ubaa_ui.dart';
-import '../support/host/fakes.dart'
-    show
-        FixtureHostReadOnlyBackend,
-        fixtureHostYgdkIntent,
-        fixtureSafeHostPhoto;
+import '../support/host/fakes.dart' show fixtureSafeHostPhoto;
 import '../support/host/recording_backend.dart' show FixtureRecordingBackend;
 import '../support/host_harness.dart';
 
 void _registerWriteCoordinationTests() {
-  testWidgets('共享宿主通过同一协调器发布确认状态并消费一次', (tester) async {
-    final backend = FixtureRecordingBackend()..signedIn = true;
-    await tester.pumpWidget(buildTestHost(backend: backend));
-    await tester.pumpAndSettle();
-    var shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(shell.write.writeState.phase, WritePhase.idle);
-
-    final intent = await shell.write.onRunWritePrepare!(
-      () async => WriteIntent(
-        intentId: 'coordinated-host-intent',
-        operation: WriteOperation.cgyySubmitReservation,
-        targetSummary: '脱敏宿主确认目标',
-        resolvedRoute: ConnectionMode.webvpn,
-        warnings: const <String>[],
-        expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-        requestDigest: 'digest',
-      ),
-      expectedOperation: WriteOperation.cgyySubmitReservation,
-    );
-    await tester.pumpAndSettle();
-    shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(identical(shell.write.writeState.intent, intent), isTrue);
-    expect(shell.write.writeState.phase, WritePhase.ready);
-
-    final outcome = await shell.write.onConfirmWrite!();
-    expect(outcome?.result, FixtureRecordingBackend.commitResult);
-    expect(backend.committedIntentId, 'coordinated-host-intent');
-    expect(await shell.write.onConfirmWrite!(), isNull);
-    await tester.pumpAndSettle();
-    shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    expect(shell.write.writeState.phase, WritePhase.idle);
-    expect(shell.write.writeState.intent, isNull);
-  });
-
-  testWidgets('位置等待期间注销后不再调用博雅业务准备', (tester) async {
+  testWidgets('位置等待期间注销后不再调用博雅业务写入', (tester) async {
+    final accounts = await widgetAccounts(tester);
     final backend = FixtureRecordingBackend()..signedIn = true;
     final location = _DeferredHostLocation();
     await tester.pumpWidget(
       buildTestHost(
-        backend: backend,
+        backend: backend.adapter,
+        localAccountStore: accounts,
         locationProvider: location,
         permissionGateway: MemoryPermissionGateway(
           initial: <PlatformPermission, PlatformPermissionStatus>{
@@ -63,36 +28,53 @@ void _registerWriteCoordinationTests() {
         ),
       ),
     );
+    await accounts.settle(tester);
     await tester.pumpAndSettle();
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    final preparing = shell.write.onRunWritePrepare!(
-      () => shell.details.onPrepareBykcSignWrite!(
-        const BykcSignAction(
-          courseId: 41003,
-          kind: BykcSignKind.signIn,
-          eligibility: ActionEligibility.allowed,
-          requiresCoordinates: true,
-        ),
+    final pending = shell.details.onBykcSign!(
+      const BykcSignAction(
+        courseId: 41003,
+        kind: BykcSignKind.signIn,
+        eligibility: ActionEligibility.allowed,
+        requiresCoordinates: true,
       ),
-      expectedOperation: WriteOperation.bykcSignCourse,
     );
     await tester.pump();
     expect(location.started, isTrue);
-    await shell.session.onLogout();
+    final logout = shell.session.onLogout();
+    await accounts.settle(tester);
+    await logout;
     location.pending.complete(PlatformLocation(lat: 39.9, lng: 116.3));
-    expect(await preparing, isNull);
+    await expectLater(pending, throwsA(isA<UiError>()));
     await tester.pumpAndSettle();
-    expect(backend.bykcSign, isNull);
-    expect(backend.committedIntentId, isNull);
+    expect(backend.writeOperations, isEmpty);
     expect(find.byType(UbaaLoginView), findsOneWidget);
   });
 
-  testWidgets('照片等待期间注销后继续表单不再调用阳光业务准备', (tester) async {
-    final backend = _PhotoLogoutBackend();
+  testWidgets('照片等待期间注销后继续表单不再调用阳光打卡写入', (tester) async {
+    final accounts = await widgetAccounts(tester);
+    final backend = FixtureRecordingBackend()..signedIn = true;
+    backend.client.remoteCoreData[CoreSlotId.ygdk] =
+        const FeatureResult.success(
+          summary: '已加载',
+          details: <FeatureDetail>[
+            FeatureDetail(
+              title: '跑步项目',
+              actions: <FeatureAction>[
+                YgdkSubmitAction(
+                  classifyId: 31,
+                  itemId: 7,
+                  eligibility: ActionEligibility.allowed,
+                ),
+              ],
+            ),
+          ],
+        );
     final picker = _DeferredHostPhotoPicker();
     await tester.pumpWidget(
       buildTestHost(
-        backend: backend,
+        backend: backend.adapter,
+        localAccountStore: accounts,
         photoPicker: picker,
         permissionGateway: MemoryPermissionGateway(
           initial: <PlatformPermission, PlatformPermissionStatus>{
@@ -102,6 +84,7 @@ void _registerWriteCoordinationTests() {
         initialDestination: UiDestination.campus,
       ),
     );
+    await accounts.settle(tester);
     await tester.pumpAndSettle();
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     await tester.tap(find.widgetWithText(Card, '阳光打卡'));
@@ -126,7 +109,9 @@ void _registerWriteCoordinationTests() {
     await tester.pump();
     expect(picker.started, isTrue);
 
-    await shell.session.onLogout();
+    final logout = shell.session.onLogout();
+    await accounts.settle(tester);
+    await logout;
     await tester.pumpAndSettle();
     expect(backend.logoutCalls, 1);
     expect(find.byType(UbaaMainShell), findsNothing);
@@ -134,10 +119,7 @@ void _registerWriteCoordinationTests() {
     await tester.pumpAndSettle();
     expect(find.text('提交打卡'), findsNothing);
     expect(find.text('填写阳光打卡信息'), findsNothing);
-
-    expect(backend.prepareCalls, 0);
-    expect(backend.commitCalls, 0);
-    expect(find.byType(WriteConfirmationView), findsNothing);
+    expect(backend.writeOperations, isEmpty);
     expect(find.byType(UbaaLoginView), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -169,63 +151,6 @@ class _DeferredHostPhotoPicker implements PlatformPhotoPicker {
     started = true;
     return pending.future;
   }
-}
-
-final class _PhotoLogoutBackend extends FixtureHostReadOnlyBackend
-    implements YgdkWriteBackend, YgdkSubmissionReadbackBackend {
-  int prepareCalls = 0;
-  int commitCalls = 0;
-  int logoutCalls = 0;
-
-  @override
-  Future<void> logout() async => logoutCalls++;
-
-  @override
-  Future<FeatureResult> loadFeature(FeatureId feature) async =>
-      feature == FeatureId.ygdk
-      ? const FeatureResult.success(
-          summary: '已加载',
-          details: <FeatureDetail>[
-            FeatureDetail(
-              title: '跑步项目',
-              actions: <FeatureAction>[
-                YgdkSubmitAction(
-                  classifyId: 31,
-                  itemId: 7,
-                  eligibility: ActionEligibility.allowed,
-                ),
-              ],
-            ),
-          ],
-        )
-      : const FeatureResult.empty();
-
-  @override
-  Future<WriteIntent> prepareYgdkSubmit(YgdkSubmitInput input) async {
-    prepareCalls++;
-    return fixtureHostYgdkIntent;
-  }
-
-  @override
-  Future<WriteCommitResult> commitWrite(String intentId) async {
-    commitCalls++;
-    throw StateError('不应提交');
-  }
-
-  @override
-  Future<void> discardWriteIntent(String intentId) async {}
-
-  @override
-  Future<FeatureResult> loadYgdkOverviewOnRoute({
-    required ConnectionMode route,
-  }) async => const FeatureResult.empty();
-
-  @override
-  Future<FeatureResult> loadYgdkRecordsOnRoute({
-    required ConnectionMode route,
-    required int page,
-    required int size,
-  }) async => const FeatureResult.empty();
 }
 
 void main() {

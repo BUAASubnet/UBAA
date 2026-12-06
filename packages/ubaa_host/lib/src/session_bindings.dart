@@ -1,0 +1,804 @@
+import 'package:flutter/foundation.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+/// 将 [SlotState<FeatureResult>] 投影为 UI 消费的 [FeatureSnapshot]。
+FeatureSnapshot slotToFeatureSnapshot(
+  FeatureId feature,
+  SlotState<FeatureResult> slot, {
+  FeatureQuery? query,
+  int requestRevision = 0,
+}) {
+  final res = slot.data;
+  final FeatureLoadStatus status;
+  if (slot.isBusy && res == null) {
+    status = FeatureLoadStatus.loading;
+  } else if (slot.issue != null && res == null) {
+    status = FeatureLoadStatus.failure;
+  } else if (res == null) {
+    status = slot.activity == SyncActivity.idle
+        ? FeatureLoadStatus.idle
+        : FeatureLoadStatus.loading;
+  } else if (slot.isBusy) {
+    status = FeatureLoadStatus.loading;
+  } else if (slot.stale) {
+    status = FeatureLoadStatus.stale;
+  } else if (res.error != null) {
+    status = res.details.isEmpty && res.overview == null
+        ? FeatureLoadStatus.failure
+        : FeatureLoadStatus.stale;
+  } else if (res.isEmpty || (res.details.isEmpty && res.overview == null)) {
+    status = FeatureLoadStatus.empty;
+  } else {
+    status = FeatureLoadStatus.success;
+  }
+  return FeatureSnapshot(
+    feature: feature,
+    status: status,
+    summary: res?.summary,
+    overview: res?.overview,
+    details: res?.details ?? const <FeatureDetail>[],
+    error: slot.issue ?? res?.error,
+    resolvedRoute: res?.resolvedRoute,
+    pagination: res?.pagination,
+    updatedAt: slot.updatedAt ?? res?.evidence?.fetchedAt,
+    evidence: res?.evidence,
+    readContext: FeatureReadContext(
+      query: query,
+      requestRevision: requestRevision,
+    ),
+    refining: slot.activity == SyncActivity.silentRevalidating && res != null,
+  );
+}
+
+final class _FeatureBinding {
+  _FeatureBinding(this.feature, this.activeSlot, this.notifier);
+
+  final FeatureId feature;
+  final ValueNotifier<FeatureSnapshot> notifier;
+  ResourceSlot<FeatureResult> activeSlot;
+  DynamicResourceKey? activeDynamicKey;
+  FeatureQuery? activeQuery;
+  int requestRevision = 0;
+  VoidCallback? listener;
+}
+
+/// 将 [AppSession] 与 [ResourceStore] 投影为各标签页/卡片独立消费的局部 [ValueListenable]。
+final class HostSessionBindings {
+  HostSessionBindings({required AppSession session, DateTime Function()? now})
+    : _session = session,
+      _now = now ?? DateTime.now {
+    _initHome();
+    _initCourseHub();
+    _initCampus();
+    _initFeatures();
+  }
+
+  final AppSession _session;
+  final DateTime Function() _now;
+  bool _disposed = false;
+
+  late final ComputedListenable<HomeState> homeState;
+  late final ComputedListenable<SyncActivity> homeActivity;
+  late final ComputedListenable<CourseHubSnapshot> courseHub;
+  late final ComputedListenable<CampusAccountOverview> campusOverview;
+  late final CampusAccountService campusAccountService;
+  final Map<FeatureId, ValueNotifier<FeatureSnapshot>> snapshotListenables = {};
+  final Map<FeatureId, _FeatureBinding> _features = {};
+  int _bykcWriteGeneration = 0;
+  int _bykcChosenFetchedGeneration = 0;
+  final Map<DynamicResourceKey, int> _bykcFetchedGenerations = {};
+
+  void markBykcDynamicInvalidated() {
+    _bykcWriteGeneration++;
+  }
+
+  ResourceStore get _store => _session.store;
+
+  Map<FeatureId, FeatureSnapshot> get initialSnapshots => {
+    for (final entry in snapshotListenables.entries)
+      entry.key: entry.value.value,
+  };
+
+  void _initHome() {
+    final deps = <Listenable>[
+      _store.scheduleToday,
+      _store.scheduleWeeks,
+      _store.homeTodos,
+      _store.spocAssignments,
+      _store.judgeSummaries,
+      _store.ygdk,
+      _store.bykcChosen,
+      _store.cgyyOrders,
+      _store.signinToday,
+      _store.exams,
+      _session.offline,
+    ];
+    homeState = ComputedListenable<HomeState>(
+      dependencies: deps,
+      compute: _computeHomeState,
+    );
+    homeActivity = ComputedListenable<SyncActivity>(
+      dependencies: deps,
+      compute: _computeHomeActivity,
+    );
+  }
+
+  HomeState _computeHomeState() {
+    final now = _now();
+    final today = homeDateKey(homeCampusTime(now));
+    final scheduleSnap = slotToFeatureSnapshot(
+      FeatureId.schedule,
+      _store.scheduleToday.value,
+    );
+    final sources = <FeatureId, FeatureSnapshot>{
+      FeatureId.spoc: slotToFeatureSnapshot(
+        FeatureId.spoc,
+        _store.spocAssignments.value,
+      ),
+      FeatureId.judge: slotToFeatureSnapshot(
+        FeatureId.judge,
+        _store.judgeSummaries.value,
+      ),
+      FeatureId.ygdk: slotToFeatureSnapshot(FeatureId.ygdk, _store.ygdk.value),
+      FeatureId.bykc: slotToFeatureSnapshot(
+        FeatureId.bykc,
+        _store.bykcChosen.value,
+      ),
+      FeatureId.cgyy: slotToFeatureSnapshot(
+        FeatureId.cgyy,
+        _store.cgyyOrders.value,
+      ),
+      FeatureId.signin: slotToFeatureSnapshot(
+        FeatureId.signin,
+        _store.signinToday.value,
+      ),
+      FeatureId.exam: slotToFeatureSnapshot(FeatureId.exam, _store.exams.value),
+    };
+    final todosSlot = _store.homeTodos.value;
+    final projected =
+        todosSlot.hasData ||
+        todosSlot.issue != null ||
+        todosSlot.activity == SyncActivity.idle;
+    final slots = [
+      _store.scheduleToday.value,
+      _store.homeTodos.value,
+      _store.spocAssignments.value,
+      _store.judgeSummaries.value,
+      _store.ygdk.value,
+      _store.bykcChosen.value,
+      _store.cgyyOrders.value,
+      _store.signinToday.value,
+    ];
+    DateTime? latest;
+    for (final slot in slots) {
+      final t = slot.updatedAt;
+      if (t != null && (latest == null || t.isAfter(latest))) {
+        latest = t;
+      }
+    }
+    return HomeState(
+      now: now,
+      sources: sources,
+      schedule: HomeScheduleState(date: today, snapshot: scheduleSnap),
+      week: _store.scheduleWeeks.value.data,
+      todos: todosSlot.data ?? const <HomeTodo>[],
+      projected: projected,
+      projectionFailure: todosSlot.issue,
+      busy: slots.any((s) => s.isBusy),
+      offline: _session.offline.value,
+      refining: slots.any(
+        (s) => s.activity == SyncActivity.silentRevalidating && s.hasData,
+      ),
+      updatedAt: latest,
+    );
+  }
+
+  SyncActivity _computeHomeActivity() {
+    final activities = [
+      _store.scheduleToday.value.activity,
+      _store.homeTodos.value.activity,
+      _store.spocAssignments.value.activity,
+      _store.judgeSummaries.value.activity,
+      _store.ygdk.value.activity,
+      _store.bykcChosen.value.activity,
+      _store.cgyyOrders.value.activity,
+      _store.signinToday.value.activity,
+    ];
+    if (activities.contains(SyncActivity.userRefreshing)) {
+      return SyncActivity.userRefreshing;
+    }
+    if (activities.contains(SyncActivity.initialLoading)) {
+      return SyncActivity.initialLoading;
+    }
+    if (activities.contains(SyncActivity.silentRevalidating)) {
+      return SyncActivity.silentRevalidating;
+    }
+    return SyncActivity.idle;
+  }
+
+  void _initCourseHub() {
+    courseHub = ComputedListenable<CourseHubSnapshot>(
+      dependencies: [_store.courseHub],
+      compute: () =>
+          _store.courseHub.value.data ?? const CourseHubSnapshot(sources: {}),
+      equals: courseHubSameContent,
+    );
+  }
+
+  void _initCampus() {
+    campusOverview = ComputedListenable<CampusAccountOverview>(
+      dependencies: [_store.campusProfile, _store.campusMetrics],
+      compute: _computeCampusOverview,
+    );
+    campusAccountService = _StoreCampusAccountService(_session);
+  }
+
+  CampusAccountOverview _computeCampusOverview() {
+    final profileSlot = _store.campusProfile.value;
+    final metricsSlot = _store.campusMetrics.value;
+    final user = profileSlot.data;
+    final identityData = user == null
+        ? null
+        : PortalIdentity(
+            identity: user.idCardTypeName ?? user.displayName ?? user.username,
+            department: user.department ?? '',
+            fetchedAt: profileSlot.updatedAt ?? _now(),
+          );
+    final identity = _toCampusSection(identityData, profileSlot);
+    final metrics = _toCampusSection(metricsSlot.data, metricsSlot);
+    return CampusAccountOverview(identity: identity, metrics: metrics);
+  }
+
+  CampusSection<T> _toCampusSection<T>(T? data, SlotState<dynamic> slot) {
+    if (slot.isBusy && data == null) return const CampusSection.loading();
+    if (slot.issue != null) {
+      return CampusSection.failed(slot.issue!.message, data, slot.issue!.code);
+    }
+    if (slot.isBusy && data != null) return CampusSection.loading(data);
+    if (data != null) return CampusSection.ready(data);
+    return const CampusSection.idle();
+  }
+
+  void _initFeatures() {
+    for (final feature in FeatureId.values) {
+      final coreId = _coreSlotForFeature(feature);
+      final slot = coreId == null
+          ? ResourceSlot<FeatureResult>(
+              staleTime: const Duration(minutes: 4),
+              backing: ResourceBacking.memoryOnly,
+            )
+          : _store.coreSlot(coreId) as ResourceSlot<FeatureResult>;
+      final notifier = ValueNotifier<FeatureSnapshot>(
+        slotToFeatureSnapshot(feature, slot.value),
+      );
+      final binding = _FeatureBinding(feature, slot, notifier);
+      void onChanged() {
+        if (_disposed) return;
+        binding.notifier.value = _projectBindingSnapshot(feature, binding);
+      }
+
+      binding.listener = onChanged;
+      slot.addListener(onChanged);
+      _features[feature] = binding;
+      snapshotListenables[feature] = notifier;
+    }
+  }
+
+  FeatureSnapshot _projectBindingSnapshot(
+    FeatureId feature,
+    _FeatureBinding binding,
+  ) {
+    final base = slotToFeatureSnapshot(
+      feature,
+      binding.activeSlot.value,
+      query: binding.activeQuery,
+      requestRevision: binding.requestRevision,
+    );
+    if (feature != FeatureId.ygdk ||
+        binding.activeDynamicKey is! YgdkRecordsKey ||
+        base.overview is YgdkOverview) {
+      return base;
+    }
+    final key = binding.activeDynamicKey! as YgdkRecordsKey;
+    final baseResult = _store.ygdk.value.data;
+    final baseOverview = baseResult?.overview;
+    if (baseOverview is! YgdkOverview) return base;
+    final YgdkHomeRecords? records;
+    if (base.status == FeatureLoadStatus.failure) {
+      records = YgdkHomeRecords(
+        page: key.page,
+        size: key.size,
+        classifyId: key.classifyId,
+        errorCode: base.error?.code ?? UbaaErrorCode.internalError,
+      );
+    } else if (base.status == FeatureLoadStatus.success ||
+        base.status == FeatureLoadStatus.empty ||
+        base.status == FeatureLoadStatus.stale) {
+      records = YgdkHomeRecords(
+        page: base.pagination?.page ?? key.page,
+        size: base.pagination?.size ?? key.size,
+        total: base.pagination?.total,
+        hasMore: base.pagination?.hasMore,
+        classifyId: key.classifyId,
+        evidence: base.evidence,
+        content: base.details
+            .map((d) => d.presentation)
+            .whereType<YgdkRecordPresentation>()
+            .toList(growable: false),
+      );
+    } else {
+      records = null;
+    }
+    return base.copyWith(
+      overview: YgdkOverview(
+        termId: baseOverview.termId,
+        termName: baseOverview.termName,
+        termCount: baseOverview.termCount,
+        termTarget: baseOverview.termTarget,
+        weekCount: baseOverview.weekCount,
+        weekTarget: baseOverview.weekTarget,
+        monthCount: baseOverview.monthCount,
+        monthTarget: baseOverview.monthTarget,
+        dayCount: baseOverview.dayCount,
+        goodCount: baseOverview.goodCount,
+        classifyId: baseOverview.classifyId,
+        classifyName: baseOverview.classifyName,
+        defaultItemId: baseOverview.defaultItemId,
+        defaultItemName: baseOverview.defaultItemName,
+        records: records,
+      ),
+      details: baseResult?.details ?? base.details,
+    );
+  }
+
+  CoreSlotId? _coreSlotForFeature(FeatureId feature) => switch (feature) {
+    FeatureId.schedule => CoreSlotId.scheduleToday,
+    FeatureId.exam => CoreSlotId.exams,
+    FeatureId.grades => CoreSlotId.grades,
+    FeatureId.bykc => null,
+    FeatureId.cgyy || FeatureId.hangzhouCgyy => null,
+    FeatureId.spoc => CoreSlotId.spocAssignments,
+    FeatureId.judge => CoreSlotId.judgeSummaries,
+    FeatureId.ygdk => CoreSlotId.ygdk,
+    FeatureId.evaluation => CoreSlotId.evaluation,
+    FeatureId.signin => CoreSlotId.signinToday,
+    FeatureId.libbook || FeatureId.classroom => null,
+  };
+
+  (CoreSlotId?, DynamicResourceKey?) _resolveQueryTarget(
+    FeatureId feature,
+    FeatureQuery query,
+  ) {
+    final today = homeDateKey(homeCampusTime(query.date ?? _now()));
+    return switch (feature) {
+      FeatureId.schedule => _resolveScheduleTarget(query),
+      FeatureId.exam => _resolveExamTarget(query),
+      FeatureId.grades => _resolveGradesTarget(query),
+      FeatureId.bykc => _resolveBykcTarget(query),
+      FeatureId.cgyy ||
+      FeatureId.hangzhouCgyy => _resolveCgyyTarget(feature, query, today),
+      FeatureId.libbook => _resolveLibbookTarget(query, today),
+      FeatureId.classroom => (
+        null,
+        ClassroomsKey(campus: query.campus ?? 1, date: today),
+      ),
+      FeatureId.spoc =>
+        query.assignmentId != null
+            ? (null, SpocDetailKey(query.assignmentId!))
+            : (CoreSlotId.spocAssignments, null),
+      FeatureId.judge =>
+        query.courseId != null && query.assignmentId != null
+            ? (
+                null,
+                JudgeDetailKey(
+                  courseId: query.courseId!,
+                  assignmentId: query.assignmentId!,
+                ),
+              )
+            : (CoreSlotId.judgeSummaries, null),
+      FeatureId.ygdk => _resolveYgdkTarget(query),
+      FeatureId.evaluation => (CoreSlotId.evaluation, null),
+      FeatureId.signin => (CoreSlotId.signinToday, null),
+    };
+  }
+
+  (CoreSlotId?, DynamicResourceKey?) _resolveScheduleTarget(
+    FeatureQuery query,
+  ) {
+    if (query.view == FeatureQueryView.scheduleTerms) {
+      return (CoreSlotId.scheduleTerms, null);
+    }
+    if (query.view == FeatureQueryView.scheduleWeeks) {
+      final term = query.term?.trim();
+      if (term != null && term.isNotEmpty) {
+        return (null, ScheduleWeeksKey(term));
+      }
+      return (CoreSlotId.scheduleWeeks, null);
+    }
+    if (query.view == FeatureQueryView.scheduleWeek &&
+        query.term != null &&
+        query.week != null) {
+      if (_isSharedCurrentScheduleWeek(query.term!, query.week!)) {
+        return (CoreSlotId.scheduleWeek, null);
+      }
+      return (null, ScheduleWeekKey(term: query.term!, week: query.week!));
+    }
+    return (CoreSlotId.scheduleToday, null);
+  }
+
+  bool _isSharedCurrentScheduleWeek(String term, int week) {
+    final slot = _store.scheduleWeek.value;
+    if (!slot.hasData && !slot.isBusy) return false;
+    final terms = _store.scheduleTerms.value.data;
+    final selectedTerms = terms?.details
+        .map((d) => d.presentation)
+        .whereType<TermPresentation>()
+        .where((t) => t.selected)
+        .toList(growable: false);
+    if (selectedTerms == null ||
+        selectedTerms.length != 1 ||
+        selectedTerms.single.code != term) {
+      return false;
+    }
+    final weeks =
+        _store.dynamicSlot<FeatureResult>(ScheduleWeeksKey(term)).value.data ??
+        _store.scheduleWeeks.value.data;
+    final currentWeeks = weeks?.details
+        .map((d) => d.presentation)
+        .whereType<WeekPresentation>()
+        .where((w) => w.current)
+        .toList(growable: false);
+    return currentWeeks != null &&
+        currentWeeks.length == 1 &&
+        currentWeeks.single.number == week;
+  }
+
+  (CoreSlotId?, DynamicResourceKey?) _resolveExamTarget(FeatureQuery query) {
+    if (query.view == FeatureQueryView.examTerms) {
+      return (CoreSlotId.scheduleTerms, null);
+    }
+    if (query.term != null) {
+      return (null, ExamArrangementKey(query.term!));
+    }
+    return (CoreSlotId.exams, null);
+  }
+
+  (CoreSlotId?, DynamicResourceKey?) _resolveGradesTarget(FeatureQuery query) {
+    if (query.view == FeatureQueryView.gradesTerms) {
+      return (CoreSlotId.scheduleTerms, null);
+    }
+    if (query.term != null) {
+      return (null, GradesTermKey(query.term!));
+    }
+    return (CoreSlotId.grades, null);
+  }
+
+  (CoreSlotId?, DynamicResourceKey?) _resolveBykcTarget(FeatureQuery query) {
+    if (query.view == FeatureQueryView.bykcChosenCourses &&
+        query.courseId == null) {
+      return (CoreSlotId.bykcChosen, null);
+    }
+    if (query.courseId != null) {
+      return (
+        null,
+        BykcCourseDetailKey(
+          courseId: int.tryParse(query.courseId!) ?? 0,
+          full: query.view == FeatureQueryView.bykcDetail,
+        ),
+      );
+    }
+    return (
+      null,
+      BykcCoursesKey(
+        page: query.page <= 0 ? 1 : query.page,
+        size: query.size <= 0 ? 8 : query.size,
+        all: true,
+      ),
+    );
+  }
+
+  (CoreSlotId?, DynamicResourceKey?) _resolveCgyyTarget(
+    FeatureId feature,
+    FeatureQuery query,
+    String today,
+  ) {
+    if (query.view == FeatureQueryView.cgyyDayInfo ||
+        query.view == FeatureQueryView.summary) {
+      return (
+        null,
+        CgyyDayKey(
+          siteId: query.siteId ?? 0,
+          date: today,
+          hangzhou: feature == FeatureId.hangzhouCgyy,
+        ),
+      );
+    }
+    if (query.view == FeatureQueryView.cgyyOrderDetail &&
+        query.orderId != null) {
+      return (null, CgyyOrderDetailKey(query.orderId!));
+    }
+    return (
+      null,
+      CgyyOrdersKey(
+        page: query.page,
+        size: query.size <= 0 ? 20 : query.size,
+        hangzhou: feature == FeatureId.hangzhouCgyy,
+      ),
+    );
+  }
+
+  (CoreSlotId?, DynamicResourceKey?) _resolveLibbookTarget(
+    FeatureQuery query,
+    String today,
+  ) {
+    if (query.view == FeatureQueryView.libbookAreas &&
+        query.premisesId != null) {
+      return (
+        null,
+        LibbookAreasKey(
+          premisesId: query.premisesId!,
+          storeyId: query.storeyId,
+          day: today,
+        ),
+      );
+    }
+    if (query.view == FeatureQueryView.libbookAreaDetail &&
+        query.areaId != null) {
+      return (null, LibbookAreaDetailKey(query.areaId!));
+    }
+    if (query.view == FeatureQueryView.libbookSeats &&
+        query.areaId != null &&
+        query.startTime != null &&
+        query.endTime != null) {
+      return (
+        null,
+        LibbookSeatsKey(
+          areaId: query.areaId!,
+          day: today,
+          segment: query.segment ?? '',
+          startTime: query.startTime!,
+          endTime: query.endTime!,
+        ),
+      );
+    }
+    if (query.view == FeatureQueryView.libbookBookings) {
+      return (
+        null,
+        LibbookBookingsKey(
+          page: query.page <= 0 ? 1 : query.page,
+          limit: query.size <= 0 ? 20 : query.size,
+        ),
+      );
+    }
+    return (null, LibbookLibrariesKey(today));
+  }
+
+  (CoreSlotId?, DynamicResourceKey?) _resolveYgdkTarget(FeatureQuery query) {
+    if (query.view == FeatureQueryView.ygdkRecords ||
+        query.view == FeatureQueryView.summary) {
+      return (
+        null,
+        YgdkRecordsKey(
+          classifyId: query.siteId,
+          page: query.page <= 0 ? 1 : query.page,
+          size: query.size <= 0 ? 20 : query.size,
+        ),
+      );
+    }
+    return (CoreSlotId.ygdk, null);
+  }
+
+  Future<void> onFeatureQuery(FeatureId feature, FeatureQuery query) =>
+      _runFeatureQuery(feature, query, recordQuery: true);
+
+  Future<void> _runFeatureQuery(
+    FeatureId feature,
+    FeatureQuery query, {
+    required bool recordQuery,
+  }) async {
+    if (_disposed) return;
+    final binding = _features[feature];
+    if (binding == null) return;
+    final (coreId, dynamicKey) = _resolveQueryTarget(feature, query);
+    final nextSlot = dynamicKey != null
+        ? _store.dynamicSlot<FeatureResult>(dynamicKey)
+        : (coreId != null
+              ? _store.coreSlot(coreId) as ResourceSlot<FeatureResult>
+              : binding.activeSlot);
+    if (!identical(binding.activeSlot, nextSlot)) {
+      binding.activeSlot.removeListener(binding.listener!);
+      binding.activeSlot = nextSlot;
+      nextSlot.addListener(binding.listener!);
+    }
+    binding.activeDynamicKey = dynamicKey;
+    if (recordQuery) binding.activeQuery = query;
+    binding.requestRevision++;
+    binding.notifier.value = _projectBindingSnapshot(feature, binding);
+    if (dynamicKey != null) {
+      final isBykcKey =
+          dynamicKey is BykcCoursesKey || dynamicKey is BykcCourseDetailKey;
+      final staleAfterWrite =
+          isBykcKey &&
+          (_bykcFetchedGenerations[dynamicKey] ?? 0) < _bykcWriteGeneration;
+      if (isBykcKey) {
+        _bykcFetchedGenerations[dynamicKey] = _bykcWriteGeneration;
+      }
+      await _store.refreshDynamicSlot<FeatureResult>(
+        dynamicKey,
+        userInitiated: query.fullRefresh,
+        forceRefresh: query.fullRefresh || staleAfterWrite,
+      );
+    } else if (coreId != null) {
+      final staleAfterWrite =
+          coreId == CoreSlotId.bykcChosen &&
+          _bykcChosenFetchedGeneration < _bykcWriteGeneration;
+      if (coreId == CoreSlotId.bykcChosen) {
+        _bykcChosenFetchedGeneration = _bykcWriteGeneration;
+      }
+      await _store.refreshCoreSlot(
+        coreId,
+        userInitiated: query.fullRefresh,
+        forceRefresh: query.fullRefresh || staleAfterWrite,
+      );
+    }
+  }
+
+  Future<void> onRetryFeature(FeatureId feature) async {
+    if (_disposed) return;
+    final binding = _features[feature];
+    if (binding == null) return;
+    if (binding.activeDynamicKey case final key?) {
+      await _store.refreshDynamicSlot<FeatureResult>(
+        key,
+        userInitiated: true,
+        forceRefresh: true,
+      );
+      return;
+    }
+    final coreId = _coreSlotForFeature(feature);
+    if (coreId != null) {
+      await _store.refreshCoreSlot(
+        coreId,
+        userInitiated: true,
+        forceRefresh: true,
+      );
+      return;
+    }
+    await _runFeatureQuery(
+      feature,
+      binding.activeQuery ?? const FeatureQuery(),
+      recordQuery: binding.activeQuery != null,
+    );
+  }
+
+  Future<void> refreshHome() => Future.wait([
+    _store.refreshCoreSlot(
+      CoreSlotId.scheduleToday,
+      userInitiated: true,
+      forceRefresh: true,
+    ),
+    _store.refreshCoreSlot(
+      CoreSlotId.homeTodos,
+      userInitiated: true,
+      forceRefresh: true,
+    ),
+  ]);
+
+  Future<void> refreshHomeSource(FeatureId feature) => onRetryFeature(feature);
+
+  Future<void> refreshCourseHub() => _store.refreshCoreSlot(
+    CoreSlotId.courseHub,
+    userInitiated: true,
+    forceRefresh: true,
+  );
+
+  Future<List<LibraryLoan>> readLibraryLoans() async {
+    const key = LibraryLoansKey();
+    await _store.refreshDynamicSlot<List<LibraryLoan>>(
+      key,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    final slot = _store.dynamicSlot<List<LibraryLoan>>(key).value;
+    if (slot.issue != null) throw slot.issue!;
+    return slot.data ?? const <LibraryLoan>[];
+  }
+
+  Future<CacheClearOutcome> clearBusinessCache(String accountId) async {
+    _session.activeClient?.clearBusinessSessionCache();
+    _store.resetAll();
+    return const CacheClearOutcome(compacted: true);
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    for (final binding in _features.values) {
+      if (binding.listener case final listener?) {
+        binding.activeSlot.removeListener(listener);
+      }
+      binding.notifier.dispose();
+    }
+    _features.clear();
+    snapshotListenables.clear();
+    homeState.dispose();
+    homeActivity.dispose();
+    courseHub.dispose();
+    campusOverview.dispose();
+  }
+}
+
+final class _StoreCampusAccountService implements CampusAccountService {
+  const _StoreCampusAccountService(this._session);
+  final AppSession _session;
+
+  @override
+  Future<CampusAccountSnapshot> cached() async {
+    final profile = _session.store.campusProfile.value;
+    final metrics = _session.store.campusMetrics.value;
+    return CampusAccountSnapshot(
+      identity: profile.data == null
+          ? null
+          : PortalIdentity(
+              identity:
+                  profile.data!.idCardTypeName ??
+                  profile.data!.displayName ??
+                  profile.data!.username,
+              department: profile.data!.department ?? '',
+              fetchedAt: profile.updatedAt ?? DateTime.now(),
+            ),
+      metrics: metrics.data,
+    );
+  }
+
+  @override
+  Future<PortalIdentity> identity() async {
+    await _session.store.refreshCoreSlot(
+      CoreSlotId.campusProfile,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    final slot = _session.store.campusProfile.value;
+    if (slot.issue != null) throw slot.issue!;
+    final user = slot.data;
+    if (user == null) {
+      throw const UiError(
+        code: UbaaErrorCode.upstreamUnavailable,
+        title: '资料暂不可用',
+        message: '未能取得校园资料',
+      );
+    }
+    return PortalIdentity(
+      identity: user.idCardTypeName ?? user.displayName ?? user.username,
+      department: user.department ?? '',
+      fetchedAt: slot.updatedAt ?? DateTime.now(),
+    );
+  }
+
+  @override
+  Future<CampusMetrics> metrics() async {
+    await _session.store.refreshCoreSlot(
+      CoreSlotId.campusMetrics,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    final slot = _session.store.campusMetrics.value;
+    if (slot.issue != null) throw slot.issue!;
+    final data = slot.data;
+    if (data == null) {
+      throw const UiError(
+        code: UbaaErrorCode.upstreamUnavailable,
+        title: '账户信息暂不可用',
+        message: '未能取得校园账户信息',
+      );
+    }
+    return data;
+  }
+
+  @override
+  Future<NetworkUsage> networkUsage() async => NetworkUsage(
+    products: const [],
+    fetchedAt: _session.store.campusMetrics.value.updatedAt ?? DateTime.now(),
+  );
+}

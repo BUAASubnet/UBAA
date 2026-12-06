@@ -121,10 +121,8 @@ Future<List<FeatureId>> _showGroup(
               details: [FeatureDetail(title: '合成${feature.title}结果')],
             ),
         },
-        routePolicy: RoutePolicy.direct,
         onRetryFeature: (feature) async => reads.add(feature),
         onFeatureQuery: (feature, _) async => reads.add(feature),
-        onCommitWrite: (_) async => fail('功能卡片只能导航，不能提交写入'),
       ).build(),
     ),
   );

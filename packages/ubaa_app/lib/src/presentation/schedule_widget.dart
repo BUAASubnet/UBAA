@@ -1,13 +1,14 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../contracts/backend.dart';
-import '../contracts/offline.dart';
+import '../bridge/bridge_exceptions.dart';
+
+typedef ScheduleWidgetCacheReader =
+    Future<CachedFeatureProjection?> Function(FeatureQuery query);
 
 /// 只读取当前账号已加密保存的完整课表，不触发在线恢复。
 Future<ScheduleWidgetSnapshot> readScheduleWidgetSnapshot({
-  required OfflineQueryBackend backend,
+  required ScheduleWidgetCacheReader readCache,
   required String owner,
-  required RoutePolicy policy,
   required bool Function() isCurrent,
   String agendaTerm = '',
   DateTime? now,
@@ -29,13 +30,8 @@ Future<ScheduleWidgetSnapshot> readScheduleWidgetSnapshot({
 
   Future<CachedFeatureProjection?> read(FeatureQuery query) async {
     check();
-    final result = await backend.readCachedQuery(
-      FeatureId.schedule,
-      query,
-      policy,
-    );
+    final value = await readCache(query);
     check();
-    final value = result.projection;
     if (value == null ||
         !value.complete ||
         value.accountId != owner ||
@@ -162,20 +158,15 @@ List<WeekPresentation> _weekIndex(CachedFeatureProjection? value) =>
     [];
 
 Future<WeekPresentation?> readWidgetDateWeek({
-  required OfflineQueryBackend backend,
+  required ScheduleWidgetCacheReader readCache,
   required String owner,
-  required RoutePolicy policy,
   required DateTime date,
   required String term,
   required bool Function() isCurrent,
 }) async {
   Future<CachedFeatureProjection?> read(FeatureQuery query) async {
     if (!isCurrent()) return null;
-    final value = (await backend.readCachedQuery(
-      FeatureId.schedule,
-      query,
-      policy,
-    )).projection;
+    final value = await readCache(query);
     return isCurrent() &&
             value != null &&
             value.complete &&

@@ -18,7 +18,6 @@ class UbaaLoginView extends StatefulWidget {
     required this.captcha,
     required this.rememberPassword,
     required this.autoLogin,
-    required this.routePolicy,
     required this.error,
     required this.isLoading,
     required this.credentialPersistenceAvailable,
@@ -42,7 +41,6 @@ class UbaaLoginView extends StatefulWidget {
   final String captcha;
   final bool rememberPassword;
   final bool autoLogin;
-  final RoutePolicy routePolicy;
   final UiError? error;
   final bool isLoading;
   final bool credentialPersistenceAvailable;

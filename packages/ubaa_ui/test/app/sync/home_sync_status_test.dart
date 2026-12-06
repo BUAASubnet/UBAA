@@ -36,7 +36,7 @@ void main() {
     expect(homeSyncNotice(home(false, true)), isNull);
     expect(homeSyncNotice(home(true, false, offline: true)), '离线，显示已保存数据');
     expect(homeSyncNotice(home(true, false)), '正在更新希冀作业');
-    expect(homeSyncNotice(home(false, false)), '部分数据未更新完整');
+    expect(homeSyncNotice(home(false, false)), isNull);
   });
   testWidgets('首页分别显示缓存、失败和恢复状态，刷新期间显示更新中', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
@@ -52,6 +52,8 @@ void main() {
       complete: true,
       savedForOffline: true,
     );
+    final activity = ValueNotifier<SyncActivity>(SyncActivity.idle);
+    addTearDown(activity.dispose);
     Future<void> mount({
       bool cache = false,
       bool failed = false,
@@ -59,6 +61,7 @@ void main() {
       bool incomplete = false,
       bool abandoned = false,
     }) async {
+      activity.value = busy ? SyncActivity.userRefreshing : SyncActivity.idle;
       final sources = {
         FeatureId.exam: FeatureSnapshot(
           feature: FeatureId.exam,
@@ -92,7 +95,7 @@ void main() {
           home: ShellFixture(
             user: null,
             snapshots: sources,
-            onRoutePolicyChanged: (_) async {},
+            homeActivity: activity,
             homeState: HomeState(
               now: now,
               sources: sources,
@@ -149,8 +152,12 @@ void main() {
       await mount(cache: true, failed: true, busy: true);
       expect(statusText('更新中'), findsOneWidget);
       await mount(incomplete: true);
-      expect(statusText('部分数据未更新完整'), findsOneWidget);
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
+      expect(statusText('部分数据未更新完整'), findsNothing);
       await mount();
+      await tester.pump(const Duration(milliseconds: 600));
+      await tester.pump();
       expect(
         find.descendant(
           of: find.byType(UiSyncStatus),
@@ -198,7 +205,6 @@ void main() {
           home: ShellFixture(
             user: null,
             snapshots: sources,
-            onRoutePolicyChanged: (_) async {},
             homeState: HomeState(
               now: now,
               sources: sources,
@@ -217,7 +223,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('部分数据未更新完整'));
+      expect(find.text('部分数据未更新完整'), findsNothing);
+      await tester.tap(
+        find.text(
+          '更新于 ${uiFormatSyncTime(now.subtract(const Duration(days: 1)), now: now)}',
+        ),
+      );
       await tester.pumpAndSettle();
       expect(find.text('${FeatureId.exam.title}：显示上次数据'), findsOneWidget);
       expect(find.text('${FeatureId.schedule.title}：更新完成'), findsOneWidget);
@@ -249,7 +260,6 @@ void main() {
           home: ShellFixture(
             user: null,
             snapshots: sources,
-            onRoutePolicyChanged: (_) async {},
             homeState: HomeState(
               now: now,
               sources: sources,

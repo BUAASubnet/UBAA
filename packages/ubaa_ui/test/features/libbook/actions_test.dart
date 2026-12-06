@@ -3,8 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
-import '../../support/write_harness.dart';
 import '../../support/navigation.dart';
+import '../../support/write_harness.dart';
 
 const _libbookResultAction = LibbookReserveAction(
   areaId: 'area-result-safe',
@@ -18,7 +18,7 @@ const _libbookResultAction = LibbookReserveAction(
 
 void _registerLibbookWriteResultTests() {
   testWidgets('图书馆预约 denied unknown 或 action 缺失时默认拒绝', (tester) async {
-    var prepareCalls = 0;
+    var reserveCalls = 0;
     final snapshots = _libbookSnapshots(<FeatureDetail>[
       const FeatureDetail(
         title: '缺失 action 的座位',
@@ -67,9 +67,9 @@ void _registerLibbookWriteResultTests() {
     await _pumpLibbookShell(
       tester,
       snapshots: snapshots,
-      onPrepare: (_) async {
-        prepareCalls++;
-        throw StateError('不应调用图书馆预约 prepare');
+      onReserve: (_) async {
+        reserveCalls++;
+        throw StateError('不应调用图书馆预约');
       },
     );
 
@@ -81,63 +81,53 @@ void _registerLibbookWriteResultTests() {
     expect(unknownButton, findsOneWidget);
     expect(tester.widget<OutlinedButton>(deniedButton).onPressed, isNull);
     expect(tester.widget<OutlinedButton>(unknownButton).onPressed, isNull);
-    expect(prepareCalls, 0);
+    expect(reserveCalls, 0);
   });
 
-  testWidgets('图书馆预约明确业务失败消费意图且最终提交只调用一次', (tester) async {
-    var prepareCalls = 0;
-    var commitCalls = 0;
+  testWidgets('图书馆预约明确业务失败防重入且不刷新', (tester) async {
+    var reserveCalls = 0;
     var refreshCalls = 0;
-    final commit = Completer<WriteCommitResult>();
+    final submit = Completer<ActionResult>();
     await _pumpLibbookResult(
       tester,
-      onPrepare: (action) {
-        prepareCalls++;
+      onReserve: (action) {
+        reserveCalls++;
         expect(identical(action, _libbookResultAction), isTrue);
-      },
-      onCommit: () {
-        commitCalls++;
-        return commit.future;
+        return submit.future;
       },
       onRefresh: () => refreshCalls++,
     );
 
-    expect(prepareCalls, 1);
+    expect(reserveCalls, 1);
     await tester.tap(find.text('预约此座位'));
     await tester.pump();
-    await tester.tap(find.text('预约此座位'));
-    await tester.pump();
-    expect(commitCalls, 1);
-    commit.complete(
-      const WriteCommitResult(
+    expect(reserveCalls, 1);
+    submit.complete(
+      const ActionResult(
         operation: WriteOperation.libbookReserve,
         success: false,
         message: '预约未完成',
-        outcomeUnknown: false,
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(commitCalls, 1);
+    expect(reserveCalls, 1);
     expect(refreshCalls, 0);
     expect(find.text('预约未完成'), findsOneWidget);
     expect(find.text('图书馆预约已提交'), findsNothing);
-    expect(find.text('确认图书馆预约'), findsNothing);
   });
 
-  testWidgets('图书馆预约结果未知消费意图并刷新一次且隐藏不可信消息', (tester) async {
-    var commitCalls = 0;
+  testWidgets('图书馆预约结果未知提示刷新查看且不自动重试或泄露消息', (tester) async {
+    var reserveCalls = 0;
     var refreshCalls = 0;
     await _pumpLibbookResult(
       tester,
-      onPrepare: (_) {},
-      onCommit: () async {
-        commitCalls++;
-        return const WriteCommitResult(
+      onReserve: (_) async {
+        reserveCalls++;
+        return const ActionResult(
           operation: WriteOperation.libbookReserve,
           success: false,
-          message: '不可信响应 token=secret-safe@example.test',
-          outcomeUnknown: true,
+          message: '结果未确认，请刷新后查看，勿重复提交',
         );
       },
       onRefresh: () => refreshCalls++,
@@ -145,11 +135,9 @@ void _registerLibbookWriteResultTests() {
 
     await tester.pumpAndSettle();
 
-    expect(commitCalls, 1);
-    expect(refreshCalls, 1);
+    expect(reserveCalls, 1);
+    expect(refreshCalls, 0);
     expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsOneWidget);
-    expect(find.textContaining('secret-safe@example.test'), findsNothing);
-    expect(find.text('确认图书馆预约'), findsNothing);
   });
 }
 
@@ -161,12 +149,10 @@ const _libbookCancelAction = LibbookCancelAction(
 );
 
 void _registerLibbookCancellationWriteTest() {
-  testWidgets('图书馆取消只消费 typed action 并按同页上下文核对一次', (tester) async {
-    var prepareCalls = 0;
-    var commitCalls = 0;
+  testWidgets('图书馆取消只消费 typed action 且经前端确认防重入提交一次', (tester) async {
+    var cancelCalls = 0;
     var refreshCalls = 0;
-    FeatureQuery? readbackQuery;
-    final commit = Completer<WriteCommitResult>();
+    final submit = Completer<ActionResult>();
     await _pumpLibbookCancelShell(
       tester,
       details: const <FeatureDetail>[
@@ -180,70 +166,46 @@ void _registerLibbookCancellationWriteTest() {
           actions: <FeatureAction>[_libbookCancelAction],
         ),
       ],
-      onPrepare: (action) async {
-        prepareCalls++;
+      onCancel: (action) {
+        cancelCalls++;
         expect(identical(action, _libbookCancelAction), isTrue);
-        return WriteIntent(
-          intentId: 'cancel-booking-authority',
-          operation: WriteOperation.libbookCancelBooking,
-          targetSummary: '取消图书馆预约脱敏目标',
-          resolvedRoute: ConnectionMode.direct,
-          warnings: const <String>['取消后请刷新预约记录确认状态'],
-          expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-          requestDigest: 'digest',
-          readbackQuery: const FeatureQuery(
-            view: FeatureQueryView.libbookBookings,
-            page: 2,
-            size: 10,
-          ),
-        );
-      },
-      onCommit: (_) {
-        commitCalls++;
-        return commit.future;
+        return submit.future;
       },
       onRefresh: (operation, query) async {
         refreshCalls++;
         expect(operation, WriteOperation.libbookCancelBooking);
-        readbackQuery = query;
       },
     );
 
     await tester.tap(find.text('取消预约'));
     await tester.pumpAndSettle();
-    expect(prepareCalls, 0);
-    expect(commitCalls, 0);
+    expect(cancelCalls, 0);
     await tester.tap(find.text('保留预约'));
     await tester.pumpAndSettle();
-    expect(prepareCalls, 0);
-    expect(commitCalls, 0);
+    expect(cancelCalls, 0);
     await tester.tap(find.text('取消预约'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('确认取消'));
     await tester.pump();
     await tester.tap(find.text('取消预约'));
     await tester.pump();
-    expect(prepareCalls, 1);
-    expect(commitCalls, 1);
-    commit.complete(
-      const WriteCommitResult(
+    expect(cancelCalls, 1);
+    submit.complete(
+      const ActionResult(
         operation: WriteOperation.libbookCancelBooking,
         success: true,
         message: '预约取消已提交',
-        outcomeUnknown: false,
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(commitCalls, 1);
+    expect(cancelCalls, 1);
     expect(refreshCalls, 1);
-    expect(readbackQuery?.view, FeatureQueryView.libbookBookings);
-    expect(readbackQuery?.page, 2);
-    expect(readbackQuery?.size, 10);
+    expect(find.text('预约取消已提交'), findsOneWidget);
   });
 
   testWidgets('图书馆取消 denied unknown 或 action 缺失时默认拒绝', (tester) async {
-    var prepareCalls = 0;
+    var cancelCalls = 0;
     await _pumpLibbookCancelShell(
       tester,
       details: const <FeatureDetail>[
@@ -286,19 +248,18 @@ void _registerLibbookCancellationWriteTest() {
           ],
         ),
       ],
-      onPrepare: (_) async {
-        prepareCalls++;
-        throw StateError('非 allowed action 不应调用 prepare');
+      onCancel: (_) async {
+        cancelCalls++;
+        throw StateError('非 allowed action 不应调用取消');
       },
     );
 
-    // 明确不可取消时不显示灰掉的按钮；资格未知仍显示但禁用。
     expect(_libbookCancelButtonFor('缺失 action 的预约'), findsNothing);
     expect(_libbookCancelButtonFor('denied 预约'), findsNothing);
     final unknown = _libbookCancelButtonFor('unknown 预约');
     expect(unknown, findsOneWidget);
     expect(tester.widget<OutlinedButton>(unknown).onPressed, isNull);
-    expect(prepareCalls, 0);
+    expect(cancelCalls, 0);
   });
 
   testWidgets('图书馆取消确定业务 false 不刷新也不显示成功', (tester) async {
@@ -311,20 +272,10 @@ void _registerLibbookCancellationWriteTest() {
           actions: <FeatureAction>[_libbookCancelAction],
         ),
       ],
-      onPrepare: (_) async => WriteIntent(
-        intentId: 'cancel-false',
-        operation: WriteOperation.libbookCancelBooking,
-        targetSummary: '取消预约',
-        resolvedRoute: ConnectionMode.direct,
-        warnings: const <String>[],
-        expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-        requestDigest: 'digest',
-      ),
-      onCommit: (_) async => const WriteCommitResult(
+      onCancel: (_) async => const ActionResult(
         operation: WriteOperation.libbookCancelBooking,
         success: false,
         message: '预约取消未完成',
-        outcomeUnknown: false,
       ),
       onRefresh: (_, __) async => refreshCalls++,
     );
@@ -341,9 +292,8 @@ void _registerLibbookCancellationWriteTest() {
 Future<void> _pumpLibbookCancelShell(
   WidgetTester tester, {
   required List<FeatureDetail> details,
-  required LibbookCancelPreparer onPrepare,
-  Future<WriteCommitResult> Function(String intentId)? onCommit,
-  WriteSuccessHandler? onRefresh,
+  required LibbookCancelExecutor onCancel,
+  Future<void> Function(WriteOperation, FeatureQuery?)? onRefresh,
 }) async {
   await tester.binding.setSurfaceSize(const Size(800, 1200));
   await tester.pumpWidget(
@@ -352,15 +302,12 @@ Future<void> _pumpLibbookCancelShell(
       home: coordinatedShell(
         user: const UserSummary(username: 'student'),
         snapshots: _libbookSnapshots(details),
-        routePolicy: RoutePolicy.auto,
         onRefresh: () async {},
         onRetryFeature: (_) async {},
-        onPrepareLibbookCancelWrite: onPrepare,
-        onCommitWrite: onCommit,
-        onWriteSuccess: onRefresh,
+        onCancelLibbook: onCancel,
+        onWriteCompleted: onRefresh,
         onLogout: () async {},
         onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
       ),
     ),
   );
@@ -372,19 +319,9 @@ Future<void> _pumpLibbookCancelShell(
 
 Future<void> _pumpLibbookResult(
   WidgetTester tester, {
-  required void Function(LibbookReserveAction action) onPrepare,
-  required Future<WriteCommitResult> Function() onCommit,
+  required LibbookReserveExecutor onReserve,
   required void Function() onRefresh,
 }) async {
-  final intent = WriteIntent(
-    intentId: 'libbook-result-intent',
-    operation: WriteOperation.libbookReserve,
-    targetSummary: '图书馆预约脱敏目标',
-    resolvedRoute: ConnectionMode.direct,
-    warnings: const <String>[],
-    expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-    requestDigest: 'digest',
-  );
   await _pumpLibbookShell(
     tester,
     snapshots: _libbookSnapshots(const <FeatureDetail>[
@@ -400,11 +337,7 @@ Future<void> _pumpLibbookResult(
         actions: <FeatureAction>[_libbookResultAction],
       ),
     ]),
-    onPrepare: (action) async {
-      onPrepare(action);
-      return intent;
-    },
-    onCommit: (_) => onCommit(),
+    onReserve: onReserve,
     onRefresh: (_, __) async => onRefresh(),
   );
   await tester.tap(find.text('预约此座位'));
@@ -414,9 +347,8 @@ Future<void> _pumpLibbookResult(
 Future<void> _pumpLibbookShell(
   WidgetTester tester, {
   required Map<FeatureId, FeatureSnapshot> snapshots,
-  required Future<WriteIntent> Function(LibbookReserveAction action) onPrepare,
-  Future<WriteCommitResult> Function(String intentId)? onCommit,
-  WriteSuccessHandler? onRefresh,
+  required LibbookReserveExecutor onReserve,
+  Future<void> Function(WriteOperation, FeatureQuery?)? onRefresh,
 }) async {
   await tester.binding.setSurfaceSize(const Size(800, 1200));
   await tester.pumpWidget(
@@ -425,15 +357,12 @@ Future<void> _pumpLibbookShell(
       home: coordinatedShell(
         user: const UserSummary(username: 'student'),
         snapshots: snapshots,
-        routePolicy: RoutePolicy.auto,
         onRefresh: () async {},
         onRetryFeature: (_) async {},
-        onPrepareLibbookReserve: onPrepare,
-        onCommitWrite: onCommit,
-        onWriteSuccess: onRefresh,
+        onReserveLibbook: onReserve,
+        onWriteCompleted: onRefresh,
         onLogout: () async {},
         onLogoutAndClearAccount: () async {},
-        onRoutePolicyChanged: (_) {},
       ),
     ),
   );

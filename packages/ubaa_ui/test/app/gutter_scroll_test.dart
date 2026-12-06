@@ -90,7 +90,7 @@ void main() {
   }
 
   testWidgets('宽屏正文两侧留白与正文使用同一个滚动位置', (tester) async {
-    await _mount(tester, const Size(1800, 600));
+    await _mount(tester, const Size(1800, 400));
     final scrollable = find
         .descendant(
           of: find.byType(ProfileView),

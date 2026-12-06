@@ -1,6 +1,7 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import '../../../contracts/backend.dart';
+
+import '../../bridge_exceptions.dart';
 import '../../support/mapping.dart' show bridgeMapError, bridgeToConnectionMode;
 
 final class BridgeSpocFilesService implements SpocFilesService {

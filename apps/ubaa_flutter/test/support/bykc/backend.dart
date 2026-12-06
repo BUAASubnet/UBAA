@@ -7,13 +7,12 @@ import '../assignments/backend.dart';
 part 'data.dart';
 
 /// 显式博雅合成后端；选退只改变内存数据，不读取账号、不进入 FRB。
-class BoyaBackend extends CourseworkBackend implements BykcWriteBackend {
+class BoyaBackend extends CourseworkBackend {
   BoyaBackend({super.state}) {
     signedIn = true;
   }
   final boyaReads = <FeatureQuery>[];
   final selections = <int, bool>{};
-  final _intents = <String, (WriteOperation, int)>{};
   final preparedBoya = <(WriteOperation, int, int?)>[];
   final _viewCounts = <FeatureQueryView, int>{};
   Completer<void>? pending;
@@ -48,59 +47,39 @@ class BoyaBackend extends CourseworkBackend implements BykcWriteBackend {
     return boyaData(query, state, empty: empty, selections: selections);
   }
 
-  Future<WriteIntent> _prepare(
-    WriteOperation operation,
-    int courseId, [
-    int? signType,
-  ]) async {
-    preparedBoya.add((operation, courseId, signType));
-    _intents['boya-${preparedBoya.length}'] = (operation, courseId);
-    return WriteIntent(
-      intentId: 'boya-${preparedBoya.length}',
-      operation: operation,
-      targetSummary: '合成博雅课程 $courseId',
-      resolvedRoute: ConnectionMode.direct,
-      warnings: const ['显式内存数据，仅合成选退可提交'],
-      expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-      requestDigest: 'synthetic-digest',
-    );
-  }
-
   @override
-  Future<WriteCommitResult> commitWrite(String intentId) async {
-    final target = _intents.remove(intentId);
-    if (target == null ||
-        !const {
-          WriteOperation.bykcSelectCourse,
-          WriteOperation.bykcDeselectCourse,
-        }.contains(target.$1)) {
-      throw StateError('合成上课只允许准备和取消');
-    }
+  Future<ActionResult> handleBykcSelect(int courseId) async {
+    preparedBoya.add((WriteOperation.bykcSelectCourse, courseId, null));
     commitCalls++;
-    selections[target.$2] = target.$1 == WriteOperation.bykcSelectCourse;
-    return WriteCommitResult(
-      operation: target.$1,
+    selections[courseId] = true;
+    return const ActionResult(
+      operation: WriteOperation.bykcSelectCourse,
       success: true,
       message: '合成选退成功',
-      outcomeUnknown: false,
-      resolvedRoute: ConnectionMode.direct,
     );
   }
 
   @override
-  Future<WriteIntent> prepareBykcSelectCourse({required int courseId}) =>
-      _prepare(WriteOperation.bykcSelectCourse, courseId);
+  Future<ActionResult> handleBykcDeselect(int courseId) async {
+    preparedBoya.add((WriteOperation.bykcDeselectCourse, courseId, null));
+    commitCalls++;
+    selections[courseId] = false;
+    return const ActionResult(
+      operation: WriteOperation.bykcDeselectCourse,
+      success: true,
+      message: '合成选退成功',
+    );
+  }
+
   @override
-  Future<WriteIntent> prepareBykcDeselectCourse({required int courseId}) =>
-      _prepare(WriteOperation.bykcDeselectCourse, courseId);
-  @override
-  Future<WriteIntent> prepareBykcSignCourse({
+  Future<ActionResult> handleBykcSign({
     required int courseId,
+    required BykcSignKind kind,
     double? lat,
     double? lng,
-    required int signType,
   }) async {
     if (lat != null || lng != null) throw StateError('此合成目标不要求外部定位');
-    return _prepare(WriteOperation.bykcSignCourse, courseId, signType);
+    preparedBoya.add((WriteOperation.bykcSignCourse, courseId, kind.index));
+    throw StateError('合成上课只允许准备和取消');
   }
 }

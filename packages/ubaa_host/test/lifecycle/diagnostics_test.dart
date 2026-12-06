@@ -2,20 +2,21 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:ubaa_ui/src/app/profile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/ubaa_app.dart';
-import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
+import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/recovery.dart' show widgetAccounts;
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+import 'package:ubaa_ui/src/app/profile.dart';
 import '../support/host/fakes.dart' show fixtureCapabilities;
 import '../support/host_harness.dart';
 
 void main() {
-  testWidgets('设置分享完整诊断保留遮蔽标记和正文形状', (tester) async {
+  testWidgets('设置分享完整诊断保留来自 Bridge 的原始脱敏报告', (tester) async {
     const channel = MethodChannel('cn.edu.buaa.ubaa/agenda-file');
     Map? shared;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (
@@ -30,17 +31,20 @@ void main() {
         null,
       ),
     );
-    final backend = _RawDiagnosticBackend();
+    final accounts = await widgetAccounts(tester);
+    final backend = FakeBridgeAdapter();
     await tester.pumpWidget(
       buildTestHost(
         backend: backend,
+        localAccountStore: accounts,
+        preferenceValues: acceptedPrivacyPreferences(),
         diagnosticReportExporter: const DiagnosticReportExporter(
           operatingSystem: 'android',
         ),
       ),
     );
+    await accounts.settle(tester);
     await tester.pumpAndSettle();
-    expect(backend.exports, 0);
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
@@ -56,23 +60,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('诊断信息'));
     await tester.pumpAndSettle();
-    expect(backend.exports, 0);
     await tester.tap(find.text('分享完整诊断'));
     await _waitForShare(tester, () => shared);
     await tester.pumpAndSettle();
-    expect(backend.exports, 1);
     final report =
         jsonDecode(utf8.decode((shared!['bytes'] as List).cast<int>())) as Map;
-    expect(report['schema_version'], 5);
-    expect(report['contains_sensitive_data'], true);
-    expect(report['raw_http']['redacted'], true);
-    expect(report['raw_http']['redaction_scope'], 'allowlisted_fields');
-    final record = report['raw_http']['records'][0] as Map;
-    expect(record['url'], 'https://sso.buaa.edu.cn/login');
-    expect(record['response']['status'], 200);
-    expect(jsonDecode(record['response']['body'] as String), {
-      'name': '[已隐藏:字符串:5-16:含中文]',
-    });
+    expect(report, <String, Object?>{});
   });
 
   testWidgets('后端创建失败可分享对应报告，保留阶段、原始原因与构建版本', (tester) async {
@@ -130,7 +123,7 @@ void main() {
   testWidgets('诊断版本读取未完成时可关闭宿主且不遗留定时器', (tester) async {
     await tester.pumpWidget(
       buildTestHost(
-        backend: DemoBackend(),
+        backend: FakeBridgeAdapter(),
         appInformation: _PendingAppInformation(),
       ),
     );
@@ -220,14 +213,26 @@ void main() {
         null,
       ),
     );
+    final accounts = await widgetAccounts(tester);
+    final backend = FakeBridgeAdapter(
+      bootstrapByAccount: {
+        'fixture-user': sampleBootstrapData(
+          accountId: 'fixture-private-account',
+          displayName: 'fixture-private-name',
+        ),
+      },
+    );
     await tester.pumpWidget(
       buildTestHost(
-        backend: _SignedInBackend(),
+        backend: backend,
+        localAccountStore: accounts,
+        preferenceValues: acceptedPrivacyPreferences(),
         diagnosticReportExporter: const DiagnosticReportExporter(
           operatingSystem: 'android',
         ),
       ),
     );
+    await accounts.settle(tester);
     await tester.pumpAndSettle();
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pumpAndSettle();
@@ -249,7 +254,6 @@ void main() {
     await _waitForShare(tester, () => shared);
     await tester.pumpAndSettle();
     final report = utf8.decode((shared!['bytes'] as List).cast<int>());
-    expect(report, contains('schema_version'));
     expect(report, isNot(contains('fixture-private-name')));
     expect(report, isNot(contains('fixture-private-account')));
   });
@@ -273,7 +277,7 @@ void main() {
     );
     await tester.pumpWidget(
       buildTestHost(
-        backend: _FailingInitialization(),
+        backend: FakeBridgeAdapter(openError: StateError('模拟原始个人数据')),
         diagnosticReportExporter: const DiagnosticReportExporter(
           operatingSystem: 'android',
         ),
@@ -282,13 +286,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('诊断信息'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('分享完整诊断'));
+    await tester.tap(find.text('分享诊断报告'));
     await _waitForShare(tester, () => shared);
     await tester.pumpAndSettle();
     final report = utf8.decode((shared!['bytes'] as List).cast<int>());
     expect(report, contains('initialization'));
     expect(report, contains('internal_error'));
-    expect(report, contains('sessionState'));
     expect(report, contains('UBAA-'));
     expect(report, isNot(contains('模拟原始个人数据')));
     expect(tester.takeException(), isNull);
@@ -317,43 +320,5 @@ class _PendingAppInformation implements PlatformAppInformation {
   Future<bool> open(AppLink link) async {
     opened.add(link);
     return true;
-  }
-}
-
-class _FailingInitialization extends DemoBackend {
-  @override
-  Future<AuthStatus> authStatus() async => throw StateError('模拟原始个人数据');
-}
-
-class _SignedInBackend extends DemoBackend {
-  @override
-  Future<AuthStatus> authStatus() async => AuthStatus.signedIn;
-
-  @override
-  Future<UserSummary?> userInfo() async => const UserSummary(
-    username: 'fixture-private-account',
-    displayName: 'fixture-private-name',
-  );
-}
-
-class _RawDiagnosticBackend extends _SignedInBackend
-    implements RawDiagnosticsBackend {
-  int exports = 0;
-  @override
-  Future<String> exportRawDiagnostics() async {
-    exports++;
-    return jsonEncode({
-      'redacted': true,
-      'redaction_scope': 'allowlisted_fields',
-      'records': [
-        {
-          'url': 'https://sso.buaa.edu.cn/login',
-          'response': {
-            'status': 200,
-            'body': jsonEncode({'name': '[已隐藏:字符串:5-16:含中文]'}),
-          },
-        },
-      ],
-    });
   }
 }

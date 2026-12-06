@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import '../../theme.dart' show UbaaTheme;
 import 'package:ubaa_domain/ubaa_domain.dart';
-import '../../shared/loading.dart' show UiReportBusy;
 import '../../shared/text.dart' show uiNonBlank;
 
 final _trailingZeroPattern = RegExp(r'\.?0+$');
@@ -102,16 +101,12 @@ class GradeSummaryCard extends StatelessWidget {
             // 本学期还没有出分时不占三个“--”的位置，只保留标题行和全部学期统计。
             if (!noScores) ...[
               const SizedBox(height: 8),
-              // 统计未到时先显示占位值，读取进度交给标题栏。
-              UiReportBusy(
-                busy: loading && stats == null,
-                child: Row(
-                  children: [
-                    metric('GPA', stats?.gpa?.toStringAsFixed(2) ?? '--'),
-                    metric('加权平均分', _gradeNumber(stats?.weightedAverage)),
-                    metric('算术平均分', _gradeNumber(stats?.arithmeticAverage)),
-                  ],
-                ),
+              Row(
+                children: [
+                  metric('GPA', stats?.gpa?.toStringAsFixed(2) ?? '--'),
+                  metric('加权平均分', _gradeNumber(stats?.weightedAverage)),
+                  metric('算术平均分', _gradeNumber(stats?.arithmeticAverage)),
+                ],
               ),
             ] else if (overallTitle == null) ...[
               const SizedBox(height: 4),
@@ -136,10 +131,7 @@ class GradeSummaryCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Expanded(
                     child: overallLoading && overall == null
-                        ? UiReportBusy(
-                            busy: true,
-                            child: Text('—', style: theme.textTheme.bodySmall),
-                          )
+                        ? Text('—', style: theme.textTheme.bodySmall)
                         : Text(
                             overall == null ? '暂不可用' : brief(overall!),
                             style: theme.textTheme.bodySmall,

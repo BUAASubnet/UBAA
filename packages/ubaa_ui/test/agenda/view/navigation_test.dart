@@ -95,7 +95,6 @@ void main() {
                 ),
                 if (detail != null) FeatureId.spoc: detail!,
               },
-              routePolicy: RoutePolicy.direct,
               onFeatureQuery: (_, query) async {
                 queries.add(query);
                 redraw(

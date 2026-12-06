@@ -23,11 +23,9 @@ class ReadFrame {
         snapshot.details.isNotEmpty ||
         catalog == null ||
         catalog.status != FeatureLoadStatus.success ||
-        catalog.evidence?.origin == DataOrigin.persisted ||
-        catalog.resolvedRoute == null ||
-        snapshot.resolvedRoute != null &&
-            catalog.resolvedRoute != snapshot.resolvedRoute)
+        catalog.evidence?.origin == DataOrigin.persisted) {
       return null;
+    }
     final matches = catalog.details
         .map((detail) => detail.presentation)
         .whereType<BykcCoursePresentation>()

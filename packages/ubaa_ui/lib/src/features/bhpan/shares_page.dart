@@ -101,9 +101,7 @@ class _BhpanSharesPageState extends State<BhpanSharesPage> {
       final result = await run(request);
       if (!_current(generation) || result == null) return;
       bhpanShowOutcome(context, request.kind, result);
-      if (result.error == null ||
-          result.error?.code == UbaaErrorCode.outcomeUnknown)
-        await _load();
+      if (result.success) await _load();
     } on Object catch (e) {
       if (_current(generation))
         UbaaFeedback.show(

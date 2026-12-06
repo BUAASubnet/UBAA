@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../../common/state_panel.dart' show UiInlineRetry;
 import '../../shared/schedule_values.dart' show uiWeekdays;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../shared/when.dart' show uiClock, uiDay, uiParseCampusTime;
@@ -220,27 +219,27 @@ class CourseHubCollapseHeader extends StatelessWidget {
   );
 }
 
-/// 把作业来源分成「正在更新」和「未加载完整」两组，避免加载期间误弹报错重试条。
+/// 判断待追踪作业来源是否仍未完整就绪，仅用于避免空白空态误报“没有待交”。
+bool courseHubHasIncompleteSources(
+  CourseHubSnapshot hub,
+  List<CourseHubSource> tracked,
+) => tracked.any((source) {
+  final state = hub.sources[source]?.state;
+  return state != null && state != CourseHubSourceState.ready;
+});
+
+/// 把作业来源分成「正在更新」和真实失败两组；notLoaded/loading/stale/partial 等不弹「未加载完整」报错条。
 ({List<String> loading, List<String> incomplete}) courseHubAssignmentNotices(
   CourseHubSnapshot hub,
   List<(CourseHubSource, String)> tracked,
 ) {
   final loading = <String>[];
-  final incomplete = <String>[];
   for (final (source, label) in tracked) {
-    switch (hub.sources[source]?.state) {
-      case CourseHubSourceState.ready || CourseHubSourceState.notApplicable:
-        break;
-      case CourseHubSourceState.loading:
-        loading.add(label);
-      case CourseHubSourceState.partial ||
-          CourseHubSourceState.failed ||
-          CourseHubSourceState.notLoaded ||
-          null:
-        incomplete.add(label);
+    if (hub.sources[source]?.state == CourseHubSourceState.loading) {
+      loading.add(label);
     }
   }
-  return (loading: loading, incomplete: incomplete);
+  return (loading: loading, incomplete: const []);
 }
 
 /// 作业来源仍在后台更新时的轻量提示，与错误重试条区分。
@@ -271,7 +270,7 @@ class CourseHubLoadingNotice extends StatelessWidget {
   }
 }
 
-/// 生成作业列表顶部的加载中与未加载完整提示行。
+/// 生成作业列表顶部的轻量状态提示；不再展示永久「未加载完整」重试横幅。
 List<WidgetBuilder> courseHubNoticeRows(
   ({List<String> loading, List<String> incomplete}) notices, {
   Future<void> Function()? onRetry,
@@ -281,14 +280,6 @@ List<WidgetBuilder> courseHubNoticeRows(
       padding: const EdgeInsets.only(bottom: 12),
       child: CourseHubLoadingNotice(
         message: '正在更新${notices.loading.join('、')}',
-      ),
-    ),
-  if (notices.incomplete.isNotEmpty)
-    (_) => Padding(
-      padding: const EdgeInsets.only(bottom: 12),
-      child: UiInlineRetry(
-        message: '${notices.incomplete.join('、')}未加载完整',
-        onRetry: onRetry == null ? null : () => onRetry(),
       ),
     ),
 ];

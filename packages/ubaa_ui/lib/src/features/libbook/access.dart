@@ -2,8 +2,8 @@ import '../../write_callbacks.dart';
 
 /// 宿主提供的图书馆预约与取消能力。
 final class LibbookDetailAccess {
-  const LibbookDetailAccess({this.prepareReserve, this.prepareCancel});
+  const LibbookDetailAccess({this.reserve, this.cancel});
 
-  final LibbookReservePreparer? prepareReserve;
-  final LibbookCancelPreparer? prepareCancel;
+  final LibbookReserveExecutor? reserve;
+  final LibbookCancelExecutor? cancel;
 }

@@ -1,7 +1,8 @@
 part of 'shell.dart';
 
 extension UbaaShellSync on _UbaaMainShellState {
-  CampusAccountOverview? get _campusOverview => _campusLoader.overview;
+  CampusAccountOverview? get _campusOverview =>
+      widget.campus.campusOverview?.value ?? _campusLoader.overview;
   bool get _onMeTab =>
       _utilityPage == null &&
       _openedFeature == null &&
@@ -41,21 +42,24 @@ extension UbaaShellSync on _UbaaMainShellState {
     FeatureId? feature,
   }) => shellSyncStatus(
     context,
-    pageBusy: _pageBusy,
     state: (
-      connecting: widget.session.connecting,
       pulling: _pulling != 0,
-      home: widget.home.homeState,
+      home: _effectiveHomeState,
+      homeListenable: widget.home.homeStateListenable,
+      homeActivity: widget.home.homeActivity,
       featureId: feature,
       canSaveSemester: widget.details.scheduleAccess.onSave != null,
       visiblePage: _visiblePage,
       snapshots: widget.reads.snapshots,
+      snapshotListenables: widget.reads.snapshotListenables,
       showHome: feature == null && _utilityPage == null && _selectedIndex == 0,
       showCampus:
           feature == null &&
           _onMeTab &&
-          widget.campus.campusAccountService != null,
+          (widget.campus.campusAccountService != null ||
+              widget.campus.campusOverview != null),
       campus: _campusOverview,
+      campusListenable: widget.campus.campusOverview,
     ),
     refresh: refresh,
   );

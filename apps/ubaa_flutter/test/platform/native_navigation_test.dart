@@ -1,4 +1,5 @@
 import 'package:ubaa_test_support/privacy.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_flutter/main.dart';
@@ -28,6 +29,12 @@ void main() {
           preferenceValues: acceptedPrivacyPreferences(),
           backend: CourseworkBackend()..signedIn = true,
           credentialVault: MemoryCredentialVault(),
+          localAccountStore: MemoryLocalAccountStore(
+            initialAccount: const LocalAccount(
+              id: 'synthetic',
+              username: 'synthetic',
+            ),
+          ),
           appInformation: _Information(),
           initialDestination: UiDestination.study,
         ),

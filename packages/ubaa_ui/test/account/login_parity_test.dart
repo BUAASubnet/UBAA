@@ -191,7 +191,6 @@ Widget _login({
     captcha: '',
     rememberPassword: false,
     autoLogin: false,
-    routePolicy: RoutePolicy.auto,
     error: null,
     isLoading: loading,
     credentialPersistenceAvailable: persistenceAvailable,

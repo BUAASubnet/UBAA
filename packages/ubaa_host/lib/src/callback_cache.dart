@@ -34,24 +34,7 @@ class HostCallbackCache {
   ({Object key, SigninDetailAccess value})? signin;
   ({Object key, YgdkDetailAccess value})? ygdk;
   ({LocalDataOwnerScope owner, CgyyDetailAccess value})? cgyy;
-  ({Object key, SpocFilesAccess value})? spocFiles;
-  ({Object key, SpocClassroomAccess value})? spocClassroom;
-  ({Object service, CloudPrintAccess value})? cloudPrint;
-  ({
-    SpocFilesAccess? files,
-    SpocClassroomAccess? classroom,
-    AssignmentDetailAccess value,
-  })?
-  assignment;
-  ({
-    AgendaService? service,
-    AgendaFailure? failure,
-    String term,
-    bool hasEnsure,
-    AgendaFileSaver saver,
-    AgendaAccess value,
-  })?
-  agenda;
+  ({Object key, AssignmentDetailAccess value})? assignment;
   ExamDetailAccess? exam;
   ({
     Map<String, ScheduleImportState> imports,
@@ -59,11 +42,10 @@ class HostCallbackCache {
     ScheduleDetailAccess value,
   })?
   schedule;
-  ({GradeScoreNotice? notice, ConnectionMode? route, GradesDetailAccess value})?
-  grades;
+  GradesDetailAccess? grades;
   ({ThemeMode mode, UbaaAccent accent, UiAppearanceSettings value})? appearance;
   LibbookDetailAccess? libbook;
-  ({bool canPrepare, EvaluationDetailAccess value})? evaluation;
+  EvaluationDetailAccess? evaluation;
   ({
     PlatformAppInformation? info,
     Future<String?> Function() loadVersion,
@@ -74,21 +56,15 @@ class HostCallbackCache {
   VoidCallback? _reconnect;
   Future<CacheUsageSummary> Function(String)? _readCacheUsage;
   Future<void> Function(FeatureId, FeatureQuery)? _featureQuery;
-  Future<WriteIntent> Function(WriteOperation, int)? _prepareBykcWrite;
-  BykcSignPreparer? _prepareBykcSignWrite;
-  ValueChanged<RoutePolicy>? _routePolicyChanged;
-  Future<FeatureResult> Function(bool)? _loadCgyyPurposes;
+  Future<ActionResult> Function(WriteOperation, int)? _bykcCourseAction;
+  BykcSignExecutor? _bykcSign;
 
   void reset() {
     ownerBundle = null;
     signin = null;
     ygdk = null;
     cgyy = null;
-    spocFiles = null;
-    spocClassroom = null;
-    cloudPrint = null;
     assignment = null;
-    agenda = null;
     exam = null;
     schedule = null;
     grades = null;
@@ -99,15 +75,9 @@ class HostCallbackCache {
     _reconnect = null;
     _readCacheUsage = null;
     _featureQuery = null;
-    _prepareBykcWrite = null;
-    _prepareBykcSignWrite = null;
-    _routePolicyChanged = null;
-    _loadCgyyPurposes = null;
+    _bykcCourseAction = null;
+    _bykcSign = null;
   }
-
-  Future<FeatureResult> Function(bool) loadCgyyPurposes(
-    Future<FeatureResult> Function(bool) builder,
-  ) => _loadCgyyPurposes ??= builder;
 
   VoidCallback resolveReconnect(VoidCallback builder) => _reconnect ??= builder;
 
@@ -119,16 +89,12 @@ class HostCallbackCache {
     Future<void> Function(FeatureId, FeatureQuery) builder,
   ) => _featureQuery ??= builder;
 
-  Future<WriteIntent> Function(WriteOperation, int) resolvePrepareBykcWrite(
-    Future<WriteIntent> Function(WriteOperation, int) builder,
-  ) => _prepareBykcWrite ??= builder;
+  Future<ActionResult> Function(WriteOperation, int) resolveBykcCourseAction(
+    Future<ActionResult> Function(WriteOperation, int) builder,
+  ) => _bykcCourseAction ??= builder;
 
-  BykcSignPreparer resolvePrepareBykcSignWrite(BykcSignPreparer builder) =>
-      _prepareBykcSignWrite ??= builder;
-
-  ValueChanged<RoutePolicy> resolveRoutePolicyChanged(
-    ValueChanged<RoutePolicy> builder,
-  ) => _routePolicyChanged ??= builder;
+  BykcSignExecutor resolveBykcSign(BykcSignExecutor builder) =>
+      _bykcSign ??= builder;
 
   ({
     PlatformAppInformation? info,
@@ -148,72 +114,14 @@ class HostCallbackCache {
     return next;
   }
 
-  AssignmentDetailAccess resolveAssignmentAccess(
-    SpocFilesAccess? files,
-    SpocClassroomAccess? classroom,
-    SpocSubmitPreparer prepare,
-    SpocSubmitFilePicker pickFile,
-  ) {
-    final cached = assignment;
-    if (cached != null &&
-        identical(cached.files, files) &&
-        identical(cached.classroom, classroom)) {
-      return cached.value;
-    }
-    final value = AssignmentDetailAccess(
-      files: files,
-      classroom: classroom,
-      prepare: prepare,
-      pickFile: pickFile,
-    );
-    assignment = (files: files, classroom: classroom, value: value);
-    return value;
-  }
-
-  AgendaAccess resolveAgendaAccess({
-    required AgendaService? service,
-    required AgendaFailure? failure,
-    required String term,
-    required VoidCallback onChanged,
-    required AgendaSyncPrepare prepareSync,
-    required Future<void> Function()? ensureSchedule,
-    required AgendaFileSaver saver,
+  AssignmentDetailAccess resolveAssignmentAccess({
+    required Object key,
+    required AssignmentDetailAccess Function() create,
   }) {
-    final hasEnsure = ensureSchedule != null;
-    final cached = agenda;
-    if (cached != null &&
-        identical(cached.service, service) &&
-        cached.failure == failure &&
-        cached.term == term &&
-        cached.hasEnsure == hasEnsure &&
-        identical(cached.saver, saver)) {
-      return cached.value;
-    }
-    final value = AgendaAccess(
-      service: service,
-      failure: failure,
-      term: term,
-      onChanged: onChanged,
-      prepareSync: prepareSync,
-      ensureSchedule: ensureSchedule,
-      saveFile: (result, name, current) async {
-        final saved = await saver.save(result.ics, name, current);
-        return switch (saved) {
-          AgendaFileResult.saved => '日历文件已保存',
-          AgendaFileResult.cancelled => '已取消保存',
-          AgendaFileResult.superseded => null,
-          AgendaFileResult.savedBeforeScopeChange => null,
-        };
-      },
-    );
-    agenda = (
-      service: service,
-      failure: failure,
-      term: term,
-      hasEnsure: hasEnsure,
-      saver: saver,
-      value: value,
-    );
+    final cached = assignment;
+    if (cached != null && cached.key == key) return cached.value;
+    final value = create();
+    assignment = (key: key, value: value);
     return value;
   }
 
@@ -266,26 +174,10 @@ class HostCallbackCache {
       void Function(GradesAggregate)? onProgress,
     })
     loadAllGrades,
-    required GradeScoreNotice? scoreNotice,
-    required ConnectionMode? checkRoute,
-    required VoidCallback consumeNotice,
-  }) {
-    final cached = grades;
-    if (cached != null &&
-        cached.notice == scoreNotice &&
-        cached.route == checkRoute) {
-      return cached.value;
-    }
-    final value = GradesDetailAccess(
-      loadAllGrades: (forceRefresh, onProgress) =>
-          loadAllGrades(forceRefresh: forceRefresh, onProgress: onProgress),
-      scoreNotice: scoreNotice,
-      checkRoute: checkRoute,
-      consumeNotice: consumeNotice,
-    );
-    grades = (notice: scoreNotice, route: checkRoute, value: value);
-    return value;
-  }
+  }) => grades ??= GradesDetailAccess(
+    loadAllGrades: (forceRefresh, onProgress) =>
+        loadAllGrades(forceRefresh: forceRefresh, onProgress: onProgress),
+  );
 
   UiAppearanceSettings resolveAppearance({
     required ThemeMode themeMode,
@@ -308,24 +200,11 @@ class HostCallbackCache {
   }
 
   LibbookDetailAccess resolveLibbookAccess({
-    required Future<WriteIntent> Function(LibbookReserveAction) prepareReserve,
-    required Future<WriteIntent> Function(LibbookCancelAction) prepareCancel,
-  }) => libbook ??= LibbookDetailAccess(
-    prepareReserve: prepareReserve,
-    prepareCancel: prepareCancel,
-  );
+    required Future<ActionResult> Function(LibbookReserveAction) reserve,
+    required Future<ActionResult> Function(LibbookCancelAction) cancel,
+  }) => libbook ??= LibbookDetailAccess(reserve: reserve, cancel: cancel);
 
   EvaluationDetailAccess resolveEvaluationAccess({
-    required bool canPrepare,
-    required Future<WriteIntent> Function(List<EvaluationSubmitTarget>)
-    prepareWrite,
-  }) {
-    final cached = evaluation;
-    if (cached != null && cached.canPrepare == canPrepare) return cached.value;
-    final value = EvaluationDetailAccess(
-      prepareWrite: canPrepare ? prepareWrite : null,
-    );
-    evaluation = (canPrepare: canPrepare, value: value);
-    return value;
-  }
+    required Future<ActionResult> Function(List<EvaluationSubmitTarget>) submit,
+  }) => evaluation ??= EvaluationDetailAccess(submit: submit);
 }

@@ -1,6 +1,6 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-import '../contracts/backend.dart';
+import '../bridge/bridge_exceptions.dart';
 
 /// 校验并规范化研讨室预约输入。
 ///

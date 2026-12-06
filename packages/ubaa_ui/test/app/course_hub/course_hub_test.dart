@@ -124,8 +124,6 @@ void main() {
         home: ShellFixture(
           initialDestination: UiDestination.study,
           courseHub: hub,
-          routePolicy: RoutePolicy.direct,
-          activeRoutes: const [ConnectionMode.direct],
         ).build(),
       ),
     );
@@ -334,8 +332,6 @@ void main() {
           builder: (context, setState) => ShellFixture(
             initialDestination: UiDestination.study,
             courseHub: hub,
-            routePolicy: RoutePolicy.direct,
-            activeRoutes: const [ConnectionMode.direct],
             snapshots: {
               for (final feature in FeatureId.values)
                 feature: switch (feature) {
@@ -475,8 +471,6 @@ void main() {
           builder: (context, setState) => ShellFixture(
             initialDestination: UiDestination.study,
             courseHub: hub,
-            routePolicy: RoutePolicy.direct,
-            activeRoutes: const [ConnectionMode.direct],
             snapshots: {
               for (final feature in FeatureId.values)
                 feature: switch (feature) {
@@ -588,8 +582,6 @@ Future<void> _mountCourseHub(
         initialDestination: UiDestination.study,
         courseHub: hub,
         onNeedCourseHub: onNeedCourseHub,
-        routePolicy: RoutePolicy.direct,
-        activeRoutes: const [ConnectionMode.direct],
         snapshots: {
           for (final feature in FeatureId.values)
             feature: FeatureSnapshot(feature: feature),

@@ -326,7 +326,6 @@ Future<void> _mount(
           onRefresh: () async => fail('导航不能新增刷新'),
           onRetryFeature: (_) async => fail('导航不能新增重试'),
           onFeatureQuery: (_, _) async => fail('导航不能新增业务查询'),
-          onCommitWrite: (_) async => fail('功能卡片只能导航，不能提交写入'),
         ).build(),
       ),
     ),

@@ -52,8 +52,7 @@ void _registerEvaluationWriteTests() {
               : const <FeatureDetail>[],
         ),
     };
-    var prepareCalls = 0;
-    var commitCalls = 0;
+    var submitCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
@@ -66,39 +65,23 @@ void _registerEvaluationWriteTests() {
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareEvaluationWrite: (targets) async {
-            prepareCalls++;
+          onSubmitEvaluation: (targets) async {
+            submitCalls++;
             expect(targets, hasLength(1));
             expect(targets.single.rwid, 'task-1');
             expect(targets.single.wjid, 'questionnaire-1');
             expect(targets.single.kcdm, 'K1');
             expect(targets.single.bpdm, 'teacher-1');
-            return WriteIntent(
-              intentId: 'evaluation-1',
-              operation: WriteOperation.evaluationSubmitCourses,
-              targetSummary: '提交 1 门课程的教学评教',
-              resolvedRoute: ConnectionMode.direct,
-              warnings: const <String>['提交后不可撤销'],
-              expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-              requestDigest: 'digest',
-            );
-          },
-          onCommitWrite: (intentId) async {
-            commitCalls++;
-            expect(intentId, 'evaluation-1');
-            return const WriteCommitResult(
+            return const ActionResult(
               operation: WriteOperation.evaluationSubmitCourses,
               success: true,
               message: '评教结果已提交，请刷新确认',
-              outcomeUnknown: false,
             );
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -116,7 +99,7 @@ void _registerEvaluationWriteTests() {
     await tester.tap(find.byTooltip('课程详情'));
     await tester.pumpAndSettle();
     expect(find.text('wrong-task'), findsOneWidget);
-    expect(prepareCalls, 0);
+    expect(submitCalls, 0);
     await tester.tapAt(const Offset(20, 20));
     await tester.pumpAndSettle();
     await tester.tap(
@@ -125,18 +108,15 @@ void _registerEvaluationWriteTests() {
     await tester.pumpAndSettle();
     await tester.tap(find.widgetWithText(FilledButton, '提交评教'));
     await tester.pumpAndSettle();
-    expect(prepareCalls, 0);
-    expect(commitCalls, 0);
+    expect(submitCalls, 0);
     await tester.tap(find.text('取消'));
     await tester.pumpAndSettle();
-    expect(prepareCalls, 0);
-    expect(commitCalls, 0);
+    expect(submitCalls, 0);
     await tester.tap(find.widgetWithText(FilledButton, '提交评教'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('确认提交'));
     await tester.pumpAndSettle();
-    expect(prepareCalls, 1);
-    expect(commitCalls, 1);
+    expect(submitCalls, 1);
     expect(find.text('评教结果已提交，请刷新确认'), findsOneWidget);
   });
 
@@ -203,46 +183,29 @@ void _registerEvaluationWriteTests() {
               : const <FeatureDetail>[],
         ),
     };
-    var prepareCalls = 0;
-    var commitCalls = 0;
+    var submitCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareEvaluationWrite: (targets) async {
-            prepareCalls++;
+          onSubmitEvaluation: (targets) async {
+            submitCalls++;
             expect(targets.map((target) => target.selectionKey), <String>[
               firstTarget.selectionKey,
               secondTarget.selectionKey,
             ]);
-            return WriteIntent(
-              intentId: 'evaluation-batch',
-              operation: WriteOperation.evaluationSubmitCourses,
-              targetSummary: '提交 2 门课程的教学评教',
-              resolvedRoute: ConnectionMode.direct,
-              warnings: const <String>['提交后不可撤销'],
-              expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-              requestDigest: 'digest-batch',
-            );
-          },
-          onCommitWrite: (intentId) async {
-            commitCalls++;
-            expect(intentId, 'evaluation-batch');
-            return const WriteCommitResult(
+            return const ActionResult(
               operation: WriteOperation.evaluationSubmitCourses,
               success: true,
               message: '评教结果已提交，请刷新确认',
-              outcomeUnknown: false,
             );
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -272,11 +235,10 @@ void _registerEvaluationWriteTests() {
     expect(find.text('已选 2 门'), findsOneWidget);
     await tester.tap(find.text('提交 2 门'));
     await tester.pumpAndSettle();
-    expect(prepareCalls, 0);
-    expect(commitCalls, 0);
+    expect(submitCalls, 0);
     await tester.tap(find.text('确认提交'));
     await tester.pumpAndSettle();
-    expect(commitCalls, 1);
+    expect(submitCalls, 1);
     expect(find.text('评教结果已提交，请刷新确认'), findsOneWidget);
   });
 
@@ -343,23 +305,21 @@ void _registerEvaluationWriteTests() {
               : const <FeatureDetail>[],
         ),
     };
-    var prepareCalls = 0;
+    var submitCalls = 0;
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
         home: coordinatedShell(
           user: const UserSummary(username: 'student'),
           snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
           onRefresh: () async {},
           onRetryFeature: (_) async {},
-          onPrepareEvaluationWrite: (_) async {
-            prepareCalls++;
+          onSubmitEvaluation: (_) async {
+            submitCalls++;
             throw StateError('不可到达');
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
         ),
       ),
     );
@@ -370,96 +330,14 @@ void _registerEvaluationWriteTests() {
     await tester.pumpAndSettle();
 
     expect(find.text('提交评教'), findsNothing);
-    expect(prepareCalls, 0);
+    expect(submitCalls, 0);
   });
 
-  testWidgets('评教 prepare 返回错误 operation 时丢弃 intent 且不提交', (tester) async {
-    const target = EvaluationSubmitTarget(
-      rwid: 'task-safe',
-      wjid: 'questionnaire-safe',
-      kcdm: 'course-safe',
-    );
-    final snapshots = <FeatureId, FeatureSnapshot>{
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(
-          feature: feature,
-          status: FeatureLoadStatus.success,
-          summary: '已加载',
-          details: feature == FeatureId.evaluation
-              ? const <FeatureDetail>[
-                  FeatureDetail(
-                    title: '课程',
-                    fields: <FeatureField>[
-                      FeatureField(label: '状态', value: '待评'),
-                      FeatureField(label: '课程 ID', value: 'course-safe'),
-                      FeatureField(label: '任务 ID', value: 'task-safe'),
-                      FeatureField(label: '问卷 ID', value: 'questionnaire-safe'),
-                      FeatureField(label: '课程代码', value: 'course-safe'),
-                      FeatureField(label: '模型 ID', value: 'model-safe'),
-                    ],
-                    actions: <FeatureAction>[
-                      EvaluationSubmitAction(
-                        eligibility: ActionEligibility.allowed,
-                        target: target,
-                      ),
-                    ],
-                  ),
-                ]
-              : const <FeatureDetail>[],
-        ),
-    };
-    String? discardedIntent;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: UbaaTheme.light(),
-        home: coordinatedShell(
-          user: const UserSummary(username: 'student'),
-          snapshots: snapshots,
-          routePolicy: RoutePolicy.auto,
-          onRefresh: () async {},
-          onRetryFeature: (_) async {},
-          onPrepareEvaluationWrite: (_) async => WriteIntent(
-            intentId: 'wrong-operation',
-            operation: WriteOperation.ygdkSubmit,
-            targetSummary: '错误操作',
-            resolvedRoute: ConnectionMode.direct,
-            warnings: const <String>[],
-            expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-            requestDigest: 'digest',
-          ),
-          onDiscardWriteIntent: (intentId) async {
-            discardedIntent = intentId;
-          },
-          onLogout: () async {},
-          onLogoutAndClearAccount: () async {},
-          onRoutePolicyChanged: (_) {},
-        ),
-      ),
-    );
-
-    await tester.tap(find.byIcon(UiDestination.study.icon));
-    await tester.pumpAndSettle();
-    await openFeature(tester, FeatureId.evaluation);
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(ValueKey<String>('evaluation-${target.selectionKey}')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, '提交评教'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('确认提交'));
-    await tester.pumpAndSettle();
-    expect(discardedIntent, 'wrong-operation');
-    expect(find.text('确认阳光打卡'), findsNothing);
-  });
-
-  void registerReadbackCase({
+  void registerSubmitCase({
     required String name,
-    WriteCommitResult? result,
+    ActionResult? result,
     UiError? error,
-    required bool expectsReadback,
-    bool readbackThrows = false,
+    required bool expectsCompletion,
     String? expectedMessage,
   }) {
     testWidgets(name, (tester) async {
@@ -489,38 +367,24 @@ void _registerEvaluationWriteTests() {
                 : const <FeatureDetail>[],
           ),
       };
-      var commitCalls = 0;
-      final readbackRoutes = <ConnectionMode>[];
+      var submitCalls = 0;
+      var completedCalls = 0;
       await tester.pumpWidget(
         MaterialApp(
           theme: UbaaTheme.light(),
           home: coordinatedShell(
             user: const UserSummary(username: 'student'),
             snapshots: snapshots,
-            routePolicy: RoutePolicy.auto,
             onRefresh: () async {},
             onRetryFeature: (_) async {},
-            onPrepareEvaluationWrite: (_) async => WriteIntent(
-              intentId: 'evaluation-readback',
-              operation: WriteOperation.evaluationSubmitCourses,
-              targetSummary: '提交回读课程的教学评教',
-              resolvedRoute: ConnectionMode.webvpn,
-              warnings: const <String>['提交后不可撤销'],
-              expiresAt: DateTime.now().add(const Duration(minutes: 2)),
-              requestDigest: 'digest-readback',
-            ),
-            onCommitWrite: (_) async {
-              commitCalls++;
+            onSubmitEvaluation: (_) async {
+              submitCalls++;
               if (error case final value?) throw value;
               return result!;
             },
-            onRefreshEvaluationAfterWrite: ({required expectedRoute}) async {
-              readbackRoutes.add(expectedRoute);
-              if (readbackThrows) throw StateError('脱敏回读失败');
-            },
+            onWriteCompleted: (_, __) async => completedCalls++,
             onLogout: () async {},
             onLogoutAndClearAccount: () async {},
-            onRoutePolicyChanged: (_) {},
           ),
         ),
       );
@@ -538,41 +402,35 @@ void _registerEvaluationWriteTests() {
       await tester.tap(find.text('确认提交'));
       await tester.pumpAndSettle();
 
-      expect(commitCalls, 1);
-      expect(
-        readbackRoutes,
-        expectsReadback
-            ? const <ConnectionMode>[ConnectionMode.webvpn]
-            : isEmpty,
-      );
+      expect(submitCalls, 1);
+      expect(completedCalls, expectsCompletion ? 1 : 0);
       if (expectedMessage case final message?) {
         expect(find.text(message), findsOneWidget);
       }
     });
   }
 
-  registerReadbackCase(
-    name: '评教确定成功恰好一次按 intent 路线回读',
-    result: const WriteCommitResult(
+  registerSubmitCase(
+    name: '评教确定成功恰好触发一次完成回调',
+    result: const ActionResult(
       operation: WriteOperation.evaluationSubmitCourses,
       success: true,
       message: '评教已提交',
-      outcomeUnknown: false,
       evaluationResult: EvaluationBatchResult(
         items: <EvaluationCourseResult>[],
         success: true,
         outcomeUnknown: false,
       ),
     ),
-    expectsReadback: true,
+    expectsCompletion: true,
+    expectedMessage: '评教已提交',
   );
-  registerReadbackCase(
-    name: '评教确定部分失败仍恰好一次按 intent 路线回读',
-    result: const WriteCommitResult(
+  registerSubmitCase(
+    name: '评教部分失败不触发完成回调并显示服务端原因',
+    result: const ActionResult(
       operation: WriteOperation.evaluationSubmitCourses,
       success: false,
       message: '部分课程未提交',
-      outcomeUnknown: false,
       evaluationResult: EvaluationBatchResult(
         items: <EvaluationCourseResult>[
           EvaluationCourseResult(
@@ -600,59 +458,28 @@ void _registerEvaluationWriteTests() {
         outcomeUnknown: false,
       ),
     ),
-    expectsReadback: true,
+    expectsCompletion: false,
+    expectedMessage: '部分课程未提交',
   );
-  registerReadbackCase(
-    name: '评教返回 outcomeUnknown 恰好一次按 intent 路线回读',
-    result: const WriteCommitResult(
-      operation: WriteOperation.evaluationSubmitCourses,
-      success: false,
-      message: '结果待核对',
-      outcomeUnknown: true,
-      evaluationResult: EvaluationBatchResult(
-        items: <EvaluationCourseResult>[],
-        success: false,
-        outcomeUnknown: true,
-      ),
-    ),
-    expectsReadback: true,
-    expectedMessage: '结果未确认，请刷新后查看，勿重复提交',
-  );
-  registerReadbackCase(
-    name: '评教抛出 outcomeUnknown 恰好一次按 intent 路线回读',
+  registerSubmitCase(
+    name: '评教抛出 outcomeUnknown 不自动重试且展示核对提示',
     error: const UiError(
       code: UbaaErrorCode.outcomeUnknown,
       title: '结果待核对',
-      message: '结果暂时无法确认',
+      message: '结果未确认，请刷新后查看，勿重复提交',
     ),
-    expectsReadback: true,
+    expectsCompletion: false,
     expectedMessage: '结果未确认，请刷新后查看，勿重复提交',
   );
-  registerReadbackCase(
-    name: '评教未知结果的回读失败不升级结论也不重发',
-    result: const WriteCommitResult(
-      operation: WriteOperation.evaluationSubmitCourses,
-      success: false,
-      message: '结果待核对',
-      outcomeUnknown: true,
-      evaluationResult: EvaluationBatchResult(
-        items: <EvaluationCourseResult>[],
-        success: false,
-        outcomeUnknown: true,
-      ),
-    ),
-    expectsReadback: true,
-    readbackThrows: true,
-    expectedMessage: '结果未确认，请刷新后查看，勿重复提交',
-  );
-  registerReadbackCase(
-    name: '评教任意 commit 错误仍回读原路线且不重发',
+  registerSubmitCase(
+    name: '评教上游变更错误直接反馈且不重发',
     error: const UiError(
       code: UbaaErrorCode.upstreamChanged,
       title: '提交失败',
       message: '上游状态已变化',
     ),
-    expectsReadback: true,
+    expectsCompletion: false,
+    expectedMessage: '上游状态已变化',
   );
 }
 

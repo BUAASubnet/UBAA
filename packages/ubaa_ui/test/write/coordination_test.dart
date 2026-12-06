@@ -6,13 +6,16 @@ import '../support/navigation.dart';
 import '../support/home_shell_harness.dart';
 
 void main() {
-  for (final missing in ['prepare', 'cancel', 'confirm']) {
-    testWidgets('缺少 $missing 写命令时关闭领域准备入口', (tester) async {
+  for (final enabled in [false, true]) {
+    testWidgets(enabled ? '启用写入命令时显示领域操作入口' : '禁用写入命令时隐藏领域操作入口', (
+      tester,
+    ) async {
       await tester.pumpWidget(
         MaterialApp(
           theme: UbaaTheme.light(),
           home: ShellFixture(
             user: const UserSummary(username: 'student'),
+            writeEnabled: enabled,
             snapshots: {
               for (final feature in FeatureId.values)
                 feature: FeatureSnapshot(
@@ -33,19 +36,17 @@ void main() {
                       : const [],
                 ),
             },
-            routePolicy: RoutePolicy.direct,
-            onPrepareBykcWrite: (_, _) async => throw StateError('不应准备'),
-            onRunWritePrepare: missing == 'prepare'
-                ? null
-                : (prepare, {required expectedOperation}) async => prepare(),
-            onCancelWrite: missing == 'cancel' ? null : () async {},
-            onConfirmWrite: missing == 'confirm' ? null : () async => null,
+            onBykcCourseAction: (_, __) async => const ActionResult(
+              operation: WriteOperation.bykcSelectCourse,
+              success: true,
+              message: '已选课',
+            ),
           ).build(),
         ),
       );
       await openFeature(tester, FeatureId.bykc);
       await tester.pumpAndSettle();
-      expect(find.text('选课'), findsNothing);
+      expect(find.text('选课'), enabled ? findsOneWidget : findsNothing);
     });
   }
 }

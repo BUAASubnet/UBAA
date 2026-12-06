@@ -1,8 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '_bridge_agenda.dart';
 
 final _now = AgendaTime(
   rfc3339: '2026-03-24T12:00:00+08:00',
@@ -25,14 +26,15 @@ Future<void> probeAgendaWriteFence(String directory) async {
   const alias = '00000000000000000000000000000004';
   const other = '00000000000000000000000000000005';
   for (final clearing in [false, true]) {
-    final backend = await BridgeBackend.open(directory);
-    final gate = _GatedBackend(backend.agenda, clearing);
+    final backend = BridgeAgendaBackend(directory);
+    final rawAgenda = AgendaService(backend);
+    final gate = _GatedBackend(rawAgenda, clearing);
     final agenda = AgendaService(gate);
     var disposed = false;
     try {
       await agenda.openAccount(alias);
-      await backend.agenda.clearLocalData();
-      final original = await backend.agenda.create(_draft('原记录'), _now);
+      await rawAgenda.clearLocalData();
+      final original = await rawAgenda.create(_draft('原记录'), _now);
       final writing = clearing
           ? agenda.clearLocalData()
           : agenda.create(_draft('已交付写入'), _now);
@@ -53,29 +55,30 @@ Future<void> probeAgendaWriteFence(String directory) async {
       final fresh = await agenda.create(_draft('新代次记录'), _now);
       // 重建整个生产后端，避免只从同一服务内存读取结果。
       await agenda.dispose();
+      await rawAgenda.dispose();
       await backend.dispose();
       disposed = true;
-      final rebuilt = await BridgeBackend.open(directory);
+      final rebuiltBackend = BridgeAgendaBackend(directory);
+      final rebuilt = AgendaService(rebuiltBackend);
       try {
-        await rebuilt.agenda.openAccount(alias);
-        expect(await rebuilt.agenda.unsyncedCount(), clearing ? 1 : 3);
-        expect(
-          await rebuilt.agenda.get(original.id),
-          clearing ? isNull : isNotNull,
-        );
-        expect((await rebuilt.agenda.get(fresh.id))!.content.title, '新代次记录');
-        await rebuilt.agenda.openAccount(other);
-        expect(await rebuilt.agenda.unsyncedCount(), 0);
-        await rebuilt.agenda.openAccount(alias);
-        expect(await rebuilt.agenda.unsyncedCount(), clearing ? 1 : 3);
+        await rebuilt.openAccount(alias);
+        expect(await rebuilt.unsyncedCount(), clearing ? 1 : 3);
+        expect(await rebuilt.get(original.id), clearing ? isNull : isNotNull);
+        expect((await rebuilt.get(fresh.id))!.content.title, '新代次记录');
+        await rebuilt.openAccount(other);
+        expect(await rebuilt.unsyncedCount(), 0);
+        await rebuilt.openAccount(alias);
+        expect(await rebuilt.unsyncedCount(), clearing ? 1 : 3);
       } finally {
         await rebuilt.dispose();
+        await rebuiltBackend.dispose();
       }
       expect(closedBeforeRelease, isFalse, reason: '关闭必须等待已交付写入收尾');
       expect(gate.clears, clearing ? 1 : 0);
     } finally {
       if (!gate.release.isCompleted) gate.release.complete();
       await agenda.dispose();
+      await rawAgenda.dispose();
       if (!disposed) await backend.dispose();
     }
   }

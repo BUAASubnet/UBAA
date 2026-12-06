@@ -58,7 +58,6 @@ class _YgdkHomeFlowState extends State<YgdkHomeFlow> {
   YgdkOverview? _overview;
   List<FeatureDetail> _items = [];
   List<YgdkRecordPresentation> _records = [];
-  ConnectionMode? _route;
   YgdkHomeRecords? _page;
   int? _appendPage, _afterRevision;
   bool _initialRequested = false, _requesting = false;
@@ -118,9 +117,8 @@ class _YgdkHomeFlowState extends State<YgdkHomeFlow> {
             size: 20,
             errorCode: readback.error?.code ?? UbaaErrorCode.internalError,
           );
-        } else if ((readback.status == FeatureLoadStatus.success ||
-                readback.status == FeatureLoadStatus.empty) &&
-            readback.resolvedRoute == snapshot.resolvedRoute) {
+        } else if (readback.status == FeatureLoadStatus.success ||
+            readback.status == FeatureLoadStatus.empty) {
           next = YgdkHomeRecords(
             page: readback.pagination?.page ?? 1,
             size: readback.pagination?.size ?? 20,
@@ -133,9 +131,7 @@ class _YgdkHomeFlowState extends State<YgdkHomeFlow> {
           );
         }
       }
-      final sameScope =
-          _route == snapshot.resolvedRoute &&
-          _overview?.classifyId == overview.classifyId;
+      final sameScope = _overview?.classifyId == overview.classifyId;
       if (!sameScope) _records = [];
       if (next?.classifyId != null && next!.classifyId != overview.classifyId) {
         next = YgdkHomeRecords(
@@ -156,14 +152,13 @@ class _YgdkHomeFlowState extends State<YgdkHomeFlow> {
             sameScope &&
             next.errorCode == null;
         _records = append ? [..._records, ...next.content] : [...next.content];
-      } else if (_route != snapshot.resolvedRoute || next == null) {
+      } else if (next == null) {
         _records = [];
       }
       _page = next;
       _appendPage = null;
       _overview = overview;
       _items = snapshot.details;
-      _route = snapshot.resolvedRoute;
     }
     // 仅页面首次消费后台默认读取时补记录。显式查询及写后固定回读不触发Auto。
     if (!_initialRequested &&
@@ -209,7 +204,7 @@ class _YgdkHomeFlowState extends State<YgdkHomeFlow> {
       onCapturePhoto: widget.onCapturePhoto,
       formContext: YgdkFormContext(
         draft: widget.formContext.draft,
-        route: _route,
+        route: widget.formContext.route,
       ),
     );
     if (mounted &&

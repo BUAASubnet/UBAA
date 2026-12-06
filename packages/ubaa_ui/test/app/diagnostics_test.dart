@@ -130,19 +130,14 @@ void main() {
           child: Scaffold(
             body: Builder(
               builder: (context) => TextButton(
-                onPressed: () => UbaaFeedback.showOutcome(
+                onPressed: () => UbaaFeedback.showActionResult(
                   context,
-                  const WriteOutcome(
+                  const ActionResult(
                     operation: WriteOperation.bykcSelectCourse,
+                    success: false,
                     message: '请先核对结果',
-                    result: WriteCommitResult(
-                      operation: WriteOperation.bykcSelectCourse,
-                      success: false,
-                      message: '请先核对结果',
-                      outcomeUnknown: true,
-                    ),
-                    resultError: error,
                   ),
+                  error: error,
                 ),
                 child: const Text('模拟写入'),
               ),

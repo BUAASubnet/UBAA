@@ -394,7 +394,11 @@ class _AssignmentsTabState extends State<_AssignmentsTab> {
       ],
       if (assignments.pending.isEmpty && localTodos.pending.isEmpty)
         (_) => CourseHubEmptyPending(
-          partial: notices.loading.isNotEmpty || notices.incomplete.isNotEmpty,
+          partial: courseHubHasIncompleteSources(widget.snapshot, const [
+            CourseHubSource.spocCourses,
+            CourseHubSource.spocAssignments,
+            CourseHubSource.judgeAssignments,
+          ]),
         ),
       ..._buildCollapsibleSection(
         headerKey: const ValueKey('course-hub-overdue'),

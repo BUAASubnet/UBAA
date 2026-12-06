@@ -1,63 +1,75 @@
-import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
-import 'package:ubaa_test_support/grades.dart' as fixtures;
+import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as startup;
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../../support/host_harness.dart';
 
 void main() {
-  testWidgets('宿主刷新统计时先交付本地集合，恢复失败保留内容', (tester) async {
+  testWidgets('宿主加载成绩后遇到刷新失败，仍保留已有本地缓存内容', (tester) async {
     final accounts = await startup.widgetAccounts(tester);
-    final backend = _Backend();
+    var failNext = false;
+    final client = FakeBridgeSessionClient()
+      ..savedSession = true
+      ..onFetchCoreSlot = (id, _, _) async {
+        if (id != CoreSlotId.grades) {
+          return const FeatureResult.empty(
+            resolvedRoute: ConnectionMode.direct,
+          );
+        }
+        if (failNext) {
+          throw const BackendException(UbaaErrorCode.networkError);
+        }
+        return const FeatureResult.success(
+          resolvedRoute: ConnectionMode.direct,
+          details: [
+            FeatureDetail(
+              title: '高等数学',
+              presentation: GradePresentation(
+                courseName: '高等数学',
+                courseCode: 'MATH101',
+                score: '95',
+              ),
+            ),
+          ],
+        );
+      };
     await tester.pumpWidget(
-      buildTestHost(backend: backend, localAccountStore: accounts),
-    );
-    await accounts.settle(tester);
-    await backend.localHomeRead.future;
-    await tester.pump();
-    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-    GradesAggregate? progress, result;
-    final delivered = Completer<void>();
-    final pending = shell
-        .details
-        .gradesAccess
-        .loadAllGrades!(true, (value) {
-          progress = value;
-          if (!delivered.isCompleted) delivered.complete();
-        })
-        .then((value) => result = value);
-    await tester.pump();
-    await delivered.future;
-    expect(progress?.loadedTerms, 2);
-    expect(progress?.hasSavedData, isTrue);
-    expect(result, isNull);
-    backend.gate.completeError(
-      const BackendException(UbaaErrorCode.networkError),
+      buildTestHost(
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+        ),
+        localAccountStore: accounts,
+        preferenceValues: acceptedPrivacyPreferences(),
+      ),
     );
     await accounts.settle(tester);
     await tester.pumpAndSettle();
-    await pending;
-    expect(result!.loadedTerms, 2);
-    expect(result!.error, isNotNull);
+
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    final first = await shell.details.gradesAccess.loadAllGrades!(true, (_) {});
+    expect(first.terms, hasLength(1));
+    expect(first.terms.single.result.details.single.title, '高等数学');
+
+    failNext = true;
+    await expectLater(
+      shell.details.gradesAccess.loadAllGrades!(true, (_) {}),
+      throwsA(
+        isA<UiError>().having(
+          (e) => e.code,
+          'code',
+          UbaaErrorCode.networkError,
+        ),
+      ),
+    );
+    final preserved = shell.reads.snapshotListenables[FeatureId.grades]!.value;
+    expect(preserved.details.single.title, '高等数学');
+    expect(preserved.error?.code, UbaaErrorCode.networkError);
     await tester.pumpWidget(const SizedBox());
   });
-}
-
-class _Backend extends fixtures.GradesBackend {
-  final gate = Completer<RecoveredRouteSession>();
-  final localHomeRead = Completer<void>();
-  @override
-  Future<OfflineHomeRead> readCachedHome(RoutePolicy policy) async {
-    final result = await super.readCachedHome(policy);
-    localHomeRead.complete();
-    return result;
-  }
-
-  @override
-  Future<RecoveredRouteSession> recoverRequiredSession(FeatureId feature) =>
-      gate.future;
 }

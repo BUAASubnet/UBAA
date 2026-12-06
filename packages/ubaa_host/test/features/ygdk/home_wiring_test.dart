@@ -2,6 +2,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/navigation.dart';
+import 'package:ubaa_test_support/recovery.dart' show widgetAccounts;
 import 'package:ubaa_ui/src/features/ygdk/detail_view.dart';
 import 'package:ubaa_ui/src/features/ygdk/home_flow.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
@@ -11,9 +12,11 @@ import '../../support/host_harness.dart';
 
 void main() {
   testWidgets('生产宿主将阳光打卡能力接到阳光打卡专属页', (tester) async {
-    final backend = FixtureRecordingBackend()..signedIn = true;
+    final accounts = await widgetAccounts(tester);
+    const account = 'fixture-user';
+    final backend = FixtureRecordingBackend(accountId: account)
+      ..signedIn = true;
     final reminders = MemoryYgdkReminderStore();
-    const account = 'student-fixture';
     await reminders.write(account, const YgdkReminderSettings(enabled: false));
     final permissions = MemoryPermissionGateway(
       initial: {
@@ -23,7 +26,8 @@ void main() {
     );
     await tester.pumpWidget(
       buildTestHost(
-        backend: backend,
+        backend: backend.adapter,
+        localAccountStore: accounts,
         reminderStore: reminders,
         photoPicker: const _PhotoPicker(),
         permissionGateway: permissions,
@@ -31,6 +35,7 @@ void main() {
         initialDestination: UiDestination.campus,
       ),
     );
+    await accounts.settle(tester);
     await tester.pumpAndSettle();
     await openFeature(tester, FeatureId.ygdk);
 
@@ -39,8 +44,6 @@ void main() {
     final flow = tester.widget<YgdkHomeFlow>(find.byType(YgdkHomeFlow));
     expect(page.access, same(shell.details.ygdkAccess));
     final access = page.access;
-    expect(flow.recordsReadback, same(access.recordsReadback));
-    expect(access.recordsReadback, isNotNull, reason: 'recordsReadback');
     expect(flow.onReminderChanged, isNotNull);
     expect(access.loadReminder, isNotNull, reason: 'loadReminder');
     expect((await access.loadReminder!()).enabled, isFalse);
@@ -48,9 +51,8 @@ void main() {
     const updated = YgdkReminderSettings(manualEnabled: true);
     await access.saveReminder!(updated);
     expect((await reminders.read(account)).manualEnabled, isTrue);
-    expect(access.publishReminder, isNotNull, reason: 'publishReminder');
-    expect(access.prepareSubmit, isNotNull, reason: 'prepareSubmit');
-    final intent = await access.prepareSubmit!(
+    expect(access.submit, isNotNull, reason: 'submit');
+    final result = await access.submit!(
       const YgdkSubmitInput(
         action: YgdkSubmitAction(
           classifyId: 1,
@@ -64,8 +66,10 @@ void main() {
         photo: fixtureSafeHostPhoto,
       ),
     );
-    expect(intent.operation, WriteOperation.ygdkSubmit);
-    expect(backend.ygdkInput?.action.itemId, 2);
+    expect(result.operation, WriteOperation.ygdkSubmit);
+    expect(backend.writeOperations, <WriteOperation>[
+      WriteOperation.ygdkSubmit,
+    ]);
 
     expect(access.pickPhoto, isNotNull, reason: 'pickPhoto');
     expect(flow.onPickPhoto, same(access.pickPhoto));
@@ -77,11 +81,6 @@ void main() {
       PlatformPermission.photos,
       PlatformPermission.camera,
     ]);
-
-    expect(access.refreshAfterWrite, isNotNull, reason: 'refreshAfterWrite');
-    await access.refreshAfterWrite!(expectedRoute: ConnectionMode.webvpn);
-    expect(backend.ygdkOverviewRoutes, [ConnectionMode.webvpn]);
-    expect(backend.ygdkRecordReads.single.route, ConnectionMode.webvpn);
   });
 }
 

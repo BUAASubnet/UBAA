@@ -1,115 +1,20 @@
 import 'package:flutter/material.dart';
-import '../theme.dart' show UbaaTheme;
+import 'package:ubaa_ui/src/theme.dart';
 
-/// 小范围进度占用固定尺寸，不为状态切换增加一行。
+/// 小型读取指示器；默认居中并保持在常规字号缩放范围内，避免在紧凑区域内撑破布局。
 class LoadingGlyph extends StatelessWidget {
-  const LoadingGlyph({this.dimension = 20, this.color, super.key});
+  const LoadingGlyph({super.key, this.dimension = 18, this.color});
   final double dimension;
   final Color? color;
   @override
-  Widget build(BuildContext context) => RepaintBoundary(
+  Widget build(BuildContext context) => Center(
+    widthFactor: 1,
+    heightFactor: 1,
     child: SizedBox.square(
       dimension: dimension,
-      child: CircularProgressIndicator(
-        strokeWidth: 2,
-        color: color,
-        semanticsLabel: '正在加载',
-      ),
+      child: CircularProgressIndicator(strokeWidth: 2, color: color),
     ),
   );
-}
-
-/// 页面忙碌登记表：标题栏右上角据此显示“更新中”。外壳销毁后的迟到登记直接忽略。
-class UiBusyRegistry extends ChangeNotifier {
-  final Set<Object> _tokens = {};
-  bool _disposed = false;
-
-  bool get busy => _tokens.isNotEmpty;
-
-  void report(Object token, bool active) {
-    if (_disposed) return;
-    final changed = active ? _tokens.add(token) : _tokens.remove(token);
-    if (changed) notifyListeners();
-  }
-
-  @override
-  void dispose() {
-    _disposed = true;
-    super.dispose();
-  }
-}
-
-/// 外壳提供的页面忙碌登记；页面内的读取不再画转圈，只登记忙碌，外壳按当前可见页面汇总。
-class UiBusyScope extends InheritedWidget {
-  const UiBusyScope({required this.busy, required super.child, super.key});
-  final UiBusyRegistry busy;
-
-  static UiBusyRegistry? maybeOf(BuildContext context) =>
-      context.getInheritedWidgetOfExactType<UiBusyScope>()?.busy;
-
-  @override
-  bool updateShouldNotify(UiBusyScope oldWidget) => busy != oldWidget.busy;
-}
-
-/// 在可见期间向 [UiBusyScope] 登记忙碌；后台页面（TickerMode 关闭）不登记。
-class UiReportBusy extends StatefulWidget {
-  const UiReportBusy({required this.busy, required this.child, super.key});
-  final bool busy;
-  final Widget child;
-  @override
-  State<UiReportBusy> createState() => _UiReportBusyState();
-}
-
-class _UiReportBusyState extends State<UiReportBusy> {
-  final Object _token = Object();
-  UiBusyRegistry? _scope;
-  bool? _lastPublished;
-
-  void _publish(bool active) {
-    final scope = _scope;
-    if (scope == null || _lastPublished == active) return;
-    _lastPublished = active;
-    // 登记会让标题栏重建，放到帧末避免在构建期间修改。
-    WidgetsBinding.instance.addPostFrameCallback(
-      (_) => scope.report(_token, active),
-    );
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final nextScope = UiBusyScope.maybeOf(context);
-    if (!identical(nextScope, _scope)) {
-      if (_lastPublished == true) {
-        final previous = _scope;
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => previous?.report(_token, false),
-        );
-      }
-      _scope = nextScope;
-      _lastPublished = null;
-    }
-  }
-
-  @override
-  void dispose() {
-    if (_lastPublished == true) {
-      _lastPublished = false;
-      final scope = _scope;
-      if (scope != null) {
-        WidgetsBinding.instance.addPostFrameCallback(
-          (_) => scope.report(_token, false),
-        );
-      }
-    }
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    _publish(widget.busy && TickerMode.valuesOf(context).enabled);
-    return widget.child;
-  }
 }
 
 /// 静态低对比骨架条块：不使用无限循环动画，避免测试中 pumpAndSettle 超时。
@@ -205,23 +110,17 @@ class UiSkeleton extends StatelessWidget {
   }
 }
 
-/// 首次读取的内容占位。页面内展示静态低对比骨架屏，进度同时登记到标题栏右上角；
-/// 没有标题栏的面板或对话框（找不到 [UiBusyScope]）才在原位转圈。
+/// 首次读取的内容占位，直接展示静态低对比骨架屏。
 class LoadingPlaceholder extends StatelessWidget {
   const LoadingPlaceholder({this.compact = false, super.key});
   final bool compact;
   @override
   Widget build(BuildContext context) {
-    final Widget content = UiBusyScope.maybeOf(context) == null
-        ? const Center(child: LoadingGlyph(dimension: 32))
-        : UiReportBusy(
-            busy: true,
-            child: Semantics(
-              label: '正在加载',
-              excludeSemantics: true,
-              child: UiSkeleton(compact: compact),
-            ),
-          );
+    final Widget content = Semantics(
+      label: '正在加载',
+      excludeSemantics: true,
+      child: UiSkeleton(compact: compact),
+    );
     return compact ? SizedBox(height: 120, child: content) : content;
   }
 }
