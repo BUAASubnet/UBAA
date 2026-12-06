@@ -94,9 +94,10 @@ pub(crate) fn cached_detail_is_fresh(
     if force_refresh {
         return false;
     }
-    let detail = match &record.payload {
-        CachePayload::JudgeDetail(detail) => Some(detail.as_ref()),
-        _ => None,
+    let detail = if let CachePayload::JudgeDetail(detail) = &record.payload {
+        Some(detail.as_ref())
+    } else {
+        None
     };
     let ttl = detail_ttl_seconds(summary, detail, now_secs);
     record.is_fresh(now_secs, ttl)

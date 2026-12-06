@@ -256,7 +256,11 @@ async fn 发送后异常结果未知且不会重放() {
         let error = submit_prepared(&mut client).await.unwrap_err().error;
         let expected_code = match submit {
             Submit::Network(code) => code,
-            _ => ErrorCode::OutcomeUnknown,
+            Submit::Business(_)
+            | Submit::Http(_)
+            | Submit::Sso
+            | Submit::Malformed
+            | Submit::Echo => ErrorCode::OutcomeUnknown,
         };
         assert_eq!((error.code, error.retryable), (expected_code, false));
         assert_eq!(

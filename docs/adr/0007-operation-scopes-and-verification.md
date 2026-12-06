@@ -1,9 +1,9 @@
 # ADR 0007：操作作用域、状态提交与验证闭包
 
 日期：2026-10-07
-状态：已实施
+状态：已被 ADR 0011 取代
 取代：无，承接 [ADR 0006](0006-explicit-dart-modules.md)
-被取代：无
+被取代：[ADR 0011](0011-network-architecture-v2.md)
 
 依据为独立工程审查（`engineering-quality-independent-review-2026-10-07.md`），实施与验证见实施记录（`engineering-quality-implementation-2026-10-07.md`）。
 

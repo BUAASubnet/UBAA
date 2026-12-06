@@ -2,30 +2,33 @@
 
 ## 概念
 
-Core facade 负责探测校园网络、解析功能路线、检查会话与执行读取回退。宿主交付 Core 的实际路线与诊断，不重建策略。配置和诊断类型以 [Core 配置](../../crates/ubaa_core/src/config.rs) 和[路由实现](../../crates/ubaa_core/src/facade/routing.rs)为准；会话隔离见[连接与会话合同](connection-and-session.md)。
+Core `RoutingEngine` 负责纯 `Auto` 软路由决策、校园网网关探测、`RouteHint` 维护及基于纯内存 15 分钟 TTL 的 `DomainRoutes` 回退记录。宿主与常规 CLI 均不暴露路线策略配置或路线切换 UI，仅在诊断深处提供手动重置入口，核心实现以 [Core 配置](../../crates/ubaa_core/src/config.rs)、[路由引擎](../../crates/ubaa_core/src/routing/mod.rs)、[域名表](../../crates/ubaa_core/src/routing/domains.rs)和[路由门面](../../crates/ubaa_core/src/facade/routing.rs)为准；会话隔离见[连接与会话合同](connection-and-session.md)。
 
 ## 不变量
 
-- **显式策略不探测、不回退。** 缺少配置时使用 Auto；显式选择的网络状态未探测，不能当作校外。Auto 只在总预算内探测校园网关的私网 TCP 地址，不发送 HTTP/TLS 或认证材料；公网地址、代理假地址和不可达结果不当作校内。并行观察共享探测，失效后不得采用旧结果。
+- **生产全线纯 `Auto` 软路由。** 生产 App 与常规 CLI 废除显式路线策略选择与 `domain_routes.json` 磁盘持久化；`RouteHint` 以无锁原子变量维护进程内提示（`PreferDirect | PreferWebVpn`）。仅内部诊断工具 `tools/core_live` 可通过内部 `route_pin` 固定路线。网关探测仅在 500ms 预算内对校园网关私网 TCP 地址建连探测，不发送 HTTP/TLS 或认证材料；公网地址、代理假地址和不可达结果不当作校内。
 
 ### 校外域名配置
 
-- **校内优先 Direct，校外按实际域名选择。** 校外内置名单以 [域名策略](../../crates/ubaa_core/src/facade/routing/domains.rs)为准。名单外通常先试 Direct；网络不可达、超时或确认的校园网限定提示才允许 Auto 读取转 WebVPN 一次。若初始判断校内，先重新探测。只有相同域名的 WebVPN 业务解析确实成功才记限时偏好，静态兜底不算成功。偏好按失败主机记录，不延长、无账号信息；回校内或偏好路线网络失败时撤销。缺目标会话则记录短期恢复需求，不能以核验另一条路线代替。
-
-名单依据为 2026 年 11 月 13 日的校外匿名入口观察：希冀 HTTPS 及 iClass 的三个业务端口在 5 秒和 8 秒预算内均超时；i 北航在两个公共 DNS 服务中返回 NXDOMAIN；UC 完成 TLS 后 HTTP/2 异常关闭，HTTP/1.1 用户入口和根页面均返回空响应。公开入口成功或跳转只证明入口可达。财务按维护者确认使用 WebVPN，实际业务证据见 [PR #124](https://github.com/BUAASubnet/UBAA/pull/124)；探测环境见[认证对照](../protocol/parity/auth-session.md#2026-11-13-校外域名名单)。
-
-图书馆借阅只支持 Direct。2026 年 11 月 23 日的验证中，WebVPN 把借阅列表请求重定向回未代理的 `space.lib.buaa.edu.cn`。Auto 下的读取、续借和核对均不回退到 WebVPN；显式选择 WebVPN 时提示切换为自动或直连。详见[当前借阅与续借](../protocol/parity/campus.md#当前借阅与续借)。
-
-- **会话按路线核验。** 校内 Auto 登录只准备 Direct，校外 GUI 可并行准备两条，一条就绪不等待另一条人工验证码。恢复只检查所需路线，不复制 Cookie、Token 或登录状态。自动登录由共享服务按账号、路线和保存许可约束；非保留登录只核验本次已绑定的会话。
-- **网络变化只取消普通读。** 宿主保留同类型换网事件，合并重复通知并采用最新观察。断网保留数据，重连在同一预算内完成探测、恢复和原范围重读；回校园网可让已有正常 WebVPN 读取收尾。换网观察不等待业务锁，不影响已发写入、固定路线读回和云盘传输。
-- **写入与缓存边界。** 写入在发送前锁定实际路线，最终请求和写后核对都不跨路线、不重发。业务缓存可按账号和精确查询跨路线只读显示，不授予写资格。云盘文件传输仍使用已支持的 Direct，不借普通网页回退开放 WebVPN。
+- **直连独占名单（`DIRECT_ONLY_DOMAINS`）。** 以下主机与动态直连传输地址严禁路由至 WebVPN，校外不可达时明确返回提示：
+  - `space.lib.buaa.edu.cn`（图书馆借阅；2026-11-23 验证 WebVPN 会将其重定向回未代理地址）；
+  - `bhpan.buaa.edu.cn` 及云盘动态预签名对象传输地址；
+  - 杭州校区直连域：`10.60.0.100`（杭州网费）、`hzsso.buaa.edu.cn`（杭州 SSO）、`221.12.169.12`（杭州校园卡一卡通）、`hzsm.buaa.edu.cn`（杭州研习间场馆）。
+  - *（注：`print.lib.buaa.edu.cn` 保留 WebVPN 能力，不在 `DIRECT_ONLY_DOMAINS` 内。）*
+- **校外直接走 WebVPN 名单（`OFF_CAMPUS_WEBVPN_DOMAINS`）。** 当 `RouteHint == PreferWebVpn` 或网关判定为 `OffCampus` 时，[域名表](../../crates/ubaa_core/src/routing/domains.rs)中列出的已知内网域名（`uc.buaa.edu.cn`、`judge.buaa.edu.cn`、`iclass.buaa.edu.cn`、`i.buaa.edu.cn`、`health_cloud`、`icw.buaa.edu.cn`、`chaxun.icw.buaa.edu.cn`）直接选用 WebVPN，避免先试直连超时。名单依据见[认证对照](../protocol/parity/auth-session.md#2026-11-13-校外域名名单)与[当前借阅与续借](../protocol/parity/campus.md#当前借阅与续借)。
+- **15 分钟纯内存 `DomainRoutes` 与零字节/69 字节切换红线。** 名单外域名在直连尝试中，仅当遇到以下两种情况之一时才允许切换至 WebVPN：
+  1. **零字节建连失败**：`direct_fast_http` 1.5s TCP Connect Timeout、`ECONNREFUSED` 或 DNS 失败（请求负载字节尚未写出）；或
+  2. **明确的 69 字节校园网拦截页**（`Direct` 2xx、`body.len() <= 1024` 且去空白等于 `<html><body><h1>请在校园网环境下访问</h1></body></html>`）。
+  TCP 负载字节已写出后的读取超时**严禁**切换路线重发。成功回退 WebVPN 后将 `(domain, now + 900s)` 写入纯内存 `DomainRoutes`；15 分钟后自动过期。
+- **网络变化与手动重置。** `on_network_changed` 仅调用 `TransportHub::reset_connections()` 销毁底层连接池并发起 500ms 后台网关探测更新 `RouteHint`（探测为 `Campus` 时立即设为 `PreferDirect` 并清空 `DomainRoutes`；`OffCampus` 时设为 `PreferWebVpn`），**绝不取消健康在途请求**。用户主动下拉刷新（`userRefreshing`）若探明校园网可达即刻清空 `DomainRoutes`；诊断排障入口 `reset_network_routing()` 重置连接池、清空 `DomainRoutes`、失效探测缓存并重新探测网关。
+- **写入路线边界。** 非 `DIRECT_ONLY` 写操作仅在 `CommandExecutor` 命令入口级遇到上述零字节建连失败或 69 字节拦截页时整条命令切至 WebVPN 重建执行（含重新获取会话绑定 Token）；严禁在裸 HTTP 层改写已绑定会话 Token 的 POST URL；POST 进入传输层后固定 `retry::never()`，绝不跨路重发。业务缓存按查询内容键存储，不含 `route`。
 
 ## 错误语义
 
-- 网络不可达可按 Auto 规则切换；认证、权限、业务拒绝、解析错误和 HTTP 5xx 不触发此回退。会话不足交给所需路线恢复，超时保留已显示内容，必要时提示重新连接或手动登录。非法配置返回输入错误，不改成 Auto 静默继续。
+- 非 `DIRECT_ONLY` 请求仅在零字节建连失败或 69 字节校园网拦截页触发 WebVPN 回退；认证、权限、业务拒绝、解析错误、HTTP 5xx 与发送后超时均不触发切换。`DIRECT_ONLY` 在校外不可达时直接返回明确的校内网络提示错误，不降级或尝试 WebVPN。
 
 ### 校园网限定提示页
 
-- **按发送边界处理校园网限制。** Direct 的成功 HTTP 响应只有匹配精确、短小的“请在校园网环境下访问”单标题页，才归为 `campus_network_required`；普通业务 HTML、WebVPN 同页不套用此分支。Auto 普通读按上面的条件回退，显式 Direct 或写前遇到时返回不可自动重试的网络错误。最终写发送后结果未知，保留原路线核对。云打印停止启动后续项，评教区分尚未尝试和结果未知。
+- **按发送边界处理校园网限制。** Direct 的成功 HTTP 响应只有匹配精确、短小的“请在校园网环境下访问”单标题页，才归为 `campus_network_required`；普通业务 HTML 与 WebVPN 同页不套用此分支。Auto 读取和命令入口级写前探测按上述规则切换 WebVPN；`DIRECT_ONLY` 或显式 `route_pin` 遇到时直接返回错误。实现以 [路由引擎](../../crates/ubaa_core/src/routing/mod.rs) 与 [Core 路由门面](../../crates/ubaa_core/src/facade/routing.rs) 为准。
 
-依据：2026 年 11 月 20 日北京时间 01:41 的 Android 诊断中，博雅、教务、研讨室和阳光打卡的校外直连接到相同的 HTTP 200、69 字节单标题页，用户确认限制分时段生效。冻结旧版和 buaa-api 无等价分支；此识别不改变各业务的认证、请求参数和解析。实现以 [Core 路由与错误处理](../../crates/ubaa_core/src/facade/routing.rs)为准。
+依据：2026 年 11 月 20 日北京时间 01:41 的 Android 诊断中，博雅、教务、研讨室和阳光打卡的校外直连接到相同的 HTTP 200、69 字节单标题页，用户确认限制分时段生效。

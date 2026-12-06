@@ -64,15 +64,14 @@ pub(crate) fn load_bootstrap_snapshot(
         campus_profile,
         mut home_todos,
     ) = repo.read_in_tx(|batch| {
-        let today = match batch.read(
+        let today = if let Some(rec) = batch.read(
             &direct_scope(CacheQuery::ScheduleToday { date: today_date }),
             now_secs,
-        )? {
-            Some(rec) => match rec.payload {
-                CachePayload::Today(classes) => classes,
-                _ => Vec::new(),
-            },
-            None => Vec::new(),
+        )? && let CachePayload::Today(classes) = rec.payload
+        {
+            classes
+        } else {
+            Vec::new()
         };
         let week_schedule = load_active_week_schedule(batch, now, now_secs, term_override)?;
         let masked = load_masked_profile(batch, now_secs)?;
@@ -109,12 +108,12 @@ fn load_active_week_schedule(
     now_secs: i64,
     term_override: Option<&str>,
 ) -> CacheResult<Option<WeeklySchedule>> {
-    let terms = match batch.read(&direct_scope(CacheQuery::ScheduleTerms), now_secs)? {
-        Some(rec) => match rec.payload {
-            CachePayload::Terms(terms) => terms,
-            _ => Vec::new(),
-        },
-        None => Vec::new(),
+    let terms = if let Some(rec) = batch.read(&direct_scope(CacheQuery::ScheduleTerms), now_secs)?
+        && let CachePayload::Terms(terms) = rec.payload
+    {
+        terms
+    } else {
+        Vec::new()
     };
     let active_term = term_override.map(str::to_owned).or_else(|| {
         terms
@@ -152,10 +151,10 @@ fn load_active_week_schedule(
     else {
         return Ok(None);
     };
-    Ok(match active_week_record.payload {
-        CachePayload::Week(week) => Some(week),
-        _ => None,
-    })
+    let CachePayload::Week(week) = active_week_record.payload else {
+        return Ok(None);
+    };
+    Ok(Some(week))
 }
 
 fn load_masked_profile(
@@ -164,9 +163,12 @@ fn load_masked_profile(
 ) -> CacheResult<Option<CachedMaskedProfile>> {
     Ok(batch
         .read(&direct_scope(CacheQuery::MaskedProfile), now_secs)?
-        .and_then(|rec| match rec.payload {
-            CachePayload::MaskedProfile(v) => Some(v),
-            _ => None,
+        .and_then(|rec| {
+            if let CachePayload::MaskedProfile(v) = rec.payload {
+                Some(v)
+            } else {
+                None
+            }
         }))
 }
 
@@ -176,9 +178,12 @@ fn load_display_profile(
 ) -> CacheResult<Option<CachedDisplayProfile>> {
     Ok(batch
         .read(&direct_scope(CacheQuery::DisplayProfile), now_secs)?
-        .and_then(|rec| match rec.payload {
-            CachePayload::DisplayProfile(v) => Some(v),
-            _ => None,
+        .and_then(|rec| {
+            if let CachePayload::DisplayProfile(v) = rec.payload {
+                Some(v)
+            } else {
+                None
+            }
         }))
 }
 
@@ -188,9 +193,12 @@ fn load_campus_profile(
 ) -> CacheResult<Option<PortalProfile>> {
     Ok(batch
         .read(&direct_scope(CacheQuery::CampusProfile), now_secs)?
-        .and_then(|rec| match rec.payload {
-            CachePayload::CampusProfile(v) => Some(v),
-            _ => None,
+        .and_then(|rec| {
+            if let CachePayload::CampusProfile(v) = rec.payload {
+                Some(v)
+            } else {
+                None
+            }
         }))
 }
 
