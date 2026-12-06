@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""本地提交与推送前的快检门禁：只按改动域运行格式、结构守卫与静态分析，不跑全量单测或原生构建。"""
+import argparse
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
+from repo import ROOT
+
+PROD_DART_RE = re.compile(r'^(?:apps|packages)/[^/]+/(?:lib|bin)/.*\.dart$')
+SOURCE_PREFIXES = ('crates/', 'tools/', 'apps/', 'packages/', 'services/')
+SOURCE_SUFFIXES = ('.rs', '.dart', '.sh', '.py', '.ts', '.mjs', '.cjs')
+RUST_MANIFESTS = {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml'}
+DART_MANIFESTS = {'pubspec.yaml', 'pubspec.lock', 'analysis_options.yaml'}
+FROZEN_PREFIX = 'packages/ubaa_bindings/cargokit/'
+
+
+def _git_lines(root: Path, args: list[str]) -> list[str]:
+    result = subprocess.run(
+        ['git', '-C', str(root), *args],
+        capture_output=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        return []
+    return [item.decode('utf-8', 'surrogateescape') for item in result.stdout.split(b'\0') if item]
+
+
+def resolve_base(root: Path, explicit: str | None) -> str | None:
+    if explicit:
+        return explicit
+    for candidate in ('@{upstream}', 'origin/dev', 'HEAD~1'):
+        probe = subprocess.run(
+            ['git', '-C', str(root), 'rev-parse', '--verify', '--quiet', candidate],
+            capture_output=True,
+            check=False,
+        )
+        if probe.returncode == 0:
+            return candidate
+    return None
+
+
+def collect_changed_paths(root: Path, mode: str, base: str | None) -> tuple[list[str], str | None]:
+    paths: set[str] = set()
+    paths.update(_git_lines(root, ['diff', '--cached', '--name-only', '-z']))
+    paths.update(_git_lines(root, ['diff', '--name-only', '-z']))
+    paths.update(_git_lines(root, ['ls-files', '--others', '--exclude-standard', '-z']))
+
+    effective_base = resolve_base(root, base) if (mode == 'push' or base or not paths) else None
+    if effective_base:
+        paths.update(_git_lines(root, ['diff', '--name-only', '-z', f'{effective_base}..HEAD']))
+    return sorted(paths), effective_base
+
+
+def _is_frb_generated(path: str) -> bool:
+    return path.startswith('packages/ubaa_bindings/lib/src/rust/') or path.endswith('frb_generated.rs')
+
+
+def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
+    rust = any(path.endswith('.rs') or Path(path).name in RUST_MANIFESTS for path in paths)
+    existing_dart = [
+        path for path in paths
+        if path.endswith('.dart')
+        and not path.startswith(FROZEN_PREFIX)
+        and (root / path).is_file()
+    ]
+    dart = bool(existing_dart) or any(
+        path.endswith('.dart') or Path(path).name in DART_MANIFESTS for path in paths
+    )
+    prod_dart = any(
+        (PROD_DART_RE.match(path) and not path.startswith(FROZEN_PREFIX) and not _is_frb_generated(path))
+        or Path(path).name == 'pubspec.yaml'
+        for path in paths
+    )
+    shell = any(
+        (path.endswith('.sh') and not path.startswith(FROZEN_PREFIX))
+        or path.startswith('.githooks/')
+        for path in paths
+    )
+    docs = any(path.endswith('.md') for path in paths)
+    source = any(
+        (path.startswith(SOURCE_PREFIXES) or path.endswith(SOURCE_SUFFIXES))
+        and not path.startswith(FROZEN_PREFIX)
+        for path in paths
+    )
+    bridge_api = any(
+        path.startswith('crates/ubaa_flutter_bridge/src/api/')
+        or path == 'packages/ubaa_bindings/flutter_rust_bridge.yaml'
+        for path in paths
+    )
+    cargo_lock = docs or shell or 'justfile' in paths or any(
+        path.startswith('.github/workflows/') for path in paths
+    )
+    return {
+        'rust': rust,
+        'dart': dart,
+        'existing_dart': existing_dart,
+        'prod_dart': prod_dart,
+        'shell': shell,
+        'docs': docs,
+        'source': source,
+        'bridge_api': bridge_api,
+        'cargo_lock': cargo_lock,
+    }
+
+
+def build_plan(
+    root: Path,
+    mode: str,
+    paths: list[str],
+    base: str | None,
+) -> list[tuple[str, list[str], dict[str, str]]]:
+    flags = classify_paths(root, paths)
+    steps: list[tuple[str, list[str], dict[str, str]]] = [
+        ('sensitive', ['just', 'check-sensitive'], {}),
+        ('diff-check', ['git', 'diff', '--check'], {}),
+        ('diff-cached-check', ['git', 'diff', '--cached', '--check'], {}),
+    ]
+    if flags['source'] or flags['rust'] or flags['dart']:
+        steps.append(('structure-source', ['just', 'structure-source-check'], {}))
+    if flags['rust']:
+        steps.append(('rust-fmt', ['cargo', 'fmt', '--all', '--', '--check'], {}))
+    existing_dart: list[str] = flags['existing_dart']  # type: ignore[assignment]
+    if mode == 'commit' and existing_dart:
+        steps.append((
+            'dart-fmt',
+            [
+                sys.executable,
+                'scripts/lib/toolchain.py',
+                'dart',
+                'format',
+                '--output=none',
+                '--set-exit-if-changed',
+                *existing_dart,
+            ],
+            {},
+        ))
+    if flags['prod_dart']:
+        steps.append(('dart-guard', [sys.executable, 'scripts/check/structure/dart_guard.py'], {}))
+    if flags['shell']:
+        steps.append(('shell-check', ['just', 'shell-check'], {}))
+    if flags['docs']:
+        steps.append(('docs-link-check', ['just', 'docs-link-check'], {}))
+    if flags['cargo_lock']:
+        steps.append(('cargo-lock-check', ['just', 'cargo-lock-check'], {}))
+
+    if mode == 'push':
+        if flags['rust']:
+            steps.append((
+                'rust-clippy',
+                ['cargo', 'clippy', '--locked', '--workspace', '--all-targets', '--all-features', '--', '-D', 'warnings'],
+                {},
+            ))
+            steps.append(('rust-guard', [sys.executable, 'scripts/check/structure/rust_guard.py'], {}))
+        if flags['dart']:
+            steps.append(('flutter-analyze', ['bash', 'scripts/check/flutter-workspace.sh', 'analyze'], {}))
+        if flags['bridge_api']:
+            steps.append((
+                'bridge-contract',
+                [sys.executable, 'scripts/check/structure/contract_shape.py', 'bridge'],
+                {},
+            ))
+        if base:
+            steps.append(('test-diff', ['just', 'test-diff-check'], {'UBAA_STRUCTURE_BASE': base}))
+    return steps
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('mode', nargs='?', default='commit', choices=('commit', 'push'))
+    parser.add_argument('--base', default=None, help='显式比较基线提交或引用')
+    parser.add_argument('--plan', action='store_true', help='只输出计划执行的步骤，不运行')
+    parser.add_argument('--root', type=Path, default=ROOT)
+    args = parser.parse_args(argv)
+
+    root = args.root.resolve()
+    paths, base = collect_changed_paths(root, args.mode, args.base)
+    steps = build_plan(root, args.mode, paths, base)
+    if args.plan:
+        for name, command, _ in steps:
+            print(f'{name}: {" ".join(command)}')
+        return 0
+
+    import os
+    for name, command, extra_env in steps:
+        print(f'[check-fast:{args.mode}] {name}', flush=True)
+        env = os.environ.copy()
+        env.update(extra_env)
+        result = subprocess.run(command, cwd=root, env=env, check=False)
+        if result.returncode != 0:
+            print(f'[check-fast:{args.mode}] 失败：{name}（退出码 {result.returncode}）', file=sys.stderr)
+            return result.returncode
+    print(f'[check-fast:{args.mode}] 全部通过（{len(steps)} 项）')
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

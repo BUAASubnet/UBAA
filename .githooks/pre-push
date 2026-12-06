@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# 本地推送前静态快检；紧急推送可用 UBAA_SKIP_FAST_HOOK=1 或 git push --no-verify 跳过。
+set -euo pipefail
+
+if [[ "${UBAA_SKIP_FAST_HOOK:-0}" == "1" ]]; then
+  exit 0
+fi
+
+repo_root=$(git rev-parse --show-toplevel)
+exec python3 "$repo_root/scripts/check/fast.py" push

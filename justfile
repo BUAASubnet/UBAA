@@ -37,6 +37,16 @@ doctor:
 setup:
     bash ./scripts/bootstrap/setup.sh
 
+# 配置本仓库使用受版本控制的 .githooks（pre-commit / pre-push 秒级快检）。
+install-hooks:
+    git config core.hooksPath .githooks
+    chmod +x .githooks/pre-commit .githooks/pre-push
+
+# 本地提交/推送前的快检门禁：按改动域只跑敏感扫描、格式化、结构守卫与静态分析。
+[positional-arguments]
+check-fast *args:
+    python3 scripts/check/fast.py "$@"
+
 # 统一维护产品版本；无参数时按根 version.toml 同步。
 [positional-arguments]
 version *args:

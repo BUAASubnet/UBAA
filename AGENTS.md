@@ -19,12 +19,15 @@
 
 ## 验收
 
-代码验收由远端 CI 承担。本地不强制运行 L1、L1+ 或完整验收，也不因涉及认证、写入、存储、Bridge 或签名而自动扩大本地检查范围。（避免重复远端验收、阻塞日常开发）
+全量单测、多端构建与完整代码验收由远端 CI 承担，本地不强制运行 L1、L1+ 或完整验收，也不因涉及认证、写入、存储、Bridge 或签名而自动扩大本地重型检查范围。（避免重复远端重型验收、阻塞日常开发）
+
+但本地提交和推送前必须执行按改动域裁剪的秒级静态快检（`just check-fast` / `just check-fast push`，并由 `.githooks` 兜底）。（防止格式、行数/参数结构守卫、`flutter analyze`、`cargo clippy --locked` 等低级静态错误带入远端 CI 反复返工）
 
 | 场景 | 执行方式 |
 |---|---|
 | 本地开发 | 按具体改动运行复现问题和验证修复所需的聚焦测试；纯文案、样式、文档复用已有覆盖 |
-| 本地提交 | 运行 `just check-sensitive`，审阅明确 pathspec 对应的差异 |
+| 本地提交 | 运行 `just check-fast`（涵盖 `check-sensitive`、差异空白、改动域格式化、布局/目录/模块/Dart AST 守卫与文档/Shell 轻检查），审阅明确 pathspec 对应的差异 |
+| 本地推送 | 运行 `just check-fast push`（在 `check-fast` 基础上按改动域补跑 `flutter analyze`、`cargo clippy --locked`、`rust_guard` 与 `test-diff-check`） |
 | 远端 CI | dev 推送执行对应检查，dev 夜间和 main 执行完整验收 |
 | 按需复现 CI | 维护者明确要求或诊断具体 CI 失败时，使用 `check-plan`、`check-changed` 或对应专项命令；本地 `mode=full` 仅在维护者明确要求时运行 |
 

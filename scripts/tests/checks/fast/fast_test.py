@@ -1,0 +1,84 @@
+"""scripts/check/fast.py 按改动域选择快检步骤的合同测试。"""
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+FAST_PATH = REPO_ROOT / 'scripts/check/fast.py'
+SPEC = importlib.util.spec_from_file_location('ubaa_check_fast', FAST_PATH)
+FAST = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(FAST)
+
+
+class FastCheckPlanTest(unittest.TestCase):
+    def test_docs_only_skips_rust_and_dart_checks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            names = [name for name, _, _ in FAST.build_plan(root, 'commit', ['docs/README.md'], None)]
+            self.assertIn('sensitive', names)
+            self.assertIn('docs-link-check', names)
+            self.assertIn('cargo-lock-check', names)
+            self.assertNotIn('structure-source', names)
+            self.assertNotIn('rust-fmt', names)
+            self.assertNotIn('dart-fmt', names)
+            self.assertNotIn('dart-guard', names)
+
+    def test_rust_commit_and_push_plans(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            commit_names = [
+                name for name, _, _ in FAST.build_plan(root, 'commit', ['crates/ubaa_core/src/lib.rs'], None)
+            ]
+            self.assertIn('structure-source', commit_names)
+            self.assertIn('rust-fmt', commit_names)
+            self.assertNotIn('rust-clippy', commit_names)
+            self.assertNotIn('flutter-analyze', commit_names)
+
+            push_steps = FAST.build_plan(root, 'push', ['crates/ubaa_core/src/lib.rs'], 'origin/dev')
+            push_names = [name for name, _, _ in push_steps]
+            self.assertIn('rust-fmt', push_names)
+            self.assertIn('rust-clippy', push_names)
+            self.assertIn('rust-guard', push_names)
+            self.assertIn('test-diff', push_names)
+            clippy_cmd = dict((n, c) for n, c, _ in push_steps)['rust-clippy']
+            self.assertIn('--locked', clippy_cmd)
+
+    def test_dart_prod_commit_and_push_plans(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / 'packages/ubaa_ui/lib/src/sample.dart'
+            target.parent.mkdir(parents=True)
+            target.write_text('void main() {}\n')
+
+            commit_names = [
+                name for name, _, _ in FAST.build_plan(root, 'commit', ['packages/ubaa_ui/lib/src/sample.dart'], None)
+            ]
+            self.assertIn('structure-source', commit_names)
+            self.assertIn('dart-fmt', commit_names)
+            self.assertIn('dart-guard', commit_names)
+            self.assertNotIn('flutter-analyze', commit_names)
+
+            push_names = [
+                name for name, _, _ in FAST.build_plan(root, 'push', ['packages/ubaa_ui/lib/src/sample.dart'], 'origin/dev')
+            ]
+            self.assertIn('dart-guard', push_names)
+            self.assertIn('flutter-analyze', push_names)
+            self.assertNotIn('dart-fmt', push_names)  # flutter-workspace.sh analyze 已包含格式检查
+
+    def test_dart_test_only_skips_dart_guard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / 'packages/ubaa_ui/test/sample_test.dart'
+            target.parent.mkdir(parents=True)
+            target.write_text('void main() {}\n')
+
+            commit_names = [
+                name for name, _, _ in FAST.build_plan(root, 'commit', ['packages/ubaa_ui/test/sample_test.dart'], None)
+            ]
+            self.assertIn('dart-fmt', commit_names)
+            self.assertNotIn('dart-guard', commit_names)
+
+
+if __name__ == '__main__':
+    unittest.main()

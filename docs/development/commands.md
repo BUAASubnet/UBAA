@@ -14,7 +14,8 @@ just flutter-ohos --version
 
 | 命令 | 实际作用 |
 |---|---|
-| `just setup` | 显式联网准备本机环境：依次安装缺失的锁定工具并执行下列准备命令，已一致项跳过；不改写已有 SDK 或 `.env` |
+| `just setup` | 显式联网准备本机环境：依次安装缺失的锁定工具、启用 `.githooks` 并执行下列准备命令，已一致项跳过；不改写已有 SDK 或 `.env` |
+| `just install-hooks` | 配置本仓库 `core.hooksPath=.githooks`，在 `pre-commit` / `pre-push` 自动执行 `just check-fast`（紧急跳过可设 `UBAA_SKIP_FAST_HOOK=1`） |
 | `just doctor` | 只读对照本机工具与 `versions.env`，不联网；必需项不符时退出 1 |
 | `just quality-tools-bootstrap` | 显式安装带版本与哈希锁的 Python 质量依赖 |
 | `cargo fetch --locked` | 显式预取锁定 Cargo 依赖 |
@@ -22,7 +23,7 @@ just flutter-ohos --version
 
 ## 检查选择与完成条件
 
-本地只运行开发所需的聚焦测试，并在提交前检查敏感信息、审阅差异。代码验收由远端 CI 承担，本地不强制执行按改动检查或完整验收，具体规则见 [AGENTS.md](../../AGENTS.md#验收)。
+本地开发运行所需的聚焦测试；提交前运行 `just check-fast`，推送前运行 `just check-fast push`（或通过 `.githooks` 自动拦截）以提前拦住敏感信息、格式、结构守卫与静态分析问题。全量单测、多端构建与完整验收由远端 CI 承担，具体规则见 [AGENTS.md](../../AGENTS.md#验收)。
 
 以下入口用于按需查看检查范围或复现 CI。基线传入开始工作时的提交，这样即使工作树已干净，已提交的改动也会被纳入：
 
@@ -80,6 +81,7 @@ just check-changed base=<阶段开始提交> mode=full
 
 | 入口 | 实际范围和失败条件 |
 |---|---|
+| `just check-fast [commit\|push]` | 按改动域执行本地快检：`commit` 覆盖敏感扫描、差异空白、格式检查、布局/目录/模块/Dart AST 守卫与文档/Shell 轻检查；`push` 追加 `flutter analyze`、`cargo clippy --locked`、`rust_guard` 与 `test-diff-check`，不跑全量单测与原生构建 |
 | `just structure-check` | 运行源码布局、Dart 依赖图、Dart AST 和 Rust 结构检查 |
 | `just structure-source-check` | 运行 `layout-check` 和 `module-check` |
 | `just structure-dart-check` | 用根 Pub 工作区的 analyzer 核对手写生产 Dart 的函数行数、参数数、构造参数数和自有枚举或 sealed 类型的 switch 兜底 |
