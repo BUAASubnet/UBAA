@@ -7,8 +7,7 @@
   "ubaa_domain:packages/ubaa_domain/lib/src/feature/query.dart:FeatureQuery.<new>": 24,
   "ubaa_host:packages/ubaa_host/lib/src/ubaa_app_host.dart:UbaaAppHost.<new>": 32,
   "ubaa_platform:packages/ubaa_platform/lib/src/diagnostics.dart:DiagnosticRecord._": 22,
-  "ubaa_ui:packages/ubaa_ui/lib/src/app/home.dart:HomeView.<new>": 20,
-  "ubaa_ui:packages/ubaa_ui/lib/src/app/login.dart:UbaaLoginView.<new>": 22,
-  "ubaa_ui:packages/ubaa_ui/lib/src/app/profile.dart:ProfileView.<new>": 16,
+  "ubaa_ui:packages/ubaa_ui/lib/src/app/home.dart:HomeView.<new>": 19,
+  "ubaa_ui:packages/ubaa_ui/lib/src/app/login.dart:UbaaLoginView.<new>": 21,
   "ubaa_ui:packages/ubaa_ui/lib/src/common/feature_detail.dart:FeatureDetailView.<new>": 19
 }

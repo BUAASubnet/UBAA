@@ -9,7 +9,6 @@
   "ubaa-command:crates/ubaa_command/src/command/bhpan.rs:BhpanCommand::password_stdin:BhpanCommand": 1,
   "ubaa-command:crates/ubaa_command/src/command/bhpan.rs:BhpanCommand::validate:BhpanCommand": 2,
   "ubaa-command:crates/ubaa_command/src/command/bhpan.rs:BhpanCommand::validate_share_link:BhpanCommand": 1,
-  "ubaa-command:crates/ubaa_command/src/command/mod.rs:Cli::login_mode:Command": 1,
   "ubaa-command:crates/ubaa_command/src/execute/aggregate.rs:execute_auth:Command": 1,
   "ubaa-command:crates/ubaa_command/src/execute/features/cgyy.rs:sanitize_cancel_error:ErrorCode": 1,
   "ubaa-command:crates/ubaa_command/src/execute/features/ygdk.rs:sanitize_submit_error:ErrorCode": 1,
@@ -66,18 +65,10 @@
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/app_service/mod.rs:BridgeError::from:AppServiceError": 1,
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/client.rs:BridgeError::local:BridgeErrorCode": 1,
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/command/mod.rs:BridgeCommand::failure:BridgeCommandFailure": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/command/mod.rs:BridgeCommandResult::recovery_failed:Body": 1,
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/command/mod.rs:BridgeCommandResult::registration_failed:Body": 1,
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/command/mod.rs:BridgeCommandResult::registration_succeeded:Body": 1,
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/command/mod.rs:failure_error:BridgeCommandFailure": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/command/mod.rs:verify_identity:RecoveryTarget": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/offline_academic.rs:BridgeClient::refresh_academic_record:AcademicQuery": 1,
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/offline_home.rs:home_state:CacheQuery": 1,
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/offline_profile.rs:BridgeOfflineCache::read_profile:CachePayload": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/read/evaluation.rs:map_evaluation_course:BridgeActionEligibility": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/recovery.rs:BridgeClient::recover_required_session:BridgeRecoveryFeature": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/recovery/control.rs:BridgeClient::recover_required_session_controlled:BridgeRecoveryFeature": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/write/commit.rs:project_dispatch_result:WriteReceipt": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/write/dispatch.rs:project:BridgeWriteOperation": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/write/support.rs:map_commit_error:BridgeWriteOperation": 1
+  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/read/evaluation.rs:map_evaluation_course:BridgeActionEligibility": 1
 }
