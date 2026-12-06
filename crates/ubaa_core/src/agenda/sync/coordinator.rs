@@ -131,7 +131,12 @@ pub(crate) trait SyncRemote: Send {
         body: &[u8],
         before_commit: BeforeCommit<'_>,
     ) -> Result<RemoteCommit<Self::Version>, RemoteError>;
-    async fn cleanup_old_own_snapshots(&mut self, _publisher: uuid::Uuid, _confirmed_sequence: u64) {}
+    async fn cleanup_old_own_snapshots(
+        &mut self,
+        _publisher: uuid::Uuid,
+        _confirmed_sequence: u64,
+    ) {
+    }
 }
 pub(crate) struct Committed<V> {
     attempt: uuid::Uuid,
@@ -167,7 +172,9 @@ impl<R: SyncRemote> SyncCoordinator<R> {
         action: AgendaSyncAction,
         now: AgendaTime,
     ) -> Result<AgendaSyncReport, AgendaSyncError> {
-        let pending = self.store_blocking(AgendaStore::restore_sync_attempt).await?;
+        let pending = self
+            .store_blocking(AgendaStore::restore_sync_attempt)
+            .await?;
         let scope = match pending.as_ref().map(|v| v.snapshot.clone()) {
             Some(snapshot) => snapshot,
             None => self.store_blocking(AgendaStore::sync_snapshot).await?,
@@ -194,9 +201,9 @@ impl<R: SyncRemote> SyncCoordinator<R> {
             }
             Err(RunError::Remote(RemoteError::Superseded)) => Err(CacheError::Superseded.into()),
             Err(RunError::Remote(RemoteError::Core(error))) => Err(AgendaSyncError::Remote(error)),
-            Err(RunError::Remote(RemoteError::Unverified)) => {
-                Ok(self.report_async(&scope, AgendaSyncStatus::Unverified, changed).await?)
-            }
+            Err(RunError::Remote(RemoteError::Unverified)) => Ok(self
+                .report_async(&scope, AgendaSyncStatus::Unverified, changed)
+                .await?),
             Err(RunError::Remote(RemoteError::Failed)) => {
                 let scope_for_check = scope.clone();
                 let has_attempt = self
@@ -281,12 +288,23 @@ impl<R: SyncRemote> SyncCoordinator<R> {
             let status = self.pending_status_async(scope).await?;
             return Ok(self.report_async(scope, status, *changed).await?);
         }
-        let mut sent = self.store_blocking(AgendaStore::sync_snapshot).await?;
+        let sent = self.store_blocking(AgendaStore::sync_snapshot).await?;
         self.check_async(scope).await?;
         if sent.document() == &document {
             let status = self.pending_status_async(scope).await?;
             return Ok(self.report_async(scope, status, *changed).await?);
         }
+        self.publish_snapshot(scope, sent, now, changed, &mut read_cache)
+            .await
+    }
+    async fn publish_snapshot(
+        &mut self,
+        scope: &AgendaSyncSnapshot,
+        mut sent: AgendaSyncSnapshot,
+        now: AgendaTime,
+        changed: &mut usize,
+        read_cache: &mut HashMap<String, AgendaSyncDocument>,
+    ) -> RunResult<AgendaSyncReport> {
         let (sent_after, attempt) = self
             .store_blocking(move |store| {
                 let attempt = store.begin_sync_attempt(&mut sent, SyncAttempt::Publication)?;
@@ -346,7 +364,7 @@ impl<R: SyncRemote> SyncCoordinator<R> {
                     .store_blocking(AgendaStore::restore_sync_attempt)
                     .await?
                     .ok_or(CacheError::Superseded)?;
-                self.reconcile_file(scope, pending, now, changed, &mut read_cache)
+                self.reconcile_file(scope, pending, now, changed, read_cache)
                     .await
             }
         }
@@ -380,8 +398,8 @@ impl<R: SyncRemote> SyncCoordinator<R> {
             if ignored == Some(identity.publisher) {
                 continue;
             }
-            let is_expected =
-                expected.is_some_and(|sent| Publication::from_snapshot(sent).ok() == Some(identity));
+            let is_expected = expected
+                .is_some_and(|sent| Publication::from_snapshot(sent).ok() == Some(identity));
             let key = self.remote.object_key(&version);
             let document = if !is_expected && let Some(cached) = read_cache.get(&key) {
                 cached.clone()
@@ -443,8 +461,10 @@ impl<R: SyncRemote> SyncCoordinator<R> {
         {
             let confirmed_pub = Publication::from_snapshot(&pending.snapshot)?;
             let sent_confirm = pending.snapshot;
-            self.store_blocking(move |store| store.confirm_sync(&sent_confirm, sent_confirm.document()))
-                .await?;
+            self.store_blocking(move |store| {
+                store.confirm_sync(&sent_confirm, sent_confirm.document())
+            })
+            .await?;
             self.committed = None;
             self.remote
                 .cleanup_old_own_snapshots(scope.device_id, confirmed_pub.sequence)

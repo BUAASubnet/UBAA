@@ -92,23 +92,22 @@ impl<'a> BhpanRemote<'a> {
                 .as_ref()
                 .is_some_and(|name| name == &file.name);
             let cache_key = (file.name.clone(), file.bytes);
-            let version = if !is_just_published
-                && let Some(cached) = self.known_versions.get(&cache_key)
-            {
-                cached.clone()
-            } else {
-                let version = self
-                    .client
-                    .bhpan_file_version(&file.handle, None)
-                    .await
-                    .map_err(core_error)?;
-                self.check_current()?;
-                if version.name != file.name {
-                    return Err(RemoteError::Failed);
-                }
-                self.known_versions.insert(cache_key, version.clone());
-                version
-            };
+            let version =
+                if !is_just_published && let Some(cached) = self.known_versions.get(&cache_key) {
+                    cached.clone()
+                } else {
+                    let version = self
+                        .client
+                        .bhpan_file_version(&file.handle, None)
+                        .await
+                        .map_err(core_error)?;
+                    self.check_current()?;
+                    if version.name != file.name {
+                        return Err(RemoteError::Failed);
+                    }
+                    self.known_versions.insert(cache_key, version.clone());
+                    version
+                };
             versions.push(version);
         }
         self.folder = Some(folder_handle);
@@ -371,7 +370,7 @@ impl SyncRemote for BhpanRemote<'_> {
             .filter(|(pub_, _)| pub_.publisher == publisher && pub_.sequence < confirmed_sequence)
             .map(|(pub_, handle)| (pub_.sequence, handle.clone()))
             .collect();
-        stale.sort_by(|left, right| right.0.cmp(&left.0));
+        stale.sort_by_key(|left| std::cmp::Reverse(left.0));
         for (sequence, handle) in stale
             .into_iter()
             .skip(RETAIN_OWN_SNAPSHOTS.saturating_sub(1))

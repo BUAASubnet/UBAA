@@ -375,7 +375,9 @@ impl UbaaClient {
         result
     }
 
-    pub(super) fn resolve_bhpan_scope_sync(&mut self) -> std::result::Result<RouteResolution, RoutedError> {
+    pub(super) fn resolve_bhpan_scope_sync(
+        &mut self,
+    ) -> std::result::Result<RouteResolution, RoutedError> {
         let (policy, _) = self.prepare_resolve_operation_policy(Operation::Bhpan)?;
         self.check_school_requests().map_err(|error| RoutedError {
             error,

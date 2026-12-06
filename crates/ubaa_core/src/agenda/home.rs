@@ -105,49 +105,56 @@ pub fn project_home_agenda(
         _ => 6,
     });
     items.sort_by_key(|v| v.sort_time);
-    let merge = |overlays: &BTreeMap<String, SchoolAgendaOverlay>,
-                 local_items: &BTreeMap<Uuid, AgendaItem>|
-     -> CacheResult<Vec<AgendaEntry>> {
-        let mut rows = Vec::new();
-        for mut item in items {
-            let key = super::operations::overlay_key(&item.key)?;
-            let overlay = overlays.get(&key).filter(|o| o.deleted_at.is_none());
-            if overlay.is_some_and(|o| o.hidden) {
-                continue;
-            }
-            let explicit = overlay.filter(|o| o.completion_override);
-            let pending = explicit.is_some_and(|o| o.completed_at.is_none());
-            if explicit.is_some_and(|o| o.completed_at.is_some()) {
-                continue;
-            }
-            if !(item.home_todo
-                || pending
-                    && reopened.contains(&(item.key.source.clone(), item.key.upstream_id.clone())))
-            {
-                continue;
-            }
-            if pending && item.upstream_status.completed() {
-                item.status_label = "本地待办".into();
-            }
-            rows.push(AgendaEntry {
-                completed: false,
-                hidden: false,
-                note: overlay.and_then(|o| o.note.clone()),
-                item: AgendaEntryItem::School(item),
-            });
-        }
-        project_local_items(local_items.values(), now, &mut rows)?;
-        if rows.len() > usize::from(u16::MAX) {
-            return Err(CacheError::Capacity);
-        }
-        rows.sort_by_key(|row| (row.sort_time().is_none(), row.sort_time()));
-        Ok(rows)
-    };
     if let Some(agenda) = agenda {
-        agenda.access(true, false, |data| merge(&data.overlays, &data.items))
+        agenda.access(true, false, |data| {
+            merge_home_agenda_rows(items, &reopened, &data.overlays, &data.items, now)
+        })
     } else {
-        merge(&BTreeMap::new(), &BTreeMap::new())
+        merge_home_agenda_rows(items, &reopened, &BTreeMap::new(), &BTreeMap::new(), now)
     }
+}
+
+fn merge_home_agenda_rows(
+    items: Vec<SchoolAgendaItem>,
+    reopened: &BTreeSet<(String, String)>,
+    overlays: &BTreeMap<String, SchoolAgendaOverlay>,
+    local_items: &BTreeMap<Uuid, AgendaItem>,
+    now: AgendaTime,
+) -> CacheResult<Vec<AgendaEntry>> {
+    let mut rows = Vec::new();
+    for mut item in items {
+        let key = super::operations::overlay_key(&item.key)?;
+        let overlay = overlays.get(&key).filter(|o| o.deleted_at.is_none());
+        if overlay.is_some_and(|o| o.hidden) {
+            continue;
+        }
+        let explicit = overlay.filter(|o| o.completion_override);
+        let pending = explicit.is_some_and(|o| o.completed_at.is_none());
+        if explicit.is_some_and(|o| o.completed_at.is_some()) {
+            continue;
+        }
+        if !(item.home_todo
+            || pending
+                && reopened.contains(&(item.key.source.clone(), item.key.upstream_id.clone())))
+        {
+            continue;
+        }
+        if pending && item.upstream_status.completed() {
+            item.status_label = "本地待办".into();
+        }
+        rows.push(AgendaEntry {
+            completed: false,
+            hidden: false,
+            note: overlay.and_then(|o| o.note.clone()),
+            item: AgendaEntryItem::School(item),
+        });
+    }
+    project_local_items(local_items.values(), now, &mut rows)?;
+    if rows.len() > usize::from(u16::MAX) {
+        return Err(CacheError::Capacity);
+    }
+    rows.sort_by_key(|row| (row.sort_time().is_none(), row.sort_time()));
+    Ok(rows)
 }
 
 fn project_local_items<'a>(

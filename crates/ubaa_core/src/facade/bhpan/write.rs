@@ -467,43 +467,7 @@ impl UbaaClient {
                 return Err(error);
             }
         };
-        let result = (|| {
-            let mut result = BhpanWriteReceipt {
-                item: None,
-                share: None,
-            };
-            match m.receipt {
-                Receipt::Empty => {}
-                Receipt::FastUpload => {
-                    let value: Value = parse::json(&bytes).map_err(|_| wire::unknown())?;
-                    match value.get("success").and_then(Value::as_bool) {
-                        Some(true) => {}
-                        Some(false) => {
-                            return Err(UbaaError::new(
-                                crate::error::ErrorCode::UpstreamUnavailable,
-                                crate::error::ErrorKind::Upstream,
-                                false,
-                                "秒传未成功，请先刷新目标后再决定",
-                            ));
-                        }
-                        None => return Err(wire::unknown()),
-                    }
-                }
-                Receipt::Item(mut a) => {
-                    a.item.id = parse::field(&bytes, "docid").map_err(|_| wire::unknown())?;
-                    result.item = Some(self.bhpan.publish(a));
-                }
-                Receipt::Share(mut s) => {
-                    s.id = parse::field(&bytes, "id").map_err(|_| wire::unknown())?;
-                    share::id(&s.id).map_err(|_| wire::unknown())?;
-                    result.share = Some(self.bhpan.publish_share(s, true));
-                }
-                Receipt::UpdateShare(s) => {
-                    result.share = Some(self.bhpan.publish_share(s, true));
-                }
-            }
-            Ok(result)
-        })();
+        let result = self.parse_write_receipt(m.receipt, &bytes);
         if let Some(upload) = &m.upload {
             let p = upload.transfer.progress();
             upload.transfer.set(
@@ -519,6 +483,44 @@ impl UbaaClient {
             );
         }
         result
+    }
+
+    fn parse_write_receipt(&mut self, receipt: Receipt, bytes: &[u8]) -> Result<BhpanWriteReceipt> {
+        let mut result = BhpanWriteReceipt {
+            item: None,
+            share: None,
+        };
+        match receipt {
+            Receipt::Empty => {}
+            Receipt::FastUpload => {
+                let value: Value = parse::json(bytes).map_err(|_| wire::unknown())?;
+                match value.get("success").and_then(Value::as_bool) {
+                    Some(true) => {}
+                    Some(false) => {
+                        return Err(UbaaError::new(
+                            crate::error::ErrorCode::UpstreamUnavailable,
+                            crate::error::ErrorKind::Upstream,
+                            false,
+                            "秒传未成功，请先刷新目标后再决定",
+                        ));
+                    }
+                    None => return Err(wire::unknown()),
+                }
+            }
+            Receipt::Item(mut a) => {
+                a.item.id = parse::field(bytes, "docid").map_err(|_| wire::unknown())?;
+                result.item = Some(self.bhpan.publish(a));
+            }
+            Receipt::Share(mut s) => {
+                s.id = parse::field(bytes, "id").map_err(|_| wire::unknown())?;
+                share::id(&s.id).map_err(|_| wire::unknown())?;
+                result.share = Some(self.bhpan.publish_share(s, true));
+            }
+            Receipt::UpdateShare(s) => {
+                result.share = Some(self.bhpan.publish_share(s, true));
+            }
+        }
+        Ok(result)
     }
 }
 

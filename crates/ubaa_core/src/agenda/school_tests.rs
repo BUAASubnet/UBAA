@@ -680,10 +680,7 @@ fn home_local_completed_hidden_deleted_and_reopened_keep_upstream_status() {
 fn home_projects_local_tasks_events_undated_far_future_and_sorts_with_school() {
     let (_, ctx) = fixture();
     let now = t("2026-03-24T12:00:00+08:00");
-    let ctx = SchoolAgendaContext {
-        now,
-        ..ctx
-    };
+    let ctx = SchoolAgendaContext { now, ..ctx };
     let root = super::tests::root();
     let store = AgendaStore::open(&root, super::tests::ACCOUNT).unwrap();
 

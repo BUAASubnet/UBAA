@@ -117,7 +117,11 @@ impl UbaaClient {
             account: self.direct_runtime.account_name().map(str::to_owned),
         }
     }
-    pub(super) fn clear_bhpan_token_on_auth_error(&mut self, token: &SecretValue, error: &UbaaError) {
+    pub(super) fn clear_bhpan_token_on_auth_error(
+        &mut self,
+        token: &SecretValue,
+        error: &UbaaError,
+    ) {
         if error.code == crate::error::ErrorCode::PermissionDenied
             && error.kind == crate::error::ErrorKind::Authentication
         {

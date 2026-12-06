@@ -454,7 +454,7 @@ fn fork_primary_lane共享同作用域云盘token并在代次变化后隔离() {
     assert!(lane_a.bhpan_token.get(&binding_a).is_none());
     lane_a.bhpan_token.set(binding_a, token);
     primary.direct_runtime.renew_authentication_generation();
-    assert!(lane_b.synchronize_primary_lane(&mut primary).unwrap() == false);
+    assert!(!lane_b.synchronize_primary_lane(&mut primary).unwrap());
     let lane_c = primary.fork_primary_lane().unwrap();
     assert!(lane_c.bhpan_token.get(&lane_c.bhpan_binding()).is_none());
     drop((lane_a, lane_b, lane_c, primary));
