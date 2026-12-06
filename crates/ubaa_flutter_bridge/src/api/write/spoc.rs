@@ -29,6 +29,7 @@ impl BridgeClient {
         &self,
         action: BridgeSpocSubmitAction,
         path: String,
+        name: String,
         transfer: &BridgeBhpanTransfer,
     ) -> Result<BridgeWriteIntent, BridgeError> {
         catch_panic(async {
@@ -46,6 +47,7 @@ impl BridgeClient {
                 .prepare_spoc_submit_assignment(
                     &target,
                     std::path::Path::new(&path),
+                    &name,
                     transfer.control.clone(),
                 )
                 .await

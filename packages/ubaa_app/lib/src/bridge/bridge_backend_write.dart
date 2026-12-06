@@ -7,12 +7,14 @@ mixin BridgeBackendWrite {
       BridgeBhpanTransferTask(_context.client, BridgeBhpanTransfer());
   Future<WriteIntent> prepareSpocSubmitAssignment(
     SpocSubmitAction action,
-    String path, {
+    String path,
+    String name, {
     BhpanTransferTask? transfer,
   }) => bridgePrepareSpocSubmitAssignment(
     _context,
     action,
     path,
+    name,
     transfer ?? createSpocTransfer(),
   );
 

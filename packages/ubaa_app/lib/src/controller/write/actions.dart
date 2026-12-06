@@ -24,12 +24,14 @@ mixin ControllerWriteActions on ControllerState {
   BhpanTransferTask createSpocTransfer() => _spocWriter.createSpocTransfer();
   Future<WriteIntent> prepareSpocSubmitAssignment(
     SpocSubmitAction action,
-    String path, {
+    String path,
+    String name, {
     BhpanTransferTask? transfer,
   }) => internalUserSchoolAction(
     () => _spocWriter.prepareSpocSubmitAssignment(
       action,
       path,
+      name,
       transfer: transfer,
     ),
   );

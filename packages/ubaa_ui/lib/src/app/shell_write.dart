@@ -303,7 +303,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
     final prepare = widget.details.assignmentAccess.prepare;
     if (!_hasWriteCommands || prepare == null) return;
     await _runDirectWrite(
-      prepare: () => prepare(input.action, input.file.path),
+      prepare: () => prepare(input.action, input.file.path, input.file.name),
       failureMessage: '作业提交失败，请重试',
       expectedOperation: WriteOperation.spocSubmitAssignment,
     );

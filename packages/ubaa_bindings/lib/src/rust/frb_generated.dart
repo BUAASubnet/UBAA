@@ -1439,6 +1439,7 @@ abstract class RustLibApi extends BaseApi {
     required BridgeClient that,
     required BridgeSpocSubmitAction action,
     required String path,
+    required String name,
     required BridgeBhpanTransfer transfer,
   });
 
@@ -11973,6 +11974,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     required BridgeClient that,
     required BridgeSpocSubmitAction action,
     required String path,
+    required String name,
     required BridgeBhpanTransfer transfer,
   }) {
     return handler.executeNormal(
@@ -11985,6 +11987,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           );
           sse_encode_box_autoadd_bridge_spoc_submit_action(action, serializer);
           sse_encode_String(path, serializer);
+          sse_encode_String(name, serializer);
           sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeBhpanTransfer(
             transfer,
             serializer,
@@ -12002,7 +12005,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         ),
         constMeta:
             kCrateApiClientBridgeClientPrepareSpocSubmitAssignmentConstMeta,
-        argValues: [that, action, path, transfer],
+        argValues: [that, action, path, name, transfer],
         apiImpl: this,
       ),
     );
@@ -12012,7 +12015,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   get kCrateApiClientBridgeClientPrepareSpocSubmitAssignmentConstMeta =>
       const TaskConstMeta(
         debugName: "BridgeClient_prepare_spoc_submit_assignment",
-        argNames: ["that", "action", "path", "transfer"],
+        argNames: ["that", "action", "path", "name", "transfer"],
       );
 
   @override
@@ -54479,12 +54482,14 @@ class BridgeClientImpl extends RustOpaque implements BridgeClient {
   Future<BridgeWriteIntent> prepareSpocSubmitAssignment({
     required BridgeSpocSubmitAction action,
     required String path,
+    required String name,
     required BridgeBhpanTransfer transfer,
   }) => RustLib.instance.api
       .crateApiClientBridgeClientPrepareSpocSubmitAssignment(
         that: this,
         action: action,
         path: path,
+        name: name,
         transfer: transfer,
       );
 

@@ -4,9 +4,10 @@ Future<WriteIntent> bridgePrepareSpocSubmitAssignment(
   BridgeContext backend,
   SpocSubmitAction action,
   String path,
+  String name,
   BhpanTransferTask transfer,
 ) async {
-  if (backend.client.contractVersion() < 83)
+  if (backend.client.contractVersion() < 102)
     throw const BackendException(UbaaErrorCode.unsupported);
   if (transfer is! BridgeBhpanTransferTask ||
       !identical(transfer.client, backend.client))
@@ -23,6 +24,7 @@ Future<WriteIntent> bridgePrepareSpocSubmitAssignment(
         lateSubmissionDeadline: action.lateSubmissionDeadline,
       ),
       path: path,
+      name: name,
       transfer: transfer.control,
     ),
   );

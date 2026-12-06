@@ -422,13 +422,18 @@ void main() {
     expect(opened, ['课程键', '课程键']);
   });
 
-  testWidgets('SPOC 原详情保留文件提交确认，取消不调用提交回调', (tester) async {
+  testWidgets('SPOC 原详情保留文件提交确认，取消与完成后都释放暂存文件句柄', (tester) async {
     const action = SpocSubmitAction(
       courseId: 'spoc',
       assignmentId: 'task',
       allowedExtensions: ['pdf'],
     );
-    const file = SpocSubmitFile(path: 'synthetic.pdf', name: '合成作业.pdf');
+    var released = 0;
+    final file = SpocSubmitFile(
+      path: 'selected_uuid',
+      name: '合成作业.pdf',
+      release: () async => released++,
+    );
     final submitted = <SpocSubmitInput>[];
     await show(
       tester,
@@ -456,6 +461,38 @@ void main() {
     }
     expect(submitted.single.action, same(action));
     expect(submitted.single.file, same(file));
+    expect(released, 2);
+
+    var throwingSubmit = false;
+    await show(
+      tester,
+      AssignmentContent(
+        details: [
+          FeatureDetail(
+            title: '文件练习',
+            presentation: assignment('task', detail: true).detail.presentation,
+            actions: const [action],
+          ),
+        ],
+        pickSpocSubmitFile: () async => file,
+        onSpocSubmitWrite: (_) async {
+          throwingSubmit = true;
+          throw const UiError(
+            code: UbaaErrorCode.networkError,
+            title: '网络异常',
+            message: '提交失败',
+          );
+        },
+      ),
+    );
+    final button = find.widgetWithText(FilledButton, '提交作业');
+    await tester.ensureVisible(button);
+    await tester.tap(button);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认提交'));
+    await tester.pumpAndSettle();
+    expect(throwingSubmit, isTrue);
+    expect(released, 3);
   });
 
   testWidgets('课程作业页区分加载中与未加载完整，加载中不弹重试告警', (tester) async {

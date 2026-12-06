@@ -94,11 +94,12 @@ void main() {
           const LoginInput(username: 'fixture', password: 'fixture'),
         ),
       );
+      final picker = _Picker();
       await tester.pumpWidget(
         buildTestHost(
           backend: backend,
           credentialVault: MemoryCredentialVault(),
-          bhpanFilePicker: const _Picker(),
+          bhpanFilePicker: picker,
           initialDestination: UiDestination.study,
         ),
       );
@@ -116,8 +117,10 @@ void main() {
         expect(page.access.prepare, isNotNull, reason: 'prepare');
         expect(page.access.pickFile, isNotNull, reason: 'pickFile');
         final file = await page.access.pickFile!();
-        expect(file?.path, _Picker.file.path);
-        expect(file?.name, _Picker.file.name);
+        expect(file?.path, picker.file.path);
+        expect(file?.name, picker.file.name);
+        await file?.release?.call();
+        expect(picker.released, 1);
         expect(page.onSubmit, isNotNull);
       } else {
         expect(page.onQuery, isNotNull);
@@ -164,9 +167,13 @@ void main() {
 }
 
 final class _Picker implements BhpanFilePicker {
-  const _Picker();
+  int released = 0;
 
-  static const file = BhpanLocalFile(path: 'fixture.pdf', name: '合成作业.pdf');
+  late final file = BhpanLocalFile(
+    path: 'selected_uuid',
+    name: '合成作业.pdf',
+    release: () async => released++,
+  );
 
   @override
   Future<BhpanLocalFile?> pick() async => file;

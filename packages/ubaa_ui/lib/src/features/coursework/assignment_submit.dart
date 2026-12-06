@@ -53,28 +53,37 @@ class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
     if (action == null || pick == null || start == null || _busy) return;
     SpocSubmitFile? file;
     try {
-      file = await pick();
-    } on Object catch (error) {
-      if (!mounted) return;
-      _fail(error);
-      return;
-    }
-    if (file == null || !mounted) return;
-    // 选完文件只是选定目标，落盘与提交都在确认之后；取消则一次请求都不发。
-    final confirmed = await uiConfirmIrreversible(
-      context,
-      title: '确认提交这份作业？',
-      message: _confirmMessage(file),
-      action: '确认提交',
-    );
-    if (!confirmed || !mounted) return;
-    setState(() => _busy = true);
-    try {
-      await start(SpocSubmitInput(action: action, file: file));
-    } on Object catch (error) {
-      if (mounted) _fail(error);
+      try {
+        file = await pick();
+      } on Object catch (error) {
+        if (!mounted) return;
+        _fail(error);
+        return;
+      }
+      if (file == null || !mounted) return;
+      // 选完文件只是选定目标，落盘与提交都在确认之后；取消则一次请求都不发。
+      final confirmed = await uiConfirmIrreversible(
+        context,
+        title: '确认提交这份作业？',
+        message: _confirmMessage(file),
+        action: '确认提交',
+      );
+      if (!confirmed || !mounted) return;
+      setState(() => _busy = true);
+      try {
+        await start(SpocSubmitInput(action: action, file: file));
+      } on Object catch (error) {
+        if (mounted) _fail(error);
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      final release = file?.release;
+      if (release != null) {
+        try {
+          await release();
+        } on Object {}
+      }
     }
   }
 

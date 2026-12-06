@@ -183,6 +183,7 @@ void registerBridgeBackendWriteAndErrorCharacterization() {
           courseId: 'course',
           allowedExtensions: ['.pdf'],
         ),
+        'selected_uuid',
         'fixture.pdf',
         transfer: BridgeBhpanTransferTask(client, _Transfer()),
       ),
@@ -511,11 +512,13 @@ final class _FileWriteClient extends FixtureCharacterizationBridgeClient {
   Future<BridgeWriteIntent> prepareSpocSubmitAssignment({
     required BridgeSpocSubmitAction action,
     required String path,
+    required String name,
     required BridgeBhpanTransfer transfer,
   }) async {
     expect(action.assignmentId, 'work');
     expect(action.courseId, 'course');
-    expect(path, 'fixture.pdf');
+    expect(path, 'selected_uuid');
+    expect(name, 'fixture.pdf');
     return const BridgeWriteIntent(
       intentId: 'only',
       operation: BridgeWriteOperation.spocSubmitAssignment,

@@ -83,7 +83,8 @@ abstract interface class SpocWriteBackend implements WriteCommitBackend {
   BhpanTransferTask createSpocTransfer();
   Future<WriteIntent> prepareSpocSubmitAssignment(
     SpocSubmitAction action,
-    String path, {
+    String path,
+    String name, {
     BhpanTransferTask? transfer,
   });
 }

@@ -1141,7 +1141,7 @@
         "Future<BridgeWriteIntent> prepareLibbookReserve ({required BridgeLibbookReserveRequest request})",
         "Future<BridgeWriteIntent> prepareLibraryLoanRenew ({required BridgeLibraryLoanRenewRequest request})",
         "Future<BridgeWriteIntent> prepareSigninPerform ({required BridgeSigninPerformRequest request})",
-        "Future<BridgeWriteIntent> prepareSpocSubmitAssignment ({required BridgeSpocSubmitAction action, required String path, required BridgeBhpanTransfer transfer})",
+        "Future<BridgeWriteIntent> prepareSpocSubmitAssignment ({required BridgeSpocSubmitAction action, required String path, required String name, required BridgeBhpanTransfer transfer})",
         "Future<BridgeWriteIntent> prepareYgdkSubmit ({required BridgeYgdkSubmitRequest request})",
         "Future<BridgeYgdkRecordsRefresh> ygdkRecordsCached ({required BridgeOfflineCache cache, required int page, required int size})",
         "Future<BridgeYgdkRecordsRefresh> ygdkRecordsForOverviewCached ({required BridgeOfflineCache cache, required BridgeConnectionMode route, required int classifyId, required int page, required int size})",
@@ -4075,5 +4075,5 @@
       ]
     }
   },
-  "version": 101
+  "version": 102
 }

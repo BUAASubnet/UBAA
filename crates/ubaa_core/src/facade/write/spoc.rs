@@ -13,13 +13,20 @@ impl UbaaClient {
         &mut self,
         action: &SpocSubmitAction,
         path: &Path,
+        name: &str,
         transfer: BhpanTransfer,
     ) -> RoutedResult<SpocPreparedSubmission> {
         let resolution = self
             .resolve_write_route(ReadonlyFeature::Spoc, None)
             .await?;
-        let result =
-            submit::prepare(self.runtime_for(resolution.mode), action, path, transfer).await;
+        let result = submit::prepare(
+            self.runtime_for(resolution.mode),
+            action,
+            path,
+            name,
+            transfer,
+        )
+        .await;
         self.finish_routed(resolution, result)
     }
 

@@ -1161,6 +1161,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeWriteIntent> prepareSpocSubmitAssignment({
     required BridgeSpocSubmitAction action,
     required String path,
+    required String name,
     required BridgeBhpanTransfer transfer,
   });
 

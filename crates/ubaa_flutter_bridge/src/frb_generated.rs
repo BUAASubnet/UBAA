@@ -14813,6 +14813,7 @@ fn wire__crate__api__client__BridgeClient_prepare_spoc_submit_assignment_impl(
                 &mut deserializer,
             );
             let api_path = <String>::sse_decode(&mut deserializer);
+            let api_name = <String>::sse_decode(&mut deserializer);
             let api_transfer = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeBhpanTransfer>,
             >>::sse_decode(&mut deserializer);
@@ -14855,6 +14856,7 @@ fn wire__crate__api__client__BridgeClient_prepare_spoc_submit_assignment_impl(
                                 &*api_that_guard,
                                 api_action,
                                 api_path,
+                                api_name,
                                 &*api_transfer_guard,
                             )
                             .await?;

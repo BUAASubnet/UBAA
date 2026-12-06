@@ -8,5 +8,9 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 Future<SpocSubmitFile?> pickSpocSubmitFile(BhpanFilePicker picker) async {
   final selected = await picker.pick();
   if (selected == null) return null;
-  return SpocSubmitFile(path: selected.path, name: selected.name);
+  return SpocSubmitFile(
+    path: selected.path,
+    name: selected.name,
+    release: selected.release,
+  );
 }

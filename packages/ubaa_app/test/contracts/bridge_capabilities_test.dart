@@ -83,15 +83,17 @@ void main() {
         courseId: 'course-1',
         allowedExtensions: ['pdf'],
       ),
-      '/synthetic/assignment.pdf',
+      '/cache/selected_uuid',
+      '合成作业.pdf',
       transfer: transfer,
     );
     final call = client.spocCalls.single;
     expect(call.$1.assignmentId, 'assignment-1');
     expect(call.$1.courseId, 'course-1');
     expect(call.$1.allowedExtensions, ['pdf']);
-    expect(call.$2, '/synthetic/assignment.pdf');
-    expect(call.$3, same(api.transfer));
+    expect(call.$2, '/cache/selected_uuid');
+    expect(call.$3, '合成作业.pdf');
+    expect(call.$4, same(api.transfer));
     expect(intent.operation, WriteOperation.spocSubmitAssignment);
     expect(intent.readbackQuery?.view, FeatureQueryView.spocDetail);
     expect(intent.readbackQuery?.assignmentId, 'assignment-1');
@@ -233,7 +235,8 @@ class _Client extends FixtureCharacterizationBridgeClient {
   final healthYears = <String?>[];
   final loanIds = <String>[];
   final committedIntents = <String>[];
-  final spocCalls = <(BridgeSpocSubmitAction, String, BridgeBhpanTransfer)>[];
+  final spocCalls =
+      <(BridgeSpocSubmitAction, String, String, BridgeBhpanTransfer)>[];
   final recoveryCalls = <(BridgeRecoveryFeature, _Control)>[];
   Completer<void> recoveryStarted = Completer<void>();
   Completer<BridgeRequiredSession>? recovered;
@@ -300,9 +303,10 @@ class _Client extends FixtureCharacterizationBridgeClient {
   Future<BridgeWriteIntent> prepareSpocSubmitAssignment({
     required BridgeSpocSubmitAction action,
     required String path,
+    required String name,
     required BridgeBhpanTransfer transfer,
   }) async {
-    spocCalls.add((action, path, transfer));
+    spocCalls.add((action, path, name, transfer));
     return fixtureWriteIntent(BridgeWriteOperation.spocSubmitAssignment);
   }
 

@@ -56,10 +56,12 @@ pub(crate) async fn prepare(
     runtime: &mut ClientRuntime,
     action: &SpocSubmitAction,
     path: &Path,
+    name: &str,
     transfer: BhpanTransfer,
 ) -> Result<SpocPreparedSubmission> {
     transfer.claim()?;
     let result = async {
+        file::validate_name(name)?;
         let detail = get_assignment_detail(runtime, &action.assignment_id).await?;
         let current = detail.submit_action.ok_or_else(|| {
             UbaaError::invalid_input(
@@ -71,7 +73,7 @@ pub(crate) async fn prepare(
         if action.course_id != current.course_id || action.assignment_id != current.assignment_id {
             return Err(UbaaError::invalid_input("作业目标已变化，请重新准备"));
         }
-        let source = Source::open(path, &current.allowed_extensions, &transfer).await?;
+        let source = Source::open(path, name, &current.allowed_extensions, &transfer).await?;
         let now = chrono::DateTime::<chrono::Utc>::from(runtime.now())
             .with_timezone(&chrono_tz::Asia::Shanghai)
             .naive_local();

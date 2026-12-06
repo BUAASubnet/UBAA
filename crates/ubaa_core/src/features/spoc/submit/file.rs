@@ -20,18 +20,29 @@ pub(super) struct Source {
     modified: SystemTime,
 }
 
+pub(super) fn validate_name(name: &str) -> Result<&str> {
+    if name.trim().is_empty()
+        || matches!(name, "." | "..")
+        || name.contains(['/', '\\'])
+        || name.chars().any(char::is_control)
+    {
+        return Err(UbaaError::invalid_input("文件名无效"));
+    }
+    Ok(name)
+}
+
 impl Source {
     pub(super) async fn open(
         path: &Path,
+        name: &str,
         allowed: &[String],
         progress: &BhpanTransfer,
     ) -> Result<Self> {
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .filter(|name| !name.chars().any(char::is_control))
-            .ok_or_else(|| UbaaError::invalid_input("文件名无效"))?;
-        let extension = path.extension().and_then(|ext| ext.to_str()).unwrap_or("");
+        let name = validate_name(name)?;
+        let extension = Path::new(name)
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or("");
         if !allowed
             .iter()
             .any(|ext| ext.trim_start_matches('.').eq_ignore_ascii_case(extension))

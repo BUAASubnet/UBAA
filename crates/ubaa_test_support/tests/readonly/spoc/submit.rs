@@ -93,7 +93,7 @@ async fn check_chunk_upload_export(route: ConnectionMode) {
     let path = root.join(NAME);
     std::fs::write(&path, b"abc").unwrap();
     let prepared = api
-        .prepare_spoc_submit_assignment(&action(), &path, BhpanTransfer::new())
+        .prepare_spoc_submit_assignment(&action(), &path, NAME, BhpanTransfer::new())
         .await
         .unwrap()
         .data;
@@ -148,11 +148,12 @@ async fn 文件校验大小摘要和预检资格变化均不发出写请求() {
             ),
             false,
         );
-        let path = root.join(if case == "扩展名" {
-            "练习.zip"
+        let (file_path, file_name) = if case == "扩展名" {
+            (root.join(NAME), "练习.zip")
         } else {
-            NAME
-        });
+            (root.join(NAME), NAME)
+        };
+        let path = file_path;
         match case {
             "缺失" => {}
             "空" => std::fs::write(&path, []).unwrap(),
@@ -163,7 +164,7 @@ async fn 文件校验大小摘要和预检资格变化均不发出写请求() {
             _ => std::fs::write(&path, b"abc").unwrap(),
         }
         let prepared = api
-            .prepare_spoc_submit_assignment(&action(), &path, BhpanTransfer::new())
+            .prepare_spoc_submit_assignment(&action(), &path, file_name, BhpanTransfer::new())
             .await;
         if matches!(case, "变化" | "摘要变化") {
             let prepared = prepared.unwrap().data;
@@ -239,7 +240,7 @@ async fn 分片恢复认证与最终单发后只读核对() {
             };
             std::fs::write(&path, bytes).unwrap();
             let prepared = api
-                .prepare_spoc_submit_assignment(&action(), &path, BhpanTransfer::new())
+                .prepare_spoc_submit_assignment(&action(), &path, NAME, BhpanTransfer::new())
                 .await
                 .unwrap()
                 .data;
@@ -435,5 +436,50 @@ fn check_requests(
                 assert!(remaining.contains(&"B".repeat(2_048_001)));
             }
         }
+    }
+}
+
+#[tokio::test]
+async fn 缓存无扩展名路径使用显式文件名通过预检并上传原文件名() {
+    let hash = "900150983cd24fb0d6963f7d28e17f72";
+    let mut script = upload_script("秒传", false, false, 3, hash);
+    let (_sent, _submit_url) = submit_script("秒传", false, &mut script);
+    let (mut api, transport, root) = client(script, false);
+    let cache_path = root.join("selected_550e8400-e29b-41d4-a716-446655440000");
+    std::fs::write(&cache_path, b"abc").unwrap();
+
+    let prepared = api
+        .prepare_spoc_submit_assignment(&action(), &cache_path, NAME, BhpanTransfer::new())
+        .await
+        .unwrap()
+        .data;
+    assert_eq!(prepared.summary().file_name, NAME);
+    assert_eq!(prepared.summary().byte_len, 3);
+
+    let receipt = api
+        .confirm_spoc_submit_assignment(prepared)
+        .await
+        .unwrap()
+        .data;
+    assert_eq!(receipt.file_name, NAME);
+    check_requests(&transport.requests(), "秒传", false, true, hash, 3);
+    transport.assert_exhausted();
+}
+
+#[tokio::test]
+async fn 无效显式文件名不发出任何网络请求() {
+    for invalid_name in ["", "   ", ".", "..", "sub/a.pdf", "sub\\a.pdf", "a\nb.pdf"] {
+        let (mut api, transport, root) = client(vec![], false);
+        let path = root.join(NAME);
+        std::fs::write(&path, b"abc").unwrap();
+        let error = match api
+            .prepare_spoc_submit_assignment(&action(), &path, invalid_name, BhpanTransfer::new())
+            .await
+        {
+            Err(err) => err.error,
+            Ok(_) => panic!("预期无效文件名 {invalid_name:?} 失败"),
+        };
+        assert_eq!(error.code, ErrorCode::InvalidInput, "{invalid_name:?}");
+        transport.assert_exhausted();
     }
 }
