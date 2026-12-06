@@ -79,6 +79,17 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertIn('dart-fmt', commit_names)
             self.assertNotIn('dart-guard', commit_names)
 
+    def test_bridge_changes_trigger_contract_version_and_shape_in_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            names = [
+                name for name, _, _ in FAST.build_plan(
+                    root, 'commit', ['crates/ubaa_flutter_bridge/src/api/client.rs'], None,
+                )
+            ]
+            self.assertIn('contract-version-check', names)
+            self.assertIn('bridge-contract', names)
+
 
 if __name__ == '__main__':
     unittest.main()

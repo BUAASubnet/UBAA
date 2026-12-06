@@ -88,7 +88,11 @@ def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
     )
     bridge_api = any(
         path.startswith('crates/ubaa_flutter_bridge/src/api/')
-        or path == 'packages/ubaa_bindings/flutter_rust_bridge.yaml'
+        or path.startswith('packages/ubaa_bindings/lib/src/rust/')
+        or path in {
+            'packages/ubaa_bindings/flutter_rust_bridge.yaml',
+            'packages/ubaa_app/lib/src/bridge/contract_version.dart',
+        }
         for path in paths
     )
     cargo_lock = docs or shell or 'justfile' in paths or any(
@@ -146,6 +150,13 @@ def build_plan(
         steps.append(('docs-link-check', ['just', 'docs-link-check'], {}))
     if flags['cargo_lock']:
         steps.append(('cargo-lock-check', ['just', 'cargo-lock-check'], {}))
+    if flags['bridge_api']:
+        steps.append(('contract-version-check', ['just', 'contract-version-check'], {}))
+        steps.append((
+            'bridge-contract',
+            [sys.executable, 'scripts/check/structure/contract_shape.py', 'bridge'],
+            {},
+        ))
 
     if mode == 'push':
         if flags['rust']:
@@ -157,12 +168,6 @@ def build_plan(
             steps.append(('rust-guard', [sys.executable, 'scripts/check/structure/rust_guard.py'], {}))
         if flags['dart']:
             steps.append(('flutter-analyze', ['bash', 'scripts/check/flutter-workspace.sh', 'analyze'], {}))
-        if flags['bridge_api']:
-            steps.append((
-                'bridge-contract',
-                [sys.executable, 'scripts/check/structure/contract_shape.py', 'bridge'],
-                {},
-            ))
         if base:
             steps.append(('test-diff', ['just', 'test-diff-check'], {'UBAA_STRUCTURE_BASE': base}))
     return steps
