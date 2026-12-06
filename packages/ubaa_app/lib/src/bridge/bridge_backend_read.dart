@@ -54,7 +54,10 @@ mixin BridgeBackendRead {
         () => _homeAgenda.projectHomeTodos(request),
       );
   late final BridgeAgendaBackend _homeAgenda = BridgeAgendaBackend(_context);
-  late final AgendaService agenda = AgendaService(_homeAgenda);
+  late final AgendaService agenda = AgendaService(
+    _homeAgenda,
+    syncDebounce: const Duration(seconds: 3),
+  );
   late final FinanceService finance = BridgeFinanceService(
     _context,
     () => BridgeRequiredSessionBackend(

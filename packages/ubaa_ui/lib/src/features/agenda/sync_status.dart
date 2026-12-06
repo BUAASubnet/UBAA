@@ -132,7 +132,7 @@ class AgendaSyncStatusCard extends StatelessWidget {
           ? Icons.cloud_upload_outlined
           : Icons.cloud_off_outlined;
       final hint = state.running
-          ? '正在同步到云盘'
+          ? _runningHint(state.phase)
           : ok
           ? '你添加的日程、备注和完成状态已保存到云盘'
           : state.error != null
@@ -224,6 +224,17 @@ class AgendaSyncStatusCard extends StatelessWidget {
       );
     },
   );
+
+  static String _runningHint(AgendaSyncPhase? phase) => switch (phase) {
+    AgendaSyncPhase.recovering => '正在恢复登录状态',
+    AgendaSyncPhase.connecting => '正在连接云盘',
+    AgendaSyncPhase.locating => '正在检查云端目录',
+    AgendaSyncPhase.creatingDirectory => '正在创建云端目录',
+    AgendaSyncPhase.downloading => '正在读取云端日程',
+    AgendaSyncPhase.uploading => '正在上传本机日程',
+    AgendaSyncPhase.verifying => '正在核对同步结果',
+    AgendaSyncPhase.idle || null => '正在同步到云盘',
+  };
 
   static String _failureHint(Object error) => switch (error) {
     UiError() => error.message,

@@ -177,6 +177,13 @@ class AgendaViewState extends State<AgendaView> {
     }
   }
 
+  Object get _syncKey => (
+    widget.service,
+    service.accountGeneration,
+    widget.syncScopeKey,
+    widget.route,
+  );
+
   void _listenSync() {
     unawaited(_syncSubscription?.cancel());
     final watched = widget.service;
@@ -186,6 +193,11 @@ class AgendaViewState extends State<AgendaView> {
         if (widget.visible) unawaited(load());
         _pullSync();
         return;
+      }
+      if (available &&
+          service.syncEnabled &&
+          (state.running || state.report != null || state.error != null)) {
+        _lastSyncKey = _syncKey;
       }
       // 上传失败时，前面的只读合并也可能已落库。
       if (available &&
@@ -203,12 +215,7 @@ class AgendaViewState extends State<AgendaView> {
         !service.supportsSync ||
         !service.syncEnabled)
       return;
-    final key = (
-      widget.service,
-      service.accountGeneration,
-      widget.syncScopeKey,
-      widget.route,
-    );
+    final key = _syncKey;
     if (_lastSyncKey == key) return;
     _lastSyncKey = key;
     unawaited(

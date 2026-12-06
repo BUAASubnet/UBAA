@@ -184,6 +184,9 @@ class StoreHandle implements BridgeAgendaStore {
 class SyncHandle implements BridgeAgendaSyncService {
   bool disposed = false;
   @override
+  BridgeAgendaSyncPhase phase() => BridgeAgendaSyncPhase.idle;
+
+  @override
   void dispose() {
     disposed = true;
   }

@@ -622,6 +622,12 @@ abstract class ControllerOperations extends ChangeNotifier {
   });
 
   @internal
+  Future<bool> internalRecoverAgendaBhpanAuth(
+    Object error,
+    void Function() onStart,
+  );
+
+  @internal
   void internalCancelLoginVerification({
     bool releasePassword = true,
     bool notify = true,

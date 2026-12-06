@@ -45,6 +45,15 @@ mixin ControllerAgenda on ControllerState {
         );
       }
     };
+    service.onRecoverAuth = (error, action, onStart) {
+      if (internalDisposed ||
+          generation != internalAgendaOpenEpoch ||
+          !identical(backend, internalBackend) ||
+          internalLocalAccount?.id != account.id) {
+        return Future<bool>.value(false);
+      }
+      return internalRecoverAgendaBhpanAuth(error, onStart);
+    };
     internalAgendaFailure = null;
     internalAgendaOpenFuture = () async {
       var serviceGeneration = service.accountGeneration;
@@ -83,8 +92,11 @@ mixin ControllerAgenda on ControllerState {
     internalAgendaEpoch++;
     internalAgendaFailure = null;
     final backend = internalBackend;
-    return backend is AgendaProvider
-        ? (backend as AgendaProvider).agenda.close()
-        : Future<void>.value();
+    if (backend is AgendaProvider) {
+      final service = (backend as AgendaProvider).agenda;
+      service.onRecoverAuth = null;
+      return service.close();
+    }
+    return Future<void>.value();
   }
 }

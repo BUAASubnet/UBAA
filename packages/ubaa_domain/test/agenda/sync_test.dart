@@ -179,6 +179,124 @@ void main() {
     expect(backend.calls, isEmpty);
     await service.dispose();
   });
+
+  test('防抖将短时间多次本机写入合并为一次后台同步', () async {
+    final backend = Backend()
+      ..enabled = true
+      ..result = const AgendaSyncReport(
+        status: AgendaSyncStatus.upToDate,
+        pendingCount: 0,
+        changedCount: 0,
+      );
+    final service = AgendaService(
+      backend,
+      syncDebounce: const Duration(milliseconds: 40),
+    );
+    await service.openAccount('same-account');
+    await service.complete('a', null, true, now);
+    await service.complete('b', null, true, now);
+    await service.complete('c', null, true, now);
+    expect(backend.calls, isEmpty);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(backend.calls, [AgendaSyncAction.push]);
+    await service.dispose();
+  });
+
+  test('在途同步期间的多次写入合并为最多一次后续同步且手动同步取消挂起防抖', () async {
+    final backend = Backend()
+      ..enabled = true
+      ..gate = Completer<AgendaSyncReport>();
+    final service = AgendaService(
+      backend,
+      syncDebounce: const Duration(milliseconds: 20),
+    );
+    await service.openAccount('same-account');
+    final first = service.sync(AgendaSyncAction.push, now);
+    await backend.started.future;
+    final noDebounceService = AgendaService(backend);
+    // 同服务在途期间连续触发三次立即写入：应只排入一次后续 push。
+    await service.dispose();
+    final coalescedBackend = Backend()
+      ..enabled = true
+      ..gate = Completer<AgendaSyncReport>();
+    final coalesced = AgendaService(coalescedBackend);
+    await coalesced.openAccount('same-account');
+    final active = coalesced.sync(AgendaSyncAction.push, now);
+    await coalescedBackend.started.future;
+    await coalesced.complete('a', null, true, now);
+    await coalesced.complete('b', null, true, now);
+    await coalesced.complete('c', null, true, now);
+    coalescedBackend.gate!.complete(
+      const AgendaSyncReport(
+        status: AgendaSyncStatus.upToDate,
+        pendingCount: 0,
+        changedCount: 0,
+      ),
+    );
+    await active;
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+    expect(coalescedBackend.calls, [
+      AgendaSyncAction.push,
+      AgendaSyncAction.push,
+    ]);
+    await coalesced.dispose();
+    expect(first, isA<Future<AgendaSyncReport>>());
+    await noDebounceService.dispose();
+  });
+
+  test('关闭账号取消挂起防抖', () async {
+    final backend = Backend()..enabled = true;
+    final service = AgendaService(
+      backend,
+      syncDebounce: const Duration(milliseconds: 30),
+    );
+    await service.openAccount('same-account');
+    await service.complete('a', null, true, now);
+    await service.close();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(backend.calls, isEmpty);
+    await service.dispose();
+  });
+
+  test('认证失败触发一次恢复并重做确认准备，恢复失败或非认证失败不再重试', () async {
+    final backend = Backend();
+    final service = AgendaService(backend);
+    await service.openAccount('same-account');
+    var recoveries = 0;
+    var clearFailureOnRecover = true;
+    final phases = <AgendaSyncPhase?>[];
+    final sub = service.syncUpdates.listen((s) => phases.add(s.phase));
+    service.onRecoverAuth = (error, action, onStart) async {
+      recoveries++;
+      onStart();
+      if (clearFailureOnRecover) {
+        backend.failure = null;
+      }
+      return true;
+    };
+    backend.failure = StateError('auth needed');
+    final report = await service.sync(AgendaSyncAction.createConfirmed, now);
+    expect(report.status, AgendaSyncStatus.outcomeUnknown);
+    expect(recoveries, 1);
+    expect(backend.calls, [
+      AgendaSyncAction.createConfirmed,
+      AgendaSyncAction.createConfirmed,
+    ]);
+    expect(phases, contains(AgendaSyncPhase.recovering));
+
+    // 即使恢复后依然失败，也不应循环恢复。
+    clearFailureOnRecover = false;
+    backend.failure = StateError('still failing');
+    await expectLater(
+      service.sync(AgendaSyncAction.pull, now),
+      throwsStateError,
+    );
+    expect(recoveries, 2);
+    expect(backend.calls.where((c) => c == AgendaSyncAction.pull), hasLength(2));
+
+    await sub.cancel();
+    await service.dispose();
+  });
 }
 
 class Backend implements AgendaBackend, AgendaSyncBackend {

@@ -266,4 +266,80 @@ mixin ControllerServiceRecovery on ControllerState {
       throw recorded;
     }
   }
+
+  static bool _needsBhpanRecovery(Object error) {
+    final failure = UbaaErrorMapper.fromObject(error);
+    return failure.code == UbaaErrorCode.authenticationRequired ||
+        (failure.code == UbaaErrorCode.permissionDenied &&
+            failure.kind == UbaaErrorKind.authentication);
+  }
+
+  @override
+  @internal
+  Future<bool> internalRecoverAgendaBhpanAuth(
+    Object error,
+    void Function() onStart,
+  ) async {
+    if (!_needsBhpanRecovery(error)) return false;
+    final session = internalCaptureSessionScope();
+    final credentialRevision = internalLoginCredentialRevision;
+    bool current() =>
+        session.isCurrent &&
+        credentialRevision == internalLoginCredentialRevision;
+    final backend = session.backend;
+    if (!current() ||
+        backend is! RequiredTargetSessionBackend ||
+        internalWriteCoordinator.hasPendingOperation ||
+        internalInteractiveEngaged ||
+        !internalAppForeground) {
+      return false;
+    }
+    onStart();
+    await internalSessionRecoveryFuture;
+    if (!current() ||
+        internalWriteCoordinator.hasPendingOperation ||
+        internalInteractiveEngaged) {
+      return false;
+    }
+    final activity = internalActivities.begin(
+      ControllerActivityKind.serviceRecovery,
+    );
+    internalWriteCoordinator.invalidate();
+    var rebuild = false;
+    try {
+      final result = await internalRecoverTargetSession(
+        backend as RequiredTargetSessionBackend,
+        RecoveryTarget.bhpan,
+        session.lifecycle,
+        publishReusedSession: false,
+      );
+      if (result == null || !current()) return false;
+      await internalRefreshRouteSettings();
+      if (!current()) return false;
+      unawaited(internalLoadWriteReadbacks(force: result.sharedBindingRebound));
+      return true;
+    } on BackendException catch (failure) {
+      if (current() && failure.clientDisposed) {
+        final ended = await internalEndDisposedCurrentSession(backend, current);
+        rebuild = ended || current();
+      } else if (current() && failure.accountMismatch) {
+        await internalRejectMismatchedAccount();
+      } else if (current() &&
+          failure.captchaRequired &&
+          failure.resolvedRoute != null) {
+        final input = await internalApprovedRecoveryInput(session.lifecycle);
+        if (current() && input != null) {
+          internalAutomaticCredentialBlocked = true;
+          await internalResumeRequiredCaptcha(input, failure.resolvedRoute!);
+        }
+      }
+      throw UbaaErrorMapper.fromException(failure);
+    } finally {
+      activity.finish();
+      if (rebuild && internalAppForeground) await rebuildBackend();
+      internalDrainDeferredRecovery();
+      internalPumpReadTasks();
+      if (!internalDisposed) internalNotify();
+    }
+  }
 }

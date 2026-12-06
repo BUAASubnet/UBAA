@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:ubaa_platform/shared_accounts.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -15,7 +16,8 @@ final class BridgeAgendaBackend
         AgendaLocalQueryBackend,
         AgendaExportBackend,
         AgendaDraftBackend,
-        AgendaSyncBackend {
+        AgendaSyncBackend,
+        AgendaSyncProgressBackend {
   BridgeAgendaBackend(this.context);
   final BridgeContext context;
   BridgeAgendaStore? _handle;
@@ -103,7 +105,15 @@ final class BridgeAgendaBackend
   }
 
   @override
-  AgendaSyncJob prepareSync(AgendaSyncAction action, AgendaTime now) {
+  AgendaSyncJob prepareSync(AgendaSyncAction action, AgendaTime now) =>
+      prepareSyncWithProgress(action, now);
+
+  @override
+  AgendaSyncJob prepareSyncWithProgress(
+    AgendaSyncAction action,
+    AgendaTime now, {
+    void Function(AgendaSyncPhase phase)? onPhase,
+  }) {
     final confirmed = action == AgendaSyncAction.createConfirmed;
     final confirmedStore = _handle;
     final confirmedBinding = context.sharedAccount;
@@ -133,6 +143,20 @@ final class BridgeAgendaBackend
         }
         _syncHandle = handle = opened;
       }
+      final activeSync = handle;
+      onPhase?.call(AgendaSyncPhase.connecting);
+      AgendaSyncPhase? lastPhase = AgendaSyncPhase.connecting;
+      Timer? poller;
+      if (onPhase != null) {
+        poller = Timer.periodic(const Duration(milliseconds: 120), (_) {
+          if (!identical(store, _handle) || context.closed) return;
+          final next = _mapPhase(activeSync.phase());
+          if (next != AgendaSyncPhase.idle && next != lastPhase) {
+            lastPhase = next;
+            onPhase(next);
+          }
+        });
+      }
       try {
         final client = context.client;
         final time = toAgendaTime(now);
@@ -156,9 +180,23 @@ final class BridgeAgendaBackend
         );
       } on BridgeAgendaSyncError catch (error) {
         _throwSyncError(error);
+      } finally {
+        poller?.cancel();
       }
     });
   }
+
+  static AgendaSyncPhase _mapPhase(BridgeAgendaSyncPhase phase) =>
+      switch (phase) {
+        BridgeAgendaSyncPhase.idle => AgendaSyncPhase.idle,
+        BridgeAgendaSyncPhase.connecting => AgendaSyncPhase.connecting,
+        BridgeAgendaSyncPhase.locating => AgendaSyncPhase.locating,
+        BridgeAgendaSyncPhase.creatingDirectory =>
+          AgendaSyncPhase.creatingDirectory,
+        BridgeAgendaSyncPhase.downloading => AgendaSyncPhase.downloading,
+        BridgeAgendaSyncPhase.uploading => AgendaSyncPhase.uploading,
+        BridgeAgendaSyncPhase.verifying => AgendaSyncPhase.verifying,
+      };
 
   Never _throwSyncError(BridgeAgendaSyncError error) {
     if (error.local != null) {

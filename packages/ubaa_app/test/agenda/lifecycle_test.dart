@@ -447,10 +447,66 @@ void main() {
       throwsA(isA<AgendaException>()),
     );
   });
+
+  test('日程同步遇到云盘认证失败时触发 bhpan 会话恢复并重做一次', () async {
+    final backend = _Backend();
+    final controller = AppController(
+      backend: backend,
+      localAccountStore: await support.savedAccounts(),
+    );
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    await controller.internalAgendaOpenFuture;
+    final now = AgendaTime(
+      rfc3339: '2026-11-10T08:00:00+08:00',
+      timezone: 'Asia/Shanghai',
+    );
+
+    backend.data.syncError = const UiError(
+      code: UbaaErrorCode.permissionDenied,
+      kind: UbaaErrorKind.authentication,
+      title: '需要认证',
+      message: '云盘授权失效',
+    );
+    var attempts = 0;
+    backend.data.onSync = () {
+      attempts++;
+      if (attempts >= 2) backend.data.syncError = null;
+    };
+    final report = await controller.prepareAgendaSync(
+      AgendaSyncAction.createConfirmed,
+      now,
+    )();
+    expect(report.status, AgendaSyncStatus.upToDate);
+    expect(backend.recoveredTargets, [RecoveryTarget.bhpan]);
+    expect(backend.data.syncRuns, [
+      AgendaSyncAction.createConfirmed,
+      AgendaSyncAction.createConfirmed,
+    ]);
+
+    // 非认证错误（例如网络超时）不得触发会话恢复。
+    backend.recoveredTargets.clear();
+    backend.data.syncRuns.clear();
+    backend.data.onSync = null;
+    backend.data.syncError = const UiError(
+      code: UbaaErrorCode.timeout,
+      title: '超时',
+      message: '连接超时',
+    );
+    await expectLater(
+      controller.prepareAgendaSync(AgendaSyncAction.pull, now)(),
+      throwsA(isA<UiError>()),
+    );
+    expect(backend.recoveredTargets, isEmpty);
+    expect(backend.data.syncRuns, [AgendaSyncAction.pull]);
+  });
 }
 
 class _Backend extends support.FakeRecoveryBackend
-    implements AgendaProvider, OfflineCacheBackend {
+    implements
+        AgendaProvider,
+        OfflineCacheBackend,
+        RequiredTargetSessionBackend {
   @override
   Future<void> openOfflineAccount(LocalAccount account, List<int> key) async {}
   @override
@@ -460,6 +516,30 @@ class _Backend extends support.FakeRecoveryBackend
   Future<void> deactivateOfflineAccount() async {}
   @override
   Future<void> clearOfflineAccount({required String accountId}) async {}
+  final recoveredTargets = <RecoveryTarget>[];
+  @override
+  Future<RecoveredRouteSession> recoverTargetSession(
+    RecoveryTarget target,
+  ) async {
+    recoveredTargets.add(target);
+    return RecoveredRouteSession(
+      route: ConnectionMode.direct,
+      profile: UserSummary(username: username),
+    );
+  }
+
+  @override
+  Future<RecoveredRouteSession> recoverRequiredSession(FeatureId feature) =>
+      recoverTargetSession(RecoveryTarget.fromFeature(feature));
+
+  @override
+  Future<RecoveredRouteSession> loginRequiredRoute(
+    ConnectionMode route,
+    LoginInput input,
+  ) async => RecoveredRouteSession(
+    route: route,
+    profile: UserSummary(username: input.username),
+  );
   final data = _Agenda();
   @override
   late final AgendaService agenda = AgendaService(data);
@@ -480,6 +560,8 @@ class _Agenda implements AgendaBackend, AgendaSyncBackend {
   bool rejectPrepare = false;
   int localCompletions = 0;
   final syncRuns = <AgendaSyncAction>[];
+  Object? syncError;
+  void Function()? onSync;
 
   @override
   Future<bool> syncEnabled() async => true;
@@ -490,6 +572,15 @@ class _Agenda implements AgendaBackend, AgendaSyncBackend {
     if (rejectPrepare) throw denied;
     return () async {
       syncRuns.add(action);
+      onSync?.call();
+      if (syncError != null) throw syncError!;
+      if (onSync != null) {
+        return const AgendaSyncReport(
+          status: AgendaSyncStatus.upToDate,
+          pendingCount: 0,
+          changedCount: 0,
+        );
+      }
       throw denied;
     };
   }

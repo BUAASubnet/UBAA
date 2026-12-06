@@ -2,6 +2,17 @@ import 'models.dart';
 
 enum AgendaSyncAction { pull, push, createConfirmed }
 
+enum AgendaSyncPhase {
+  idle,
+  recovering,
+  connecting,
+  locating,
+  creatingDirectory,
+  downloading,
+  uploading,
+  verifying,
+}
+
 enum AgendaSyncStatus {
   upToDate,
   pending,
@@ -28,11 +39,13 @@ final class AgendaSyncState {
   const AgendaSyncState({
     this.report,
     this.running = false,
+    this.phase,
     this.error,
     this.localPendingCount,
   });
   final AgendaSyncReport? report;
   final bool running;
+  final AgendaSyncPhase? phase;
   final Object? error;
   final int? localPendingCount;
 }
@@ -47,4 +60,13 @@ abstract interface class AgendaSyncBackend {
 
   /// 同步捕获创建确认的作用域；返回的作业在确认后才开始。
   AgendaSyncJob prepareSync(AgendaSyncAction action, AgendaTime now);
+}
+
+/// 可选能力：同步作业执行期间向宿主报告当前阶段。
+abstract interface class AgendaSyncProgressBackend {
+  AgendaSyncJob prepareSyncWithProgress(
+    AgendaSyncAction action,
+    AgendaTime now, {
+    void Function(AgendaSyncPhase phase)? onPhase,
+  });
 }
