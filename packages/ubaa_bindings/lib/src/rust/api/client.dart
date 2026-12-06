@@ -414,7 +414,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 手动切换前同步取消普通读取，已发送写入仍按原结果收尾。
   void cancelNetworkReads();
 
-  /// 立即捕获当前作用域；客户端忙时拒绝，避免等待到另一个客户端。
+  /// 立即捕获当前作用域；主客户端被独占写入忙时拒绝，避免等待到另一个客户端。
   /// # Errors
   /// 客户端忙或已关闭时不建立创建确认。
   BridgeAgendaSyncScope captureAgendaSyncScope();

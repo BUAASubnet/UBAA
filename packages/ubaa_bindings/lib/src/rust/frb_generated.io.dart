@@ -1342,6 +1342,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeAgendaSyncError dco_decode_bridge_agenda_sync_error(dynamic raw);
 
   @protected
+  BridgeAgendaSyncPhase dco_decode_bridge_agenda_sync_phase(dynamic raw);
+
+  @protected
   BridgeAgendaSyncReport dco_decode_bridge_agenda_sync_report(dynamic raw);
 
   @protected
@@ -5172,6 +5175,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeAgendaSyncError sse_decode_bridge_agenda_sync_error(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeAgendaSyncPhase sse_decode_bridge_agenda_sync_phase(
     SseDeserializer deserializer,
   );
 
@@ -9960,6 +9968,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_agenda_sync_error(
     BridgeAgendaSyncError self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_agenda_sync_phase(
+    BridgeAgendaSyncPhase self,
     SseSerializer serializer,
   );
 
