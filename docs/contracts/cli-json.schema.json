@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:ubaa:cli:json:schema:22",
+  "$id": "urn:ubaa:cli:json:schema:23",
   "title": "UBAA CLI JSON envelope",
   "oneOf": [
     { "$ref": "#/$defs/resolvedRoutedEnvelope" },
@@ -21,7 +21,7 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 22
+          "const": 23
         },
         "ok": {
           "type": "boolean"
@@ -748,9 +748,6 @@
     },
     "route": {
       "enum": ["direct", "webvpn"]
-    },
-    "routePolicy": {
-      "enum": ["auto", "direct", "webvpn"]
     },
     "networkState": {
       "enum": ["campus", "off_campus", "unknown"]
@@ -1931,9 +1928,8 @@
     },
     "resolvedRoutedMeta": {
       "type": "object",
-      "required": ["routePolicy", "networkState", "initialRoute", "resolvedRoute", "usedFallback", "feature"],
+      "required": ["networkState", "initialRoute", "resolvedRoute", "usedFallback", "feature"],
       "properties": {
-        "routePolicy": { "$ref": "#/$defs/routePolicy" },
         "networkState": { "$ref": "#/$defs/networkState" },
         "initialRoute": { "$ref": "#/$defs/route" },
         "resolvedRoute": { "$ref": "#/$defs/route" },
@@ -1954,7 +1950,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "meta"],
       "properties": {
-        "schemaVersion": { "const": 22 },
+        "schemaVersion": { "const": 23 },
         "ok": { "type": "boolean" },
         "data": {},
         "error": { "$ref": "#/$defs/error" },
@@ -2189,7 +2185,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "error", "meta"],
       "properties": {
-        "schemaVersion": { "const": 22 },
+        "schemaVersion": { "const": 23 },
         "ok": { "const": false },
         "error": { "$ref": "#/$defs/error" },
         "meta": { "$ref": "#/$defs/unresolvedRoutedMeta" }
@@ -2324,9 +2320,8 @@
     },
     "aggregateMeta": {
       "type": "object",
-      "required": ["routePolicy", "resolvedRoutes", "feature"],
+      "required": ["resolvedRoutes", "feature"],
       "properties": {
-        "routePolicy": { "$ref": "#/$defs/routePolicy" },
         "resolvedRoutes": {
           "type": "array",
           "prefixItems": [
@@ -2346,7 +2341,7 @@
       "required": ["schemaVersion", "ok", "data", "meta"],
       "properties": {
         "agendaRegistration": { "$ref": "#/$defs/agendaRegistration" },
-        "schemaVersion": { "const": 22 },
+        "schemaVersion": { "const": 23 },
         "ok": { "type": "boolean" },
         "data": { "$ref": "#/$defs/aggregateAuthData" },
         "error": { "$ref": "#/$defs/error" },
@@ -2422,7 +2417,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "data", "meta"],
       "properties": {
-        "schemaVersion": { "const": 22 },
+        "schemaVersion": { "const": 23 },
         "ok": { "const": true },
         "data": { "$ref": "#/$defs/aggregateLogoutData" },
         "meta": { "$ref": "#/$defs/aggregateMeta" }
@@ -2703,7 +2698,7 @@
       "agendaLocalCommandSuccess": {
         "type": "object",
         "properties": {
-          "schemaVersion": { "const": 22 },
+          "schemaVersion": { "const": 23 },
           "ok": { "const": true },
           "meta": {
             "type": "object",
@@ -2824,7 +2819,7 @@
             "type": "object",
             "properties": {
               "schemaVersion": {
-                "const": 22
+                "const": 23
               },
               "ok": {
                 "const": true
@@ -2960,7 +2955,7 @@
             "type": "object",
             "properties": {
               "schemaVersion": {
-                "const": 22
+                "const": 23
               },
               "ok": {
                 "const": false

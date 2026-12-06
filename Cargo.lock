@@ -4172,6 +4172,7 @@ dependencies = [
  "ubaa-core",
  "ubaa-test-support",
  "uuid",
+ "zeroize",
 ]
 
 [[package]]

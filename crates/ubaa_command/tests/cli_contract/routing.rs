@@ -21,7 +21,7 @@ async fn readonly_route_errors_use_current_schema_diagnostics() {
     assert_eq!(value["schemaVersion"], CLI_JSON_SCHEMA_VERSION);
     assert_eq!(value["ok"], false);
     assert_eq!(value["meta"]["feature"], "schedule");
-    assert_eq!(value["meta"]["routePolicy"], "direct");
+    assert!(value["meta"].get("routePolicy").is_none());
     assert_eq!(value["meta"]["networkState"], "unknown");
     assert_eq!(value["meta"]["initialRoute"], "direct");
     assert_eq!(value["meta"]["resolvedRoute"], "direct");
@@ -47,7 +47,7 @@ async fn readonly_route_success_uses_explicit_policy_and_diagnostics() {
     assert_eq!(value["schemaVersion"], CLI_JSON_SCHEMA_VERSION);
     assert_eq!(value["ok"], true);
     assert_eq!(value["meta"]["feature"], "schedule");
-    assert_eq!(value["meta"]["routePolicy"], "direct");
+    assert!(value["meta"].get("routePolicy").is_none());
     assert_eq!(value["meta"]["networkState"], "unknown");
     assert_eq!(value["meta"]["initialRoute"], "direct");
     assert_eq!(value["meta"]["resolvedRoute"], "direct");
@@ -69,7 +69,7 @@ async fn routed_user_success_preserves_core_default_route_diagnostics() {
     assert_eq!(value["schemaVersion"], CLI_JSON_SCHEMA_VERSION);
     assert_eq!(value["ok"], true);
     assert_eq!(value["meta"]["feature"], "user");
-    assert_eq!(value["meta"]["routePolicy"], "webvpn");
+    assert!(value["meta"].get("routePolicy").is_none());
     assert_eq!(value["meta"]["initialRoute"], "webvpn");
     assert_eq!(value["meta"]["resolvedRoute"], "webvpn");
     assert_ne!(value["data"]["phone"], "PHONE-FIXTURE-VALUE");
@@ -190,7 +190,7 @@ async fn routed_feature_error_preserves_post_resolution_core_diagnostics() {
     assert_eq!(value["schemaVersion"], CLI_JSON_SCHEMA_VERSION);
     assert_eq!(value["ok"], false);
     assert_eq!(value["meta"]["feature"], "schedule");
-    assert_eq!(value["meta"]["routePolicy"], "direct");
+    assert!(value["meta"].get("routePolicy").is_none());
     assert_eq!(value["meta"]["networkState"], "unknown");
     assert_eq!(value["meta"]["initialRoute"], "direct");
     assert_eq!(value["meta"]["resolvedRoute"], "direct");
@@ -211,4 +211,8 @@ fn login_without_diagnostic_mode_uses_aggregate_path() {
     ])
     .unwrap();
     assert_eq!(cli.login_mode(), None);
+    assert!(
+        Cli::try_parse_from(["ubaa-cli", "auth", "login", "--mode", "direct"]).is_err(),
+        "v23 起 auth login 不再接受 --mode 参数"
+    );
 }

@@ -36,14 +36,29 @@ void main() {
     ]);
   });
 
-  test('重启核对提示只公开本地标识、操作、路线和时间', () {
-    final source = File(
-      'lib/src/rust/api/write/readback.dart',
+  test('冷启动快照与单向事件类型不暴露凭据或内部协议字段', () {
+    final clientSource = File(
+      'lib/src/rust/api/client.dart',
     ).readAsStringSync();
-    final fields = RegExp(
-      r'final\s+\w+\s+(\w+);',
-    ).allMatches(source).map((match) => match.group(1)).toList();
-    expect(fields, ['id', 'operation', 'route', 'startedAt']);
+    for (final name in <String>[
+      'BridgeBootstrapSnapshot',
+      'BridgeEvent',
+      'BridgeHomeTodoPreviewItem',
+    ]) {
+      final declaration = RegExp(
+        'class $name \\{(?<body>.*?)\\n\\}',
+        dotAll: true,
+      ).firstMatch(clientSource);
+      expect(declaration, isNotNull, reason: '缺少生成类型 $name');
+      final body = declaration!.namedGroup('body')!;
+      for (final forbidden in ['password', 'cookie', 'token', 'cacheKey']) {
+        expect(body, isNot(contains(forbidden)));
+      }
+    }
+    final write = File('lib/src/rust/api/write.dart').readAsStringSync();
+    expect(write, contains('class BridgeActionResult'));
+    expect(write, isNot(contains('BridgeWriteIntent')));
+    expect(write, isNot(contains('BridgeWriteReadbackHint')));
   });
 
   test('缓存用量只公开数值且清理结果交付新句柄', () {
@@ -384,6 +399,7 @@ void main() {
   });
 
   test('写入收据不透传完整订单', () {
+    final write = File('lib/src/rust/api/write.dart').readAsStringSync();
     expect(write, isNot(contains('final BridgeCgyyOrder? order;')));
   });
 }

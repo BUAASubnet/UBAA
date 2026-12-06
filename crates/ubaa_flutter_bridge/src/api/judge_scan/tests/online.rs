@@ -15,7 +15,7 @@ async fn 无缓存逐批共享锁可让位_意图保护及取消不发出后续�
         })
         .unwrap();
     let transport = scripted_transport();
-    *bridge.inner.lock().await = Some(
+    bridge.replace_core_for_test(
         core::UbaaClient::with_routing(
             transport.clone(),
             MockTransport::new([]),
@@ -34,7 +34,10 @@ async fn 无缓存逐批共享锁可让位_意图保护及取消不发出后续�
         .unwrap();
     tokio::time::timeout(
         crate::TEST_HANG_TIMEOUT,
-        bridge.recover_required_session(BridgeRecoveryFeature::Schedule),
+        bridge
+            .current_client()
+            .unwrap()
+            .recover_required_session(core::ReadonlyFeature::Schedule),
     )
     .await
     .unwrap()
@@ -42,30 +45,6 @@ async fn 无缓存逐批共享锁可让位_意图保护及取消不发出后续�
     let first = bridge.next_judge_online(&task).await.unwrap();
     assert_eq!(first.batch.kind, BridgeJudgeScanKind::Assignments);
     assert!(!first.batch.finished);
-    bridge.write_intents.lock().await.insert(
-        "synthetic".into(),
-        PendingEntry {
-            request: PendingWrite::BykcSelect(BridgeBykcCourseRequest { course_id: 1 }),
-            expires_at: i64::MAX,
-            resolved_route: BridgeConnectionMode::Direct,
-            resolution: crate::api::write::testing_resolution(BridgeConnectionMode::Direct),
-            conflict_key: "synthetic".into(),
-        },
-    );
-    let count = transport.requests().unwrap().len();
-    assert_eq!(
-        bridge.next_judge_online(&task).await.unwrap_err().code,
-        BridgeErrorCode::OperationConflict
-    );
-    assert!(
-        bridge
-            .begin_judge_online(BridgeJudgeOnlineOptions::default())
-            .await
-            .is_err()
-    );
-    assert_eq!(bridge.write_intents.lock().await.len(), 1);
-    assert_eq!(transport.requests().unwrap().len(), count);
-    bridge.write_intents.lock().await.clear();
     let last = bridge.next_judge_online(&task).await.unwrap();
     assert!(last.batch.finished && last.batch.complete);
     assert_eq!(last.summaries.len(), 1);

@@ -24,9 +24,9 @@ pub(super) use mappers::{
     map_cgyy_day_info, map_cgyy_order, map_cgyy_orders, map_cgyy_purpose_types, map_cgyy_sites,
     map_cgyy_time_slot,
 };
-pub(super) use mappers::{
-    map_classroom_query, map_exam_arrangement, map_grade_data, map_terms, map_weekly_schedule,
-    map_weeks,
+pub(crate) use mappers::{
+    map_classroom_query, map_exam_arrangement, map_grade_data, map_terms, map_today_classes,
+    map_weekly_schedule, map_weeks,
 };
 pub(super) use mappers::{map_judge_detail, map_judge_summaries};
 pub(super) use mappers::{
@@ -37,7 +37,6 @@ pub mod spoc_classroom;
 #[cfg(test)]
 mod spoc_classroom_tests;
 pub mod spoc_files;
-mod write_readback;
 
 use super::client::BridgeRouteDecision;
 

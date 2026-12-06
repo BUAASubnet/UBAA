@@ -1,6 +1,8 @@
 use super::{CommandClass, CommandControl, CommandPlan, RecoveryTarget, StopReason};
+#[cfg(test)]
+use crate::ReadonlyRouteContext;
 use crate::io::{render::render_routed_result, schema::CommandOutput};
-use crate::{CliFeature, ReadonlyRouteContext, RoutedCliBackend};
+use crate::{CliFeature, RoutedCliBackend};
 use std::io::{BufRead, Cursor, Write};
 use ubaa_core::facade::{
     ConnectionMode, ErrorCode, ErrorKind, RoutedError, RoutedResult, UbaaError,
@@ -400,58 +402,15 @@ pub fn preflight_failure(prepared: &PreparedCommand, error: RoutedError) -> Atte
 /// 显式聚合认证沿自身语义执行，不进入认证过期重跑器。
 pub async fn execute_auth_attempt(
     prepared: &PreparedCommand,
-    backend: &mut ubaa_core::facade::UbaaClient,
+    backend: &ubaa_core::facade::UbaaClient,
     control: &CommandControl,
 ) -> AttemptOutcome {
-    if let crate::Command::Auth(crate::AuthArgs {
-        command: crate::AuthCommand::Login(arguments),
-    }) = &prepared.plan.cli.command
-        && let Some(mode) = arguments.mode
-    {
-        let mode = mode.into();
-        let context = ReadonlyRouteContext::explicit(mode);
-        let credentials = crate::execute::aggregate::read_dual_credentials(
-            prepared.plan.cli.json,
-            arguments,
-            &mut Cursor::new(&prepared.input),
-            &mut std::io::sink(),
-        );
-        let result = control
-            .run(async {
-                let (username, password) = credentials?;
-                backend
-                    .login_required_route(
-                        mode,
-                        ubaa_core::facade::LoginInput {
-                            username,
-                            password: ubaa_core::facade::SecretValue::new(password),
-                        },
-                    )
-                    .await
-                    .map(|v| CommandOutput::Profile(crate::io::human::redacted_profile(v.data)))
-            })
-            .await;
-        return outcome(
-            prepared,
-            result.map(|v| {
-                v.map(|data| ubaa_core::facade::Routed {
-                    data,
-                    resolution: context.resolution(mode),
-                })
-                .map_err(|error| RoutedError {
-                    error,
-                    resolution: Some(context.resolution(mode)),
-                })
-            }),
-        );
-    }
-    let result = control
-        .run(crate::execute::aggregate::execute_auth(
-            prepared.plan.cli.clone(),
-            backend,
-            &mut Cursor::new(&prepared.input),
-        ))
-        .await;
+    let result = Box::pin(control.run(crate::execute::aggregate::execute_auth(
+        prepared.plan.cli.clone(),
+        backend,
+        &mut Cursor::new(&prepared.input),
+    )))
+    .await;
     extra_outcome(prepared, result.map(|r| ExtraResult::Auth(Box::new(r))))
 }
 fn extra_outcome(

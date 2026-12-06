@@ -27,16 +27,8 @@ fn 博雅课程命令可显式包含已结束课程() {
 
 #[test]
 fn clap_has_no_plaintext_password_option() {
-    let error = Cli::try_parse_from([
-        "ubaa-cli",
-        "auth",
-        "login",
-        "--mode",
-        "direct",
-        "--password",
-        "forbidden",
-    ])
-    .unwrap_err();
+    let error =
+        Cli::try_parse_from(["ubaa-cli", "auth", "login", "--password", "forbidden"]).unwrap_err();
     assert!(
         error
             .to_string()
@@ -86,8 +78,6 @@ fn cli_debug_formatting_redacts_sensitive_login_arguments() {
         "ubaa-cli",
         "auth",
         "login",
-        "--mode",
-        "direct",
         "--username",
         "USERNAME-SENTINEL",
         "--password-stdin",

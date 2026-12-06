@@ -2,14 +2,15 @@
 use crate::api::client::{BridgeError, BridgeErrorCode, BridgeErrorKind};
 use crate::api::read::BridgeHangzhouCgyyCaptcha;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 use ubaa_core::facade::HangzhouCgyyCaptchaChallenge;
 
 const LIFETIME: Duration = Duration::from_secs(120);
 
+#[derive(Clone)]
 #[flutter_rust_bridge::frb(ignore)]
-pub(crate) struct ChallengeStore(Mutex<State>);
+pub(crate) struct ChallengeStore(Arc<Mutex<State>>);
 
 #[flutter_rust_bridge::frb(ignore)]
 struct State {
@@ -27,10 +28,10 @@ struct Entry {
 
 impl ChallengeStore {
     pub(crate) fn new() -> Self {
-        Self(Mutex::new(State {
+        Self(Arc::new(Mutex::new(State {
             revision: 0,
             active: None,
-        }))
+        })))
     }
 
     fn lock(&self) -> MutexGuard<'_, State> {

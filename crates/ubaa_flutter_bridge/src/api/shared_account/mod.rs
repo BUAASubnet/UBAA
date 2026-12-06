@@ -8,7 +8,7 @@ use std::path::Path;
 use ubaa_core::facade as core;
 
 pub(crate) struct LogoutRestore<'a> {
-    pub(crate) client: &'a mut core::UbaaClient,
+    pub(crate) client: &'a core::UbaaClient,
     pub(crate) previous: Option<core::SharedAccountGuard>,
 }
 impl Drop for LogoutRestore<'_> {
@@ -67,13 +67,8 @@ impl BridgeClient {
             return Err(invalid());
         }
         catch_panic(async {
-            let mut inner = self.inner.lock().await;
-            if self.is_disposed.load(SeqCst) {
-                return Err(disposed_error());
-            }
-            inner
-                .as_mut()
-                .ok_or_else(disposed_error)?
+            let client = self.current_client()?;
+            client
                 .bind_ibuaa_ticket_key(account_id, key)
                 .map_err(|error| BridgeError::from_core(error, None))
         })
@@ -85,19 +80,9 @@ impl BridgeClient {
     /// # Errors
     /// 共享归属失效、本地清理失败或客户端已关闭时返回稳定错误。
     pub async fn clear_ibuaa_ticket(&self) -> Result<(), BridgeError> {
-        use std::sync::atomic::Ordering::SeqCst;
-
-        if self.is_disposed.load(SeqCst) {
-            return Err(disposed_error());
-        }
-        catch_panic(async {
-            let mut inner = self.inner.lock().await;
-            if self.is_disposed.load(SeqCst) {
-                return Err(disposed_error());
-            }
-            inner
-                .as_mut()
-                .ok_or_else(disposed_error)?
+        let client = self.current_client()?;
+        catch_panic(async move {
+            client
                 .clear_ibuaa_ticket()
                 .map_err(|error| BridgeError::from_core(error, None))
         })
@@ -127,14 +112,9 @@ impl BridgeClient {
         if self.is_disposed.load(SeqCst) {
             return Err(disposed_error());
         }
-        catch_panic(async {
-            let mut guard = self.inner.lock_primary_shared().await;
-            if self.is_disposed.load(SeqCst) {
-                return Err(disposed_error());
-            }
-            let result = guard
-                .as_mut()
-                .ok_or_else(disposed_error)?
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let result = client
                 .reauthenticate_ibuaa(core::LoginInput {
                     username: username.trim().into(),
                     password,
@@ -167,28 +147,32 @@ impl BridgeClient {
             .map_err(|_| super::client::panic_error())?
             .map_err(|error| BridgeError::from_core(error, None))?;
         self.end_local_session();
-        let mut inner = self.inner.lock().await;
-        if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(super::client::disposed_error());
-        }
-        // 等待客户端期间，共享归属可能已换到另一个账号。
+        let client = self.current_client()?;
+        // 等待期间，共享归属可能已换到另一个账号。
         let guard_for_logout = scope.guard.clone();
         tokio::task::spawn_blocking(move || guard_for_logout.check())
             .await
             .map_err(|_| super::client::panic_error())?
             .map_err(|error| BridgeError::from_core(error, None))?;
-        self.inner.clear_readers().await;
         self.hangzhou_challenges.clear();
-        self.write_intents.lock().await.clear();
-        let client = inner.as_mut().ok_or_else(super::client::disposed_error)?;
         let previous = client.shared_account_guard();
         client.bind_shared_account(Some(scope.guard.clone()));
-        let restore = LogoutRestore { client, previous };
+        let restore = LogoutRestore {
+            client: client.as_ref(),
+            previous,
+        };
         let result = std::panic::AssertUnwindSafe(restore.client.logout())
             .catch_unwind()
             .await;
         match result {
-            Ok(result) => result.map_err(|error| BridgeError::from_core(error, None)),
+            Ok(Ok(())) => {
+                let guard_after = scope.guard.clone();
+                tokio::task::spawn_blocking(move || guard_after.check())
+                    .await
+                    .map_err(|_| super::client::panic_error())?
+                    .map_err(|error| BridgeError::from_core(error, None))
+            }
+            Ok(Err(error)) => Err(BridgeError::from_core(error, None)),
             Err(_) => Err(super::client::panic_error()),
         }
     }
@@ -216,14 +200,7 @@ impl BridgeClient {
         &self,
         scope: Option<&BridgeSharedAccount>,
     ) -> Result<(), BridgeError> {
-        if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(super::client::disposed_error());
-        }
-        let mut inner = self.inner.lock().await;
-        if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(super::client::disposed_error());
-        }
-        let client = inner.as_mut().ok_or_else(super::client::disposed_error)?;
+        let client = self.current_client()?;
         if let Some(scope) = scope {
             let guard = scope.guard.clone();
             tokio::task::spawn_blocking(move || guard.check())
@@ -232,7 +209,10 @@ impl BridgeClient {
                 .map_err(|error| BridgeError::from_core(error, None))?;
             let previous = client.shared_account_guard();
             client.bind_shared_account(Some(scope.guard.clone()));
-            let restore = LogoutRestore { client, previous };
+            let restore = LogoutRestore {
+                client: client.as_ref(),
+                previous,
+            };
             restore
                 .client
                 .clear_ibuaa_ticket()
@@ -243,9 +223,7 @@ impl BridgeClient {
                 .map_err(|error| BridgeError::from_core(error, None))?;
         }
         client.bind_shared_account(None);
-        self.inner.clear_readers().await;
         self.hangzhou_challenges.clear();
-        self.write_intents.lock().await.clear();
         Ok(())
     }
 
@@ -253,26 +231,17 @@ impl BridgeClient {
     ///
     /// # Errors
     /// 身份版本已撤销、输入非法或本地存储不可用时返回稳定错误。
-    pub async fn bind_shared_account(
+    pub fn bind_shared_account(
         &self,
         scope: &BridgeSharedAccount,
         expected_diagnostics_username: Option<String>,
     ) -> Result<(), BridgeError> {
-        if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(super::client::disposed_error());
-        }
-        let mut inner = self.inner.lock().await;
-        if self.is_disposed.load(std::sync::atomic::Ordering::SeqCst) {
-            return Err(super::client::disposed_error());
-        }
-        let client = inner.as_mut().ok_or_else(super::client::disposed_error)?;
+        let client = self.current_client()?;
         client.bind_shared_account_with_diagnostics(
             Some(scope.guard.clone()),
             expected_diagnostics_username,
         );
-        self.inner.clear_readers().await;
         self.hangzhou_challenges.clear();
-        self.write_intents.lock().await.clear();
         Ok(())
     }
 }

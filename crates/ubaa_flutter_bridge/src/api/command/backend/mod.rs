@@ -1,4 +1,4 @@
-//! 命令读取当前 Core，学校写入消费 GUI 共用的一次性准备意图。
+//! 命令读取与直连写入均直接通过当前 Core 执行，不再经过二阶段写意图包装。
 
 use super::cache::project;
 use async_trait::async_trait;
@@ -19,24 +19,60 @@ use ubaa_core::facade::{
 };
 use ubaa_core::facade::{CampusMetrics, NetworkUsage, PortalProfile};
 use ubaa_core::facade::{IhomeAppeal, IhomeConfig, IhomeNotice, IhomePage, IhomeQuery};
-use ubaa_core::facade::{Result, RoutedResult, UbaaClient};
+use ubaa_core::facade::{Result, RoutedError, RoutedResult, UbaaClient};
 
-use crate::api::{
-    client::{BridgeClient, disposed_error},
-    offline::BridgeOfflineCache,
-    read::{BridgeEvaluationSubmitTarget, BridgeYgdkSubmitTarget},
-    write::{
-        BridgeBykcCourseRequest, BridgeBykcSignCourseRequest, BridgeCgyyCancelOrderRequest,
-        BridgeEvaluationSubmitCoursesRequest, BridgeLibbookCancelBookingRequest,
-        BridgeLibbookReserveRequest, BridgePhotoUpload, BridgeSigninPerformRequest,
-        BridgeWriteIntent, BridgeYgdkSubmitRequest,
-        command::CommandHint,
-        dispatch::WriteReceipt,
-        preparation_error::{PreparationError, routed_bridge_error},
-    },
-};
+use crate::api::client::{BridgeClient, BridgeError, BridgeErrorCode, BridgeErrorKind};
 use ubaa_command::RoutedCliBackend;
-fn internal_error(message: &str) -> ubaa_core::facade::UbaaError {
+
+fn core_error_code(code: BridgeErrorCode) -> ubaa_core::facade::ErrorCode {
+    use BridgeErrorCode as B;
+    use ubaa_core::facade::ErrorCode as C;
+    match code {
+        B::InvalidInput => C::InvalidInput,
+        B::AuthenticationRequired | B::CaptchaRequired => C::AuthenticationRequired,
+        B::InvalidCredentials => C::InvalidCredentials,
+        B::PasswordRiskConfirmationFailed => C::PasswordRiskConfirmationFailed,
+        B::PermissionDenied | B::CacheIdentityMismatch => C::PermissionDenied,
+        B::NetworkError => C::NetworkError,
+        B::Timeout => C::Timeout,
+        B::UpstreamUnavailable => C::UpstreamUnavailable,
+        B::BusinessUnavailable => C::BusinessUnavailable,
+        B::Unsupported => C::Unsupported,
+        B::BusinessRejected => C::BusinessRejected,
+        B::UpstreamChanged => C::UpstreamChanged,
+        B::ParseError => C::ParseError,
+        B::OutcomeUnknown => C::OutcomeUnknown,
+        B::UpdateRequired => C::UpdateRequired,
+        B::InternalError | B::OperationConflict | B::ClientDisposed => C::InternalError,
+    }
+}
+
+fn core_error_kind(kind: BridgeErrorKind) -> ubaa_core::facade::ErrorKind {
+    use BridgeErrorKind as B;
+    use ubaa_core::facade::ErrorKind as C;
+    match kind {
+        B::Input => C::Input,
+        B::Authentication => C::Authentication,
+        B::Network => C::Network,
+        B::Upstream => C::Upstream,
+        B::Parse => C::Parse,
+        B::Internal => C::Internal,
+    }
+}
+
+pub(crate) fn routed_bridge_error(error: BridgeError) -> RoutedError {
+    RoutedError {
+        error: ubaa_core::facade::UbaaError::new(
+            core_error_code(error.code),
+            core_error_kind(error.kind),
+            error.retryable,
+            error.message,
+        ),
+        resolution: None,
+    }
+}
+
+pub(crate) fn internal_error(message: &str) -> ubaa_core::facade::UbaaError {
     ubaa_core::facade::UbaaError::new(
         ubaa_core::facade::ErrorCode::InternalError,
         ubaa_core::facade::ErrorKind::Internal,
@@ -48,37 +84,7 @@ fn internal_error(message: &str) -> ubaa_core::facade::UbaaError {
 pub(crate) struct CommandBackend<'a> {
     pub(crate) command: Option<&'a super::BridgeCommand>,
     pub(crate) client: &'a BridgeClient,
-    pub(crate) cache: Option<&'a BridgeOfflineCache>,
-    pub(crate) hints: Vec<CommandHint>,
-}
-impl CommandBackend<'_> {
-    async fn commit<T>(
-        &mut self,
-        intent: std::result::Result<BridgeWriteIntent, PreparationError>,
-        extract: impl FnOnce(WriteReceipt) -> Option<T> + Send,
-    ) -> RoutedResult<T> {
-        let intent = intent.map_err(PreparationError::into_routed)?;
-        let committed = self
-            .client
-            .commit_command_write(self.cache, &intent.intent_id, self.command)
-            .await
-            .map_err(|error| ubaa_core::facade::RoutedError {
-                error,
-                resolution: None,
-            })?;
-        if let Some(hint) = committed.hint {
-            self.hints.push(hint);
-        }
-        let result = committed.result?;
-        let data = extract(result.data).ok_or_else(|| ubaa_core::facade::RoutedError {
-            error: internal_error("学校写入回执类型不匹配"),
-            resolution: Some(result.resolution),
-        })?;
-        Ok(ubaa_core::facade::Routed {
-            data,
-            resolution: result.resolution,
-        })
-    }
+    pub(crate) cache: Option<&'a core::OfflineCache>,
 }
 
 mod bhpan;

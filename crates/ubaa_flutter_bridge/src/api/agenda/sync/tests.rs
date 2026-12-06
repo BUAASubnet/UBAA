@@ -62,7 +62,7 @@ async fn gui与命令未登录时保留日程并返回认证错误() {
     let directory = root.join("core");
     let bridge = bridge_client(&directory, core::RoutePolicy::Direct);
     let owner = shared_owner(&root);
-    bridge.bind_shared_account(&owner, None).await.unwrap();
+    bridge.bind_shared_account(&owner, None).unwrap();
     let agenda = BridgeAgendaStore::open_shared(
         directory.to_string_lossy().into(),
         "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
@@ -116,10 +116,6 @@ async fn gui与命令未登录时保留日程并返回认证错误() {
         .execute_agenda_sync(&bridge, &agenda, &owner, directory.to_string_lossy().into())
         .await
         .unwrap();
-    assert!(
-        command.sent.lock().unwrap().is_some(),
-        "新快照作业应记录写入边界以供取消时核对"
-    );
     let delivery = result.deliver().await;
     let mut bytes = vec![];
     while let Some(chunk) = delivery.next_stdout().await.unwrap() {
@@ -157,7 +153,7 @@ async fn 旧创建作用域在客户端锁后拒绝换路线和同路线重开()
         let directory = root.join("core");
         let owner = shared_owner(&root);
         let bridge = bridge_client(&directory, core::RoutePolicy::Direct);
-        bridge.bind_shared_account(&owner, None).await.unwrap();
+        bridge.bind_shared_account(&owner, None).unwrap();
         let agenda = BridgeAgendaStore::open_shared(
             directory.to_string_lossy().into(),
             "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
@@ -168,29 +164,15 @@ async fn 旧创建作用域在客户端锁后拒绝换路线和同路线重开()
         let service = BridgeAgendaSyncService::open(&agenda, directory.to_string_lossy().into());
         let scope = bridge.capture_agenda_sync_scope().unwrap();
         let replacement = bridge_client(&root.join("replacement"), policy);
-        replacement.bind_shared_account(&owner, None).await.unwrap();
-        let reopened = replacement.inner.lock().await.take().unwrap();
-        {
-            let mut held = bridge.inner.lock().await;
-            assert!(matches!(
-                bridge.capture_agenda_sync_scope(),
-                Err(BridgeAgendaSyncError {
-                    local: Some(BridgeAgendaFailure::Unavailable),
-                    ..
-                })
-            ));
-            let waiting = bridge.create_agenda_sync_confirmed(&service, now(), &scope);
-            tokio::pin!(waiting);
-            tokio::select! {
-                biased;
-                _ = &mut waiting => panic!("创建必须等待实际执行客户端锁"),
-                () = std::future::ready(()) => {}
-            }
-            *held = Some(reopened);
-            drop(held);
-            let rejected = waiting.await.unwrap_err();
-            assert_eq!(rejected.local, Some(BridgeAgendaFailure::Superseded));
-        }
+        replacement.bind_shared_account(&owner, None).unwrap();
+        let reopened =
+            std::sync::Arc::into_inner(replacement.inner.write().unwrap().take().unwrap()).unwrap();
+        bridge.replace_core_for_test(reopened);
+        let rejected = bridge
+            .create_agenda_sync_confirmed(&service, now(), &scope)
+            .await
+            .unwrap_err();
+        assert_eq!(rejected.local, Some(BridgeAgendaFailure::Superseded));
         let missing = bridge
             .sync_agenda(&service, BridgeAgendaSyncAction::CreateConfirmed, now())
             .await
@@ -222,28 +204,14 @@ async fn 旧创建作用域在客户端锁后拒绝换路线和同路线重开()
 }
 
 #[tokio::test]
-async fn 只读并发读取进行中仍可捕获创建作用域且独占锁时拒绝() {
+async fn 主客户端读写期间仍可立即捕获创建作用域() {
     let root = root();
     let directory = root.join("core");
     let bridge = bridge_client(&directory, core::RoutePolicy::Direct);
     let owner = shared_owner(&root);
-    bridge.bind_shared_account(&owner, None).await.unwrap();
-    let reader = bridge
-        .inner
-        .read(Some(crate::api::read_pool::ReadGroup::Academic))
-        .await
-        .unwrap();
+    bridge.bind_shared_account(&owner, None).unwrap();
+    let _client_ref = bridge.current_client().unwrap();
     assert!(bridge.capture_agenda_sync_scope().is_ok());
-    drop(reader);
-    let held = bridge.inner.lock().await;
-    assert!(matches!(
-        bridge.capture_agenda_sync_scope(),
-        Err(BridgeAgendaSyncError {
-            local: Some(BridgeAgendaFailure::Unavailable),
-            ..
-        })
-    ));
-    drop(held);
     drop(bridge);
     std::fs::remove_dir_all(root).unwrap();
 }

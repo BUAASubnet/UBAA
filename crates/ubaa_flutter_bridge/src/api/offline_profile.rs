@@ -1,7 +1,7 @@
 //! 展示资料从账号缓存恢复，不恢复认证或写入资格。
 use super::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, BridgeUserProfile,
-    catch_panic, disposed_error, map_profile, map_route,
+    catch_panic, map_profile, map_route,
 };
 use super::offline::{
     BridgeCacheFailure, BridgeOfflineCache, cache_error, local_task, offline_read_error,
@@ -68,13 +68,8 @@ impl BridgeClient {
         &self,
         cache: &BridgeOfflineCache,
     ) -> Result<BridgeProfileRefresh, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(super::read_pool::ReadGroup::Profile))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .refresh_cached_profile(&cache.cache)
                 .await
@@ -92,11 +87,10 @@ impl BridgeClient {
 }
 #[cfg(test)]
 mod tests {
-    use crate::api::write::{BridgeBykcCourseRequest, PendingEntry, PendingWrite};
     use crate::api::{client::*, offline::BridgeOfflineCache};
     use ubaa_core::facade as core;
     #[tokio::test]
-    async fn 遮罩资料独立本地锁且不能绕过待确认写入() {
+    async fn 遮罩资料独立本地锁且停用后拒绝读取() {
         let root = std::env::temp_dir().join(format!("ubaa-profile-bridge-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
@@ -138,41 +132,27 @@ mod tests {
         )
         .await
         .unwrap();
-        let guard = client.inner.lock().await;
-        let value = tokio::time::timeout(
-            crate::TEST_HANG_TIMEOUT,
-            cache.read_profile(BridgeConnectionMode::Direct),
-        )
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-        assert_eq!(value.data.username.as_deref(), Some("s***r"));
-        assert_eq!(value.data.name.as_deref(), Some("合***字"));
-        assert_eq!(value.fetched_at, 100);
-        assert!(
-            cache
-                .read_profile(BridgeConnectionMode::WebVpn)
-                .await
-                .unwrap()
-                .is_some()
-        );
-        drop(guard);
-        client.write_intents.lock().await.insert(
-            "synthetic".into(),
-            PendingEntry {
-                request: PendingWrite::BykcSelect(BridgeBykcCourseRequest { course_id: 1 }),
-                expires_at: i64::MAX,
-                resolved_route: BridgeConnectionMode::Direct,
-                resolution: crate::api::write::testing_resolution(BridgeConnectionMode::Direct),
-                conflict_key: "synthetic".into(),
-            },
-        );
-        assert_eq!(
-            client.user_info_cached(&cache).await.unwrap_err().code,
-            BridgeErrorCode::OperationConflict
-        );
-        assert_eq!(client.write_intents.lock().await.len(), 1);
+        {
+            let _held = client.hold_inner_write_for_test();
+            let value = tokio::time::timeout(
+                crate::TEST_HANG_TIMEOUT,
+                cache.read_profile(BridgeConnectionMode::Direct),
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+            assert_eq!(value.data.username.as_deref(), Some("s***r"));
+            assert_eq!(value.data.name.as_deref(), Some("合***字"));
+            assert_eq!(value.fetched_at, 100);
+            assert!(
+                cache
+                    .read_profile(BridgeConnectionMode::WebVpn)
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
+        }
         cache.deactivate().await.unwrap();
         assert_eq!(
             cache

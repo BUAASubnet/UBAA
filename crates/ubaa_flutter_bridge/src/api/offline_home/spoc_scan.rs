@@ -1,6 +1,6 @@
 //! SPOC 摘要每个完整步骤归还同一客户端锁，学校写意图始终优先受保护。
 use crate::api::{
-    client::{BridgeClient, BridgeError, catch_panic, disposed_error, map_route},
+    client::{BridgeClient, BridgeError, catch_panic, map_route},
     offline::{BridgeOfflineCache, offline_read_error},
     offline_home::BridgeHomeRefreshState,
     read::{BridgeRoutedSpocAssignments, map_spoc_assignments},
@@ -31,13 +31,8 @@ impl BridgeClient {
         cache: Option<&BridgeOfflineCache>,
         expected_identity: Option<String>,
     ) -> Result<BridgeSpocScan, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Spoc))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let plan = client
                 .begin_spoc_scan(
                     cache.map(|cache| &cache.cache),
@@ -81,14 +76,9 @@ impl BridgeClient {
         &self,
         task: &BridgeSpocScan,
     ) -> Result<BridgeSpocScanBatch, BridgeError> {
-        catch_panic(async {
+        let client = self.current_client()?;
+        catch_panic(async move {
             let mut plan = task.plan.lock().await;
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Spoc))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
             let batch = client
                 .next_spoc_scan(&mut plan)
                 .await

@@ -7,7 +7,7 @@ use ubaa_core::facade::{Result, Routed, RoutedError, RoutedResult, UbaaClient};
 /// # Errors
 /// 本地输入、路线、上游或发送结果未知时保留稳定错误。
 pub async fn execute_bhpan(
-    client: &mut UbaaClient,
+    client: &UbaaClient,
     args: &BhpanArgs,
     input: &BhpanPreparedInput,
 ) -> RoutedResult<BhpanOutput> {
@@ -34,7 +34,7 @@ pub async fn execute_bhpan(
         })?;
     Ok(Routed { data, resolution })
 }
-fn entries(client: &mut UbaaClient, page: BhpanPage) -> Result<BhpanOutput> {
+fn entries(client: &UbaaClient, page: BhpanPage) -> Result<BhpanOutput> {
     Ok(BhpanOutput::Entries {
         items: page
             .items
@@ -45,7 +45,7 @@ fn entries(client: &mut UbaaClient, page: BhpanPage) -> Result<BhpanOutput> {
     })
 }
 async fn shares(
-    client: &mut UbaaClient,
+    client: &UbaaClient,
     values: Vec<ubaa_core::facade::BhpanShare>,
 ) -> Result<BhpanOutput> {
     let mut result = vec![];
@@ -54,11 +54,11 @@ async fn shares(
     }
     Ok(BhpanOutput::Shares { shares: result })
 }
-async fn commit(client: &mut UbaaClient, intent: BhpanWriteIntent) -> Result<BhpanOutput> {
+async fn commit(client: &UbaaClient, intent: BhpanWriteIntent) -> Result<BhpanOutput> {
     let prepared = client.bhpan_prepare_write(intent).await?;
     receipt(client, &prepared.handle).await
 }
-async fn receipt(client: &mut UbaaClient, handle: &str) -> Result<BhpanOutput> {
+async fn receipt(client: &UbaaClient, handle: &str) -> Result<BhpanOutput> {
     let receipt = client.bhpan_commit_write(handle).await?;
     let item = receipt
         .item
@@ -72,7 +72,7 @@ async fn receipt(client: &mut UbaaClient, handle: &str) -> Result<BhpanOutput> {
 }
 #[allow(clippy::too_many_lines)]
 async fn execute(
-    client: &mut UbaaClient,
+    client: &UbaaClient,
     args: &BhpanArgs,
     input: &BhpanPreparedInput,
 ) -> Result<BhpanOutput> {

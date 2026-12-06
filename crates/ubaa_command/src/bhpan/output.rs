@@ -17,7 +17,7 @@ pub struct BhpanEntry {
     pub modified_at: Option<i64>,
 }
 impl BhpanEntry {
-    pub(super) fn from_item(client: &mut UbaaClient, item: BhpanItem) -> Result<Self> {
+    pub(super) fn from_item(client: &UbaaClient, item: BhpanItem) -> Result<Self> {
         Ok(Self {
             locator: client.bhpan_item_locator(&item.handle)?,
             name: item.name,
@@ -41,7 +41,7 @@ pub struct BhpanShareEntry {
     pub can_update: bool,
 }
 impl BhpanShareEntry {
-    pub(super) async fn from_share(client: &mut UbaaClient, share: BhpanShare) -> Result<Self> {
+    pub(super) async fn from_share(client: &UbaaClient, share: BhpanShare) -> Result<Self> {
         Ok(Self {
             link: client.bhpan_share_link(&share.handle).await?,
             title: share.title,

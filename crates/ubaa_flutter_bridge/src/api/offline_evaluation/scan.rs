@@ -1,6 +1,6 @@
 //! 评教只读逐批接线，不拆分 prepare/commit 所需的新鲜写授权事务。
 use crate::api::{
-    client::{BridgeClient, BridgeError, catch_panic, disposed_error, map_route},
+    client::{BridgeClient, BridgeError, catch_panic, map_route},
     offline::{BridgeOfflineCache, offline_read_error},
     offline_evaluation::BridgeEvaluationRefresh,
     read::map_evaluation,
@@ -30,13 +30,8 @@ impl BridgeClient {
         cache: Option<&BridgeOfflineCache>,
         expected_identity: Option<String>,
     ) -> Result<BridgeEvaluationScan, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Evaluation))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let plan = client
                 .begin_evaluation_scan(
                     cache.map(|cache| &cache.cache),
@@ -80,14 +75,9 @@ impl BridgeClient {
         &self,
         task: &BridgeEvaluationScan,
     ) -> Result<BridgeEvaluationScanBatch, BridgeError> {
-        catch_panic(async {
+        let client = self.current_client()?;
+        catch_panic(async move {
             let mut plan = task.plan.lock().await;
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Evaluation))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
             let batch = client
                 .next_evaluation_scan(&mut plan)
                 .await

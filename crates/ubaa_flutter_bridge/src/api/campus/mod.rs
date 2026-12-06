@@ -2,7 +2,7 @@
 #![allow(clippy::missing_errors_doc)]
 use super::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeErrorCode, BridgeRouteDecision,
-    catch_panic, disposed_error, map_route,
+    catch_panic, map_route,
 };
 use super::offline::{
     BridgeCacheFailure, BridgeOfflineCache, cache_error, local_task, offline_read_error,
@@ -279,12 +279,8 @@ pub struct BridgeNetworkUsageResult {
 impl BridgeClient {
     /// 读取当前账号的学段与校区作用域。
     pub async fn account_scope(&self) -> Result<BridgeAccountScope, BridgeError> {
-        catch_panic(async {
-            let guard = self.inner.read_primary().await;
-            let client = guard.as_ref().ok_or_else(disposed_error)?;
-            Ok(client.account_scope().into())
-        })
-        .await
+        let client = self.current_client()?;
+        catch_panic(async move { Ok(client.account_scope().into()) }).await
     }
 
     /// 更新当前账号的校区偏好并返回更新后的作用域。
@@ -292,20 +288,12 @@ impl BridgeClient {
         &self,
         preference: BridgeCampusPreference,
     ) -> Result<BridgeAccountScope, BridgeError> {
-        catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(disposed_error)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let previous = client.account_scope().effective_campus();
             let scope = client.set_campus_preference(preference.into());
             if previous != scope.effective_campus() {
                 self.hangzhou_challenges.clear();
-                self.write_intents.lock().await.retain(|_, entry| {
-                    !matches!(
-                        entry.request,
-                        super::write::PendingWrite::HangzhouCgyyReserve(_)
-                            | super::write::PendingWrite::HangzhouCgyyCancel(_)
-                    )
-                });
             }
             Ok(scope.into())
         })
@@ -314,12 +302,8 @@ impl BridgeClient {
 
     /// 在线读取门户身份与学院，不写业务缓存。
     pub async fn portal_profile(&self) -> Result<BridgePortalProfileResult, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Campus))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .portal_profile()
                 .await
@@ -335,12 +319,8 @@ impl BridgeClient {
 
     /// 在线读取五项校园账户指标；单项失败保留在对应项中。
     pub async fn campus_metrics(&self) -> Result<BridgeCampusMetricsResult, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Campus))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .campus_metrics()
                 .await
@@ -356,12 +336,8 @@ impl BridgeClient {
 
     /// 在线读取网络产品流量，保留原始单位。
     pub async fn network_usage(&self) -> Result<BridgeNetworkUsageResult, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Campus))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .network_usage()
                 .await
@@ -573,13 +549,8 @@ impl BridgeClient {
         cache: &BridgeOfflineCache,
         query: BridgeCampusCacheQuery,
     ) -> Result<BridgeCampusRefresh, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Campus))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(Box::pin(async move {
             let value = client
                 .refresh_cached_campus(&cache.cache, query.into())
                 .await
@@ -602,7 +573,7 @@ impl BridgeClient {
                 saved_for_offline: value.result.save_error.is_none() && value.publication.is_some(),
                 save_error: value.result.save_error.map(Into::into),
             })
-        })
+        }))
         .await
     }
 }
@@ -830,7 +801,6 @@ mod tests {
         )
         .await
         .unwrap();
-        let guard = client.inner.lock().await;
         let value = tokio::time::timeout(
             crate::TEST_HANG_TIMEOUT,
             cache.read_campus(
@@ -842,7 +812,7 @@ mod tests {
         .unwrap()
         .unwrap()
         .expect("应读到指标快照");
-        drop(guard);
+        client.dispose().await.unwrap();
         let metrics = value.data.metrics.expect("类型不符");
         // 有效零值保留；缺失项既无值也无失败。
         assert_eq!(metrics.unread_mail.value, Some(0));
@@ -921,9 +891,6 @@ pub struct BridgeLibraryLoans {
     pub entries: Vec<BridgeLibraryLoan>,
     pub total: u32,
 }
-pub(crate) fn map_library_loans(value: domain::LibraryLoans) -> BridgeLibraryLoans {
-    value.into()
-}
 impl From<domain::LibraryLoans> for BridgeLibraryLoans {
     fn from(value: domain::LibraryLoans) -> Self {
         Self {
@@ -942,12 +909,8 @@ pub struct BridgeLibraryLoansResult {
 impl BridgeClient {
     /// 在线读取当前账号、当前路线的完整当前借阅范围。
     pub async fn current_library_loans(&self) -> Result<BridgeLibraryLoansResult, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Campus))
-                .await?;
-            let client = guard.as_mut().ok_or_else(disposed_error)?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .current_library_loans()
                 .await

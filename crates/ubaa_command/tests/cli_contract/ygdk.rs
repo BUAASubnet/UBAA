@@ -188,7 +188,6 @@ fn cli_阳光打卡合同接受当前_schema并拒绝旧v9() {
         "ok": true,
         "data": {"success": true, "message": "阳光打卡已提交", "recordId": 77},
         "meta": {
-            "routePolicy": "direct",
             "networkState": "unknown",
             "initialRoute": "direct",
             "resolvedRoute": "direct",

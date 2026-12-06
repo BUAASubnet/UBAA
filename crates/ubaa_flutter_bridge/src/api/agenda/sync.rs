@@ -166,14 +166,7 @@ impl BridgeClient {
     pub fn capture_agenda_sync_scope(
         &self,
     ) -> Result<BridgeAgendaSyncScope, BridgeAgendaSyncError> {
-        let guard = self
-            .inner
-            .try_read_primary()
-            .map_err(|_| core::AgendaSyncError::Local(core::CacheError::Unavailable))?;
-        if self.is_disposed.load(Ordering::SeqCst) {
-            return Err(disposed_error().into());
-        }
-        let client = guard.as_ref().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
         Ok(BridgeAgendaSyncScope {
             inner: client.agenda_sync_scope()?,
         })
@@ -228,22 +221,15 @@ impl BridgeClient {
             .phase
             .store(core::AgendaSyncPhase::Connecting as u8, Ordering::Relaxed);
         let _phase_reset = PhaseReset(Arc::clone(&service.phase));
-        let mut guard = self
-            .inner
-            .lane(crate::api::read_pool::PrimaryLane::AgendaSync)
-            .await?;
-        if self.is_disposed.load(Ordering::SeqCst) {
-            return Err(disposed_error().into());
-        }
-        let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
         if action == BridgeAgendaSyncAction::CreateConfirmed && scope.is_none() {
             return Err(core::AgendaSyncError::Local(core::CacheError::Superseded).into());
         }
         let mut service = service.inner.lock().await;
-        let result = catch_panic(async {
+        let result = catch_panic(async move {
             Ok(match scope {
-                Some(scope) => service.run_confirmed(client, &scope.inner, now).await,
-                None => service.run(client, action.into(), now).await,
+                Some(scope) => service.run_confirmed(&client, &scope.inner, now).await,
+                None => service.run(&client, action.into(), now).await,
             })
         })
         .await?;

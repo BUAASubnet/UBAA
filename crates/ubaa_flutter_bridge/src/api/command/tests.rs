@@ -188,24 +188,7 @@ async fn 无效本机参数与输入在打开材料前拒绝() {
 }
 
 #[tokio::test]
-async fn 写入结果在交付前到期时保留核对提示() {
-    let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_command_output").unwrap();
-    let cache = crate::api::offline::BridgeOfflineCache::open(
-        root.to_string_lossy().into(),
-        "0123456789abcdef0123456789abcdef".into(),
-        "synthetic".into(),
-        vec![8; 32],
-    )
-    .await
-    .unwrap();
-    let ticket = cache
-        .cache
-        .begin_write_readback(
-            core::WriteReadbackOperation::BykcSelectCourse,
-            core::ConnectionMode::Direct,
-            100,
-        )
-        .unwrap();
+async fn 写入结果在交付前到期时返回超时并停止交付() {
     let prepared = command::prepare_input(
         command::parse([
             "ubaa-cli",
@@ -239,10 +222,6 @@ async fn 写入结果在交付前到期时保留核对提示() {
         )))),
         control: command::CommandControl::new(Instant::now(), Duration::ZERO),
         scope: None,
-        hints: Arc::new(Mutex::new(vec![(
-            cache.cache.clone(),
-            ticket.id().to_owned(),
-        )])),
     };
     let delivery = result.deliver().await;
     tokio::join!(
@@ -258,14 +237,6 @@ async fn 写入结果在交付前到期时保留核对提示() {
         }
     );
     assert_eq!(delivery.finish().await, 5);
-    assert_eq!(
-        cache.cache.write_readback_hints().unwrap().len(),
-        1,
-        "收尾错误并未交付原写入结果，核对提示必须保留"
-    );
-    cache.close().await.unwrap();
-    drop((delivery, result, cache));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[tokio::test]
@@ -392,19 +363,18 @@ async fn 带缓存的图书馆命令列表区分异常形状与显式空数组()
         )
         .unwrap(),
     );
-    let cache = crate::api::offline::BridgeOfflineCache::open(
-        root.to_string_lossy().into(),
-        "0123456789abcdef0123456789abcdef".into(),
-        "fixture-user".into(),
-        vec![8; 32],
+    let cache = core::OfflineCache::open(
+        &root,
+        "0123456789abcdef0123456789abcdef",
+        "fixture-user",
+        core::CacheKey::new([8; 32]),
+        core::CacheLimits::default(),
     )
-    .await
     .unwrap();
     let mut backend = backend::CommandBackend {
         command: None,
         client: &client,
         cache: Some(&cache),
-        hints: vec![],
     };
     for complete in [false, true] {
         let results = [
@@ -439,7 +409,7 @@ async fn 带缓存的图书馆命令列表区分异常形状与显式空数组()
         }
     }
     transport.assert_exhausted().unwrap();
-    cache.close().await.unwrap();
+    cache.close().unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
 

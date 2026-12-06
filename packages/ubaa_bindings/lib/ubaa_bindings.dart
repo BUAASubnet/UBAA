@@ -14,8 +14,6 @@ export 'src/rust/api/read.dart';
 export 'src/rust/api/write.dart';
 export 'src/rust/frb_generated.dart' show RustLib;
 export 'src/rust/api/offline.dart';
-export 'src/rust/api/recovery.dart';
-export 'src/rust/api/recovery/control.dart';
 export 'src/rust/api/judge_scan.dart';
 export 'src/rust/api/judge_scan/online.dart';
 export 'src/rust/api/judge_refresh.dart';
@@ -36,9 +34,6 @@ export 'src/rust/api/offline_profile.dart';
 export 'src/rust/api/cache_management.dart';
 
 export 'src/rust/api/schedule_import.dart';
-
-export 'src/rust/api/write/cache.dart';
-export 'src/rust/api/write/readback.dart';
 
 export 'src/rust/api/offline_home/spoc_scan.dart';
 

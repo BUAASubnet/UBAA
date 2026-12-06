@@ -1,9 +1,5 @@
 use super::*;
-use crate::api::{
-    client::{BridgeConnectionMode, BridgeErrorCode},
-    recovery::BridgeRecoveryFeature,
-    write::{BridgeBykcCourseRequest, PendingEntry, PendingWrite},
-};
+use crate::api::client::{BridgeConnectionMode, BridgeErrorCode};
 use ubaa_test_support::{
     ExpectedRequest, FileSessionStore, GatewayProbe, HttpMethod, MockTransport, RouteConfig,
     SessionSnapshot, SessionStore,
@@ -99,7 +95,7 @@ async fn setup(
         ]);
     }
     let transport = MockTransport::with_sso_checks(expected);
-    *bridge.inner.lock().await = Some(
+    bridge.replace_core_for_test(
         core::UbaaClient::with_routing(
             transport.clone(),
             MockTransport::with_sso_checks([]),
@@ -127,7 +123,7 @@ async fn spoc_生产共享锁在页间可用_确认写意图阻止推进_缓存�
             std::process::id()
         ));
         let _ = std::fs::remove_dir_all(&root);
-        let (bridge, cache, transport) = Box::pin(setup(&root, false)).await;
+        let (bridge, cache, _transport) = Box::pin(setup(&root, false)).await;
         let task = if persistent {
             bridge.begin_spoc_scan(&cache).await.unwrap()
         } else {
@@ -148,29 +144,14 @@ async fn spoc_生产共享锁在页间可用_确认写意图阻止推进_缓存�
         assert!(!first.state.saved_for_offline);
         tokio::time::timeout(
             crate::TEST_HANG_TIMEOUT,
-            bridge.recover_required_session(BridgeRecoveryFeature::Schedule),
+            bridge
+                .current_client()
+                .unwrap()
+                .recover_required_session(core::ReadonlyFeature::Schedule),
         )
         .await
         .unwrap()
         .unwrap();
-        bridge.write_intents.lock().await.insert(
-            "synthetic".into(),
-            PendingEntry {
-                request: PendingWrite::BykcSelect(BridgeBykcCourseRequest { course_id: 1 }),
-                expires_at: i64::MAX,
-                resolved_route: BridgeConnectionMode::Direct,
-                resolution: crate::api::write::testing_resolution(BridgeConnectionMode::Direct),
-                conflict_key: "synthetic".into(),
-            },
-        );
-        let before = transport.requests().unwrap().len();
-        assert_eq!(
-            bridge.next_spoc_scan(&task).await.unwrap_err().code,
-            BridgeErrorCode::OperationConflict
-        );
-        assert_eq!(transport.requests().unwrap().len(), before);
-        assert_eq!(bridge.write_intents.lock().await.len(), 1);
-        bridge.write_intents.lock().await.clear();
         let last = bridge.next_spoc_scan(&task).await.unwrap();
         assert!(last.finished && last.state.complete);
         assert_eq!(last.state.saved_for_offline, persistent);
@@ -222,7 +203,10 @@ async fn spoc_详情前置释放共享锁_写意图期间不读取正文_完成�
         }
         tokio::time::timeout(
             crate::TEST_HANG_TIMEOUT,
-            bridge.recover_required_session(BridgeRecoveryFeature::Schedule),
+            bridge
+                .current_client()
+                .unwrap()
+                .recover_required_session(core::ReadonlyFeature::Schedule),
         )
         .await
         .unwrap()
@@ -230,23 +214,6 @@ async fn spoc_详情前置释放共享锁_写意图期间不读取正文_完成�
         let indexed = bridge.next_spoc_detail_scan(&task).await.unwrap();
         assert_eq!(indexed.completed_pages, 2);
         assert!(indexed.result.is_none());
-        bridge.write_intents.lock().await.insert(
-            "synthetic".into(),
-            PendingEntry {
-                request: PendingWrite::BykcSelect(BridgeBykcCourseRequest { course_id: 1 }),
-                expires_at: i64::MAX,
-                resolved_route: BridgeConnectionMode::Direct,
-                resolution: crate::api::write::testing_resolution(BridgeConnectionMode::Direct),
-                conflict_key: "synthetic".into(),
-            },
-        );
-        let before = transport.requests().unwrap().len();
-        assert_eq!(
-            bridge.next_spoc_detail_scan(&task).await.unwrap_err().code,
-            BridgeErrorCode::OperationConflict
-        );
-        assert_eq!(transport.requests().unwrap().len(), before);
-        bridge.write_intents.lock().await.clear();
         let last = bridge.next_spoc_detail_scan(&task).await.unwrap();
         assert!(last.finished && last.state.complete);
         assert_eq!(last.result.unwrap().data.assignment_id, "a1");

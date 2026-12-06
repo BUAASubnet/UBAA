@@ -56,16 +56,10 @@ pub trait RoutedCliBackend {
 
     /// 通过 Core 路由查询全部评教课程。
     async fn evaluation_all(&mut self) -> RoutedResult<EvaluationCoursesResponse>;
-    /// 在调用方固定的原路线刷新评教课程，不重新执行路由策略。
-    async fn evaluation_all_on_route(
-        &mut self,
-        _route: ConnectionMode,
-    ) -> Result<EvaluationCoursesResponse>;
-    /// 仅在 fresh commit 仍解析到调用方确认的路线时提交 typed 目标。
-    async fn evaluation_submit_courses_if_route_matches(
+    /// 直接提交 typed 评教目标。
+    async fn evaluation_submit_courses(
         &mut self,
         _request: EvaluationSubmitCoursesRequest,
-        _expected_route: ConnectionMode,
     ) -> RoutedResult<EvaluationBatchResult>;
     /// 查询今日课堂签到状态。
     async fn signin_today(&mut self) -> RoutedResult<Vec<SigninClass>>;

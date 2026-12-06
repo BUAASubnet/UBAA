@@ -87,7 +87,7 @@ pub(crate) fn map_weekly_schedule(v: domain::WeeklySchedule) -> BridgeWeeklySche
         name: v.name,
     }
 }
-pub(super) fn map_today_classes(values: Vec<domain::TodayClass>) -> Vec<BridgeTodayClass> {
+pub(crate) fn map_today_classes(values: Vec<domain::TodayClass>) -> Vec<BridgeTodayClass> {
     values
         .into_iter()
         .map(|v| BridgeTodayClass {

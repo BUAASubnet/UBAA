@@ -1,5 +1,5 @@
 //! 无持久缓存计划仍在同一客户端锁中执行一批，返回后由宿主调度下一批。
-use crate::api::client::{BridgeClient, BridgeError, catch_panic, disposed_error};
+use crate::api::client::{BridgeClient, BridgeError, catch_panic};
 use crate::api::judge_scan::{BridgeJudgeScanBatch, map_scan_batch};
 use crate::api::offline::offline_read_error;
 use crate::api::read::{
@@ -43,13 +43,8 @@ impl BridgeClient {
         &self,
         options: BridgeJudgeOnlineOptions,
     ) -> Result<BridgeJudgeOnlineTask, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Judge))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let plan = client
                 .begin_judge_online(core::JudgeOnlineOptions {
                     include_expired: options.include_expired,
@@ -85,14 +80,9 @@ impl BridgeClient {
         &self,
         task: &BridgeJudgeOnlineTask,
     ) -> Result<BridgeJudgeOnlineProgress, BridgeError> {
-        catch_panic(async {
+        let client = self.current_client()?;
+        catch_panic(async move {
             let mut plan = task.plan.lock().await;
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Judge))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
             let value = client
                 .next_judge_online(&mut plan)
                 .await

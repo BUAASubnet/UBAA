@@ -388,7 +388,7 @@ async fn login_snapshot_reads_required_lines_without_waiting_for_eof() {
         ),
     ] {
         let plan = parse(
-            ["ubaa-cli", "--json", "auth", "login", "--mode", "direct"]
+            ["ubaa-cli", "--json", "auth", "login"]
                 .into_iter()
                 .chain(username_args)
                 .chain(["--password-stdin"]),

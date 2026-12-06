@@ -1,7 +1,5 @@
 //! 每次调用仅持网络锁完成一批；计划与取消标记不包含学校会话。
-use super::client::{
-    BridgeClient, BridgeError, BridgeRouteDecision, catch_panic, disposed_error, map_route,
-};
+use super::client::{BridgeClient, BridgeError, BridgeRouteDecision, catch_panic, map_route};
 use super::offline::{BridgeOfflineCache, offline_read_error};
 use super::read::{BridgeJudgeAssignmentDetail, map_judge_detail};
 use ubaa_core::facade as core;
@@ -73,13 +71,8 @@ impl BridgeClient {
         include_expired: bool,
         preferred_course: Option<String>,
     ) -> Result<BridgeJudgeScan, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Judge))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let plan = client
                 .begin_judge_scan(&cache.cache, include_expired, preferred_course.as_deref())
                 .await
@@ -100,15 +93,9 @@ impl BridgeClient {
         &self,
         scan: &BridgeJudgeScan,
     ) -> Result<BridgeJudgeScanBatch, BridgeError> {
-        catch_panic(async {
-            // 固定先获取计划锁，避免同计划并发调用排队占用客户端锁。
+        let client = self.current_client()?;
+        catch_panic(async move {
             let mut plan = scan.plan.lock().await;
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Judge))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
             let result = client
                 .next_judge_scan(&mut plan)
                 .await

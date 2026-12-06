@@ -20,7 +20,7 @@ fn unique(mut items: Vec<BhpanItem>) -> Result<BhpanItem> {
     }
     Ok(items.remove(0))
 }
-pub(super) async fn root(client: &mut UbaaClient, args: &BhpanArgs) -> Result<BhpanItem> {
+pub(super) async fn root(client: &UbaaClient, args: &BhpanArgs) -> Result<BhpanItem> {
     let page = if matches!(args.root, BhpanLibraryKind::Personal) && args.library.is_none() {
         client.bhpan_personal_root().await?
     } else {
@@ -34,7 +34,7 @@ pub(super) async fn root(client: &mut UbaaClient, args: &BhpanArgs) -> Result<Bh
     )
 }
 pub(super) async fn descend(
-    client: &mut UbaaClient,
+    client: &UbaaClient,
     mut item: BhpanItem,
     path: &str,
 ) -> Result<BhpanItem> {
@@ -55,7 +55,7 @@ pub(super) async fn descend(
     Ok(item)
 }
 pub(super) async fn personal_path(
-    client: &mut UbaaClient,
+    client: &UbaaClient,
     args: &BhpanArgs,
     path: &str,
 ) -> Result<BhpanItem> {
@@ -63,7 +63,7 @@ pub(super) async fn personal_path(
     descend(client, root, path).await
 }
 pub(super) async fn shared_path(
-    client: &mut UbaaClient,
+    client: &UbaaClient,
     link: &str,
     path: &str,
     password: SecretValue,
@@ -71,7 +71,7 @@ pub(super) async fn shared_path(
     let root = unique(client.bhpan_open_share(link, Some(password)).await?.items)?;
     descend(client, root, path).await
 }
-pub(super) async fn recycle_target(client: &mut UbaaClient, selector: &str) -> Result<BhpanItem> {
+pub(super) async fn recycle_target(client: &UbaaClient, selector: &str) -> Result<BhpanItem> {
     let page = client.bhpan_recycle().await?;
     let mut matched = vec![];
     for item in page.items {
@@ -83,7 +83,7 @@ pub(super) async fn recycle_target(client: &mut UbaaClient, selector: &str) -> R
     }
     unique(matched)
 }
-pub(super) async fn share_target(client: &mut UbaaClient, link: &str) -> Result<String> {
+pub(super) async fn share_target(client: &UbaaClient, link: &str) -> Result<String> {
     let mut matched = vec![];
     for share in client.bhpan_share_history().await? {
         let current = client.bhpan_share_link(&share.handle).await?;

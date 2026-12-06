@@ -1,8 +1,7 @@
 //! 财务收入和离线快照的类型化桥接。
 #![allow(clippy::missing_errors_doc)]
 use super::client::{
-    BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic,
-    disposed_error, map_route,
+    BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic, map_route,
 };
 use super::offline::{
     BridgeCacheFailure, BridgeOfflineCache, cache_error, local_task, offline_read_error,
@@ -74,12 +73,8 @@ pub struct BridgeCachedFinance {
 }
 impl BridgeClient {
     pub async fn finance_incomes(&self) -> Result<BridgeFinanceResult, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Finance))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .finance_incomes()
                 .await
@@ -96,13 +91,8 @@ impl BridgeClient {
         &self,
         cache: &BridgeOfflineCache,
     ) -> Result<BridgeFinanceRefresh, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Finance))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .refresh_cached_finance(&cache.cache)
                 .await

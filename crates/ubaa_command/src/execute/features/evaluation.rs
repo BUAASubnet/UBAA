@@ -47,24 +47,12 @@ pub(in crate::execute) async fn run_routed_evaluation<B: RoutedCliBackend + Send
                 });
             }
             let authority = backend.evaluation_all().await?;
-            let route = authority.resolution.mode;
             let request = pending_request(authority.data).map_err(|error| RoutedError {
                 error,
                 resolution: Some(authority.resolution),
             })?;
-            let batch = match backend
-                .evaluation_submit_courses_if_route_matches(request, route)
-                .await
-            {
-                Ok(batch) => batch,
-                Err(error) => {
-                    if error.resolution.is_some() {
-                        let _ = backend.evaluation_all_on_route(route).await;
-                    }
-                    return Err(error);
-                }
-            };
-            let _ = backend.evaluation_all_on_route(route).await;
+            let batch = backend.evaluation_submit_courses(request).await?;
+            let route = batch.resolution.mode;
             Ok(Routed {
                 data: CommandOutput::EvaluationBatch {
                     data: batch.data,

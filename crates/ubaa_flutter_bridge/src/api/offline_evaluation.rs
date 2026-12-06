@@ -1,7 +1,6 @@
 //! 评教缓存只含公开展示字段；学校写资格始终来自新鲜读取。
 use super::client::{
-    BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic,
-    disposed_error, map_route,
+    BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic, map_route,
 };
 use super::offline::{
     BridgeCacheFailure, BridgeOfflineCache, cache_error, local_task, offline_read_error,
@@ -92,13 +91,8 @@ impl BridgeClient {
         &self,
         cache: &BridgeOfflineCache,
     ) -> Result<BridgeEvaluationRefresh, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Evaluation))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .refresh_cached_evaluation(&cache.cache)
                 .await
@@ -170,42 +164,26 @@ mod tests {
         )
         .await
         .unwrap();
-        let guard = client.inner.lock().await;
-        let record = tokio::time::timeout(
-            crate::TEST_HANG_TIMEOUT,
-            cache.read_evaluation(BridgeConnectionMode::Direct),
-        )
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-        assert_eq!(record.data.courses[0].kcmc, "合成课程");
-        assert_eq!(record.data.progress.pending_courses, 1);
-        assert!(
-            cache
-                .read_evaluation(BridgeConnectionMode::WebVpn)
-                .await
-                .unwrap()
-                .is_some()
-        );
-        drop(guard);
-        client.write_intents.lock().await.insert(
-            "synthetic".into(),
-            crate::api::write::PendingEntry {
-                request: crate::api::write::PendingWrite::BykcSelect(
-                    crate::api::write::BridgeBykcCourseRequest { course_id: 42 },
-                ),
-                expires_at: i64::MAX,
-                resolved_route: BridgeConnectionMode::Direct,
-                resolution: crate::api::write::testing_resolution(BridgeConnectionMode::Direct),
-                conflict_key: "synthetic".into(),
-            },
-        );
-        assert_eq!(
-            client.evaluation_cached(&cache).await.unwrap_err().code,
-            BridgeErrorCode::OperationConflict
-        );
-        assert_eq!(client.write_intents.lock().await.len(), 1);
+        {
+            let _held = client.hold_inner_write_for_test();
+            let record = tokio::time::timeout(
+                crate::TEST_HANG_TIMEOUT,
+                cache.read_evaluation(BridgeConnectionMode::Direct),
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+            assert_eq!(record.data.courses[0].kcmc, "合成课程");
+            assert_eq!(record.data.progress.pending_courses, 1);
+            assert!(
+                cache
+                    .read_evaluation(BridgeConnectionMode::WebVpn)
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
+        }
         cache.deactivate().await.unwrap();
         assert_eq!(
             cache

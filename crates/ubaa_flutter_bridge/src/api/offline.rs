@@ -1,7 +1,7 @@
 //! 本地缓存通道不获取网络客户端锁；在线保存仍由 Core facade 管理。
 use super::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeErrorCode, BridgeErrorKind, catch_panic,
-    disposed_error, map_route,
+    map_route,
 };
 use super::read::{
     BridgeJudgeAssignmentDetail, BridgeJudgeAssignmentSummary, BridgeRoutedJudgeSummaries,
@@ -232,21 +232,8 @@ impl BridgeClient {
         cache: &BridgeOfflineCache,
         include_expired: bool,
     ) -> Result<BridgeJudgeRefresh, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Judge))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            if !self.write_intents.lock().await.is_empty() {
-                return Err(BridgeError::local(
-                    BridgeErrorCode::OperationConflict,
-                    BridgeErrorKind::Input,
-                    true,
-                    "请先完成当前操作",
-                )
-                .with_diagnostic("cache_refresh", "write_confirmation_pending"));
-            }
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .refresh_cached_judge(&cache.cache, include_expired)
                 .await
@@ -272,21 +259,8 @@ impl BridgeClient {
         &self,
         cache: &BridgeOfflineCache,
     ) -> Result<BridgeTodayRefresh, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Academic))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            if !self.write_intents.lock().await.is_empty() {
-                return Err(BridgeError::local(
-                    BridgeErrorCode::OperationConflict,
-                    BridgeErrorKind::Input,
-                    true,
-                    "请先完成当前操作",
-                )
-                .with_diagnostic("cache_refresh", "write_confirmation_pending"));
-            }
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .refresh_cached_today(&cache.cache)
                 .await
@@ -480,7 +454,6 @@ mod tests {
         )
         .await
         .unwrap();
-        let guard = client.inner.lock().await;
         let local = tokio::time::timeout(
             crate::TEST_HANG_TIMEOUT,
             cache.read_today(BridgeConnectionMode::Direct),
@@ -501,9 +474,8 @@ mod tests {
                 .code,
             BridgeErrorCode::AuthenticationRequired
         );
-        drop(guard);
         drop(cache);
-        drop(client);
+        client.dispose().await.unwrap();
         let _ = std::fs::remove_dir_all(root);
     }
 }
@@ -547,7 +519,7 @@ mod judge_tests {
             )
             .unwrap();
         drop(repository);
-        let client = BridgeClient::open(root.to_string_lossy().into()).unwrap();
+        let _client = BridgeClient::open(root.to_string_lossy().into()).unwrap();
         let cache = BridgeOfflineCache::open(
             root.to_string_lossy().into(),
             account.into(),
@@ -556,7 +528,6 @@ mod judge_tests {
         )
         .await
         .unwrap();
-        let _guard = client.inner.lock().await;
         let record = tokio::time::timeout(
             crate::TEST_HANG_TIMEOUT,
             cache.read_judge_detail(BridgeConnectionMode::Direct, "12".into(), "101".into()),

@@ -1,9 +1,5 @@
 use super::*;
-use crate::api::{
-    client::{BridgeConnectionMode, BridgeErrorCode},
-    recovery::BridgeRecoveryFeature,
-    write::{BridgeBykcCourseRequest, PendingEntry, PendingWrite},
-};
+use crate::api::client::{BridgeConnectionMode, BridgeErrorCode};
 use ubaa_test_support::{
     ExpectedRequest, FileSessionStore, GatewayProbe, HttpMethod, MockTransport, RouteConfig,
     SessionSnapshot, SessionStore,
@@ -59,7 +55,7 @@ async fn setup(root: &std::path::Path) -> (BridgeClient, BridgeOfflineCache, Moc
             r#"{"code":200,"result":[{"kcdm":"c2","kcmc":"synthetic-course","bpmc":"synthetic-teacher","ypjcs":0}]}"#,
         ),
     ]);
-    *bridge.inner.lock().await = Some(
+    bridge.replace_core_for_test(
         core::UbaaClient::with_routing(
             transport.clone(),
             MockTransport::with_sso_checks([]),
@@ -111,29 +107,14 @@ async fn 评教生产_bridge_课程批次间共享锁可用且写意图阻止推
         assert!(first.refresh.data.courses[0].submit_target.is_none());
         tokio::time::timeout(
             crate::TEST_HANG_TIMEOUT,
-            bridge.recover_required_session(BridgeRecoveryFeature::Schedule),
+            bridge
+                .current_client()
+                .unwrap()
+                .recover_required_session(core::ReadonlyFeature::Schedule),
         )
         .await
         .unwrap()
         .unwrap();
-        bridge.write_intents.lock().await.insert(
-            "synthetic".into(),
-            PendingEntry {
-                request: PendingWrite::BykcSelect(BridgeBykcCourseRequest { course_id: 1 }),
-                expires_at: i64::MAX,
-                resolved_route: BridgeConnectionMode::Direct,
-                resolution: crate::api::write::testing_resolution(BridgeConnectionMode::Direct),
-                conflict_key: "synthetic".into(),
-            },
-        );
-        let before = transport.requests().unwrap().len();
-        assert_eq!(
-            bridge.next_evaluation_scan(&task).await.unwrap_err().code,
-            BridgeErrorCode::OperationConflict
-        );
-        assert_eq!(transport.requests().unwrap().len(), before);
-        assert_eq!(bridge.write_intents.lock().await.len(), 1);
-        bridge.write_intents.lock().await.clear();
         let last = bridge.next_evaluation_scan(&task).await.unwrap();
         assert!(last.finished && last.refresh.complete);
         assert_eq!(last.refresh.data.courses.len(), 2);

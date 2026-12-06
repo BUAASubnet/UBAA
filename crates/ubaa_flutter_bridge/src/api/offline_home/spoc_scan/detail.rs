@@ -1,6 +1,6 @@
 //! 详情前置按页让位，最后有界正文批次仍由原 Core 认证及会话仲裁管理。
 use crate::api::{
-    client::{BridgeClient, BridgeError, catch_panic, disposed_error, map_route},
+    client::{BridgeClient, BridgeError, catch_panic, map_route},
     offline::{BridgeOfflineCache, offline_read_error},
     offline_home::BridgeHomeRefreshState,
     read::{BridgeRoutedSpocAssignmentDetail, map_spoc_detail},
@@ -31,13 +31,8 @@ impl BridgeClient {
         expected_identity: Option<String>,
         assignment_id: String,
     ) -> Result<BridgeSpocDetailScan, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Spoc))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let plan = client
                 .begin_spoc_detail_scan(
                     cache.map(|cache| &cache.cache),
@@ -86,14 +81,9 @@ impl BridgeClient {
         &self,
         task: &BridgeSpocDetailScan,
     ) -> Result<BridgeSpocDetailScanBatch, BridgeError> {
-        catch_panic(async {
+        let client = self.current_client()?;
+        catch_panic(Box::pin(async move {
             let mut plan = task.plan.lock().await;
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Spoc))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
             let batch = client
                 .next_spoc_detail_scan(&mut plan)
                 .await
@@ -118,7 +108,7 @@ impl BridgeClient {
                 completed_pages: batch.completed_pages,
                 finished: batch.finished,
             })
-        })
+        }))
         .await
     }
 }

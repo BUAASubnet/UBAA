@@ -10,10 +10,9 @@ import 'client.dart';
 import 'command/output.dart';
 import 'offline.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
-import 'recovery.dart';
 import 'shared_account.dart';
 
-// These functions are ignored because they are not marked as `pub`: `execute_agenda_scoped`, `execute_command_scoped`, `failure_error`, `lock_unpoisoned`, `read_unpoisoned`, `result`, `set_error`, `stopped`, `target_to_bridge`, `verify_identity`, `write_unpoisoned`
+// These functions are ignored because they are not marked as `pub`: `execute_agenda_scoped`, `execute_command_scoped`, `failure_error`, `lock_unpoisoned`, `open_command_offline_cache`, `read_unpoisoned`, `result`, `set_error`, `stopped`, `verify_identity`, `write_unpoisoned`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Body`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
@@ -47,11 +46,14 @@ abstract class BridgeCommand implements RustOpaqueInterface {
   });
 
   /// # Errors
-  /// 计划已消费、缓存或日程句柄不可用时返回错误。
+  /// 计划已消费、缓存密钥非法或日程句柄不可用时返回错误。
   Future<BridgeCommandResult> executeCachedAgenda({
     required BridgeAgendaStore agenda,
-    required BridgeOfflineCache cache,
     required BridgeSharedAccount scope,
+    required String configDir,
+    required String accountId,
+    required String expectedIdentity,
+    required List<int> cacheKey,
   });
 
   Future<BridgeCommandResult> fail({required bool authentication});
@@ -85,17 +87,9 @@ abstract class BridgeCommand implements RustOpaqueInterface {
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeCommandAttempt>>
 abstract class BridgeCommandAttempt implements RustOpaqueInterface {
-  BridgeRecoveryFeature? get recoveryTarget;
-
   BridgeCommandResult get result;
 
-  BridgeConnectionMode? get route;
-
-  set recoveryTarget(BridgeRecoveryFeature? recoveryTarget);
-
   set result(BridgeCommandResult result);
-
-  set route(BridgeConnectionMode? route);
 }
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeCommandLoginIdentity>>
@@ -106,10 +100,6 @@ abstract class BridgeCommandResult implements RustOpaqueInterface {
   Future<bool> authenticationSucceeded();
 
   Future<BridgeCommandDelivery> deliver();
-
-  Future<BridgeCommandResult> recoveryFailed({
-    required BridgeCommandFailure failure,
-  });
 
   Future<BridgeCommandResult> registrationFailed();
 
@@ -164,7 +154,6 @@ class BridgeCommandRequirements {
   final bool schoolCache;
   final bool agendaSync;
   final bool hasTransfer;
-  final BridgeRecoveryFeature? recoveryTarget;
 
   const BridgeCommandRequirements({
     required this.class_,
@@ -173,7 +162,6 @@ class BridgeCommandRequirements {
     required this.schoolCache,
     required this.agendaSync,
     required this.hasTransfer,
-    this.recoveryTarget,
   });
 
   @override
@@ -183,8 +171,7 @@ class BridgeCommandRequirements {
       configDirectory.hashCode ^
       schoolCache.hashCode ^
       agendaSync.hashCode ^
-      hasTransfer.hashCode ^
-      recoveryTarget.hashCode;
+      hasTransfer.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -196,6 +183,5 @@ class BridgeCommandRequirements {
           configDirectory == other.configDirectory &&
           schoolCache == other.schoolCache &&
           agendaSync == other.agendaSync &&
-          hasTransfer == other.hasTransfer &&
-          recoveryTarget == other.recoveryTarget;
+          hasTransfer == other.hasTransfer;
 }

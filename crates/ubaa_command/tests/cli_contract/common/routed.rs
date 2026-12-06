@@ -418,17 +418,9 @@ impl RoutedCliBackend for FakeRoutedBackend {
         Err(test_routed_unavailable())
     }
 
-    async fn evaluation_all_on_route(
-        &mut self,
-        _route: ConnectionMode,
-    ) -> Result<EvaluationCoursesResponse> {
-        Err(test_unavailable())
-    }
-
-    async fn evaluation_submit_courses_if_route_matches(
+    async fn evaluation_submit_courses(
         &mut self,
         _request: EvaluationSubmitCoursesRequest,
-        _expected_route: ConnectionMode,
     ) -> RoutedResult<EvaluationBatchResult> {
         Err(test_routed_unavailable())
     }

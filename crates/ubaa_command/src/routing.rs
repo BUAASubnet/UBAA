@@ -1,7 +1,9 @@
 //! CLI 对 Core 路由决策的安全上下文投影。
 
+#[cfg(test)]
+use ubaa_core::facade::RouteDiagnostic;
 use ubaa_core::facade::{ConnectionMode, RoutePolicy};
-use ubaa_core::facade::{NetworkState, RouteDiagnostic, RouteResolution};
+use ubaa_core::facade::{NetworkState, RouteResolution};
 
 /// Core 门面完成路由解析后返回的安全路由决策上下文。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -18,6 +20,7 @@ pub struct ReadonlyRouteContext {
     pub used_fallback: bool,
 }
 
+#[cfg(test)]
 impl ReadonlyRouteContext {
     pub(crate) fn explicit(mode: ConnectionMode) -> Self {
         Self {

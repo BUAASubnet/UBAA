@@ -1,14 +1,11 @@
+use super::write_unpoisoned;
 use super::{Body, BridgeCommand, BridgeCommandResult, command, core, stopped};
-use super::{lock_unpoisoned, write_unpoisoned};
 use crate::api::{
     agenda::BridgeAgendaStore,
-    client::{BridgeClient, BridgeError, disposed_error},
+    client::{BridgeClient, BridgeError},
     shared_account::BridgeSharedAccount,
 };
-use std::{
-    path::PathBuf,
-    sync::{Arc, atomic::Ordering},
-};
+use std::{path::PathBuf, sync::atomic::Ordering};
 impl BridgeCommand {
     /// 复用 GUI 的 Core 同步服务，作业内不进入会话恢复重跑器。
     /// # Errors
@@ -40,28 +37,8 @@ impl BridgeCommand {
         } else {
             core::AgendaSyncAction::Push
         };
-        let mut guard = client
-            .inner
-            .lane(crate::api::read_pool::PrimaryLane::AgendaSync)
-            .await?;
-        if client.is_disposed.load(Ordering::SeqCst) {
-            return Err(disposed_error());
-        }
-        let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = client.current_client()?;
         *write_unpoisoned(&self.close) = Some(client.close_control());
-        let capabilities = client.bhpan_capabilities();
-        if capabilities.direct_metadata == core::BhpanCapability::Available
-            && capabilities.object_transfer == core::BhpanCapability::Available
-        {
-            let resolution = match client.resolve_bhpan_route() {
-                Ok(routed) => Some(routed.resolution),
-                Err(error) => error.resolution,
-            };
-            if let Some(resolution) = resolution {
-                *lock_unpoisoned(&self.sent) =
-                    Some((Arc::new(client.observe_write_boundary()), resolution));
-            }
-        }
         let store = agenda.store.clone();
         let mut service =
             core::AgendaSyncService::new(store, PathBuf::from(config_dir).join("agenda_sync"));
@@ -71,7 +48,7 @@ impl BridgeCommand {
                 .ok_or_else(stopped)?
                 .fixed_offset(),
         );
-        let result = self.control.run(service.run(client, action, now)).await;
+        let result = self.control.run(service.run(&client, action, now)).await;
         let result = match result {
             Ok(result) => result,
             Err(reason) => {

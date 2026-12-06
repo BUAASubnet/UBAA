@@ -138,7 +138,7 @@
                 "const": true
               },
               "schemaVersion": {
-                "const": 22
+                "const": 23
               }
             },
             "required": [
@@ -232,7 +232,7 @@
                 "const": false
               },
               "schemaVersion": {
-                "const": 22
+                "const": 23
               }
             },
             "required": [
@@ -725,7 +725,7 @@
             "const": true
           },
           "schemaVersion": {
-            "const": 22
+            "const": 23
           }
         },
         "required": [
@@ -926,7 +926,7 @@
             "type": "boolean"
           },
           "schemaVersion": {
-            "const": 22
+            "const": 23
           }
         },
         "required": [
@@ -1166,7 +1166,7 @@
             "type": "boolean"
           },
           "schemaVersion": {
-            "const": 22
+            "const": 23
           }
         },
         "required": [
@@ -1206,7 +1206,7 @@
             "const": true
           },
           "schemaVersion": {
-            "const": 22
+            "const": 23
           }
         },
         "required": [
@@ -1276,15 +1276,11 @@
               }
             ],
             "type": "array"
-          },
-          "routePolicy": {
-            "$ref": "#/$defs/routePolicy"
           }
         },
         "required": [
           "feature",
-          "resolvedRoutes",
-          "routePolicy"
+          "resolvedRoutes"
         ],
         "type": "object"
       },
@@ -5572,7 +5568,7 @@
             "type": "boolean"
           },
           "schemaVersion": {
-            "const": 22
+            "const": 23
           }
         },
         "required": [
@@ -5597,9 +5593,6 @@
           "resolvedRoute": {
             "$ref": "#/$defs/route"
           },
-          "routePolicy": {
-            "$ref": "#/$defs/routePolicy"
-          },
           "usedFallback": {
             "type": "boolean"
           }
@@ -5609,7 +5602,6 @@
           "initialRoute",
           "networkState",
           "resolvedRoute",
-          "routePolicy",
           "usedFallback"
         ],
         "type": "object"
@@ -5633,13 +5625,6 @@
           }
         ],
         "type": "array"
-      },
-      "routePolicy": {
-        "enum": [
-          "auto",
-          "direct",
-          "webvpn"
-        ]
       },
       "routeResult": {
         "additionalProperties": false,
@@ -6222,7 +6207,7 @@
             "const": false
           },
           "schemaVersion": {
-            "const": 22
+            "const": 23
           }
         },
         "required": [
@@ -6773,5 +6758,5 @@
       }
     ]
   },
-  "version": 22
+  "version": 23
 }

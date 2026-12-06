@@ -1,7 +1,4 @@
-use crate::api::{
-    client::{BridgeClient, BridgeError, BridgeRouteDecision},
-    read_pool::ReadGroup,
-};
+use crate::api::client::{BridgeClient, BridgeError, BridgeRouteDecision};
 use ubaa_core::facade as core;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -395,7 +392,6 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedClassroomCatalog, BridgeError> {
         let (data, route) = self
             .execute_read(
-                Some(ReadGroup::Spoc),
                 move |client| Box::pin(async move { client.spoc_classroom_catalog(&kcid).await }),
                 BridgeClassroomCatalog::from,
             )
@@ -410,7 +406,6 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedClassroomSession, BridgeError> {
         let (data, route) = self
             .execute_read(
-                Some(ReadGroup::Spoc),
                 move |client| {
                     Box::pin(
                         async move { client.spoc_classroom_session(&course_id, &sub_id).await },
@@ -429,7 +424,6 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedClassroomTranscript, BridgeError> {
         let (data, route) = self
             .execute_read(
-                Some(ReadGroup::Spoc),
                 move |client| {
                     Box::pin(async move {
                         client
@@ -450,7 +444,6 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedClassroomSummary, BridgeError> {
         let (data, route) = self
             .execute_read(
-                Some(ReadGroup::Spoc),
                 move |client| {
                     Box::pin(
                         async move { client.spoc_classroom_summary(&sub_id, &resource_guid).await },
@@ -470,7 +463,6 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedClassroomSlides, BridgeError> {
         let (data, route) = self
             .execute_read(
-                Some(ReadGroup::Spoc),
                 move |client| {
                     Box::pin(async move {
                         client

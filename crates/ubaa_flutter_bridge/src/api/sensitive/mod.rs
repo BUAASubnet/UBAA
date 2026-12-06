@@ -40,12 +40,8 @@ impl BridgeClient {
     /// # Errors
     /// 已销毁、路线或会话无效时返回安全错误。
     pub async fn open_cgyy_lock_display(&self) -> Result<BridgeCgyyLockDisplayLease, BridgeError> {
-        catch_panic(async {
-            if self.is_disposed.load(Ordering::SeqCst) {
-                return Err(disposed_error());
-            }
-            let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             client
                 .open_cgyy_lock_display_async()
                 .await
@@ -61,20 +57,15 @@ impl BridgeClient {
         &self,
         lease: &BridgeCgyyLockDisplayLease,
     ) -> Result<BridgeCgyyLockDisplay, BridgeError> {
-        catch_panic(async {
-            if self.is_disposed.load(Ordering::SeqCst) {
-                return Err(disposed_error());
-            }
-            let mut guard = tokio::select! {
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let value = tokio::select! {
                 biased;
                 error = lease.inner.interrupted() => return Err(BridgeError::from_core(error, None)),
-                guard = self.inner.lock() => guard,
+                value = client.read_cgyy_lock_display(&lease.inner) => {
+                    value.map_err(|e| BridgeError::from_core(e, None))?
+                }
             };
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            let value = client
-                .read_cgyy_lock_display(&lease.inner)
-                .await
-                .map_err(|e| BridgeError::from_core(e, None))?;
             if self.is_disposed.load(Ordering::SeqCst) {
                 return Err(disposed_error());
             }

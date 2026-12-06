@@ -1,8 +1,6 @@
 //! 合成传输证明批次之间客户端锁可用，且写意图不会被扫描清理。
 use super::*;
 use crate::api::client::{BridgeConnectionMode, BridgeErrorCode};
-use crate::api::recovery::BridgeRecoveryFeature;
-use crate::api::write::{BridgeBykcCourseRequest, PendingEntry, PendingWrite};
 use ubaa_test_support::{
     ExpectedRequest, FileSessionStore, GatewayProbe, HttpMethod, MockTransport, RouteConfig,
     SessionSnapshot, SessionStore,
@@ -67,7 +65,7 @@ async fn batches_release_client_lock_and_protect_pending_writes() {
             b"<a href='assignment/index.jsp?assignID=101'>Task A</a>".to_vec(),
         ),
     ]);
-    *bridge.inner.lock().await = Some(
+    bridge.replace_core_for_test(
         core::UbaaClient::with_routing(
             transport.clone(),
             MockTransport::with_sso_checks([]),
@@ -87,10 +85,13 @@ async fn batches_release_client_lock_and_protect_pending_writes() {
     .unwrap();
     let scan = bridge.begin_judge_scan(&cache, false, None).await.unwrap();
     assert_eq!(scan.courses().await.len(), 1);
-    // 扫描尚未消费任何作业时，另一个真实 Bridge 调用可获得同一共享锁并完成。
+    // 扫描尚未消费任何作业时，另一个真实 Core 调用可并发完成。
     tokio::time::timeout(
         crate::TEST_HANG_TIMEOUT,
-        bridge.recover_required_session(BridgeRecoveryFeature::Schedule),
+        bridge
+            .current_client()
+            .unwrap()
+            .recover_required_session(core::ReadonlyFeature::Schedule),
     )
     .await
     .unwrap()
@@ -100,23 +101,7 @@ async fn batches_release_client_lock_and_protect_pending_writes() {
     assert_eq!(batch.assignments.len(), 1);
     assert!(!batch.finished);
     transport.assert_exhausted().unwrap();
-    bridge.write_intents.lock().await.insert(
-        "synthetic".into(),
-        PendingEntry {
-            request: PendingWrite::BykcSelect(BridgeBykcCourseRequest { course_id: 1 }),
-            expires_at: i64::MAX,
-            resolved_route: BridgeConnectionMode::Direct,
-            resolution: crate::api::write::testing_resolution(BridgeConnectionMode::Direct),
-            conflict_key: "synthetic".into(),
-        },
-    );
     let before = transport.requests().unwrap().len();
-    assert_eq!(
-        bridge.next_judge_scan(&scan).await.unwrap_err().code,
-        BridgeErrorCode::OperationConflict
-    );
-    assert_eq!(bridge.write_intents.lock().await.len(), 1);
-    bridge.write_intents.lock().await.clear();
     scan.cancel();
     assert_eq!(
         bridge.next_judge_scan(&scan).await.unwrap_err().code,
@@ -215,7 +200,7 @@ async fn persistent_refresh_delivers_index_then_saved_summary_through_bridge() {
             include_bytes!("../../../../../fixtures/readonly/judge-detail.html").to_vec(),
         ),
     ]);
-    *bridge.inner.lock().await = Some(
+    bridge.replace_core_for_test(
         core::UbaaClient::with_routing(
             transport.clone(),
             MockTransport::with_sso_checks([]),

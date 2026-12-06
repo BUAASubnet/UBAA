@@ -1,6 +1,6 @@
 //! 持久刷新计划逐批穿过 FFI；不在 Bridge 内自动启动下一批。
 pub mod details;
-use super::client::{BridgeClient, BridgeError, catch_panic, disposed_error};
+use super::client::{BridgeClient, BridgeError, catch_panic};
 use super::judge_scan::{BridgeJudgeScanBatch, map_scan_batch};
 use super::offline::{BridgeCacheFailure, BridgeOfflineCache, offline_read_error};
 use super::read::{BridgeJudgeAssignmentKey, BridgeJudgeAssignmentSummary, map_judge_summaries};
@@ -61,13 +61,8 @@ impl BridgeClient {
         cache: &BridgeOfflineCache,
         options: BridgeJudgeRefreshOptions,
     ) -> Result<BridgeJudgeRefreshTask, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Judge))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let requested_course = options
                 .current_assignment
                 .as_ref()
@@ -121,14 +116,9 @@ impl BridgeClient {
         &self,
         task: &BridgeJudgeRefreshTask,
     ) -> Result<BridgeJudgeProgress, BridgeError> {
-        catch_panic(async {
+        let client = self.current_client()?;
+        catch_panic(Box::pin(async move {
             let mut plan = task.plan.lock().await;
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Judge))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
             let value = client
                 .next_judge_refresh(&mut plan)
                 .await
@@ -145,7 +135,7 @@ impl BridgeClient {
                 reused: value.reused,
                 save_error: value.save_error.map(Into::into),
             })
-        })
+        }))
         .await
     }
 }

@@ -1,9 +1,7 @@
 //! 学业缓存的 typed 绑定，不把任意载荷交给宿主。
 pub mod baseline;
 pub mod course_hub;
-use super::client::{
-    BridgeClient, BridgeConnectionMode, BridgeError, catch_panic, disposed_error, map_route,
-};
+use super::client::{BridgeClient, BridgeConnectionMode, BridgeError, catch_panic, map_route};
 use super::offline::{
     BridgeCacheFailure, BridgeOfflineCache, cache_error, local_task, offline_read_error,
 };
@@ -22,16 +20,8 @@ impl BridgeClient {
         cache: &BridgeOfflineCache,
         query: core::AcademicQuery,
     ) -> Result<core::OfflineRefresh<core::CachePayload>, BridgeError> {
-        catch_panic(async {
-            let group = match query {
-                core::AcademicQuery::ExamTerms | core::AcademicQuery::Exams { .. } => {
-                    crate::api::read_pool::ReadGroup::Exam
-                }
-                _ => crate::api::read_pool::ReadGroup::Academic,
-            };
-            let mut guard = self.inner.read(Some(group)).await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .refresh_cached_academic(&cache.cache, query)
                 .await
@@ -567,7 +557,6 @@ impl BridgeClient {
 #[cfg(test)]
 mod tests {
     use super::super::{client::*, offline::BridgeOfflineCache};
-    use crate::api::write::{BridgeBykcCourseRequest, PendingEntry, PendingWrite};
     use ubaa_core::facade as core;
     #[tokio::test]
     async fn 学业本地通道不等待网络锁且保留请求学期和原取得时间() {
@@ -617,41 +606,27 @@ mod tests {
         )
         .await
         .unwrap();
-        let guard = client.inner.lock().await;
-        let record = tokio::time::timeout(
-            crate::TEST_HANG_TIMEOUT,
-            cache.read_academic_grades(BridgeConnectionMode::Direct, "2025-2026-1".into()),
-        )
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-        assert_eq!(record.fetched_at, 123);
-        assert_eq!(record.data.term_code, "2025-2026-1");
-        assert_eq!(record.data.grades[0].score.as_deref(), Some("90"));
-        assert!(
-            cache
-                .read_academic_grades(BridgeConnectionMode::Direct, "2025-2026-2".into())
-                .await
-                .unwrap()
-                .is_none()
-        );
-        drop(guard);
-        client.write_intents.lock().await.insert(
-            "synthetic".into(),
-            PendingEntry {
-                request: PendingWrite::BykcSelect(BridgeBykcCourseRequest { course_id: 1 }),
-                expires_at: i64::MAX,
-                resolved_route: BridgeConnectionMode::Direct,
-                resolution: crate::api::write::testing_resolution(BridgeConnectionMode::Direct),
-                conflict_key: "synthetic".into(),
-            },
-        );
-        assert_eq!(
-            client.academic_terms_cached(&cache).await.unwrap_err().code,
-            BridgeErrorCode::OperationConflict
-        );
-        assert_eq!(client.write_intents.lock().await.len(), 1);
+        {
+            let _held = client.hold_inner_write_for_test();
+            let record = tokio::time::timeout(
+                crate::TEST_HANG_TIMEOUT,
+                cache.read_academic_grades(BridgeConnectionMode::Direct, "2025-2026-1".into()),
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+            assert_eq!(record.fetched_at, 123);
+            assert_eq!(record.data.term_code, "2025-2026-1");
+            assert_eq!(record.data.grades[0].score.as_deref(), Some("90"));
+            assert!(
+                cache
+                    .read_academic_grades(BridgeConnectionMode::Direct, "2025-2026-2".into())
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+        }
         cache.deactivate().await.unwrap();
         assert_eq!(
             cache

@@ -122,15 +122,10 @@ impl Cli {
         )
     }
 
-    /// 当前命令为认证登录命令时，返回显式登录模式。
+    /// 当前命令为认证登录命令时，返回显式登录模式（v23 起固定走纯 Auto 聚合路径）。
     #[must_use]
-    pub fn login_mode(&self) -> Option<ConnectionMode> {
-        match &self.command {
-            Command::Auth(AuthArgs {
-                command: AuthCommand::Login(arguments),
-            }) => arguments.mode.map(Into::into),
-            _ => None,
-        }
+    pub const fn login_mode(&self) -> Option<ConnectionMode> {
+        None
     }
 
     /// 构造客户端前，当前命令是否要求已有会话。

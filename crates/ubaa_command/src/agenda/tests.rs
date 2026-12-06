@@ -633,14 +633,14 @@ fn 日程信封交换成功分支顺序仍登记相同操作() {
 
 #[test]
 fn 含课程关联字段的日程项输出满足公开_cli_schema() {
-    use ubaa_core::domain::agenda::{AgendaContent, AgendaItem, AgendaKind};
+    use ubaa_core::facade::{AgendaContent, AgendaItem, AgendaKind};
     let schema: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../docs/contracts/cli-json.schema.json"
     ))
     .unwrap();
     let validator = jsonschema::validator_for(&schema).unwrap();
     let fixture = Fixture::new();
-    let time = ubaa_core::domain::agenda::AgendaTime::new(
+    let time = ubaa_core::facade::AgendaTime::new(
         chrono::DateTime::parse_from_rfc3339("2026-12-01T09:00:00+08:00").unwrap(),
     );
     let content = AgendaContent {

@@ -115,7 +115,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let guard = client.inner.lock().await;
+        let guard = client.hold_inner_write_for_test();
         let value = BridgeGradeScoreBaseline {
             term_code: "2026-2027-1".into(),
             term_name: "合成学期".into(),

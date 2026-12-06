@@ -7,7 +7,7 @@ use ubaa_core::facade::{
     ActionEligibility, CgyyDayInfo, CgyyReservationReceipt, CgyyReservationResult,
     CgyyReservationTarget, CgyySlotStatus, CgyySpaceAvailability, CgyyTimeSlot, ConnectionMode,
     ErrorCode, ErrorKind, LoginOutcome, LoginReadiness, RouteLoginResult, RouteLoginState,
-    RoutePolicy, SafeError, UbaaError,
+    SafeError, UbaaError,
 };
 
 fn contract_schema() -> Value {
@@ -129,12 +129,7 @@ fn aggregate_auth_failure() -> Value {
         profile: None,
     };
     serde_json::to_value(
-        AggregateJsonEnvelope::auth_failure(
-            outcome,
-            safe_error("两条路线均未认证"),
-            RoutePolicy::Auto,
-        )
-        .unwrap(),
+        AggregateJsonEnvelope::auth_failure(outcome, safe_error("两条路线均未认证")).unwrap(),
     )
     .unwrap()
 }
@@ -171,10 +166,8 @@ fn cli_信封只接受当前_schema_并拒绝旧版本() {
         ("aggregate auth", aggregate_auth_failure()),
         (
             "aggregate logout",
-            serde_json::to_value(
-                AggregateJsonEnvelope::<AggregateLogoutData>::logout_success(RoutePolicy::Auto),
-            )
-            .unwrap(),
+            serde_json::to_value(AggregateJsonEnvelope::<AggregateLogoutData>::logout_success())
+                .unwrap(),
         ),
     ];
     let validator = contract_validator();

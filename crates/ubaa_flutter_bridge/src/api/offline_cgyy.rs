@@ -1,7 +1,6 @@
 //! 研讨室只读缓存沿公开字段白名单；在线资格与缓存分离。
 use super::client::{
-    BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic,
-    disposed_error, map_route,
+    BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic, map_route,
 };
 use super::offline::{
     BridgeCacheFailure, BridgeOfflineCache, cache_error, local_task, offline_read_error,
@@ -156,13 +155,8 @@ impl BridgeClient {
         cache: &BridgeOfflineCache,
         query: core::CgyyCacheQuery,
     ) -> Result<core::CgyyRefresh, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Cgyy))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             client
                 .refresh_cached_cgyy(&cache.cache, query)
                 .await
@@ -518,7 +512,6 @@ impl BridgeClient {
 }
 #[cfg(test)]
 mod tests {
-    use crate::api::write::{BridgeBykcCourseRequest, PendingEntry, PendingWrite};
     use crate::api::{client::*, offline::BridgeOfflineCache};
     use ubaa_core::facade as core;
     #[tokio::test]
@@ -567,33 +560,33 @@ mod tests {
         )
         .await
         .unwrap();
-        let guard = client.inner.lock().await;
-        let record = tokio::time::timeout(
-            crate::TEST_HANG_TIMEOUT,
-            cache.read_cgyy_orders(BridgeConnectionMode::Direct, 0, 20),
-        )
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-        assert_eq!(record.data.content[0].id, 9);
-        assert_eq!(record.data.total_pages, 2);
-        assert!(
-            cache
-                .read_cgyy_orders(BridgeConnectionMode::Direct, 1, 20)
-                .await
-                .unwrap()
-                .is_none()
-        );
-        assert!(
-            cache
-                .read_cgyy_orders(BridgeConnectionMode::WebVpn, 0, 20)
-                .await
-                .unwrap()
-                .is_some()
-        );
-        drop(guard);
-        check_pending(&client, &cache).await;
+        {
+            let _held = client.hold_inner_write_for_test();
+            let record = tokio::time::timeout(
+                crate::TEST_HANG_TIMEOUT,
+                cache.read_cgyy_orders(BridgeConnectionMode::Direct, 0, 20),
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+            assert_eq!(record.data.content[0].id, 9);
+            assert_eq!(record.data.total_pages, 2);
+            assert!(
+                cache
+                    .read_cgyy_orders(BridgeConnectionMode::Direct, 1, 20)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                cache
+                    .read_cgyy_orders(BridgeConnectionMode::WebVpn, 0, 20)
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
+        }
         cache.deactivate().await.unwrap();
         assert_eq!(
             cache
@@ -606,26 +599,5 @@ mod tests {
         drop(cache);
         drop(client);
         let _ = std::fs::remove_dir_all(root);
-    }
-    async fn check_pending(client: &BridgeClient, cache: &BridgeOfflineCache) {
-        client.write_intents.lock().await.insert(
-            "synthetic".into(),
-            PendingEntry {
-                request: PendingWrite::BykcSelect(BridgeBykcCourseRequest { course_id: 42 }),
-                expires_at: i64::MAX,
-                resolved_route: BridgeConnectionMode::Direct,
-                resolution: crate::api::write::testing_resolution(BridgeConnectionMode::Direct),
-                conflict_key: "synthetic".into(),
-            },
-        );
-        assert_eq!(
-            client
-                .cgyy_orders_cached(cache, 0, 20)
-                .await
-                .unwrap_err()
-                .code,
-            BridgeErrorCode::OperationConflict
-        );
-        assert_eq!(client.write_intents.lock().await.len(), 1);
     }
 }

@@ -7,8 +7,6 @@ use ubaa_command::runtime::{OutputReader, bounded_output};
 pub struct BridgeCommandDelivery {
     stdout: Arc<Mutex<OutputReader>>,
     stderr: Arc<Mutex<OutputReader>>,
-    hints: Arc<Mutex<Vec<crate::api::write::command::CommandHint>>>,
-    known: bool,
     completion: tokio::sync::Mutex<Option<tokio::task::JoinHandle<i32>>>,
 }
 impl BridgeCommandResult {
@@ -16,9 +14,6 @@ impl BridgeCommandResult {
     #[allow(clippy::unused_async, clippy::unused_async_trait_impl)]
     pub async fn deliver(&self) -> BridgeCommandDelivery {
         let body = lock_unpoisoned(&self.body).take();
-        let known =
-            matches!(body.as_ref(),Some(Body::Result(result)) if result.write_result_known());
-        let hints = self.hints.clone();
         let control = self.control.clone();
         let scope = self.scope.clone();
         let (mut out, out_reader) = bounded_output(control.clone());
@@ -62,8 +57,6 @@ impl BridgeCommandResult {
             }
         });
         BridgeCommandDelivery {
-            hints,
-            known,
             stdout: Arc::new(Mutex::new(out_reader)),
             stderr: Arc::new(Mutex::new(err_reader)),
             completion: tokio::sync::Mutex::new(Some(completion)),
@@ -111,20 +104,10 @@ impl BridgeCommandDelivery {
         }
     }
     pub async fn finish(&self) -> i32 {
-        let code = match self.completion.lock().await.take() {
+        match self.completion.lock().await.take() {
             Some(task) => task.await.unwrap_or(7),
             None => 7,
-        };
-        if !matches!(code, 5 | 7) && self.known {
-            let hints = std::mem::take(&mut *lock_unpoisoned(&self.hints));
-            let _ = tokio::task::spawn_blocking(move || {
-                for (cache, id) in hints {
-                    let _ = cache.dismiss_write_readback(&id);
-                }
-            })
-            .await;
         }
-        code
     }
 }
 fn failure() -> String {

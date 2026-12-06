@@ -38,7 +38,7 @@ async fn 固定webvpn首次创建通过同步服务输出未验证且不启用�
         AgendaStore::open_shared(&root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", owner.clone()).unwrap();
     let mut config = RouteConfig::default();
     config.default = RoutePolicy::WebVpn;
-    let mut client = UbaaClient::with_routing(
+    let client = UbaaClient::with_routing(
         NeverNetwork,
         NeverNetwork,
         FileSessionStore::new(&root).unwrap(),
@@ -71,7 +71,7 @@ async fn 固定webvpn首次创建通过同步服务输出未验证且不启用�
     let mut service = AgendaSyncService::new(store.clone(), scratch.clone());
     let result = service
         .run(
-            &mut client,
+            &client,
             AgendaSyncAction::CreateConfirmed,
             AgendaTime::new(
                 chrono::DateTime::parse_from_rfc3339("2026-11-05T00:00:00+08:00").unwrap(),

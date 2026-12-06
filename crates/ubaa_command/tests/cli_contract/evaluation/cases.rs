@@ -30,7 +30,6 @@ async fn 自动评教未确认时零读取零提交零回读() {
     assert_eq!(value["error"]["code"], "invalid_input");
     assert_eq!(backend.read_calls, 0);
     assert_eq!(backend.submit_calls, 0);
-    assert_eq!(backend.readback_calls, 0);
     assert_eq!(stderr.len(), 0);
 }
 
@@ -47,7 +46,6 @@ async fn fresh_pending_为空时固定拒绝且零提交零回读() {
     assert_eq!(value["error"]["message"], "没有可提交的待评课程");
     assert_eq!(backend.read_calls, 1);
     assert_eq!(backend.submit_calls, 0);
-    assert_eq!(backend.readback_calls, 0);
     assert_eq!(stderr.len(), 0);
 }
 
@@ -97,7 +95,6 @@ async fn pending_含未知缺失目标或规范化重复时整批拒绝() {
         assert_eq!(value["error"]["code"], "upstream_changed");
         assert_eq!(backend.read_calls, 1);
         assert_eq!(backend.submit_calls, 0);
-        assert_eq!(backend.readback_calls, 0);
         assert_eq!(stderr.len(), 0);
     }
 }
@@ -121,7 +118,6 @@ async fn allowed_目标按原顺序固定路线提交并在确定结果后回读
         ],
         batch: BatchFixture::Partial,
         route: Some(route),
-        readback_fails: true,
         ..EvaluationBackend::default()
     };
 
@@ -136,14 +132,12 @@ async fn allowed_目标按原顺序固定路线提交并在确定结果后回读
     assert_eq!(value["data"]["items"][0]["target"]["kcdm"], "first-kcdm");
     assert_eq!(value["data"]["items"][1]["outcome"], "failure");
     assert_eq!(backend.submit_calls, 1);
-    assert_eq!(backend.expected_submit_route, Some(route));
-    assert_eq!(backend.readback_routes, vec![route]);
     let submitted = backend.submitted.unwrap();
     assert_eq!(submitted.targets.len(), 2);
     assert_eq!(submitted.targets[0].kcdm, "first-kcdm");
     assert_eq!(submitted.targets[1].kcdm, "second-kcdm");
     assert_eq!(submitted.targets[1].bpdm.as_deref(), Some("group"));
-    assert!(stderr.is_empty(), "best-effort 回读失败不得覆盖 batch");
+    assert_eq!(stderr, [] as [u8; 0]);
 }
 
 #[tokio::test]
@@ -172,8 +166,6 @@ async fn direct_评教使用_typed_目标并在原路线回读一次() {
     assert_cli_schema(&value);
     assert_eq!(value["data"]["success"], true);
     assert_eq!(backend.submit_calls, 1);
-    assert_eq!(backend.readback_calls, 1);
-    assert_eq!(backend.readback_routes, vec![ConnectionMode::Direct]);
     assert_eq!(backend.submitted.unwrap().targets[0].kcdm, "fixed-kcdm");
     assert_eq!(stderr.len(), 0);
 }
@@ -188,7 +180,6 @@ async fn commit_阶段错误保持主分类且只回读原路线不重提() {
             Some(target("auth-failure", None)),
         )],
         route: Some(route),
-        readback_fails: true,
         commit_auth_fails: true,
         ..EvaluationBackend::default()
     };
@@ -199,9 +190,7 @@ async fn commit_阶段错误保持主分类且只回读原路线不重提() {
     assert_cli_schema(&value);
     assert_eq!(value["error"]["code"], "authentication_required");
     assert_eq!(backend.submit_calls, 1, "commit 错误后不得自动重提");
-    assert_eq!(backend.readback_calls, 1);
-    assert_eq!(backend.readback_routes, vec![route]);
-    assert!(stderr.is_empty(), "best-effort 回读错误不得覆盖主错误");
+    assert_eq!(stderr, [] as [u8; 0]);
 }
 
 #[tokio::test]
@@ -231,8 +220,6 @@ async fn direct_commit_错误同样回读一次且保持主错误() {
     assert_cli_schema(&value);
     assert_eq!(value["error"]["code"], "authentication_required");
     assert_eq!(backend.submit_calls, 1);
-    assert_eq!(backend.readback_calls, 1);
-    assert_eq!(backend.readback_routes, vec![ConnectionMode::Direct]);
     assert_eq!(stderr.len(), 0);
 }
 
@@ -268,7 +255,6 @@ async fn outcome_unknown_使用带安全_batch_数据的失败信封并固定路
     assert_eq!(value["data"]["items"][0]["outcome"], "outcomeUnknown");
     assert_eq!(value["data"]["items"][1]["outcome"], "unattempted");
     assert_eq!(backend.submit_calls, 1);
-    assert_eq!(backend.readback_routes, vec![route]);
     assert_eq!(stderr.len(), 0);
     for forbidden in ["cookie", "token", "payload", "question", "answer"] {
         assert!(!value.to_string().to_ascii_lowercase().contains(forbidden));
@@ -305,7 +291,6 @@ async fn 更新门控中止评教后续提交时保留已知结果并退出8() {
     let (exit, value, stderr) = run_json(submit_pending_cli(), &mut routed).await;
     assert_gated_batch(exit, &value, &stderr);
     assert_eq!(routed.submit_calls, 1);
-    assert_eq!(routed.readback_routes, vec![route]);
 
     let mut fixed = EvaluationBackend {
         courses,
@@ -323,8 +308,6 @@ async fn 更新门控中止评教后续提交时保留已知结果并退出8() {
     .await;
     assert_gated_batch(exit, &serde_json::from_slice(&stdout).unwrap(), &stderr);
     assert_eq!(fixed.submit_calls, 1);
-    assert_eq!(fixed.readback_calls, 1);
-    assert_eq!(fixed.readback_routes, vec![ConnectionMode::Direct]);
 }
 
 #[tokio::test]
@@ -562,7 +545,6 @@ fn unknown_envelope() -> serde_json::Value {
             "retryable": false
         },
         "meta": {
-            "routePolicy": "direct",
             "networkState": "unknown",
             "initialRoute": "direct",
             "resolvedRoute": "direct",

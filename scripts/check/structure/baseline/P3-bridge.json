@@ -963,6 +963,7 @@
         "BridgeAgendaSyncScope captureAgendaSyncScope ()",
         "BridgeInteractiveLogin beginInteractiveLogin ({required String username})",
         "BridgeNetworkChange beginNetworkChange ({required bool online, required int timeoutMillis})",
+        "Future<BigInt> checkMutationSeq ()",
         "Future<BridgeAcademicClassroomsRefresh> academicClassroomsCached ({required BridgeOfflineCache cache, required int campus, required String date})",
         "Future<BridgeAcademicExamsRefresh> academicExamsCached ({required BridgeOfflineCache cache, required String term})",
         "Future<BridgeAcademicGradesOverviewRefresh> academicGradesOverviewCached ({required BridgeOfflineCache cache})",
@@ -973,6 +974,19 @@
         "Future<BridgeAcademicWeeksRefresh> academicWeeksCached ({required BridgeOfflineCache cache, required String term})",
         "Future<BridgeAccountScope> accountScope ()",
         "Future<BridgeAccountScope> setCampusPreference ({required BridgeCampusPreference preference})",
+        "Future<BridgeActionResult> bykcDeselectCourse ({required BridgeBykcCourseRequest request})",
+        "Future<BridgeActionResult> bykcSelectCourse ({required BridgeBykcCourseRequest request})",
+        "Future<BridgeActionResult> bykcSignCourse ({required BridgeBykcSignCourseRequest request})",
+        "Future<BridgeActionResult> cgyyCancelOrder ({required BridgeCgyyCancelOrderRequest request})",
+        "Future<BridgeActionResult> cgyySubmitReservation ({required BridgeCgyySubmitReservationRequest request})",
+        "Future<BridgeActionResult> evaluationSubmitCourses ({required BridgeEvaluationSubmitCoursesRequest request})",
+        "Future<BridgeActionResult> hangzhouCgyyCancelOrder ({required BridgeHangzhouCgyyCancelRequest request})",
+        "Future<BridgeActionResult> hangzhouCgyySubmitReservation ({required BridgeHangzhouCgyyReservationRequest request})",
+        "Future<BridgeActionResult> libbookCancelBooking ({required BridgeLibbookCancelBookingRequest request})",
+        "Future<BridgeActionResult> libbookReserve ({required BridgeLibbookReserveRequest request})",
+        "Future<BridgeActionResult> libraryLoanRenew ({required BridgeLibraryLoanRenewRequest request})",
+        "Future<BridgeActionResult> signinPerform ({required BridgeSigninPerformRequest request})",
+        "Future<BridgeActionResult> ygdkSubmit ({required BridgeYgdkSubmitRequest request})",
         "Future<BridgeAgendaSyncReport> createAgendaSyncConfirmed ({required BridgeAgendaSyncService service, required BridgeAgendaTime now, required BridgeAgendaSyncScope scope})",
         "Future<BridgeAgendaSyncReport> syncAgenda ({required BridgeAgendaSyncService service, required BridgeAgendaSyncAction action, required BridgeAgendaTime now})",
         "Future<BridgeBhpanCapabilities> bhpanCapabilities ()",
@@ -983,7 +997,10 @@
         "Future<BridgeBhpanPrepared> bhpanPrepareFastUpload ({required String parent, required String path, required String name, required BridgeBhpanTransfer transfer})",
         "Future<BridgeBhpanPrepared> bhpanPrepareUpload ({required String parent, required String path, required String name, required BridgeBhpanTransfer transfer})",
         "Future<BridgeBhpanReceipt> bhpanCommit ({required String handle})",
+        "Future<BridgeBhpanReceipt> bhpanUpload ({required String parent, required String path, required String name, required BridgeBhpanTransfer transfer})",
+        "Future<BridgeBhpanReceipt> bhpanWrite ({required BridgeBhpanWrite request})",
         "Future<BridgeBhpanSize> bhpanSize ({required String item})",
+        "Future<BridgeBootstrapSnapshot> activateAccount ({required String accountId, required String expectedIdentity, required List<int> cacheKey})",
         "Future<BridgeBykcCatalogRefresh> bykcCatalogCached ({required BridgeOfflineCache cache, required int page, required int size, required bool all})",
         "Future<BridgeBykcChosenRefresh> bykcChosenCached ({required BridgeOfflineCache cache})",
         "Future<BridgeBykcCoursesRefresh> bykcCoursesCached ({required BridgeOfflineCache cache, required int page, required int size, required bool all})",
@@ -991,7 +1008,6 @@
         "Future<BridgeBykcFullDetailRefresh> bykcFullDetailCached ({required BridgeOfflineCache cache, required PlatformInt64 courseId})",
         "Future<BridgeBykcProfileRefresh> bykcProfileCached ({required BridgeOfflineCache cache})",
         "Future<BridgeBykcStatisticsRefresh> bykcStatisticsCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeCachedWriteCommit> commitWriteCached ({required BridgeOfflineCache cache, required String intentId})",
         "Future<BridgeCallerPinnedCgyyOrder> cgyyOrderDetailOnRoute ({required BridgeConnectionMode route, required int id})",
         "Future<BridgeCallerPinnedCgyyOrders> cgyyOrdersOnRoute ({required BridgeConnectionMode route, required int page, required int size})",
         "Future<BridgeCallerPinnedCgyyOrders> hangzhouCgyyOrdersOnRoute ({required BridgeConnectionMode route, required int page, required int size})",
@@ -1007,7 +1023,7 @@
         "Future<BridgeCgyyOrdersRefresh> cgyyOrdersCached ({required BridgeOfflineCache cache, required int page, required int size})",
         "Future<BridgeCgyyPurposesRefresh> cgyyPurposesCached ({required BridgeOfflineCache cache})",
         "Future<BridgeCgyySitesRefresh> cgyySitesCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeCommandAttempt> executeCachedCommand ({required BridgeCommand command, required String expectedIdentity, required BridgeOfflineCache cache})",
+        "Future<BridgeCommandAttempt> executeCachedCommand ({required BridgeCommand command, required String expectedIdentity, required String accountId, required String configDir, required List<int> cacheKey, required bool requireCache})",
         "Future<BridgeCommandAttempt> executeCommand ({required BridgeCommand command, String? expectedIdentity})",
         "Future<BridgeCommandAttempt> executeCommandLogout ({required BridgeCommand command, required BridgeSharedAccount scope})",
         "Future<BridgeCommandLoginIdentity> takeCommandLoginIdentity ()",
@@ -1027,7 +1043,7 @@
         "Future<BridgeIhomeNoticeResult> ihomeNotice ({required PlatformInt64 id})",
         "Future<BridgeIhomeNoticesResult> ihomeNotices ()",
         "Future<BridgeIhomePageResult> ihomePage ({required BridgeIhomeQuery query})",
-        "Future<BridgeIhomeReactionResult> ihomeSetReaction ({required PlatformInt64 id, required BridgeIhomeReaction reaction, required bool enabled, required BridgeConnectionMode expectedRoute})",
+        "Future<BridgeIhomeReactionResult> ihomeSetReaction ({required PlatformInt64 id, required BridgeIhomeReaction reaction, required bool enabled})",
         "Future<BridgeInteractiveLoginCompletion> continueInteractiveLogin ({required BridgeInteractiveLogin login, required BridgeConnectionMode selectedRoute, required bool pinReadyRoute})",
         "Future<BridgeInteractiveLoginOutcome> loginQuietly ({required BridgeInteractiveLogin login, required String username, required String password})",
         "Future<BridgeInteractiveLoginOutcome> prepareInteractiveLogin ({required BridgeInteractiveLogin login})",
@@ -1053,19 +1069,9 @@
         "Future<BridgeLoginOutcome> login ({required String username, required String password})",
         "Future<BridgeLoginPreparation> prepareLogin ()",
         "Future<BridgeNetworkUsageResult> networkUsage ()",
-        "Future<BridgePinnedBykcChosen> bykcChosenCoursesOnRoute ({required BridgeConnectionMode route})",
-        "Future<BridgePinnedLibbookBookings> libbookBookingsOnRoute ({required BridgeConnectionMode route, required int page, required int limit})",
-        "Future<BridgePinnedLibraryLoans> currentLibraryLoansOnRoute ({required BridgeConnectionMode route})",
-        "Future<BridgePinnedSigninClasses> signinTodayOnRoute ({required BridgeConnectionMode route})",
         "Future<BridgePortalProfileResult> portalProfile ()",
         "Future<BridgePrintRecords> cloudPrintRecords ({required String begin, required String end, required BridgePrintRecordKind kind, required int page})",
         "Future<BridgeProfileRefresh> userInfoCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeRequiredSession> loginRequiredRoute ({required BridgeConnectionMode route, required String username, required String password})",
-        "Future<BridgeRequiredSession> loginRequiredRouteControlled ({required BridgeConnectionMode route, required String username, required String password, required BridgeRequiredRecoveryControl control})",
-        "Future<BridgeRequiredSession> recoverRequiredSession ({required BridgeRecoveryFeature feature})",
-        "Future<BridgeRequiredSession> recoverRequiredSessionControlled ({required BridgeRecoveryFeature feature, required BridgeRequiredRecoveryControl control})",
-        "Future<BridgeRouteSettings> routeSettings ()",
-        "Future<BridgeRouteSettings> setDefaultRoutePolicy ({required BridgeRoutePolicy policy})",
         "Future<BridgeRoutedBykcChosenCourses> bykcChosenCourses ()",
         "Future<BridgeRoutedBykcCourse> bykcCourseDetail ({required PlatformInt64 id})",
         "Future<BridgeRoutedBykcCourseCatalog> bykcCourseCatalog ({required int page, required int size, required bool all})",
@@ -1128,22 +1134,8 @@
         "Future<BridgeSpocScan> beginSpocOnline ({String? expectedIdentity})",
         "Future<BridgeSpocScan> beginSpocScan ({required BridgeOfflineCache cache})",
         "Future<BridgeSpocScanBatch> nextSpocScan ({required BridgeSpocScan task})",
+        "Future<BridgeSpocSubmitReceipt> spocSubmitAssignment ({required BridgeSpocSubmitAction action, required String path, required String name, required BridgeBhpanTransfer transfer})",
         "Future<BridgeTodayRefresh> scheduleTodayCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeWriteCommitResult> commitWrite ({required String intentId})",
-        "Future<BridgeWriteIntent> prepareBykcDeselectCourse ({required BridgeBykcCourseRequest request})",
-        "Future<BridgeWriteIntent> prepareBykcSelectCourse ({required BridgeBykcCourseRequest request})",
-        "Future<BridgeWriteIntent> prepareBykcSignCourse ({required BridgeBykcSignCourseRequest request})",
-        "Future<BridgeWriteIntent> prepareCgyyCancelOrder ({required BridgeCgyyCancelOrderRequest request})",
-        "Future<BridgeWriteIntent> prepareCgyySubmitReservation ({required BridgeCgyySubmitReservationRequest request})",
-        "Future<BridgeWriteIntent> prepareEvaluationSubmitCourses ({required BridgeEvaluationSubmitCoursesRequest request})",
-        "Future<BridgeWriteIntent> prepareHangzhouCgyyCancelOrder ({required BridgeHangzhouCgyyCancelRequest request})",
-        "Future<BridgeWriteIntent> prepareHangzhouCgyySubmitReservation ({required BridgeHangzhouCgyyReservationRequest request})",
-        "Future<BridgeWriteIntent> prepareLibbookCancelBooking ({required BridgeLibbookCancelBookingRequest request})",
-        "Future<BridgeWriteIntent> prepareLibbookReserve ({required BridgeLibbookReserveRequest request})",
-        "Future<BridgeWriteIntent> prepareLibraryLoanRenew ({required BridgeLibraryLoanRenewRequest request})",
-        "Future<BridgeWriteIntent> prepareSigninPerform ({required BridgeSigninPerformRequest request})",
-        "Future<BridgeWriteIntent> prepareSpocSubmitAssignment ({required BridgeSpocSubmitAction action, required String path, required String name, required BridgeBhpanTransfer transfer})",
-        "Future<BridgeWriteIntent> prepareYgdkSubmit ({required BridgeYgdkSubmitRequest request})",
         "Future<BridgeYgdkRecordsRefresh> ygdkRecordsCached ({required BridgeOfflineCache cache, required int page, required int size})",
         "Future<BridgeYgdkRecordsRefresh> ygdkRecordsForOverviewCached ({required BridgeOfflineCache cache, required BridgeConnectionMode route, required int classifyId, required int page, required int size})",
         "Future<List<BridgeBhpanShare>> bhpanShares ({String? item})",
@@ -1159,7 +1151,6 @@
         "Future<Uint8List> cloudPrintScan ({required String id})",
         "Future<Uint8List> cloudPrintScanPdf ({required List<String> ids})",
         "Future<bool> hasSavedSession ()",
-        "Future<int> beginReadRecoveryBatch ()",
         "Future<void> bhpanDiscard ({required String handle})",
         "Future<void> bhpanLogin ()",
         "Future<void> bindIbuaaTicketKey ({String? accountId, Uint8List? key})",
@@ -1169,17 +1160,18 @@
         "Future<void> cloudPrintScanPdfToFile ({required List<String> ids, required String outputPath})",
         "Future<void> cloudPrintScanToFile ({required String id, required String outputPath})",
         "Future<void> consumeCommandLoginIdentity ({required BridgeCommandLoginIdentity identity})",
-        "Future<void> discardWriteIntent ({required String intentId})",
         "Future<void> dispose ()",
-        "Future<void> endReadRecoveryBatch ({required int batch})",
         "Future<void> finishInteractiveLoginDiagnostics ({required BridgeInteractiveLogin login, required bool accepted})",
-        "Future<void> invalidateReadRecoveryBatch ()",
         "Future<void> logout ()",
         "Future<void> logoutWithSharedAccount ({required BridgeSharedAccount scope})",
         "Future<void> reauthenticateIbuaa ({required String username, required String password})",
         "Future<void> releaseRevokedSharedAccountForLogin ({required BridgeSharedAccount scope})",
         "Future<void> releaseSharedAccountForLogin ()",
+        "Future<void> resetNetworkRouting ()",
+        "Stream<BridgeEvent> subscribeEvents ()",
         "int contractVersion ()",
+        "static BridgeOpenAccountResult openAccount ({required String configDir, required String accountId, required String expectedIdentity, required List<int> cacheKey})",
+        "static BridgeOpenAccountResult openAccountWithAppService ({required String configDir, required BridgeAppService appService, required String accountId, required String expectedIdentity, required List<int> cacheKey})",
         "static BridgeScannedSigninQr parseSigninScanQr ({required String raw})",
         "static Future<BridgeClassroomSlideExportPlan> prepareClassroomSlideExport ({required List<String> urls, required String workDir})",
         "static Future<BridgeClassroomSlideExportPlan> prepareClassroomSlideExportWithProgress ({required List<String> urls, required String workDir, required BridgeClassroomSlideExportProgressHandle progress})",
@@ -1190,7 +1182,27 @@
         "static Future<String> decodeQrImage ({required List<int> bytes})",
         "void cancelInteractiveLogin ()",
         "void cancelNetworkReads ()",
-        "void endLocalSession ()"
+        "void declineL0BCredential ({required String requestId})",
+        "void endLocalSession ()",
+        "void onNetworkChanged ({required bool online})",
+        "void supplyL0BCredential ({required String requestId, required String password})"
+      ],
+      "abstract class BridgeOpenAccountResult implements RustOpaqueInterface": [
+        "BridgeBootstrapSnapshot get snapshot",
+        "BridgeClient get client",
+        "set client (BridgeClient client)",
+        "set snapshot (BridgeBootstrapSnapshot snapshot)"
+      ],
+      "class BridgeBootstrapSnapshot": [
+        "const new ({required this.todaySchedule, this.weekSchedule, required this.homeTodos, this.maskedProfile, this.displayProfile, this.campusProfile, required this.mutationSeq, required this.accountEpoch})",
+        "final BigInt accountEpoch",
+        "final BigInt mutationSeq",
+        "final BridgePortalProfile? campusProfile",
+        "final BridgeUserProfile? displayProfile",
+        "final BridgeUserProfile? maskedProfile",
+        "final BridgeWeeklySchedule? weekSchedule",
+        "final List<BridgeHomeTodoPreviewItem> homeTodos",
+        "final List<BridgeTodayClass> todaySchedule"
       ],
       "class BridgeError implements FrbException": [
         "const new ({this.authStage, this.authReason, this.diagnosticJson, required this.code, required this.kind, required this.retryable, required this.message, this.resolvedRoute, this.cacheFailure})",
@@ -1203,6 +1215,26 @@
         "final String? authStage",
         "final String? diagnosticJson",
         "final bool retryable"
+      ],
+      "class BridgeEvent": [
+        "const new ({required this.kind, this.resource, this.mutationSeq, this.batchFinal, this.requestId, this.reason, this.route, this.authenticated})",
+        "final BigInt? mutationSeq",
+        "final BridgeConnectionMode? route",
+        "final BridgeEventKind kind",
+        "final String? reason",
+        "final String? requestId",
+        "final String? resource",
+        "final bool? authenticated",
+        "final bool? batchFinal"
+      ],
+      "class BridgeHomeTodoPreviewItem": [
+        "const new ({required this.id, required this.title, this.subtitle, this.dueAt, required this.completed, required this.source})",
+        "final BridgeHomeTodoSource source",
+        "final String id",
+        "final String title",
+        "final String? dueAt",
+        "final String? subtitle",
+        "final bool completed"
       ],
       "class BridgeLoginOutcome": [
         "const new ({required this.readiness, required this.routes, this.profile})",
@@ -1278,8 +1310,6 @@
         "parseError",
         "internalError",
         "clientDisposed",
-        "confirmationRequired",
-        "intentExpired",
         "operationConflict",
         "outcomeUnknown",
         "unsupported",
@@ -1292,6 +1322,19 @@
         "upstream",
         "parse",
         "internal"
+      ],
+      "enum BridgeEventKind": [
+        "resourceUpdated",
+        "requestL0BCredential",
+        "authNeedsInteraction",
+        "sessionChanged",
+        "accountInvalidated"
+      ],
+      "enum BridgeHomeTodoSource": [
+        "user",
+        "spoc",
+        "judge",
+        "evaluation"
       ],
       "enum BridgeLoginReadiness": [
         "allReady",
@@ -1385,7 +1428,7 @@
         "Future<BridgeCommandResult> agendaOpenFailure ({required BridgeAgendaFailure failure})",
         "Future<BridgeCommandResult> executeAgenda ({required BridgeAgendaStore agenda, required BridgeSharedAccount scope})",
         "Future<BridgeCommandResult> executeAgendaSync ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeSharedAccount scope, required String configDir})",
-        "Future<BridgeCommandResult> executeCachedAgenda ({required BridgeAgendaStore agenda, required BridgeOfflineCache cache, required BridgeSharedAccount scope})",
+        "Future<BridgeCommandResult> executeCachedAgenda ({required BridgeAgendaStore agenda, required BridgeSharedAccount scope, required String configDir, required String accountId, required String expectedIdentity, required List<int> cacheKey})",
         "Future<BridgeCommandResult> fail ({required bool authentication})",
         "Future<BridgeCommandResult> failure ({required BridgeCommandFailure failure})",
         "Future<BridgeCommandResult?> earlyResult ()",
@@ -1396,16 +1439,11 @@
       ],
       "abstract class BridgeCommandAttempt implements RustOpaqueInterface": [
         "BridgeCommandResult get result",
-        "BridgeConnectionMode? get route",
-        "BridgeRecoveryFeature? get recoveryTarget",
-        "set recoveryTarget (BridgeRecoveryFeature? recoveryTarget)",
-        "set result (BridgeCommandResult result)",
-        "set route (BridgeConnectionMode? route)"
+        "set result (BridgeCommandResult result)"
       ],
       "abstract class BridgeCommandLoginIdentity implements RustOpaqueInterface": [],
       "abstract class BridgeCommandResult implements RustOpaqueInterface": [
         "Future<BridgeCommandDelivery> deliver ()",
-        "Future<BridgeCommandResult> recoveryFailed ({required BridgeCommandFailure failure})",
         "Future<BridgeCommandResult> registrationFailed ()",
         "Future<BridgeCommandResult> registrationSucceeded ()",
         "Future<bool> authenticationSucceeded ()"
@@ -1416,10 +1454,9 @@
         "final String prompt"
       ],
       "class BridgeCommandRequirements": [
-        "const new ({required this.class_, this.auth, this.configDirectory, required this.schoolCache, required this.agendaSync, required this.hasTransfer, this.recoveryTarget})",
+        "const new ({required this.class_, this.auth, this.configDirectory, required this.schoolCache, required this.agendaSync, required this.hasTransfer})",
         "final BridgeCommandAuth? auth",
         "final BridgeCommandClass class_",
-        "final BridgeRecoveryFeature? recoveryTarget",
         "final String? configDirectory",
         "final bool agendaSync",
         "final bool hasTransfer",
@@ -1871,13 +1908,11 @@
         "Future<BridgeGradeScoreBaseline?> updateGradeScoreBaseline ({required BridgeConnectionMode route, required BridgeGradeScoreBaseline latest, BridgeGradeScoreBaseline? legacy})",
         "Future<BridgeOfflineCache> withSharedAccount ({required BridgeSharedAccount scope})",
         "Future<List<BridgeCourseHubWeek>> courseHubSchedule ({required BridgeConnectionMode route, required String term})",
-        "Future<List<BridgeWriteReadbackHint>> writeReadbackHints ()",
         "Future<List<String>> readJudgeOverrides ({required String term})",
         "Future<void> activate ()",
         "Future<void> clear ()",
         "Future<void> close ()",
         "Future<void> deactivate ()",
-        "Future<void> dismissWriteReadback ({required String id})",
         "Future<void> setJudgeLink ({required String term, required String courseId, required bool linked})",
         "static Future<BridgeCacheRecovery> clearOrRebuild ({required String configDir, required String accountId, required String expectedIdentity, required List<int> key})",
         "static Future<BridgeCacheRecovery> clearOrRebuildShared ({required String configDir, required String accountId, required String expectedIdentity, required List<int> key, required BridgeSharedAccount scope})",
@@ -3131,26 +3166,6 @@
         "final String label",
         "final String start"
       ],
-      "class BridgePinnedBykcChosen": [
-        "const new ({required this.data, required this.pinnedRoute})",
-        "final BridgeConnectionMode pinnedRoute",
-        "final List<BridgeBykcChosenCourse> data"
-      ],
-      "class BridgePinnedLibbookBookings": [
-        "const new ({required this.data, required this.pinnedRoute})",
-        "final BridgeConnectionMode pinnedRoute",
-        "final BridgeLibBookBookingsPage data"
-      ],
-      "class BridgePinnedLibraryLoans": [
-        "const new ({required this.data, required this.pinnedRoute})",
-        "final BridgeConnectionMode pinnedRoute",
-        "final BridgeLibraryLoans data"
-      ],
-      "class BridgePinnedSigninClasses": [
-        "const new ({required this.data, required this.pinnedRoute})",
-        "final BridgeConnectionMode pinnedRoute",
-        "final List<BridgeSigninClass> data"
-      ],
       "class BridgeRoutedBykcChosenCourses": [
         "const new ({required this.data, required this.route})",
         "final BridgeRouteDecision route",
@@ -3775,42 +3790,6 @@
         "final String? fileName"
       ]
     },
-    "recovery.dart": {
-      "class BridgeRequiredSession": [
-        "const new ({required this.route, required this.profile})",
-        "final BridgeConnectionMode route",
-        "final BridgeUserProfile profile"
-      ],
-      "enum BridgeRecoveryFeature": [
-        "bhpan",
-        "user",
-        "portal",
-        "network",
-        "finance",
-        "ihome",
-        "schedule",
-        "exam",
-        "grades",
-        "classroom",
-        "spoc",
-        "judge",
-        "signin",
-        "bykc",
-        "libBook",
-        "library_",
-        "cgyy",
-        "ygdk",
-        "evaluation",
-        "connection",
-        "healthCloud"
-      ]
-    },
-    "recovery/control.dart": {
-      "abstract class BridgeRequiredRecoveryControl implements RustOpaqueInterface": [
-        "factory new ({required int timeoutMillis})",
-        "void cancel ()"
-      ]
-    },
     "schedule_import.dart": {
       "abstract class BridgeScheduleImportTask implements RustOpaqueInterface": [
         "void cancel ()"
@@ -3858,6 +3837,17 @@
       "int probeActiveTaskCount ()": []
     },
     "write.dart": {
+      "class BridgeActionResult": [
+        "const new ({required this.success, required this.message, this.resolvedRoute, this.cgyyReceipt, this.hangzhouReceipt, this.ygdkReceipt, this.evaluationResult, this.spocReceipt})",
+        "final BridgeCgyyReservationReceipt? cgyyReceipt",
+        "final BridgeConnectionMode? resolvedRoute",
+        "final BridgeEvaluationBatchResult? evaluationResult",
+        "final BridgeHangzhouCgyyReservationReceipt? hangzhouReceipt",
+        "final BridgeSpocSubmitReceipt? spocReceipt",
+        "final BridgeYgdkSubmitReceipt? ygdkReceipt",
+        "final String message",
+        "final bool success"
+      ],
       "class BridgeBykcCourseRequest": [
         "const new ({required this.courseId})",
         "final PlatformInt64 courseId"
@@ -3922,6 +3912,13 @@
         "final String reason",
         "final int orderId"
       ],
+      "class BridgeHangzhouCgyyReservationReceipt": [
+        "const new ({required this.orderId, required this.tradeNo, this.reservationStartDate, this.reservationEndDate})",
+        "final PlatformInt64 orderId",
+        "final String tradeNo",
+        "final String? reservationEndDate",
+        "final String? reservationStartDate"
+      ],
       "class BridgeHangzhouCgyyReservationRequest": [
         "const new ({required this.venueSiteId, required this.reservationDate, required this.selections, required this.phone, required this.challengeId, required this.sliderOffsetX, required this.tapX, required this.tapY})",
         "final List<BridgeCgyyReservationSelection> selections",
@@ -3952,12 +3949,6 @@
         "const new ({required this.loanId})",
         "final String loanId"
       ],
-      "class BridgeLibraryLoanRenewTarget": [
-        "const new ({required this.loanId, this.dueDate, this.renewTimes})",
-        "final String loanId",
-        "final String? dueDate",
-        "final int? renewTimes"
-      ],
       "class BridgePhotoUpload": [
         "const new ({required this.bytes, required this.fileName, required this.mimeType})",
         "final String fileName",
@@ -3967,30 +3958,6 @@
       "class BridgeSigninPerformRequest": [
         "const new ({required this.courseId})",
         "final String courseId"
-      ],
-      "class BridgeWriteCommitResult": [
-        "const new ({required this.operation, required this.success, required this.message, required this.outcomeUnknown, this.resolvedRoute, this.cgyyReceipt, this.ygdkReceipt, this.evaluationResult, this.spocReceipt})",
-        "final BridgeCgyyReservationReceipt? cgyyReceipt",
-        "final BridgeConnectionMode? resolvedRoute",
-        "final BridgeEvaluationBatchResult? evaluationResult",
-        "final BridgeSpocSubmitReceipt? spocReceipt",
-        "final BridgeWriteOperation operation",
-        "final BridgeYgdkSubmitReceipt? ygdkReceipt",
-        "final String message",
-        "final bool outcomeUnknown",
-        "final bool success"
-      ],
-      "class BridgeWriteIntent": [
-        "const new ({required this.intentId, required this.operation, required this.targetSummary, required this.resolvedRoute, required this.warnings, required this.expiresAt, required this.requestDigest, this.libraryLoanRenewTarget, this.spocSummary})",
-        "final BridgeConnectionMode resolvedRoute",
-        "final BridgeLibraryLoanRenewTarget? libraryLoanRenewTarget",
-        "final BridgeSpocSubmitSummary? spocSummary",
-        "final BridgeWriteOperation operation",
-        "final List<String> warnings",
-        "final PlatformInt64 expiresAt",
-        "final String intentId",
-        "final String requestDigest",
-        "final String targetSummary"
       ],
       "class BridgeYgdkSubmitReceipt": [
         "const new ({required this.recordId})",
@@ -4010,40 +3977,6 @@
         "failure",
         "outcomeUnknown",
         "unattempted"
-      ],
-      "enum BridgeWriteOperation": [
-        "bykcSelectCourse",
-        "bykcDeselectCourse",
-        "bykcSignCourse",
-        "signinPerform",
-        "libbookReserve",
-        "libbookCancelBooking",
-        "libraryLoanRenew",
-        "ygdkSubmit",
-        "cgyySubmitReservation",
-        "cgyyCancelOrder",
-        "evaluationSubmitCourses",
-        "spocSubmitAssignment",
-        "hangzhouCgyySubmitReservation",
-        "hangzhouCgyyCancelOrder"
-      ]
-    },
-    "write/cache.dart": {
-      "class BridgeCachedWriteCommit": [
-        "const new ({this.result, this.error, this.cacheError, this.readbackHintId})",
-        "final BridgeCacheFailure? cacheError",
-        "final BridgeError? error",
-        "final BridgeWriteCommitResult? result",
-        "final String? readbackHintId"
-      ]
-    },
-    "write/readback.dart": {
-      "class BridgeWriteReadbackHint": [
-        "const new ({required this.id, required this.operation, required this.route, required this.startedAt})",
-        "final BridgeConnectionMode route",
-        "final BridgeWriteOperation operation",
-        "final PlatformInt64 startedAt",
-        "final String id"
       ]
     },
     "write/signin.dart": {
@@ -4068,17 +4001,6 @@
         "final String fileId",
         "final String fileName",
         "final String? submittedAt"
-      ],
-      "class BridgeSpocSubmitSummary": [
-        "const new ({required this.title, required this.courseName, required this.fileName, required this.byteLen, this.dueTime, this.pastDue, this.lateSubmissionDeadline, this.submissionCount})",
-        "final BigInt byteLen",
-        "final String courseName",
-        "final String fileName",
-        "final String title",
-        "final String? dueTime",
-        "final String? lateSubmissionDeadline",
-        "final bool? pastDue",
-        "final int? submissionCount"
       ]
     }
   },

@@ -1,7 +1,5 @@
-use crate::api::client::{BridgeClient, BridgeConnectionMode, BridgeErrorCode};
+use crate::api::client::{BridgeClient, BridgeErrorCode};
 use crate::api::offline::BridgeOfflineCache;
-use crate::api::recovery::BridgeRecoveryFeature;
-use crate::api::write::{BridgeBykcCourseRequest, PendingEntry, PendingWrite};
 use ubaa_core::facade as core;
 use ubaa_test_support::{
     ExpectedRequest, FileSessionStore, GatewayProbe, HttpMethod, MockTransport, RouteConfig,
@@ -27,7 +25,7 @@ fn status() -> ExpectedRequest {
     )
 }
 #[tokio::test]
-async fn 导入批次释放共享锁_待确认写意图阻止后续读取且不被清除() {
+async fn 导入批次释放共享锁并取消不发起后续请求() {
     let root = std::env::temp_dir().join(format!("ubaa-bridge-import-{}", std::process::id()));
     let bridge = BridgeClient::open(root.to_string_lossy().into()).unwrap();
     let store = FileSessionStore::new(&root).unwrap();
@@ -57,7 +55,7 @@ async fn 导入批次释放共享锁_待确认写意图阻止后续读取且不�
         ),
         status(),
     ]);
-    *bridge.inner.lock().await = Some(
+    bridge.replace_core_for_test(
         core::UbaaClient::with_routing(
             transport.clone(),
             MockTransport::with_sso_checks([]),
@@ -84,29 +82,15 @@ async fn 导入批次释放共享锁_待确认写意图阻止后续读取且不�
     assert!(!value.finished);
     tokio::time::timeout(
         crate::TEST_HANG_TIMEOUT,
-        bridge.recover_required_session(BridgeRecoveryFeature::Schedule),
+        bridge
+            .current_client()
+            .unwrap()
+            .recover_required_session(core::ReadonlyFeature::Schedule),
     )
     .await
     .unwrap()
     .unwrap();
-    bridge.write_intents.lock().await.insert(
-        "synthetic".into(),
-        PendingEntry {
-            request: PendingWrite::BykcSelect(BridgeBykcCourseRequest { course_id: 1 }),
-            expires_at: i64::MAX,
-            resolved_route: BridgeConnectionMode::Direct,
-            resolution: crate::api::write::testing_resolution(BridgeConnectionMode::Direct),
-            conflict_key: "synthetic".into(),
-        },
-    );
     let before = transport.requests().unwrap().len();
-    assert_eq!(
-        bridge.next_schedule_import(&task).await.unwrap_err().code,
-        BridgeErrorCode::OperationConflict
-    );
-    assert_eq!(bridge.write_intents.lock().await.len(), 1);
-    assert_eq!(transport.requests().unwrap().len(), before);
-    bridge.write_intents.lock().await.clear();
     task.cancel();
     assert_eq!(
         bridge.next_schedule_import(&task).await.unwrap_err().code,

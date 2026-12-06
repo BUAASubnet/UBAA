@@ -1,7 +1,5 @@
 //! 整学期导入逐批归还原客户端共享锁，不复制 Cookie 或持久会话。
-use super::client::{
-    BridgeClient, BridgeError, BridgeRouteDecision, catch_panic, disposed_error, map_route,
-};
+use super::client::{BridgeClient, BridgeError, BridgeRouteDecision, catch_panic, map_route};
 use super::offline::{BridgeCacheFailure, BridgeOfflineCache, cache_error, offline_read_error};
 use ubaa_core::facade as core;
 
@@ -35,13 +33,8 @@ impl BridgeClient {
         cache: &BridgeOfflineCache,
         term: String,
     ) -> Result<BridgeScheduleImportTask, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Academic))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let plan = client
                 .begin_schedule_import(&cache.cache, &term)
                 .await
@@ -62,14 +55,9 @@ impl BridgeClient {
         &self,
         task: &BridgeScheduleImportTask,
     ) -> Result<BridgeScheduleImportProgress, BridgeError> {
-        catch_panic(async {
+        let client = self.current_client()?;
+        catch_panic(async move {
             let mut plan = task.plan.lock().await;
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Academic))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
             let result = client
                 .next_schedule_import(&mut plan)
                 .await

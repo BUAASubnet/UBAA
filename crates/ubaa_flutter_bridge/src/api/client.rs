@@ -1,20 +1,27 @@
-use std::collections::HashMap;
-use std::fmt;
-use std::future::Future;
-use std::panic::AssertUnwindSafe;
+use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, RwLock,
     atomic::{AtomicBool, Ordering},
 };
 
-use futures_util::FutureExt;
-use ubaa_core::facade::{
-    ConnectionMode, DualLoginPreparation, LoginOutcome, RouteLoginResult, RouteLoginState,
-    RoutePolicy, SafeError, UserProfile,
+use ubaa_core::facade::{CacheError, CacheKey, CacheLimits, OfflineRepository};
+use zeroize::Zeroizing;
+
+#[flutter_rust_bridge::frb(ignore)]
+pub(crate) mod events;
+#[flutter_rust_bridge::frb(ignore)]
+mod mappers;
+#[cfg(test)]
+mod tests;
+
+use events::EventPumpState;
+pub(crate) use mappers::{
+    catch_panic, disposed_error, map_login_outcome, map_profile, map_route, map_safe_error,
+    panic_error,
 };
-use ubaa_core::facade::{
-    ErrorCode, ErrorKind, NetworkState, RouteResolution, RoutedError, UbaaError,
-};
+use mappers::{map_bootstrap_snapshot, map_preparation};
+#[cfg(test)]
+pub(crate) use tests::InnerWriteHolder;
 
 /// FRB 合同版本。
 pub const BRIDGE_CONTRACT_VERSION: u32 = 104;
@@ -38,8 +45,6 @@ pub enum BridgeErrorCode {
     ParseError,
     InternalError,
     ClientDisposed,
-    ConfirmationRequired,
-    IntentExpired,
     OperationConflict,
     OutcomeUnknown,
     Unsupported,
@@ -72,171 +77,6 @@ pub struct BridgeError {
     pub resolved_route: Option<BridgeConnectionMode>,
     /// 与学校错误分列，不从message推断本地故障。
     pub cache_failure: Option<super::offline::BridgeCacheFailure>,
-}
-
-impl fmt::Debug for BridgeError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter
-            .debug_struct("BridgeError")
-            .field("code", &self.code)
-            .field("kind", &self.kind)
-            .field("retryable", &self.retryable)
-            .field("resolved_route", &self.resolved_route)
-            .finish_non_exhaustive()
-    }
-}
-
-impl fmt::Display for BridgeError {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        if self.code == BridgeErrorCode::BusinessRejected
-            && self
-                .diagnostic_json
-                .as_deref()
-                .and_then(ubaa_core::facade::ErrorDiagnostic::from_json)
-                .is_some_and(|diagnostic| {
-                    diagnostic.reason.as_deref() == Some("library_renew_rejected_with_message")
-                })
-        {
-            return formatter.write_str("学校未接受本次续借，请刷新后查看借阅记录");
-        }
-        self.message.fmt(formatter)
-    }
-}
-
-impl std::error::Error for BridgeError {}
-
-/// 本地拒绝的固定原因和真实调用位置，不读取展示文案。
-#[track_caller]
-pub(crate) fn local_diagnostic(stage: &'static str, reason: &'static str) -> Option<String> {
-    let at = std::panic::Location::caller();
-    ubaa_core::facade::ErrorDiagnostic {
-        source: format!("{}:{}", at.file().replace('\\', "/"), at.line()),
-        stage: Some(stage.into()),
-        reason: Some(reason.into()),
-        ..Default::default()
-    }
-    .to_json()
-}
-
-impl BridgeError {
-    #[track_caller]
-    pub(crate) fn local(
-        code: BridgeErrorCode,
-        kind: BridgeErrorKind,
-        retryable: bool,
-        message: impl Into<String>,
-    ) -> Self {
-        Self {
-            code,
-            kind,
-            retryable,
-            message: message.into(),
-            resolved_route: None,
-            cache_failure: None,
-            auth_stage: None,
-            auth_reason: None,
-            diagnostic_json: local_diagnostic(
-                "local",
-                match code {
-                    BridgeErrorCode::OperationConflict => "operation_conflict",
-                    BridgeErrorCode::ClientDisposed => "client_closed",
-                    BridgeErrorCode::CacheIdentityMismatch => "account_mismatch",
-                    BridgeErrorCode::InvalidInput => "invalid_input",
-                    BridgeErrorCode::AuthenticationRequired => "session_required",
-                    BridgeErrorCode::CaptchaRequired => "captcha_required",
-                    BridgeErrorCode::ConfirmationRequired => "confirmation_required",
-                    BridgeErrorCode::IntentExpired => "intent_expired",
-                    BridgeErrorCode::Unsupported => "unsupported_operation",
-                    BridgeErrorCode::OutcomeUnknown => "outcome_unknown",
-                    _ => "local_rejected",
-                },
-            ),
-        }
-    }
-
-    pub(crate) fn with_diagnostic(mut self, stage: &'static str, reason: &'static str) -> Self {
-        if let Some(mut diagnostic) = self
-            .diagnostic_json
-            .as_deref()
-            .and_then(ubaa_core::facade::ErrorDiagnostic::from_json)
-        {
-            diagnostic.stage = Some(stage.into());
-            diagnostic.reason = Some(reason.into());
-            self.diagnostic_json = diagnostic.to_json();
-        }
-        self
-    }
-
-    pub(crate) fn from_core(
-        error: UbaaError,
-        resolved_route: Option<BridgeConnectionMode>,
-    ) -> Self {
-        Self {
-            code: if error.is_client_closed() {
-                BridgeErrorCode::ClientDisposed
-            } else if error.is_captcha_required() {
-                BridgeErrorCode::CaptchaRequired
-            } else if error.is_shared_account_conflict() {
-                BridgeErrorCode::OperationConflict
-            } else {
-                error.code.into()
-            },
-            kind: error.kind.into(),
-            retryable: error.retryable,
-            auth_stage: error
-                .auth_diagnostic()
-                .map(|value| value.stage.wire_name().into()),
-            auth_reason: error
-                .auth_diagnostic()
-                .and_then(|value| value.reason)
-                .map(|value| value.wire_name().into()),
-            diagnostic_json: error.diagnostic().to_json(),
-            message: error.message,
-            resolved_route,
-            cache_failure: None,
-        }
-    }
-
-    pub(crate) fn from_routed(error: RoutedError) -> Self {
-        let route = error.resolution().map(|resolution| resolution.mode.into());
-        Self::from_core(error.error, route)
-    }
-}
-
-impl From<ErrorCode> for BridgeErrorCode {
-    fn from(code: ErrorCode) -> Self {
-        match code {
-            ErrorCode::InvalidInput => Self::InvalidInput,
-            ErrorCode::AuthenticationRequired => Self::AuthenticationRequired,
-            ErrorCode::InvalidCredentials => Self::InvalidCredentials,
-            ErrorCode::PasswordRiskConfirmationFailed => Self::PasswordRiskConfirmationFailed,
-            ErrorCode::PermissionDenied => Self::PermissionDenied,
-            ErrorCode::NetworkError => Self::NetworkError,
-            ErrorCode::Timeout => Self::Timeout,
-            ErrorCode::UpstreamUnavailable => Self::UpstreamUnavailable,
-            ErrorCode::BusinessUnavailable => Self::BusinessUnavailable,
-            ErrorCode::BusinessRejected => Self::BusinessRejected,
-            ErrorCode::Unsupported => Self::Unsupported,
-            ErrorCode::OutcomeUnknown => Self::OutcomeUnknown,
-            ErrorCode::UpdateRequired => Self::UpdateRequired,
-            ErrorCode::UpstreamChanged => Self::UpstreamChanged,
-            ErrorCode::ParseError => Self::ParseError,
-            ErrorCode::InternalError => Self::InternalError,
-        }
-    }
-}
-
-impl From<ErrorKind> for BridgeErrorKind {
-    fn from(kind: ErrorKind) -> Self {
-        match kind {
-            ErrorKind::Input => Self::Input,
-            ErrorKind::Authentication => Self::Authentication,
-            ErrorKind::Network => Self::Network,
-            ErrorKind::Upstream => Self::Upstream,
-            ErrorKind::Parse => Self::Parse,
-            ErrorKind::Internal => Self::Internal,
-        }
-    }
 }
 
 /// 当前连接路线。
@@ -348,59 +188,410 @@ pub struct BridgeRoutedUserProfile {
     pub route: BridgeRouteDecision,
 }
 
+/// 首页待办来源。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BridgeHomeTodoSource {
+    User,
+    Spoc,
+    Judge,
+    Evaluation,
+}
+
+/// 首页待办预览条目。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BridgeHomeTodoPreviewItem {
+    pub id: String,
+    pub title: String,
+    pub subtitle: Option<String>,
+    pub due_at: Option<String>,
+    pub completed: bool,
+    pub source: BridgeHomeTodoSource,
+}
+
+/// 启动同步加载的离线基线快照（零网络调用）。
+#[derive(Clone, Debug)]
+pub struct BridgeBootstrapSnapshot {
+    pub today_schedule: Vec<super::read::BridgeTodayClass>,
+    pub week_schedule: Option<super::read::BridgeWeeklySchedule>,
+    pub home_todos: Vec<BridgeHomeTodoPreviewItem>,
+    pub masked_profile: Option<BridgeUserProfile>,
+    pub display_profile: Option<BridgeUserProfile>,
+    pub campus_profile: Option<super::campus::BridgePortalProfile>,
+    pub mutation_seq: u64,
+    pub account_epoch: u64,
+}
+
+/// 账号启动结果，携带已绑定仓储的客户端与离线快照。
+pub struct BridgeOpenAccountResult {
+    pub client: BridgeClient,
+    pub snapshot: BridgeBootstrapSnapshot,
+}
+
+/// Core/Bridge 单向推送事件类型。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BridgeEventKind {
+    ResourceUpdated,
+    RequestL0bCredential,
+    AuthNeedsInteraction,
+    SessionChanged,
+    AccountInvalidated,
+}
+
+/// Core/Bridge 单向推送事件载荷。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BridgeEvent {
+    pub kind: BridgeEventKind,
+    pub resource: Option<String>,
+    pub mutation_seq: Option<u64>,
+    pub batch_final: Option<bool>,
+    pub request_id: Option<String>,
+    pub reason: Option<String>,
+    pub route: Option<BridgeConnectionMode>,
+    pub authenticated: Option<bool>,
+}
+
 /// FRB opaque client。内部 Core、Session 和路线 runtime 不对 Dart 可见。
+#[derive(Clone)]
 pub struct BridgeClient {
     pub(super) raw_diagnostics: ubaa_core::facade::RawDiagnostics,
     pub(crate) network_control: ubaa_core::facade::ClientNetworkControl,
     pub(super) close_control: ubaa_core::facade::ClientCloseControl,
-    pub(crate) inner: Arc<super::read_pool::ClientPool>,
+    pub(crate) config_dir: PathBuf,
+    pub(crate) inner: Arc<RwLock<Option<Arc<ubaa_core::facade::UbaaClient>>>>,
+    pub(crate) event_pump: Arc<EventPumpState>,
     pub(super) hangzhou_challenges: crate::hangzhou_challenge::ChallengeStore,
-    pub(crate) write_intents: tokio::sync::Mutex<HashMap<String, super::write::PendingEntry>>,
-    pub(crate) auth_control: RwLock<ubaa_core::facade::InteractiveLoginCancellation>,
-    pub(crate) is_disposed: AtomicBool,
-    pub(crate) bhpan_transfers: std::sync::Mutex<Vec<ubaa_core::facade::bhpan::BhpanTransfer>>,
+    pub(crate) auth_control: Arc<RwLock<ubaa_core::facade::InteractiveLoginCancellation>>,
+    pub(crate) is_disposed: Arc<AtomicBool>,
+    pub(crate) bhpan_transfers: Arc<std::sync::Mutex<Vec<ubaa_core::facade::bhpan::BhpanTransfer>>>,
 }
 
 impl BridgeClient {
-    /// 打开应用私有目录中的 Core client。
+    /// 打开应用私有目录中的 Core client（适用于登录前与受限存储启动）。
     ///
     /// # Errors
     /// 配置、会话、资源忙或组件故障返回不含原始材料的初始化分类。
-    #[allow(clippy::needless_pass_by_value)]
     pub fn open(
         config_dir: String,
     ) -> Result<Self, super::initialization::BridgeInitializationError> {
-        Ok(Self::from_core(super::initialization::open(&config_dir)?))
+        Self::open_inner(config_dir, None)
     }
 
     /// 绑定同一宿主的安装状态后打开学校客户端。
     ///
     /// # Errors
     /// 配置、会话或组件故障返回安全初始化错误。
-    #[allow(clippy::needless_pass_by_value)]
     pub fn open_with_app_service(
         config_dir: String,
         app_service: &super::app_service::BridgeAppService,
     ) -> Result<Self, super::initialization::BridgeInitializationError> {
-        let mut client = super::initialization::open(&config_dir)?;
-        client.bind_app_service(app_service.core());
-        Ok(Self::from_core(client))
+        Self::open_inner(config_dir, Some(app_service))
     }
 
-    pub(crate) fn from_core(client: ubaa_core::facade::UbaaClient) -> Self {
+    fn open_inner(
+        config_dir: String,
+        app_service: Option<&super::app_service::BridgeAppService>,
+    ) -> Result<Self, super::initialization::BridgeInitializationError> {
+        let client = super::initialization::open(&config_dir)?;
+        if let Some(service) = app_service {
+            client.bind_app_service(service.core());
+        }
+        Ok(Self::from_core_at(PathBuf::from(config_dir), client))
+    }
+
+    /// 打开已登录账号的客户端并同步加载 SQLite v9 离线基线与本地日程预览。
+    ///
+    /// # Errors
+    /// 密钥长度非法、账号未激活、存储损坏或配置非法时返回稳定初始化错误。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn open_account(
+        config_dir: String,
+        account_id: String,
+        expected_identity: String,
+        cache_key: Vec<u8>,
+    ) -> Result<BridgeOpenAccountResult, super::initialization::BridgeInitializationError> {
+        Self::open_account_inner(config_dir, None, &account_id, &expected_identity, cache_key)
+    }
+
+    /// 绑定应用服务后打开已登录账号的客户端并同步加载 SQLite v9 离线基线与本地日程预览。
+    ///
+    /// # Errors
+    /// 密钥长度非法、账号未激活、存储损坏或配置非法时返回稳定初始化错误。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn open_account_with_app_service(
+        config_dir: String,
+        app_service: &super::app_service::BridgeAppService,
+        account_id: String,
+        expected_identity: String,
+        cache_key: Vec<u8>,
+    ) -> Result<BridgeOpenAccountResult, super::initialization::BridgeInitializationError> {
+        Self::open_account_inner(
+            config_dir,
+            Some(app_service),
+            &account_id,
+            &expected_identity,
+            cache_key,
+        )
+    }
+
+    fn open_account_inner(
+        config_dir: String,
+        app_service: Option<&super::app_service::BridgeAppService>,
+        account_id: &str,
+        expected_identity: &str,
+        mut cache_key: Vec<u8>,
+    ) -> Result<BridgeOpenAccountResult, super::initialization::BridgeInitializationError> {
+        let bytes = <[u8; 32]>::try_from(cache_key.as_slice());
+        cache_key.fill(0);
+        let bytes = bytes
+            .map_err(|_| super::initialization::map_cache_init_error(CacheError::InvalidInput))?;
+        if expected_identity.trim().is_empty() || expected_identity.len() > 128 {
+            return Err(super::initialization::map_cache_init_error(
+                CacheError::InvalidInput,
+            ));
+        }
+        let repo = OfflineRepository::open(
+            Path::new(&config_dir),
+            account_id,
+            CacheKey::new(bytes),
+            CacheLimits::default(),
+        )
+        .map_err(super::initialization::map_cache_init_error)?;
+        let client = super::initialization::open(&config_dir)?;
+        if let Some(service) = app_service {
+            client.bind_app_service(service.core());
+        }
+        client.bind_sqlite_repository(repo);
+        let root = PathBuf::from(config_dir);
+        let snapshot = client
+            .load_bootstrap_snapshot(Some(&root), None)
+            .map_err(super::initialization::map_cache_init_error)?;
+        let snapshot = map_bootstrap_snapshot(snapshot);
+        let bridge = Self::from_core_at(root, client);
+        Ok(BridgeOpenAccountResult {
+            client: bridge,
+            snapshot,
+        })
+    }
+
+    /// 登录后激活或解锁当前客户端的加密账号库并加载离线基线快照。
+    ///
+    /// # Errors
+    /// 密钥非法、客户端已销毁或存储不可用时返回稳定错误。
+    pub async fn activate_account(
+        &self,
+        account_id: String,
+        expected_identity: String,
+        mut cache_key: Vec<u8>,
+    ) -> Result<BridgeBootstrapSnapshot, BridgeError> {
+        let bytes = <[u8; 32]>::try_from(cache_key.as_slice());
+        cache_key.fill(0);
+        let bytes = bytes.map_err(|_| super::offline::cache_error(CacheError::InvalidInput))?;
+        if expected_identity.trim().is_empty() || expected_identity.len() > 128 {
+            return Err(super::offline::cache_error(CacheError::InvalidInput));
+        }
+        let client = self.current_client()?;
+        let config_dir = self.config_dir.clone();
+        super::offline::local_task(move || {
+            let mut repo = OfflineRepository::open(
+                &config_dir,
+                &account_id,
+                CacheKey::new(bytes),
+                CacheLimits::default(),
+            )
+            .map_err(super::offline::cache_error)?;
+            repo.activate().map_err(super::offline::cache_error)?;
+            client.bind_sqlite_repository(repo);
+            let snapshot = client
+                .load_bootstrap_snapshot(Some(&config_dir), None)
+                .map_err(super::offline::cache_error)?;
+            Ok(map_bootstrap_snapshot(snapshot))
+        })
+        .await
+    }
+
+    pub(crate) fn from_core_at(config_dir: PathBuf, client: ubaa_core::facade::UbaaClient) -> Self {
         let raw_diagnostics = client.raw_diagnostics();
         raw_diagnostics.enable();
         Self {
             raw_diagnostics,
             network_control: client.network_control(),
             close_control: client.close_control(),
-            auth_control: RwLock::new(client.interactive_login_cancellation()),
-            is_disposed: AtomicBool::new(false),
-            bhpan_transfers: std::sync::Mutex::new(Vec::new()),
-            inner: Arc::new(super::read_pool::ClientPool::new(client)),
+            config_dir,
+            auth_control: Arc::new(RwLock::new(client.interactive_login_cancellation())),
+            is_disposed: Arc::new(AtomicBool::new(false)),
+            bhpan_transfers: Arc::new(std::sync::Mutex::new(Vec::new())),
+            inner: Arc::new(RwLock::new(Some(Arc::new(client)))),
+            event_pump: Arc::new(EventPumpState::default()),
             hangzhou_challenges: crate::hangzhou_challenge::ChallengeStore::new(),
-            write_intents: tokio::sync::Mutex::new(HashMap::new()),
         }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_core(client: ubaa_core::facade::UbaaClient) -> Self {
+        Self::from_core_at(std::env::temp_dir(), client)
+    }
+
+    pub(crate) fn current_client(&self) -> Result<Arc<ubaa_core::facade::UbaaClient>, BridgeError> {
+        if self.is_disposed.load(Ordering::SeqCst) {
+            return Err(disposed_error());
+        }
+        let guard = self
+            .inner
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.as_ref().map(Arc::clone).ok_or_else(disposed_error)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn replace_core_for_test(&self, client: ubaa_core::facade::UbaaClient) {
+        *self
+            .auth_control
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            client.interactive_login_cancellation();
+        *self
+            .inner
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(client));
+    }
+
+    #[cfg(test)]
+    pub(crate) fn hold_inner_write_for_test(&self) -> InnerWriteHolder {
+        let inner = Arc::clone(&self.inner);
+        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
+        let (release_tx, release_rx) = std::sync::mpsc::channel();
+        let thread = std::thread::spawn(move || {
+            let _guard = inner
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let _ = ready_tx.send(());
+            let _ = release_rx.recv();
+        });
+        ready_rx.recv().expect("hold_inner_write_for_test ready");
+        InnerWriteHolder {
+            release: Some(release_tx),
+            thread: Some(thread),
+        }
+    }
+
+    /// 订阅 Core 与本地账号状态单向推送事件流。
+    ///
+    /// # Errors
+    /// 客户端已销毁时返回 `ClientDisposed`。
+    pub async fn subscribe_events(
+        &self,
+        sink: crate::frb_generated::StreamSink<BridgeEvent>,
+    ) -> Result<(), BridgeError> {
+        let client = self.current_client()?;
+        self.event_pump.start(&client, sink).await;
+        Ok(())
+    }
+
+    /// 宿主响应 `BridgeEvent::RequestL0bCredential` 回填密码；密码移入 `Zeroizing<String>` 并在 SSO POST 后立即清零。
+    ///
+    /// # Errors
+    /// 请求编号非法、密码为空或客户端已销毁时返回稳定错误。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn supply_l0b_credential(
+        &self,
+        request_id: String,
+        mut password: String,
+    ) -> Result<(), BridgeError> {
+        let parsed = request_id.trim().parse::<u64>();
+        let secret = Zeroizing::new(std::mem::take(&mut password));
+        let Ok(id) = parsed else {
+            drop(secret);
+            return Err(BridgeError::local(
+                BridgeErrorCode::InvalidInput,
+                BridgeErrorKind::Input,
+                false,
+                "invalid l0b credential request id",
+            ));
+        };
+        if secret.is_empty() {
+            drop(secret);
+            return Err(BridgeError::local(
+                BridgeErrorCode::InvalidInput,
+                BridgeErrorKind::Input,
+                false,
+                "password must not be empty",
+            ));
+        }
+        let client = self.current_client()?;
+        let _ = client.supply_l0b_credential(id, secret);
+        Ok(())
+    }
+
+    /// 宿主拒绝或无法提供 L0b 凭据时立即唤醒等待中的认证分支。
+    ///
+    /// # Errors
+    /// 请求编号非法或客户端已销毁时返回稳定错误。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn decline_l0b_credential(&self, request_id: String) -> Result<(), BridgeError> {
+        let Ok(id) = request_id.trim().parse::<u64>() else {
+            return Err(BridgeError::local(
+                BridgeErrorCode::InvalidInput,
+                BridgeErrorKind::Input,
+                false,
+                "invalid l0b credential request id",
+            ));
+        };
+        let client = self.current_client()?;
+        let _ = client.decline_l0b_credential(id);
+        Ok(())
+    }
+
+    /// 读取当前账号 SQLite `control.mutation_seq`，供前台切回时同步跨进程 CLI 写入。
+    ///
+    /// # Errors
+    /// 客户端已销毁、未绑定仓储或账号已失效时返回稳定错误。
+    pub async fn check_mutation_seq(&self) -> Result<u64, BridgeError> {
+        let client = self.current_client()?;
+        let event_pump = Arc::clone(&self.event_pump);
+        super::offline::local_task(move || match client.check_mutation_seq() {
+            Ok(seq) => Ok(seq),
+            Err(error @ (CacheError::Inactive | CacheError::Superseded)) => {
+                event_pump.emit_local(BridgeEvent::account_invalidated(match error {
+                    CacheError::Inactive => "account_inactive".to_owned(),
+                    CacheError::Superseded => "account_superseded".to_owned(),
+                    CacheError::Unavailable
+                    | CacheError::InvalidInput
+                    | CacheError::Corrupt
+                    | CacheError::UnsupportedVersion
+                    | CacheError::Capacity
+                    | CacheError::Busy => "account_invalidated".to_owned(),
+                }));
+                Err(super::offline::cache_error(error))
+            }
+            Err(error) => Err(super::offline::cache_error(error)),
+        })
+        .await
+    }
+
+    /// 显式重置网络路由并重新探测校园网关（用于诊断排障操作）。
+    ///
+    /// # Errors
+    /// 客户端已销毁时返回 `ClientDisposed`。
+    pub async fn reset_network_routing(&self) -> Result<(), BridgeError> {
+        let client = self.current_client()?;
+        catch_panic(async move {
+            let _ = client.reset_network_routing().await;
+            Ok(())
+        })
+        .await
+    }
+
+    /// 宿主网络变化通知；仅在恢复联网时失效旧连接池并触发后台探针，不取消健康在途请求。
+    ///
+    /// # Errors
+    /// 客户端已销毁时返回 `ClientDisposed`。
+    #[flutter_rust_bridge::frb(sync)]
+    pub fn on_network_changed(&self, online: bool) -> Result<(), BridgeError> {
+        let client = self.current_client()?;
+        if online {
+            client.on_network_changed();
+        }
+        Ok(())
     }
 
     /// 用户主动分享完整诊断时读取默认遮蔽的 HTTP 记录，不用于遥测或普通错误展示。
@@ -440,12 +631,16 @@ impl BridgeClient {
         self.close_control.close();
         self.cancel_bhpan_transfers();
         self.cancel_interactive_login();
+        self.event_pump.stop();
         catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            *guard = None;
-            self.inner.clear_readers().await;
+            {
+                let mut guard = self
+                    .inner
+                    .write()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                *guard = None;
+            }
             self.hangzhou_challenges.clear();
-            self.write_intents.lock().await.clear();
             Ok(())
         })
         .await
@@ -459,12 +654,8 @@ impl BridgeClient {
     pub async fn prepare_login(&self) -> Result<BridgeLoginPreparation, BridgeError> {
         self.cancel_bhpan_transfers();
         self.cancel_interactive_login();
-        catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            Ok(map_preparation(client.prepare_login().await))
-        })
-        .await
+        let client = self.current_client()?;
+        catch_panic(async move { Ok(map_preparation(client.prepare_login().await)) }).await
     }
 
     /// 提交双路线账号密码。
@@ -488,9 +679,8 @@ impl BridgeClient {
             ));
         }
         let login = self.begin_interactive_login(username.clone())?;
-        catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let input = ubaa_core::facade::DualLoginInput {
                 username: username.trim().to_owned(),
                 password: ubaa_core::facade::SecretValue::new(password),
@@ -502,7 +692,6 @@ impl BridgeClient {
                 .map_err(|error| BridgeError::from_core(error, None));
             if result.is_ok() {
                 self.hangzhou_challenges.clear();
-                self.write_intents.lock().await.clear();
             }
             result
         })
@@ -514,10 +703,8 @@ impl BridgeClient {
     /// # Errors
     ///
     /// 客户端已销毁时返回安全错误。
-    pub async fn has_saved_session(&self) -> Result<bool, BridgeError> {
-        let guard = self.inner.read_primary().await;
-        let client = guard.as_ref().ok_or_else(disposed_error)?;
-        Ok(client.has_saved_session())
+    pub fn has_saved_session(&self) -> Result<bool, BridgeError> {
+        Ok(self.current_client()?.has_saved_session())
     }
 
     /// 校验本机持有的会话。
@@ -526,18 +713,14 @@ impl BridgeClient {
     /// 认证状态无法读取时返回安全错误。
     pub async fn auth_status(&self) -> Result<BridgeLoginOutcome, BridgeError> {
         self.cancel_interactive_login();
-        catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let result = client
                 .auth_status()
                 .await
                 .map(map_login_outcome)
                 .map_err(|error| BridgeError::from_core(error, None));
-            // auth_status 会刷新或清理持久化 Session 修订；旧确认意图不得
-            // 跨越该认证边界继续提交。
             self.hangzhou_challenges.clear();
-            self.write_intents.lock().await.clear();
             result
         })
         .await
@@ -549,12 +732,8 @@ impl BridgeClient {
     ///
     /// 客户端已销毁、未认证或 Core 读取资料失败时返回安全错误。
     pub async fn user_info(&self) -> Result<BridgeRoutedUserProfile, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Profile))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let result = client
                 .get_user_info()
                 .await
@@ -577,329 +756,120 @@ impl BridgeClient {
         self.end_local_session();
         self.cancel_bhpan_transfers();
         self.cancel_interactive_login();
-        catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let result = client
                 .logout()
                 .await
                 .map_err(|error| BridgeError::from_core(error, None));
+            client.unbind_repository();
             self.hangzhou_challenges.clear();
-            self.write_intents.lock().await.clear();
             result
         })
         .await
     }
 
-    /// 读取全局路线策略与已认证槽位。
-    ///
-    /// # Errors
-    ///
-    /// 客户端已销毁时返回安全错误。
-    pub async fn route_settings(&self) -> Result<BridgeRouteSettings, BridgeError> {
-        catch_panic(async {
-            let guard = self.inner.read_primary().await;
-            let client = guard.as_ref().ok_or_else(|| disposed_error())?;
-            Ok(BridgeRouteSettings {
-                default_policy: client.default_route_policy().into(),
-                active_routes: client.active_routes().into_iter().map(Into::into).collect(),
-            })
-        })
-        .await
-    }
-
-    /// 清除设置中的业务会话缓存和派生读组。
-    pub async fn clear_business_session_cache(&self) {
-        let guard = self.inner.lock().await;
-        if let Some(client) = guard.as_ref() {
+    /// 清除设置中的业务会话缓存。
+    pub fn clear_business_session_cache(&self) {
+        if let Ok(client) = self.current_client() {
             client.clear_business_session_cache();
             self.hangzhou_challenges.clear();
-            self.inner.clear_readers().await;
         }
     }
-
-    /// 等待在途操作收尾后保存全局策略、清除 feature override 并重开 Core client。
-    ///
-    /// # Errors
-    ///
-    /// 客户端已销毁、配置保存失败或重开失败时返回安全错误。
-    pub async fn set_default_route_policy(
-        &self,
-        policy: BridgeRoutePolicy,
-    ) -> Result<BridgeRouteSettings, BridgeError> {
-        self.cancel_network_reads();
-        self.cancel_bhpan_transfers();
-        self.cancel_interactive_login();
-        catch_panic(async {
-            let mut guard = self.inner.lock().await;
-            if self.is_disposed.load(Ordering::SeqCst) {
-                return Err(disposed_error());
-            }
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            client
-                .set_default_route_policy(policy.into())
-                .map_err(|error| BridgeError::from_core(error, None))?;
-            let reopened =
-                std::panic::catch_unwind(AssertUnwindSafe(|| client.reopen_for_route_policy()))
-                    .map_err(|_| panic_error())?
-                    .map_err(|error| BridgeError::from_core(error, None))?;
-            *self
-                .auth_control
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner) =
-                reopened.interactive_login_cancellation();
-            *guard = Some(reopened);
-            Box::pin(self.inner.clear_readers()).await;
-            self.hangzhou_challenges.clear();
-            self.write_intents.lock().await.clear();
-            let client = guard.as_ref().ok_or_else(|| disposed_error())?;
-            Ok(BridgeRouteSettings {
-                default_policy: client.default_route_policy().into(),
-                active_routes: client.active_routes().into_iter().map(Into::into).collect(),
-            })
-        })
-        .await
-    }
 }
 
-/// 将 Rust panic 归约为不含 panic 正文的稳定 bridge 错误。
-pub(crate) async fn catch_panic<T, F>(future: F) -> Result<T, BridgeError>
-where
-    F: Future<Output = Result<T, BridgeError>>,
-{
-    AssertUnwindSafe(future)
-        .catch_unwind()
-        .await
-        .unwrap_or_else(|_| Err(panic_error()))
-}
-
+/// 本地拒绝的固定原因和真实调用位置，不读取展示文案。
 #[track_caller]
-pub(crate) fn panic_error() -> BridgeError {
-    BridgeError::local(
-        BridgeErrorCode::InternalError,
-        BridgeErrorKind::Internal,
-        false,
-        "bridge operation failed internally",
-    )
-}
-
-#[track_caller]
-pub(crate) fn disposed_error() -> BridgeError {
-    BridgeError::local(
-        BridgeErrorCode::ClientDisposed,
-        BridgeErrorKind::Internal,
-        false,
-        "bridge client is disposed",
-    )
-}
-
-fn map_preparation(preparation: DualLoginPreparation) -> BridgeLoginPreparation {
-    BridgeLoginPreparation {
-        routes: preparation
-            .routes
-            .into_iter()
-            .map(map_route_login)
-            .collect(),
+pub(crate) fn local_diagnostic(stage: &'static str, reason: &'static str) -> Option<String> {
+    let at = std::panic::Location::caller();
+    ubaa_core::facade::ErrorDiagnostic {
+        source: format!("{}:{}", at.file().replace('\\', "/"), at.line()),
+        stage: Some(stage.into()),
+        reason: Some(reason.into()),
+        ..Default::default()
     }
+    .to_json()
 }
 
-pub(crate) fn map_login_outcome(outcome: LoginOutcome) -> BridgeLoginOutcome {
-    BridgeLoginOutcome {
-        readiness: match outcome.readiness {
-            ubaa_core::facade::LoginReadiness::AllReady => BridgeLoginReadiness::AllReady,
-            ubaa_core::facade::LoginReadiness::Partial => BridgeLoginReadiness::Partial,
-            ubaa_core::facade::LoginReadiness::NoneReady => BridgeLoginReadiness::NoneReady,
-        },
-        routes: outcome.routes.into_iter().map(map_route_login).collect(),
-        profile: outcome.profile.map(map_profile),
-    }
-}
-
-fn map_route_login(result: RouteLoginResult) -> BridgeRouteLoginResult {
-    BridgeRouteLoginResult {
-        route: result.route.into(),
-        state: match result.state {
-            RouteLoginState::Ready => BridgeRouteLoginState::Ready,
-            RouteLoginState::Failed => BridgeRouteLoginState::Failed,
-        },
-        error: result.error.map(map_safe_error),
-    }
-}
-
-pub(crate) fn map_safe_error(error: SafeError) -> BridgeSafeError {
-    BridgeSafeError {
-        diagnostic_json: error
-            .context
-            .as_ref()
-            .and_then(ubaa_core::facade::ErrorDiagnostic::to_json),
-        auth_stage: error.diagnostic.map(|value| value.stage.wire_name().into()),
-        auth_reason: error
-            .diagnostic
-            .and_then(|value| value.reason)
-            .map(|value| value.wire_name().into()),
-        code: error.code,
-        kind: error.kind,
-        retryable: error.retryable,
-        message: error.message,
-    }
-}
-
-pub(crate) fn map_profile(profile: UserProfile) -> BridgeUserProfile {
-    BridgeUserProfile {
-        username: profile.username,
-        name: profile.name,
-        school_id: profile.school_id,
-        email: profile.email,
-        phone: profile.phone,
-        id_card_type_name: profile.id_card_type_name,
-    }
-}
-
-pub(crate) fn map_route(resolution: RouteResolution) -> BridgeRouteDecision {
-    BridgeRouteDecision {
-        policy: resolution.policy.into(),
-        resolved_route: resolution.mode.into(),
-        network: resolution.diagnostic.network.into(),
-        initial_route: resolution.diagnostic.initial_route.into(),
-        used_fallback: resolution.diagnostic.used_fallback,
-    }
-}
-
-impl From<ConnectionMode> for BridgeConnectionMode {
-    fn from(mode: ConnectionMode) -> Self {
-        match mode {
-            ConnectionMode::Direct => Self::Direct,
-            ConnectionMode::WebVpn => Self::WebVpn,
+impl BridgeError {
+    #[track_caller]
+    pub(crate) fn local(
+        code: BridgeErrorCode,
+        kind: BridgeErrorKind,
+        retryable: bool,
+        message: impl Into<String>,
+    ) -> Self {
+        Self {
+            code,
+            kind,
+            retryable,
+            message: message.into(),
+            resolved_route: None,
+            cache_failure: None,
+            auth_stage: None,
+            auth_reason: None,
+            diagnostic_json: local_diagnostic(
+                "local",
+                match code {
+                    BridgeErrorCode::OperationConflict => "operation_conflict",
+                    BridgeErrorCode::ClientDisposed => "client_closed",
+                    BridgeErrorCode::CacheIdentityMismatch => "account_mismatch",
+                    BridgeErrorCode::InvalidInput => "invalid_input",
+                    BridgeErrorCode::AuthenticationRequired => "session_required",
+                    BridgeErrorCode::CaptchaRequired => "captcha_required",
+                    BridgeErrorCode::Unsupported => "unsupported_operation",
+                    BridgeErrorCode::OutcomeUnknown => "outcome_unknown",
+                    _ => "local_rejected",
+                },
+            ),
         }
     }
-}
 
-impl From<BridgeConnectionMode> for ConnectionMode {
-    fn from(mode: BridgeConnectionMode) -> Self {
-        match mode {
-            BridgeConnectionMode::Direct => Self::Direct,
-            BridgeConnectionMode::WebVpn => Self::WebVpn,
+    pub(crate) fn with_diagnostic(mut self, stage: &'static str, reason: &'static str) -> Self {
+        if let Some(mut diagnostic) = self
+            .diagnostic_json
+            .as_deref()
+            .and_then(ubaa_core::facade::ErrorDiagnostic::from_json)
+        {
+            diagnostic.stage = Some(stage.into());
+            diagnostic.reason = Some(reason.into());
+            self.diagnostic_json = diagnostic.to_json();
+        }
+        self
+    }
+
+    pub(crate) fn from_core(
+        error: ubaa_core::facade::UbaaError,
+        resolved_route: Option<BridgeConnectionMode>,
+    ) -> Self {
+        Self {
+            code: if error.is_client_closed() {
+                BridgeErrorCode::ClientDisposed
+            } else if error.is_captcha_required() {
+                BridgeErrorCode::CaptchaRequired
+            } else if error.is_shared_account_conflict() || error.is_session_conflict() {
+                BridgeErrorCode::OperationConflict
+            } else {
+                error.code.into()
+            },
+            kind: error.kind.into(),
+            retryable: error.retryable,
+            auth_stage: error
+                .auth_diagnostic()
+                .map(|value| value.stage.wire_name().into()),
+            auth_reason: error
+                .auth_diagnostic()
+                .and_then(|value| value.reason)
+                .map(|value| value.wire_name().into()),
+            diagnostic_json: error.diagnostic().to_json(),
+            message: error.message,
+            resolved_route,
+            cache_failure: None,
         }
     }
-}
 
-impl From<RoutePolicy> for BridgeRoutePolicy {
-    fn from(policy: RoutePolicy) -> Self {
-        match policy {
-            RoutePolicy::Auto => Self::Auto,
-            RoutePolicy::Direct => Self::Direct,
-            RoutePolicy::WebVpn => Self::WebVpn,
-        }
-    }
-}
-
-impl From<BridgeRoutePolicy> for RoutePolicy {
-    fn from(policy: BridgeRoutePolicy) -> Self {
-        match policy {
-            BridgeRoutePolicy::Auto => Self::Auto,
-            BridgeRoutePolicy::Direct => Self::Direct,
-            BridgeRoutePolicy::WebVpn => Self::WebVpn,
-        }
-    }
-}
-
-impl From<NetworkState> for BridgeNetworkState {
-    fn from(state: NetworkState) -> Self {
-        match state {
-            NetworkState::Campus => Self::Campus,
-            NetworkState::OffCampus => Self::OffCampus,
-            NetworkState::Unknown => Self::Unknown,
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{BridgeClient, BridgeError, BridgeErrorCode, catch_panic};
-
-    #[test]
-    fn 本地错误保留实际拒绝位置且不带异常正文() {
-        let error = BridgeError::local(
-            BridgeErrorCode::OperationConflict,
-            super::BridgeErrorKind::Input,
-            true,
-            "PRIVATE",
-        );
-        let other = BridgeError::local(
-            BridgeErrorCode::OperationConflict,
-            super::BridgeErrorKind::Input,
-            true,
-            "PRIVATE",
-        );
-        let first =
-            ubaa_core::facade::ErrorDiagnostic::from_json(error.diagnostic_json.as_ref().unwrap())
-                .unwrap();
-        let second =
-            ubaa_core::facade::ErrorDiagnostic::from_json(other.diagnostic_json.as_ref().unwrap())
-                .unwrap();
-        let expected_path = file!().replace('\\', "/");
-        assert_eq!(
-            first.source.rsplit_once(':').map(|(path, _)| path),
-            Some(expected_path.as_str())
-        );
-        assert_ne!(first.source, second.source);
-        assert!(!error.diagnostic_json.unwrap().contains("PRIVATE"));
-    }
-
-    #[tokio::test]
-    async fn panic_is_reduced_to_a_stable_internal_error_without_payload() {
-        let error = catch_panic(async {
-            panic!("sensitive panic payload");
-            #[allow(unreachable_code)]
-            Ok::<(), BridgeError>(())
-        })
-        .await
-        .expect_err("panic must become a typed bridge error");
-        assert_eq!(error.code, BridgeErrorCode::InternalError);
-        assert_eq!(error.message, "bridge operation failed internally");
-        assert!(!error.message.contains("sensitive"));
-    }
-
-    #[tokio::test]
-    async fn client_lifecycle_rejects_relative_paths_and_disposes_idempotently() {
-        let Err(error) = BridgeClient::open("relative-config".to_owned()) else {
-            panic!("relative paths must be rejected");
-        };
-        assert_eq!(error.code, BridgeErrorCode::InvalidInput);
-
-        let path = std::env::temp_dir().join(format!("ubaa-bridge-client-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&path);
-        let client = BridgeClient::open(path.to_string_lossy().into_owned()).expect("open client");
-        assert_eq!(client.contract_version(), super::BRIDGE_CONTRACT_VERSION);
-        client.dispose().await.expect("dispose client");
-        client.dispose().await.expect("dispose client twice");
-        let error = client.auth_status().await.expect_err("disposed client");
-        assert_eq!(error.code, BridgeErrorCode::ClientDisposed);
-        let _ = std::fs::remove_dir_all(path);
-    }
-
-    #[tokio::test]
-    async fn disposed_handle_stays_terminal_while_a_rebuilt_client_can_reopen() {
-        let path = std::env::temp_dir().join(format!(
-            "ubaa-bridge-reopen-{}-{:?}",
-            std::process::id(),
-            std::thread::current().id()
-        ));
-        let _ = std::fs::remove_dir_all(&path);
-        let config_dir = path.to_string_lossy().into_owned();
-        let old = BridgeClient::open(config_dir.clone()).expect("open old client");
-        old.dispose().await.expect("dispose old client");
-
-        let rebuilt = BridgeClient::open(config_dir).expect("reopen after isolate rebuild");
-        assert_eq!(rebuilt.contract_version(), super::BRIDGE_CONTRACT_VERSION);
-        assert_eq!(
-            old.route_settings()
-                .await
-                .expect_err("old handle stays terminal")
-                .code,
-            BridgeErrorCode::ClientDisposed
-        );
-        rebuilt.dispose().await.expect("dispose rebuilt client");
-        let _ = std::fs::remove_dir_all(path);
+    pub(crate) fn from_routed(error: ubaa_core::facade::RoutedError) -> Self {
+        let route = error.resolution().map(|resolution| resolution.mode.into());
+        Self::from_core(error.error, route)
     }
 }

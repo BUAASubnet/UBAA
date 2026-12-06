@@ -1,4 +1,5 @@
 use super::*;
+use crate::api::client::BridgeConnectionMode;
 use crate::api::read::BridgeJudgeAssignmentKey;
 
 #[tokio::test]
@@ -16,7 +17,7 @@ async fn 批量持久详情逐批让位且写意图不被清除_结果可离线�
         })
         .unwrap();
     let transport = online::scripted_transport();
-    *bridge.inner.lock().await = Some(
+    bridge.replace_core_for_test(
         core::UbaaClient::with_routing(
             transport.clone(),
             MockTransport::new([]),
@@ -44,7 +45,10 @@ async fn 批量持久详情逐批让位且写意图不被清除_结果可离线�
         .unwrap();
     tokio::time::timeout(
         crate::TEST_HANG_TIMEOUT,
-        bridge.recover_required_session(BridgeRecoveryFeature::Schedule),
+        bridge
+            .current_client()
+            .unwrap()
+            .recover_required_session(core::ReadonlyFeature::Schedule),
     )
     .await
     .unwrap()
@@ -52,25 +56,6 @@ async fn 批量持久详情逐批让位且写意图不被清除_结果可离线�
     let first = bridge.next_judge_details(&task).await.unwrap();
     assert_eq!(first.batch.kind, BridgeJudgeScanKind::Assignments);
     assert!(!first.batch.finished);
-    bridge.write_intents.lock().await.insert(
-        "synthetic".into(),
-        PendingEntry {
-            request: PendingWrite::BykcSelect(BridgeBykcCourseRequest { course_id: 1 }),
-            expires_at: i64::MAX,
-            resolved_route: BridgeConnectionMode::Direct,
-            resolution: crate::api::write::testing_resolution(BridgeConnectionMode::Direct),
-            conflict_key: "synthetic".into(),
-        },
-    );
-    let before = transport.requests().unwrap().len();
-    assert_eq!(
-        bridge.next_judge_details(&task).await.unwrap_err().code,
-        BridgeErrorCode::OperationConflict
-    );
-    assert!(bridge.begin_judge_details(&cache, vec![key]).await.is_err());
-    assert_eq!(bridge.write_intents.lock().await.len(), 1);
-    assert_eq!(before, transport.requests().unwrap().len());
-    bridge.write_intents.lock().await.clear();
     let last = bridge.next_judge_details(&task).await.unwrap();
     assert!(last.batch.finished && last.batch.complete);
     assert!(last.save_error.is_none());

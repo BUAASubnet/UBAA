@@ -24,6 +24,7 @@ tracing.workspace = true
 tracing-subscriber = { workspace = true, features = ["fmt"] }
 ubaa-core = { path = "../ubaa_core" }
 ubaa-command = { path = "../ubaa_command" }
+zeroize.workspace = true
 
 [target.'cfg(target_os = "android")'.dependencies]
 jni.workspace = true

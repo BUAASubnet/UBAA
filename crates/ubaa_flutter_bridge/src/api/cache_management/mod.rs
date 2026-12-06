@@ -130,7 +130,7 @@ mod tests {
             .is_err()
         );
         assert_eq!(std::fs::read(&path).unwrap(), b"synthetic-corrupt");
-        let guard = client.inner.lock().await;
+        let guard = client.hold_inner_write_for_test();
         // 全程持有网络锁；超时用于发现死锁，并为本地磁盘 I/O 保留时间。
         let value = tokio::time::timeout(
             crate::TEST_HANG_TIMEOUT,
@@ -166,7 +166,7 @@ mod tests {
         )
         .await
         .unwrap();
-        let guard = client.inner.lock().await;
+        let guard = client.hold_inner_write_for_test();
         // 全程持有网络锁；超时用于发现死锁，并为本地磁盘 I/O 保留时间。
         let value = tokio::time::timeout(crate::TEST_HANG_TIMEOUT, old.clear_and_reopen())
             .await

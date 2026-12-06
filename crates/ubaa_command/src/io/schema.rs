@@ -7,7 +7,7 @@ use serde::Serialize;
 use serde_json::Value;
 use ubaa_core::facade::{
     ConnectionMode, EvaluationBatchResult, LoginOutcome, LoginReadiness, RouteLoginState,
-    RoutePolicy, SafeError, UserProfile,
+    SafeError, UserProfile,
 };
 use ubaa_core::facade::{NetworkState, RouteResolution};
 use ubaa_core::facade::{Result as CoreResult, UbaaError};
@@ -16,7 +16,7 @@ use crate::io::error::{CliJsonError, output_invariant_error};
 use crate::io::input::internal_error;
 
 /// CLI 唯一支持的 JSON 架构版本。
-pub const CLI_JSON_SCHEMA_VERSION: u32 = 22;
+pub const CLI_JSON_SCHEMA_VERSION: u32 = 23;
 
 /// CLI JSON 元数据使用的封闭功能名称集合。
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -99,7 +99,6 @@ impl CliFeature {
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ResolvedRoutedJsonMeta {
-    route_policy: RoutePolicy,
     network_state: NetworkState,
     initial_route: ConnectionMode,
     resolved_route: ConnectionMode,
@@ -112,7 +111,6 @@ impl ResolvedRoutedJsonMeta {
     #[must_use]
     pub const fn from_resolution(feature: CliFeature, resolution: RouteResolution) -> Self {
         Self {
-            route_policy: resolution.policy,
             network_state: resolution.diagnostic.network,
             initial_route: resolution.diagnostic.initial_route,
             resolved_route: resolution.mode,
@@ -125,10 +123,6 @@ impl ResolvedRoutedJsonMeta {
     #[must_use]
     pub const fn explicit(feature: CliFeature, mode: ConnectionMode) -> Self {
         Self {
-            route_policy: match mode {
-                ConnectionMode::Direct => RoutePolicy::Direct,
-                ConnectionMode::WebVpn => RoutePolicy::WebVpn,
-            },
             network_state: NetworkState::Unknown,
             initial_route: mode,
             resolved_route: mode,
@@ -249,7 +243,6 @@ impl<T> fmt::Debug for RoutedJsonEnvelope<T> {
 #[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AggregateJsonMeta {
-    route_policy: RoutePolicy,
     resolved_routes: [ConnectionMode; 2],
     feature: CliFeature,
 }
@@ -257,9 +250,8 @@ pub struct AggregateJsonMeta {
 impl AggregateJsonMeta {
     /// 构造认证元数据，不接受调用方提供的路线。
     #[must_use]
-    pub const fn auth(route_policy: RoutePolicy) -> Self {
+    pub const fn auth() -> Self {
         Self {
-            route_policy,
             resolved_routes: [ConnectionMode::Direct, ConnectionMode::WebVpn],
             feature: CliFeature::Auth,
         }
@@ -284,17 +276,14 @@ impl AggregateJsonEnvelope<LoginOutcome> {
     /// # Errors
     ///
     /// 当路线对不是 Direct、`WebVPN` 顺序时返回内部错误。
-    pub fn auth_success(
-        outcome: LoginOutcome,
-        route_policy: RoutePolicy,
-    ) -> Result<Self, UbaaError> {
+    pub fn auth_success(outcome: LoginOutcome) -> Result<Self, UbaaError> {
         validate_auth_outcome(&outcome, true)?;
         Ok(Self {
             schema_version: CLI_JSON_SCHEMA_VERSION,
             ok: true,
             data: outcome,
             error: None,
-            meta: AggregateJsonMeta::auth(route_policy),
+            meta: AggregateJsonMeta::auth(),
         })
     }
 
@@ -303,11 +292,7 @@ impl AggregateJsonEnvelope<LoginOutcome> {
     /// # Errors
     ///
     /// 当路线对或安全错误投影无效时返回内部错误。
-    pub fn auth_failure(
-        outcome: LoginOutcome,
-        error: SafeError,
-        route_policy: RoutePolicy,
-    ) -> Result<Self, UbaaError> {
+    pub fn auth_failure(outcome: LoginOutcome, error: SafeError) -> Result<Self, UbaaError> {
         validate_auth_outcome(&outcome, false)?;
         let error = CliJsonError::try_from_safe(error)?;
         Ok(Self {
@@ -315,7 +300,7 @@ impl AggregateJsonEnvelope<LoginOutcome> {
             ok: false,
             data: outcome,
             error: Some(error),
-            meta: AggregateJsonMeta::auth(route_policy),
+            meta: AggregateJsonMeta::auth(),
         })
     }
 }
@@ -384,13 +369,13 @@ impl Default for AggregateLogoutData {
 impl AggregateJsonEnvelope<AggregateLogoutData> {
     /// 为两个会话槽位构造成功的聚合注销响应。
     #[must_use]
-    pub const fn logout_success(route_policy: RoutePolicy) -> Self {
+    pub const fn logout_success() -> Self {
         Self {
             schema_version: CLI_JSON_SCHEMA_VERSION,
             ok: true,
             data: AggregateLogoutData::new(),
             error: None,
-            meta: AggregateJsonMeta::auth(route_policy),
+            meta: AggregateJsonMeta::auth(),
         }
     }
 }

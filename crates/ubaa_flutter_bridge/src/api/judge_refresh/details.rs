@@ -1,7 +1,7 @@
 //! 批量详情逐项发布，复用原客户端与取消规则。
 use super::{
     BridgeClient, BridgeError, BridgeJudgeAssignmentKey, BridgeJudgeProgress, BridgeOfflineCache,
-    catch_panic, core, disposed_error, map_judge_summaries, map_scan_batch, offline_read_error,
+    catch_panic, core, map_judge_summaries, map_scan_batch, offline_read_error,
 };
 
 pub struct BridgeJudgeDetailsTask {
@@ -25,13 +25,8 @@ impl BridgeClient {
         cache: &BridgeOfflineCache,
         keys: Vec<BridgeJudgeAssignmentKey>,
     ) -> Result<BridgeJudgeDetailsTask, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Judge))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let plan = client
                 .begin_judge_details(
                     &cache.cache,
@@ -60,14 +55,9 @@ impl BridgeClient {
         &self,
         task: &BridgeJudgeDetailsTask,
     ) -> Result<BridgeJudgeProgress, BridgeError> {
-        catch_panic(async {
+        let client = self.current_client()?;
+        catch_panic(async move {
             let mut plan = task.plan.lock().await;
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Judge))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
             let value = client
                 .next_judge_details(&mut plan)
                 .await

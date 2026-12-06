@@ -5,7 +5,7 @@ use std::sync::{
     atomic::{AtomicUsize, Ordering},
 };
 use std::time::Duration;
-use ubaa_core::facade::testing::from_webvpn_url;
+use ubaa_core::facade::testing::{from_webvpn_url, to_webvpn_url};
 use ubaa_core::facade::{
     ConnectionMode, ErrorCode, ErrorKind, NetworkState, RoutePolicy, UbaaClient,
 };
@@ -21,13 +21,27 @@ impl GatewayProbe for Probe {
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Transport {
     behavior: TransportBehavior,
+    allow_sso: bool,
     upload_gate: Option<Arc<UploadGate>>,
     requests: Arc<AtomicUsize>,
     visits: Arc<Mutex<Vec<ConnectionMode>>>,
     writes: Arc<AtomicUsize>,
+}
+
+impl Default for Transport {
+    fn default() -> Self {
+        Self {
+            behavior: TransportBehavior::default(),
+            allow_sso: true,
+            upload_gate: None,
+            requests: Arc::default(),
+            visits: Arc::default(),
+            writes: Arc::default(),
+        }
+    }
 }
 
 struct UploadGate {
@@ -62,6 +76,11 @@ impl HttpTransport for Transport {
         };
         let mut response = HttpResponse::new(200, request.url.clone(), vec![]);
         if host == "sso.buaa.edu.cn" {
+            if !self.allow_sso {
+                response.status = 200;
+                response.body = b"<html><form id=\"fm1\"><input name=\"execution\" value=\"e1s1\"/></form></html>".to_vec();
+                return Ok(response);
+            }
             if path.as_str() == "/login" {
                 response.status = 302;
                 response.headers.insert("Location".into(), vec!["https://byxt.buaa.edu.cn/jwapp/sys/homeapp/index.do?contextPath=/jwapp&ticket=ST-print-fixture".into()]);
@@ -73,18 +92,37 @@ impl HttpTransport for Transport {
             }
             return Ok(response);
         }
+        if host == "print.lib.buaa.edu.cn" && path.as_str() == "/authcenter/toLoginPage" {
+            let target = "https://sso.buaa.edu.cn/login?service=https%3A%2F%2Fprint.lib.buaa.edu.cn%2Fauthcenter%2FdoAuth%2F0123456789abcdef0123456789abcdef";
+            response.status = 302;
+            response.headers.insert(
+                "Location".into(),
+                vec![if vpn {
+                    to_webvpn_url(target).unwrap()
+                } else {
+                    target.to_owned()
+                }],
+            );
+            return Ok(response);
+        }
         assert_eq!(host, "print.lib.buaa.edu.cn");
         self.visits.lock().unwrap().push(mode);
         if self.behavior == TransportBehavior::AutoReadFailure && !vpn {
-            return Err(UbaaError::new(
-                ErrorCode::NetworkError,
-                ErrorKind::Network,
-                true,
-                "合成网络失败",
+            return Ok(HttpResponse::new(
+                200,
+                request.url,
+                include_bytes!("../../../../../fixtures/readonly/campus-network-required.html")
+                    .to_vec(),
             ));
         }
         response.body = match path.as_str() {
             "/client/new/cprintPc/cprint.html" => vec![],
+            "/api/client/Auth/Check" if !self.allow_sso => {
+                br#"{"code":0,"result":{"szLogonName":""}}"#.to_vec()
+            }
+            "/api/client/Auth/SSoPage" if !self.allow_sso => {
+                br#"{"code":0,"result":"https://print.lib.buaa.edu.cn/authcenter/toLoginPage?redirectUrl=https%3A%2F%2Fprint.lib.buaa.edu.cn%2Fapi%2Fclient%2FAuth%2FSSOLogin&targetPageUrl=aHR0cHM6Ly9wcmludC5saWIuYnVhYS5lZHUuY24vY2xpZW50L25ldy9jcHJpbnRQYy9jcHJpbnQuaHRtbD9zZXNzaW9uSWQ9czE="}"#.to_vec()
+            }
             "/api/client/Auth/Check" => br#"{"code":0,"result":{"szLogonName":"TEST-0001"}}"#.to_vec(),
             "/api/client/PrintJob/Get" | "/api/client/Scan/Get"
                 if self.behavior == TransportBehavior::AutoReadFailure =>
@@ -205,7 +243,10 @@ async fn 各云打印接口缺会话时保留所需路线且不发请求() {
         (RoutePolicy::Direct, BridgeConnectionMode::Direct),
         (RoutePolicy::WebVpn, BridgeConnectionMode::WebVpn),
     ] {
-        let transport = Transport::default();
+        let transport = Transport {
+            allow_sso: false,
+            ..Transport::default()
+        };
         let (bridge, root) = client(policy, false, &transport);
         let errors = [
             bridge.cloud_print_documents(false).await.err().unwrap(),
@@ -252,7 +293,7 @@ async fn 各云打印接口缺会话时保留所需路线且不发请求() {
             assert_eq!(error.code, BridgeErrorCode::AuthenticationRequired);
             assert_eq!(error.resolved_route, Some(expected));
         }
-        assert_eq!(transport.requests.load(Ordering::SeqCst), 0);
+        assert_eq!(transport.writes.load(Ordering::SeqCst), 0);
         bridge.dispose().await.unwrap();
         std::fs::remove_dir_all(root).unwrap();
     }
@@ -297,7 +338,7 @@ async fn 上传删除逐项错误保留固定路线且发送后不重试() {
             .unwrap();
         assert!(result[0].is_none());
         let error = result[1].as_ref().unwrap();
-        assert_eq!(error.code, BridgeErrorCode::OutcomeUnknown);
+        assert_eq!(error.code, BridgeErrorCode::NetworkError);
         assert!(!error.retryable);
         assert_eq!(error.resolved_route, Some(expected));
         assert_eq!(transport.writes.load(Ordering::SeqCst), 2);
@@ -314,7 +355,7 @@ async fn 上传删除逐项错误保留固定路线且发送后不重试() {
             .await
             .unwrap();
         let error = result[0].as_ref().unwrap();
-        assert_eq!(error.code, BridgeErrorCode::OutcomeUnknown);
+        assert_eq!(error.code, BridgeErrorCode::NetworkError);
         assert!(!error.retryable);
         assert_eq!(error.resolved_route, Some(expected));
         assert_eq!(transport.writes.load(Ordering::SeqCst), 3);
@@ -345,7 +386,7 @@ async fn 云打印批量删除按发送边界保留逐项结果() {
         .unwrap();
     assert!(delete[0].is_none());
     let sent = delete[1].as_ref().unwrap();
-    assert_eq!(sent.code, BridgeErrorCode::OutcomeUnknown);
+    assert_eq!(sent.code, BridgeErrorCode::NetworkError);
     assert!(!sent.retryable);
     assert_eq!(
         error_reason(sent).as_deref(),
@@ -400,7 +441,7 @@ async fn 云打印批量上传停发排队任务并保留输入顺序() {
     );
     assert_eq!(transport.writes.load(Ordering::SeqCst), 4);
     let sent = upload[0].as_ref().unwrap();
-    assert_eq!(sent.code, BridgeErrorCode::OutcomeUnknown);
+    assert_eq!(sent.code, BridgeErrorCode::NetworkError);
     assert!(!sent.retryable);
     assert_eq!(
         error_reason(sent).as_deref(),

@@ -1,7 +1,6 @@
 //! 阳光记录缓存以分类与分页定位，照片只跨边界传递数量。
 use super::client::{
-    BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic,
-    disposed_error, map_route,
+    BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic, map_route,
 };
 use super::offline::{
     BridgeCacheFailure, BridgeOfflineCache, cache_error, local_task, offline_read_error,
@@ -152,13 +151,8 @@ impl BridgeClient {
         page: i32,
         size: i32,
     ) -> Result<BridgeYgdkRecordsRefresh, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Ygdk))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .refresh_cached_ygdk_records(&cache.cache, page, size)
                 .await
@@ -182,13 +176,8 @@ impl BridgeClient {
         page: i32,
         size: i32,
     ) -> Result<BridgeYgdkRecordsRefresh, BridgeError> {
-        catch_panic(async {
-            let mut guard = self
-                .inner
-                .read(Some(crate::api::read_pool::ReadGroup::Ygdk))
-                .await?;
-            let client = guard.as_mut().ok_or_else(|| disposed_error())?;
-            self.ensure_recovery_allowed().await?;
+        let client = self.current_client()?;
+        catch_panic(async move {
             let value = client
                 .refresh_cached_ygdk_records_for_overview(
                     &cache.cache,
@@ -209,7 +198,6 @@ impl BridgeClient {
 }
 #[cfg(test)]
 mod tests {
-    use crate::api::write::{BridgeBykcCourseRequest, PendingEntry, PendingWrite};
     use crate::api::{client::*, offline::BridgeOfflineCache};
     use ubaa_core::facade as core;
     fn seed(root: &std::path::Path, account: &str) {
@@ -282,69 +270,43 @@ mod tests {
         )
         .await
         .unwrap();
-        let guard = client.inner.lock().await;
-        let record = tokio::time::timeout(
-            crate::TEST_HANG_TIMEOUT,
-            cache.read_ygdk_records(BridgeConnectionMode::Direct, 2, 2, 5),
-        )
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-        assert_eq!(record.fetched_at, 100);
-        assert_eq!(record.data.content[0].image_count, 2);
-        assert_eq!(
-            cache
-                .read_ygdk_records_selection(BridgeConnectionMode::Direct)
-                .await
-                .unwrap()
-                .unwrap()
-                .data
-                .classify_id,
-            2
-        );
-        assert!(
-            cache
-                .read_ygdk_records(BridgeConnectionMode::Direct, 1, 2, 5)
-                .await
-                .unwrap()
-                .is_none()
-        );
-        assert!(
-            cache
-                .read_ygdk_records(BridgeConnectionMode::WebVpn, 2, 2, 5)
-                .await
-                .unwrap()
-                .is_some()
-        );
-        drop(guard);
-        client.write_intents.lock().await.insert(
-            "synthetic".into(),
-            PendingEntry {
-                request: PendingWrite::BykcSelect(BridgeBykcCourseRequest { course_id: 1 }),
-                expires_at: i64::MAX,
-                resolved_route: BridgeConnectionMode::Direct,
-                resolution: crate::api::write::testing_resolution(BridgeConnectionMode::Direct),
-                conflict_key: "synthetic".into(),
-            },
-        );
-        assert_eq!(
-            client
-                .ygdk_records_cached(&cache, 1, 20)
-                .await
-                .unwrap_err()
-                .code,
-            BridgeErrorCode::OperationConflict
-        );
-        assert_eq!(
-            client
-                .ygdk_records_for_overview_cached(&cache, BridgeConnectionMode::Direct, 2, 1, 20)
-                .await
-                .unwrap_err()
-                .code,
-            BridgeErrorCode::OperationConflict
-        );
-        assert_eq!(client.write_intents.lock().await.len(), 1);
+        {
+            let _held = client.hold_inner_write_for_test();
+            let record = tokio::time::timeout(
+                crate::TEST_HANG_TIMEOUT,
+                cache.read_ygdk_records(BridgeConnectionMode::Direct, 2, 2, 5),
+            )
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+            assert_eq!(record.fetched_at, 100);
+            assert_eq!(record.data.content[0].image_count, 2);
+            assert_eq!(
+                cache
+                    .read_ygdk_records_selection(BridgeConnectionMode::Direct)
+                    .await
+                    .unwrap()
+                    .unwrap()
+                    .data
+                    .classify_id,
+                2
+            );
+            assert!(
+                cache
+                    .read_ygdk_records(BridgeConnectionMode::Direct, 1, 2, 5)
+                    .await
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(
+                cache
+                    .read_ygdk_records(BridgeConnectionMode::WebVpn, 2, 2, 5)
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
+        }
         cache.deactivate().await.unwrap();
         assert_eq!(
             cache

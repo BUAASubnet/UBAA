@@ -30,11 +30,7 @@ struct EvaluationBackend {
     route: Option<ConnectionMode>,
     read_calls: usize,
     submit_calls: usize,
-    readback_calls: usize,
-    readback_routes: Vec<ConnectionMode>,
     submitted: Option<EvaluationSubmitCoursesRequest>,
-    expected_submit_route: Option<ConnectionMode>,
-    readback_fails: bool,
     commit_auth_fails: bool,
 }
 
@@ -51,42 +47,23 @@ impl RoutedCliBackend for EvaluationBackend {
         })
     }
 
-    async fn evaluation_submit_courses_if_route_matches(
+    async fn evaluation_submit_courses(
         &mut self,
         request: EvaluationSubmitCoursesRequest,
-        expected_route: ConnectionMode,
     ) -> RoutedResult<EvaluationBatchResult> {
         self.submit_calls += 1;
         self.submitted = Some(request.clone());
-        self.expected_submit_route = Some(expected_route);
+        let route = self.route.unwrap_or(ConnectionMode::Direct);
         if self.commit_auth_fails {
             return Err(ubaa_core::facade::RoutedError {
                 error: authentication_required(),
-                resolution: Some(resolution(expected_route)),
+                resolution: Some(resolution(route)),
             });
         }
         Ok(Routed {
             data: batch(self.batch, &request.targets),
-            resolution: resolution(expected_route),
+            resolution: resolution(route),
         })
-    }
-
-    async fn evaluation_all_on_route(
-        &mut self,
-        route: ConnectionMode,
-    ) -> Result<EvaluationCoursesResponse> {
-        self.readback_calls += 1;
-        self.readback_routes.push(route);
-        if self.readback_fails {
-            Err(UbaaError::new(
-                ErrorCode::UpstreamUnavailable,
-                ErrorKind::Upstream,
-                false,
-                "fixture readback unavailable",
-            ))
-        } else {
-            Ok(response(self.courses.clone()))
-        }
     }
 
     async fn ihome_page(&mut self, _query: IhomeQuery) -> RoutedResult<IhomePage> {
