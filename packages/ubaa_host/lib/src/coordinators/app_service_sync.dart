@@ -18,6 +18,7 @@ final class HostAppServiceSync {
     required bool Function() isBackgrounded,
     required VoidCallback onChanged,
     Future<void> Function({required bool force})? onRefreshBootstrap,
+    void Function(AppServiceView view)? onViewUpdated,
     AppBootstrapBackend? appService,
   }) : _preferences = preferences,
        _navigatorKey = navigatorKey,
@@ -25,6 +26,7 @@ final class HostAppServiceSync {
        _isBackgrounded = isBackgrounded,
        _onChanged = onChanged,
        _onRefreshBootstrap = onRefreshBootstrap,
+       _onViewUpdated = onViewUpdated,
        _appService = appService;
 
   static const _interval = Duration(minutes: 30);
@@ -35,6 +37,7 @@ final class HostAppServiceSync {
   final bool Function() _isBackgrounded;
   final VoidCallback _onChanged;
   final Future<void> Function({required bool force})? _onRefreshBootstrap;
+  final void Function(AppServiceView view)? _onViewUpdated;
   final AppBootstrapBackend? _appService;
 
   Timer? _timer;
@@ -125,7 +128,10 @@ final class HostAppServiceSync {
       if (_isDisposed() || !current.available) return;
       if (current.consent == AppServiceConsent.unasked ||
           current.consent == AppServiceConsent.reconsentRequired) {
-        await service.agreeAppService();
+        final agreed = await service.agreeAppService();
+        if (!_isDisposed()) _onViewUpdated?.call(agreed);
+      } else {
+        _onViewUpdated?.call(current);
       }
     } on Object {
       // 应用服务存储暂不可用时不阻塞宿主启动。
@@ -149,11 +155,14 @@ final class HostAppServiceSync {
         if (current.available && !basicMode) {
           final agreed = await service.agreeAppService();
           if (_isDisposed()) return;
+          var latest = agreed;
           if (agreed.consent == AppServiceConsent.agreed &&
               agreed.telemetryAllowed &&
               !agreed.telemetryEnabled) {
-            await service.setAppServiceTelemetry(true);
+            latest = await service.setAppServiceTelemetry(true);
+            if (_isDisposed()) return;
           }
+          _onViewUpdated?.call(latest);
         }
       }
     } on Object {}

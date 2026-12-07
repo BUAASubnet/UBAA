@@ -42475,7 +42475,7 @@ class BridgeClientImpl extends RustOpaque implements BridgeClient {
   Future<BridgeCacheUsage> cacheUsage() =>
       RustLib.instance.api.crateApiClientBridgeClientCacheUsage(that: this);
 
-  /// 在线读取五项校园账户指标；单项失败保留在对应项中。
+  /// 在线读取五项校园账户指标；单项失败保留在对应项中，并在网络失败时合并本地最近成功缓存。
   Future<BridgeCampusMetricsResult> campusMetrics() =>
       RustLib.instance.api.crateApiClientBridgeClientCampusMetrics(that: this);
 

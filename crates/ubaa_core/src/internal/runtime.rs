@@ -690,8 +690,7 @@ impl ClientRuntime {
         self.authentication_revoked.load(Ordering::Acquire)
     }
 
-    pub(crate) fn renew_authentication_generation(&mut self) {
-        self.shared.renew_authentication_generation();
+    pub(crate) fn sync_authentication_generation(&mut self) {
         let meta = self
             .shared
             .meta
@@ -699,6 +698,11 @@ impl ClientRuntime {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.authentication_generation = meta.authentication_generation;
         self.authentication_revoked = Arc::clone(&meta.authentication_revoked);
+    }
+
+    pub(crate) fn renew_authentication_generation(&mut self) {
+        self.shared.renew_authentication_generation();
+        self.sync_authentication_generation();
     }
 
     pub(crate) fn clear_memory(&mut self) {

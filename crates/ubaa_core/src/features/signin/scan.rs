@@ -54,7 +54,8 @@ pub(crate) async fn prepare_scan_signin(
             state.signin.clear_credential_if_matches(&credential);
             return Err(UbaaError::authentication_required(
                 "iClass 业务会话已失效，请重新登录后再扫码",
-            ));
+            )
+            .with_business_authentication());
         };
         secret
     };

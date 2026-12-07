@@ -132,11 +132,11 @@ impl UbaaClient {
                 error = lease.interrupted() => return Err(error),
                 ok = Box::pin(self.try_l1_reauth_for_read(lease.route, observed_gen)) => ok,
             } {
-            let mut retry_rt = self.runtime_for(lease.route);
+            rt.sync_authentication_generation();
             tokio::select! {
                 biased;
                 error = lease.interrupted() => return Err(error),
-                result = crate::features::cgyy::lock_display::read(&mut retry_rt) => result,
+                result = crate::features::cgyy::lock_display::read(&mut rt) => result,
             }
         } else {
             first

@@ -54,6 +54,8 @@ final class HostAppServicePopups {
 
   AppServiceView get view => _view;
 
+  void applyView(AppServiceView next) => _setView(next);
+
   void _setView(AppServiceView next) {
     if (_isDisposed()) return;
     _view = next;

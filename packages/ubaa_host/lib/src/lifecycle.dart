@@ -364,6 +364,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       onChanged: () => _updateStartup(() {}),
       onRefreshBootstrap: ({required force}) =>
           _popups?.refresh(force: force) ?? Future<void>.value(),
+      onViewUpdated: (view) => _popups?.applyView(view),
       appService: appService,
     );
     _login = HostLoginPresenter(

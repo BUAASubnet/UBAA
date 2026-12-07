@@ -112,12 +112,22 @@ void main() {
     final beforeTelemetry = await tester.runAsync(
       () => stack.appServiceBackend.appServiceState(),
     );
-    final telemetrySwitch = find.byType(Switch).first;
-    await tester.ensureVisible(telemetrySwitch);
-    await tester.pump(const Duration(milliseconds: 100));
+    final telemetryTile = find.byKey(
+      const ValueKey('settings-product-telemetry'),
+    );
+    final telemetrySwitch = find.descendant(
+      of: telemetryTile,
+      matching: find.byType(Switch),
+    );
+    await tester.ensureVisible(telemetryTile);
+    await pumpUntilReal(tester, () {
+      if (telemetrySwitch.evaluate().isEmpty) return false;
+      return tester.widget<Switch>(telemetrySwitch).value ==
+          beforeTelemetry!.telemetryEnabled;
+    }, reason: '设置页产品改进开关初态必须与 Rust AppService SQLite 一致');
     await tester.tap(telemetrySwitch);
     await pumpUntilReal(tester, () {
-      final widget = tester.widget<Switch>(find.byType(Switch).first);
+      final widget = tester.widget<Switch>(telemetrySwitch);
       return widget.value != beforeTelemetry!.telemetryEnabled;
     }, reason: '点击产品改进开关后 UI 应更新');
     final afterTelemetry = await tester.runAsync(

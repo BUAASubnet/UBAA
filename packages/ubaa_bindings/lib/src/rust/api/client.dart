@@ -182,7 +182,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 客户端已销毁、未绑定仓储、共享代次撤销或存储损坏时返回稳定缓存错误。
   Future<BridgeCacheUsage> cacheUsage();
 
-  /// 在线读取五项校园账户指标；单项失败保留在对应项中。
+  /// 在线读取五项校园账户指标；单项失败保留在对应项中，并在网络失败时合并本地最近成功缓存。
   Future<BridgeCampusMetricsResult> campusMetrics();
 
   /// 立即撤销当前交互，永不排队等待 Core 网络锁。
