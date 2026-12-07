@@ -130,14 +130,14 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     final owner = _features.currentOwnerScope();
     _places.bind(owner);
     final user = _session.user.value;
-    _localData.migratePreferences(
+    final migrating = _localData.migratePreferences(
       owner,
       aliases: [
         if (user?.schoolId case final id? when id.isNotEmpty) id,
         if (user != null && user.username.isNotEmpty) user.username,
       ],
     );
-    _localData.syncCampusPreference(owner, migrating: false);
+    _localData.syncCampusPreference(owner, migrating: migrating);
     _syncAccountScopeControls();
   }
 
@@ -161,7 +161,10 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   DartCrashHandlers? _crashHandlers;
   Stream<bool>? _networkChanges;
   StreamSubscription<bool>? _networkSubscription;
-  bool get _mobile => Platform.isAndroid || Platform.isIOS;
+  bool get _mobile =>
+      Platform.isAndroid ||
+      Platform.isIOS ||
+      Platform.operatingSystem == 'ohos';
 
   void _listenNetworkChanges() {
     _networkSubscription ??= _networkChanges?.listen(
@@ -340,7 +343,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       openAppLink: (link) =>
           (widget.appInformation ?? SystemAppInformation()).open(link),
       appServiceAvailable: () => _appSync!.appServiceAvailable,
-      readDiagnostics: () => '{}',
+      readDiagnostics: _diagnostics.exportText,
     );
     _popups = HostAppServicePopups(
       preferences: _preferences,

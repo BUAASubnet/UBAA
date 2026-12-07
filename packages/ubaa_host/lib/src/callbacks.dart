@@ -54,21 +54,26 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       user: _session.user.value,
       initialDestination: widget.initialDestination,
       session: ShellSessionInputs(
-        connecting: _session.offline.value,
+        connecting: false,
         connectionStatus: _features.connectionStatus,
+        onReconnect: _callbackCache.resolveReconnect(() {
+          _session.onNetworkChanged(true);
+          unawaited(_session.onForegroundResumed());
+        }),
         onCompleteLogin: _session.needsInteraction.value != null
             ? _login!.showInPlaceLogin
             : null,
         onLogout: ownerBundle.onLogout,
         onLogoutAndClearAccount: ownerBundle.onLogoutAndClearAccount,
-        onReadDiagnostics: () => '{}',
+        onReadDiagnostics: _diagnostics.exportText,
         onResetNetworkRouting: _session.resetNetworkRouting,
       ),
       reads: _features.shellReads,
       write: _features.shellWrite,
       cache: ShellCacheInputs(
         readCacheEpoch: _session.accountGeneration,
-        businessCacheEpoch: _session.accountGeneration,
+        businessCacheEpoch:
+            _session.accountGeneration + _bindings.businessCacheEpoch,
         localPreferencesRevision: _preferenceRevision,
         cacheAccountId: localOwner.accountKey.isEmpty
             ? null
@@ -103,11 +108,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         onNeedCourseHub: _bindings.onNeedCourseHub,
         onLeaveCourseHub: _bindings.onLeaveCourseHub,
         onRefreshCourseHub: _bindings.refreshCourseHub,
-        onSetJudgeLink: (term, courseId, linked) => _session.setCourseHubLink(
-          term: term,
-          courseId: courseId,
-          linked: linked,
-        ),
+        onSetJudgeLink: _bindings.setCourseHubJudgeLink,
       ),
       app: ShellAppInputs(
         appService: _popups!.controls,

@@ -15,13 +15,11 @@ void main() {
   testWidgets('直接选课只调用一次提交，并发连点受阻且回读失败不丢失状态', (tester) async {
     final writeGate = Completer<ActionResult>();
     final readbackGate = Completer<Object?>();
-    var reads = 0;
     final client = FakeBridgeSessionClient()
       ..savedSession = true
       ..onFetchCoreSlot = (id, _, _) async {
         if (id != CoreSlotId.bykcChosen) return null;
-        reads++;
-        if (reads == 1) {
+        if (!writeGate.isCompleted) {
           return const FeatureResult.success(
             summary: '博雅课程',
             details: <FeatureDetail>[
@@ -40,8 +38,7 @@ void main() {
         return readbackGate.future;
       }
       ..onFetchDynamicSlot = (key, _, _) async {
-        reads++;
-        if (reads == 1) {
+        if (!writeGate.isCompleted) {
           return const FeatureResult.success(
             summary: '博雅课程',
             details: <FeatureDetail>[

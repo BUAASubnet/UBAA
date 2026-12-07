@@ -1,6 +1,7 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../controller/error_mapper.dart' show UbaaErrorMapper;
 import 'bridge_adapter.dart';
 import 'features/academic/projection.dart';
 import 'features/schedule/projection.dart';
@@ -312,9 +313,10 @@ CampusMetrics mapBridgeCampusMetrics(BridgeCampusMetrics raw) => CampusMetrics(
   cloudStorageRemaining: _amountMetric(raw.cloudStorageRemaining),
 );
 
-CampusMetric<CampusAmount> _amountMetric(BridgeCampusAmountMetric m) {
+CampusMetric<CampusAmount>? _amountMetric(BridgeCampusAmountMetric m) {
   final fetchedAt = DateTime.fromMillisecondsSinceEpoch(
     m.fetchedAt.toInt() * 1000,
+    isUtc: true,
   );
   if (m.value case final val?) {
     return CampusMetricValue(
@@ -322,22 +324,29 @@ CampusMetric<CampusAmount> _amountMetric(BridgeCampusAmountMetric m) {
       fetchedAt: fetchedAt,
     );
   }
+  final failure = m.failure;
+  if (failure == null) return null;
   return CampusMetricFailure(
-    m.failure?.message ?? '读取失败',
+    failure.message,
     fetchedAt: fetchedAt,
+    error: UbaaErrorMapper.fromCode(bridgeTypedErrorCode(failure.code)),
   );
 }
 
-CampusMetric<int> _countMetric(BridgeCampusCountMetric m) {
+CampusMetric<int>? _countMetric(BridgeCampusCountMetric m) {
   final fetchedAt = DateTime.fromMillisecondsSinceEpoch(
     m.fetchedAt.toInt() * 1000,
+    isUtc: true,
   );
   if (m.value case final val?) {
     return CampusMetricValue(val.toInt(), fetchedAt: fetchedAt);
   }
+  final failure = m.failure;
+  if (failure == null) return null;
   return CampusMetricFailure(
-    m.failure?.message ?? '读取失败',
+    failure.message,
     fetchedAt: fetchedAt,
+    error: UbaaErrorMapper.fromCode(bridgeTypedErrorCode(failure.code)),
   );
 }
 

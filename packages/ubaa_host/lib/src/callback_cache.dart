@@ -1,4 +1,4 @@
-import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/foundation.dart' show ValueListenable, mapEquals;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -37,9 +37,7 @@ class HostCallbackCache {
   ({Object key, AssignmentDetailAccess value})? assignment;
   ExamDetailAccess? exam;
   ({
-    AgendaService? service,
-    AgendaFailure? failure,
-    String term,
+    ValueListenable<AgendaLiveState> liveState,
     bool hasEnsure,
     AgendaFileSaver saver,
     AgendaAccess value,
@@ -138,9 +136,7 @@ class HostCallbackCache {
   }
 
   AgendaAccess resolveAgendaAccess({
-    required AgendaService? service,
-    required AgendaFailure? failure,
-    required String term,
+    required ValueListenable<AgendaLiveState> liveState,
     required VoidCallback onChanged,
     required AgendaSyncPrepare prepareSync,
     required Future<void> Function()? ensureSchedule,
@@ -149,17 +145,17 @@ class HostCallbackCache {
     final hasEnsure = ensureSchedule != null;
     final cached = agenda;
     if (cached != null &&
-        identical(cached.service, service) &&
-        cached.failure == failure &&
-        cached.term == term &&
+        identical(cached.liveState, liveState) &&
         cached.hasEnsure == hasEnsure &&
         identical(cached.saver, saver)) {
       return cached.value;
     }
+    final live = liveState.value;
     final value = AgendaAccess(
-      service: service,
-      failure: failure,
-      term: term,
+      service: live.service,
+      failure: live.failure,
+      term: live.term,
+      liveState: liveState,
       onChanged: onChanged,
       prepareSync: prepareSync,
       ensureSchedule: ensureSchedule,
@@ -174,9 +170,7 @@ class HostCallbackCache {
       },
     );
     agenda = (
-      service: service,
-      failure: failure,
-      term: term,
+      liveState: liveState,
       hasEnsure: hasEnsure,
       saver: saver,
       value: value,

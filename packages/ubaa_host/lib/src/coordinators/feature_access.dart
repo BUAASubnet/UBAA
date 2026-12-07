@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -73,7 +74,33 @@ final class HostFeatureAccess {
     AgendaService service,
   })?
   _agendaCache;
-  AgendaFailure? _agendaFailure;
+  late final FinanceService _financeService = _SessionFinanceService(_session);
+  final ValueNotifier<
+    ({AgendaService? service, AgendaFailure? failure, int revision})
+  >
+  _agendaState =
+      ValueNotifier<
+        ({AgendaService? service, AgendaFailure? failure, int revision})
+      >((service: null, failure: null, revision: 0));
+  late final ComputedListenable<AgendaLiveState> _agendaLiveState =
+      ComputedListenable<AgendaLiveState>(
+        dependencies: [
+          _agendaState,
+          _bindings.agendaRevision,
+          _session.store.scheduleTerms,
+          _session.store.scheduleWeeks,
+          _session.store.importedSchedule,
+        ],
+        compute: () {
+          final agenda = _agendaState.value;
+          return AgendaLiveState(
+            service: agenda.service,
+            failure: agenda.failure,
+            term: _currentAgendaTerm(),
+            revision: agenda.revision + _bindings.agendaRevision.value,
+          );
+        },
+      );
   bool _disposed = false;
 
   void dispose() {
@@ -81,6 +108,8 @@ final class HostFeatureAccess {
     final cached = _agendaCache;
     _agendaCache = null;
     if (cached != null) unawaited(cached.service.dispose());
+    _agendaLiveState.dispose();
+    _agendaState.dispose();
   }
 
   PermissionedPhotoPicker? get photoPicker {
@@ -145,6 +174,10 @@ final class HostFeatureAccess {
     final cached = _cache.signin;
     if (cached != null && cached.key == key) return cached.value;
     final value = SigninDetailAccess(
+      fetchQr: (courseId, offset) =>
+          _guardWrite(() => _session.fetchSigninQr(courseId, offset)),
+      checkStatus: (courseId) =>
+          _guardWrite(() => _session.checkSigninSigned(courseId)),
       scan: (target, confirmMismatch) async {
         try {
           owner.checkCurrent();
@@ -206,6 +239,12 @@ final class HostFeatureAccess {
     final value = YgdkDetailAccess(
       loadReminder: preferences?.read,
       saveReminder: preferences?.save,
+      publishReminder: (settings) {
+        _session.store.setYgdkReminderSettings(
+          settings ?? const YgdkReminderSettings(enabled: false),
+        );
+        unawaited(_session.store.recomputeHomeTodosLocal());
+      },
       submit: canSubmit
           ? (input) => _guardWrite(() => _session.ygdkSubmit(input))
           : null,
@@ -229,6 +268,13 @@ final class HostFeatureAccess {
             () => _localData().preferenceMigration,
           );
     final value = CgyyDetailAccess(
+      openLockDisplay: ({required userInitiated}) =>
+          _guardWrite(_session.openCgyyLockDisplay),
+      readLockDisplay: (session, {required userInitiated}) =>
+          _guardWrite(session.read),
+      loadPurposes: (forceRefresh) => _guardWrite(
+        () => _session.fetchCgyyPurposes(forceRefresh: forceRefresh),
+      ),
       hangzhou: HangzhouCgyyShellCallbacks(
         loadCaptcha: _session.hangzhouCgyyCaptcha,
         submit: (input) =>
@@ -426,19 +472,28 @@ final class HostFeatureAccess {
     return slot.data ?? const FeatureResult.empty();
   }
 
-  ExamDetailAccess get examAccess =>
-      _cache.resolveExamAccess(_loadScheduleTerms);
+  Future<FeatureResult> _loadExamTerms({
+    FeatureId feature = FeatureId.exam,
+    bool forceRefresh = false,
+  }) async {
+    await _session.store.refreshCoreSlot(
+      CoreSlotId.examTerms,
+      userInitiated: forceRefresh,
+      forceRefresh: forceRefresh,
+    );
+    final slot = _session.store.examTerms.value;
+    if (slot.issue != null) throw slot.issue!;
+    return slot.data ?? const FeatureResult.empty();
+  }
+
+  ExamDetailAccess get examAccess => _cache.resolveExamAccess(_loadExamTerms);
 
   ScheduleDetailAccess get scheduleAccess => _cache.resolveScheduleAccess(
     imports: const {},
     canSave: true,
     loadTerms: _loadScheduleTerms,
     loadWeeks: _loadScheduleWeeks,
-    onSave: (termCode) => _session.store.refreshCoreSlot(
-      CoreSlotId.importedSchedule,
-      userInitiated: true,
-      forceRefresh: true,
-    ),
+    onSave: (termCode) => _session.importScheduleTerm(termCode),
     onCancelImport: (_) {},
   );
 
@@ -507,48 +562,87 @@ final class HostFeatureAccess {
   AgendaService? _resolveAgendaService(LocalDataOwnerScope owner) {
     final backend = _session.agendaBackend;
     final generation = _session.accountGeneration;
-    if (_disposed || backend == null || owner.accountKey.isEmpty) {
+    final agendaAccountId = (_session.localAccountId?.isNotEmpty == true)
+        ? _session.localAccountId!
+        : owner.accountKey;
+    if (_disposed || backend == null || agendaAccountId.isEmpty) {
       final old = _agendaCache;
       _agendaCache = null;
-      _agendaFailure = null;
-      if (old != null) unawaited(old.service.dispose());
+      if (old != null) {
+        unawaited(old.service.dispose());
+        Future.microtask(() {
+          if (!_disposed && _agendaCache == null) {
+            _agendaState.value = (
+              service: null,
+              failure: null,
+              revision: _agendaState.value.revision + 1,
+            );
+            _bindings.onAgendaStoreOpened(null);
+          }
+        });
+      }
       return null;
     }
     final cached = _agendaCache;
     if (cached != null &&
         identical(cached.backend, backend) &&
-        cached.accountKey == owner.accountKey &&
+        cached.accountKey == agendaAccountId &&
         cached.generation == generation) {
       return cached.service;
     }
     if (cached != null) unawaited(cached.service.dispose());
-    _agendaFailure = null;
     final service = AgendaService(backend);
     service.onFailure = (_, _) {};
     _agendaCache = (
       backend: backend,
-      accountKey: owner.accountKey,
+      accountKey: agendaAccountId,
       generation: generation,
       service: service,
     );
-    unawaited(_openAgendaService(service, owner.accountKey, generation));
+    unawaited(_openAgendaService(service, agendaAccountId, generation));
     return service;
   }
 
   Future<void> _openAgendaService(
     AgendaService service,
-    String accountKey,
+    String accountId,
     int generation,
   ) async {
+    Future.microtask(() {
+      if (!_disposed &&
+          _agendaCache?.service == service &&
+          _session.accountGeneration == generation) {
+        _agendaState.value = (
+          service: service,
+          failure: null,
+          revision: _agendaState.value.revision + 1,
+        );
+      }
+    });
     try {
-      await service.openAccount(accountKey);
+      await service.openAccount(accountId);
+      if (!_disposed &&
+          _agendaCache?.service == service &&
+          _session.accountGeneration == generation) {
+        _agendaState.value = (
+          service: service,
+          failure: null,
+          revision: _agendaState.value.revision + 1,
+        );
+        _bindings.onAgendaStoreOpened(service);
+      }
     } on Object catch (error) {
       if (!_disposed &&
           _agendaCache?.service == service &&
           _session.accountGeneration == generation) {
-        _agendaFailure = error is AgendaException
-            ? error.failure
-            : AgendaFailure.unavailable;
+        _agendaState.value = (
+          service: service,
+          failure: error is AgendaException
+              ? error.failure
+              : AgendaFailure.unavailable,
+          revision: _agendaState.value.revision + 1,
+        );
+        _bindings.onAgendaStoreOpened(null);
       }
     }
   }
@@ -556,27 +650,48 @@ final class HostFeatureAccess {
   AgendaAccess _agendaAccess(LocalDataOwnerScope owner) {
     final service = _resolveAgendaService(owner);
     return _cache.resolveAgendaAccess(
-      service: service,
-      failure: _agendaFailure,
-      term: _currentAgendaTerm(),
+      liveState: _agendaLiveState,
       onChanged: _bindings.notifyAgendaChanged,
       prepareSync: (action, now) {
-        if (service == null)
+        if (service == null) {
           throw const AgendaException(AgendaFailure.inactive);
+        }
         return service.prepareSync(action, now);
       },
-      ensureSchedule: () => _session.store.refreshCoreSlot(
-        CoreSlotId.scheduleWeeks,
-        userInitiated: false,
-      ),
+      ensureSchedule: _bindings.ensureAgendaSchedule,
       saver: _inputs().agendaFileSaver,
     );
+  }
+
+  Future<GradesAggregate> _loadGraduateGrades(bool forceRefresh) async {
+    const key = GradesOverviewKey();
+    await _session.store.refreshDynamicSlot<FeatureResult>(
+      key,
+      userInitiated: forceRefresh,
+      forceRefresh: forceRefresh,
+    );
+    final slot = _session.store.dynamicSlot<FeatureResult>(key).value;
+    final res = slot.data;
+    if (res?.overview case final GraduateGradesOverview overview) {
+      return projectGraduateAggregate(
+        overview,
+        res?.resolvedRoute,
+        evidence: res?.evidence,
+      );
+    }
+    if (slot.issue != null) throw slot.issue!;
+    return _loadFallbackGrades(forceRefresh: forceRefresh);
   }
 
   Future<GradesAggregate> _loadAllGrades({
     bool forceRefresh = false,
     void Function(GradesAggregate)? onProgress,
   }) async {
+    if (_session.accountScope.value.academic == StudentKind.graduate) {
+      final grad = await _loadGraduateGrades(forceRefresh);
+      onProgress?.call(grad);
+      return grad;
+    }
     await _session.store.refreshCoreSlot(
       CoreSlotId.scheduleTerms,
       userInitiated: forceRefresh,
@@ -730,7 +845,7 @@ final class HostFeatureAccess {
     campusOverview: _bindings.campusOverview,
     ihomeService: _session.ihome,
     healthCloudRead: _readHealthCloud,
-    financeService: _SessionFinanceService(_session),
+    financeService: _financeService,
   );
 
   ShellLibraryInputs get shellLoans => ShellLibraryInputs(
@@ -790,7 +905,15 @@ final class HostFeatureAccess {
               nextLat = coords?.lat;
               nextLng = coords?.lng;
             }
-            return _session.bykcSignCourse(action, lat: nextLat, lng: nextLng);
+            final res = await _session.bykcSignCourse(
+              action,
+              lat: nextLat,
+              lng: nextLng,
+            );
+            if (res.success) {
+              _bindings.markBykcDynamicInvalidated();
+            }
+            return res;
           }),
         ),
       );

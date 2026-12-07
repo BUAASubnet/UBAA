@@ -447,4 +447,20 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
   Future<List<HomeTodo>?> projectHomeTodos({
     required HomeTodoRequest request,
   }) => _inner.projectHomeTodos(request: request);
+
+  @override
+  Future<String> signinQr(String courseId, {int offsetMs = 0}) =>
+      _inner.signinQr(courseId, offsetMs: offsetMs);
+
+  @override
+  Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false}) =>
+      _inner.cgyyPurposeTypes(forceRefresh: forceRefresh);
+
+  @override
+  Future<CgyyLockDisplaySession> openCgyyLockDisplay() =>
+      _inner.openCgyyLockDisplay();
+
+  @override
+  void setImportedScheduleTerm(String? term) =>
+      _inner.setImportedScheduleTerm(term);
 }

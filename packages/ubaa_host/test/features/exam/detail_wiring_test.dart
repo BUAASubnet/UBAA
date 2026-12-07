@@ -31,6 +31,6 @@ void main() {
     expect(page.access.loadTerms, isNotNull, reason: 'loadTerms');
     backend.resetReadCalls();
     await page.access.loadTerms!(true);
-    expect(backend.fetchedCoreSlots, <CoreSlotId>[CoreSlotId.scheduleTerms]);
+    expect(backend.fetchedCoreSlots, <CoreSlotId>[CoreSlotId.examTerms]);
   });
 }

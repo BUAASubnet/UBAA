@@ -31,12 +31,14 @@ final class LiveAgendaBackend
   BridgeAgendaStore? _handle;
   BridgeAgendaSyncService? _syncHandle;
   String? _account;
+  bool _opened = false;
 
-  BridgeAgendaStore? get openStore => _handle;
-  String? get openAccountId => _account;
+  BridgeAgendaStore? get openStore => _opened ? _handle : null;
+  String? get openAccountId => _opened ? _account : null;
 
-  BridgeAgendaStore get _store =>
-      _handle ?? (throw const AgendaException(AgendaFailure.inactive));
+  BridgeAgendaStore get _store => _opened && _handle != null
+      ? _handle!
+      : (throw const AgendaException(AgendaFailure.inactive));
 
   Future<T> _call<T>(Future<T> Function() action) async {
     try {
@@ -67,11 +69,23 @@ final class LiveAgendaBackend
           );
     _handle = handle;
     _account = accountId;
-    await handle.activate();
+    _opened = false;
+    try {
+      await handle.activate();
+    } on Object {
+      if (identical(_handle, handle)) {
+        _handle = null;
+        _account = null;
+        handle.dispose();
+      }
+      rethrow;
+    }
+    _opened = true;
   });
 
   @override
   Future<void> deactivate() async {
+    _opened = false;
     _syncHandle?.dispose();
     _syncHandle = null;
     final handle = _handle;

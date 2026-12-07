@@ -298,6 +298,14 @@ abstract interface class BridgeSessionClient {
     required String courseId,
     required bool linked,
   });
+
+  Future<String> signinQr(String courseId, {int offsetMs = 0});
+
+  Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false});
+
+  Future<CgyyLockDisplaySession> openCgyyLockDisplay();
+
+  void setImportedScheduleTerm(String? term);
 }
 
 /// 打开登录前客户端或同步打开已保存账号的工厂边界。

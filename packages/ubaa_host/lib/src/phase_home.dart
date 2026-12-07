@@ -46,6 +46,7 @@ class _HostPhaseHomeState extends State<HostPhaseHome> {
     widget.session.phase.addListener(_onSessionStateChanged);
     widget.session.needsInteraction.addListener(_onSessionStateChanged);
     widget.session.offline.addListener(_onSessionStateChanged);
+    widget.session.user.addListener(_onSessionStateChanged);
   }
 
   @override
@@ -55,10 +56,12 @@ class _HostPhaseHomeState extends State<HostPhaseHome> {
       oldWidget.session.phase.removeListener(_onSessionStateChanged);
       oldWidget.session.needsInteraction.removeListener(_onSessionStateChanged);
       oldWidget.session.offline.removeListener(_onSessionStateChanged);
+      oldWidget.session.user.removeListener(_onSessionStateChanged);
       _bucket = _bucketFor(widget.session.phase.value);
       widget.session.phase.addListener(_onSessionStateChanged);
       widget.session.needsInteraction.addListener(_onSessionStateChanged);
       widget.session.offline.addListener(_onSessionStateChanged);
+      widget.session.user.addListener(_onSessionStateChanged);
     }
   }
 
@@ -76,6 +79,7 @@ class _HostPhaseHomeState extends State<HostPhaseHome> {
     widget.session.phase.removeListener(_onSessionStateChanged);
     widget.session.needsInteraction.removeListener(_onSessionStateChanged);
     widget.session.offline.removeListener(_onSessionStateChanged);
+    widget.session.user.removeListener(_onSessionStateChanged);
     super.dispose();
   }
 

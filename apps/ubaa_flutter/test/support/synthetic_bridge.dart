@@ -354,10 +354,7 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       ),
       CoreSlotId.scheduleWeeks => _fetchDefaultScheduleWeeks(),
       CoreSlotId.scheduleWeek => _fetchDefaultScheduleWeek(),
-      CoreSlotId.importedSchedule => _backend.loadFeatureQuery(
-        FeatureId.schedule,
-        const FeatureQuery(),
-      ),
+      CoreSlotId.importedSchedule => const <CourseHubWeek>[],
       CoreSlotId.exams => _backend.loadFeatureQuery(
         FeatureId.exam,
         const FeatureQuery(),
@@ -411,6 +408,13 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
           fetchedAt: DateTime.utc(2026),
         ),
       ),
+      CoreSlotId.spocCourses => _delegate.fetchCoreSlot(CoreSlotId.spocCourses),
+      CoreSlotId.examTerms => _backend.loadFeatureQuery(
+        FeatureId.exam,
+        const FeatureQuery(view: FeatureQueryView.examTerms),
+      ),
+      CoreSlotId.portalIdentity => _delegate.fetchPortalIdentity(),
+      CoreSlotId.networkUsage => _delegate.fetchNetworkUsage(),
     };
   }
 
@@ -419,15 +423,20 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       FeatureId.schedule,
       const FeatureQuery(view: FeatureQueryView.scheduleTerms),
     );
-    final selected = terms.details
+    final selectedTerms = terms.details
         .map((d) => d.presentation)
         .whereType<TermPresentation>()
         .where((t) => t.selected)
-        .firstOrNull;
-    final termCode = selected?.code ?? '2026-2027-1';
+        .toList(growable: false);
+    if (selectedTerms.length != 1) {
+      return const FeatureResult.empty();
+    }
     return _backend.loadFeatureQuery(
       FeatureId.schedule,
-      FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: termCode),
+      FeatureQuery(
+        view: FeatureQueryView.scheduleWeeks,
+        term: selectedTerms.single.code,
+      ),
     );
   }
 
@@ -624,6 +633,33 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       CloudPrintKey(scans: scans),
       forceRefresh: forceRefresh,
     ),
+    CgyySitesKey(:final hangzhou) => _backend.loadFeatureQuery(
+      hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
+      const FeatureQuery(view: FeatureQueryView.summary),
+    ),
+    BykcStatisticsKey() => _backend.loadFeatureQuery(
+      FeatureId.bykc,
+      const FeatureQuery(view: FeatureQueryView.bykcStatistics),
+    ),
+    BykcProfileKey() => _backend.loadFeatureQuery(
+      FeatureId.bykc,
+      const FeatureQuery(view: FeatureQueryView.bykcProfile),
+    ),
+    BykcChosenDetailKey(:final courseId) => _backend.loadFeatureQuery(
+      FeatureId.bykc,
+      FeatureQuery(
+        view: FeatureQueryView.bykcChosenCourses,
+        courseId: '$courseId',
+      ),
+    ),
+    JudgeSummariesKey(:final includeExpired) => _backend.loadFeatureQuery(
+      FeatureId.judge,
+      FeatureQuery(includeExpired: includeExpired),
+    ),
+    GradesOverviewKey() => _backend.loadFeatureQuery(
+      FeatureId.grades,
+      const FeatureQuery(view: FeatureQueryView.gradesOverview),
+    ),
     _ => Future<Object?>.value(const FeatureResult.empty()),
   };
 
@@ -801,4 +837,20 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
   Future<List<HomeTodo>?> projectHomeTodos({
     required HomeTodoRequest request,
   }) => _backend.projectHomeTodoList();
+
+  @override
+  Future<String> signinQr(String courseId, {int offsetMs = 0}) =>
+      _delegate.signinQr(courseId, offsetMs: offsetMs);
+
+  @override
+  Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false}) =>
+      _delegate.cgyyPurposeTypes(forceRefresh: forceRefresh);
+
+  @override
+  Future<CgyyLockDisplaySession> openCgyyLockDisplay() =>
+      _delegate.openCgyyLockDisplay();
+
+  @override
+  void setImportedScheduleTerm(String? term) =>
+      _delegate.setImportedScheduleTerm(term);
 }

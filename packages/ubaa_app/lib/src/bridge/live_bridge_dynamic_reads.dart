@@ -5,6 +5,7 @@ import '../store/resource_keys.dart';
 import 'assignments/projection.dart';
 import 'bhpan/projection.dart';
 import 'bridge_adapter.dart';
+import 'features/academic/graduate_projection.dart';
 import 'features/bykc/projection.dart';
 import 'features/cgyy/projection.dart';
 import 'features/libbook/projection.dart';
@@ -25,6 +26,7 @@ Future<Object?> fetchLiveDynamicSlot(
     case LibbookSeatsKey():
     case LibbookBookingsKey():
       return _fetchDynamicLibbook(client, key);
+    case CgyySitesKey():
     case CgyyDayKey():
     case CgyyOrderDetailKey():
     case CgyyOrdersKey():
@@ -32,6 +34,9 @@ Future<Object?> fetchLiveDynamicSlot(
     case BhpanDirKey():
     case BykcCoursesKey():
     case BykcCourseDetailKey():
+    case BykcStatisticsKey():
+    case BykcProfileKey():
+    case BykcChosenDetailKey():
     case LibraryLoansKey():
     case CloudPrintKey():
       return _fetchDynamicLifeService(client, key);
@@ -40,7 +45,9 @@ Future<Object?> fetchLiveDynamicSlot(
     case ScheduleWeeksKey():
     case ExamArrangementKey():
     case GradesTermKey():
+    case GradesOverviewKey():
     case SpocDetailKey():
+    case JudgeSummariesKey():
     case JudgeDetailKey():
     case YgdkRecordsKey():
       return _fetchDynamicStudy(client, key);
@@ -77,15 +84,10 @@ Future<Object?> _fetchDynamicLibbook(
         ),
       );
     case LibbookAreaDetailKey():
-      final r = await client.libbookAreaDetail(areaId: key.areaId);
-      return bridgeProjectLibbookAreaDetail(
+      final r = await client.libbookAreaSchedule(areaId: key.areaId);
+      return bridgeProjectLibbookSchedule(
         r.data,
         bridgeToConnectionMode(r.route.resolvedRoute),
-        bridgeDateOnly(DateTime.now()),
-        FeatureQuery(
-          view: FeatureQueryView.libbookAreaDetail,
-          areaId: key.areaId,
-        ),
       );
     case LibbookSeatsKey():
       final r = await client.libbookSeats(
@@ -118,18 +120,24 @@ Future<Object?> _fetchDynamicLibbook(
           size: key.limit,
         ),
       );
+    case CgyySitesKey():
     case CgyyDayKey():
     case CgyyOrderDetailKey():
     case CgyyOrdersKey():
     case BhpanDirKey():
     case BykcCoursesKey():
     case BykcCourseDetailKey():
+    case BykcStatisticsKey():
+    case BykcProfileKey():
+    case BykcChosenDetailKey():
     case ClassroomsKey():
     case ScheduleWeekKey():
     case ScheduleWeeksKey():
     case ExamArrangementKey():
     case GradesTermKey():
+    case GradesOverviewKey():
     case SpocDetailKey():
+    case JudgeSummariesKey():
     case JudgeDetailKey():
     case YgdkRecordsKey():
     case LibraryLoansKey():
@@ -143,6 +151,22 @@ Future<Object?> _fetchDynamicCgyy(
   DynamicResourceKey key,
 ) async {
   switch (key) {
+    case CgyySitesKey():
+      final today = bridgeDateOnly(homeCampusTime(DateTime.now()));
+      if (key.hangzhou) {
+        final r = await client.hangzhouCgyySites();
+        return bridgeProjectHangzhouCgyySites(
+          r.data,
+          bridgeToConnectionMode(r.route.resolvedRoute),
+          today,
+        );
+      }
+      final r = await client.cgyySites();
+      return bridgeProjectCgyySites(
+        r.data,
+        bridgeToConnectionMode(r.route.resolvedRoute),
+        today,
+      );
     case CgyyDayKey():
       final r = key.hangzhou
           ? await client.hangzhouCgyyDayInfo(siteId: key.siteId, date: key.date)
@@ -158,9 +182,17 @@ Future<Object?> _fetchDynamicCgyy(
         bridgeToConnectionMode(r.route.resolvedRoute),
       );
     case CgyyOrdersKey():
-      final r = key.hangzhou
-          ? await client.hangzhouCgyyOrders(page: key.page, size: key.size)
-          : await client.cgyyOrders(page: key.page, size: key.size);
+      if (key.hangzhou) {
+        final r = await client.hangzhouCgyyOrders(
+          page: key.page,
+          size: key.size,
+        );
+        return bridgeMapHangzhouCgyyOrdersResult(
+          r.data,
+          bridgeToConnectionMode(r.route.resolvedRoute),
+        );
+      }
+      final r = await client.cgyyOrders(page: key.page, size: key.size);
       return bridgeMapCgyyOrdersResult(
         r.data,
         bridgeToConnectionMode(r.route.resolvedRoute),
@@ -173,12 +205,17 @@ Future<Object?> _fetchDynamicCgyy(
     case BhpanDirKey():
     case BykcCoursesKey():
     case BykcCourseDetailKey():
+    case BykcStatisticsKey():
+    case BykcProfileKey():
+    case BykcChosenDetailKey():
     case ClassroomsKey():
     case ScheduleWeekKey():
     case ScheduleWeeksKey():
     case ExamArrangementKey():
     case GradesTermKey():
+    case GradesOverviewKey():
     case SpocDetailKey():
+    case JudgeSummariesKey():
     case JudgeDetailKey():
     case YgdkRecordsKey():
     case LibraryLoansKey():
@@ -227,42 +264,30 @@ Future<Object?> _fetchDynamicLifeService(
         r.data,
         bridgeToConnectionMode(r.route.resolvedRoute),
       );
+    case BykcStatisticsKey():
+      final r = await client.bykcStatistics();
+      return bridgeProjectBykcStatistics(
+        r.data,
+        bridgeToConnectionMode(r.route.resolvedRoute),
+      );
+    case BykcProfileKey():
+      final r = await client.bykcProfile();
+      return bridgeProjectBykcProfile(
+        r.data,
+        bridgeToConnectionMode(r.route.resolvedRoute),
+      );
+    case BykcChosenDetailKey():
+      return _fetchDynamicBykcChosenDetail(client, key);
     case LibraryLoansKey():
-      final r = await client.currentLibraryLoans();
-      return [
-        for (final loan in r.data.entries)
-          LibraryLoan(
-            id: loan.id,
-            title: loan.title,
-            author: loan.author,
-            loanDate: loan.loanDate,
-            dueDate: loan.dueDate,
-            renewTimes: loan.renewTimes,
-            canRenewTimes: loan.canRenewTimes,
-            status: LibraryLoanStatus.values[loan.status.index],
-            location: loan.location,
-          ),
-      ];
+      return _fetchDynamicLibraryLoans(client);
     case CloudPrintKey():
-      final docs = await client.cloudPrintDocuments(scans: key.scans);
-      return [
-        for (final doc in docs)
-          PrintDocument(
-            id: doc.id,
-            name: doc.name,
-            date: doc.date,
-            time: doc.time,
-            expired: doc.expired,
-            bytes: doc.bytes?.toInt(),
-            pages: doc.pages,
-            copies: doc.copies?.toInt(),
-          ),
-      ];
+      return _fetchDynamicCloudPrint(client, key);
     case LibbookLibrariesKey():
     case LibbookAreasKey():
     case LibbookAreaDetailKey():
     case LibbookSeatsKey():
     case LibbookBookingsKey():
+    case CgyySitesKey():
     case CgyyDayKey():
     case CgyyOrderDetailKey():
     case CgyyOrdersKey():
@@ -271,11 +296,104 @@ Future<Object?> _fetchDynamicLifeService(
     case ScheduleWeeksKey():
     case ExamArrangementKey():
     case GradesTermKey():
+    case GradesOverviewKey():
     case SpocDetailKey():
+    case JudgeSummariesKey():
     case JudgeDetailKey():
     case YgdkRecordsKey():
       return null;
   }
+}
+
+Future<FeatureResult> _fetchDynamicBykcChosenDetail(
+  BridgeClient client,
+  BykcChosenDetailKey key,
+) async {
+  final chosen = await client.bykcChosenCourses();
+  final route = bridgeToConnectionMode(chosen.route.resolvedRoute);
+  final full = await client.bykcCourseFullDetail(id: key.courseId);
+  final fullPresentation = bridgeBykcCoursePresentation(
+    full.data.course.course,
+    isDetail: true,
+    catalog: full.data.course,
+    supplement: bridgeBykcSupplement(full.data),
+  );
+  return bridgeProjectBykcChosen(
+    chosen.data,
+    route,
+    fullDetail: fullPresentation,
+  );
+}
+
+Future<List<LibraryLoan>> _fetchDynamicLibraryLoans(BridgeClient client) async {
+  final r = await client.currentLibraryLoans();
+  return [
+    for (final loan in r.data.entries)
+      LibraryLoan(
+        id: loan.id,
+        title: loan.title,
+        author: loan.author,
+        loanDate: loan.loanDate,
+        dueDate: loan.dueDate,
+        renewTimes: loan.renewTimes,
+        canRenewTimes: loan.canRenewTimes,
+        status: LibraryLoanStatus.values[loan.status.index],
+        location: loan.location,
+      ),
+  ];
+}
+
+Future<List<PrintDocument>> _fetchDynamicCloudPrint(
+  BridgeClient client,
+  CloudPrintKey key,
+) async {
+  final docs = await client.cloudPrintDocuments(scans: key.scans);
+  return [
+    for (final doc in docs)
+      PrintDocument(
+        id: doc.id,
+        name: doc.name,
+        date: doc.date,
+        time: doc.time,
+        expired: doc.expired,
+        bytes: doc.bytes?.toInt(),
+        pages: doc.pages,
+        copies: doc.copies?.toInt(),
+      ),
+  ];
+}
+
+Future<FeatureResult> _fetchDynamicClassrooms(
+  BridgeClient client,
+  ClassroomsKey key,
+) async {
+  final r = await client.classroomSearch(campus: key.campus, date: key.date);
+  final details = <FeatureDetail>[
+    for (final floor in r.data.floors)
+      for (final room in floor.rooms)
+        FeatureDetail(
+          title: room.name,
+          subtitle: floor.name,
+          presentation: ClassroomPresentation(
+            roomId: room.id,
+            floorId: room.floorId,
+            floorName: floor.name,
+            availableSections: room.availableSections,
+            queryDate: key.date,
+            campus: key.campus,
+          ),
+          fields: bridgeCompactFields(<FeatureField?>[
+            bridgeField('楼层', floor.name),
+            bridgeField('可用节次', room.availableSections),
+          ]),
+        ),
+  ];
+  return bridgeCountResult(
+    details.length,
+    '间空教室',
+    details: details,
+    resolvedRoute: bridgeToConnectionMode(r.route.resolvedRoute),
+  );
 }
 
 Future<Object?> _fetchDynamicStudy(
@@ -284,39 +402,14 @@ Future<Object?> _fetchDynamicStudy(
 ) async {
   switch (key) {
     case ClassroomsKey():
-      final r = await client.classroomSearch(
-        campus: key.campus,
-        date: key.date,
-      );
-      final details = <FeatureDetail>[
-        for (final floor in r.data.floors)
-          for (final room in floor.rooms)
-            FeatureDetail(
-              title: room.name,
-              subtitle: floor.name,
-              presentation: ClassroomPresentation(
-                roomId: room.id,
-                floorId: room.floorId,
-                floorName: floor.name,
-                availableSections: room.availableSections,
-                queryDate: key.date,
-                campus: key.campus,
-              ),
-            ),
-      ];
-      return bridgeCountResult(
-        details.length,
-        '间空教室',
-        details: details,
-        resolvedRoute: bridgeToConnectionMode(r.route.resolvedRoute),
-      );
+      return _fetchDynamicClassrooms(client, key);
     case ScheduleWeekKey():
       final r = await client.scheduleWeek(term: key.term, week: key.week);
       return bridgeWeekResult(
         r.data,
         DateTime.now(),
         true,
-        false,
+        true,
         route: bridgeToConnectionMode(r.route.resolvedRoute),
       );
     case ScheduleWeeksKey():
@@ -339,11 +432,32 @@ Future<Object?> _fetchDynamicStudy(
         key.term,
         bridgeToConnectionMode(r.route.resolvedRoute),
       );
+    case GradesOverviewKey():
+      final r = await client.gradesOverview();
+      return bridgeProjectGradeOverview(
+        r.data,
+        bridgeToConnectionMode(r.route.resolvedRoute),
+      );
     case SpocDetailKey():
       final r = await client.spocAssignment(assignmentId: key.assignmentId);
       return bridgeMapSpocHomeDetail(
         r.data,
         bridgeToConnectionMode(r.route.resolvedRoute),
+      );
+    case JudgeSummariesKey():
+      final r = await client.scanJudge(
+        includeExpired: key.includeExpired,
+        forceRefresh: false,
+      );
+      final details = bridgeJudgeSummaryDetails(
+        r.data,
+        includeExpired: key.includeExpired,
+      );
+      return bridgeCountResult(
+        details.length,
+        '项希冀作业',
+        details: details,
+        resolvedRoute: bridgeToConnectionMode(r.route.resolvedRoute),
       );
     case JudgeDetailKey():
       final r = await client.judgeAssignment(
@@ -366,12 +480,16 @@ Future<Object?> _fetchDynamicStudy(
     case LibbookAreaDetailKey():
     case LibbookSeatsKey():
     case LibbookBookingsKey():
+    case CgyySitesKey():
     case CgyyDayKey():
     case CgyyOrderDetailKey():
     case CgyyOrdersKey():
     case BhpanDirKey():
     case BykcCoursesKey():
     case BykcCourseDetailKey():
+    case BykcStatisticsKey():
+    case BykcProfileKey():
+    case BykcChosenDetailKey():
     case LibraryLoansKey():
     case CloudPrintKey():
       return null;

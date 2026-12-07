@@ -222,7 +222,9 @@ final class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   CloudPrintService? get cloudPrint => null;
   @override
-  AgendaBackend? get agendaBackend => null;
+  AgendaBackend? get agendaBackend => fakeAgendaBackend;
+
+  AgendaBackend? fakeAgendaBackend;
 
   final StreamController<AppBridgeEvent> _events =
       StreamController<AppBridgeEvent>.broadcast(sync: true);
@@ -444,8 +446,19 @@ final class FakeBridgeSessionClient implements BridgeSessionClient {
     return FeatureResult.empty(resolvedRoute: ConnectionMode.direct);
   }
 
+  final List<PortalIdentity> fetchedPortalIdentities = <PortalIdentity>[];
+  PortalIdentity? remotePortalIdentity;
+  NetworkUsage? remoteNetworkUsage;
+  List<SpocCourse>? remoteSpocCourses;
+  String? importedScheduleTermOverride;
+
   Object? _defaultCoreValue(CoreSlotId id) => switch (id) {
     CoreSlotId.campusProfile => UserSummary(username: accountId),
+    CoreSlotId.portalIdentity => PortalIdentity(
+      identity: '本科生',
+      department: '计算机学院',
+      fetchedAt: DateTime.utc(2026, 9, 21),
+    ),
     CoreSlotId.campusMetrics => const CampusMetrics(
       networkBalance: null,
       cardBalance: null,
@@ -453,6 +466,11 @@ final class FakeBridgeSessionClient implements BridgeSessionClient {
       borrowedBooks: null,
       cloudStorageRemaining: null,
     ),
+    CoreSlotId.networkUsage => NetworkUsage(
+      products: const [],
+      fetchedAt: DateTime.utc(2026, 9, 21),
+    ),
+    CoreSlotId.spocCourses => remoteSpocCourses ?? const <SpocCourse>[],
     CoreSlotId.importedSchedule => const <CourseHubWeek>[],
     CoreSlotId.homeTodos => null,
     _ => const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
@@ -629,16 +647,22 @@ final class FakeBridgeSessionClient implements BridgeSessionClient {
       cachedCampusAccount;
 
   @override
-  Future<PortalIdentity> fetchPortalIdentity() async =>
-      cachedCampusAccount.identity ??
-      PortalIdentity(
-        identity: '本科生',
-        department: '计算机学院',
-        fetchedAt: DateTime.now(),
-      );
+  Future<PortalIdentity> fetchPortalIdentity() async {
+    final identity =
+        remotePortalIdentity ??
+        cachedCampusAccount.identity ??
+        PortalIdentity(
+          identity: '本科生',
+          department: '计算机学院',
+          fetchedAt: DateTime.now(),
+        );
+    fetchedPortalIdentities.add(identity);
+    return identity;
+  }
 
   @override
   Future<NetworkUsage> fetchNetworkUsage() async =>
+      remoteNetworkUsage ??
       cachedCampusAccount.network ??
       NetworkUsage(products: const [], fetchedAt: DateTime.now());
 
@@ -672,5 +696,50 @@ final class FakeBridgeSessionClient implements BridgeSessionClient {
       return onProjectHomeTodos!(request);
     }
     return Future<List<HomeTodo>?>.value();
+  }
+
+  @override
+  Future<String> signinQr(String courseId, {int offsetMs = 0}) async =>
+      'signin:$courseId:$offsetMs';
+
+  @override
+  Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false}) async =>
+      const FeatureResult.success(
+        summary: '用途类型',
+        details: <FeatureDetail>[
+          FeatureDetail(
+            title: '学术研讨',
+            presentation: CgyyPurposePresentation(
+              key: 1,
+              name: '学术研讨',
+              isStaticFallback: false,
+            ),
+          ),
+        ],
+        resolvedRoute: ConnectionMode.direct,
+      );
+
+  @override
+  Future<CgyyLockDisplaySession> openCgyyLockDisplay() async =>
+      _FakeCgyyLockDisplaySession();
+
+  @override
+  void setImportedScheduleTerm(String? term) {
+    importedScheduleTermOverride = term;
+  }
+}
+
+final class _FakeCgyyLockDisplaySession implements CgyyLockDisplaySession {
+  final _cancelled = StreamController<void>.broadcast(sync: true);
+
+  @override
+  Stream<void> get cancelled => _cancelled.stream;
+
+  @override
+  Future<CgyyLockDisplay> read() async => CgyyLockDisplay(code: '123456');
+
+  @override
+  void cancel() {
+    if (!_cancelled.isClosed) unawaited(_cancelled.close());
   }
 }

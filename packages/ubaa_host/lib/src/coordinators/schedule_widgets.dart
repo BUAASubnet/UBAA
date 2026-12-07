@@ -23,6 +23,7 @@ final class ScheduleWidgetCoordinator {
       _session.phase.addListener(_sync);
       _session.store.scheduleToday.addListener(_sync);
       _session.store.scheduleWeeks.addListener(_sync);
+      _session.store.scheduleWeek.addListener(_sync);
     }
     _launch?.listen(_launchLink);
     if (_launch != null) _session.phase.addListener(_syncLaunchOwner);
@@ -120,11 +121,28 @@ final class ScheduleWidgetCoordinator {
         if (_isDisposed() || _homeOwner != owner) return;
         final snapshot = await readScheduleWidgetSnapshot(
           readCache: (query) async {
-            final res = query.view == FeatureQueryView.scheduleTerms
-                ? _session.store.scheduleTerms.value.data
-                : query.view == FeatureQueryView.scheduleWeeks
-                ? _session.store.scheduleWeeks.value.data
-                : _session.store.scheduleToday.value.data;
+            final FeatureResult? res;
+            if (query.view == FeatureQueryView.scheduleTerms) {
+              res = _session.store.scheduleTerms.value.data;
+            } else if (query.view == FeatureQueryView.scheduleWeeks) {
+              res = _session.store.scheduleWeeks.value.data;
+            } else if (query.view == FeatureQueryView.scheduleWeek) {
+              res =
+                  (query.term != null && query.week != null
+                      ? _session.store
+                            .dynamicSlot<FeatureResult>(
+                              ScheduleWeekKey(
+                                term: query.term!,
+                                week: query.week!,
+                              ),
+                            )
+                            .value
+                            .data
+                      : null) ??
+                  _session.store.scheduleWeek.value.data;
+            } else {
+              res = _session.store.scheduleToday.value.data;
+            }
             if (res == null) return null;
             return CachedFeatureProjection(
               accountId: owner,
@@ -152,6 +170,7 @@ final class ScheduleWidgetCoordinator {
       _session.phase.removeListener(_sync);
       _session.store.scheduleToday.removeListener(_sync);
       _session.store.scheduleWeeks.removeListener(_sync);
+      _session.store.scheduleWeek.removeListener(_sync);
     }
     if (_launch != null) _session.phase.removeListener(_syncLaunchOwner);
   }

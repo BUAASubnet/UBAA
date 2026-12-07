@@ -138,7 +138,7 @@ class HostLocalData {
     }
   }
 
-  void migratePreferences(
+  bool migratePreferences(
     LocalDataOwnerScope owner, {
     List<String> aliases = const [],
   }) {
@@ -146,8 +146,10 @@ class HostLocalData {
       _preferenceOwner = owner.accountKey;
       _preferenceAliases.clear();
     }
+    var enqueued = false;
     for (final alias in aliases) {
       if (alias == owner.accountKey || !_preferenceAliases.add(alias)) continue;
+      enqueued = true;
       preferenceMigration = preferenceMigration.then((_) async {
         var retry = false;
         try {
@@ -199,6 +201,7 @@ class HostLocalData {
         }
       });
     }
+    return enqueued;
   }
 
   Future<List<FeatureId>> readRecentFeatures(LocalDataOwnerScope owner) async {

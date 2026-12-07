@@ -381,4 +381,16 @@ final class _PausedLocalClient implements BridgeSessionClient {
     required String courseId,
     required bool linked,
   }) => inner.setCourseHubLink(term: term, courseId: courseId, linked: linked);
+  @override
+  Future<String> signinQr(String courseId, {int offsetMs = 0}) =>
+      inner.signinQr(courseId, offsetMs: offsetMs);
+  @override
+  Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false}) =>
+      inner.cgyyPurposeTypes(forceRefresh: forceRefresh);
+  @override
+  Future<CgyyLockDisplaySession> openCgyyLockDisplay() =>
+      inner.openCgyyLockDisplay();
+  @override
+  void setImportedScheduleTerm(String? term) =>
+      inner.setImportedScheduleTerm(term);
 }

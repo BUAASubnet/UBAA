@@ -7,8 +7,11 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../store/resource_keys.dart';
 import 'agenda/live_agenda_backend.dart';
 import 'bridge_adapter.dart';
+import 'bridge_exceptions.dart';
 import 'features/bhpan_cloud_print.dart';
 import 'features/campus_ihome_finance.dart';
+import 'features/cgyy/lock_display.dart';
+import 'features/cgyy/projection.dart';
 import 'features/spoc/classroom.dart';
 import 'features/spoc/files.dart';
 import 'home/agenda_projection.dart';
@@ -91,26 +94,32 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
   final BridgeClient _client;
   final String configDir;
   String? accountId;
+  String? _importedScheduleTerm;
   BridgeSharedAccount? _sharedAccount;
   LiveAgendaBackend? _agendaBackend;
+  late final ClassroomService _classroom = BridgeClassroomService(_client);
+  late final SpocFilesService _spocFiles = BridgeSpocFilesService(_client);
+  late final IhomeService _ihome = LiveIhomeService(_client);
+  late final BhpanService _bhpan = LiveBhpanService(_client);
+  late final CloudPrintService _cloudPrint = LiveCloudPrintService(_client);
 
   @override
   int get contractVersion => _client.contractVersion();
 
   @override
-  ClassroomService get classroom => BridgeClassroomService(_client);
+  ClassroomService get classroom => _classroom;
 
   @override
-  SpocFilesService get spocFiles => BridgeSpocFilesService(_client);
+  SpocFilesService get spocFiles => _spocFiles;
 
   @override
-  IhomeService get ihome => LiveIhomeService(_client);
+  IhomeService get ihome => _ihome;
 
   @override
-  BhpanService get bhpan => LiveBhpanService(_client);
+  BhpanService get bhpan => _bhpan;
 
   @override
-  CloudPrintService get cloudPrint => LiveCloudPrintService(_client);
+  CloudPrintService get cloudPrint => _cloudPrint;
 
   @override
   AgendaBackend get agendaBackend => _agendaBackend ??= LiveAgendaBackend(
@@ -277,6 +286,7 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
       return await readLiveLocalCoreSlot(
         _client,
         id,
+        activeTerm: _importedScheduleTerm,
         accountId: accountId ?? '',
         agendaStore: _agendaBackend?.openStore,
       );
@@ -297,6 +307,7 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
         id,
         forceRefresh: forceRefresh,
         cancellation: cancellation,
+        activeTerm: _importedScheduleTerm,
         accountId: accountId ?? '',
         agendaStore: _agendaBackend?.openStore,
       );
@@ -588,6 +599,15 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
 
   @override
   Future<ActionResult> bhpanWrite(BhpanMutation request) async {
+    if (request.kind == BhpanMutationKind.upload ||
+        request.kind == BhpanMutationKind.uploadFast) {
+      final source = request.source;
+      if (source == null || source.path.trim().isEmpty) {
+        throw BackendException(UbaaErrorCode.invalidInput);
+      }
+      final name = bridgeNonBlank(request.name) ?? source.name;
+      return bhpanUpload(parent: request.target, path: source.path, name: name);
+    }
     try {
       final receipt = await _client.bhpanWrite(request: mapBhpanWrite(request));
       return mapBhpanReceiptResult(receipt);
@@ -742,6 +762,50 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
       agendaStore: _agendaBackend?.openStore,
     );
     return projection.todos;
+  }
+
+  @override
+  Future<String> signinQr(String courseId, {int offsetMs = 0}) async {
+    try {
+      final res = await _client.signinQr(
+        courseId: courseId,
+        offsetMs: offsetMs,
+      );
+      return res.data.content;
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
+
+  @override
+  Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false}) async {
+    try {
+      final res = await _client.cgyyPurposeTypes();
+      return bridgeProjectCgyyPurposes(
+        res.data,
+        bridgeToConnectionMode(res.route.resolvedRoute),
+      );
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
+
+  @override
+  Future<CgyyLockDisplaySession> openCgyyLockDisplay() async {
+    try {
+      final lease = await _client.openCgyyLockDisplay();
+      return BridgeLockDisplaySession(_client, lease);
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
+
+  @override
+  void setImportedScheduleTerm(String? term) {
+    final trimmed = term?.trim();
+    _importedScheduleTerm = (trimmed == null || trimmed.isEmpty)
+        ? null
+        : trimmed;
   }
 }
 

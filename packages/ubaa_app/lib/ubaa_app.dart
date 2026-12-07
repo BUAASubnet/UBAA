@@ -17,6 +17,7 @@ export 'src/services/ygdk_reminders.dart';
 export 'src/session/account_scope_state.dart';
 export 'src/session/app_session.dart';
 export 'src/store/computed_listenable.dart';
+export 'src/store/course_hub_store.dart' show CourseHubResourceStore;
 export 'src/store/resource_keys.dart';
 export 'src/store/resource_slot.dart';
 export 'src/store/resource_store.dart';

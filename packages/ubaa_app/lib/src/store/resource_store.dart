@@ -1,12 +1,14 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
+import 'package:flutter/foundation.dart' show VoidCallback;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../presentation/course_hub.dart';
 import 'resource_keys.dart';
 import 'resource_slot.dart';
+import 'resource_store_helpers.dart';
 
 final class _DynamicSlotEntry {
   _DynamicSlotEntry(this.slot);
@@ -33,6 +35,7 @@ final class ResourceStore {
   static const Duration defaultEvictionDuration = Duration(seconds: 60);
 
   static const List<CoreSlotId> _homeStartupSlots = <CoreSlotId>[
+    CoreSlotId.campusProfile,
     CoreSlotId.scheduleToday,
     CoreSlotId.scheduleWeek,
     CoreSlotId.spocAssignments,
@@ -45,6 +48,7 @@ final class ResourceStore {
   static const Set<CoreSlotId> _homeTodoSourceSlots = <CoreSlotId>{
     CoreSlotId.spocAssignments,
     CoreSlotId.judgeSummaries,
+    CoreSlotId.evaluation,
     CoreSlotId.ygdk,
     CoreSlotId.signinToday,
     CoreSlotId.cgyyOrders,
@@ -57,6 +61,9 @@ final class ResourceStore {
   final Duration _dynamicEvictionDuration;
   final DateTime Function() _now;
   final void Function(DynamicResourceKey key)? onDynamicEvicted;
+  void Function(CoreSlotId id, Object data)? onCoreDataUpdated;
+  Future<void> Function({required bool forceRefresh})? onLoadCourseHub;
+  VoidCallback? onBusinessCacheCleared;
 
   final Map<CoreSlotId, ResourceSlot<dynamic>> _coreSlots =
       <CoreSlotId, ResourceSlot<dynamic>>{};
@@ -68,12 +75,24 @@ final class ResourceStore {
   int _sessionGeneration = 0;
   String? _accountId;
   YgdkReminderSettings _ygdkReminder = const YgdkReminderSettings();
+  AccountScope _accountScope = AccountScope.initial;
+  final CourseHubState courseHubState = CourseHubState();
   bool _disposed = false;
 
   int get lastSeenMutationSeq => _lastSeenMutationSeq;
   int get accountEpoch => _accountEpoch;
   int get sessionGeneration => _sessionGeneration;
   int get activeDynamicSlotCount => _dynamicSlots.length;
+  bool get isDisposed => _disposed;
+  BridgeSessionClient? get activeBridgeClient => _client;
+  DateTime currentTimestamp() => _now();
+  AccountScope get accountScopeSnapshot => _accountScope;
+  set accountScopeSnapshot(AccountScope value) => _accountScope = value;
+  Future<void> reloadLocalCoreSlot(
+    BridgeSessionClient client,
+    CoreSlotId id,
+    int epoch,
+  ) => _reloadOneLocalSlot(client, id, epoch);
   bool hasDynamicSlot(DynamicResourceKey key) => _dynamicSlots.containsKey(key);
 
   void setYgdkReminderSettings(YgdkReminderSettings settings) {
@@ -114,6 +133,14 @@ final class ResourceStore {
       _core<FeatureResult>(CoreSlotId.exams);
   ResourceSlot<FeatureResult> get grades =>
       _core<FeatureResult>(CoreSlotId.grades);
+  ResourceSlot<List<SpocCourse>> get spocCourses =>
+      _core<List<SpocCourse>>(CoreSlotId.spocCourses);
+  ResourceSlot<FeatureResult> get examTerms =>
+      _core<FeatureResult>(CoreSlotId.examTerms);
+  ResourceSlot<PortalIdentity> get portalIdentity =>
+      _core<PortalIdentity>(CoreSlotId.portalIdentity);
+  ResourceSlot<NetworkUsage> get networkUsage =>
+      _core<NetworkUsage>(CoreSlotId.networkUsage);
   ResourceSlot<List<CourseHubWeek>> get importedSchedule =>
       _core<List<CourseHubWeek>>(CoreSlotId.importedSchedule);
 
@@ -121,48 +148,8 @@ final class ResourceStore {
 
   ResourceSlot<dynamic> coreSlot(CoreSlotId id) => _coreSlots[id]!;
 
-  ResourceSlot<dynamic> _createCoreSlot(CoreSlotId id) {
-    final stale = id.staleTime;
-    final backing = id.backing;
-    return switch (id) {
-      CoreSlotId.homeTodos => ResourceSlot<List<HomeTodo>>(
-        staleTime: stale,
-        backing: backing,
-      ),
-      CoreSlotId.courseHub => ResourceSlot<CourseHubSnapshot>(
-        staleTime: stale,
-        backing: backing,
-      ),
-      CoreSlotId.campusProfile => ResourceSlot<UserSummary>(
-        staleTime: stale,
-        backing: backing,
-      ),
-      CoreSlotId.campusMetrics => ResourceSlot<CampusMetrics>(
-        staleTime: stale,
-        backing: backing,
-      ),
-      CoreSlotId.importedSchedule => ResourceSlot<List<CourseHubWeek>>(
-        staleTime: stale,
-        backing: backing,
-      ),
-      CoreSlotId.scheduleToday ||
-      CoreSlotId.scheduleWeek ||
-      CoreSlotId.scheduleWeeks ||
-      CoreSlotId.scheduleTerms ||
-      CoreSlotId.spocAssignments ||
-      CoreSlotId.judgeSummaries ||
-      CoreSlotId.evaluation ||
-      CoreSlotId.ygdk ||
-      CoreSlotId.bykcChosen ||
-      CoreSlotId.cgyyOrders ||
-      CoreSlotId.signinToday ||
-      CoreSlotId.exams ||
-      CoreSlotId.grades => ResourceSlot<FeatureResult>(
-        staleTime: stale,
-        backing: backing,
-      ),
-    };
-  }
+  ResourceSlot<dynamic> _createCoreSlot(CoreSlotId id) =>
+      createCoreResourceSlot(id);
 
   /// 获取或创建引用计数动态槽位；若处于 60s 回收倒计时则立即取消回收。
   ResourceSlot<T> dynamicSlot<T>(DynamicResourceKey key) {
@@ -229,6 +216,9 @@ final class ResourceStore {
     homeTodos.seed(snapshot.homeTodos, updatedAt: _now(), stale: false);
     if (snapshot.effectiveProfile case final profile?) {
       campusProfile.seed(profile, updatedAt: at, stale: true);
+    }
+    if (snapshot.campusProfile case final identity?) {
+      portalIdentity.seed(identity, updatedAt: identity.fetchedAt, stale: true);
     }
   }
 
@@ -425,11 +415,15 @@ final class ResourceStore {
       if (_disposed || epoch != _sessionGeneration) return;
     }
     if (id == CoreSlotId.spocAssignments ||
+        id == CoreSlotId.spocCourses ||
         id == CoreSlotId.judgeSummaries ||
         id == CoreSlotId.exams ||
         id == CoreSlotId.grades ||
         id == CoreSlotId.importedSchedule ||
-        id == CoreSlotId.scheduleWeeks) {
+        id == CoreSlotId.scheduleWeeks ||
+        id == CoreSlotId.scheduleTerms ||
+        id == CoreSlotId.portalIdentity ||
+        id == CoreSlotId.campusProfile) {
       _rebuildCourseHub();
     }
   }
@@ -455,65 +449,36 @@ final class ResourceStore {
     BridgeSessionClient client, {
     required bool userInitiated,
     required bool forceRefresh,
-  }) {
+  }) async {
+    Future<void> loadTyped<T>() => (slot as ResourceSlot<T>).load(
+      fetcher: (cancel) async =>
+          await client.fetchCoreSlot(
+                id,
+                forceRefresh: forceRefresh,
+                cancellation: cancel,
+              )
+              as T?,
+      userInitiated: userInitiated,
+      now: _now,
+      forceRefresh: forceRefresh,
+    );
+
     if (slot is ResourceSlot<FeatureResult>) {
-      return slot.load(
-        fetcher: (cancel) async =>
-            await client.fetchCoreSlot(
-                  id,
-                  forceRefresh: forceRefresh,
-                  cancellation: cancel,
-                )
-                as FeatureResult?,
-        userInitiated: userInitiated,
-        now: _now,
-        forceRefresh: forceRefresh,
-      );
-    }
-    if (slot is ResourceSlot<UserSummary>) {
-      return slot.load(
-        fetcher: (cancel) async =>
-            await client.fetchCoreSlot(
-                  id,
-                  forceRefresh: forceRefresh,
-                  cancellation: cancel,
-                )
-                as UserSummary?,
-        userInitiated: userInitiated,
-        now: _now,
-        forceRefresh: forceRefresh,
-      );
-    }
-    if (slot is ResourceSlot<CampusMetrics>) {
-      return slot.load(
-        fetcher: (cancel) async =>
-            await client.fetchCoreSlot(
-                  id,
-                  forceRefresh: forceRefresh,
-                  cancellation: cancel,
-                )
-                as CampusMetrics?,
-        userInitiated: userInitiated,
-        now: _now,
-        forceRefresh: forceRefresh,
-      );
-    }
-    if (slot is ResourceSlot<List<CourseHubWeek>>) {
-      return slot.load(
-        fetcher: (cancel) async =>
-            await client.fetchCoreSlot(
-                  id,
-                  forceRefresh: forceRefresh,
-                  cancellation: cancel,
-                )
-                as List<CourseHubWeek>?,
-        userInitiated: userInitiated,
-        now: _now,
-        forceRefresh: forceRefresh,
-      );
-    }
-    if (slot is ResourceSlot<List<HomeTodo>>) {
-      return slot.load(
+      await loadTyped<FeatureResult>();
+    } else if (slot is ResourceSlot<UserSummary>) {
+      await loadTyped<UserSummary>();
+    } else if (slot is ResourceSlot<PortalIdentity>) {
+      await loadTyped<PortalIdentity>();
+    } else if (slot is ResourceSlot<CampusMetrics>) {
+      await loadTyped<CampusMetrics>();
+    } else if (slot is ResourceSlot<NetworkUsage>) {
+      await loadTyped<NetworkUsage>();
+    } else if (slot is ResourceSlot<List<SpocCourse>>) {
+      await loadTyped<List<SpocCourse>>();
+    } else if (slot is ResourceSlot<List<CourseHubWeek>>) {
+      await loadTyped<List<CourseHubWeek>>();
+    } else if (slot is ResourceSlot<List<HomeTodo>>) {
+      await slot.load(
         fetcher: (cancel) async {
           final fetched = await client.fetchCoreSlot(
             id,
@@ -528,7 +493,11 @@ final class ResourceStore {
         forceRefresh: forceRefresh,
       );
     }
-    return Future<void>.value();
+    if (_disposed) return;
+    final state = slot.value;
+    if (state.data != null && state.issue == null) {
+      onCoreDataUpdated?.call(id, state.data as Object);
+    }
   }
 
   Future<void> _loadDynamicEntry(
@@ -598,6 +567,31 @@ final class ResourceStore {
     return Future<void>.value();
   }
 
+  /// 仅用当前客户端本地槽位与离线日程重算 `homeTodos`，零网络请求。
+  Future<void> recomputeHomeTodosLocal() async {
+    final client = _client;
+    if (_disposed || client == null) return;
+    await _recomputeHomeTodos(client, _sessionGeneration);
+  }
+
+  /// 写操作完成后按资源域就地重刷活跃的动态槽位（如 CGYY / 杭州研讨室）。
+  void invalidateDynamicMatching(String resource) {
+    if (_disposed) return;
+    for (final entry in _dynamicSlots.entries.toList()) {
+      if (_matchesDynamicResource(entry.key, resource) &&
+          entry.value.slot.isVisible) {
+        unawaited(
+          _loadDynamicEntry(
+            entry.key,
+            entry.value.slot,
+            userInitiated: false,
+            forceRefresh: true,
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _refreshHomeTodos({
     required bool userInitiated,
     required bool forceRefresh,
@@ -606,31 +600,22 @@ final class ResourceStore {
     if (_disposed || client == null) return;
     final epoch = _sessionGeneration;
     await Future.wait<void>([
-      refreshCoreSlot(
+      for (final id in const <CoreSlotId>[
         CoreSlotId.spocAssignments,
-        userInitiated: userInitiated,
-        forceRefresh: forceRefresh,
-      ),
-      refreshCoreSlot(
         CoreSlotId.judgeSummaries,
-        userInitiated: userInitiated,
-        forceRefresh: forceRefresh,
-      ),
-      refreshCoreSlot(
         CoreSlotId.evaluation,
-        userInitiated: userInitiated,
-        forceRefresh: forceRefresh,
-      ),
-      refreshCoreSlot(
-        CoreSlotId.signinToday,
-        userInitiated: userInitiated,
-        forceRefresh: forceRefresh,
-      ),
-      refreshCoreSlot(
+        CoreSlotId.ygdk,
+        CoreSlotId.bykcChosen,
         CoreSlotId.cgyyOrders,
-        userInitiated: userInitiated,
-        forceRefresh: forceRefresh,
-      ),
+        CoreSlotId.signinToday,
+        CoreSlotId.exams,
+        CoreSlotId.scheduleWeeks,
+      ])
+        refreshCoreSlot(
+          id,
+          userInitiated: userInitiated,
+          forceRefresh: forceRefresh,
+        ),
     ]);
     if (_disposed || epoch != _sessionGeneration) return;
     await _recomputeHomeTodos(
@@ -727,60 +712,91 @@ final class ResourceStore {
   Future<void> _refreshCourseHub({
     required bool userInitiated,
     required bool forceRefresh,
-  }) async {
-    await Future.wait<void>([
-      refreshCoreSlot(
-        CoreSlotId.importedSchedule,
-        userInitiated: userInitiated,
-        forceRefresh: forceRefresh,
-      ),
-      refreshCoreSlot(
-        CoreSlotId.spocAssignments,
-        userInitiated: userInitiated,
-        forceRefresh: forceRefresh,
-      ),
-      refreshCoreSlot(
-        CoreSlotId.judgeSummaries,
-        userInitiated: userInitiated,
-        forceRefresh: forceRefresh,
-      ),
-      refreshCoreSlot(
-        CoreSlotId.exams,
-        userInitiated: userInitiated,
-        forceRefresh: forceRefresh,
-      ),
-      refreshCoreSlot(
-        CoreSlotId.grades,
-        userInitiated: userInitiated,
-        forceRefresh: forceRefresh,
-      ),
-    ]);
-    _rebuildCourseHub();
-  }
+  }) =>
+      onLoadCourseHub?.call(forceRefresh: forceRefresh) ?? Future<void>.value();
 
-  void _rebuildCourseHub() {
+  void _rebuildCourseHub() => rebuildCourseHubSnapshot();
+
+  void rebuildCourseHubSnapshot() {
     if (_disposed) return;
+    final grad = resolveCourseHubGraduate(
+      scope: _accountScope,
+      identity: portalIdentity.value.data,
+      profile: campusProfile.value.data,
+    );
+    final term = resolveCourseHubActiveTermCode(
+      weeksData: scheduleWeeks.value.data,
+      termsData: scheduleTerms.value.data,
+      spocData: spocAssignments.value.data,
+      gradesData: grades.value.data,
+      examsData: exams.value.data,
+    );
+    final termName = resolveCourseHubActiveTermName(
+      code: term,
+      termsData: scheduleTerms.value.data,
+      spocData: spocAssignments.value.data,
+    );
     final weeks = importedSchedule.value.data ?? const <CourseHubWeek>[];
-    final spoc = spocAssignments.value.data;
-    final judge = judgeSummaries.value.data;
+    final spocList = spocCourses.value.data;
+    final spocAssign = spocAssignments.value.data;
+    final judgeRes = judgeSummaries.value.data;
     final examRes = exams.value.data;
     final gradeRes = grades.value.data;
-    if (weeks.isEmpty &&
-        spoc == null &&
-        judge == null &&
+    if (!courseHubState.courseHubEntered &&
+        !courseHub.value.hasData &&
+        weeks.isEmpty &&
+        spocList == null &&
+        spocAssign == null &&
+        judgeRes == null &&
         examRes == null &&
         gradeRes == null) {
       return;
     }
+    final statuses = <CourseHubSource, CourseHubSourceStatus>{
+      CourseHubSource.schedule: courseHubSlotStatus(
+        importedSchedule.value,
+        notApplicable: grad == true,
+        forceLoading: grad == null && courseHubState.identityLoading,
+      ),
+      CourseHubSource.spocCourses: courseHubSlotStatus(spocCourses.value),
+      CourseHubSource.spocAssignments: courseHubSlotStatus(
+        spocAssignments.value,
+      ),
+      CourseHubSource.judgeAssignments: courseHubSlotStatus(
+        judgeSummaries.value,
+      ),
+      CourseHubSource.exams: courseHubSlotStatus(
+        exams.value,
+        notApplicable: grad == true,
+        forceLoading: grad == null && courseHubState.identityLoading,
+      ),
+      CourseHubSource.grades: courseHubSlotStatus(
+        grades.value,
+        notApplicable: grad == true,
+        forceLoading: grad == null && courseHubState.identityLoading,
+      ),
+    };
+    final overrides = courseHubState.judgeOverridesTerm == term
+        ? courseHubState.judgeOverrides
+        : const <String>{};
     final snapshot = buildCourseHub(
-      graduate: null,
+      termCode: term,
+      termName: termName,
+      graduate: grad,
       now: _now(),
-      schedule: CourseHubScheduleData(weeks: weeks),
+      schedule: CourseHubScheduleData(
+        weeks: weeks,
+        overrides: overrides,
+        judgeLinksAvailable: courseHubState.judgeLinksAvailable,
+      ),
       data: CourseHubSourceData(
-        spocAssignments: spoc?.details ?? const [],
-        judgeAssignments: judge?.details ?? const [],
-        exams: examRes?.details ?? const [],
-        grades: gradeRes?.details ?? const [],
+        spocCourses: spocList ?? const <SpocCourse>[],
+        spocAssignments: spocAssign?.details ?? const <FeatureDetail>[],
+        judgeAssignments: judgeRes?.details ?? const <FeatureDetail>[],
+        exams: examRes?.details ?? const <FeatureDetail>[],
+        grades: gradeRes?.details ?? const <FeatureDetail>[],
+        statuses: statuses,
+        localTodos: courseHubState.localTodos,
       ),
     );
     courseHub.seed(snapshot, updatedAt: _now(), stale: false);
@@ -793,96 +809,15 @@ final class ResourceStore {
     DateTime at, {
     required bool stale,
   }) {
-    switch (id) {
-      case CoreSlotId.homeTodos:
-        (slot as ResourceSlot<List<HomeTodo>>).seed(
-          data as List<HomeTodo>,
-          updatedAt: at,
-          stale: stale,
-        );
-      case CoreSlotId.courseHub:
-        (slot as ResourceSlot<CourseHubSnapshot>).seed(
-          data as CourseHubSnapshot,
-          updatedAt: at,
-          stale: stale,
-        );
-      case CoreSlotId.campusProfile:
-        (slot as ResourceSlot<UserSummary>).seed(
-          data as UserSummary,
-          updatedAt: at,
-          stale: stale,
-        );
-      case CoreSlotId.campusMetrics:
-        (slot as ResourceSlot<CampusMetrics>).seed(
-          data as CampusMetrics,
-          updatedAt: at,
-          stale: stale,
-        );
-      case CoreSlotId.importedSchedule:
-        (slot as ResourceSlot<List<CourseHubWeek>>).seed(
-          data as List<CourseHubWeek>,
-          updatedAt: at,
-          stale: stale,
-        );
-      case CoreSlotId.scheduleToday:
-      case CoreSlotId.scheduleWeek:
-      case CoreSlotId.scheduleWeeks:
-      case CoreSlotId.scheduleTerms:
-      case CoreSlotId.spocAssignments:
-      case CoreSlotId.judgeSummaries:
-      case CoreSlotId.evaluation:
-      case CoreSlotId.ygdk:
-      case CoreSlotId.bykcChosen:
-      case CoreSlotId.cgyyOrders:
-      case CoreSlotId.signinToday:
-      case CoreSlotId.exams:
-      case CoreSlotId.grades:
-        (slot as ResourceSlot<FeatureResult>).seed(
-          data as FeatureResult,
-          updatedAt: at,
-          stale: stale,
-        );
-    }
+    applyTypedCoreSlotData(id, slot, data, at, stale: stale);
+    onCoreDataUpdated?.call(id, data);
   }
 
-  List<CoreSlotId> _coreSlotsForResource(String resource) => switch (resource) {
-    'spoc' => const [CoreSlotId.spocAssignments, CoreSlotId.homeTodos],
-    'judge' => const [CoreSlotId.judgeSummaries, CoreSlotId.homeTodos],
-    'evaluation' => const [CoreSlotId.evaluation, CoreSlotId.homeTodos],
-    'schedule_import' => const [
-      CoreSlotId.importedSchedule,
-      CoreSlotId.scheduleWeek,
-      CoreSlotId.scheduleToday,
-    ],
-    'ygdk' => const [CoreSlotId.ygdk, CoreSlotId.homeTodos],
-    'bykc' => const [CoreSlotId.bykcChosen],
-    'cgyy' ||
-    'hangzhou_cgyy' => const [CoreSlotId.cgyyOrders, CoreSlotId.homeTodos],
-    'signin' => const [CoreSlotId.signinToday],
-    _ => const <CoreSlotId>[],
-  };
+  List<CoreSlotId> _coreSlotsForResource(String resource) =>
+      coreSlotsForResource(resource);
 
   bool _matchesDynamicResource(DynamicResourceKey key, String resource) =>
-      switch (key) {
-        CgyyDayKey() ||
-        CgyyOrderDetailKey() ||
-        CgyyOrdersKey() => resource == 'cgyy' || resource == 'hangzhou_cgyy',
-        LibbookLibrariesKey() ||
-        LibbookAreasKey() ||
-        LibbookAreaDetailKey() ||
-        LibbookSeatsKey() ||
-        LibbookBookingsKey() => resource == 'libbook',
-        BhpanDirKey() => resource == 'bhpan',
-        BykcCoursesKey() || BykcCourseDetailKey() => resource == 'bykc',
-        LibraryLoansKey() => resource == 'library_loans',
-        CloudPrintKey() => resource == 'cloud_print',
-        SpocDetailKey() => resource == 'spoc',
-        JudgeDetailKey() => resource == 'judge',
-        YgdkRecordsKey() => resource == 'ygdk',
-        ScheduleWeekKey() ||
-        ScheduleWeeksKey() => resource == 'schedule_import',
-        ClassroomsKey() || ExamArrangementKey() || GradesTermKey() => false,
-      };
+      matchesDynamicResource(key, resource);
 
   /// 清理可淘汰业务缓存槽位，保留持久化 `user_state`（如导入课表）。
   void clearBusinessSlots() {
@@ -898,6 +833,7 @@ final class ResourceStore {
       entry.value.reset();
     }
     _rebuildCourseHub();
+    onBusinessCacheCleared?.call();
   }
 
   /// 清空全部槽位状态并取消所有动态槽位回收计时器（退出/切号零泄漏）。
@@ -914,6 +850,7 @@ final class ResourceStore {
     }
     _lastSeenMutationSeq = 0;
     _accountEpoch = 0;
+    courseHubState.reset();
   }
 
   void dispose() {

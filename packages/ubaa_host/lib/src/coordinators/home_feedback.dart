@@ -54,6 +54,7 @@ final class HostHomeFeedback {
           _ => null,
         },
       );
+      _session.clearError();
     });
   }
 
