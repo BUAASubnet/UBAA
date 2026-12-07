@@ -589,10 +589,7 @@ final class AppSession with AppSessionWrites {
       case RequestL0bCredentialEvent():
         await _handleL0bCredentialRequest(scope, event.requestId);
       case AuthNeedsInteractionEvent():
-        _needsInteraction.value =
-            (event.reason == null || event.reason!.trim().isEmpty)
-            ? '需要重新验证账号'
-            : event.reason;
+        _needsInteraction.value = formatAuthInteractionReason(event.reason);
       case SessionChangedEvent():
         if (event.authenticated) {
           _needsInteraction.value = null;
@@ -805,7 +802,10 @@ final class AppSession with AppSessionWrites {
     }
     if (_disposed || scope.isDisposed) return;
     if (mappedProfile != null) {
-      _user.value = mappedProfile;
+      _user.value = _mergeUserSummary(
+        base: _user.value,
+        override: mappedProfile,
+      );
     }
     _needsInteraction.value = null;
     _error.value = null;

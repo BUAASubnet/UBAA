@@ -1,7 +1,66 @@
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../presentation/course_hub.dart';
 import 'resource_keys.dart';
 import 'resource_slot.dart';
+
+const List<CoreSlotId> kHomeStartupSlots = <CoreSlotId>[
+  CoreSlotId.campusProfile,
+  CoreSlotId.scheduleToday,
+  CoreSlotId.scheduleWeeks,
+  CoreSlotId.scheduleWeek,
+  CoreSlotId.exams,
+  CoreSlotId.spocAssignments,
+  CoreSlotId.judgeSummaries,
+  CoreSlotId.evaluation,
+  CoreSlotId.ygdk,
+  CoreSlotId.bykcChosen,
+  CoreSlotId.cgyyOrders,
+  CoreSlotId.signinToday,
+];
+
+const List<CoreSlotId> kHomeLocalHydrationSlots = <CoreSlotId>[
+  CoreSlotId.scheduleTerms,
+  CoreSlotId.scheduleWeeks,
+  CoreSlotId.examTerms,
+  CoreSlotId.exams,
+  CoreSlotId.spocAssignments,
+  CoreSlotId.judgeSummaries,
+  CoreSlotId.evaluation,
+  CoreSlotId.ygdk,
+  CoreSlotId.bykcChosen,
+  CoreSlotId.cgyyOrders,
+  CoreSlotId.signinToday,
+  CoreSlotId.campusMetrics,
+  CoreSlotId.networkUsage,
+];
+
+const Set<CoreSlotId> kHomeTodoSourceSlots = <CoreSlotId>{
+  CoreSlotId.spocAssignments,
+  CoreSlotId.judgeSummaries,
+  CoreSlotId.evaluation,
+  CoreSlotId.ygdk,
+  CoreSlotId.signinToday,
+  CoreSlotId.cgyyOrders,
+  CoreSlotId.bykcChosen,
+  CoreSlotId.exams,
+  CoreSlotId.scheduleWeeks,
+};
+
+List<CoreSlotId> filterSlotsForAccountScope(
+  Iterable<CoreSlotId> slots,
+  AccountScope scope,
+) {
+  final isGraduate = scope.academic == StudentKind.graduate;
+  final isHangzhou = scope.effectiveCampus == CampusArea.hangzhou;
+  return <CoreSlotId>[
+    for (final id in slots)
+      if (!((isGraduate &&
+              (id == CoreSlotId.ygdk || id == CoreSlotId.bykcChosen)) ||
+          (isHangzhou && id == CoreSlotId.cgyyOrders)))
+        id,
+  ];
+}
 
 final class CourseHubState {
   bool identityLoading = false;
@@ -77,12 +136,57 @@ ResourceSlot<dynamic> createCoreResourceSlot(CoreSlotId id) {
   };
 }
 
+void applyTypedDynamicSlotData(
+  ResourceSlot<dynamic> slot,
+  Object data,
+  DateTime at, {
+  bool stale = true,
+  bool allowDuringInFlight = false,
+}) {
+  if (slot is ResourceSlot<FeatureResult> && data is FeatureResult) {
+    slot.seed(
+      data,
+      updatedAt: data.evidence?.fetchedAt ?? at,
+      stale: stale,
+      preserveNewer: true,
+      allowDuringInFlight: allowDuringInFlight,
+    );
+  } else if (slot is ResourceSlot<BhpanPage> && data is BhpanPage) {
+    slot.seed(
+      data,
+      updatedAt: at,
+      stale: stale,
+      preserveNewer: true,
+      allowDuringInFlight: allowDuringInFlight,
+    );
+  } else if (slot is ResourceSlot<List<LibraryLoan>> &&
+      data is List<LibraryLoan>) {
+    slot.seed(
+      data,
+      updatedAt: at,
+      stale: stale,
+      preserveNewer: true,
+      allowDuringInFlight: allowDuringInFlight,
+    );
+  } else if (slot is ResourceSlot<List<PrintDocument>> &&
+      data is List<PrintDocument>) {
+    slot.seed(
+      data,
+      updatedAt: at,
+      stale: stale,
+      preserveNewer: true,
+      allowDuringInFlight: allowDuringInFlight,
+    );
+  }
+}
+
 void applyTypedCoreSlotData(
   CoreSlotId id,
   ResourceSlot<dynamic> slot,
   Object data,
   DateTime at, {
   required bool stale,
+  bool allowDuringInFlight = false,
 }) {
   switch (id) {
     case CoreSlotId.homeTodos:
@@ -91,6 +195,7 @@ void applyTypedCoreSlotData(
         updatedAt: at,
         stale: stale,
         preserveNewer: true,
+        allowDuringInFlight: allowDuringInFlight,
       );
     case CoreSlotId.courseHub:
       (slot as ResourceSlot<CourseHubSnapshot>).seed(
@@ -98,6 +203,7 @@ void applyTypedCoreSlotData(
         updatedAt: at,
         stale: stale,
         preserveNewer: true,
+        allowDuringInFlight: allowDuringInFlight,
       );
     case CoreSlotId.campusProfile:
       (slot as ResourceSlot<UserSummary>).seed(
@@ -105,6 +211,7 @@ void applyTypedCoreSlotData(
         updatedAt: at,
         stale: stale,
         preserveNewer: true,
+        allowDuringInFlight: allowDuringInFlight,
       );
     case CoreSlotId.portalIdentity:
       (slot as ResourceSlot<PortalIdentity>).seed(
@@ -112,6 +219,7 @@ void applyTypedCoreSlotData(
         updatedAt: at,
         stale: stale,
         preserveNewer: true,
+        allowDuringInFlight: allowDuringInFlight,
       );
     case CoreSlotId.campusMetrics:
       (slot as ResourceSlot<CampusMetrics>).seed(
@@ -119,6 +227,7 @@ void applyTypedCoreSlotData(
         updatedAt: at,
         stale: stale,
         preserveNewer: true,
+        allowDuringInFlight: allowDuringInFlight,
       );
     case CoreSlotId.networkUsage:
       (slot as ResourceSlot<NetworkUsage>).seed(
@@ -126,6 +235,7 @@ void applyTypedCoreSlotData(
         updatedAt: at,
         stale: stale,
         preserveNewer: true,
+        allowDuringInFlight: allowDuringInFlight,
       );
     case CoreSlotId.spocCourses:
       (slot as ResourceSlot<List<SpocCourse>>).seed(
@@ -133,6 +243,7 @@ void applyTypedCoreSlotData(
         updatedAt: at,
         stale: stale,
         preserveNewer: true,
+        allowDuringInFlight: allowDuringInFlight,
       );
     case CoreSlotId.importedSchedule:
       (slot as ResourceSlot<List<CourseHubWeek>>).seed(
@@ -140,6 +251,7 @@ void applyTypedCoreSlotData(
         updatedAt: at,
         stale: stale,
         preserveNewer: true,
+        allowDuringInFlight: allowDuringInFlight,
       );
     case CoreSlotId.scheduleToday:
     case CoreSlotId.scheduleWeek:
@@ -160,6 +272,7 @@ void applyTypedCoreSlotData(
         updatedAt: at,
         stale: stale,
         preserveNewer: true,
+        allowDuringInFlight: allowDuringInFlight,
       );
   }
 }
@@ -218,6 +331,159 @@ bool matchesDynamicResource(DynamicResourceKey key, String resource) =>
       GradesTermKey() ||
       GradesOverviewKey() => false,
     };
+
+bool shouldOnlineRefreshDynamicOnEvent(
+  DynamicResourceKey key,
+  String resource,
+) => matchesDynamicResource(key, resource) && key.autoRefreshOnEvent;
+
+HomeTodoRequest buildHomeTodoRequestFromSlots(
+  Map<CoreSlotId, ResourceSlot<dynamic>> slots, {
+  required DateTime now,
+  required String? accountId,
+  required YgdkReminderSettings reminder,
+}) {
+  SlotState<FeatureResult> stateOf(CoreSlotId id) =>
+      (slots[id]! as ResourceSlot<FeatureResult>).value;
+  final snapshots = <FeatureId, FeatureSnapshot>{};
+  void put(FeatureId f, CoreSlotId id) {
+    final state = stateOf(id);
+    final res = state.data;
+    if (res == null) return;
+    snapshots[f] = FeatureSnapshot(
+      feature: f,
+      status: state.stale
+          ? FeatureLoadStatus.stale
+          : (res.isEmpty ? FeatureLoadStatus.empty : FeatureLoadStatus.success),
+      summary: res.summary,
+      overview: res.overview,
+      details: res.details,
+      resolvedRoute: res.resolvedRoute,
+      updatedAt: state.updatedAt ?? res.evidence?.fetchedAt,
+      evidence: res.evidence,
+      readContext: FeatureReadContext(requestRevision: 0),
+    );
+  }
+
+  put(FeatureId.spoc, CoreSlotId.spocAssignments);
+  put(FeatureId.judge, CoreSlotId.judgeSummaries);
+  put(FeatureId.ygdk, CoreSlotId.ygdk);
+  put(FeatureId.signin, CoreSlotId.signinToday);
+  put(FeatureId.bykc, CoreSlotId.bykcChosen);
+  put(FeatureId.cgyy, CoreSlotId.cgyyOrders);
+  put(FeatureId.exam, CoreSlotId.exams);
+
+  WeekPresentation? currentWeek;
+  final weeksRes = stateOf(CoreSlotId.scheduleWeeks).data;
+  if (weeksRes != null) {
+    for (final d in weeksRes.details) {
+      final p = d.presentation;
+      if (p is WeekPresentation && p.current) {
+        currentWeek = p;
+        break;
+      }
+    }
+  }
+  return HomeTodoRequest(
+    snapshots: snapshots,
+    now: now,
+    accountId: accountId,
+    currentWeek: currentWeek,
+    currentWeekRoute: weeksRes?.resolvedRoute,
+    reminder: reminder,
+  );
+}
+
+CourseHubSnapshot? buildCourseHubSnapshotFromSlots(
+  Map<CoreSlotId, ResourceSlot<dynamic>> slots, {
+  required AccountScope accountScope,
+  required CourseHubState state,
+  required DateTime now,
+}) {
+  SlotState<T> stateOf<T>(CoreSlotId id) =>
+      (slots[id]! as ResourceSlot<T>).value;
+  final scheduleWeeks = stateOf<FeatureResult>(CoreSlotId.scheduleWeeks);
+  final scheduleTerms = stateOf<FeatureResult>(CoreSlotId.scheduleTerms);
+  final importedSchedule = stateOf<List<CourseHubWeek>>(
+    CoreSlotId.importedSchedule,
+  );
+  final spocCourses = stateOf<List<SpocCourse>>(CoreSlotId.spocCourses);
+  final spocAssignments = stateOf<FeatureResult>(CoreSlotId.spocAssignments);
+  final judgeSummaries = stateOf<FeatureResult>(CoreSlotId.judgeSummaries);
+  final exams = stateOf<FeatureResult>(CoreSlotId.exams);
+  final grades = stateOf<FeatureResult>(CoreSlotId.grades);
+  final weeks = importedSchedule.data ?? const <CourseHubWeek>[];
+  if (!state.courseHubEntered &&
+      !stateOf<CourseHubSnapshot>(CoreSlotId.courseHub).hasData &&
+      weeks.isEmpty &&
+      spocCourses.data == null &&
+      spocAssignments.data == null &&
+      judgeSummaries.data == null &&
+      exams.data == null &&
+      grades.data == null) {
+    return null;
+  }
+  final grad = resolveCourseHubGraduate(
+    scope: accountScope,
+    identity: stateOf<PortalIdentity>(CoreSlotId.portalIdentity).data,
+    profile: stateOf<UserSummary>(CoreSlotId.campusProfile).data,
+  );
+  final term = resolveCourseHubActiveTermCode(
+    weeksData: scheduleWeeks.data,
+    termsData: scheduleTerms.data,
+    spocData: spocAssignments.data,
+    gradesData: grades.data,
+    examsData: exams.data,
+  );
+  final termName = resolveCourseHubActiveTermName(
+    code: term,
+    termsData: scheduleTerms.data,
+    spocData: spocAssignments.data,
+  );
+  final notGrad = grad == true;
+  final pendingGrad = grad == null && state.identityLoading;
+  return buildCourseHub(
+    termCode: term,
+    termName: termName,
+    graduate: grad,
+    now: now,
+    schedule: CourseHubScheduleData(
+      weeks: weeks,
+      overrides: state.judgeOverridesTerm == term
+          ? state.judgeOverrides
+          : const <String>{},
+      judgeLinksAvailable: state.judgeLinksAvailable,
+    ),
+    data: CourseHubSourceData(
+      spocCourses: spocCourses.data ?? const <SpocCourse>[],
+      spocAssignments: spocAssignments.data?.details ?? const <FeatureDetail>[],
+      judgeAssignments: judgeSummaries.data?.details ?? const <FeatureDetail>[],
+      exams: exams.data?.details ?? const <FeatureDetail>[],
+      grades: grades.data?.details ?? const <FeatureDetail>[],
+      statuses: <CourseHubSource, CourseHubSourceStatus>{
+        CourseHubSource.schedule: courseHubSlotStatus(
+          importedSchedule,
+          notApplicable: notGrad,
+          forceLoading: pendingGrad,
+        ),
+        CourseHubSource.spocCourses: courseHubSlotStatus(spocCourses),
+        CourseHubSource.spocAssignments: courseHubSlotStatus(spocAssignments),
+        CourseHubSource.judgeAssignments: courseHubSlotStatus(judgeSummaries),
+        CourseHubSource.exams: courseHubSlotStatus(
+          exams,
+          notApplicable: notGrad,
+          forceLoading: pendingGrad,
+        ),
+        CourseHubSource.grades: courseHubSlotStatus(
+          grades,
+          notApplicable: notGrad,
+          forceLoading: pendingGrad,
+        ),
+      },
+      localTodos: state.localTodos,
+    ),
+  );
+}
 
 String? resolveCourseHubActiveTermCode({
   FeatureResult? weeksData,

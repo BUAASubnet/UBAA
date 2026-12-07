@@ -67,6 +67,10 @@ sealed class DynamicResourceKey {
 
   ResourceBacking get backing => ResourceBacking.memoryOnly;
   Duration get staleTime => const Duration(minutes: 4);
+
+  /// 收到 `ResourceUpdated` 或写失效事件时是否自动在线重刷可见槽位；
+  /// 自驱读扫描器与由页面分页流控接管的动态槽位设为 `false`，防止自激重扫与乱序重拉。
+  bool get autoRefreshOnEvent => true;
 }
 
 final class CgyyDayKey extends DynamicResourceKey {
@@ -246,6 +250,9 @@ final class BykcCoursesKey extends DynamicResourceKey {
   final bool all;
 
   @override
+  bool get autoRefreshOnEvent => false;
+
+  @override
   bool operator ==(Object other) =>
       other is BykcCoursesKey &&
       other.page == page &&
@@ -366,6 +373,9 @@ final class SpocDetailKey extends DynamicResourceKey {
   ResourceBacking get backing => ResourceBacking.sqliteBacked;
 
   @override
+  bool get autoRefreshOnEvent => false;
+
+  @override
   bool operator ==(Object other) =>
       other is SpocDetailKey && other.assignmentId == assignmentId;
 
@@ -381,6 +391,9 @@ final class JudgeDetailKey extends DynamicResourceKey {
 
   @override
   ResourceBacking get backing => ResourceBacking.sqliteBacked;
+
+  @override
+  bool get autoRefreshOnEvent => false;
 
   @override
   bool operator ==(Object other) =>
@@ -486,6 +499,9 @@ final class JudgeSummariesKey extends DynamicResourceKey {
 
   @override
   ResourceBacking get backing => ResourceBacking.sqliteBacked;
+
+  @override
+  bool get autoRefreshOnEvent => false;
 
   @override
   bool operator ==(Object other) =>

@@ -34,6 +34,7 @@ BootstrapData mapBootstrapSnapshot(
   String accountId = '',
 }) {
   final now = fetchedAt ?? DateTime.now();
+  final persistedAt = fetchedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
   final todayDetails = <FeatureDetail>[
     for (final item in snapshot.todaySchedule) bridgeTodayDetail(item),
   ];
@@ -43,7 +44,7 @@ BootstrapData mapBootstrapSnapshot(
             : FeatureResult.empty(
                 evidence: DataEvidence(
                   origin: DataOrigin.persisted,
-                  fetchedAt: now,
+                  fetchedAt: persistedAt,
                   complete: true,
                   savedForOffline: true,
                   accountId: accountId,
@@ -54,7 +55,7 @@ BootstrapData mapBootstrapSnapshot(
           details: todayDetails,
           evidence: DataEvidence(
             origin: DataOrigin.persisted,
-            fetchedAt: now,
+            fetchedAt: persistedAt,
             complete: true,
             savedForOffline: true,
             accountId: accountId,
@@ -63,7 +64,7 @@ BootstrapData mapBootstrapSnapshot(
   final week = snapshot.weekSchedule;
   final weekResult = week == null
       ? null
-      : _mapWeeklySchedule(week, now, accountId: accountId);
+      : _mapWeeklySchedule(week, persistedAt, accountId: accountId);
   final masked = snapshot.maskedProfile == null
       ? null
       : bridgeProfileSummary(
@@ -96,7 +97,7 @@ BootstrapData mapBootstrapSnapshot(
     campusProfile: campus,
     mutationSeq: snapshot.mutationSeq.toInt(),
     accountEpoch: snapshot.accountEpoch.toInt(),
-    fetchedAt: now,
+    fetchedAt: persistedAt,
   );
 }
 

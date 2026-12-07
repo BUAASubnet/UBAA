@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -278,6 +280,132 @@ void main() {
       store.clearBusinessSlots();
       expect(store.homeTodos.value.data, isNull);
       expect(store.importedSchedule.value.data, hasLength(1));
+    },
+  );
+
+  test(
+    'P0-1: JudgeSummariesKey 可见时收到 ResourceUpdated("judge") 仅读本地 SQLite，不自激无限重扫',
+    () async {
+      final clock = DateTime.utc(2026, 9, 21, 9, 0);
+      final client = FakeBridgeSessionClient(accountId: 'judge-loop-user');
+      const key = JudgeSummariesKey(includeExpired: true);
+      client.remoteDynamicData[key] = const FeatureResult.success(
+        summary: '2项',
+        details: <FeatureDetail>[FeatureDetail(title: '希冀作业 1')],
+      );
+      client.localDynamicData[key] = const FeatureResult.success(
+        summary: '2项',
+        details: <FeatureDetail>[
+          FeatureDetail(title: '希冀作业 1'),
+          FeatureDetail(title: '希冀作业 2'),
+        ],
+      );
+      final store = ResourceStore(client: client, now: () => clock);
+      addTearDown(store.dispose);
+
+      void noop() {}
+      final slot = store.dynamicSlot<FeatureResult>(key);
+      slot.addListener(noop);
+      addTearDown(() => slot.removeListener(noop));
+
+      await store.refreshDynamicSlot<FeatureResult>(key, forceRefresh: true);
+      expect(client.fetchedDynamicSlots, [key]);
+      client.fetchedDynamicSlots.clear();
+
+      await store.onResourceUpdated('judge', mutationSeq: 9, batchFinal: true);
+      expect(
+        client.fetchedDynamicSlots,
+        isEmpty,
+        reason: '扫描器终态事件不得再次触发在线 scanJudge 死循环',
+      );
+      expect(slot.value.data?.details, hasLength(2));
+    },
+  );
+
+  test('P0-1: 渐进批次 batchFinal=false 在扫描在途期间写入部分结果且保留 loading 态', () async {
+    final clock = DateTime.utc(2026, 9, 21, 9, 5);
+    final client = FakeBridgeSessionClient(accountId: 'spoc-progress');
+    final gate = Completer<Object?>();
+    client.onFetchCoreSlot = (id, forceRefresh, cancellation) {
+      if (id == CoreSlotId.spocAssignments) return gate.future;
+      return Future<Object?>.value(null);
+    };
+    final store = ResourceStore(client: client, now: () => clock);
+    addTearDown(store.dispose);
+
+    final pending = store.refreshCoreSlot(
+      CoreSlotId.spocAssignments,
+      userInitiated: false,
+      forceRefresh: true,
+    );
+    expect(store.spocAssignments.hasInFlight, isTrue);
+
+    client.localCoreData[CoreSlotId.spocAssignments] =
+        const FeatureResult.success(
+          summary: '1项(部分)',
+          details: <FeatureDetail>[FeatureDetail(title: '首批作业')],
+        );
+    await store.onResourceUpdated('spoc', mutationSeq: 2, batchFinal: false);
+    expect(store.spocAssignments.value.data?.details.single.title, '首批作业');
+    expect(store.spocAssignments.hasInFlight, isTrue);
+    expect(store.spocAssignments.value.isBusy, isTrue);
+
+    gate.complete(
+      const FeatureResult.success(
+        summary: '2项',
+        details: <FeatureDetail>[
+          FeatureDetail(title: '首批作业'),
+          FeatureDetail(title: '第二批作业'),
+        ],
+      ),
+    );
+    await pending;
+    expect(store.spocAssignments.value.data?.details, hasLength(2));
+    expect(store.spocAssignments.value.activity, SyncActivity.idle);
+  });
+
+  test(
+    'P0-5 & P1-1: syncMutationSeq 标脏 CLI 删除的缓存槽位，resetAll 清空 accountScope',
+    () async {
+      final clock = DateTime.utc(2026, 9, 21, 10, 0);
+      final client = FakeBridgeSessionClient(accountId: 'cli-sync');
+      final store = ResourceStore(client: client, now: () => clock);
+      addTearDown(store.dispose);
+
+      store.cgyyOrders.seed(
+        const FeatureResult.success(
+          summary: '1条预约',
+          details: <FeatureDetail>[FeatureDetail(title: '旧预约')],
+        ),
+        updatedAt: clock,
+        stale: false,
+      );
+      const dynKey = CgyyOrdersKey(hangzhou: false, page: 1, size: 10);
+      final dynSlot = store.dynamicSlot<FeatureResult>(dynKey);
+      dynSlot.seed(
+        const FeatureResult.success(
+          summary: '1条预约',
+          details: <FeatureDetail>[FeatureDetail(title: '旧预约')],
+        ),
+        updatedAt: clock,
+        stale: false,
+      );
+
+      client.mutationSeq = 5;
+      // 本地缓存已被 CLI 删除，readLocalCoreSlot / readLocalDynamicSlot 均返回 null。
+      final changed = await store.syncMutationSeq();
+      expect(changed, isTrue);
+      expect(store.cgyyOrders.value.stale, isTrue);
+      expect(dynSlot.value.stale, isTrue);
+
+      store.setAccountScope(
+        const AccountScope(
+          academic: StudentKind.graduate,
+          detectedCampus: CampusArea.hangzhou,
+        ),
+      );
+      store.resetAll();
+      expect(store.accountScopeSnapshot, AccountScope.initial);
     },
   );
 }

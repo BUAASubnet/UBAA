@@ -56,10 +56,12 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     required DateTime updatedAt,
     bool stale = false,
     bool preserveNewer = false,
+    bool allowDuringInFlight = false,
   }) {
     if (_disposed) return;
+    final inFlight = _inFlight != null;
     if (preserveNewer) {
-      if (_inFlight != null) return;
+      if (inFlight && !allowDuringInFlight) return;
       final current = value;
       if (current.hasData &&
           current.updatedAt != null &&
@@ -69,9 +71,12 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     }
     value = SlotState<T>(
       data: data,
-      activity: SyncActivity.idle,
+      activity: inFlight && allowDuringInFlight
+          ? value.activity
+          : SyncActivity.idle,
       updatedAt: updatedAt,
       stale: stale,
+      issue: inFlight && allowDuringInFlight ? value.issue : null,
     );
   }
 
