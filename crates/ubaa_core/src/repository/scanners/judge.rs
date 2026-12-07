@@ -148,6 +148,7 @@ pub(crate) async fn run_judge_scan(
 
     let mut summaries = Vec::new();
     let mut failed_subscopes = Vec::new();
+    let cutoff = crate::features::judge::six_month_cutoff();
     let ctx = JudgeScanContext {
         auth,
         repo,
@@ -162,6 +163,7 @@ pub(crate) async fn run_judge_scan(
             &ctx,
             &course,
             &mut activated,
+            &cutoff,
             &mut summaries,
             &mut failed_subscopes,
         )
@@ -171,6 +173,8 @@ pub(crate) async fn run_judge_scan(
             emitter.on_batch_progress(Instant::now(), seq);
         }
     }
+
+    sort_judge_summaries(&mut summaries);
 
     let completeness = if failed_subscopes.is_empty() {
         CacheCompleteness::Complete
@@ -190,14 +194,23 @@ pub(crate) async fn run_judge_scan(
         failed_subscopes,
     );
 
-    // 重新读取合并后的权威摘要，确保部分失败时不返回空列表掩盖旧缓存。
-    let final_summaries = match repo.read_cache(&summary_scope, now_secs) {
+    // 重新读取合并后的权威摘要，确保部分失败时不返回空列表掩盖旧缓存，并维持过滤与排序。
+    let mut final_summaries = match repo.read_cache(&summary_scope, now_secs) {
         Ok(Some(CacheRecord {
             payload: CachePayload::JudgeSummaries(merged),
             ..
         })) => merged,
         _ => summaries,
     };
+    if !options.include_expired {
+        final_summaries.retain(|item| {
+            !item
+                .start_time
+                .as_deref()
+                .is_some_and(|start| crate::features::judge::started_before_cutoff(start, &cutoff))
+        });
+    }
+    sort_judge_summaries(&mut final_summaries);
 
     let mutation_seq = repo.current_mutation_seq().unwrap_or(0);
     emitter.finish(mutation_seq);
@@ -207,11 +220,23 @@ pub(crate) async fn run_judge_scan(
     })
 }
 
+fn sort_judge_summaries(summaries: &mut [JudgeAssignmentSummary]) {
+    summaries.sort_by(|left, right| {
+        left.due_time
+            .as_deref()
+            .unwrap_or("9999-99-99 99:99:99")
+            .cmp(right.due_time.as_deref().unwrap_or("9999-99-99 99:99:99"))
+            .then_with(|| left.course_name.cmp(&right.course_name))
+            .then_with(|| left.title.cmp(&right.title))
+    });
+}
+
 async fn collect_course_judge_summaries(
     runtime: &mut ClientRuntime,
     ctx: &JudgeScanContext<'_>,
     course: &crate::domain::Course,
     activated: &mut bool,
+    cutoff: &str,
     summaries: &mut Vec<JudgeAssignmentSummary>,
     failed_subscopes: &mut Vec<SubscopeFailure>,
 ) {
@@ -243,7 +268,13 @@ async fn collect_course_judge_summaries(
             && let CachePayload::JudgeDetail(detail) = &cached.payload
             && cached_detail_is_fresh(&cached, None, ctx.now_secs, ctx.options.force_refresh)
         {
-            summaries.push(to_summary(detail));
+            if ctx.options.include_expired
+                || !detail.start_time.as_deref().is_some_and(|start| {
+                    crate::features::judge::started_before_cutoff(start, cutoff)
+                })
+            {
+                summaries.push(to_summary(detail));
+            }
             continue;
         }
         to_fetch.push(assignment.clone());
@@ -275,7 +306,13 @@ async fn collect_course_judge_summaries(
                     CacheCompleteness::Complete,
                     Vec::new(),
                 );
-                summaries.push(to_summary(&detail));
+                if ctx.options.include_expired
+                    || !detail.start_time.as_deref().is_some_and(|start| {
+                        crate::features::judge::started_before_cutoff(start, cutoff)
+                    })
+                {
+                    summaries.push(to_summary(&detail));
+                }
             }
             Err(error) => {
                 failed_subscopes.push(SubscopeFailure {
@@ -460,5 +497,42 @@ mod tests {
             detail_ttl_seconds(None, Some(&past_unsubmitted), now),
             TTL_ACTIVE_SETTLED_SECS
         );
+    }
+
+    #[test]
+    fn 希冀汇总按截止时间与课程和标题稳定排序且按六个月截止线过滤过期项() {
+        let mk = |id: &str, course: &str, title: &str, due: Option<&str>| JudgeAssignmentSummary {
+            assignment_id: id.into(),
+            course_id: "c1".into(),
+            course_name: course.into(),
+            title: title.into(),
+            start_time: None,
+            due_time: due.map(str::to_string),
+            max_score: None,
+            my_score: None,
+            total_problems: 1,
+            submitted_count: 0,
+            submission_status: JudgeSubmissionStatus::Unsubmitted,
+            submission_status_text: "未提交".into(),
+        };
+        let mut list = vec![
+            mk("3", "操作系统", "实验二", None),
+            mk("2", "编译原理", "词法分析", Some("2026-05-02 23:59:00")),
+            mk("1", "编译原理", "语法分析", Some("2026-05-01 23:59:00")),
+            mk("4", "数据结构", "链表", Some("2026-05-01 23:59:00")),
+        ];
+        sort_judge_summaries(&mut list);
+        let ids: Vec<&str> = list.iter().map(|s| s.assignment_id.as_str()).collect();
+        assert_eq!(ids, vec!["4", "1", "2", "3"]);
+
+        let cutoff = "2026-03-21 00:00:00";
+        assert!(crate::features::judge::started_before_cutoff(
+            "2026-01-10 08:00:00",
+            cutoff
+        ));
+        assert!(!crate::features::judge::started_before_cutoff(
+            "2026-09-01 08:00:00",
+            cutoff
+        ));
     }
 }

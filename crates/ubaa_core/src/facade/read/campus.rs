@@ -70,17 +70,45 @@ impl UbaaClient {
             });
         let snapshot = CachedCampusMetrics::merge(previous.as_ref(), &routed.data);
         if snapshot.valid() {
-            let completeness = if snapshot.is_complete() {
+            let mut failed_subscopes = Vec::new();
+            let mut push_failure = |scope: &str, err: &crate::error::UbaaError| {
+                failed_subscopes.push(crate::cache::SubscopeFailure {
+                    scope: scope.to_owned(),
+                    code: format!("{:?}", err.code),
+                    message: err.message.clone(),
+                });
+            };
+            if let crate::domain::CampusMetric::Failure { error, .. } = &routed.data.network_balance
+            {
+                push_failure("network_balance", error);
+            }
+            if let crate::domain::CampusMetric::Failure { error, .. } = &routed.data.card_balance {
+                push_failure("card_balance", error);
+            }
+            if let crate::domain::CampusMetric::Failure { error, .. } = &routed.data.unread_mail {
+                push_failure("unread_mail", error);
+            }
+            if let crate::domain::CampusMetric::Failure { error, .. } = &routed.data.borrowed_books
+            {
+                push_failure("borrowed_books", error);
+            }
+            if let crate::domain::CampusMetric::Failure { error, .. } =
+                &routed.data.cloud_storage_remaining
+            {
+                push_failure("cloud_storage_remaining", error);
+            }
+            let completeness = if failed_subscopes.is_empty() && snapshot.is_complete() {
                 CacheCompleteness::Complete
             } else {
                 CacheCompleteness::Partial
             };
-            self.persist_read_cache(
+            self.persist_read_cache_with_failures(
                 fence.as_ref(),
                 routed.resolution.mode,
                 CacheQuery::CampusMetrics,
                 CachePayload::CampusMetrics(snapshot),
                 completeness,
+                failed_subscopes,
             );
         }
         Ok(routed)

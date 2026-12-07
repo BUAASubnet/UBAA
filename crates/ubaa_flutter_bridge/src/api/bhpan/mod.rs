@@ -53,7 +53,11 @@ impl BridgeClient {
             control.cancel();
         }
     }
-    fn register_bhpan_transfer(&self, control: c::bhpan::BhpanTransfer) -> Result<(), BridgeError> {
+    #[flutter_rust_bridge::frb(ignore)]
+    pub(crate) fn register_bhpan_transfer(
+        &self,
+        control: c::bhpan::BhpanTransfer,
+    ) -> Result<(), BridgeError> {
         let mut controls = self
             .bhpan_transfers
             .lock()

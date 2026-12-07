@@ -171,3 +171,52 @@ fn 清空后初始化失败明确返回无可用仓库而不冒称旧内容保�
     assert_eq!(open(&root).usage().unwrap().entry_count, 0);
     std::fs::remove_dir_all(root).unwrap();
 }
+#[test]
+fn commit_with_fence推进mutation_seq且图书馆失效阻断陈旧校园指标落盘() {
+    let (root, mut repo, scope) = fixture();
+    let before = repo.mutation_seq().unwrap();
+    let fence = repo.begin_fence().unwrap();
+    let _pub = repo
+        .commit_with_fence(
+            &fence,
+            &scope,
+            CachePayload::Today(vec![]),
+            CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            CacheCompleteness::Complete,
+            Vec::new(),
+        )
+        .unwrap();
+    let after = repo.mutation_seq().unwrap();
+    assert!(after > before);
+
+    let metrics_scope = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::CampusMetrics,
+    };
+    let stale_metrics_fence = repo.begin_fence().unwrap();
+    repo.invalidate(ConnectionMode::Direct, &CacheInvalidation::Library)
+        .unwrap();
+    let res = repo.commit_with_fence(
+        &stale_metrics_fence,
+        &metrics_scope,
+        CachePayload::CampusMetrics(crate::cache::CachedCampusMetrics {
+            borrowed_books: Some(crate::cache::CachedCampusItem {
+                value: 2,
+                fetched_at: 101,
+            }),
+            ..crate::cache::CachedCampusMetrics::default()
+        }),
+        CacheObservation {
+            source_at: 101,
+            attempted_at: 101,
+        },
+        CacheCompleteness::Complete,
+        Vec::new(),
+    );
+    assert_eq!(res, Err(CacheError::Superseded));
+    drop(repo);
+    std::fs::remove_dir_all(root).unwrap();
+}

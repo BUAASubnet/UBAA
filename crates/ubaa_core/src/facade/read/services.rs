@@ -326,9 +326,7 @@ impl UbaaClient {
     ///
     /// 路线解析、非直连路线、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn hangzhou_cgyy_sites(&self) -> RoutedResult<Vec<CgyyVenueSite>> {
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
-            .await?;
+        let resolution = self.resolve_operation(Operation::HangzhouCgyy).await?;
         Self::log_cgyy_route(resolution, "hangzhou.sites.list");
         let result =
             crate::features::cgyy::get_hangzhou_sites(&mut self.runtime_for(resolution.mode))
@@ -343,9 +341,7 @@ impl UbaaClient {
     ///
     /// 路线解析、参数无效、非直连路线、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn hangzhou_cgyy_orders(&self, page: i32, size: i32) -> RoutedResult<CgyyOrdersPage> {
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
-            .await?;
+        let resolution = self.resolve_operation(Operation::HangzhouCgyy).await?;
         Self::log_cgyy_route(resolution, "hangzhou.orders.list");
         if page < 0 || size <= 0 {
             return Err(routed_error(invalid_input("分页参数无效"), resolution));

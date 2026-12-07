@@ -659,6 +659,23 @@ impl BridgeClient {
                 };
                 let outcome =
                     command::execute_attempt(prepared, &mut backend, &command.control).await;
+                let outcome = match outcome {
+                    command::AttemptOutcome::SharedStateChanged { .. } => {
+                        if client.auth_status().await.is_ok() {
+                            command::execute_attempt(prepared, &mut backend, &command.control).await
+                        } else {
+                            outcome
+                        }
+                    }
+                    command::AttemptOutcome::AuthExpired { target, .. } => {
+                        if backend::recover_target(&client, target).await.is_ok() {
+                            command::execute_attempt(prepared, &mut backend, &command.control).await
+                        } else {
+                            outcome
+                        }
+                    }
+                    other @ command::AttemptOutcome::Completed(_) => other,
+                };
                 Ok::<_, BridgeError>((outcome, scope))
             }))
             .await

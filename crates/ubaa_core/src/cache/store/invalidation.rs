@@ -41,7 +41,8 @@ pub struct CacheInvalidationReport {
 impl CacheInvalidation {
     fn watermark_tags(&self) -> Vec<String> {
         match self {
-            Self::Signin { .. } | Self::Evaluation | Self::Library => Vec::new(),
+            Self::Signin { .. } | Self::Evaluation => Vec::new(),
+            Self::Library => vec!["__library:loans".into()],
             Self::Bykc { course_id } => {
                 vec!["__bykc:lists".into(), format!("__bykc:detail:{course_id}")]
             }

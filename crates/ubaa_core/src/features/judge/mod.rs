@@ -22,6 +22,7 @@ pub(crate) use crate::internal::route_state::AssignmentList;
 pub(crate) use batch::{
     get_assignment_detail, get_assignment_details, get_assignments, get_assignments_diagnostics,
 };
+pub(crate) use calendar::{six_month_cutoff, started_before_cutoff};
 #[allow(unused_imports)]
 pub use parser::{parse_courses, parse_detail, to_summary};
 #[allow(unused_imports)]

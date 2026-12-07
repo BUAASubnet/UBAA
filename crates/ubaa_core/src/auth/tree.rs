@@ -99,6 +99,10 @@ impl SingleflightGate {
         self.auth_gen.fetch_add(1, Ordering::AcqRel) + 1
     }
 
+    pub(crate) async fn lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.lock.lock().await
+    }
+
     /// 8-way 并发 401 仅执行一次实际重建，后续调用方对比 `auth_gen > observed_gen` 后直接跳过。
     pub(crate) async fn run_singleflight<F, Fut>(
         &self,
@@ -234,6 +238,20 @@ impl AuthTree {
             Some(tx) => tx.send(None).is_ok(),
             None => false,
         }
+    }
+
+    pub(crate) async fn lock_l0(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.l0_lock.lock().await
+    }
+
+    #[must_use]
+    pub(crate) fn pending_l0b_request_ids(&self) -> Vec<u64> {
+        self.pending_l0b
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .keys()
+            .copied()
+            .collect()
     }
 
     /// 清除内存及待决 L0b 通道（登出/冲突时使用）。

@@ -106,6 +106,12 @@ impl UbaaClient {
         self.network.clone()
     }
 
+    /// 返回当前正在等待宿主回填密码的 L0b 请求编号列表，供事件流迟到挂载时补发。
+    #[must_use]
+    pub fn pending_l0b_requests(&self) -> Vec<u64> {
+        self.auth_tree.pending_l0b_request_ids()
+    }
+
     /// 订阅 Core 单向事件流（`RequestL0bCredential` / `AuthNeedsInteraction` / `ResourceUpdated` / `SessionChanged`）。
     #[must_use]
     pub fn subscribe_events(&self) -> CoreEventReceiver {
@@ -256,6 +262,25 @@ impl UbaaClient {
         payload: CachePayload,
         completeness: CacheCompleteness,
     ) {
+        self.persist_read_cache_with_failures(
+            fence,
+            route,
+            query,
+            payload,
+            completeness,
+            Vec::new(),
+        );
+    }
+
+    pub(super) fn persist_read_cache_with_failures(
+        &self,
+        fence: Option<&ReadFence>,
+        route: ConnectionMode,
+        query: CacheQuery,
+        payload: CachePayload,
+        completeness: CacheCompleteness,
+        failed_subscopes: Vec<crate::cache::SubscopeFailure>,
+    ) {
         let Some(fence) = fence else {
             return;
         };
@@ -269,7 +294,7 @@ impl UbaaClient {
                 attempted_at: now_secs,
             },
             completeness,
-            Vec::new(),
+            failed_subscopes,
         );
     }
 

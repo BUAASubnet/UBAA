@@ -25,9 +25,9 @@ impl Drop for PendingObjectUpload {
     }
 }
 impl UbaaClient {
-    /// 选择本机文件并准备普通或分片上传，开始写入前仍需消费确认。
+    /// 选择本机文件并执行上传（个人文档库优先尝试秒传，未命中回退普通或分片上传）。
     /// # Errors
-    /// 文件、目录授权、账号或路线变化时拒绝。
+    /// 文件、目录授权、账号、取消或路线变化时拒绝。
     pub async fn bhpan_upload_file(
         &self,
         parent: &str,
@@ -35,6 +35,54 @@ impl UbaaClient {
         name: &str,
         transfer: BhpanTransfer,
     ) -> Result<BhpanWriteReceipt> {
+        let source = source.into();
+        let can_fast = self.lock_bhpan().item(parent).is_ok_and(|item| {
+            matches!(
+                item.root_kind,
+                crate::domain::bhpan::BhpanRootKind::Personal
+                    | crate::domain::bhpan::BhpanRootKind::All
+            ) && item.scope != crate::domain::bhpan::BhpanScope::Recycle
+        });
+        if can_fast {
+            let fast_path = source.path().to_path_buf();
+            let fast_transfer = BhpanTransfer::new();
+            let fast_res = tokio::select! {
+                biased;
+                interruption = transfer.cancelled() => {
+                    fast_transfer.cancel();
+                    return Err(interruption);
+                }
+                res = self.bhpan_prepare_fast_upload(
+                    parent,
+                    fast_path,
+                    name,
+                    fast_transfer.clone(),
+                ) => res,
+            };
+            match fast_res {
+                Ok(prepared) => {
+                    let receipt = self.bhpan_commit_write(&prepared.handle).await?;
+                    let p = fast_transfer.progress();
+                    transfer.set(
+                        crate::domain::bhpan::BhpanTransferPhase::Completed,
+                        p.total,
+                        p.total,
+                    );
+                    return Ok(receipt);
+                }
+                Err(error)
+                    if matches!(
+                        error.code,
+                        crate::error::ErrorCode::PermissionDenied
+                            | crate::error::ErrorCode::InvalidInput
+                            | crate::error::ErrorCode::ParseError
+                    ) =>
+                {
+                    // 云端无相同文件、非个人文档库或上游不支持预检时，静默回退到普通/分片上传。
+                }
+                Err(error) => return Err(error),
+            }
+        }
         let prepared = self
             .bhpan_prepare_upload(parent, source, name, transfer)
             .await?;

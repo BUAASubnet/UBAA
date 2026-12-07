@@ -504,6 +504,13 @@ impl UbaaClient {
             self.auth_tree.ibuaa.clear_now()
         };
         self.clear_interactive_context().await;
+        // 持 L1/L0 认证锁并推进代次，阻断登出瞬间在途 401 重建会话；并清除云打印隔离会话。
+        let _direct_l1_guard = self.auth_tree.l1_gate(ConnectionMode::Direct).lock().await;
+        let _webvpn_l1_guard = self.auth_tree.l1_gate(ConnectionMode::WebVpn).lock().await;
+        let _l0_guard = self.auth_tree.lock_l0().await;
+        self.auth_tree.l1_gate(ConnectionMode::Direct).bump_gen();
+        self.auth_tree.l1_gate(ConnectionMode::WebVpn).bump_gen();
+        *self.cloud_print.lock().await = None;
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
             let mut rt = self.open_call(route, false);
             let mut wf = self.auth_tree.l1_gate(route).workflow.lock().await;

@@ -23,9 +23,7 @@ impl UbaaClient {
         venue_site_id: i32,
         date: &str,
     ) -> RoutedResult<CgyyDayInfo> {
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
-            .await?;
+        let resolution = self.resolve_operation(Operation::HangzhouCgyy).await?;
         Self::log_cgyy_route(resolution, "hangzhou.day.info");
         if venue_site_id <= 0 || date.trim().is_empty() {
             return Err(super::super::routing::routed_error(
@@ -53,9 +51,7 @@ impl UbaaClient {
     /// 未认证、非直连路线或验证码接口失败时返回错误。
     pub async fn hangzhou_cgyy_captcha(&self) -> RoutedResult<HangzhouCgyyCaptchaChallenge> {
         self.guard_latest_routed()?;
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
-            .await?;
+        let resolution = self.resolve_operation(Operation::HangzhouCgyy).await?;
         Self::log_cgyy_route(resolution, "hangzhou.captcha");
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
@@ -122,9 +118,7 @@ impl UbaaClient {
         request: &HangzhouCgyyCancelRequest,
     ) -> RoutedResult<HangzhouCgyyCancelPreflight> {
         self.guard_latest_routed()?;
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
-            .await?;
+        let resolution = self.resolve_operation(Operation::HangzhouCgyy).await?;
         Self::log_cgyy_route(resolution, "hangzhou.orders.cancel.preflight");
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,

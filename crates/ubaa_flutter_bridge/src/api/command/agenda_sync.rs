@@ -20,9 +20,8 @@ impl BridgeCommand {
         if !self.requirements().agenda_sync || self.attempts.fetch_add(1, Ordering::SeqCst) != 0 {
             return Err(stopped());
         }
-        if self.prepared.lock().await.is_none() {
-            return Err(stopped());
-        }
+        let prepared = self.prepared.lock().await;
+        let prepared = prepared.as_ref().ok_or_else(stopped)?;
         let plan = self.plan.as_ref().ok_or_else(stopped)?;
         let command::Command::Agenda(command::AgendaArgs {
             command: command::AgendaCommand::Sync { pull, create, .. },
@@ -39,6 +38,31 @@ impl BridgeCommand {
         };
         let client = client.current_client()?;
         *write_unpoisoned(&self.close) = Some(client.close_control());
+        let expected_identity = client.known_account_username();
+        let verification = Box::pin(self.control.run(Box::pin(super::verify_identity(
+            &client,
+            command::RecoveryTarget::Bhpan,
+            expected_identity.as_deref(),
+        ))))
+        .await;
+        match verification {
+            Ok(Ok(_)) => {}
+            Ok(Err(error)) => {
+                let mut result = self.result(Body::Result(
+                    command::runtime::preflight_failure(prepared, error).into_result(),
+                ));
+                result.scope = Some(scope.guard.clone());
+                return Ok(result);
+            }
+            Err(reason) => {
+                client.close_control().close();
+                return Ok(self.failure(if reason == command::StopReason::Deadline {
+                    super::BridgeCommandFailure::Timeout
+                } else {
+                    super::BridgeCommandFailure::Cancelled
+                }));
+            }
+        }
         let store = agenda.store.clone();
         let mut service =
             core::AgendaSyncService::new(store, PathBuf::from(config_dir).join("agenda_sync"));

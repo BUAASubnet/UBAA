@@ -43,7 +43,7 @@ impl UbaaClient {
         self.execute_command_write(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Evaluation),
-                subsystem: Some(crate::auth::tree::SubsystemKind::Spoc),
+                subsystem: Some(crate::auth::tree::SubsystemKind::Evaluation),
                 impacts: vec![CacheInvalidation::Evaluation],
                 extra_queries: vec![CacheQuery::EvaluationCurrent],
                 singleflight_domains: &["evaluation"],

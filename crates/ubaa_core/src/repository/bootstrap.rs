@@ -271,14 +271,18 @@ fn collect_school_todos(
             batch.read(&direct_scope(CacheQuery::SpocTerm { term }), now_secs)?
         && let CachePayload::SpocAssignments(spoc) = spoc_rec.payload
     {
-        for item in spoc.assignments.into_iter().take(5) {
-            let completed = item.submission_status == SpocSubmissionStatus::Submitted;
+        for item in spoc
+            .assignments
+            .into_iter()
+            .filter(|item| item.submission_status != SpocSubmissionStatus::Submitted)
+            .take(5)
+        {
             todos.push(HomeTodoPreviewItem {
                 id: format!("spoc:{}", item.assignment_id),
                 title: item.title,
                 subtitle: Some(item.course_name),
                 due_at: item.due_time,
-                completed,
+                completed: false,
                 source: HomeTodoSource::Spoc,
             });
         }
@@ -290,14 +294,17 @@ fn collect_school_todos(
         now_secs,
     )? && let CachePayload::JudgeSummaries(summaries) = judge_rec.payload
     {
-        for item in summaries.into_iter().take(5) {
-            let completed = item.submission_status == JudgeSubmissionStatus::Submitted;
+        for item in summaries
+            .into_iter()
+            .filter(|item| item.submission_status != JudgeSubmissionStatus::Submitted)
+            .take(5)
+        {
             todos.push(HomeTodoPreviewItem {
                 id: format!("judge:{}:{}", item.course_id, item.assignment_id),
                 title: item.title,
                 subtitle: Some(item.course_name),
                 due_at: item.due_time,
-                completed,
+                completed: false,
                 source: HomeTodoSource::Judge,
             });
         }

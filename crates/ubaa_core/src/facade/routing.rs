@@ -372,7 +372,9 @@ impl UbaaClient {
         })?;
         self.guard_latest_routed()?;
         let policy = self.default_route_policy();
-        let network = if policy == RoutePolicy::Auto && !matches!(operation, Operation::Bhpan) {
+        let network = if policy == RoutePolicy::Auto
+            && !matches!(operation, Operation::Bhpan | Operation::HangzhouCgyy)
+        {
             use crate::connection::GatewayProbe as _;
             self.probe.probe(std::time::Duration::from_millis(500))
         } else {

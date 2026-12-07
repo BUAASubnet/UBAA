@@ -559,6 +559,10 @@ impl OfflineRepository {
             .revision
             .checked_add(1)
             .ok_or(CacheError::Capacity)?;
+        control.mutation_seq = control
+            .mutation_seq
+            .checked_add(1)
+            .ok_or(CacheError::Capacity)?;
         save_control(&tx, &self.crypto, &self.account, &control)?;
 
         let (record, outcome) = build_merged_record(

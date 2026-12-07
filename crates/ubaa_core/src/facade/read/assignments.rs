@@ -192,6 +192,11 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Judge))
             .await?;
         let fence = self.repository.begin_fence().ok().flatten();
+        let _l2_guard = self
+            .auth_tree
+            .subsystem_gate(crate::auth::tree::SubsystemKind::Judge)
+            .lock()
+            .await;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -228,6 +233,11 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Judge))
             .await?;
+        let _l2_guard = self
+            .auth_tree
+            .subsystem_gate(crate::auth::tree::SubsystemKind::Judge)
+            .lock()
+            .await;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,

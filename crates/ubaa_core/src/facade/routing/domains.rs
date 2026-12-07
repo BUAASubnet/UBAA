@@ -9,6 +9,7 @@ pub(in crate::facade) const fn operation_to_target(operation: Operation) -> Rout
         Operation::User => RouteTarget::User,
         Operation::CloudPrint => RouteTarget::CloudPrint,
         Operation::Bhpan => RouteTarget::Bhpan,
+        Operation::HangzhouCgyy => RouteTarget::HangzhouCgyy,
         Operation::Authentication => RouteTarget::Authentication,
         Operation::ConnectionRecovery => RouteTarget::ConnectionRecovery,
         Operation::Feature(feature) => RouteTarget::Feature(feature),
@@ -27,7 +28,7 @@ pub(in crate::facade) fn domains(operation: Operation) -> &'static [&'static str
 #[derive(Default)]
 pub(in crate::facade) struct DomainRoutes {
     inner: crate::routing::domains::DomainRoutes,
-    recovery: std::collections::BTreeSet<String>,
+    recovery: std::collections::BTreeMap<String, std::time::Instant>,
 }
 
 impl DomainRoutes {
@@ -39,13 +40,18 @@ impl DomainRoutes {
     }
 
     pub(in crate::facade) fn require_webvpn(&mut self, domain: String) {
-        self.recovery.insert(domain);
+        if crate::routing::domains::is_direct_only_domain(&domain) || !allowed(&domain) {
+            return;
+        }
+        let expires = std::time::Instant::now() + crate::routing::domains::DOMAIN_ROUTE_TTL;
+        self.recovery.insert(domain, expires);
     }
 
     pub(in crate::facade) fn needs_webvpn(&self, operation: Operation) -> bool {
+        let now = std::time::Instant::now();
         domains(operation)
             .iter()
-            .any(|domain| self.recovery.contains(*domain))
+            .any(|domain| self.recovery.get(*domain).is_some_and(|exp| *exp > now))
     }
 
     pub(in crate::facade) fn confirm_recovered(
@@ -53,10 +59,12 @@ impl DomainRoutes {
         reached: &std::collections::BTreeSet<String>,
         failed: Option<&str>,
     ) {
+        let now = std::time::Instant::now();
+        self.recovery.retain(|_, exp| *exp > now);
         let confirmed: Vec<_> = self
             .recovery
-            .intersection(reached)
-            .filter(|domain| failed != Some(domain.as_str()))
+            .keys()
+            .filter(|domain| reached.contains(*domain) && failed != Some(domain.as_str()))
             .cloned()
             .collect();
         for domain in confirmed {
@@ -94,5 +102,25 @@ mod tests {
         assert!(!cache.prefers_webvpn(Operation::Feature(ReadonlyFeature::Judge)));
         cache.campus();
         assert!(!cache.prefers_webvpn(Operation::Feature(ReadonlyFeature::Spoc)));
+    }
+
+    #[test]
+    fn 杭州场馆仅直连且恢复域名表遵守十五分钟有效期() {
+        let mut cache = DomainRoutes::default();
+        cache.require_webvpn("hzcgyy.buaa.edu.cn".into());
+        cache.remember("cgyy.buaa.edu.cn");
+        assert!(!cache.prefers_webvpn(Operation::HangzhouCgyy));
+        assert!(!cache.needs_webvpn(Operation::HangzhouCgyy));
+        assert!(cache.prefers_webvpn(Operation::Feature(ReadonlyFeature::Cgyy)));
+
+        cache.require_webvpn("spoc.buaa.edu.cn".into());
+        assert!(cache.needs_webvpn(Operation::Feature(ReadonlyFeature::Spoc)));
+        cache.recovery.insert(
+            "spoc.buaa.edu.cn".into(),
+            std::time::Instant::now()
+                .checked_sub(std::time::Duration::from_secs(1))
+                .expect("valid past instant"),
+        );
+        assert!(!cache.needs_webvpn(Operation::Feature(ReadonlyFeature::Spoc)));
     }
 }

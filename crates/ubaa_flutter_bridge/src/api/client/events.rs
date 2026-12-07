@@ -110,6 +110,7 @@ impl EventPumpState {
         let _generation = self.next_generation.fetch_add(1, Ordering::SeqCst);
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
         let mut core_rx = client.subscribe_events();
+        let pending_l0b = client.pending_l0b_requests();
         let mut local_rx = self.local_sender.subscribe();
         let active_tasks = Arc::clone(&self.active_tasks);
         active_tasks.fetch_add(1, Ordering::SeqCst);
@@ -117,6 +118,11 @@ impl EventPumpState {
         let handle = tokio::spawn(async move {
             let _guard = TaskGuard { active_tasks };
             let _ = started_tx.send(());
+            for request_id in pending_l0b {
+                if !sink.send(BridgeEvent::request_l0b_credential(request_id.to_string())) {
+                    return;
+                }
+            }
             loop {
                 if *cancel_rx.borrow_and_update() {
                     return;

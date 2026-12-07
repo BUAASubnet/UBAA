@@ -471,6 +471,7 @@ impl CacheQuery {
                 vec!["__spoc:lists".into()]
             }
             Self::SpocDetail { assignment_id } => vec![format!("__spoc:detail:{assignment_id}")],
+            Self::CampusMetrics => vec!["__library:loans".into()],
             Self::SigninToday { .. }
             | Self::EvaluationCurrent
             | Self::CgyySites
@@ -496,7 +497,6 @@ impl CacheQuery {
             | Self::JudgeSummaries { .. }
             | Self::JudgeDetail { .. }
             | Self::CampusProfile
-            | Self::CampusMetrics
             | Self::NetworkUsage
             | Self::FinanceIncomes => Vec::new(),
         }
