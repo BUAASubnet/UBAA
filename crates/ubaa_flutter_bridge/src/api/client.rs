@@ -372,11 +372,16 @@ impl BridgeClient {
         if self.is_disposed.load(Ordering::SeqCst) {
             return Err(disposed_error());
         }
-        Ok(self
+        let guard = self.current_client()?.shared_account_guard();
+        let cache = self
             .local_cache
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone())
+            .clone();
+        Ok(match (cache, guard) {
+            (Some(cache), Some(guard)) => Some(cache.with_shared_account(guard)),
+            (cache, _) => cache,
+        })
     }
 
     pub(crate) fn expected_identity(&self) -> Option<String> {

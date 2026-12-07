@@ -67,7 +67,8 @@ pub struct UbaaClient {
     pub(super) interactive: Arc<super::interactive_auth::state::InteractiveAuthController>,
     pub(super) bhpan: Arc<std::sync::Mutex<super::bhpan::state::BhpanState>>,
     pub(super) bhpan_token: super::bhpan::state::SharedBhpanToken,
-    pub(super) cloud_print: Arc<tokio::sync::Mutex<Option<Box<ClientRuntime>>>>,
+    pub(super) cloud_print: Arc<std::sync::Mutex<Option<Box<ClientRuntime>>>>,
+    pub(super) cloud_print_login: Arc<tokio::sync::Mutex<()>>,
     pub(super) verified_login: RwLock<Option<(String, uuid::Uuid, bool, std::time::Instant)>>,
     pub(super) verified_login_generations: RwLock<Option<(uuid::Uuid, uuid::Uuid)>>,
     pub(super) consumer_closed: Arc<AtomicBool>,
@@ -164,7 +165,7 @@ impl UbaaClient {
     /// 返回当前客户端绑定的本机共享账号守卫。
     #[must_use]
     pub fn shared_account_guard(&self) -> Option<super::SharedAccountGuard> {
-        self.direct_state
+        self.repository
             .shared_account
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -183,22 +184,34 @@ impl UbaaClient {
         username: Option<String>,
     ) {
         let current = self.shared_account_guard();
-        let same = match (&current, &guard) {
-            (None, None) => true,
-            (Some(current), Some(incoming)) => current.same_scope(incoming),
-            _ => false,
+        let guard = guard.map(|guard| {
+            guard.with_account_identity(
+                username
+                    .as_deref()
+                    .or_else(|| current.as_ref()?.account_identity()),
+            )
+        });
+        let changed = match (&current, &guard) {
+            (Some(current), Some(next)) => !current.same_account(next),
+            _ => true,
         };
-        if !same || guard.is_none() {
+        if changed {
             self.reset_campus_preference();
+            self.invalidate_read_recovery_batch();
             let adopting_account = username
                 .as_deref()
                 .filter(|_| current.is_none() && guard.is_some());
+            if current.is_some() {
+                self.repository.unbind_sqlite();
+                self.direct_state.clear_memory();
+                self.webvpn_state.clear_memory();
+                self.auth_tree.clear_all();
+            } else {
+                self.repository.clear_memory();
+                self.direct_state.reset_msa();
+                self.webvpn_state.reset_msa();
+            }
             self.auth_tree.ibuaa.reset_scope(adopting_account);
-        }
-        if !same {
-            self.invalidate_read_recovery_batch();
-            self.direct_state.reset_msa();
-            self.webvpn_state.reset_msa();
             self.bhpan_token.clear();
             *self
                 .bhpan
@@ -213,22 +226,15 @@ impl UbaaClient {
                 .verified_login_generations
                 .write()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
-            if current.is_some() || guard.is_none() {
-                self.auth_tree.clear_all();
-            }
-            if let Ok(mut slot) = self.cloud_print.try_lock() {
-                *slot = None;
-            }
+            *self
+                .cloud_print
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
         self.raw_diagnostics
             .bind_shared_account(guard.clone(), username.clone());
-        self.direct_state
-            .shared_account
-            .write()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone_from(&guard);
         *self
-            .webvpn_state
+            .repository
             .shared_account
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = guard;
@@ -242,6 +248,12 @@ impl UbaaClient {
     /// # Errors
     /// 保留结果类型以兼容调用方；当前绑定不会失败。
     pub fn bind_offline_cache(&self, cache: &OfflineCache) -> CacheResult<()> {
+        if let Some(guard) = &cache.guard {
+            self.bind_shared_account_with_diagnostics(
+                Some(guard.clone()),
+                Some(cache.expected_identity.to_string()),
+            );
+        }
         cache.attach_to_repository(&self.repository);
         Ok(())
     }
@@ -757,7 +769,7 @@ impl UbaaClient {
             None => IbuaaCoordinator::disabled(),
         });
         let auth_tree = Arc::new(AuthTree::new(Arc::clone(&events), Arc::clone(&ibuaa)));
-        let repository = Arc::new(Repository::new(Arc::clone(&events)));
+        let repository = Repository::new(Arc::clone(&events));
 
         #[cfg(feature = "test-contract")]
         let routing = Arc::new(RoutingEngine::for_test(
@@ -774,7 +786,7 @@ impl UbaaClient {
         ));
 
         let shared_closed = Arc::new(AtomicBool::new(false));
-        let direct_state = build_route_state(
+        let mut direct_state = build_route_state(
             ConnectionMode::Direct,
             &sessions,
             &transport_hub,
@@ -782,7 +794,7 @@ impl UbaaClient {
             &shared_closed,
             &business_sessions,
         )?;
-        let webvpn_state = build_route_state(
+        let mut webvpn_state = build_route_state(
             ConnectionMode::WebVpn,
             &sessions,
             &transport_hub,
@@ -790,6 +802,9 @@ impl UbaaClient {
             &shared_closed,
             &business_sessions,
         )?;
+
+        direct_state.shared_account = Arc::clone(&repository.shared_account);
+        webvpn_state.shared_account = Arc::clone(&repository.shared_account);
 
         let network = super::ClientNetworkControl::new(probe.clone());
         let hub_for_change = Arc::clone(&transport_hub);
@@ -802,13 +817,13 @@ impl UbaaClient {
             transport_hub,
             routing,
             auth_tree,
-            repository,
+            repository: Arc::new(repository),
             network,
             read_recovery_batch: super::required_recovery::ReadRecoveryBatch::default(),
             config_dir,
             route_generation: Arc::new(AtomicU64::new(0)),
-            direct_state,
-            webvpn_state,
+            direct_state: Arc::new(direct_state),
+            webvpn_state: Arc::new(webvpn_state),
             sessions,
             session_conflict_seen: Arc::new(AtomicBool::new(false)),
             business_sessions,
@@ -819,7 +834,8 @@ impl UbaaClient {
                 super::bhpan::state::BhpanState::default(),
             )),
             bhpan_token: super::bhpan::state::SharedBhpanToken::default(),
-            cloud_print: Arc::new(tokio::sync::Mutex::new(None)),
+            cloud_print: Arc::default(),
+            cloud_print_login: Arc::default(),
             verified_login: RwLock::new(None),
             verified_login_generations: RwLock::new(None),
             consumer_closed: shared_closed,
@@ -881,7 +897,7 @@ fn build_route_state(
     diagnostics: &super::RawDiagnostics,
     shared_closed: &Arc<AtomicBool>,
     business_sessions: &Arc<crate::session::business_cache::BusinessSessionCache>,
-) -> Result<Arc<RouteSessionState>> {
+) -> Result<RouteSessionState> {
     let store = sessions.route_store(mode);
     let persisted = crate::session::SessionStore::load_versioned(&store)?;
     let mut state = RouteSessionState::from_versioned(
@@ -901,5 +917,5 @@ fn build_route_state(
         .business_sessions
         .write()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::clone(business_sessions));
-    Ok(Arc::new(state))
+    Ok(state)
 }

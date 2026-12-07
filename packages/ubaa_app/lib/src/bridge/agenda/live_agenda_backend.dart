@@ -32,6 +32,7 @@ final class LiveAgendaBackend
   BridgeAgendaSyncService? _syncHandle;
   String? _account;
   bool _opened = false;
+  int _opening = 0;
 
   BridgeAgendaStore? get openStore => _opened ? _handle : null;
   String? get openAccountId => _opened ? _account : null;
@@ -56,6 +57,8 @@ final class LiveAgendaBackend
 
   @override
   Future<void> openAccount(String accountId) => _call(() async {
+    close();
+    final opening = _opening;
     final native = _nativeAccount?.call();
     final handle = native == null
         ? await BridgeAgendaStore.open(
@@ -67,37 +70,48 @@ final class LiveAgendaBackend
             accountId: accountId,
             scope: native,
           );
-    _handle = handle;
-    _account = accountId;
-    _opened = false;
     try {
+      if (opening != _opening)
+        throw const AgendaException(AgendaFailure.superseded);
       await handle.activate();
+      if (opening != _opening)
+        throw const AgendaException(AgendaFailure.superseded);
+      _handle = handle;
+      _account = accountId;
+      _opened = true;
     } on Object {
-      if (identical(_handle, handle)) {
-        _handle = null;
-        _account = null;
-        handle.dispose();
-      }
+      handle.dispose();
       rethrow;
     }
-    _opened = true;
   });
 
-  @override
-  Future<void> deactivate() async {
+  Future<void> bindSharedAccount(BridgeSharedAccount scope) async {
+    _opening++;
+    final handle = _handle;
+    if (handle == null) return;
+    final rebound = await handle.withSharedAccount(scope: scope);
+    if (!identical(handle, _handle)) {
+      rebound.dispose();
+      return;
+    }
+    _handle = rebound;
+    _syncHandle?.dispose();
+    _syncHandle = null;
+    handle.dispose();
+  }
+
+  void close() {
+    _opening++;
     _opened = false;
     _syncHandle?.dispose();
     _syncHandle = null;
-    final handle = _handle;
+    _handle?.dispose();
     _handle = null;
     _account = null;
-    if (handle != null) {
-      try {
-        await handle.deactivate();
-      } on Object {}
-      handle.dispose();
-    }
   }
+
+  @override
+  Future<void> deactivate() async => close();
 
   @override
   AgendaSyncJob prepareSync(AgendaSyncAction action, AgendaTime now) =>
@@ -111,38 +125,31 @@ final class LiveAgendaBackend
   }) {
     final confirmed = action == AgendaSyncAction.createConfirmed;
     final confirmedStore = _handle;
-    final BridgeAgendaSyncScope? scope;
-    try {
-      scope = confirmed ? _client().captureAgendaSyncScope() : null;
-    } on BridgeAgendaSyncError catch (error) {
-      _throwSyncError(error);
-    }
     return () => _call(() async {
       if (confirmed && !identical(confirmedStore, _handle)) {
         throw const AgendaException(AgendaFailure.superseded);
       }
       final store = _store;
-      final handle = _syncHandle ??= await BridgeAgendaSyncService.open(
-        agenda: store,
-        configDir: _configDir,
-      );
+      final handle = await _openSyncHandle(store);
+      BridgeAgendaSyncScope? scope;
       var polling = true;
       Timer? pollTimer;
-      if (onPhase != null) {
-        onPhase(AgendaSyncPhase.connecting);
-        pollTimer = Timer.periodic(const Duration(milliseconds: 80), (_) {
-          if (!polling || !identical(store, _handle)) return;
-          try {
-            final current = handle.phase();
-            if (current != BridgeAgendaSyncPhase.idle) {
-              onPhase(_mapSyncPhase(current));
-            }
-          } on Object {
-            polling = false;
-          }
-        });
-      }
       try {
+        scope = confirmed ? _client().captureAgendaSyncScope() : null;
+        if (onPhase != null) {
+          onPhase(AgendaSyncPhase.connecting);
+          pollTimer = Timer.periodic(const Duration(milliseconds: 80), (_) {
+            if (!polling || !identical(store, _handle)) return;
+            try {
+              final current = handle.phase();
+              if (current != BridgeAgendaSyncPhase.idle) {
+                onPhase(_mapSyncPhase(current));
+              }
+            } on Object {
+              polling = false;
+            }
+          });
+        }
         final report = confirmed
             ? await _client().createAgendaSyncConfirmed(
                 service: handle,
@@ -172,6 +179,25 @@ final class LiveAgendaBackend
         scope?.dispose();
       }
     });
+  }
+
+  Future<BridgeAgendaSyncService> _openSyncHandle(
+    BridgeAgendaStore store,
+  ) async {
+    if (_syncHandle case final handle?) return handle;
+    final opened = await BridgeAgendaSyncService.open(
+      agenda: store,
+      configDir: _configDir,
+    );
+    if (!identical(store, _handle)) {
+      opened.dispose();
+      throw const AgendaException(AgendaFailure.superseded);
+    }
+    if (_syncHandle case final handle?) {
+      opened.dispose();
+      return handle;
+    }
+    return _syncHandle = opened;
   }
 
   @override

@@ -1,4 +1,6 @@
-use super::{CacheError, CachePayload, CacheQuery, CacheResult, CacheScope, OfflineCache};
+use super::{
+    CacheError, CachePayload, CacheQuery, CacheResult, CacheScope, OfflineCache, UbaaClient,
+};
 use crate::cache::{CacheObservation, CacheWriteMode, OfflineRepository};
 use crate::domain::ConnectionMode;
 use std::collections::BTreeSet;
@@ -49,42 +51,68 @@ impl OfflineCache {
         if id.trim().is_empty() || id.len() > 1024 {
             return Err(CacheError::InvalidInput);
         }
-        self.repository(|repo| {
-            let scope = scope(term);
-            let now = chrono::Utc::now().timestamp();
-            let fence = repo.begin_fence()?;
-            repo.modify_with_fence(
-                &fence,
-                &scope,
-                CacheObservation {
-                    source_at: now,
-                    attempted_at: now,
-                },
-                CacheWriteMode::ReplaceComplete,
-                |current| {
-                    let mut unlinked = current
-                        .and_then(|record| {
-                            if let CachePayload::JudgeLinkOverrides { unlinked, .. } =
-                                &record.payload
-                            {
-                                Some(unlinked.clone())
-                            } else {
-                                None
-                            }
-                        })
-                        .unwrap_or_default();
-                    let changed = if linked {
-                        unlinked.remove(id)
+        self.repository(|repo| set_link(repo, term, id, linked))
+    }
+}
+
+fn set_link(repo: &mut OfflineRepository, term: &str, id: &str, linked: bool) -> CacheResult<()> {
+    if id.trim().is_empty() || id.len() > 1024 {
+        return Err(CacheError::InvalidInput);
+    }
+    let scope = scope(term);
+    let now = chrono::Utc::now().timestamp();
+    let fence = repo.begin_fence()?;
+    repo.modify_with_fence(
+        &fence,
+        &scope,
+        CacheObservation {
+            source_at: now,
+            attempted_at: now,
+        },
+        CacheWriteMode::ReplaceComplete,
+        |current| {
+            let mut unlinked = current
+                .and_then(|record| {
+                    if let CachePayload::JudgeLinkOverrides { unlinked, .. } = &record.payload {
+                        Some(unlinked.clone())
                     } else {
-                        unlinked.insert(id.into())
-                    };
-                    Ok(changed.then(|| CachePayload::JudgeLinkOverrides {
-                        term: term.into(),
-                        unlinked,
-                    }))
-                },
-            )
-            .map(|_| ())
+                        None
+                    }
+                })
+                .unwrap_or_default();
+            let changed = if linked {
+                unlinked.remove(id)
+            } else {
+                unlinked.insert(id.into())
+            };
+            Ok(changed.then(|| CachePayload::JudgeLinkOverrides {
+                term: term.into(),
+                unlinked,
+            }))
+        },
+    )
+    .map(|_| ())
+}
+
+impl UbaaClient {
+    /// 读取统一仓储内当前账号的希冀覆盖。
+    ///
+    /// # Errors
+    /// 账号版本失效、学期无效或仓库读取失败。
+    pub fn read_judge_overrides(&self, term: &str) -> CacheResult<Vec<String>> {
+        self.repository.with_sqlite(|repo| {
+            Ok(read(repo, &scope(term), chrono::Utc::now().timestamp())?
+                .into_iter()
+                .collect())
         })
+    }
+
+    /// 更新统一仓储内当前账号的希冀关联。
+    ///
+    /// # Errors
+    /// 账号版本失效、参数非法或仓库写入失败。
+    pub fn set_judge_link(&self, term: &str, id: &str, linked: bool) -> CacheResult<()> {
+        self.repository
+            .with_sqlite(|repo| set_link(repo, term, id, linked))
     }
 }

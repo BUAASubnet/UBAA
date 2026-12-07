@@ -29,6 +29,38 @@ void main() {
     expect(await accounts.cacheKey(again.account!), key);
   });
 
+  test('业务库清除后密钥轮换保留账号别名和撤销代次', () async {
+    final transport = _MemoryTransport();
+    final materials = SecureMaterialStore(
+      coordinator: _syntheticCoordinator(),
+      transport: transport,
+    );
+    await materials.probe();
+    final accounts = SecureLocalAccountStore(materials);
+    final account = (await accounts.retain(
+      'fixture-user',
+      retainSession: true,
+    )).account!;
+    final oldKey = await accounts.cacheKey(account);
+    final revoked = await accounts.revokeBinding(await accounts.capture());
+    await accounts.resetAccountCacheKey(account.id);
+    expect((await accounts.read())?.generation, revoked.generation);
+    expect((await accounts.read())?.canRestore, isFalse);
+    expect((await accounts.read())?.account?.id, account.id);
+    expect(
+      transport.values.keys.where(
+        (key) => key.endsWith('cache-key.${account.id}'),
+      ),
+      isEmpty,
+    );
+    final retained = await accounts.retain(
+      account.username,
+      retainSession: true,
+    );
+    expect(retained.account?.id, account.id);
+    expect(await accounts.cacheKey(retained.account!), isNot(oldKey));
+  });
+
   test('换账号不共用密钥，清除账号保留禁止恢复标记', () async {
     final materials = SecureMaterialStore(
       coordinator: _syntheticCoordinator(),

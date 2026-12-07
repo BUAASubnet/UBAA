@@ -4,9 +4,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart' show LoginInput, UserSummary;
 import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../../bridge/contract_version.dart';
+import '../../session/account_lifecycle.dart';
 
 /// 只有实际写入和刷新完成才确认输出块；原生负责停止阻塞的终端操作。
 abstract interface class CommandIO {
@@ -267,13 +269,7 @@ final class CommandRuntime {
     LocalAccountSnapshot? snapshot,
   ) async {
     if (requirements.auth == BridgeCommandAuth.login) {
-      return await _login(
-        command,
-        backend,
-        accounts,
-        environment.materials,
-        snapshot,
-      );
+      return await _login(command, backend, accounts, snapshot);
     }
     if (requirements.auth == BridgeCommandAuth.status &&
         snapshot?.state.account == null) {
@@ -283,13 +279,7 @@ final class CommandRuntime {
       return await _deliver(attempt.result);
     }
     if (requirements.auth == BridgeCommandAuth.logout) {
-      return await _logout(
-        command,
-        backend,
-        accounts,
-        environment.materials,
-        snapshot,
-      );
+      return await _logout(command, backend, accounts, snapshot);
     }
     if (snapshot == null || snapshot.state.account == null) {
       return await _deliver(await command.fail(authentication: true));
@@ -388,67 +378,70 @@ final class CommandRuntime {
     }
   }
 
+  AccountLifecycle _lifecycle(
+    _CommandBackend backend,
+    SecureLocalAccountStore accounts,
+  ) => AccountLifecycle(
+    directory: backend.directory,
+    store: accounts,
+    vault: PlatformCredentialVault(
+      store: MaterialCredentialStore(accounts.materials),
+    ),
+    useNativeAgenda: true,
+  );
+
   Future<int> _login(
     BridgeCommand command,
     _CommandBackend backend,
     SecureLocalAccountStore accounts,
-    SecureMaterialStore materials,
     LocalAccountSnapshot? snapshot,
   ) async {
     final client = await _wait(backend.ensureClient());
     await _wait(client.releaseSharedAccountForLogin());
-    if (snapshot?.state.account != null) {
-      final revoked = await _wait(accounts.revokeBinding(snapshot!));
-      await _wait(backend.releaseSharedAccount(revoked));
-      snapshot = revoked.snapshot;
-    } else {
-      snapshot = await _wait(
-        materials.coordinate(() async {
-          final current = await accounts.capture();
-          if (snapshot == null
-              ? current != null
-              : !await accounts.validate(snapshot!, requireRestore: false)) {
-            throw const LocalAccountConflict();
-          }
-          await accounts.signOut();
-          return accounts.capture();
-        }),
-      );
-    }
     final attempt = await _wait(client.executeCommand(command: command));
     try {
       final identity = await _wait(client.takeCommandLoginIdentity());
-      await _wait(
-        materials.coordinate(() async {
-          if (snapshot == null ||
-              !await accounts.validate(snapshot!, requireRestore: false)) {
-            throw const LocalAccountConflict();
-          }
-          final username = await client.commandLoginUsername(
-            identity: identity,
-          );
-          await accounts.retain(username, retainSession: true);
-          final retained = (await accounts.capture())!;
-          try {
-            await client.consumeCommandLoginIdentity(identity: identity);
-          } on Object {
-            await accounts.revokeIfCurrent(retained);
-            rethrow;
-          }
-          snapshot = retained;
-        }),
-      );
+      try {
+        final username = await _wait(
+          client.commandLoginUsername(identity: identity),
+        );
+        await _wait(
+          _lifecycle(backend, accounts).completeLoginAndActivate(
+            LoginInput(
+              username: username,
+              password: '',
+              rememberPassword: true,
+            ),
+            UserSummary(username: username),
+            (activation) async {
+              final (:account, :key, :binding) = activation;
+              final native = await captureNativeAccount(binding!);
+              try {
+                await client.activateAccountShared(
+                  accountId: account.id,
+                  expectedIdentity: account.username,
+                  cacheKey: key,
+                  scope: native,
+                );
+              } finally {
+                native.dispose();
+              }
+              await backend.bindSnapshot(accounts, binding.snapshot);
+              backend.confirmAppServiceAccount();
+            },
+            previous: snapshot,
+            confirmIdentity: () =>
+                client.consumeCommandLoginIdentity(identity: identity),
+          ),
+        );
+      } finally {
+        identity.dispose();
+      }
     } on BridgeError {
       final succeeded = await attempt.result.authenticationSucceeded();
       return await _deliver(
         succeeded ? await attempt.result.registrationFailed() : attempt.result,
       );
-    }
-    if (snapshot != null) {
-      await _wait(
-        backend.bindSnapshot(accounts, snapshot!, requireRestore: false),
-      );
-      backend.confirmAppServiceAccount();
     }
     return await _deliver(await attempt.result.registrationSucceeded());
   }
@@ -457,36 +450,61 @@ final class CommandRuntime {
     BridgeCommand command,
     _CommandBackend backend,
     SecureLocalAccountStore accounts,
-    SecureMaterialStore materials,
     LocalAccountSnapshot? snapshot,
   ) async {
-    if (snapshot == null) {
-      snapshot = await _wait(
-        materials.coordinate(() async {
-          if (await accounts.capture() != null) {
-            throw const LocalAccountConflict();
+    BridgeCommandAttempt? attempt;
+    await _wait(
+      _lifecycle(backend, accounts).logoutAccount(
+        account: snapshot?.state.account,
+        snapshot: snapshot,
+        clearAccount: false,
+        logout: (revoked) async {
+          final client = await backend.ensureClient();
+          final ticket = await captureNativeAccount(revoked!);
+          try {
+            if (revoked.snapshot.state.account != null) {
+              await _attachCacheForLogout(client, backend, revoked, ticket);
+            }
+            attempt = await client.executeCommandLogout(
+              command: command,
+              scope: ticket,
+            );
+          } finally {
+            ticket.dispose();
           }
-          await accounts.signOut();
-          return accounts.capture();
-        }),
-      );
-    }
-    final client = await _wait(backend.ensureClient());
-    final revoked = await _wait(accounts.revokeBinding(snapshot!));
-    final ticket = await _wait(
-      BridgeSharedAccount.capture(
-        directory: revoked.directory,
-        generation: BigInt.from(revoked.generation),
-        retainSession: revoked.snapshot.state.canRestore,
+        },
       ),
     );
+    if (attempt case final result?) return _deliver(result.result);
+    throw const LocalAccountConflict();
+  }
+
+  Future<void> _attachCacheForLogout(
+    BridgeClient client,
+    _CommandBackend backend,
+    SharedAccountBinding revoked,
+    BridgeSharedAccount ticket,
+  ) async {
+    final account = revoked.account;
+    if (!await File(
+      '${backend.directory}/business-cache/${account.id}.sqlite',
+    ).exists())
+      return;
+    final key = await revoked.accounts.cacheKey(account);
     try {
-      final attempt = await _wait(
-        client.executeCommandLogout(command: command, scope: ticket),
+      await client.bindSharedAccount(
+        scope: ticket,
+        expectedDiagnosticsUsername: account.username,
       );
-      return await _deliver(attempt.result);
+      await client.attachAccountCache(
+        accountId: account.id,
+        expectedIdentity: account.username,
+        cacheKey: key,
+      );
+    } on BridgeError catch (error) {
+      if (error.cacheFailure != BridgeCacheFailure.inactive) rethrow;
     } finally {
-      ticket.dispose();
+      key.fillRange(0, key.length, 0);
     }
   }
 
@@ -861,29 +879,6 @@ final class _CommandBackend {
     native?.dispose();
     native = captured;
     binding = value;
-  }
-
-  Future<void> releaseSharedAccount(SharedAccountBinding revoked) async {
-    if (!revoked.isRevocation) throw const LocalAccountConflict();
-    await revoked.validate();
-    final previous = binding;
-    final client = await ensureClient();
-    final scope = await BridgeSharedAccount.capture(
-      directory: revoked.directory,
-      generation: BigInt.from(revoked.generation),
-      retainSession: false,
-    );
-    try {
-      await client.releaseRevokedSharedAccountForLogin(scope: scope);
-    } finally {
-      scope.dispose();
-    }
-    if (identical(binding, previous)) {
-      binding = null;
-      native?.dispose();
-      native = null;
-      appServiceAccount = null;
-    }
   }
 
   Future<BridgeAgendaStore> openAgenda() async {

@@ -83,9 +83,9 @@ impl UbaaClient {
         let shared = SharedAttempt::default();
         let native = (&*self.auth_tree.ibuaa, &shared);
 
-        let mut direct_rt = self.open_call(ConnectionMode::Direct, false);
+        let mut direct_rt = self.interactive_route_runtime(ConnectionMode::Direct, direct);
         direct_rt.set_interactive_login_scope(Some(login.clone()));
-        let mut webvpn_rt = self.open_call(ConnectionMode::WebVpn, false);
+        let mut webvpn_rt = self.interactive_route_runtime(ConnectionMode::WebVpn, webvpn);
         webvpn_rt.set_interactive_login_scope(Some(login.clone()));
         let mut direct_auth = self
             .auth_tree
@@ -118,6 +118,8 @@ impl UbaaClient {
                 context.diagnostic_generation,
             )),
         );
+        Self::remember_interactive_cookies(direct, &direct_rt);
+        Self::remember_interactive_cookies(webvpn, &webvpn_rt);
         drop((webvpn_auth, direct_auth, webvpn_rt, direct_rt));
         self.ensure_interactive_active(login)?;
         self.clear_on_session_conflict()?;

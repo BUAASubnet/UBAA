@@ -7,7 +7,10 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'fixtures.dart';
 
 class _LoginIdentity extends FakeBridgeOpaque
-    implements BridgeCommandLoginIdentity {}
+    implements BridgeCommandLoginIdentity {
+  @override
+  void dispose() {}
+}
 
 class _LoginClient extends FakeCommandClient {
   _LoginClient()
@@ -18,9 +21,12 @@ class _LoginClient extends FakeCommandClient {
   Future<void> releaseSharedAccountForLogin() async => events.add('prepare');
 
   @override
-  Future<void> releaseRevokedSharedAccountForLogin({
+  Future<void> activateAccountShared({
+    required String accountId,
+    required String expectedIdentity,
+    required List<int> cacheKey,
     required BridgeSharedAccount scope,
-  }) async => events.add('release');
+  }) async => events.add('activate');
 
   @override
   Future<BridgeCommandAttempt> executeCommand({
@@ -82,8 +88,9 @@ void main() {
       await fixture.root.delete(recursive: true);
     }
   });
-  test('命令换号先清旧归属，验证并登记新账号后再绑定密钥', () async {
+  test('命令验证后用一次代次登记、激活账号库并绑定密钥', () async {
     final fixture = await commandRuntimeFixture();
+    final previous = (await fixture.accounts.capture())!;
     final client = _LoginClient();
     final command = FakeCommand(
       BridgeCommandClass.explicitAuth,
@@ -97,7 +104,11 @@ void main() {
     );
 
     expect(await runtime.run(['ubaa-cli', 'auth', 'login']), 0);
-    expect(client.events, ['prepare', 'release', 'login', 'register', 'bind']);
+    expect(client.events, ['prepare', 'login', 'register', 'activate', 'bind']);
+    expect(
+      (await fixture.accounts.capture())!.state.generation,
+      previous.state.generation + 1,
+    );
     expect(client.ticketAccounts, ['synthetic-b']);
     expect(
       (await fixture.accounts.capture())?.state.account?.username,

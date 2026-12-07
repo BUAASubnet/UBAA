@@ -90,16 +90,32 @@ async fn validate(
     login: bool,
 ) -> Result<AuthStatus> {
     let result = identity(runtime).await;
+    let isolated_login = runtime.isolated_login_username();
     let user = match result {
-        Err(error) if error.code == ErrorCode::AuthenticationRequired => {
+        Err(error)
+            if isolated_login.is_none() && error.code == ErrorCode::AuthenticationRequired =>
+        {
             runtime.clear_with(clear_workflow)?;
             return Err(error.with_main_session_invalidated());
         }
         result => result?,
     };
-    if runtime.account_name().as_deref().is_some_and(|expected| {
-        user.school_id.as_deref() != Some(expected) && user.username.as_deref() != Some(expected)
-    }) {
+    let bound_account = runtime.account_name();
+    if isolated_login
+        .or(bound_account.as_deref())
+        .is_some_and(|expected| {
+            ![user.school_id.as_deref(), user.username.as_deref()]
+                .into_iter()
+                .flatten()
+                .any(|id| id.eq_ignore_ascii_case(expected))
+        })
+    {
+        if isolated_login.is_some() {
+            return Err(
+                UbaaError::authentication_required("SSO 身份与当前账号不一致")
+                    .with_auth_reason(AuthReason::IdentityMismatch),
+            );
+        }
         runtime
             .clear_with(clear_workflow)
             .map_err(|error| error.with_auth_reason(AuthReason::IdentityMismatch))?;

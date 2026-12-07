@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
@@ -7,8 +6,10 @@ import 'package:ubaa_platform/shared_accounts.dart';
 
 import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
+import '../bridge/live_bridge_adapter.dart';
 import '../bridge/support/mapping.dart';
 import '../controller/error_mapper.dart';
+import 'account_lifecycle.dart';
 
 const CacheUsageSummary emptyCacheUsageSummary = CacheUsageSummary(
   accountId: '',
@@ -52,41 +53,6 @@ UiError resolveLoginFailureUiError(BridgeLoginOutcome outcome) {
         );
 }
 
-Future<void> persistLoginCredentials({
-  required CredentialVault? vault,
-  required LoginInput input,
-  required String username,
-}) async {
-  if (vault == null) return;
-  if (input.rememberPassword) {
-    await vault.save(
-      Credential(
-        username: username,
-        password: input.password,
-        autoLogin: input.autoLogin,
-      ),
-    );
-    return;
-  }
-  try {
-    await vault.clear();
-  } on Object {}
-}
-
-Future<(LocalAccount, Uint8List)> retainLoginAccount({
-  required LocalAccountStore? store,
-  required String username,
-}) async {
-  var account = LocalAccount(id: username, username: username);
-  if (store != null) {
-    final retained = await store.retain(username, retainSession: true);
-    account = retained.account ?? account;
-    final cacheKey = await store.cacheKey(account);
-    return (account, cacheKey);
-  }
-  return (account, Uint8List(32));
-}
-
 UserSummary? mergeSessionUserSummary({
   required String? activeUsername,
   UserSummary? base,
@@ -124,84 +90,48 @@ UserSummary? mergeSessionUserSummary({
   );
 }
 
-/// 绑定共享账号代次守卫、AppService 账号上下文与 iBUAA 原生会话票据密钥。
-Future<LocalAccountSnapshot?> bindSessionSharedAccountAndIbuaa({
-  required BridgeSessionClient client,
-  required LocalAccountStore? store,
-  required LocalAccount account,
-  required List<int> cacheKey,
-  BridgeAppService? appService,
-}) async {
-  LocalAccountSnapshot? capturedSnapshot;
-  if (store is SecureLocalAccountStore) {
-    try {
-      final snapshot = await store.capture();
-      if (snapshot != null && snapshot.state.account?.id == account.id) {
-        final binding = await store.bindSnapshot(
-          snapshot,
-          requireRestore: false,
-        );
-        final native = await BridgeSharedAccount.capture(
-          directory: binding.directory,
-          generation: BigInt.from(binding.generation),
-          retainSession: binding.snapshot.state.canRestore,
-        );
-        var adopted = false;
-        try {
-          await client.bindSharedAccount(
-            native,
-            expectedUsername: account.username,
-          );
-          adopted = true;
-          appService?.bindAccount(
-            scope: native,
-            expectedUsername: account.username,
-          );
-          capturedSnapshot = snapshot;
-        } finally {
-          if (!adopted) native.dispose();
-        }
-      }
-    } on Object {
-      // 测试假客户端或无共享目录场景降级，不阻断正常打开。
-    }
+Future<SharedAccountBinding?> captureStoredAccount(
+  LocalAccountStore store,
+  LocalAccount account,
+) async {
+  if (store is! SecureLocalAccountStore) return null;
+  final snapshot = await store.capture();
+  if (snapshot == null || snapshot.state.account?.id != account.id) {
+    throw const LocalAccountConflict();
   }
-  final keyCopy = Uint8List.fromList(cacheKey);
-  try {
-    await client.bindIbuaaTicketKey(accountId: account.username, key: keyCopy);
-  } on Object {
-    // 票据绑定失败不阻断冷启动，扫码时会走原生重认证兜底。
-  } finally {
-    keyCopy.fillRange(0, keyCopy.length, 0);
-  }
-  return capturedSnapshot;
+  return store.bindSnapshot(snapshot);
 }
 
-/// 退出前撤销共享账号代次并在必要时向 Core 传入撤销守卫。
-Future<void> revokeAndLogoutSharedAccount({
+/// 绑定共享账号代次、诊断身份与原生会话票据。
+Future<void> bindSessionSharedAccountAndIbuaa({
   required BridgeSessionClient client,
-  required LocalAccountStore? store,
-  required LocalAccountSnapshot? snapshot,
+  required SharedAccountBinding? binding,
+  String? username,
+  List<int>? cacheKey,
   BridgeAppService? appService,
 }) async {
-  appService?.clearAccount();
-  BridgeSharedAccount? revokedScope;
-  if (store is SecureLocalAccountStore && snapshot != null) {
+  if (binding != null && client is LiveBridgeSessionClient) {
+    final native = await captureNativeAccount(binding);
     try {
-      final revoked = await store.revokeBinding(snapshot);
-      revokedScope = await BridgeSharedAccount.capture(
-        directory: revoked.directory,
-        generation: BigInt.from(revoked.generation),
-        retainSession: false,
+      await client.bindSharedAccount(
+        native,
+        expectedUsername: binding.account.username,
       );
     } on Object {
-      revokedScope = null;
+      native.dispose();
+      rethrow;
     }
+    appService?.bindAccount(
+      scope: native,
+      expectedUsername: binding.account.username,
+    );
   }
+  if (cacheKey == null || username == null) return;
+  final keyCopy = Uint8List.fromList(cacheKey);
   try {
-    await client.logout(sharedScope: revokedScope);
+    await client.bindIbuaaTicketKey(accountId: username, key: keyCopy);
   } finally {
-    revokedScope?.dispose();
+    keyCopy.fillRange(0, keyCopy.length, 0);
   }
 }
 
@@ -231,28 +161,6 @@ Future<SigninScanHandle> prepareSigninScanWithRecovery({
     }
     await client.reauthenticateIbuaa(saved.username, saved.password);
     return client.prepareSigninScan();
-  }
-}
-
-/// 退出并清除本地数据时删除对应账号的加密业务缓存库与日程库文件（含 journal/wal/shm）。
-Future<void> deleteAccountSqliteFiles(
-  String configDir,
-  String accountId,
-) async {
-  final normalized = accountId.trim().toLowerCase();
-  if (configDir.trim().isEmpty ||
-      !RegExp(r'^[0-9a-f]{32}$').hasMatch(normalized)) {
-    return;
-  }
-  for (final folder in const <String>['business-cache', 'agenda']) {
-    for (final suffix in const <String>['', '-journal', '-wal', '-shm']) {
-      final file = File('$configDir/$folder/$normalized.sqlite$suffix');
-      try {
-        if (file.existsSync()) {
-          await file.delete();
-        }
-      } on Object {}
-    }
   }
 }
 

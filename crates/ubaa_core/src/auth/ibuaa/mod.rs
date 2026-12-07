@@ -255,13 +255,17 @@ impl IbuaaCoordinator {
         let _establish = self.establish.lock().await;
         check_scope(runtime).map_err(NativeError::Stopped)?;
         let account = credential.account().to_ascii_uppercase();
+        let verify_password = runtime.isolated_login_username().is_some()
+            && matches!(credential, Credential::Password(_));
         let (revision, ticket) = {
             let state = self.state.lock().expect("i 北航会话锁");
             let owned = state
                 .account
                 .as_ref()
                 .filter(|owner| owner.matches(&account));
-            if let Some(session) = owned.and_then(|owner| owner.session.as_ref()) {
+            if !verify_password
+                && let Some(session) = owned.and_then(|owner| owner.session.as_ref())
+            {
                 return Ok(SessionAttempt {
                     session: session.clone(),
                     cached: true,
@@ -277,7 +281,7 @@ impl IbuaaCoordinator {
             });
             (state.revision, ticket)
         };
-        let renewed = if let Some(ticket) = ticket {
+        let renewed = if !verify_password && let Some(ticket) = ticket {
             native.renew_with_tgt(runtime, ticket).await
         } else {
             Err(NativeError::TicketUnavailable)
@@ -465,7 +469,9 @@ impl IbuaaCoordinator {
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .clone();
-            if error.code == ErrorCode::InvalidCredentials {
+            if error.code == ErrorCode::InvalidCredentials
+                && runtime.isolated_login_username().is_none()
+            {
                 let _permit = shared_account
                     .as_ref()
                     .map(crate::facade::SharedAccountGuard::acquire)

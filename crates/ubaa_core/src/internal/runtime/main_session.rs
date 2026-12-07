@@ -63,10 +63,12 @@ impl ClientRuntime {
         clear_workflow: &mut (dyn FnMut() + Send),
         verified_account: Option<&str>,
     ) -> Result<(i64, i64)> {
-        self.refresh_main_session(
+        let times = self.refresh_main_session(
             clear_workflow,
             Some(self.login_revocation(verified_account)),
-        )
+        )?;
+        self.adopt_interactive_login_cookies();
+        Ok(times)
     }
 
     fn refresh_main_session(

@@ -38,6 +38,7 @@ final class ScheduleWidgetCoordinator {
   final bool Function() _isDisposed;
 
   String? _coldOwner;
+  String? _lastHomeOwner;
   String? _pendingLink;
   bool _publishing = false;
   bool _pendingPublish = false;
@@ -119,7 +120,13 @@ final class ScheduleWidgetCoordinator {
     } on Object {}
   }
 
-  void _sync() => publish();
+  void _sync() {
+    final owner = _homeOwner;
+    final previous = _lastHomeOwner;
+    _lastHomeOwner = owner;
+    if (previous != null && owner == null) unawaited(revoke());
+    publish();
+  }
 
   void publish({bool immediate = false}) {
     final gateway = _gateway;

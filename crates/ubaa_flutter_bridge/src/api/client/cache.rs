@@ -266,13 +266,20 @@ impl BridgeClient {
         let local_cache_slot = Arc::clone(&self.local_cache);
         let expected_slot = Arc::clone(&self.expected_identity);
         local_task(move || {
-            let cache = core::OfflineCache::open(
-                &config_dir,
-                &account_id,
-                &trimmed_identity,
-                core::CacheKey::new(bytes),
-                core::CacheLimits::default(),
-            )
+            let key = core::CacheKey::new(bytes);
+            let limits = core::CacheLimits::default();
+            let cache = if let Some(guard) = client.shared_account_guard() {
+                core::OfflineCache::open_shared(
+                    &config_dir,
+                    &account_id,
+                    &trimmed_identity,
+                    key,
+                    limits,
+                    guard,
+                )
+            } else {
+                core::OfflineCache::open(&config_dir, &account_id, &trimmed_identity, key, limits)
+            }
             .map_err(cache_error)?;
             if activate {
                 cache.activate().map_err(cache_error)?;
@@ -315,11 +322,6 @@ impl BridgeClient {
     /// 客户端已销毁、未绑定仓储、共享代次撤销或存储损坏时返回稳定缓存错误。
     pub async fn cache_usage(&self) -> Result<BridgeCacheUsage, BridgeError> {
         let client = self.current_client()?;
-        if let Some(guard) = client.shared_account_guard()
-            && guard.check().is_err()
-        {
-            return Err(cache_error(core::CacheError::Superseded));
-        }
         local_task(move || {
             client
                 .cache_usage()
@@ -335,11 +337,6 @@ impl BridgeClient {
     /// 客户端已销毁、未绑定仓储、共享代次撤销或存储错误时返回稳定缓存错误。
     pub async fn clear_cache(&self) -> Result<(), BridgeError> {
         let client = self.current_client()?;
-        if let Some(guard) = client.shared_account_guard()
-            && guard.check().is_err()
-        {
-            return Err(cache_error(core::CacheError::Superseded));
-        }
         local_task(move || client.clear_cache().map_err(cache_error)).await
     }
 
@@ -349,23 +346,7 @@ impl BridgeClient {
     /// 未绑定仓储、学期无效或账号退出时返回缓存错误。
     pub async fn read_judge_overrides(&self, term: String) -> Result<Vec<String>, BridgeError> {
         let client = self.current_client()?;
-        let cache = self.local_cache()?;
-        local_task(move || {
-            if let Some(cache) = cache {
-                return cache.read_judge_overrides(&term).map_err(cache_error);
-            }
-            let record = client
-                .read_cached_query(core::CacheQuery::JudgeLinkOverrides { term })
-                .map_err(cache_error)?;
-            match record.map(|entry| entry.payload) {
-                None => Ok(Vec::new()),
-                Some(core::CachePayload::JudgeLinkOverrides { unlinked, .. }) => {
-                    Ok(unlinked.into_iter().collect())
-                }
-                Some(_) => Err(cache_error(core::CacheError::Corrupt)),
-            }
-        })
-        .await
+        local_task(move || client.read_judge_overrides(&term).map_err(cache_error)).await
     }
 
     /// 更新当前账号的希冀课程关联覆盖集合（持久保存在 `user_state`）。
@@ -378,11 +359,9 @@ impl BridgeClient {
         course_id: String,
         linked: bool,
     ) -> Result<(), BridgeError> {
-        let cache = self
-            .local_cache()?
-            .ok_or_else(|| cache_error(core::CacheError::Unavailable))?;
+        let client = self.current_client()?;
         local_task(move || {
-            cache
+            client
                 .set_judge_link(&term, &course_id, linked)
                 .map_err(cache_error)
         })
@@ -398,22 +377,11 @@ impl BridgeClient {
         term: String,
     ) -> Result<Option<BridgeGradeScoreBaseline>, BridgeError> {
         let client = self.current_client()?;
-        let cache = self.local_cache()?;
         local_task(move || {
-            if let Some(cache) = cache {
-                return cache
-                    .read_grade_score_baseline(core::ConnectionMode::Direct, &term)
-                    .map(|value| value.map(Into::into))
-                    .map_err(cache_error);
-            }
-            let record = client
-                .read_cached_query(core::CacheQuery::GradeScoreBaseline { term })
-                .map_err(cache_error)?;
-            match record.map(|entry| entry.payload) {
-                None => Ok(None),
-                Some(core::CachePayload::GradeScoreBaseline(value)) => Ok(Some(value.into())),
-                Some(_) => Err(cache_error(core::CacheError::Corrupt)),
-            }
+            client
+                .read_grade_score_baseline(core::ConnectionMode::Direct, &term)
+                .map(|value| value.map(Into::into))
+                .map_err(cache_error)
         })
         .await
     }
@@ -427,11 +395,9 @@ impl BridgeClient {
         latest: BridgeGradeScoreBaseline,
         legacy: Option<BridgeGradeScoreBaseline>,
     ) -> Result<Option<BridgeGradeScoreBaseline>, BridgeError> {
-        let cache = self
-            .local_cache()?
-            .ok_or_else(|| cache_error(core::CacheError::Unavailable))?;
+        let client = self.current_client()?;
         local_task(move || {
-            cache
+            client
                 .update_grade_score_baseline(
                     core::ConnectionMode::Direct,
                     latest.into(),

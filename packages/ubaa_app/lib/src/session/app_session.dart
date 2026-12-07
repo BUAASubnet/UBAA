@@ -16,6 +16,7 @@ import '../controller/error_mapper.dart';
 import '../store/course_hub_store.dart';
 import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
+import 'account_lifecycle.dart';
 import 'account_scope_state.dart';
 import 'app_session_helpers.dart';
 import 'app_session_writes.dart';
@@ -141,6 +142,7 @@ final class AppSession with AppSessionWrites {
     try {
       cacheKey = await accounts.cacheKey(account);
       if (_disposed) return false;
+      final binding = await captureStoredAccount(accounts, account);
       final result = _bridge.openAccount(
         configDir: _configDir,
         appService: _appService,
@@ -152,13 +154,20 @@ final class AppSession with AppSessionWrites {
         await result.client.dispose();
         return false;
       }
-      final sharedSnapshot = await bindSessionSharedAccountAndIbuaa(
-        client: result.client,
-        store: accounts,
-        account: account,
-        cacheKey: cacheKey,
-        appService: _appService,
-      );
+      try {
+        await binding?.validate();
+        await bindSessionSharedAccountAndIbuaa(
+          client: result.client,
+          binding: binding,
+          username: account.username,
+          cacheKey: cacheKey,
+          appService: _appService,
+        );
+      } on Object {
+        await result.client.dispose();
+        rethrow;
+      }
+      final sharedSnapshot = binding?.snapshot;
       if (_disposed) {
         await result.client.dispose();
         return false;
@@ -410,51 +419,47 @@ final class AppSession with AppSessionWrites {
     final mappedProfile = outcome.profile == null
         ? null
         : bridgeProfileSummary(outcome.profile!, allowSchoolIdIdentity: true);
-    final username = mappedProfile?.username ?? input.username.trim();
-    await persistLoginCredentials(
-      vault: _credentialVault,
-      input: input,
-      username: username,
-    );
-
-    final (account, cacheKey) = await retainLoginAccount(
-      store: _localAccountStore,
-      username: username,
-    );
-
     try {
-      final snapshot = await client.activateAccount(
-        accountId: account.id,
-        expectedIdentity: account.username,
-        cacheKey: cacheKey,
-      );
-      if (_disposed) {
-        await client.dispose();
-        return;
-      }
-      final sharedSnapshot = await bindSessionSharedAccountAndIbuaa(
-        client: client,
-        store: _localAccountStore,
-        account: account,
-        cacheKey: cacheKey,
-        appService: _appService,
-      );
-      if (_disposed) {
-        await client.dispose();
-        return;
-      }
-      await _activateOpenedScope(
-        account: account,
-        client: client,
-        snapshot: snapshot,
-        triggerStartupRevalidation: triggerStartupRevalidation,
-        initialProfile: mappedProfile,
-        sharedSnapshot: sharedSnapshot,
-      );
-    } finally {
-      cacheKey.fillRange(0, cacheKey.length, 0);
+      await _lifecycle(client).completeLoginAndActivate(input, mappedProfile, (
+        activation,
+      ) async {
+        final (:account, :key, :binding) = activation;
+        await bindSessionSharedAccountAndIbuaa(
+          client: client,
+          binding: binding,
+          cacheKey: key,
+          appService: _appService,
+        );
+        final snapshot = await client.activateAccount(
+          accountId: account.id,
+          expectedIdentity: account.username,
+          cacheKey: key,
+        );
+        if (_disposed) {
+          await client.dispose();
+          return;
+        }
+        await _activateOpenedScope(
+          account: account,
+          client: client,
+          snapshot: snapshot,
+          triggerStartupRevalidation: triggerStartupRevalidation,
+          initialProfile: mappedProfile,
+          sharedSnapshot: binding?.snapshot,
+        );
+      });
+    } on Object {
+      await client.dispose();
+      rethrow;
     }
   }
+
+  AccountLifecycle _lifecycle(BridgeSessionClient client) => AccountLifecycle(
+    directory: _configDir,
+    store: _localAccountStore,
+    vault: _credentialVault,
+    useNativeAgenda: client is LiveBridgeSessionClient,
+  );
 
   void setLoginCaptchaAnswer(ConnectionMode route, String answer) =>
       _interactiveLogin.setAnswer(route, answer);
@@ -527,47 +532,38 @@ final class AppSession with AppSessionWrites {
     final scope = _activeScope;
     _activeScope = null;
 
-    if (scope != null) {
-      await scope.dispose(
-        disposeClient: true,
-        beforeDisposeClient: () => revokeAndLogoutSharedAccount(
-          client: scope.client,
-          store: _localAccountStore,
-          snapshot: scope.sharedSnapshot,
-          appService: _appService,
-        ),
-      );
-    } else {
+    try {
       _appService?.clearAccount();
-      _store.resetAll();
-      _store.attachClient(null);
-    }
-
-    if (clearAccount) {
       if (scope != null) {
-        await deleteAccountSqliteFiles(_configDir, scope.account.id);
+        await scope.dispose(
+          beforeDisposeClient: () => _lifecycle(scope.client).logoutAccount(
+            account: scope.account,
+            snapshot: scope.sharedSnapshot,
+            clearAccount: clearAccount,
+            logout: (revoked) async {
+              final native =
+                  revoked == null || scope.client is! LiveBridgeSessionClient
+                  ? null
+                  : await captureNativeAccount(revoked);
+              try {
+                await scope.client.logout(sharedScope: native);
+              } finally {
+                native?.dispose();
+              }
+            },
+          ),
+        );
+      } else {
+        _store.resetAll();
+        _store.attachClient(null);
       }
-      if (_localAccountStore != null && scope != null) {
-        try {
-          await _localAccountStore.removeAccount(scope.account.id);
-        } on Object {}
-      }
-      if (_credentialVault != null && scope != null) {
-        try {
-          await _credentialVault.clear();
-        } on Object {}
-      }
-    } else if (_localAccountStore != null && scope != null) {
-      try {
-        await _localAccountStore.signOut();
-      } on Object {}
+    } finally {
+      _user.value = null;
+      _needsInteraction.value = null;
+      _error.value = null;
+      _accountScope.value = AccountScope.initial;
+      await _openLoginClient();
     }
-
-    _user.value = null;
-    _needsInteraction.value = null;
-    _error.value = null;
-    _accountScope.value = AccountScope.initial;
-    await _openLoginClient();
   }
 
   Future<void> _handleBridgeEvent(
@@ -625,6 +621,7 @@ final class AppSession with AppSessionWrites {
     }
     _accountGeneration++;
     _activeScope = null;
+    _appService?.clearAccount();
     await scope.dispose(disposeClient: true);
     _user.value = null;
     _accountScope.value = AccountScope.initial;
@@ -770,36 +767,25 @@ final class AppSession with AppSessionWrites {
       _error.value = uiErr;
       throw BackendException.fromUi(uiErr);
     }
-    _autoLoginEnabled = input.autoLogin;
-    scope.autoLoginAllowed = input.autoLogin;
     final mappedProfile = outcome.profile == null
         ? null
         : bridgeProfileSummary(outcome.profile!, allowSchoolIdIdentity: true);
-    final username = mappedProfile?.username ?? scope.account.username;
-    await persistLoginCredentials(
-      vault: _credentialVault,
-      input: input,
-      username: username,
+    final binding = await _lifecycle(scope.client).completeInPlaceReauth(
+      input,
+      mappedProfile,
+      scope.account,
+      scope.sharedSnapshot,
     );
-    if (_localAccountStore != null) {
-      try {
-        final (account, cacheKey) = await retainLoginAccount(
-          store: _localAccountStore,
-          username: username,
-        );
-        try {
-          scope.sharedSnapshot = await bindSessionSharedAccountAndIbuaa(
-            client: scope.client,
-            store: _localAccountStore,
-            account: account,
-            cacheKey: cacheKey,
-            appService: _appService,
-          );
-        } finally {
-          cacheKey.fillRange(0, cacheKey.length, 0);
-        }
-      } on Object {}
+    if (binding != null && !_disposed && !scope.isDisposed) {
+      await bindSessionSharedAccountAndIbuaa(
+        client: scope.client,
+        binding: binding,
+        appService: _appService,
+      );
+      scope.sharedSnapshot = binding.snapshot;
     }
+    _autoLoginEnabled = input.autoLogin;
+    scope.autoLoginAllowed = input.autoLogin;
     if (_disposed || scope.isDisposed) return;
     if (mappedProfile != null) {
       _user.value = _mergeUserSummary(

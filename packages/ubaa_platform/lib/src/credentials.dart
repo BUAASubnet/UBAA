@@ -95,6 +95,11 @@ abstract class CredentialVault {
   /// 清除凭据及平台存储中的对应条目。
   Future<void> clear();
 
+  /// 在账号材料事务中随身份代次一起更新。
+  Future<void> saveForAccountTransition(Credential credential) =>
+      save(credential);
+  Future<void> clearForAccountTransition() => clear();
+
   /// `load` 的语义别名，便于平台适配层使用。
   Future<Credential?> read() => load();
 
@@ -220,6 +225,14 @@ abstract interface class PlatformSecureCredentialStore {
   Future<void> clear(String namespace);
 }
 
+abstract interface class CoordinatedCredentialStore {
+  Future<void> writeForAccountTransition(
+    String namespace,
+    Credential credential,
+  );
+  Future<void> clearForAccountTransition(String namespace);
+}
+
 /// 版本化命名空间的原生安全存储适配器。
 ///
 /// 该类只负责能力检查、输入校验和稳定错误归约；具体平台实现通过
@@ -235,6 +248,29 @@ class PlatformCredentialVault extends CredentialVault {
 
   @override
   bool get isAvailable => _store.isAvailable;
+
+  @override
+  Future<void> saveForAccountTransition(Credential credential) {
+    final store = _store;
+    if (store is CoordinatedCredentialStore && isAvailable) {
+      return (store as CoordinatedCredentialStore).writeForAccountTransition(
+        namespace,
+        credential,
+      );
+    }
+    return save(credential);
+  }
+
+  @override
+  Future<void> clearForAccountTransition() {
+    final store = _store;
+    if (store is CoordinatedCredentialStore && isAvailable) {
+      return (store as CoordinatedCredentialStore).clearForAccountTransition(
+        namespace,
+      );
+    }
+    return clear();
+  }
 
   @override
   Future<Credential?> load() async {

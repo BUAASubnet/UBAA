@@ -8,7 +8,7 @@ pub(crate) mod scanners;
 pub(crate) mod singleflight;
 
 use std::path::Path;
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, FixedOffset};
@@ -27,23 +27,21 @@ pub(crate) use singleflight::{QuerySingleflight, SingleflightKey};
 
 /// `Repository` 为无 `&mut self` 的共享仓储入口，安全支持并发读与写后精确失效。
 pub(crate) struct Repository {
-    sqlite: Mutex<Option<SqliteBinding>>,
+    sqlite: Mutex<Option<SqliteSlot>>,
+    pub(crate) shared_account: Arc<RwLock<Option<SharedAccountGuard>>>,
     memory: MemoryOnlyStore,
     singleflight: QuerySingleflight,
     events: Arc<CoreEventBus>,
 }
 
-#[derive(Clone)]
-struct SqliteBinding {
-    slot: Arc<Mutex<Option<OfflineRepository>>>,
-    guard: Option<SharedAccountGuard>,
-}
+type SqliteSlot = Arc<Mutex<Option<OfflineRepository>>>;
 
 impl Repository {
     #[must_use]
     pub(crate) fn new(events: Arc<CoreEventBus>) -> Self {
         Self {
             sqlite: Mutex::default(),
+            shared_account: Arc::default(),
             memory: MemoryOnlyStore::new(),
             singleflight: QuerySingleflight::new(),
             events,
@@ -51,19 +49,14 @@ impl Repository {
     }
 
     pub(crate) fn bind_sqlite(&self, repo: OfflineRepository) {
-        self.attach_shared_sqlite(Arc::new(Mutex::new(Some(repo))), None);
+        self.attach_shared_sqlite(Arc::new(Mutex::new(Some(repo))));
     }
 
-    pub(crate) fn attach_shared_sqlite(
-        &self,
-        slot: Arc<Mutex<Option<OfflineRepository>>>,
-        guard: Option<SharedAccountGuard>,
-    ) {
+    pub(crate) fn attach_shared_sqlite(&self, slot: SqliteSlot) {
         *self
             .sqlite
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) =
-            Some(SqliteBinding { slot, guard });
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(slot);
     }
 
     pub(crate) fn unbind_sqlite(&self) {
@@ -74,10 +67,13 @@ impl Repository {
             .take();
         if let Some(binding) = binding {
             *binding
-                .slot
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
+        self.clear_memory();
+    }
+
+    pub(crate) fn clear_memory(&self) {
         self.memory.clear();
         self.singleflight.cancel_all();
     }
@@ -121,6 +117,15 @@ impl Repository {
         &self,
         f: impl FnOnce(Option<&mut OfflineRepository>) -> CacheResult<T>,
     ) -> CacheResult<T> {
+        let guard = self
+            .shared_account
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let _permit = guard
+            .as_ref()
+            .map(SharedAccountGuard::acquire)
+            .transpose()
+            .map_err(|_| CacheError::Superseded)?;
         let binding = self
             .sqlite
             .lock()
@@ -129,22 +134,15 @@ impl Repository {
         let Some(binding) = binding else {
             return f(None);
         };
-        let _permit = binding
-            .guard
-            .as_ref()
-            .map(SharedAccountGuard::acquire)
-            .transpose()
-            .map_err(|_| CacheError::Superseded)?;
         let mut slot = binding
-            .slot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         f(Some(slot.as_mut().ok_or(CacheError::Superseded)?))
     }
 
     /// 登出前先持久化失活 SQLite 账号栅栏（递增 `epoch` 与 `mutation_seq` 并置 `active = false`）。
-    pub(crate) fn deactivate_sqlite(&self) {
-        let _ = self.with_sqlite(OfflineRepository::deactivate);
+    pub(crate) fn deactivate_sqlite(&self) -> CacheResult<()> {
+        self.with_sqlite_slot(|repo| repo.map_or(Ok(()), OfflineRepository::deactivate))
     }
 
     pub(crate) fn begin_fence(&self) -> CacheResult<Option<ReadFence>> {

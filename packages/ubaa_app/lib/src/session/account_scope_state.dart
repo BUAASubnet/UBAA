@@ -39,17 +39,15 @@ final class AccountSessionScope {
     store.resetAll();
     store.attachClient(null);
     try {
-      if (beforeDisposeClient != null) {
-        try {
-          await beforeDisposeClient();
-        } on Object {}
-      }
+      await beforeDisposeClient?.call();
+    } finally {
       if (disposeClient) {
         try {
           await client.dispose();
-        } on Object {}
+        } on Object {
+          // 原生资源释放失败时仍取消订阅。
+        }
       }
-    } finally {
       await sub?.cancel();
     }
   }

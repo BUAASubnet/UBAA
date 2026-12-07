@@ -81,9 +81,9 @@ final class SimCampusRoutes {
     if (uri.path.endsWith('/serviceValidate')) {
       return SimHttpReply.text(
         jsonEncode(<String, Object?>{
-          'user': 'fixture-user',
+          'user': _server.ssoUsername,
           'attributes': <String, Object?>{
-            'employeeNumber': <String>['TEST-0001'],
+            'employeeNumber': <String>[_server.ssoSchoolId],
             'name': <String>['Fixture User'],
           },
         }),
@@ -114,9 +114,9 @@ final class SimCampusRoutes {
     if (uri.path == '/serviceValidate') {
       return SimHttpReply.text(
         jsonEncode(<String, Object?>{
-          'user': 'fixture-user',
+          'user': _server.ssoUsername,
           'attributes': <String, Object?>{
-            'employeeNumber': <String>['TEST-0001'],
+            'employeeNumber': <String>[_server.ssoSchoolId],
             'name': <String>['Fixture User'],
           },
         }),

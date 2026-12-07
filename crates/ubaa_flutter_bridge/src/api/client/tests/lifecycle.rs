@@ -517,6 +517,86 @@ async fn spoc_submission_stays_registered_while_waiting_for_core() {
 }
 
 #[tokio::test]
+async fn 共享代次变化立即阻断已激活缓存并通知宿主() {
+    let root = fixture();
+    let account = "fedcba9876543210fedcba9876543210";
+    let key = [0x55; 32];
+    let mut external =
+        OfflineRepository::open(&root, account, CacheKey::new(key), CacheLimits::default())
+            .unwrap();
+    external.deactivate().unwrap();
+    let bridge = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
+    let scope = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
+    bridge
+        .bind_shared_account(&scope, Some("fixture-user".into()))
+        .unwrap();
+    bridge
+        .activate_account_shared(account.into(), "fixture-user".into(), key.to_vec(), &scope)
+        .await
+        .unwrap();
+    assert!(bridge.check_mutation_seq().await.is_ok());
+    let term = "2026-2027-1";
+    bridge
+        .set_judge_link(term.into(), "fixture-course".into(), false)
+        .await
+        .unwrap();
+    assert_eq!(
+        bridge.read_judge_overrides(term.into()).await.unwrap(),
+        ["fixture-course"]
+    );
+    let (sink, events, notify) = MockEventSink::new();
+    let core = bridge.current_client().unwrap();
+    bridge.event_pump.start(&core, sink).await;
+    std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
+    assert_eq!(
+        bridge.check_mutation_seq().await.unwrap_err().cache_failure,
+        Some(crate::api::cache::BridgeCacheFailure::Superseded)
+    );
+    assert_eq!(
+        core.cache_usage().unwrap_err(),
+        ubaa_core::facade::CacheError::Superseded
+    );
+    for error in [
+        bridge.read_judge_overrides(term.into()).await.unwrap_err(),
+        bridge
+            .set_judge_link(term.into(), "fixture-course".into(), true)
+            .await
+            .unwrap_err(),
+        bridge
+            .read_grade_score_baseline(term.into())
+            .await
+            .unwrap_err(),
+    ] {
+        assert_eq!(
+            error.cache_failure,
+            Some(crate::api::cache::BridgeCacheFailure::Superseded)
+        );
+    }
+    assert_eq!(
+        core.clear_cache().unwrap_err(),
+        ubaa_core::facade::CacheError::Superseded
+    );
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let notified = notify.notified();
+            if events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|event| event.kind == BridgeEventKind::AccountInvalidated)
+            {
+                break;
+            }
+            notified.await;
+        }
+    })
+    .await
+    .unwrap();
+    bridge.dispose().await.unwrap();
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
 async fn routing_controls_and_shared_account_isolation() {
     let root = fixture();
     let probe = CountingProbe::default();

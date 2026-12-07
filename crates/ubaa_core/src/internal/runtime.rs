@@ -376,6 +376,25 @@ impl ClientRuntime {
         self.interactive_login_scope = scope;
     }
 
+    pub(crate) fn isolated_login_username(&self) -> Option<&str> {
+        self.isolated_jar.as_ref()?;
+        self.interactive_login_scope
+            .as_ref()
+            .map(InteractiveLoginHandle::username)
+    }
+
+    pub(crate) fn adopt_interactive_login_cookies(&self) {
+        if self.isolated_login_username().is_some() {
+            let cookies = self.with_jar_read(Clone::clone);
+            *self
+                .shared
+                .transport_hub
+                .jar_for(self.mode())
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = cookies;
+        }
+    }
+
     pub(crate) fn set_required_recovery_scope(
         &mut self,
         scope: Option<crate::domain::RequiredRecoveryControl>,

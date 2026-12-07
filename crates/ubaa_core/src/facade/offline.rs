@@ -52,9 +52,9 @@ pub(crate) fn begin_refresh(
 pub struct OfflineCache {
     repository: Arc<Mutex<Option<OfflineRepository>>>,
     calendar_refresh_lock: Arc<tokio::sync::Mutex<()>>,
-    expected_identity: Arc<str>,
+    pub(super) expected_identity: Arc<str>,
     account_alias: Arc<str>,
-    guard: Option<super::SharedAccountGuard>,
+    pub(super) guard: Option<super::SharedAccountGuard>,
 }
 impl OfflineCache {
     /// 在固定共享身份的短提交边界内打开缓存。
@@ -471,7 +471,7 @@ impl OfflineCache {
     }
 
     pub(crate) fn attach_to_repository(&self, target: &crate::repository::Repository) {
-        target.attach_shared_sqlite(Arc::clone(&self.repository), self.guard.clone());
+        target.attach_shared_sqlite(Arc::clone(&self.repository));
     }
 }
 

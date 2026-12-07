@@ -17,6 +17,7 @@ pub struct SharedAccountGuard {
     expected: Arc<str>,
     revoked: Arc<AtomicBool>,
     retain_session: bool,
+    account_identity: Option<Arc<str>>,
     #[cfg(test)]
     pub(crate) wait_hook: Option<Arc<dyn Fn() + Send + Sync>>,
     #[cfg(test)]
@@ -39,6 +40,25 @@ impl SharedAccountGuard {
             && self.expected == other.expected
             && self.retain_session == other.retain_session
     }
+    pub(super) fn account_identity(&self) -> Option<&str> {
+        self.account_identity.as_deref()
+    }
+
+    pub(super) fn with_account_identity(mut self, username: Option<&str>) -> Self {
+        if let Some(username) = username {
+            self.account_identity = Some(Arc::from(username));
+        }
+        self
+    }
+
+    pub(super) fn same_account(&self, other: &Self) -> bool {
+        self.directory == other.directory
+            && match (self.account_identity(), other.account_identity()) {
+                (Some(current), Some(next)) => current.eq_ignore_ascii_case(next),
+                _ => self.same_scope(other),
+            }
+    }
+
     /// 参数必须来自同材料域已核对的持久快照；版本仅能缩短既有能力的生命期。
     ///
     /// # Errors
@@ -52,6 +72,7 @@ impl SharedAccountGuard {
             expected: Arc::from(format!("UBAA1:{generation}")),
             revoked: Arc::new(AtomicBool::new(false)),
             retain_session: true,
+            account_identity: None,
             #[cfg(test)]
             wait_hook: None,
             #[cfg(test)]

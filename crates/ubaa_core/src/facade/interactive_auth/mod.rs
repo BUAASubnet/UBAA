@@ -83,13 +83,19 @@ impl UbaaClient {
             inner.pending_diagnostics = None;
             inner.current_login = Some(login.clone());
         }
-        self.direct_state.clear_memory();
-        self.webvpn_state.clear_memory();
-        self.auth_tree.clear_all();
-        let revisions = self.sessions.clear_both()?;
-        self.business_sessions.discard_seeds();
-        self.direct_state.set_session_revision(revisions.direct);
-        self.webvpn_state.set_session_revision(revisions.webvpn);
+        let in_place = self.shared_account_guard().is_some()
+            && self
+                .known_account_username()
+                .is_some_and(|current| current.eq_ignore_ascii_case(login.username()));
+        if !in_place {
+            self.direct_state.clear_memory();
+            self.webvpn_state.clear_memory();
+            self.auth_tree.clear_all();
+            let revisions = self.sessions.clear_both()?;
+            self.business_sessions.discard_seeds();
+            self.direct_state.set_session_revision(revisions.direct);
+            self.webvpn_state.set_session_revision(revisions.webvpn);
+        }
 
         let mut context = InteractiveContext {
             login: login.clone(),
@@ -98,6 +104,11 @@ impl UbaaClient {
             required_route,
             keep_route_policy: false,
         };
+        if in_place {
+            for route in &mut context.routes {
+                route.cookies = Some(crate::session::CookieJar::default());
+            }
+        }
         let mut frames = [None, None];
         for (index, frame) in frames.iter_mut().enumerate() {
             if required_route.is_some_and(|route| route != route_at(index)) {
@@ -198,7 +209,7 @@ impl UbaaClient {
                 .read()
                 .unwrap_or_else(std::sync::PoisonError::into_inner),
         );
-        let mut runtime = self.open_call(route, false);
+        let mut runtime = self.interactive_route_runtime(route, &context.routes[index]);
         let attempt = context.route_diagnostics(index, &mut runtime).clone();
         runtime.set_interactive_login_scope(Some(login.clone()));
         let mut auth = self.auth_tree.l1_gate(route).workflow.lock().await;
@@ -213,6 +224,7 @@ impl UbaaClient {
             .await
             .map_err(|error| error.with_auth_stage(crate::error::AuthStage::Captcha));
         drop(auth);
+        Self::remember_interactive_cookies(&mut context.routes[index], &runtime);
         drop(runtime);
         self.ensure_interactive_active(login)?;
         match result {
@@ -254,7 +266,7 @@ impl UbaaClient {
         credentials: LoginInput,
     ) -> Result<()> {
         let route = route_at(index);
-        let mut runtime = self.open_call(route, false);
+        let mut runtime = self.interactive_route_runtime(route, &context.routes[index]);
         let attempt = context.route_diagnostics(index, &mut runtime).clone();
         runtime.set_interactive_login_scope(Some(login.clone()));
         let mut auth = self.auth_tree.l1_gate(route).workflow.lock().await;
@@ -263,6 +275,7 @@ impl UbaaClient {
             .await
             .map_err(|error| error.with_auth_stage(crate::error::AuthStage::Submission));
         drop(auth);
+        Self::remember_interactive_cookies(&mut context.routes[index], &runtime);
         drop(runtime);
         self.ensure_interactive_active(login)?;
         match result {
@@ -459,6 +472,10 @@ impl UbaaClient {
                         .map(|route| route.profile.map(|profile| (profile, route.diagnostics))),
                 }));
         }
+        self.events.emit(crate::events::CoreEvent::SessionChanged {
+            route: None,
+            authenticated: true,
+        });
         Ok(outcome)
     }
 
@@ -533,7 +550,7 @@ impl UbaaClient {
     ) -> Result<Option<CaptchaFrame>> {
         let route = route_at(index);
         let login = context.login.clone();
-        let mut runtime = self.open_call(route, false);
+        let mut runtime = self.interactive_route_runtime(route, &context.routes[index]);
         let attempt = context.route_diagnostics(index, &mut runtime).clone();
         runtime.set_interactive_login_scope(Some(login));
         let mut auth = self.auth_tree.l1_gate(route).workflow.lock().await;
@@ -542,6 +559,7 @@ impl UbaaClient {
             .await
             .map_err(|error| error.with_auth_stage(crate::error::AuthStage::LoginPage));
         drop(auth);
+        Self::remember_interactive_cookies(&mut context.routes[index], &runtime);
         drop(runtime);
         self.ensure_interactive_active(&context.login)?;
         match result {
@@ -590,13 +608,15 @@ impl UbaaClient {
                     now,
                 );
                 let login = context.login.clone();
-                let mut runtime = self.open_call(route_at(index), false);
+                let mut runtime =
+                    self.interactive_route_runtime(route_at(index), &context.routes[index]);
                 let attempt = context.route_diagnostics(index, &mut runtime).clone();
                 runtime.set_interactive_login_scope(Some(login));
                 let result = attempt
                     .scope(image::fetch_captcha_frame(&mut runtime, &page.id))
                     .await
                     .map_err(|error| error.with_auth_stage(crate::error::AuthStage::Captcha));
+                Self::remember_interactive_cookies(&mut context.routes[index], &runtime);
                 drop(runtime);
                 self.ensure_interactive_active(&context.login)?;
                 match result {
@@ -622,6 +642,30 @@ impl UbaaClient {
             }
         }
         Ok(None)
+    }
+
+    fn interactive_route_runtime(
+        &self,
+        route: ConnectionMode,
+        stored: &StoredRoute,
+    ) -> crate::runtime::ClientRuntime {
+        let runtime = self.open_call(route, false);
+        if let Some(cookies) = &stored.cookies {
+            let runtime = runtime.fork_with_cookie_filter(|_| false);
+            runtime.with_jar_write(|jar| jar.clone_from(cookies));
+            runtime
+        } else {
+            runtime
+        }
+    }
+
+    fn remember_interactive_cookies(
+        stored: &mut StoredRoute,
+        runtime: &crate::runtime::ClientRuntime,
+    ) {
+        if let Some(cookies) = &mut stored.cookies {
+            runtime.with_jar_read(|jar| cookies.clone_from(jar));
+        }
     }
 
     async fn record_interactive_profile(

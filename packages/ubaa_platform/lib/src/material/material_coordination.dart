@@ -109,6 +109,11 @@ final class MaterialCoordinator {
   Future<T?> reconcile<T>(Future<T> Function(MaterialMutation) action) =>
       _run<T?>((mutation) => action(mutation!), whenClean: () => null);
 
+  bool get isCoordinating => switch (Zone.current[_zoneKey]) {
+    _Lease(active: true) => true,
+    _ => false,
+  };
+
   bool get isReconciling => switch (Zone.current[_zoneKey]) {
     _Lease(active: true, reconciling: true) => true,
     _ => false,

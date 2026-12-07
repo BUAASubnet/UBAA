@@ -33,6 +33,9 @@ final class PromoAccountStore implements LocalAccountStore {
   Future<void> signOut() => _readOnly();
 
   @override
+  Future<void> resetAccountCacheKey(String accountId) async {}
+
+  @override
   Future<void> removeAccount(String accountId) => _readOnly();
 
   Future<T> _readOnly<T>() async => throw UnsupportedError('示例账号仅供读取');

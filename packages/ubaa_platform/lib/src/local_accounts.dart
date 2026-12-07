@@ -40,6 +40,7 @@ abstract interface class LocalAccountStore {
   Future<Uint8List> cacheKey(LocalAccount account);
   Future<void> signOut();
   Future<void> removeAccount(String accountId);
+  Future<void> resetAccountCacheKey(String accountId);
 }
 
 enum MaterialTransactionRecovery { reconciled, reset }
@@ -272,23 +273,31 @@ final class SecureLocalAccountStore implements LocalAccountStore {
   });
 
   /// 显式退出只撤销原快照，返回本次撤销所属的固定版本供受限清理。
-  Future<SharedAccountBinding> revokeBinding(
-    LocalAccountSnapshot snapshot,
-  ) => _serial(() async {
-    final index = await _load();
-    if (!_matches(index, snapshot, false)) throw const LocalAccountConflict();
-    await _revoke(index!);
-    final revoked = LocalAccountSnapshot._(
-      materials,
-      index.state,
-      index.continuity,
-    );
-    final directory = await materials.coordinator.accountGenerationDirectory(
-      index.generation,
-    );
-    _cache.set(index, directory: directory);
-    return SharedAccountBinding._(this, revoked, directory, isRevocation: true);
-  });
+  Future<SharedAccountBinding> revokeBinding(LocalAccountSnapshot? snapshot) =>
+      _serial(() async {
+        final current = await _load();
+        if (snapshot == null
+            ? current != null
+            : !_matches(current, snapshot, false)) {
+          throw const LocalAccountConflict();
+        }
+        final index = current ?? _AccountIndex();
+        await _revoke(index);
+        final revoked = LocalAccountSnapshot._(
+          materials,
+          index.state,
+          index.continuity,
+        );
+        final directory = await materials.coordinator
+            .accountGenerationDirectory(index.generation);
+        _cache.set(index, directory: directory);
+        return SharedAccountBinding._(
+          this,
+          revoked,
+          directory,
+          isRevocation: true,
+        );
+      });
 
   Future<LocalAccountState> revokeIfCurrent(LocalAccountSnapshot snapshot) =>
       _serial(() async {
@@ -395,6 +404,21 @@ final class SecureLocalAccountStore implements LocalAccountStore {
     index.pendingCacheKeys.remove(accountId);
     if (index.activeId == accountId) index.activeId = null;
     await _save(index, mutation: MaterialMutation.remove);
+  });
+
+  /// 业务库删除后轮换密钥，保留日程使用的账号别名和当前撤销代次。
+  @override
+  Future<void> resetAccountCacheKey(String accountId) => _serial(() async {
+    final index = await _load();
+    if (index == null ||
+        index.canRestore ||
+        !index.accounts.any((account) => account.id == accountId)) {
+      throw const LocalAccountConflict();
+    }
+    await materials.delete('cache-key.$accountId');
+    index.pendingCacheKeys.add(accountId);
+    await _writeIndex(index, mutation: MaterialMutation.remove);
+    _cache.clear();
   });
 
   Future<Uint8List> _readKey(LocalAccount account) async {

@@ -7,7 +7,7 @@ use crate::domain::{
     LoginInput, LoginOutcome, LoginReadiness, RequiredRecoveryControl, RouteLoginResult,
     RouteLoginState, SafeError, UserProfile,
 };
-use crate::error::{ErrorCode, Result, UbaaError};
+use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::events::CoreEvent;
 
 use super::client::UbaaClient;
@@ -480,6 +480,7 @@ impl UbaaClient {
         self.raw_diagnostics.end_local_session();
         self.guard_latest_session_ownership()?;
         self.invalidate_read_recovery_batch();
+        let cache_result = self.repository.deactivate_sqlite();
         let shared = self.shared_account_guard();
         let ticket_result = {
             let _permit = shared
@@ -510,7 +511,10 @@ impl UbaaClient {
         let _l0_guard = self.auth_tree.lock_l0().await;
         self.auth_tree.l1_gate(ConnectionMode::Direct).bump_gen();
         self.auth_tree.l1_gate(ConnectionMode::WebVpn).bump_gen();
-        *self.cloud_print.lock().await = None;
+        *self
+            .cloud_print
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
             let mut rt = self.open_call(route, false);
             let mut wf = self.auth_tree.l1_gate(route).workflow.lock().await;
@@ -523,12 +527,19 @@ impl UbaaClient {
         self.webvpn_state.set_session_revision(revisions.webvpn);
         self.reset_campus_preference();
         self.auth_tree.clear_all();
-        self.repository.deactivate_sqlite();
         self.repository.unbind_sqlite();
         self.events.emit(CoreEvent::SessionChanged {
             route: None,
             authenticated: false,
         });
+        cache_result.map_err(|error| {
+            UbaaError::new(
+                ErrorCode::InternalError,
+                ErrorKind::Internal,
+                false,
+                error.to_string(),
+            )
+        })?;
         ticket_result
     }
 

@@ -107,6 +107,10 @@ class WidgetAccounts implements LocalAccountStore {
   @override
   Future<void> signOut() => _run(_delegate.signOut);
   @override
+  Future<void> resetAccountCacheKey(String accountId) =>
+      _run(() => _delegate.resetAccountCacheKey(accountId));
+
+  @override
   Future<void> removeAccount(String accountId) =>
       _run(() => _delegate.removeAccount(accountId));
 }

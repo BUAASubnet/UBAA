@@ -44,7 +44,7 @@ pub(crate) struct RouteSessionState {
     pub(crate) msa: RwLock<Arc<CredentialState<Arc<crate::domain::SecretValue>>>>,
     pub(crate) judge_selected_course: RwLock<Option<(u64, String)>>,
     pub(crate) business_sessions: RwLock<Option<Arc<BusinessSessionCache>>>,
-    pub(crate) shared_account: RwLock<Option<crate::facade::SharedAccountGuard>>,
+    pub(crate) shared_account: Arc<RwLock<Option<crate::facade::SharedAccountGuard>>>,
     pub(crate) consumer_closed: RwLock<Arc<AtomicBool>>,
     pub(crate) clock: Arc<dyn Fn() -> SystemTime + Send + Sync>,
     #[cfg(test)]
@@ -102,7 +102,7 @@ impl RouteSessionState {
             msa: RwLock::new(Arc::default()),
             judge_selected_course: RwLock::new(None),
             business_sessions: RwLock::new(None),
-            shared_account: RwLock::new(None),
+            shared_account: Arc::default(),
             consumer_closed: RwLock::new(Arc::new(AtomicBool::new(false))),
             clock,
             #[cfg(test)]

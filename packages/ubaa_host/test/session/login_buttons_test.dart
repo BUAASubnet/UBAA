@@ -6,7 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/privacy.dart';
-import 'package:ubaa_test_support/recovery.dart' show widgetAccounts;
+import 'package:ubaa_test_support/recovery.dart'
+    show pumpRecoveryUntil, widgetAccounts;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
@@ -144,7 +145,7 @@ void main() {
         tester,
         username: 'fixture-student',
       );
-      final vault = _FailingVault(initial: _savedCredential)..failClear = true;
+      final vault = _FailingVault(initial: _savedCredential);
       final grades = _RecordingGradeStore()..failClear = failGradeClear;
       final client = FakeBridgeSessionClient(accountId: 'fixture-student')
         ..savedSession = true;
@@ -185,6 +186,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.runAsync(() async {
         await tester.tap(find.text('退出并清除'));
+        await pumpRecoveryUntil(
+          tester,
+          () =>
+              grades.clearedAccounts.isNotEmpty &&
+              find.byType(UbaaLoginView).evaluate().isNotEmpty,
+        );
       });
       await accounts.settle(tester);
       await tester.pumpAndSettle();

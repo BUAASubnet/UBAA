@@ -117,6 +117,8 @@ final class SimCampusServer {
   int expireByxtCookieRemaining = 0;
   int expireBhpanRemaining = 0;
   int expireIbuaaRemaining = 0;
+  String ssoUsername = 'fixture-user';
+  String ssoSchoolId = 'TEST-0001';
   String examCourseTitle = 'Fixture Course';
   String examRoom = 'Fixture Room';
 

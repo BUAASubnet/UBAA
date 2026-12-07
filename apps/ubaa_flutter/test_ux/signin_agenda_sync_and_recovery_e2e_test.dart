@@ -18,6 +18,8 @@ Future<void> _loginToHome(WidgetTester tester, RealStackTestEnv stack) async {
   await tester.enterText(find.byType(TextField).at(0), 'fixture-user');
   await tester.enterText(find.byType(TextField).at(1), 'fixture-password');
   await tester.pump();
+  await tester.tap(find.text('记住密码'));
+  await tester.pump();
   final button = find.widgetWithText(FilledButton, '登录');
   await tester.ensureVisible(button);
   await tester.tap(button);

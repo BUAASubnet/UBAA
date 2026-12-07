@@ -12,6 +12,8 @@ import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
+import '../../../../packages/ubaa_platform/test/support/shared_account_worker.dart'
+    show syntheticWindowsMaterials;
 import 'rust_sim_lib.dart';
 import 'sim_campus_server.dart';
 
@@ -38,6 +40,7 @@ final class RealStackTestEnv {
     Map<String, Object?>? appServiceBootstrap,
     String appVersion = '2.1.0+15',
     String gatewayState = 'campus',
+    bool sharedMaterials = false,
   }) async {
     await initializeUxSimRustLibrary();
     final server = await SimCampusServer.start();
@@ -47,7 +50,9 @@ final class RealStackTestEnv {
     final configDir = await Directory.systemTemp.createTemp('ubaa-ux-e2e-');
     await server.bindConfigDir(configDir, gatewayState: gatewayState);
     final materials = SecureMaterialStore(
-      transport: MemoryMaterials(),
+      transport: sharedMaterials
+          ? syntheticWindowsMaterials(configDir)
+          : MemoryMaterials(),
       coordinator: MaterialCoordinator(directory: configDir),
     );
     await materials.probe();
@@ -79,6 +84,7 @@ final class RealStackTestEnv {
     Key? key,
     PreferenceValues? preferenceValues,
     Stream<bool>? networkChanges,
+    ScheduleWidgetGateway? scheduleWidgetGateway,
     Future<bool> Function(Uri)? openExternalLink,
   }) => UbaaAppHost(
     key: key,
@@ -90,6 +96,7 @@ final class RealStackTestEnv {
     localAccountStore: localAccountStore,
     credentialVault: credentialVault,
     networkChanges: networkChanges,
+    scheduleWidgetGateway: scheduleWidgetGateway,
     urlOpener: openExternalLink ?? (_) async => true,
   );
 

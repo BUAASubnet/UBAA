@@ -263,8 +263,11 @@ class HostLocalData {
     List<String> aliases = const [],
   }) async {
     owner.checkCurrent();
-    await _clearAccountLocalData(owner, aliases: aliases);
-    await _revokeScheduleWidgets();
+    try {
+      await _clearAccountLocalData(owner, aliases: aliases);
+    } finally {
+      await _revokeScheduleWidgets();
+    }
   }
 
   Future<void> _clearAccountLocalData(
@@ -277,8 +280,12 @@ class HostLocalData {
       ...aliases,
     };
     try {
-      await _session().logout(clearAccount: true);
       (Object, StackTrace)? failure;
+      try {
+        await _session().logout(clearAccount: true);
+      } on Object catch (error, stack) {
+        failure ??= (error, stack);
+      }
       for (final identity in identities) {
         for (final clear in [
           _stores.gradeScoreStore.clearAccount,

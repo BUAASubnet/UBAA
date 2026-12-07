@@ -35,7 +35,7 @@ macro_rules! print_read {
                     if let Err(error) = $client.guard_print_ownership($runtime) {
                         break Ok(Err(error));
                     }
-                    let result = $client.finish_print_read(resolution.mode, result).await;
+                    let result = $client.finish_print_read(resolution.mode, result);
                     if !retry
                         || !result
                             .as_ref()
@@ -121,42 +121,50 @@ impl UbaaClient {
     }
 
     async fn print_runtime(&self, mode: ConnectionMode) -> Result<ClientRuntime> {
-        let mut guard = self.cloud_print.lock().await;
+        let _login = self.cloud_print_login.lock().await;
         let parent = self.runtime_for(mode);
         parent.ensure_primary_client()?;
         crate::features::require_session(&parent)?;
         let generation = parent.authentication_generation();
-        if guard.as_ref().is_some_and(|runtime| {
-            runtime.mode() != mode
-                || runtime.authentication_revoked()
-                || runtime.authentication_generation() != generation
-                || runtime.ensure_session_revision().is_err()
-        }) {
-            *guard = None;
+        {
+            let mut slot = self
+                .cloud_print
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            if let Some(runtime) = slot.as_ref().filter(|runtime| {
+                runtime.mode() == mode
+                    && !runtime.authentication_revoked()
+                    && runtime.authentication_generation() == generation
+                    && runtime.ensure_session_revision().is_ok()
+            }) {
+                return Ok(runtime.fork_with_cookie_filter(|_| true));
+            }
+            *slot = None;
         }
-        if guard.is_none() {
-            let mut runtime = parent.fork_with_cookie_filter(|c| {
-                mode == ConnectionMode::WebVpn
-                    && matches!(
-                        c.domain.trim_start_matches('.'),
-                        "d.buaa.edu.cn" | "buaa.edu.cn"
-                    )
-            });
-            let mut sso = (mode == ConnectionMode::Direct).then(|| {
-                parent.fork_with_cookie_filter(|c| {
-                    matches!(
-                        c.domain.trim_start_matches('.'),
-                        "sso.buaa.edu.cn" | "buaa.edu.cn"
-                    )
-                })
-            });
-            auth::login(&mut runtime, sso.as_mut()).await?;
-            *guard = Some(Box::new(runtime));
-        }
-        Ok(guard
-            .as_ref()
-            .ok_or_else(cloud_print::authentication_required)?
-            .fork_with_cookie_filter(|_| true))
+        let mut runtime = parent.fork_with_cookie_filter(|c| {
+            mode == ConnectionMode::WebVpn
+                && matches!(
+                    c.domain.trim_start_matches('.'),
+                    "d.buaa.edu.cn" | "buaa.edu.cn"
+                )
+        });
+        let mut sso = (mode == ConnectionMode::Direct).then(|| {
+            parent.fork_with_cookie_filter(|c| {
+                matches!(
+                    c.domain.trim_start_matches('.'),
+                    "sso.buaa.edu.cn" | "buaa.edu.cn"
+                )
+            })
+        });
+        auth::login(&mut runtime, sso.as_mut()).await?;
+        let mut slot = self
+            .cloud_print
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.guard_print_ownership(&runtime)?;
+        let result = runtime.fork_with_cookie_filter(|_| true);
+        *slot = Some(Box::new(runtime));
+        Ok(result)
     }
 
     fn guard_print_ownership(&self, runtime: &ClientRuntime) -> Result<()> {
@@ -170,12 +178,15 @@ impl UbaaClient {
         Ok(())
     }
 
-    async fn finish_print_read<T>(&self, mode: ConnectionMode, result: Result<T>) -> Result<T> {
+    fn finish_print_read<T>(&self, mode: ConnectionMode, result: Result<T>) -> Result<T> {
         if result
             .as_ref()
             .is_err_and(|error| error.code == ErrorCode::AuthenticationRequired)
         {
-            let mut guard = self.cloud_print.lock().await;
+            let mut guard = self
+                .cloud_print
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             if guard.as_ref().is_some_and(|runtime| runtime.mode() == mode) {
                 *guard = None;
             }
@@ -183,12 +194,15 @@ impl UbaaClient {
         result
     }
 
-    async fn clear_print_on_auth_error<T>(&self, result: Result<T>) -> Result<T> {
+    fn clear_print_on_auth_error<T>(&self, result: Result<T>) -> Result<T> {
         if result
             .as_ref()
             .is_err_and(|error| error.code == ErrorCode::AuthenticationRequired)
         {
-            *self.cloud_print.lock().await = None;
+            *self
+                .cloud_print
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
         result
     }
@@ -290,11 +304,11 @@ impl UbaaClient {
                             if !any_crossed
                                 && let Some(retryable) = first_batch_recoverable_error(&out)
                             {
-                                return client.clear_print_on_auth_error(Err(retryable)).await;
+                                return client.clear_print_on_auth_error(Err(retryable));
                             }
                             Ok(out)
                         }
-                        Err(error) => client.clear_print_on_auth_error(Err(error)).await,
+                        Err(error) => client.clear_print_on_auth_error(Err(error)),
                     }
                 })
             },
@@ -337,7 +351,7 @@ impl UbaaClient {
                         rt.ctx.non_idempotent_boundary_crossed = true;
                     }
                     if !any_crossed && let Some(retryable) = first_batch_recoverable_error(&out) {
-                        return client.clear_print_on_auth_error(Err(retryable)).await;
+                        return client.clear_print_on_auth_error(Err(retryable));
                     }
                     Ok(out)
                 })
@@ -635,7 +649,7 @@ mod tests {
         .unwrap();
         let mut parent = client.runtime_for(ConnectionMode::Direct);
         parent.refresh_authentication(&mut || {}).unwrap();
-        *client.cloud_print.lock().await =
+        *client.cloud_print.lock().unwrap() =
             Some(Box::new(parent.fork_with_cookie_filter(|_| false)));
         let mut reading = std::pin::pin!(client.cloud_print_documents(false));
         let error = tokio::time::timeout(std::time::Duration::from_secs(2), async {

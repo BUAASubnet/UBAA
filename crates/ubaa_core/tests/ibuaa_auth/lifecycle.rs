@@ -7,8 +7,8 @@ use std::sync::{
 
 use ubaa_core::facade::testing::FileSessionStore;
 use ubaa_core::facade::{
-    CacheKey, ConnectionMode, ErrorCode, ErrorKind, ReadonlyFeature, RequiredRecoveryControl,
-    RoutePolicy, SharedAccountGuard, UbaaError, with_operation_control,
+    CacheKey, ConnectionMode, CoreEvent, ErrorCode, ErrorKind, ReadonlyFeature,
+    RequiredRecoveryControl, RoutePolicy, SharedAccountGuard, UbaaError, with_operation_control,
 };
 
 use super::{ACCOUNT, Fixture, NATIVE_LOGIN, seed_ticket};
@@ -43,7 +43,7 @@ async fn 并行静默登录只作一次失败的原生密码认证() {
 }
 
 #[tokio::test]
-async fn 同账号重绑复用原生会话而新作用域撤销内存和密钥() {
+async fn 同账号重绑及新代次保留原生会话和密钥() {
     let fixture = Fixture::new();
     let mut client = fixture.client();
     let guard = account_generation(&fixture, 1);
@@ -72,10 +72,7 @@ async fn 同账号重绑复用原生会话而新作用域撤销内存和密钥()
         .login_required_route(ConnectionMode::Direct, Fixture::input())
         .await
         .unwrap();
-    assert_eq!(
-        &fixture.native.commands()[NATIVE_LOGIN.len() + 1..],
-        NATIVE_LOGIN
-    );
+    assert_eq!(&fixture.native.commands()[NATIVE_LOGIN.len() + 1..], [131]);
     assert_eq!(std::fs::read(fixture.ticket()).unwrap(), ticket);
     client.clear_ibuaa_ticket().unwrap();
     assert!(!fixture.ticket().exists());
@@ -84,6 +81,83 @@ async fn 同账号重绑复用原生会话而新作用域撤销内存和密钥()
         .await
         .unwrap();
     assert!(!fixture.ticket().exists());
+}
+
+#[tokio::test]
+async fn 原地交互重认证失败及取消保留旧会话_成功发出认证事件() {
+    let fixture = Fixture::new();
+    let mut client = fixture.client();
+    client.bind_shared_account_with_diagnostics(
+        Some(account_generation(&fixture, 1)),
+        Some(ACCOUNT.into()),
+    );
+    Fixture::bind(&mut client);
+    client
+        .login_required_route(ConnectionMode::Direct, Fixture::input())
+        .await
+        .unwrap();
+    let cancelled = client
+        .interactive_login_cancellation()
+        .begin(ACCOUNT)
+        .unwrap();
+    client.prepare_quiet_login_for(&cancelled).await.unwrap();
+    assert!(client.has_saved_session());
+    client.interactive_login_cancellation().cancel();
+    assert!(client.has_saved_session());
+
+    let ready = client
+        .interactive_login_cancellation()
+        .begin(ACCOUNT)
+        .unwrap();
+    client.prepare_quiet_login_for(&ready).await.unwrap();
+    let mut events = client.subscribe_events();
+    let prepared = client
+        .submit_quiet_login(&ready, Fixture::dual_input())
+        .await
+        .unwrap();
+    assert!(
+        prepared
+            .routes
+            .iter()
+            .any(|route| route.state == ubaa_core::facade::InteractiveRouteState::Ready)
+    );
+    client
+        .continue_interactive_login(&ready, ConnectionMode::Direct, false)
+        .await
+        .unwrap();
+    assert_eq!(
+        events.try_recv(),
+        Some(CoreEvent::SessionChanged {
+            route: None,
+            authenticated: true
+        })
+    );
+
+    client.bind_shared_account_with_diagnostics(
+        Some(account_generation(&fixture, 2)),
+        Some(ACCOUNT.into()),
+    );
+    fixture.native.reject_password();
+    fixture.sso.reject_password();
+    let failed = client
+        .interactive_login_cancellation()
+        .begin(ACCOUNT)
+        .unwrap();
+    client.prepare_quiet_login_for(&failed).await.unwrap();
+    let result = client
+        .submit_quiet_login(&failed, Fixture::dual_input())
+        .await;
+    assert!(
+        result.is_err()
+            || result.unwrap().readiness == ubaa_core::facade::LoginReadiness::NoneReady
+    );
+    assert!(client.has_saved_session());
+    let before = fixture.native.commands().len();
+    client
+        .login_required_route(ConnectionMode::Direct, Fixture::input())
+        .await
+        .unwrap();
+    assert_eq!(&fixture.native.commands()[before..], [131]);
 }
 
 #[tokio::test]
@@ -189,7 +263,18 @@ async fn 同账号发布新代次后使用续期替换的票据并拒绝过时�
         .login_required_route(ConnectionMode::Direct, Fixture::input())
         .await
         .unwrap();
-    assert_eq!(&fixture.native.commands()[before..], [3004, 10, 2251, 131]);
+    assert_eq!(&fixture.native.commands()[before..], [131]);
+    drop(client);
+    let mut reopened = fixture.client();
+    reopened.bind_shared_account_with_diagnostics(
+        Some(account_generation(&fixture, 2)),
+        Some(ACCOUNT.into()),
+    );
+    Fixture::bind(&mut reopened);
+    reopened
+        .login_required_route(ConnectionMode::Direct, Fixture::input())
+        .await
+        .unwrap();
     assert_eq!(
         fixture.native.seen_tickets().last().unwrap(),
         b"synthetic-tgt-2"

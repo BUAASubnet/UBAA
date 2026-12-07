@@ -316,6 +316,7 @@ impl BridgeClient {
                 guard,
             )
             .map_err(cache_error)?;
+            cache.activate().map_err(cache_error)?;
             client.bind_offline_cache(&cache).map_err(cache_error)?;
             let previous = local_cache_slot
                 .write()

@@ -249,5 +249,8 @@ final class _MemoryAccountStore implements LocalAccountStore {
   Future<void> signOut() async {}
 
   @override
+  Future<void> resetAccountCacheKey(String accountId) async {}
+
+  @override
   Future<void> removeAccount(String accountId) async {}
 }

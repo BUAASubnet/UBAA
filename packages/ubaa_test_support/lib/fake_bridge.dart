@@ -69,6 +69,7 @@ final class MemoryLocalAccountStore implements LocalAccountStore {
   int _generation;
   Object? readError;
   Object? cacheKeyError;
+  final List<String> resetCacheKeyIds = <String>[];
   final List<String> removedAccountIds = <String>[];
 
   @override
@@ -108,6 +109,10 @@ final class MemoryLocalAccountStore implements LocalAccountStore {
     _canRestore = false;
     _generation++;
   }
+
+  @override
+  Future<void> resetAccountCacheKey(String accountId) async =>
+      resetCacheKeyIds.add(accountId);
 
   @override
   Future<void> removeAccount(String accountId) async {

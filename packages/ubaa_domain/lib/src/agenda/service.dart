@@ -24,6 +24,8 @@ abstract interface class AgendaProvider {
 /// 写方法的 Future 必须等持久副作用收尾后再完成，不能另留后台写入。
 abstract interface class AgendaBackend {
   Future<void> openAccount(String accountId);
+
+  /// 释放当前进程的日程句柄，持久失活由显式账号退出负责。
   Future<void> deactivate();
   Future<AgendaQueryResult> query(AgendaQuery query);
   Future<AgendaItem> create(AgendaDraft draft, AgendaTime now);

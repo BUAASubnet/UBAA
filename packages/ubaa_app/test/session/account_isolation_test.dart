@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
@@ -73,7 +74,8 @@ void main() {
     expect(session.accountGeneration, greaterThan(staleGen));
     expect(clientA.logoutCalls, 1);
     expect(clientA.disposeCalls, 1);
-    expect(accounts.removedAccountIds, ['id-a']);
+    expect(accounts.resetCacheKeyIds, ['id-a']);
+    expect((await accounts.read())?.account?.id, 'id-a');
     expect(await vault.read(), isNull);
 
     // 切换登录账号 B（复用 preAuth clientB）
@@ -223,6 +225,10 @@ final class _FrbSinkOrderClient implements BridgeSessionClient {
 
   @override
   Stream<AppBridgeEvent> subscribeEvents() => _controller.stream;
+
+  @override
+  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>
+      _inner.bindIbuaaTicketKey(accountId: accountId, key: key);
 
   @override
   Future<BridgeLoginOutcome> login(String username, String password) =>

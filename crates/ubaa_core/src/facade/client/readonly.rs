@@ -91,6 +91,7 @@ impl UbaaClient {
             bhpan: Arc::clone(&self.bhpan),
             bhpan_token: self.bhpan_token.clone(),
             cloud_print: Arc::clone(&self.cloud_print),
+            cloud_print_login: Arc::clone(&self.cloud_print_login),
             verified_login: RwLock::new(
                 self.verified_login
                     .read()

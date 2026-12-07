@@ -202,6 +202,29 @@ void main() {
     expect(badClient.disposeCalls, 1);
   });
 
+  test('取消记住密码后冷启动进入登录页', () async {
+    final accounts = MemoryLocalAccountStore();
+    final adapter = FakeBridgeAdapter();
+    AppSession open() => AppSession(
+      configDir: '/tmp/ubaa-session-only',
+      bridge: adapter,
+      localAccountStore: accounts,
+    );
+    final session = open();
+    addTearDown(session.dispose);
+    await session.bootstrap();
+    await session.login(
+      const LoginInput(username: 'fixture-user', password: 'secret'),
+      triggerStartupRevalidation: false,
+    );
+    expect(session.phase.value, AppPhase.home);
+    expect((await accounts.read())?.canRestore, isFalse);
+    final restarted = open();
+    addTearDown(restarted.dispose);
+    await restarted.bootstrap();
+    expect(restarted.phase.value, AppPhase.login);
+  });
+
   test(
     '记住密码登录搭配 MaterialCredentialStore 时先写凭据再保留会话，canRestore 保持 true',
     () async {
@@ -243,6 +266,7 @@ void main() {
       final retained = await accounts.read();
       expect(retained?.account?.username, '2020888');
       expect(retained?.canRestore, isTrue);
+      expect(retained?.generation, 1);
       final saved = await vault.read();
       expect(saved?.username, '2020888');
       expect(saved?.password, 'secret');

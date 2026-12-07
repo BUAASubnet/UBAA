@@ -4,7 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
-import 'package:ubaa_test_support/recovery.dart' show widgetAccounts;
+import 'package:ubaa_test_support/recovery.dart'
+    show pumpRecoveryUntil, widgetAccounts;
 import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host/fakes.dart' show fixtureSafeHostPhoto;
 import '../support/host/recording_backend.dart' show FixtureRecordingBackend;
@@ -41,9 +42,14 @@ void _registerWriteCoordinationTests() {
     );
     await tester.pump();
     expect(location.started, isTrue);
-    final logout = shell.session.onLogout();
-    await accounts.settle(tester);
-    await logout;
+    await tester.runAsync(() async {
+      final logout = shell.session.onLogout();
+      await pumpRecoveryUntil(
+        tester,
+        () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
+      );
+      await logout;
+    });
     location.pending.complete(PlatformLocation(lat: 39.9, lng: 116.3));
     await expectLater(pending, throwsA(isA<UiError>()));
     await tester.pumpAndSettle();
@@ -109,9 +115,14 @@ void _registerWriteCoordinationTests() {
     await tester.pump();
     expect(picker.started, isTrue);
 
-    final logout = shell.session.onLogout();
-    await accounts.settle(tester);
-    await logout;
+    await tester.runAsync(() async {
+      final logout = shell.session.onLogout();
+      await pumpRecoveryUntil(
+        tester,
+        () => find.byType(UbaaLoginView).evaluate().isNotEmpty,
+      );
+      await logout;
+    });
     await tester.pumpAndSettle();
     expect(backend.logoutCalls, 1);
     expect(find.byType(UbaaMainShell), findsNothing);

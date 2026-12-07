@@ -199,7 +199,7 @@ final class LiveBridgeSessionClient
   @override
   Future<void> logout({BridgeSharedAccount? sharedScope}) async {
     try {
-      await _agendaBackend?.deactivate();
+      _agendaBackend?.close();
       if (sharedScope != null) {
         await _client.logoutWithSharedAccount(scope: sharedScope);
       } else {
@@ -213,11 +213,13 @@ final class LiveBridgeSessionClient
   @override
   Future<void> dispose() async {
     _disposed = true;
-    await _agendaBackend?.deactivate();
-    await _client.dispose();
-    final shared = _sharedAccount;
-    _sharedAccount = null;
-    shared?.dispose();
+    _agendaBackend?.close();
+    try {
+      await _client.dispose();
+    } finally {
+      _sharedAccount?.dispose();
+      _sharedAccount = null;
+    }
   }
 
   @override
@@ -256,6 +258,7 @@ final class LiveBridgeSessionClient
         expectedDiagnosticsUsername: expectedUsername,
       );
       final previous = _sharedAccount;
+      await _agendaBackend?.bindSharedAccount(scope);
       _sharedAccount = scope;
       if (previous != null && !identical(previous, scope)) {
         previous.dispose();

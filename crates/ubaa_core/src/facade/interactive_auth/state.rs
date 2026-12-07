@@ -61,6 +61,7 @@ pub(crate) struct StoredRoute {
     pub(crate) error: Option<SafeError>,
     pub(crate) profile: Option<UserProfile>,
     pub(crate) automatic_attempted: bool,
+    pub(crate) cookies: Option<crate::session::CookieJar>,
     pub(crate) diagnostics: Option<crate::ports::diagnostics::DiagnosticAttempt>,
 }
 
@@ -72,6 +73,7 @@ impl Default for StoredRoute {
             error: None,
             profile: None,
             automatic_attempted: false,
+            cookies: None,
             diagnostics: None,
         }
     }
