@@ -45,40 +45,31 @@ impl UbaaClient {
         });
         if can_fast {
             let fast_path = source.path().to_path_buf();
-            let fast_transfer = BhpanTransfer::new();
-            let fast_res = tokio::select! {
-                biased;
-                interruption = transfer.cancelled() => {
-                    fast_transfer.cancel();
-                    return Err(interruption);
-                }
-                res = self.bhpan_prepare_fast_upload(
-                    parent,
-                    fast_path,
-                    name,
-                    fast_transfer.clone(),
-                ) => res,
-            };
+            let fast_res = self
+                .bhpan_prepare_fast_upload(parent, fast_path, name, transfer.clone())
+                .await;
             match fast_res {
-                Ok(prepared) => {
-                    let receipt = self.bhpan_commit_write(&prepared.handle).await?;
-                    let p = fast_transfer.progress();
-                    transfer.set(
-                        crate::domain::bhpan::BhpanTransferPhase::Completed,
-                        p.total,
-                        p.total,
-                    );
-                    return Ok(receipt);
-                }
+                Ok(prepared) => match self.bhpan_commit_write(&prepared.handle).await {
+                    Ok(receipt) => return Ok(receipt),
+                    Err(error)
+                        if error.code == crate::error::ErrorCode::UpstreamUnavailable
+                            && transfer.ensure_active().is_ok() =>
+                    {
+                        // `/file/dupload` 明确返回 `success: false` 拒绝秒传时，安全回退至普通/分片上传。
+                        transfer.reset_for_fallback();
+                    }
+                    Err(error) => return Err(error),
+                },
                 Err(error)
                     if matches!(
                         error.code,
                         crate::error::ErrorCode::PermissionDenied
                             | crate::error::ErrorCode::InvalidInput
                             | crate::error::ErrorCode::ParseError
-                    ) =>
+                    ) && transfer.ensure_active().is_ok() =>
                 {
-                    // 云端无相同文件、非个人文档库或上游不支持预检时，静默回退到普通/分片上传。
+                    // 云端无相同文件、非个人文档库或上游不支持预检时，重置进度并回退至普通/分片上传。
+                    transfer.reset_for_fallback();
                 }
                 Err(error) => return Err(error),
             }

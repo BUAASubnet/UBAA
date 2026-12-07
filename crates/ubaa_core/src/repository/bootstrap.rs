@@ -260,6 +260,22 @@ fn load_campus_profile(
         }))
 }
 
+fn is_not_overdue(due_time: Option<&str>, now_secs: i64) -> bool {
+    let Some(raw) = due_time.map(str::trim).filter(|s| !s.is_empty()) else {
+        return true;
+    };
+    let parsed = chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S")
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M"))
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(raw, "%Y/%m/%d %H:%M:%S"))
+        .or_else(|_| chrono::NaiveDateTime::parse_from_str(raw, "%Y/%m/%d %H:%M"));
+    let Ok(dt) = parsed else {
+        return true;
+    };
+    // 学校业务截止时间为东八区（Asia/Shanghai, UTC+8）。
+    let due_utc_secs = dt.and_utc().timestamp() - 8 * 3600;
+    due_utc_secs >= now_secs
+}
+
 fn collect_school_todos(
     batch: &mut crate::cache::ReadBatch<'_>,
     now_secs: i64,
@@ -274,7 +290,10 @@ fn collect_school_todos(
         for item in spoc
             .assignments
             .into_iter()
-            .filter(|item| item.submission_status != SpocSubmissionStatus::Submitted)
+            .filter(|item| {
+                item.submission_status != SpocSubmissionStatus::Submitted
+                    && is_not_overdue(item.due_time.as_deref(), now_secs)
+            })
             .take(5)
         {
             todos.push(HomeTodoPreviewItem {
@@ -296,7 +315,10 @@ fn collect_school_todos(
     {
         for item in summaries
             .into_iter()
-            .filter(|item| item.submission_status != JudgeSubmissionStatus::Submitted)
+            .filter(|item| {
+                item.submission_status != JudgeSubmissionStatus::Submitted
+                    && is_not_overdue(item.due_time.as_deref(), now_secs)
+            })
             .take(5)
         {
             todos.push(HomeTodoPreviewItem {
@@ -436,5 +458,19 @@ mod tests {
             snap.week_schedule.unwrap().arranged_list[0].course_name,
             "编译原理"
         );
+    }
+
+    #[test]
+    fn 首页待办过滤早于当前时间的逾期作业且保留未来与无截止项() {
+        let now_shanghai = FixedOffset::east_opt(8 * 3600)
+            .unwrap()
+            .with_ymd_and_hms(2026, 9, 21, 12, 0, 0)
+            .unwrap()
+            .timestamp();
+        assert!(!is_not_overdue(Some("2026-09-20 23:59:00"), now_shanghai));
+        assert!(!is_not_overdue(Some("2026-09-21 11:59"), now_shanghai));
+        assert!(is_not_overdue(Some("2026-09-21 12:00:00"), now_shanghai));
+        assert!(is_not_overdue(Some("2026-09-25 23:59:00"), now_shanghai));
+        assert!(is_not_overdue(None, now_shanghai));
     }
 }

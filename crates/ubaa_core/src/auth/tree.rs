@@ -145,6 +145,7 @@ pub(crate) struct AuthTree {
     events: Arc<CoreEventBus>,
     l0_lock: AsyncMutex<()>,
     l0_cooldown_until_manual: AtomicBool,
+    l0_cooldown_reason: Mutex<Option<String>>,
     next_l0b_request_id: AtomicU64,
     pending_l0b: Mutex<PendingL0bMap>,
     known_username: RwLock<Option<String>>,
@@ -161,6 +162,7 @@ impl AuthTree {
             events,
             l0_lock: AsyncMutex::new(()),
             l0_cooldown_until_manual: AtomicBool::new(false),
+            l0_cooldown_reason: Mutex::new(None),
             next_l0b_request_id: AtomicU64::new(1),
             pending_l0b: Mutex::new(BTreeMap::new()),
             known_username: RwLock::new(None),
@@ -205,9 +207,25 @@ impl AuthTree {
         self.l0_cooldown_until_manual.load(Ordering::Acquire)
     }
 
+    #[must_use]
+    pub(crate) fn l0_cooldown_reason(&self) -> Option<String> {
+        if !self.is_l0_cooled_down() {
+            return None;
+        }
+        self.l0_cooldown_reason
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+            .or_else(|| Some("needs_interaction".to_owned()))
+    }
+
     pub(crate) fn clear_l0_cooldown(&self) {
         self.l0_cooldown_until_manual
             .store(false, Ordering::Release);
+        *self
+            .l0_cooldown_reason
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     /// 宿主响应 `CoreEvent::RequestL0bCredential` 时调用；密码在 SSO POST 后立即清零。
@@ -270,6 +288,10 @@ impl AuthTree {
         }
         self.l0_cooldown_until_manual
             .store(false, Ordering::Release);
+        *self
+            .l0_cooldown_reason
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     /// 在目标路线上执行 L1 单飞重认证；若主会话不可复用则升级至 L0（先 L0a 后 L0b）。
@@ -419,6 +441,10 @@ impl AuthTree {
     }
 
     fn enter_cooldown(&self, reason: &str) {
+        *self
+            .l0_cooldown_reason
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(reason.to_owned());
         self.l0_cooldown_until_manual.store(true, Ordering::Release);
         self.events.emit(CoreEvent::AuthNeedsInteraction {
             reason: reason.to_owned(),

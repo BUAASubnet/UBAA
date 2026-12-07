@@ -111,6 +111,7 @@ impl EventPumpState {
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
         let mut core_rx = client.subscribe_events();
         let pending_l0b = client.pending_l0b_requests();
+        let cooldown_reason = client.l0_cooldown_reason();
         let mut local_rx = self.local_sender.subscribe();
         let active_tasks = Arc::clone(&self.active_tasks);
         active_tasks.fetch_add(1, Ordering::SeqCst);
@@ -122,6 +123,11 @@ impl EventPumpState {
                 if !sink.send(BridgeEvent::request_l0b_credential(request_id.to_string())) {
                     return;
                 }
+            }
+            if let Some(reason) = cooldown_reason
+                && !sink.send(BridgeEvent::auth_needs_interaction(Some(reason)))
+            {
+                return;
             }
             loop {
                 if *cancel_rx.borrow_and_update() {

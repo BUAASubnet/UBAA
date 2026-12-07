@@ -85,6 +85,17 @@ impl BhpanTransfer {
             .map_err(|_| UbaaError::invalid_input("文件任务已使用，请为新操作创建任务"))?;
         Ok(())
     }
+    pub(crate) fn reset_for_fallback(&self) {
+        self.claimed.store(false, Ordering::Release);
+        if !self.cancelled.load(Ordering::Acquire) {
+            let mut progress = self
+                .progress
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            progress.phase = BhpanTransferPhase::Queued;
+            progress.bytes = 0;
+        }
+    }
     pub(crate) fn ensure_active(&self) -> Result<()> {
         if self.cancelled.load(Ordering::Acquire) {
             Err(UbaaError::invalid_input(

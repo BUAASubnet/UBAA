@@ -112,6 +112,12 @@ impl UbaaClient {
         self.auth_tree.pending_l0b_request_ids()
     }
 
+    /// 若客户端在事件流挂载前已进入 L0 冷却，返回触发原因供迟到订阅补发 `AuthNeedsInteraction`。
+    #[must_use]
+    pub fn l0_cooldown_reason(&self) -> Option<String> {
+        self.auth_tree.l0_cooldown_reason()
+    }
+
     /// 订阅 Core 单向事件流（`RequestL0bCredential` / `AuthNeedsInteraction` / `ResourceUpdated` / `SessionChanged`）。
     #[must_use]
     pub fn subscribe_events(&self) -> CoreEventReceiver {

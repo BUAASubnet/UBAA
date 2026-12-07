@@ -413,7 +413,11 @@ async fn probe_3c_direct_only_domains_refuse_webvpn() {
     let cgyy_res = client.cgyy_orders(1, 10).await.unwrap();
     assert_eq!(cgyy_res.resolution.mode, ConnectionMode::WebVpn);
     let hz_sites_err = client.hangzhou_cgyy_sites().await.unwrap_err();
-    assert_eq!(hz_sites_err.error.code, ErrorCode::Unsupported);
+    assert_eq!(
+        hz_sites_err.resolution.unwrap().mode,
+        ConnectionMode::Direct
+    );
+    assert_eq!(hz_sites_err.error.code, ErrorCode::NetworkError);
 
     drop(root);
 }
