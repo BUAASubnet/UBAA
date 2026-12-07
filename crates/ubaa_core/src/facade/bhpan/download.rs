@@ -1,8 +1,5 @@
 use super::{UbaaClient, wire};
-use crate::domain::{
-    SecretValue,
-    bhpan::{BhpanItemKind, BhpanScope},
-};
+use crate::domain::bhpan::{BhpanItemKind, BhpanScope};
 use crate::error::{Result, UbaaError};
 use crate::ports::HttpMethod;
 use serde_json::json;
@@ -35,10 +32,6 @@ impl UbaaClient {
                 "打包下载只能选择同一授权范围的对象",
             ));
         }
-        let token: SecretValue = match &first.token {
-            Some(t) => t.clone(),
-            None => self.bhpan_ready().await?,
-        };
         let batch = items.len() > 1 || first.item.kind == BhpanItemKind::Folder;
         let (path, body) = if batch {
             super::write::name(name)?;
@@ -62,17 +55,21 @@ impl UbaaClient {
                 json!({"docid":first.item.id,"authtype":"QUERY_STRING"}),
             )
         };
-        let mut rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
-        let bytes = wire::api(
-            &mut rt,
-            &token,
-            HttpMethod::Post,
-            &format!("{}/file/{path}", wire::EFAST),
-            Some(body),
-            None,
-            false,
-        )
-        .await?;
+        let body = &body;
+        let bytes = self
+            .bhpan_call_read(first.token.as_ref(), |mut rt, token| async move {
+                wire::api(
+                    &mut rt,
+                    &token,
+                    HttpMethod::Post,
+                    &format!("{}/file/{path}", wire::EFAST),
+                    Some(body.clone()),
+                    None,
+                    false,
+                )
+                .await
+            })
+            .await?;
         self.guard_latest_session_ownership()?;
         let expected = (!batch).then_some(first.item.bytes).flatten();
         Ok((bytes, batch, expected))

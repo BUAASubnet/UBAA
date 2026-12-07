@@ -563,14 +563,23 @@ fn assert_caller_pinned_route_boundaries(facade_dir: &std::path::Path) {
         );
         assert_eq!(
             count_sequence(body, &["runtime_for", "("]),
-            1,
-            "{helper} 必须只取得一次固定路线 runtime"
+            0,
+            "{helper} 应委托固定路线管道取得 runtime"
         );
         assert_eq!(
-            count_sequence(body, &["finish_caller_pinned", "("]),
+            count_sequence(body, &["read_on_pinned_route", "("]),
             1,
-            "{helper} 必须以 caller-pinned 语义收尾"
+            "{helper} 必须通过固定路线管道执行并收尾"
         );
+    }
+    let tokens = rust_tokens(&source(&facade_dir.join("routing.rs")));
+    for (helper, finish) in [
+        ("read_on_pinned_route", "finish_caller_pinned"),
+        ("execute_prepared_write", "finish_routed_write"),
+    ] {
+        let body = function_body(&tokens, helper).unwrap();
+        assert_eq!(count_sequence(body, &["self", ".", "open_call", "("]), 1);
+        assert_eq!(count_sequence(body, &[finish, "("]), 1);
     }
 }
 
@@ -648,39 +657,39 @@ fn assert_route_slot_boundaries(facade_dir: &std::path::Path) {
 }
 
 fn assert_route_algorithm_is_unique(manifest_dir: &std::path::Path) {
-    let connection_tokens = rust_tokens(&source(&manifest_dir.join("src/connection.rs")));
-    let policy_mapping = [
-        "RoutePolicy",
-        ":",
-        ":",
-        "Direct",
-        "=",
-        ">",
-        "ConnectionMode",
-        ":",
-        ":",
-        "Direct",
-    ];
-    let auto_mapping = ["auto_route_override", ".", "unwrap_or", "("];
-    let shared_resolver =
-        function_body(&connection_tokens, "resolve_route").expect("定位共享路线算法");
-    assert_eq!(count_sequence(shared_resolver, &policy_mapping), 1);
-    assert_eq!(count_sequence(shared_resolver, &auto_mapping), 1);
-
-    let (policy_mapping_count, auto_mapping_count) = rust_files_below(&manifest_dir.join("src"))
-        .into_iter()
-        .fold((0, 0), |(policy_total, auto_total), path| {
-            let tokens = rust_tokens(&source(&path));
-            (
-                policy_total + count_sequence(&tokens, &policy_mapping),
-                auto_total + count_sequence(&tokens, &auto_mapping),
-            )
-        });
+    let src = manifest_dir.join("src");
+    let engine = rust_tokens(&source(&src.join("routing/mod.rs")));
+    let facade = rust_tokens(&source(&src.join("facade/client.rs")));
+    let routing = rust_tokens(&source(&src.join("facade/routing.rs")));
     assert_eq!(
-        policy_mapping_count, 1,
-        "RoutePolicy 只能由 connection::resolve_route 解释一次"
+        count_sequence(&facade, &["routing", ":", "Arc", "<", "RoutingEngine", ">"]),
+        1
     );
-    assert_eq!(auto_mapping_count, 1, "Auto 三态算法只能有一个物理实现");
+    for field in ["route_pin", "config", "domain_routes"] {
+        assert_eq!(count_sequence(&facade, &["self", ".", field]), 0);
+    }
+    for helper in ["select_initial_route", "select_initial_route_sync"] {
+        let selection = function_body(&engine, helper).unwrap();
+        assert!(count_sequence(selection, &["self", ".", "auto_selection", "("]) > 0);
+    }
+    assert_eq!(
+        rust_files_below(&src)
+            .into_iter()
+            .map(|path| {
+                count_sequence(&rust_tokens(&source(&path)), &["fn", "auto_selection", "("])
+            })
+            .sum::<usize>(),
+        1,
+        "Auto 三态算法只能有一个物理实现"
+    );
+    for (helper, selection) in [
+        ("resolve_operation", "select_initial_route"),
+        ("resolve_recovery_operation", "select_initial_route"),
+        ("resolve_operation_sync", "select_initial_route_sync"),
+    ] {
+        let resolver = function_body(&routing, helper).unwrap();
+        assert_eq!(count_sequence(resolver, &[selection, "("]), 1);
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -716,16 +725,19 @@ fn route_usage(tokens: &[String]) -> RouteUsage {
             + count_sequence(tokens, &["execute_command_write_opt_route", "("]),
         caller_pinned: count_sequence(tokens, &["guard_caller_pinned_route", "("]),
         runtime_for: count_sequence(tokens, &["runtime_for", "("])
+            + count_sequence(tokens, &["read_on_pinned_route", "("])
+            + count_sequence(tokens, &["execute_prepared_write", "("])
             + count_sequence(tokens, &["execute_command_write", "("])
             + count_sequence(tokens, &["execute_command_write_if_route_matches", "("])
             + count_sequence(tokens, &["execute_command_write_opt_route", "("]),
         route_parts_for: count_sequence(tokens, &["route_parts_for", "("]),
         finish_routed: count_sequence(tokens, &["finish_routed", "("])
             + count_sequence(tokens, &["finish_routed_write", "("])
+            + count_sequence(tokens, &["execute_prepared_write", "("])
             + count_sequence(tokens, &["execute_command_write", "("])
             + count_sequence(tokens, &["execute_command_write_if_route_matches", "("])
             + count_sequence(tokens, &["execute_command_write_opt_route", "("]),
-        finish_caller_pinned: count_sequence(tokens, &["finish_caller_pinned", "("]),
+        finish_caller_pinned: count_sequence(tokens, &["read_on_pinned_route", "("]),
     }
 }
 

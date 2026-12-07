@@ -62,7 +62,11 @@ pub(crate) async fn prepare(
     transfer.claim()?;
     let result = async {
         file::validate_name(name)?;
-        let detail = get_assignment_detail(runtime, &action.assignment_id).await?;
+        let detail = tokio::select! {
+            biased;
+            error = transfer.cancelled() => return Err(error),
+            result = get_assignment_detail(runtime, &action.assignment_id) => result?,
+        };
         let current = detail.submit_action.ok_or_else(|| {
             UbaaError::invalid_input(
                 detail
@@ -108,7 +112,7 @@ pub(crate) async fn prepare(
         })
     }
     .await;
-    if result.is_err() {
+    if result.is_err() && transfer.ensure_active().is_ok() {
         transfer.set(Phase::Failed, 0, 0);
     }
     result
@@ -178,7 +182,16 @@ async fn submit_and_verify(
         .request_non_idempotent_with_pre_send_check(request, |_| progress.ensure_active())
         .await
     {
-        Err(error) if error.code != ErrorCode::OutcomeUnknown => return Err(error),
+        Err(error)
+            if !runtime.has_sent_write()
+                || error.is_zero_byte_connect_failure()
+                || !matches!(
+                    error.code,
+                    ErrorCode::Timeout | ErrorCode::NetworkError | ErrorCode::OutcomeUnknown
+                ) =>
+        {
+            return Err(error);
+        }
         Ok(response) if response.status == 200 && response.final_url == url => {
             if let Ok(envelope) =
                 serde_json::from_slice::<super::Envelope<serde_json::Value>>(&response.body)
@@ -241,6 +254,99 @@ mod boundary_tests {
             let count = chunk_count(size);
             assert_eq!(count, expected, "长度 {size}");
             assert_eq!((1..=count).map(|i| chunk_len(size, i)).sum::<u64>(), size);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
+    use crate::session::FileSessionStore;
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+
+    struct Readback {
+        failure: ErrorCode,
+        calls: Arc<AtomicUsize>,
+    }
+    #[async_trait::async_trait]
+    impl HttpTransport for Readback {
+        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+            let seq = self.calls.fetch_add(1, Ordering::SeqCst);
+            if seq == 0 {
+                assert_eq!(request.url, SUBMIT);
+                return Err(UbaaError::new(
+                    self.failure,
+                    ErrorKind::Network,
+                    true,
+                    "合成写后失败",
+                ));
+            }
+            assert_eq!(seq, 1);
+            assert!(
+                request
+                    .url
+                    .starts_with(super::super::detail::SUBMISSION_URL)
+            );
+            Ok(HttpResponse::new(
+                200,
+                request.url,
+                br#"{"code":200,"content":{"scwjid":"fixture-file","tjzt":"1"}}"#.to_vec(),
+            ))
+        }
+    }
+
+    #[tokio::test]
+    async fn write_timeout_and_network_error_read_back_the_same_file() {
+        let root = crate::test_tmp::test_temp_dir("ubaa_spoc_submit_readback").unwrap();
+        let path = root.join("report.txt");
+        std::fs::write(&path, "fixture").unwrap();
+        let action = SpocSubmitAction {
+            assignment_id: "fixture-assignment".into(),
+            course_id: "fixture-course".into(),
+            allowed_extensions: vec!["txt".into()],
+            max_submissions: None,
+            due_time: None,
+            late_submission_deadline: None,
+        };
+        for failure in [
+            ErrorCode::Timeout,
+            ErrorCode::NetworkError,
+            ErrorCode::OutcomeUnknown,
+        ] {
+            let progress = BhpanTransfer::new();
+            let source = Source::open(&path, "report.txt", &action.allowed_extensions, &progress)
+                .await
+                .unwrap();
+            let calls = Arc::new(AtomicUsize::new(0));
+            let mut runtime = ClientRuntime::new(
+                ConnectionMode::Direct,
+                Readback {
+                    failure,
+                    calls: Arc::clone(&calls),
+                },
+                FileSessionStore::new(&root).unwrap(),
+            )
+            .unwrap();
+            runtime.refresh_authentication(&mut || {}).unwrap();
+            let credential = SpocCredential::new("fixture".into(), "01".into());
+            runtime.begin_non_idempotent_operation();
+            let result = submit_and_verify(
+                &mut runtime,
+                &action,
+                &source,
+                "fixture-file",
+                &credential,
+                &progress,
+            )
+            .await
+            .unwrap();
+            assert_eq!(result.file_id, "fixture-file");
+            assert_eq!(calls.load(Ordering::SeqCst), 2);
+            assert_eq!(progress.progress().phase, Phase::Checking);
         }
     }
 }

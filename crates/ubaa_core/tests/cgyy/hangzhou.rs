@@ -938,3 +938,5 @@ fn 杭州免费订单确认支付返回业务拒绝时不吞没为结果未知()
     assert_eq!(error.error.message, "订单已失效");
     let _ = std::fs::remove_dir_all(&root);
 }
+
+mod recovery;

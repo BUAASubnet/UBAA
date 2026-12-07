@@ -38,7 +38,7 @@ impl BridgeClient {
         name: String,
         transfer: &BridgeBhpanTransfer,
     ) -> Result<BridgeSpocSubmitReceipt, BridgeError> {
-        self.register_bhpan_transfer(transfer.control.clone())?;
+        let _transfer_guard = self.register_bhpan_transfer(transfer.control.clone())?;
         let client = self.current_client()?;
         catch_panic(async move {
             let target = core::SpocSubmitAction {

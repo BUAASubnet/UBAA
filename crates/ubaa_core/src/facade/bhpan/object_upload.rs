@@ -53,6 +53,7 @@ impl UbaaClient {
                     Ok(receipt) => return Ok(receipt),
                     Err(error)
                         if error.code == crate::error::ErrorCode::UpstreamUnavailable
+                            && error.kind != crate::error::ErrorKind::Authentication
                             && transfer.ensure_active().is_ok() =>
                     {
                         // `/file/dupload` 明确返回 `success: false` 拒绝秒传时，安全回退至普通/分片上传。
@@ -66,6 +67,7 @@ impl UbaaClient {
                         crate::error::ErrorCode::PermissionDenied
                             | crate::error::ErrorCode::ParseError
                     ) || error.message == "秒传只支持个人文档库")
+                        && error.kind != crate::error::ErrorKind::Authentication
                         && transfer.ensure_active().is_ok() =>
                 {
                     // 云端无相同文件、非个人文档库或上游不支持预检时，重置进度并回退至普通/分片上传；
@@ -179,11 +181,8 @@ impl UbaaClient {
             Err(error) => return (Err(error), None),
         };
         let result = self.run_object_upload(&mut upload, &token).await;
-        if let Err(error) = &result
-            && upload.parent.token.is_none()
-        {
-            self.clear_bhpan_token_on_auth_error(&token, error);
-        }
+        let oauth = upload.parent.token.is_none().then_some(&token);
+        let result = self.finish_bhpan_oauth_call(oauth, result);
         let version = upload.uploaded.as_ref().map(|(docid, rev)| {
             let mut authority = upload.parent.clone();
             authority.item.id.clone_from(docid);

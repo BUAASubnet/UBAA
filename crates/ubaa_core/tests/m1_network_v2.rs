@@ -1,3 +1,5 @@
+#[path = "m1_network_v2/phase3.rs"]
+mod phase3;
 #[path = "m1_network_v2/support.rs"]
 mod support;
 #[path = "../../ubaa_test_support/src/test_tmp.rs"]
@@ -47,6 +49,7 @@ async fn scenario_01_eight_way_concurrent_401_triggers_singleflight_reauth_and_e
     *state.barrier_8way.lock().unwrap() = Some(Arc::new(Barrier::new(8)));
     state.sso_posts.store(0, Ordering::SeqCst);
 
+    client.enable_interactive_l0b();
     let mut rx = client.subscribe_events();
     let client = Arc::new(client);
 
@@ -133,6 +136,7 @@ async fn scenario_02_l0b_five_second_timeout_sets_cooldown_keeps_cache_readable_
         .unwrap();
     state.direct_valid.store(false, Ordering::SeqCst);
 
+    client.enable_interactive_l0b();
     let mut rx = client.subscribe_events();
     let client = Arc::new(client);
     let c2 = Arc::clone(&client);

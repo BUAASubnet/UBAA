@@ -365,6 +365,158 @@ async fn subscribe_events_l0b_supply_decline_and_dispose_cleanup() {
 }
 
 #[tokio::test]
+async fn concurrent_event_starts_leave_one_pump_and_replay_pending_l0b_once() {
+    let root = ubaa_test_support::test_temp_dir("ubaa_bridge_events_concurrent").unwrap();
+    let client = UbaaClient::with_routing(
+        StubTransport,
+        StubTransport,
+        FileSessionStore::new(&root).unwrap(),
+        RouteConfig::default(),
+        CountingProbe::default(),
+    )
+    .unwrap();
+    client.enable_interactive_l0b();
+    client.remember_account_username("24000001");
+    let bridge = BridgeClient::from_core_at(root.to_path_buf(), client);
+    let client = bridge.current_client().unwrap();
+    let task_client = Arc::clone(&client);
+    let recovery = tokio::spawn(async move { task_client.get_user_info().await });
+    let pending = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Some(id) = client.pending_l0b_requests().first().copied() {
+                break id;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+
+    let (old_sink, _, _) = MockEventSink::new();
+    let (new_sink, events, _) = MockEventSink::new();
+    tokio::join!(
+        bridge.event_pump.start(&client, old_sink),
+        bridge.event_pump.start(&client, new_sink),
+    );
+    assert_eq!(bridge.event_pump.active_task_count(), 1);
+    let id = pending.to_string();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|event| event.request_id.as_deref() == Some(id.as_str()))
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(client.decline_l0b_credential(pending));
+    let _ = recovery.await.unwrap();
+    tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if events
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|event| event.kind == BridgeEventKind::AuthNeedsInteraction)
+            {
+                break;
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(
+        events
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|event| event.request_id.as_deref() == Some(id.as_str()))
+            .count(),
+        1
+    );
+    bridge.dispose().await.unwrap();
+    assert_eq!(bridge.event_pump.active_task_count(), 0);
+}
+
+struct BlockingSpoc(Arc<Notify>);
+
+#[async_trait::async_trait]
+impl HttpTransport for BlockingSpoc {
+    async fn execute(&self, _: HttpRequest) -> ubaa_core::facade::Result<HttpResponse> {
+        self.0.notify_one();
+        std::future::pending().await
+    }
+}
+
+#[tokio::test]
+async fn spoc_submission_stays_registered_while_waiting_for_core() {
+    use crate::api::{bhpan::BridgeBhpanTransfer, read::spoc_files::BridgeSpocSubmitAction};
+    let root = ubaa_test_support::test_temp_dir("ubaa_bridge_spoc_registered").unwrap();
+    let entered = Arc::new(Notify::new());
+    let store = FileSessionStore::new(&root).unwrap();
+    let now = chrono::Utc::now().timestamp();
+    store
+        .save_dual(&DualSessionSnapshot::new(
+            Some(RouteSessionSnapshot {
+                cookies: vec![],
+                authenticated_at: now,
+                last_activity: now,
+            }),
+            None,
+        ))
+        .unwrap();
+    let client = UbaaClient::with_routing(
+        BlockingSpoc(Arc::clone(&entered)),
+        StubTransport,
+        store,
+        RouteConfig::default(),
+        CountingProbe::default(),
+    )
+    .unwrap();
+    let bridge = BridgeClient::from_core_at(root.to_path_buf(), client);
+    let transfer = BridgeBhpanTransfer::new();
+    let action = BridgeSpocSubmitAction {
+        assignment_id: "fixture-assignment".into(),
+        course_id: "fixture-course".into(),
+        allowed_extensions: vec!["txt".into()],
+        max_submissions: None,
+        due_time: None,
+        late_submission_deadline: None,
+    };
+    let mut submit = std::pin::pin!(bridge.spoc_submit_assignment(
+        action,
+        root.join("notes.txt").to_string_lossy().into_owned(),
+        "notes.txt".into(),
+        &transfer,
+    ));
+    tokio::time::timeout(Duration::from_secs(2), async {
+        tokio::select! {
+            result = &mut submit => panic!("提交尚未进入 Core 网络阶段：{result:?}"),
+            () = entered.notified() => {},
+        }
+    })
+    .await
+    .unwrap();
+    bridge.cancel_bhpan_transfers();
+    let error = tokio::time::timeout(Duration::from_secs(2), submit)
+        .await
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(error.code, BridgeErrorCode::InvalidInput);
+    assert_eq!(
+        transfer.control.progress().phase,
+        ubaa_core::facade::BhpanTransferPhase::Cancelled
+    );
+}
+
+#[tokio::test]
 async fn routing_controls_and_shared_account_isolation() {
     let root = fixture();
     let probe = CountingProbe::default();

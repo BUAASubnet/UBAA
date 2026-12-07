@@ -146,6 +146,7 @@ pub(crate) struct AuthTree {
     l0_lock: AsyncMutex<()>,
     l0_cooldown_until_manual: AtomicBool,
     l0_cooldown_reason: Mutex<Option<String>>,
+    interactive_l0b_enabled: AtomicBool,
     next_l0b_request_id: AtomicU64,
     pending_l0b: Mutex<PendingL0bMap>,
     known_username: RwLock<Option<String>>,
@@ -163,6 +164,7 @@ impl AuthTree {
             l0_lock: AsyncMutex::new(()),
             l0_cooldown_until_manual: AtomicBool::new(false),
             l0_cooldown_reason: Mutex::new(None),
+            interactive_l0b_enabled: AtomicBool::new(false),
             next_l0b_request_id: AtomicU64::new(1),
             pending_l0b: Mutex::new(BTreeMap::new()),
             known_username: RwLock::new(None),
@@ -246,7 +248,11 @@ impl AuthTree {
         }
     }
 
-    /// 宿主响应 `CoreEvent::RequestL0bCredential` 时调用；密码在 SSO POST 后立即清零。
+    pub(crate) fn enable_interactive_l0b(&self) {
+        self.interactive_l0b_enabled.store(true, Ordering::Release);
+    }
+
+    /// 宿主响应 `CoreEvent::RequestL0bCredential` 时调用，密码在 SSO POST 后立即清零。
     pub(crate) fn supply_l0b_credential(
         &self,
         request_id: u64,
@@ -394,6 +400,9 @@ impl AuthTree {
         runtime: &mut ClientRuntime,
         workflow: &mut AuthWorkflow,
     ) -> Result<()> {
+        if !self.interactive_l0b_enabled.load(Ordering::Acquire) {
+            return Err(UbaaError::authentication_required("需要交互认证"));
+        }
         let Some(username) = runtime.account_name().or_else(|| self.known_username()) else {
             self.enter_cooldown("l0b_missing_username");
             return Err(UbaaError::authentication_required("缺少账号标识，需要登录"));
@@ -441,7 +450,8 @@ impl AuthTree {
         let result = self
             .ibuaa
             .login(runtime, workflow, input, true, None)
-            .await?;
+            .await
+            .and_then(std::convert::identity);
         match result {
             Ok(profile) => {
                 self.remember_username(
@@ -501,11 +511,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn headless_l0b_does_not_wait_or_publish_a_request() {
+        let root = crate::test_tmp::test_temp_dir("ubaa_auth_tree_headless").unwrap();
+        let events = Arc::new(CoreEventBus::new());
+        let tree = AuthTree::new(Arc::clone(&events), Arc::new(IbuaaCoordinator::disabled()));
+        tree.remember_username(Some("24000001"));
+        let mut rx = events.subscribe();
+        let store = FileSessionStore::new(&root).unwrap();
+        let mut rt = ClientRuntime::new(ConnectionMode::Direct, NoopTransport, store).unwrap();
+        let result = tokio::time::timeout(
+            Duration::from_millis(200),
+            tree.ensure_l1_reauth(&mut rt, 0),
+        )
+        .await
+        .unwrap();
+        assert_eq!(result.unwrap_err().code, ErrorCode::AuthenticationRequired);
+        assert_eq!(tree.pending_l0b_request_ids(), [] as [u64; 0]);
+        assert!(!matches!(
+            rx.try_recv(),
+            Some(CoreEvent::RequestL0bCredential { .. })
+        ));
+    }
+
+    #[tokio::test]
     async fn pending_l0b_entry_is_cleaned_up_when_awaiting_future_is_cancelled() {
         let root = crate::test_tmp::test_temp_dir("ubaa_auth_tree_l0b_cancel").unwrap();
         let events = Arc::new(CoreEventBus::new());
         let ibuaa = Arc::new(IbuaaCoordinator::disabled());
         let tree = Arc::new(AuthTree::new(Arc::clone(&events), ibuaa));
+        tree.enable_interactive_l0b();
         tree.remember_username(Some("24000001"));
 
         let mut rx = events.subscribe();
@@ -525,7 +559,7 @@ mod tests {
             }
         })
         .await
-        .expect("must emit RequestL0bCredential");
+        .unwrap();
 
         assert_eq!(
             tree.pending_l0b.lock().unwrap().len(),

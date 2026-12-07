@@ -66,6 +66,7 @@ impl RouteHint {
 pub(crate) trait AsyncGatewayProbe: Send + Sync {
     async fn probe_async(&self, budget: Duration) -> NetworkState;
     fn invalidate(&self);
+    fn probe_sync(&self, budget: Duration) -> NetworkState;
 }
 
 #[async_trait]
@@ -76,6 +77,10 @@ impl<P: GatewayProbe + 'static> AsyncGatewayProbe for Arc<CachingGatewayProbe<P>
 
     fn invalidate(&self) {
         CachingGatewayProbe::invalidate(self);
+    }
+
+    fn probe_sync(&self, budget: Duration) -> NetworkState {
+        self.probe(budget)
     }
 }
 
@@ -152,11 +157,6 @@ impl RoutingEngine {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = config;
     }
 
-    #[must_use]
-    pub(crate) fn domain_routes(&self) -> &DomainRoutes {
-        &self.domain_routes
-    }
-
     /// 显式刷新（如 `userRefreshing`）在探测到回到校园网时立刻切回 `PreferDirect` 并清空域名记忆。
     pub(crate) async fn probe_for_user_refresh(&self) -> NetworkState {
         self.probe.invalidate();
@@ -165,12 +165,22 @@ impl RoutingEngine {
         state
     }
 
-    /// 换网通知只重置连接池并启动后台 500ms 探针更新 `RouteHint`，不阻塞/取消健康请求。
-    pub(crate) async fn probe_in_background(&self) -> NetworkState {
+    /// 换网后失效旧探测结果，后台刷新软路由。
+    pub(crate) fn probe_in_background(self: &Arc<Self>) {
         self.probe.invalidate();
-        let state = self.probe.probe_async(GATEWAY_PROBE_BUDGET).await;
-        self.apply_probe_outcome(state);
-        state
+        let routing = Arc::clone(self);
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                let state = routing.probe.probe_async(GATEWAY_PROBE_BUDGET).await;
+                routing.apply_probe_outcome(state);
+            });
+        } else {
+            // 同步宿主入口可能运行在 Tokio 之外。
+            let _ = std::thread::Builder::new().spawn(move || {
+                let state = routing.probe.probe_sync(GATEWAY_PROBE_BUDGET);
+                routing.apply_probe_outcome(state);
+            });
+        }
     }
 
     /// 重置全部网络路由状态并重新探测网关。
@@ -200,25 +210,17 @@ impl RoutingEngine {
     pub(crate) async fn select_initial_route(
         &self,
         target: RouteTarget,
-        user_refreshing: bool,
+        for_recovery: bool,
     ) -> RouteSelection {
         if let Some(pinned) = self.pinned_or_test_selection(target) {
             return pinned;
         }
 
         if is_direct_only_target(target) {
-            return RouteSelection {
-                resolution: RouteResolution {
-                    mode: ConnectionMode::Direct,
-                    policy: RoutePolicy::Auto,
-                    diagnostic: RouteDiagnostic::new(NetworkState::Unknown, ConnectionMode::Direct),
-                },
-                use_fast_connect: false,
-                allow_webvpn_fallback: false,
-            };
+            return self.auto_selection(target, NetworkState::Unknown, for_recovery);
         }
 
-        let network = if user_refreshing {
+        let network = if for_recovery {
             self.probe_for_user_refresh().await
         } else {
             let state = self.probe.probe_async(GATEWAY_PROBE_BUDGET).await;
@@ -229,14 +231,51 @@ impl RoutingEngine {
             state
         };
 
+        self.auto_selection(target, network, for_recovery)
+    }
+
+    pub(crate) fn select_initial_route_sync(&self, target: RouteTarget) -> RouteResolution {
+        if let Some(pinned) = self.pinned_or_test_selection(target) {
+            return pinned.resolution;
+        }
+        let network = if is_direct_only_target(target) {
+            NetworkState::Unknown
+        } else {
+            self.probe.probe_sync(GATEWAY_PROBE_BUDGET)
+        };
+        if network == NetworkState::Campus {
+            self.apply_probe_outcome(network);
+        }
+        self.auto_selection(target, network, false).resolution
+    }
+
+    pub(crate) fn invalidate_probe(&self) {
+        self.probe.invalidate();
+    }
+
+    pub(crate) fn default_policy(&self) -> RoutePolicy {
+        self.pinned_or_test_selection(RouteTarget::Authentication)
+            .map_or(RoutePolicy::Auto, |selection| selection.resolution.policy)
+    }
+
+    fn auto_selection(
+        &self,
+        target: RouteTarget,
+        network: NetworkState,
+        for_recovery: bool,
+    ) -> RouteSelection {
+        let direct_only = is_direct_only_target(target);
         let now = Instant::now();
+        let remembered = !direct_only
+            && network != NetworkState::Campus
+            && self.domain_routes.prefers_webvpn(target, now, for_recovery);
         let prefer_webvpn_by_hint = network == NetworkState::Unknown
             && self.hint.get() == RouteHintState::PreferWebVpn
             && off_campus_prefers_webvpn(target);
-        let initial_mode = if network == NetworkState::Campus {
+        let initial_mode = if direct_only || network == NetworkState::Campus {
             ConnectionMode::Direct
         } else if prefer_webvpn_by_hint
-            || self.domain_routes.prefers_webvpn(target, now)
+            || remembered
             || (network == NetworkState::OffCampus && off_campus_prefers_webvpn(target))
         {
             ConnectionMode::WebVpn
@@ -244,22 +283,48 @@ impl RoutingEngine {
             ConnectionMode::Direct
         };
 
-        let use_fast_connect =
-            initial_mode == ConnectionMode::Direct && network != NetworkState::Campus;
+        let use_fast_connect = !direct_only
+            && initial_mode == ConnectionMode::Direct
+            && network != NetworkState::Campus;
         RouteSelection {
             resolution: RouteResolution {
                 mode: initial_mode,
                 policy: RoutePolicy::Auto,
-                diagnostic: RouteDiagnostic::new(network, initial_mode),
+                diagnostic: RouteDiagnostic {
+                    used_fallback: remembered,
+                    ..RouteDiagnostic::new(network, initial_mode)
+                },
             },
             use_fast_connect,
-            allow_webvpn_fallback: initial_mode == ConnectionMode::Direct,
+            allow_webvpn_fallback: !direct_only && initial_mode == ConnectionMode::Direct,
         }
+    }
+
+    pub(crate) fn observe_webvpn_recovery(
+        &self,
+        confirmed: bool,
+        forget_failure: bool,
+        obs: &crate::transport::context::TaskNetworkObservation,
+    ) {
+        if confirmed {
+            for domain in &obs.reached_domains {
+                if obs.failure_domain.as_deref() != Some(domain.as_str()) {
+                    self.record_webvpn_fallback(Some(domain));
+                }
+            }
+        } else if forget_failure && let Some(domain) = &obs.failure_domain {
+            self.domain_routes.forget(domain);
+        }
+    }
+
+    /// 缺失 `WebVPN` 会话时只为显式会话恢复保留目标。普通读写仍从原路线开始。
+    pub(crate) fn record_webvpn_recovery_needed(&self, domain: &str) {
+        self.domain_routes.remember(domain, Instant::now(), false);
     }
 
     pub(crate) fn record_webvpn_fallback(&self, domain: Option<&str>) {
         if let Some(domain) = domain {
-            self.domain_routes.remember(domain, Instant::now());
+            self.domain_routes.remember(domain, Instant::now(), true);
         }
     }
 }
@@ -352,20 +417,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn grades_remember_both_grade_hosts() {
+        let routes = DomainRoutes::new();
+        let now = Instant::now();
+        for host in ["app.buaa.edu.cn", "it.buaa.edu.cn"] {
+            routes.clear();
+            routes.remember(host, now, true);
+            assert!(
+                routes.prefers_webvpn(
+                    RouteTarget::Feature(crate::domain::ReadonlyFeature::Grades),
+                    now,
+                    false
+                ),
+                "{host}"
+            );
+        }
+    }
+
+    #[test]
     fn domain_routes_respect_900s_ttl_and_exclude_direct_only() {
         let routes = DomainRoutes::new();
         let now = Instant::now();
-        routes.remember("spoc.buaa.edu.cn", now);
+        routes.remember("spoc.buaa.edu.cn", now, true);
         assert!(routes.prefers_webvpn(
             RouteTarget::Feature(crate::domain::ReadonlyFeature::Spoc),
-            now + Duration::from_secs(899)
+            now + Duration::from_secs(899),
+            false
         ));
         assert!(!routes.prefers_webvpn(
             RouteTarget::Feature(crate::domain::ReadonlyFeature::Spoc),
-            now + Duration::from_mins(15)
+            now + Duration::from_mins(15),
+            false
         ));
-        routes.remember("bhpan.buaa.edu.cn", now);
-        assert!(!routes.prefers_webvpn(RouteTarget::Bhpan, now));
+        routes.remember("bhpan.buaa.edu.cn", now, true);
+        assert!(!routes.prefers_webvpn(RouteTarget::Bhpan, now, false));
         assert!(!domains::is_direct_only_domain("print.lib.buaa.edu.cn"));
         assert!(domains::is_direct_only_domain("space.lib.buaa.edu.cn"));
     }

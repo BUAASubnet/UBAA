@@ -44,7 +44,12 @@ pub(crate) enum RouteTarget {
 /// 纯内存域名软路由表，不读写磁盘文件。
 #[derive(Default)]
 pub(crate) struct DomainRoutes {
-    entries: Mutex<BTreeMap<String, Instant>>,
+    entries: Mutex<BTreeMap<String, DomainRoute>>,
+}
+
+struct DomainRoute {
+    expires_at: Instant,
+    webvpn_ready: bool,
 }
 
 impl DomainRoutes {
@@ -53,7 +58,12 @@ impl DomainRoutes {
         Self::default()
     }
 
-    pub(crate) fn prefers_webvpn(&self, target: RouteTarget, now: Instant) -> bool {
+    pub(crate) fn prefers_webvpn(
+        &self,
+        target: RouteTarget,
+        now: Instant,
+        include_pending_recovery: bool,
+    ) -> bool {
         let target_domains = domains_for(target);
         if target_domains.is_empty()
             || target_domains
@@ -66,25 +76,15 @@ impl DomainRoutes {
             .entries
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.retain(|_, expires_at| *expires_at > now);
-        target_domains
-            .iter()
-            .any(|domain| guard.get(*domain).is_some_and(|expires| *expires > now))
+        guard.retain(|_, entry| entry.expires_at > now);
+        target_domains.iter().any(|domain| {
+            guard
+                .get(*domain)
+                .is_some_and(|entry| include_pending_recovery || entry.webvpn_ready)
+        })
     }
 
-    pub(crate) fn prefers_webvpn_domain(&self, domain: &str, now: Instant) -> bool {
-        if is_direct_only_domain(domain) || !is_allowed_domain(domain) {
-            return false;
-        }
-        let mut guard = self
-            .entries
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.retain(|_, expires_at| *expires_at > now);
-        guard.get(domain).is_some_and(|expires| *expires > now)
-    }
-
-    pub(crate) fn remember(&self, domain: &str, now: Instant) {
+    pub(crate) fn remember(&self, domain: &str, now: Instant, webvpn_ready: bool) {
         if !is_allowed_domain(domain) || is_direct_only_domain(domain) {
             return;
         }
@@ -92,9 +92,15 @@ impl DomainRoutes {
             .entries
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.retain(|_, expires_at| *expires_at > now);
+        guard.retain(|_, entry| entry.expires_at > now);
         if let Some(expires_at) = now.checked_add(DOMAIN_ROUTE_TTL) {
-            guard.insert(domain.to_ascii_lowercase(), expires_at);
+            guard.insert(
+                domain.to_ascii_lowercase(),
+                DomainRoute {
+                    expires_at,
+                    webvpn_ready,
+                },
+            );
         }
     }
 
@@ -111,7 +117,7 @@ impl DomainRoutes {
             .entries
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.remove(domain);
+        guard.remove(&domain.to_ascii_lowercase());
     }
 }
 
@@ -199,9 +205,15 @@ pub(crate) fn domains_for(target: RouteTarget) -> &'static [&'static str] {
         RouteTarget::HangzhouCgyy => &["hzsso.buaa.edu.cn", "hzsm.buaa.edu.cn"],
         RouteTarget::Authentication | RouteTarget::ConnectionRecovery => &[],
         RouteTarget::Feature(feature) => match feature {
-            ReadonlyFeature::Schedule | ReadonlyFeature::Exam | ReadonlyFeature::Grades => {
+            ReadonlyFeature::Schedule | ReadonlyFeature::Exam => {
                 &["byxt.buaa.edu.cn", "gsmis.buaa.edu.cn"]
             }
+            ReadonlyFeature::Grades => &[
+                "byxt.buaa.edu.cn",
+                "gsmis.buaa.edu.cn",
+                "app.buaa.edu.cn",
+                "it.buaa.edu.cn",
+            ],
             ReadonlyFeature::Classroom => &["app.buaa.edu.cn"],
             ReadonlyFeature::Spoc | ReadonlyFeature::Evaluation => &["spoc.buaa.edu.cn"],
             ReadonlyFeature::SpocClassroom => &[

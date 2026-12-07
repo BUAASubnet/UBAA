@@ -16,6 +16,7 @@ use serde::Serialize;
 use tokio::sync::watch;
 use url::Url;
 
+#[cfg(test)]
 use crate::config::FeatureRouteConfig;
 use crate::connection_codec::{decrypt_host, encrypt_host};
 use crate::domain::{ConnectionMode, RoutePolicy};
@@ -366,6 +367,7 @@ pub struct RouteResolution {
 }
 
 /// 根据有效策略和矩阵行解析唯一初始路线。
+#[cfg(test)]
 #[must_use]
 pub(crate) fn resolve_route<P: GatewayProbe + ?Sized>(
     effective_policy: RoutePolicy,

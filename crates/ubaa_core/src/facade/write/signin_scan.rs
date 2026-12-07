@@ -83,27 +83,28 @@ impl UbaaClient {
             error,
             resolution: Some(resolution),
         })?;
-        let mut runtime = self.runtime_for(resolution.mode);
-        if runtime.authentication_generation() != prepared.authentication_generation {
-            return Err(invalid());
-        }
-        runtime.begin_non_idempotent_operation();
-        let result = signin::commit_scan_signin(&mut runtime, prepared.material, &qr).await;
-        if result.is_ok()
-            && let Ok(mutation_seq) = self.repository.invalidate(
-                resolution.mode,
-                &[CacheInvalidation::signin_today()],
-                &[],
-                &["signin"],
-            )
-        {
-            self.events.emit(crate::events::CoreEvent::ResourceUpdated {
-                scope_key: None,
-                resource: "signin".to_owned(),
-                mutation_seq,
-                batch_final: true,
-            });
-        }
-        self.finish_routed_write(resolution, result)
+        self.execute_prepared_write(resolution, async move |runtime| {
+            if runtime.authentication_generation() != prepared.authentication_generation {
+                return Err(invalid().error);
+            }
+            let result = signin::commit_scan_signin(runtime, prepared.material, &qr).await;
+            if result.is_ok()
+                && let Ok(mutation_seq) = self.repository.invalidate(
+                    resolution.mode,
+                    &[CacheInvalidation::signin_today()],
+                    &[],
+                    &["signin"],
+                )
+            {
+                self.events.emit(crate::events::CoreEvent::ResourceUpdated {
+                    scope_key: None,
+                    resource: "signin".to_owned(),
+                    mutation_seq,
+                    batch_final: true,
+                });
+            }
+            result
+        })
+        .await
     }
 }

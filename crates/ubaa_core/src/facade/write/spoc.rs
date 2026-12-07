@@ -1,6 +1,9 @@
 //! SPOC 作业提交入口（`&self` + `CommandExecutor`）。
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use crate::facade::routing::read_with_fallback;
 
 use crate::cache::CacheInvalidation;
 use crate::domain::{
@@ -27,8 +30,14 @@ impl UbaaClient {
         let resolution = self
             .resolve_write_route(ReadonlyFeature::Spoc, None)
             .await?;
-        let mut rt = self.runtime_for(resolution.mode);
-        let result = submit::prepare(&mut rt, action, path, name, transfer).await;
+        let mut attempted = false;
+        let (resolution, result) = read_with_fallback!(self, resolution, {
+            if std::mem::replace(&mut attempted, true) {
+                transfer.reset_for_fallback();
+            }
+            let mut rt = self.runtime_for(resolution.mode);
+            submit::prepare(&mut rt, action, path, name, transfer.clone()).await
+        });
         self.finish_routed(resolution, result)
     }
 
@@ -44,25 +53,26 @@ impl UbaaClient {
             .resolve_write_route(ReadonlyFeature::Spoc, Some(prepared.route()))
             .await?;
         let assignment_id = prepared.assignment_id().to_owned();
-        let mut rt = self.runtime_for(resolution.mode);
-        rt.begin_non_idempotent_operation();
-        let result = submit::confirm(&mut rt, prepared).await;
-        if let Ok(_receipt) = &result
-            && let Ok(mutation_seq) = self.repository.invalidate(
-                resolution.mode,
-                &[CacheInvalidation::Spoc { assignment_id }],
-                &[],
-                &["spoc"],
-            )
-        {
-            self.events.emit(crate::events::CoreEvent::ResourceUpdated {
-                scope_key: None,
-                resource: "spoc".to_owned(),
-                mutation_seq,
-                batch_final: true,
-            });
-        }
-        self.finish_routed_write(resolution, result)
+        self.execute_prepared_write(resolution, async move |rt| {
+            let result = submit::confirm(rt, prepared).await;
+            if let Ok(_receipt) = &result
+                && let Ok(mutation_seq) = self.repository.invalidate(
+                    resolution.mode,
+                    &[CacheInvalidation::Spoc { assignment_id }],
+                    &[],
+                    &["spoc"],
+                )
+            {
+                self.events.emit(crate::events::CoreEvent::ResourceUpdated {
+                    scope_key: None,
+                    resource: "spoc".to_owned(),
+                    mutation_seq,
+                    batch_final: true,
+                });
+            }
+            result
+        })
+        .await
     }
 
     /// 直接提交 SPOC 作业（无两阶段调用方持有），自动经历 `CommandExecutor` 401 重放与命令级 `WebVPN` 切换。
@@ -77,6 +87,7 @@ impl UbaaClient {
         transfer: BhpanTransfer,
     ) -> RoutedResult<SpocSubmitReceipt> {
         let assignment_id = action.assignment_id.clone();
+        let attempted = AtomicBool::new(false);
         self.execute_command_write(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Spoc),
@@ -90,6 +101,9 @@ impl UbaaClient {
                 let action = action.clone();
                 let path = path.clone();
                 let name = name.clone();
+                if attempted.swap(true, Ordering::AcqRel) {
+                    transfer.reset_for_fallback();
+                }
                 let transfer = transfer.clone();
                 Box::pin(async move {
                     let prepared = submit::prepare(rt, &action, &path, &name, transfer).await?;

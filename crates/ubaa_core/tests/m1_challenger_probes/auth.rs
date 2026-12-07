@@ -26,6 +26,7 @@ async fn probe_2_l0b_decline_and_concurrent_l1_direct_vs_webvpn_isolation() {
 
     // Test L0b decline immediately wakes waiter without 5s wait and enters cooldown.
     state.direct_valid.store(false, Ordering::SeqCst);
+    client.enable_interactive_l0b();
     let mut rx = client.subscribe_events();
     let client = Arc::new(client);
     let c2 = Arc::clone(&client);

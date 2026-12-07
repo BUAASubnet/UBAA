@@ -8,8 +8,6 @@ use super::{
 };
 use crate::auth::automatic::PendingManualCaptcha;
 use crate::auth::ibuaa::{IbuaaCoordinator, SharedAttempt};
-use crate::config::FeatureRouteConfig;
-use crate::connection::resolve_route;
 use crate::error::UbaaError;
 
 impl UbaaClient {
@@ -23,11 +21,11 @@ impl UbaaClient {
     ) -> Result<InteractiveLoginOutcome> {
         login.ensure_owner(&self.interactive.cancellation)?;
         self.check_school_requests()?;
-        let resolution = resolve_route(
-            self.default_route_policy(),
-            FeatureRouteConfig::SAFE_DEFAULT,
-            self.probe.as_ref(),
-        );
+        let resolution = self
+            .routing
+            .select_initial_route(crate::routing::domains::RouteTarget::Authentication, false)
+            .await
+            .resolution;
         let required = if resolution.policy == crate::domain::RoutePolicy::Auto
             && resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
         {

@@ -75,6 +75,14 @@ pub struct CoreEventReceiver {
 }
 
 impl CoreEventReceiver {
+    /// 接收事件并保留滞后状态，以便宿主重新同步仍挂起的认证请求。
+    ///
+    /// # Errors
+    /// 接收端落后或通道关闭时返回对应的广播错误。
+    pub async fn recv_result(&mut self) -> Result<CoreEvent, broadcast::error::RecvError> {
+        self.inner.recv().await
+    }
+
     /// 等待下一个事件；若慢消费者落后则跳过已淘汰消息并继续接收，通道关闭返回 `None`。
     pub async fn recv(&mut self) -> Option<CoreEvent> {
         loop {

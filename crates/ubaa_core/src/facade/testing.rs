@@ -72,20 +72,6 @@ where
 /// 仅供测试使用的显式路线钉扎与路由配置更新入口。
 pub fn set_route_pin(client: &super::UbaaClient, pin: Option<crate::domain::ConnectionMode>) {
     client.routing.set_route_pin(pin);
-    *client
-        .route_pin
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = pin;
-    let policy = match pin {
-        None => crate::domain::RoutePolicy::Auto,
-        Some(crate::domain::ConnectionMode::Direct) => crate::domain::RoutePolicy::Direct,
-        Some(crate::domain::ConnectionMode::WebVpn) => crate::domain::RoutePolicy::WebVpn,
-    };
-    client
-        .config
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .replace_default_policy(policy);
     client
         .route_generation
         .fetch_add(1, std::sync::atomic::Ordering::AcqRel);
@@ -93,11 +79,7 @@ pub fn set_route_pin(client: &super::UbaaClient, pin: Option<crate::domain::Conn
 
 /// 仅供测试使用的路由配置覆盖更新入口。
 pub fn set_test_route_config(client: &super::UbaaClient, config: RouteConfig) {
-    client.routing.set_test_config(Some(config.clone()));
-    *client
-        .config
-        .write()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = config;
+    client.routing.set_test_config(Some(config));
     client
         .route_generation
         .fetch_add(1, std::sync::atomic::Ordering::AcqRel);

@@ -34,7 +34,7 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::cgyy::get_hangzhou_day_info(
+            Operation::HangzhouCgyy => crate::features::cgyy::get_hangzhou_day_info(
                 &mut self.runtime_for(resolution.mode),
                 venue_site_id,
                 &trimmed_date,
@@ -55,7 +55,7 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::cgyy::hangzhou_captcha(&mut self.runtime_for(resolution.mode)).await
+            Operation::HangzhouCgyy => crate::features::cgyy::hangzhou_captcha(&mut self.runtime_for(resolution.mode)).await
         );
         self.finish_routed(resolution, result)
     }
@@ -126,7 +126,7 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::cgyy::hangzhou_preflight_cancel(
+            Operation::HangzhouCgyy => crate::features::cgyy::hangzhou_preflight_cancel(
                 &mut self.runtime_for(resolution.mode),
                 request,
             )

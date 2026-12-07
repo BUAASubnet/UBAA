@@ -96,7 +96,7 @@ async fn login(runtime: &mut ClientRuntime, feature: &str) -> Result<()> {
     let callback = super::get_with_redirects(runtime, cas_url, &[], feature).await?;
     let ticket = callback_ticket(&callback.final_url).ok_or_else(|| {
         warn!(target: "ubaa::hzsso", operation = "login.cas", "北航统一认证未签发 hzsso 票据");
-        authentication_error("北航统一认证未签发杭州统一认证票据")
+        UbaaError::authentication_required("北航统一认证未签发杭州统一认证票据")
     })?;
     debug!(target: "ubaa::hzsso", operation = "login.cas", ticket_len = ticket.len(), "已取得 hzsso CAS 票据");
 

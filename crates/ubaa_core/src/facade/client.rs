@@ -57,12 +57,8 @@ pub struct UbaaClient {
     pub(super) repository: Arc<Repository>,
     pub(super) network: super::ClientNetworkControl,
     pub(super) read_recovery_batch: super::required_recovery::ReadRecoveryBatch,
-    pub(super) domain_routes: Arc<std::sync::Mutex<super::routing::domains::DomainRoutes>>,
     pub(super) config_dir: Option<PathBuf>,
-    pub(super) route_pin: RwLock<Option<ConnectionMode>>,
     pub(super) route_generation: Arc<AtomicU64>,
-    pub(super) config: RwLock<RouteConfig>,
-    pub(super) probe: Arc<CachingGatewayProbe<Box<dyn GatewayProbe>>>,
     pub(super) direct_state: Arc<RouteSessionState>,
     pub(super) webvpn_state: Arc<RouteSessionState>,
     pub(super) sessions: DualSessionCoordinator,
@@ -118,6 +114,11 @@ impl UbaaClient {
         self.auth_tree.l0_cooldown_reason()
     }
 
+    /// 允许 GUI 在订阅前进入 L0b，稍后从挂起请求恢复投递。
+    pub fn enable_interactive_l0b(&self) {
+        self.auth_tree.enable_interactive_l0b();
+    }
+
     /// 订阅 Core 单向事件流（`RequestL0bCredential` / `AuthNeedsInteraction` / `ResourceUpdated` / `SessionChanged`）。
     #[must_use]
     pub fn subscribe_events(&self) -> CoreEventReceiver {
@@ -141,21 +142,13 @@ impl UbaaClient {
     pub fn on_network_changed(&self) {
         self.transport_hub.reset_connections();
         self.auth_tree.clear_transient_l0_cooldown();
-        let routing = Arc::clone(&self.routing);
-        if let Ok(handle) = tokio::runtime::Handle::try_current() {
-            handle.spawn(async move {
-                let _ = routing.probe_in_background().await;
-            });
-        }
+        self.routing.probe_in_background();
     }
 
     /// 显式重置全部网络路由状态并立即重新探测校园网关。
     pub async fn reset_network_routing(&self) -> NetworkState {
         self.transport_hub.reset_connections();
         self.auth_tree.clear_transient_l0_cooldown();
-        if let Ok(mut guard) = self.domain_routes.lock() {
-            guard.campus();
-        }
         self.routing.reset().await
     }
 
@@ -770,8 +763,10 @@ impl UbaaClient {
         let routing = Arc::new(RoutingEngine::for_test(
             Arc::clone(&probe),
             route_pin,
-            Some(config.clone()),
+            Some(config),
         ));
+        #[cfg(not(feature = "test-contract"))]
+        let _ = config;
         #[cfg(not(feature = "test-contract"))]
         let routing = Arc::new(RoutingEngine::production_with_probe(
             Arc::clone(&probe),
@@ -810,12 +805,8 @@ impl UbaaClient {
             repository,
             network,
             read_recovery_batch: super::required_recovery::ReadRecoveryBatch::default(),
-            domain_routes: Arc::default(),
             config_dir,
-            route_pin: RwLock::new(route_pin),
             route_generation: Arc::new(AtomicU64::new(0)),
-            config: RwLock::new(config),
-            probe,
             direct_state,
             webvpn_state,
             sessions,
@@ -879,10 +870,7 @@ impl UbaaClient {
     /// 返回当前客户端使用的默认路由策略（生产恒为 `RoutePolicy::Auto`，除非显式固定路线）。
     #[must_use]
     pub fn default_route_policy(&self) -> RoutePolicy {
-        self.config
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .default
+        self.routing.default_policy()
     }
 }
 

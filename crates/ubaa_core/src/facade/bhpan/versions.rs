@@ -71,29 +71,25 @@ impl UbaaClient {
         if revision.is_some_and(str::is_empty) {
             return Err(UbaaError::invalid_input("指定版本不能为空"));
         }
-        let token = self.bhpan_ready().await?;
         let mut body = json!({"docid":authority.item.id});
         if let Some(rev) = revision {
             body["rev"] = json!(rev);
         }
-        let mut rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
-        let bytes = match wire::api(
-            &mut rt,
-            &token,
-            HttpMethod::Post,
-            &format!("{}/file/metadata", wire::EFAST),
-            Some(body),
-            None,
-            false,
-        )
-        .await
-        {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                self.clear_bhpan_token_on_auth_error(&token, &error);
-                return Err(error);
-            }
-        };
+        let body = &body;
+        let bytes = self
+            .bhpan_call_read(None, |mut rt, token| async move {
+                wire::api(
+                    &mut rt,
+                    &token,
+                    HttpMethod::Post,
+                    &format!("{}/file/metadata", wire::EFAST),
+                    Some(body.clone()),
+                    None,
+                    false,
+                )
+                .await
+            })
+            .await?;
         let metadata: Metadata = parse::json(&bytes)?;
         if metadata.docid != authority.item.id
             || metadata.rev.is_empty()
@@ -139,28 +135,19 @@ impl UbaaClient {
     ) -> Result<BhpanVersionDownloadReceipt> {
         let authority = self.version_authority(version)?;
         authority.personal()?;
-        let token = self.bhpan_ready().await?;
         let url = format!("{}/file/osdownload", wire::EFAST);
-        let mut rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
-        let bytes = match tokio::select! {
-            biased;
-            error=transfer.cancelled()=>Err(error),
-            result=wire::api(
-            &mut rt,
-            &token,
-            HttpMethod::Post,
-            &url,
-            Some(json!({"docid":version.docid,"rev":version.rev,"authtype":"QUERY_STRING"})),
-            None,
-            false,
-        )=>result,
-        } {
-            Ok(bytes) => bytes,
-            Err(error) => {
-                self.clear_bhpan_token_on_auth_error(&token, &error);
-                return Err(error);
+        let url = url.as_str();
+        let bytes = self.bhpan_call_read(None, |mut rt, token| async move {
+            tokio::select! {
+                biased;
+                error = transfer.cancelled() => Err(error),
+                result = wire::api(
+                    &mut rt, &token, HttpMethod::Post, url,
+                    Some(json!({"docid":version.docid,"rev":version.rev,"authtype":"QUERY_STRING"})),
+                    None, false,
+                ) => result,
             }
-        };
+        }).await?;
         let value: Value = parse::json(&bytes)?;
         if value.get("rev").and_then(Value::as_str) != Some(&version.rev)
             || value.get("size").and_then(Value::as_u64) != Some(version.bytes)

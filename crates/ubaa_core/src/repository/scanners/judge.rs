@@ -1,5 +1,5 @@
 //! 希冀（Judge）自驱扫描器：
-//! - 跨课程严格串行并持有 L2 `SubsystemKind::Judge` 单飞锁（严禁跨课程并发 `select_course`）；
+//! - 课程、作业列表和每批详情分别持有 L2 `SubsystemKind::Judge` 锁，避免并发修改所选课程；
 //! - 同课程内按 `buffer_unordered(4)` 并发详情 GET，使用 `redirect::Policy::none()`；
 //! - 若批次内任一请求返回 3xx 重定向，先等 4 个并发全部落定，
 //!   再串行重认证、重新 `select_course` 并重试重定向项；401、会话冲突与校园网拦截交由外层恢复；
@@ -122,7 +122,7 @@ pub(crate) fn cached_detail_is_fresh(
     record.is_fresh(now_secs, ttl)
 }
 
-/// 执行完整的自驱希冀扫描并受 L2 `Judge` 锁保护；单条详情读取调用方可直接传 `force_refresh = true`。
+/// 执行自驱希冀扫描，只在访问希冀时持有 L2 `Judge` 锁；单条详情读取调用方可直接传 `force_refresh = true`。
 pub(crate) async fn run_judge_scan(
     runtime: &mut ClientRuntime,
     auth: &AuthTree,
@@ -131,8 +131,6 @@ pub(crate) async fn run_judge_scan(
     options: JudgeScanOptions,
     now_secs: i64,
 ) -> Result<JudgeScanOutcome> {
-    let _l2_guard = auth.subsystem_gate(SubsystemKind::Judge).lock().await;
-
     let route = runtime.mode();
     let summary_scope = CacheScope {
         route,
@@ -143,7 +141,10 @@ pub(crate) async fn run_judge_scan(
     let mut session = ScanSession::new(repo, fence, summary_scope.clone(), "judge", now_secs);
 
     let mut activated = false;
-    let courses_read = judge_scan::courses(runtime, &mut activated, options.force_refresh).await;
+    let courses_read = {
+        let _guard = auth.subsystem_gate(SubsystemKind::Judge).lock().await;
+        judge_scan::courses(runtime, &mut activated, options.force_refresh).await
+    };
     let courses = courses_read.result?;
 
     let mut summaries = Vec::new();
@@ -238,8 +239,10 @@ async fn collect_course_judge_summaries(
     failed_subscopes: &mut Vec<SubscopeFailure>,
 ) -> Result<()> {
     let route = runtime.mode();
-    let assignments_read =
-        judge_scan::assignments(runtime, course, activated, ctx.options.force_refresh).await;
+    let assignments_read = {
+        let _guard = ctx.auth.subsystem_gate(SubsystemKind::Judge).lock().await;
+        judge_scan::assignments(runtime, course, activated, ctx.options.force_refresh).await
+    };
     let page = match assignments_read.result {
         Ok(page) => page,
         Err(error) if assignments_read.fatal || is_fatal_scan_error(&error) => return Err(error),
@@ -346,17 +349,6 @@ pub(crate) async fn fetch_course_details_in_chunks(
     let mut all_results = Vec::with_capacity(assignments.len());
 
     for chunk in assignments.chunks(4) {
-        if let Err(error) = crate::features::judge::service::select_course(runtime, course_id).await
-        {
-            if is_fatal_scan_error(&error) {
-                return Err(error);
-            }
-            for assignment in chunk {
-                all_results.push((assignment.clone(), Err(error.clone())));
-            }
-            continue;
-        }
-
         let requests: Result<Vec<HttpRequest>> = chunk
             .iter()
             .map(|assignment| {
@@ -382,6 +374,18 @@ pub(crate) async fn fetch_course_details_in_chunks(
                 continue;
             }
         };
+
+        let _guard = auth.subsystem_gate(SubsystemKind::Judge).lock().await;
+        if let Err(error) = crate::features::judge::service::select_course(runtime, course_id).await
+        {
+            if is_fatal_scan_error(&error) {
+                return Err(error);
+            }
+            for assignment in chunk {
+                all_results.push((assignment.clone(), Err(error.clone())));
+            }
+            continue;
+        }
 
         let observed_gen = auth.l1_gate(runtime.mode()).current_gen();
         let responses = match runtime.request_judge_details(requests).await {

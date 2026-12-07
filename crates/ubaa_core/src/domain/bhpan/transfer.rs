@@ -86,14 +86,14 @@ impl BhpanTransfer {
         Ok(())
     }
     pub(crate) fn reset_for_fallback(&self) {
-        self.claimed.store(false, Ordering::Release);
+        let mut progress = self
+            .progress
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !self.cancelled.load(Ordering::Acquire) {
-            let mut progress = self
-                .progress
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
             progress.phase = BhpanTransferPhase::Queued;
             progress.bytes = 0;
+            self.claimed.store(false, Ordering::Release);
         }
     }
     pub(crate) fn ensure_active(&self) -> Result<()> {

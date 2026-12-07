@@ -23,7 +23,9 @@ impl UbaaClient {
         if let Err(error) = &result {
             let phase = if transfer.progress().phase == BhpanTransferPhase::Cancelled {
                 BhpanTransferPhase::Cancelled
-            } else if error.code == crate::error::ErrorCode::PermissionDenied {
+            } else if error.code == crate::error::ErrorCode::PermissionDenied
+                && error.kind != crate::error::ErrorKind::Authentication
+            {
                 BhpanTransferPhase::Blocked
             } else {
                 BhpanTransferPhase::Failed
@@ -45,9 +47,11 @@ impl UbaaClient {
         let parent = self.lock_bhpan().item(parent)?;
         parent.personal()?;
         if parent.root_kind == BhpanRootKind::All {
-            let token = self.bhpan_ready().await?;
-            let mut rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
-            let personal = crate::features::bhpan::read::personal(&mut rt, &token).await?;
+            let personal = self
+                .bhpan_call_read(None, |mut rt, token| async move {
+                    crate::features::bhpan::read::personal(&mut rt, &token).await
+                })
+                .await?;
             if personal.id != parent.root_id {
                 return Err(UbaaError::invalid_input("秒传只支持个人文档库"));
             }
@@ -61,22 +65,23 @@ impl UbaaClient {
         let source = tokio::task::spawn_blocking(move || FileSnapshot::open(selection, &control))
             .await
             .map_err(|_| UbaaError::invalid_input("本机文件读取任务未完成"))??;
-        let token = self.bhpan_ready().await?;
         transfer.ensure_active()?;
         transfer.set(BhpanTransferPhase::Checking, 0, source.length);
-        let request = wire::request(
-            &token,
-            HttpMethod::Post,
-            &format!("{}/file/predupload", wire::EFAST),
-            Some(json!({"slice_md5":source.slice_md5,"length":source.length})),
-            None,
-        )?;
-        let mut rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
-        let bytes = tokio::select! {
-            biased;
-            error=transfer.cancelled()=>return Err(error),
-            result=wire::read_checked(&mut rt,request,|_|transfer.ensure_active())=>result?,
-        };
+        let snapshot = &source;
+        let bytes = self.bhpan_call_read(None, |mut rt, token| async move {
+            let request = wire::request(
+                &token,
+                HttpMethod::Post,
+                &format!("{}/file/predupload", wire::EFAST),
+                Some(json!({"slice_md5":snapshot.slice_md5,"length":snapshot.length})),
+                None,
+            )?;
+            tokio::select! {
+                biased;
+                error = transfer.cancelled() => Err(error),
+                result = wire::read_checked(&mut rt, request, |_| transfer.ensure_active()) => result,
+            }
+        }).await?;
         transfer.ensure_active()?;
         let response: serde_json::Value = parse::json(&bytes)?;
         if !response

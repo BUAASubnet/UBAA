@@ -7,6 +7,7 @@ use crate::domain::{
     LibBookCancelPreflight, LibBookCancelRequest, LibBookCancelResult, LibBookReservePreflight,
     LibBookReserveRequest, LibBookReserveResult, ReadonlyFeature,
 };
+use crate::facade::routing::read_with_fallback;
 use crate::routing::domains::RouteTarget;
 
 use super::super::client::UbaaClient;
@@ -29,8 +30,10 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
             .await?;
         Self::log_cgyy_route(resolution, "orders.cancel.preflight");
-        let mut runtime = self.runtime_for(resolution.mode);
-        let result = crate::features::cgyy::preflight_cancel_order(&mut runtime, request).await;
+        let (resolution, result) = read_with_fallback!(self, resolution, {
+            let mut runtime = self.runtime_for(resolution.mode);
+            crate::features::cgyy::preflight_cancel_order(&mut runtime, request).await
+        });
         self.finish_routed(resolution, result)
     }
 
@@ -117,8 +120,10 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
             .await?;
         Self::log_cgyy_route(resolution, "reservation.preflight");
-        let mut runtime = self.runtime_for(resolution.mode);
-        let result = crate::features::cgyy::preflight_reservation(&mut runtime, request).await;
+        let (resolution, result) = read_with_fallback!(self, resolution, {
+            let mut runtime = self.runtime_for(resolution.mode);
+            crate::features::cgyy::preflight_reservation(&mut runtime, request).await
+        });
         self.finish_routed(resolution, result)
     }
 
@@ -202,8 +207,10 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
             .await?;
-        let mut runtime = self.runtime_for(resolution.mode);
-        let result = crate::features::libbook::preflight_reserve(&mut runtime, request).await;
+        let (resolution, result) = read_with_fallback!(self, resolution, {
+            let mut runtime = self.runtime_for(resolution.mode);
+            crate::features::libbook::preflight_reserve(&mut runtime, request).await
+        });
         self.finish_routed(resolution, result)
     }
 
@@ -285,8 +292,10 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
             .await?;
-        let mut runtime = self.runtime_for(resolution.mode);
-        let result = crate::features::libbook::preflight_cancel(&mut runtime, request).await;
+        let (resolution, result) = read_with_fallback!(self, resolution, {
+            let mut runtime = self.runtime_for(resolution.mode);
+            crate::features::libbook::preflight_cancel(&mut runtime, request).await
+        });
         self.finish_routed(resolution, result)
     }
 

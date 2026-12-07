@@ -35,8 +35,10 @@ impl UbaaClient {
         route: ConnectionMode,
     ) -> crate::error::Result<CallerPinned<EvaluationCoursesResponse>> {
         self.guard_caller_pinned_route(route)?;
-        let result = crate::features::evaluation::get_all(&mut self.runtime_for(route)).await;
-        self.finish_caller_pinned(route, result)
+        Box::pin(self.read_on_pinned_route(route, async |runtime| {
+            crate::features::evaluation::get_all(runtime).await
+        }))
+        .await
     }
 }
 

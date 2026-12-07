@@ -5,6 +5,7 @@ use crate::domain::{
     BykcActionResult, BykcSignRequest, ConnectionMode, ReadonlyFeature, ScannedSigninQr,
     SigninActionResult, YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkSubmitPreflight,
 };
+use crate::facade::routing::read_with_fallback;
 use crate::routing::domains::RouteTarget;
 
 use super::super::client::UbaaClient;
@@ -208,10 +209,12 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
             .await?;
-        let mut runtime = self.runtime_for(resolution.mode);
-        let result = crate::features::bykc::preflight_sign_course(&mut runtime, request)
-            .await
-            .map(|(preflight, _)| preflight);
+        let (resolution, result) = read_with_fallback!(self, resolution, {
+            let mut runtime = self.runtime_for(resolution.mode);
+            crate::features::bykc::preflight_sign_course(&mut runtime, request)
+                .await
+                .map(|(preflight, _)| preflight)
+        });
         self.finish_routed(resolution, result)
     }
 
@@ -275,8 +278,10 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Signin))
             .await?;
-        let mut runtime = self.runtime_for(resolution.mode);
-        let result = crate::features::signin::preflight_signin(&mut runtime, course_id).await;
+        let (resolution, result) = read_with_fallback!(self, resolution, {
+            let mut runtime = self.runtime_for(resolution.mode);
+            crate::features::signin::preflight_signin(&mut runtime, course_id).await
+        });
         self.finish_routed(resolution, result)
     }
 
@@ -324,8 +329,10 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))
             .await?;
-        let mut runtime = self.runtime_for(resolution.mode);
-        let result = crate::features::ygdk::preflight_submit(&mut runtime, request).await;
+        let (resolution, result) = read_with_fallback!(self, resolution, {
+            let mut runtime = self.runtime_for(resolution.mode);
+            crate::features::ygdk::preflight_submit(&mut runtime, request).await
+        });
         self.finish_routed(resolution, result)
     }
 

@@ -467,6 +467,7 @@ fn policy_name(policy: RoutePolicy) -> &'static str {
 }
 
 /// 确定性策略解析使用的一行路由矩阵配置。
+#[cfg(test)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FeatureRouteConfig {
     /// 有证据支持的路线，仅在 `auto` 策略下覆盖网关探测结果。
@@ -475,6 +476,7 @@ pub struct FeatureRouteConfig {
     pub unknown_default: crate::domain::ConnectionMode,
 }
 
+#[cfg(test)]
 impl FeatureRouteConfig {
     /// 首次尝试 Direct 的统一初始矩阵行。
     pub(crate) const SAFE_DEFAULT: Self = Self {

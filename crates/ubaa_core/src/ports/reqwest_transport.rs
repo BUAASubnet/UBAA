@@ -35,6 +35,7 @@ const MAX_JUDGE_DETAIL_BODY_BYTES: usize = 16 * 1024 * 1024;
 pub(in crate::ports) struct TransportClients {
     client: tokio::sync::OnceCell<reqwest::Client>,
     fast_connect_client: tokio::sync::OnceCell<reqwest::Client>,
+    fast_single_attempt_client: tokio::sync::OnceCell<reqwest::Client>,
     signin_client: tokio::sync::OnceCell<reqwest::Client>,
     object_client: tokio::sync::OnceCell<reqwest::Client>,
     #[cfg(test)]
@@ -100,6 +101,7 @@ impl TransportClients {
         Self {
             client: tokio::sync::OnceCell::new(),
             fast_connect_client: tokio::sync::OnceCell::new(),
+            fast_single_attempt_client: tokio::sync::OnceCell::new(),
             signin_client: tokio::sync::OnceCell::new(),
             object_client: tokio::sync::OnceCell::new(),
             #[cfg(test)]
@@ -213,6 +215,7 @@ impl ReqwestTransport {
                 clients: Arc::new(TransportClients {
                     client: tokio::sync::OnceCell::new_with(Some(client)),
                     fast_connect_client: tokio::sync::OnceCell::new_with(Some(fast_connect_client)),
+                    fast_single_attempt_client: tokio::sync::OnceCell::new(),
                     signin_client: tokio::sync::OnceCell::new_with(Some(signin_client)),
                     object_client: tokio::sync::OnceCell::new_with(Some(object_client)),
                     builds: std::sync::atomic::AtomicUsize::new(0),
@@ -251,7 +254,19 @@ impl ReqwestTransport {
         request: HttpRequest,
     ) -> Result<HttpResponse> {
         let client = if uses_single_attempt(request.method, &request.url) {
-            clients.signin_client().await?
+            if use_fast_connect {
+                clients
+                    .slot(
+                        &clients.fast_single_attempt_client,
+                        ClientKind::Ordinary {
+                            connect_timeout: std::time::Duration::from_millis(1500),
+                            single_attempt: true,
+                        },
+                    )
+                    .await?
+            } else {
+                clients.signin_client().await?
+            }
         } else if use_fast_connect {
             clients.fast_connect_client().await?
         } else {

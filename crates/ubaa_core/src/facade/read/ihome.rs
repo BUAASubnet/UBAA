@@ -38,12 +38,11 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Ihome))
             .await?;
         let mem_key = crate::repository::MemoryResourceKey::new("ihome", "config");
-        let mut resolved_route = route;
-        let result = if let Some(cached) = self
+        let (resolved_route, result) = if let Some(cached) = self
             .repository
             .get_memory_json::<IhomeConfig>(&mem_key, std::time::Instant::now())
         {
-            Ok(cached)
+            (route, Ok(cached))
         } else {
             let sf_key = crate::repository::SingleflightKey::new(
                 "ihome",
@@ -58,11 +57,10 @@ impl UbaaClient {
                         route,
                         ihome::get_config(&mut self.runtime_for(route.mode)).await
                     );
-                    resolved_route = next_route;
-                    outcome
+                    outcome.map(|data| (data, next_route.mode))
                 })
                 .await;
-            if let Ok(ref value) = result {
+            if let Ok((ref value, _)) = result {
                 self.repository.put_memory_json(
                     mem_key,
                     value,
@@ -70,7 +68,7 @@ impl UbaaClient {
                     std::time::Instant::now(),
                 );
             }
-            result
+            singleflight_route(route, result)
         };
         self.finish_routed(resolved_route, result)
     }
@@ -80,7 +78,6 @@ impl UbaaClient {
             .await?;
         let sf_key =
             crate::repository::SingleflightKey::new("ihome", format!("notices:{:?}", route.mode));
-        let mut resolved_route = route;
         let result = self
             .repository
             .singleflight()
@@ -90,10 +87,10 @@ impl UbaaClient {
                     route,
                     ihome::get_notices(&mut self.runtime_for(route.mode)).await
                 );
-                resolved_route = next_route;
-                outcome
+                outcome.map(|data| (data, next_route.mode))
             })
             .await;
+        let (resolved_route, result) = singleflight_route(route, result);
         self.finish_routed(resolved_route, result)
     }
     pub async fn ihome_notice(&self, id: i64) -> RoutedResult<IhomeNotice> {
@@ -159,5 +156,118 @@ impl UbaaClient {
             },
         )
         .await
+    }
+}
+
+fn singleflight_route<T>(
+    mut route: crate::connection::RouteResolution,
+    result: crate::error::Result<(T, ConnectionMode)>,
+) -> (crate::connection::RouteResolution, crate::error::Result<T>) {
+    let result = result.map(|(data, mode)| {
+        if route.mode != mode {
+            route.mode = mode;
+            route.diagnostic.mode = mode;
+            route.diagnostic.used_fallback = true;
+        }
+        data
+    });
+    (route, result)
+}
+
+#[cfg(all(test, feature = "test-contract"))]
+mod tests {
+    use super::*;
+    use crate::connection::{GatewayProbe, NetworkState};
+    use crate::error::Result;
+    use crate::facade::testing::{
+        FileSessionStore, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
+        zero_byte_connect_error,
+    };
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    struct Campus;
+    impl GatewayProbe for Campus {
+        fn probe(&self, _: std::time::Duration) -> NetworkState {
+            NetworkState::Campus
+        }
+    }
+
+    struct Notices {
+        direct: bool,
+        entered: Arc<Notify>,
+        release: Arc<Notify>,
+    }
+    #[async_trait::async_trait]
+    impl HttpTransport for Notices {
+        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+            if self.direct {
+                self.entered.notify_one();
+                self.release.notified().await;
+                return Err(zero_byte_connect_error("合成 iHome 直连失败"));
+            }
+            Ok(HttpResponse::new(
+                200,
+                request.url,
+                br#"{"code":20000,"success":true,"data":[]}"#.to_vec(),
+            ))
+        }
+    }
+
+    #[tokio::test]
+    async fn notices_follower_uses_leaders_webvpn_route() {
+        let root = crate::test_tmp::test_temp_dir("ubaa_ihome_follower").unwrap();
+        let entered = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let transport = |direct| Notices {
+            direct,
+            entered: Arc::clone(&entered),
+            release: Arc::clone(&release),
+        };
+        let client = UbaaClient::with_routing(
+            transport(true),
+            transport(false),
+            FileSessionStore::new(&root).unwrap(),
+            RouteConfig::default(),
+            Campus,
+        )
+        .unwrap();
+        for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+            let mut runtime = client.open_call(route, false);
+            runtime.refresh_authentication(&mut || {}).unwrap();
+            let state = runtime.feature_state();
+            assert!(
+                state
+                    .ihome
+                    .store(state.ihome.snapshot().0, "fixture".into())
+            );
+        }
+
+        let mut leader = std::pin::pin!(client.ihome_notices());
+        tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            tokio::select! {
+                result = &mut leader => panic!("直连请求未等待：{result:?}"),
+                () = entered.notified() => {},
+            }
+        })
+        .await
+        .unwrap();
+        let mut follower = std::pin::pin!(client.ihome_notices());
+        std::future::poll_fn(|cx| {
+            assert!(std::future::Future::poll(follower.as_mut(), cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+        release.notify_one();
+        let (leader, follower) = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            tokio::join!(leader, follower)
+        })
+        .await
+        .unwrap();
+        for result in [leader, follower] {
+            let routed = result.unwrap();
+            assert_eq!(routed.resolution.mode, ConnectionMode::WebVpn);
+            assert!(routed.resolution.diagnostic.used_fallback);
+        }
     }
 }

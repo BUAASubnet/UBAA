@@ -415,13 +415,8 @@ impl UbaaClient {
                     let request =
                         wire::request(&token, m.method, &m.path, m.body, m.secondary.as_ref())?;
                     rt.begin_non_idempotent_operation();
-                    let bytes = match wire::write_checked(rt, request, |_| Ok(())).await {
-                        Ok(bytes) => bytes,
-                        Err(error) => {
-                            client.clear_bhpan_token_on_auth_error(&token, &error);
-                            return Err(error);
-                        }
-                    };
+                    let result = wire::write_checked(rt, request, |_| Ok(())).await;
+                    let bytes = client.finish_bhpan_oauth_call(Some(&token), result)?;
                     client.parse_write_receipt(m.receipt, &bytes)
                 })
             },
@@ -491,7 +486,7 @@ impl UbaaClient {
         let request = wire::request(&token, m.method, &m.path, m.body, m.secondary.as_ref())?;
         let mut rt = self.runtime_for(ConnectionMode::Direct);
         rt.begin_non_idempotent_operation();
-        let bytes = match wire::write_checked(&mut rt, request, |_| {
+        let result = wire::write_checked(&mut rt, request, |_| {
             if let Some(upload) = &m.upload {
                 upload.source.verify()?;
                 upload.transfer.ensure_active()?;
@@ -502,11 +497,10 @@ impl UbaaClient {
             }
             Ok(())
         })
-        .await
-        {
+        .await;
+        let bytes = match self.finish_bhpan_oauth_call(Some(&token), result) {
             Ok(bytes) => bytes,
             Err(error) => {
-                self.clear_bhpan_token_on_auth_error(&token, &error);
                 if let Some(upload) = &m.upload {
                     let p = upload.transfer.progress();
                     upload.transfer.set(

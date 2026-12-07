@@ -5,6 +5,7 @@ use crate::domain::{
     ConnectionMode, EvaluationBatchResult, EvaluationSubmitCoursesRequest,
     EvaluationSubmitPreflight, ReadonlyFeature,
 };
+use crate::facade::routing::read_with_fallback;
 use crate::routing::domains::RouteTarget;
 
 use super::super::client::UbaaClient;
@@ -24,8 +25,10 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Evaluation))
             .await?;
-        let mut rt = self.runtime_for(resolution.mode);
-        let result = crate::features::evaluation::preflight_submit_courses(&mut rt, request).await;
+        let (resolution, result) = read_with_fallback!(self, resolution, {
+            let mut rt = self.runtime_for(resolution.mode);
+            crate::features::evaluation::preflight_submit_courses(&mut rt, request).await
+        });
         self.finish_routed(resolution, result)
     }
 

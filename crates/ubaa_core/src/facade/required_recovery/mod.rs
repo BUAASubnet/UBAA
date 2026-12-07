@@ -20,7 +20,7 @@ impl UbaaClient {
                 resolution: None,
             })?;
         if !self.network.changing() {
-            self.probe.invalidate();
+            self.routing.invalidate_probe();
         }
         self.invalidate_read_recovery_batch();
         let resolved = self
@@ -115,7 +115,7 @@ impl UbaaClient {
         })?;
         if matches!(target, super::types::Operation::ConnectionRecovery) {
             if !self.network.changing() {
-                self.probe.invalidate();
+                self.routing.invalidate_probe();
             }
             self.invalidate_read_recovery_batch();
         }

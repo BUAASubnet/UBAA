@@ -189,6 +189,7 @@ impl BridgeClient {
         )
         .map_err(super::initialization::map_cache_init_error)?;
         let client = super::initialization::open(config_dir)?;
+        client.enable_interactive_l0b();
         if let Some(service) = app_service {
             client.bind_app_service(service.core());
         }

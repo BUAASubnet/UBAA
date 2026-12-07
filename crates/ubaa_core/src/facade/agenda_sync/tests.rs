@@ -426,15 +426,16 @@ fn fork_primary_lane共享同作用域云盘token并在代次变化后隔离() {
             .map(|value| value.expose_secret().to_owned()),
         Some("synthetic-bhpan-token".to_owned())
     );
-    lane_b.clear_bhpan_token_on_auth_error(
-        &token,
-        &UbaaError::new(
+    let rejected = lane_b.finish_bhpan_oauth_call::<()>(
+        Some(&token),
+        Err(UbaaError::new(
             ErrorCode::PermissionDenied,
             ErrorKind::Authentication,
             false,
             "expired",
-        ),
+        )),
     );
+    assert_eq!(rejected.unwrap_err().code, ErrorCode::PermissionDenied);
     assert!(lane_a.bhpan_token.get(&binding_a).is_none());
     lane_a.bhpan_token.set(binding_a, token);
     primary

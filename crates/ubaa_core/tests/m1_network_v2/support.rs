@@ -59,6 +59,9 @@ pub struct V2MockState {
     pub judge_batch_arrivals: Arc<AtomicUsize>,
     pub judge_select_course_calls: Arc<AtomicUsize>,
     pub judge_detail_fetches: Arc<AtomicUsize>,
+    pub judge_assignment_count: Arc<AtomicUsize>,
+    pub judge_first_detail_delay: DelayPair,
+    pub judge_last_detail_delay: DelayPair,
 }
 
 #[derive(Clone)]
@@ -393,6 +396,17 @@ async fn handle_judge(
     }
     if path == "/assignment/index.jsp" && direct_url.contains("assignID=") {
         state.judge_detail_fetches.fetch_add(1, Ordering::SeqCst);
+        let delay = if direct_url.contains("assignID=1") {
+            state.judge_first_detail_delay.lock().unwrap().take()
+        } else if direct_url.contains("assignID=5") {
+            state.judge_last_detail_delay.lock().unwrap().take()
+        } else {
+            None
+        };
+        if let Some((entered, release)) = delay {
+            entered.notify_one();
+            release.notified().await;
+        }
         let barrier = state.judge_batch_barrier.lock().unwrap().clone();
         if let Some(b) = barrier {
             if state.judge_batch_arrivals.fetch_add(1, Ordering::SeqCst) + 1 >= 4 {
@@ -418,7 +432,7 @@ async fn handle_judge(
     }
     if path == "/assignment/index.jsp" {
         let mut body = String::from("<html><body>");
-        for i in 1..=4 {
+        for i in 1..=state.judge_assignment_count.load(Ordering::SeqCst).max(4) {
             let _ = write!(
                 body,
                 r#"<a href="/assignment/index.jsp?assignID={i}">作业{i}</a>"#

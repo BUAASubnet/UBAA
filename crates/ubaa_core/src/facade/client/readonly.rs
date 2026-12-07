@@ -80,22 +80,8 @@ impl UbaaClient {
             repository: Arc::clone(&self.repository),
             network: self.network.clone(),
             read_recovery_batch: self.read_recovery_batch.clone(),
-            domain_routes: Arc::clone(&self.domain_routes),
             config_dir: self.config_dir.clone(),
-            route_pin: RwLock::new(
-                *self
-                    .route_pin
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner),
-            ),
             route_generation: Arc::clone(&self.route_generation),
-            config: RwLock::new(
-                self.config
-                    .read()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner)
-                    .clone(),
-            ),
-            probe: Arc::clone(&self.probe),
             direct_state: Arc::clone(&self.direct_state),
             webvpn_state: Arc::clone(&self.webvpn_state),
             sessions: self.sessions.clone(),

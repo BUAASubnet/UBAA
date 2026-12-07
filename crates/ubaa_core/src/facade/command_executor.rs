@@ -1,9 +1,9 @@
 //! 直接执行写命令中心（`CommandExecutor`）：
-//! - 全 `&self` 并发接口，无两阶段 `WriteIntent`/`PendingWrite`/`OutcomeUnknown`；
+//! - 全 `&self` 并发接口，不持有两阶段 `WriteIntent` 或 `PendingWrite`；
 //! - 写前 401/SSO 单飞重放 1 次；
 //! - 仅当未发送 TCP POST 字节且非 `DIRECT_ONLY` 遇 0 字节连接失败或明确 69 字节校园网拦截页时，
 //!   在命令级切换至 `WebVPN` 并从头重建整条命令（含重新获取与会话绑定的提交令牌）；
-//! - 一旦进入 POST 发送（`reqwest::retry::never()`），永不切换路线也不自动重试，失败直接返回 `Timeout`/`NetworkError`；
+//! - 一旦进入 POST 发送（`reqwest::retry::never()`），永不切换路线也不自动重试，按具体业务保留结果或执行只读核对；
 //! - 写成功后立即 `repository.invalidate(...)` 推进 `control.mutation_seq`、写入 `scope_watermarks`、
 //!   取消在途陈旧 `QuerySingleflight` 并触发静默事件推送。
 
@@ -127,27 +127,30 @@ impl UbaaClient {
             ));
         }
 
-        let (first_res, first_sent) = self.run_write_once_with_reauth(resolution.mode, &op).await;
+        let (first_res, first_sent, obs) = self
+            .run_write_once_with_reauth(resolution.mode, selection.use_fast_connect, &op)
+            .await;
 
         let final_res = match first_res {
             Ok(value) => Ok(value),
             Err(error)
                 if expected_route.is_none()
                     && !first_sent
-                    && resolution.mode == ConnectionMode::Direct
+                    && selection.allow_webvpn_fallback
                     && should_fallback_to_webvpn(&error, direct_only, resolution.policy) =>
             {
-                for domain in domains_for(spec.target) {
-                    self.routing.record_webvpn_fallback(Some(domain));
-                    if let Ok(mut guard) = self.domain_routes.lock() {
-                        guard.remember(domain);
-                    }
-                }
+                let domain = obs
+                    .failure_domain
+                    .as_deref()
+                    .or_else(|| domains_for(spec.target).first().copied());
                 resolution.mode = ConnectionMode::WebVpn;
                 resolution.diagnostic.mode = ConnectionMode::WebVpn;
                 resolution.diagnostic.used_fallback = true;
-                let (vpn_res, _vpn_sent) = self
-                    .run_write_once_with_reauth(ConnectionMode::WebVpn, &op)
+                if let Err(error) = Box::pin(self.prepare_webvpn_fallback(domain)).await {
+                    return Err(super::routing::routed_error(error, resolution));
+                }
+                let (vpn_res, _, _) = self
+                    .run_write_once_with_reauth(ConnectionMode::WebVpn, false, &op)
                     .await;
                 vpn_res
             }
@@ -185,31 +188,37 @@ impl UbaaClient {
     async fn run_write_once_with_reauth<T, F>(
         &self,
         mode: ConnectionMode,
+        fast_connect: bool,
         op: &F,
-    ) -> (Result<T>, bool)
+    ) -> (
+        Result<T>,
+        bool,
+        crate::transport::context::TaskNetworkObservation,
+    )
     where
         F: for<'a> Fn(&'a UbaaClient, &'a mut ClientRuntime) -> BoxFuture<'a, Result<T>>
             + Send
             + Sync,
     {
         let observed_gen = self.auth_tree.l1_gate(mode).current_gen();
-        let mut rt = self.open_call(mode, false);
-        let first = op(self, &mut rt).await;
+        let mut rt = self.open_call(mode, fast_connect);
+        let (first, obs) =
+            crate::transport::context::with_task_observation(op(self, &mut rt)).await;
         let sent = rt.has_sent_write();
         if first.as_ref().is_err_and(|err| {
-            err.code == ErrorCode::AuthenticationRequired && !err.is_business_authentication()
+            err.code == ErrorCode::AuthenticationRequired
+                && !err.is_business_authentication()
+                && !err.is_ibuaa_native_session_unavailable()
         }) && !sent
-            && self
-                .auth_tree
-                .ensure_l1_reauth(&mut rt, observed_gen)
-                .await
-                .is_ok()
+            && self.guard_latest_session_ownership().is_ok()
+            && Box::pin(self.try_l1_reauth_for_read(mode, observed_gen)).await
         {
-            let mut replay_rt = self.open_call(mode, false);
-            let replayed = op(self, &mut replay_rt).await;
-            return (replayed, replay_rt.has_sent_write());
+            let mut replay_rt = self.open_call(mode, fast_connect);
+            let (replayed, obs) =
+                crate::transport::context::with_task_observation(op(self, &mut replay_rt)).await;
+            return (replayed, replay_rt.has_sent_write(), obs);
         }
-        (first, sent)
+        (first, sent, obs)
     }
 
     fn cleanup_write_failure(&self, mode: ConnectionMode, error: &crate::error::UbaaError) {
@@ -220,5 +229,122 @@ impl UbaaClient {
             self.state_for(mode).feature_state.clear();
         }
         let _ = self.guard_latest_session_ownership();
+    }
+}
+
+#[cfg(all(test, feature = "test-contract"))]
+mod tests {
+    use super::*;
+    use crate::connection::{GatewayProbe, NetworkState};
+    use crate::domain::ReadonlyFeature;
+    use crate::facade::testing::{
+        FileSessionStore, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
+        zero_byte_connect_error,
+    };
+
+    struct OffCampus;
+    impl GatewayProbe for OffCampus {
+        fn probe(&self, _: std::time::Duration) -> NetworkState {
+            NetworkState::OffCampus
+        }
+    }
+
+    struct Offline;
+    #[async_trait::async_trait]
+    impl HttpTransport for Offline {
+        async fn execute(&self, _request: HttpRequest) -> Result<HttpResponse> {
+            panic!("合成路线测试只注入命令尝试结果");
+        }
+    }
+
+    fn client(root: &std::path::Path) -> UbaaClient {
+        UbaaClient::with_routing(
+            Offline,
+            Offline,
+            FileSessionStore::new(root).unwrap(),
+            RouteConfig::default(),
+            OffCampus,
+        )
+        .unwrap()
+    }
+
+    #[tokio::test]
+    async fn command_connects_fast_and_records_only_observed_host() {
+        let root = crate::test_tmp::test_temp_dir("ubaa_command_failure_domain").unwrap();
+        let client = client(&root);
+        client
+            .open_call(ConnectionMode::WebVpn, false)
+            .refresh_authentication(&mut || {})
+            .unwrap();
+
+        let result = client
+            .execute_command_write(
+                WriteCommandSpec {
+                    target: RouteTarget::Feature(ReadonlyFeature::SpocClassroom),
+                    subsystem: None,
+                    impacts: Vec::new(),
+                    extra_queries: Vec::new(),
+                    singleflight_domains: &[],
+                    resource_name: "spoc_classroom",
+                },
+                |rt| {
+                    Box::pin(async {
+                        if rt.mode() == ConnectionMode::Direct {
+                            assert!(rt.ctx.use_fast_connect);
+                            crate::transport::context::record_task_failure_domain(
+                                "yjapi.msa.buaa.edu.cn",
+                            );
+                            return Err(zero_byte_connect_error("合成直连未建连"));
+                        }
+                        assert!(!rt.ctx.use_fast_connect);
+                        Ok(())
+                    })
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.resolution.mode, ConnectionMode::WebVpn);
+        assert_eq!(
+            client
+                .resolve_route_for_feature(ReadonlyFeature::SpocClassroom)
+                .await
+                .mode,
+            ConnectionMode::WebVpn
+        );
+        assert_eq!(
+            client
+                .resolve_route_for_feature(ReadonlyFeature::Spoc)
+                .await
+                .mode,
+            ConnectionMode::Direct
+        );
+    }
+
+    #[tokio::test]
+    async fn read_fallback_without_webvpn_session_does_not_remember_domain() {
+        let root = crate::test_tmp::test_temp_dir("ubaa_read_fallback_no_session").unwrap();
+        let client = client(&root);
+        let mut route = client
+            .resolve_route_for_feature(ReadonlyFeature::Spoc)
+            .await;
+        let obs = crate::transport::context::TaskNetworkObservation {
+            failure_domain: Some("spoc.buaa.edu.cn".into()),
+            reached_domains: std::collections::BTreeSet::new(),
+        };
+        let result = client
+            .prepare_read_fallback_obs(
+                &mut route,
+                &Err::<(), _>(zero_byte_connect_error("合成直连未建连")),
+                &obs,
+            )
+            .await;
+        assert_eq!(result.unwrap_err().code, ErrorCode::AuthenticationRequired);
+        assert_eq!(
+            client
+                .resolve_route_for_feature(ReadonlyFeature::Spoc)
+                .await
+                .mode,
+            ConnectionMode::Direct
+        );
     }
 }

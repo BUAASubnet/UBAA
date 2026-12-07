@@ -1,5 +1,6 @@
 //! 用户、博雅、研讨室、评教、图书馆与阳光打卡只读入口。
 
+use crate::facade::routing::read_with_fallback;
 use std::time::SystemTime;
 
 use chrono::Datelike;
@@ -375,10 +376,11 @@ impl UbaaClient {
     pub async fn hangzhou_cgyy_sites(&self) -> RoutedResult<Vec<CgyyVenueSite>> {
         let resolution = self.resolve_operation(Operation::HangzhouCgyy).await?;
         Self::log_cgyy_route(resolution, "hangzhou.sites.list");
-        let result =
-            crate::features::cgyy::get_hangzhou_sites(&mut self.runtime_for(resolution.mode))
-                .await
-                .map_err(crate::error::UbaaError::for_facade);
+        let (resolution, result) = read_with_fallback!(
+            self,
+            resolution,
+            Operation::HangzhouCgyy => crate::features::cgyy::get_hangzhou_sites(&mut self.runtime_for(resolution.mode)).await
+        );
         self.finish_routed(resolution, result)
     }
 
@@ -393,13 +395,16 @@ impl UbaaClient {
         if page < 0 || size <= 0 {
             return Err(routed_error(invalid_input("分页参数无效"), resolution));
         }
-        let result = crate::features::cgyy::get_hangzhou_orders(
-            &mut self.runtime_for(resolution.mode),
-            page,
-            size,
-        )
-        .await
-        .map_err(crate::error::UbaaError::for_facade);
+        let (resolution, result) = read_with_fallback!(
+            self,
+            resolution,
+            Operation::HangzhouCgyy => crate::features::cgyy::get_hangzhou_orders(
+                &mut self.runtime_for(resolution.mode),
+                page,
+                size,
+            )
+            .await
+        );
         self.finish_routed(resolution, result)
     }
 
@@ -419,9 +424,10 @@ impl UbaaClient {
         if page < 0 || size <= 0 {
             return Err(invalid_input("分页参数无效"));
         }
-        let result =
-            crate::features::cgyy::get_orders(&mut self.runtime_for(route), page, size).await;
-        self.finish_caller_pinned(route, result)
+        Box::pin(self.read_on_pinned_route(route, async |runtime| {
+            crate::features::cgyy::get_orders(runtime, page, size).await
+        }))
+        .await
     }
 
     /// 在调用方显式固定的已认证路线查询杭州校区空间预约我的预约，不执行策略解析或 Auto 回退。
@@ -440,11 +446,12 @@ impl UbaaClient {
         if page < 0 || size <= 0 {
             return Err(invalid_input("分页参数无效"));
         }
-        let result =
-            crate::features::cgyy::get_hangzhou_orders(&mut self.runtime_for(route), page, size)
+        Box::pin(self.read_on_pinned_route(route, async |runtime| {
+            crate::features::cgyy::get_hangzhou_orders(runtime, page, size)
                 .await
-                .map_err(crate::error::UbaaError::for_facade);
-        self.finish_caller_pinned(route, result)
+                .map_err(crate::error::UbaaError::for_facade)
+        }))
+        .await
     }
 
     /// 查询研讨室订单详情。
@@ -496,9 +503,10 @@ impl UbaaClient {
         if id <= 0 {
             return Err(invalid_input("订单标识必须为正数"));
         }
-        let result =
-            crate::features::cgyy::get_order_detail(&mut self.runtime_for(route), id).await;
-        self.finish_caller_pinned(route, result)
+        Box::pin(self.read_on_pinned_route(route, async |runtime| {
+            crate::features::cgyy::get_order_detail(runtime, id).await
+        }))
+        .await
     }
 
     /// 查询研讨室订单锁码。
@@ -733,8 +741,10 @@ impl UbaaClient {
         route: ConnectionMode,
     ) -> crate::error::Result<CallerPinned<YgdkOverview>> {
         self.guard_caller_pinned_route(route)?;
-        let result = crate::features::ygdk::get_overview(&mut self.runtime_for(route)).await;
-        self.finish_caller_pinned(route, result)
+        Box::pin(self.read_on_pinned_route(route, async |runtime| {
+            crate::features::ygdk::get_overview(runtime).await
+        }))
+        .await
     }
 
     /// 查询阳光打卡历史记录。
@@ -767,8 +777,9 @@ impl UbaaClient {
         size: i32,
     ) -> crate::error::Result<CallerPinned<YgdkRecordsPage>> {
         self.guard_caller_pinned_route(route)?;
-        let result =
-            crate::features::ygdk::get_records(&mut self.runtime_for(route), page, size).await;
-        self.finish_caller_pinned(route, result)
+        Box::pin(self.read_on_pinned_route(route, async |runtime| {
+            crate::features::ygdk::get_records(runtime, page, size).await
+        }))
+        .await
     }
 }

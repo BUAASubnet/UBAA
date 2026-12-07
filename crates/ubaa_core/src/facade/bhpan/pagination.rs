@@ -87,7 +87,6 @@ impl UbaaClient {
         let authority = self.lock_bhpan().item(parent)?;
         authority.personal()?;
         authority.folder()?;
-        let token = self.bhpan_ready().await?;
         let path = format!(
             "{EFAST}/folders/{}/sub_objects?limit=1000",
             wire::segment(&authority.item.id)
@@ -102,15 +101,12 @@ impl UbaaClient {
                 || path.clone(),
                 |marker: &String| format!("{path}&marker={}", wire::segment(marker)),
             );
-            let mut rt = self.runtime_for(crate::domain::ConnectionMode::Direct);
-            let bytes =
-                match wire::api(&mut rt, &token, HttpMethod::Get, &path, None, None, false).await {
-                    Ok(bytes) => bytes,
-                    Err(error) => {
-                        self.clear_bhpan_token_on_auth_error(&token, &error);
-                        return Err(error);
-                    }
-                };
+            let path = path.as_str();
+            let bytes = self
+                .bhpan_call_read(None, |mut rt, token| async move {
+                    wire::api(&mut rt, &token, HttpMethod::Get, path, None, None, false).await
+                })
+                .await?;
             self.guard_latest_session_ownership()?;
             let page: Page = parse::json(&bytes)?;
             for (entries, kind) in [

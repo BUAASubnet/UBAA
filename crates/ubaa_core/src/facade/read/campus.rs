@@ -4,6 +4,7 @@ use crate::cache::{CacheCompleteness, CachePayload, CacheQuery, CachedCampusMetr
 use crate::domain::{
     CampusMetrics, LibraryLoan, LibraryLoans, NetworkUsage, PortalProfile, ReadonlyFeature,
 };
+use crate::facade::routing::read_with_fallback;
 use crate::facade::{RoutedResult, UbaaClient};
 
 impl UbaaClient {
@@ -157,7 +158,7 @@ impl UbaaClient {
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            crate::features::campus::current_loans(&mut self.runtime_for(route.mode)).await
+            Operation::Feature(ReadonlyFeature::Library) => crate::features::campus::current_loans(&mut self.runtime_for(route.mode)).await
         );
         self.finish_routed(route, result)
     }
@@ -171,9 +172,12 @@ impl UbaaClient {
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Library))
             .await?;
-        let result =
-            crate::features::campus::renew_preflight(&mut self.runtime_for(route.mode), loan_id)
-                .await;
+        let (route, result) = read_with_fallback!(
+            self,
+            route,
+            Operation::Feature(ReadonlyFeature::Library) => crate::features::campus::renew_preflight(&mut self.runtime_for(route.mode), loan_id)
+                .await
+        );
         self.finish_routed(route, result)
     }
 }

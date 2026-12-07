@@ -61,6 +61,23 @@ edition = "2024"
         with patch.object(gate, 'ROOT', self.root):
             gate.main()
 
+    def test_直接构造请求视图仅允许在标准管道内(self):
+        path = 'crates/ubaa_core/src/facade/read/sample.rs'
+        source = """
+fn read(&self) {
+    read_with_fallback!(self, route, self.runtime_for(route.mode));
+    // self.runtime_for(route.mode);
+    let _ = "self.open_call(route, false)";
+    self /* 注释 */ . runtime_for (route);
+    self.open_call(route, false);
+    read_with_fallback!(self, route, self.runtime_for(other.mode));
+    read_with_fallback!(self, route, self.open_call(route.mode, false));
+}
+"""
+        result = gate.facade_runtime_bypasses(path, gate.Source(source.encode()))
+        self.assertEqual([method for _, method in result], ['runtime_for', 'open_call', 'runtime_for', 'open_call'])
+        self.assertEqual(gate.facade_runtime_bypasses(self.source, gate.Source(source.encode())), [])
+
     def test_新增通配和无理由抑制阻断且存量不变通过(self):
         source = '''
 pub enum Kind { First, Second, Third }

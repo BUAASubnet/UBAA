@@ -1,7 +1,7 @@
 //! Facade 的结果包装器与内部操作类型。
 
 use crate::connection::RouteResolution;
-use crate::domain::{ConnectionMode, ReadonlyFeature};
+use crate::domain::ConnectionMode;
 use crate::error::UbaaError;
 
 /// 普通路由 facade 操作返回的结果。
@@ -57,13 +57,4 @@ impl std::error::Error for RoutedError {
     }
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum Operation {
-    Bhpan,
-    CloudPrint,
-    HangzhouCgyy,
-    Authentication,
-    ConnectionRecovery,
-    User,
-    Feature(ReadonlyFeature),
-}
+pub(super) use crate::routing::domains::RouteTarget as Operation;

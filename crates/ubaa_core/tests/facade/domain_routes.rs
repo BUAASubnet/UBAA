@@ -462,6 +462,13 @@ async fn 校内单路线会话移到校外后恢复实际缺失的_webvpn() {
         .unwrap_err();
     assert_eq!(failed.error.code, ErrorCode::AuthenticationRequired);
     assert_eq!(failed.resolution.unwrap().mode, ConnectionMode::WebVpn);
+    assert_eq!(
+        client
+            .resolve_route_for_feature(ReadonlyFeature::Portal)
+            .await
+            .mode,
+        ConnectionMode::Direct,
+    );
     let recovery = client
         .recover_required_session(ReadonlyFeature::Portal)
         .await;
@@ -626,6 +633,13 @@ async fn unknown网络下直连回退缺失_webvpn后恢复解析到_webvpn() {
     let failed = client.portal_profile().await.unwrap_err();
     assert_eq!(failed.error.code, ErrorCode::AuthenticationRequired);
     assert_eq!(failed.resolution.unwrap().mode, ConnectionMode::WebVpn);
+    assert_eq!(
+        client
+            .resolve_route_for_feature(ReadonlyFeature::Portal)
+            .await
+            .mode,
+        ConnectionMode::Direct,
+    );
     let recovery = client
         .recover_required_session(ReadonlyFeature::Portal)
         .await;

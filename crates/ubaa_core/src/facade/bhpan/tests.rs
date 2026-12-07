@@ -102,6 +102,22 @@ impl Script {
             )),
         });
     }
+    fn oauth_unavailable(&self) {
+        let path = "/anyshare/oauth2/login?redirect=%2Fanyshare%2Fzh-cn%2Fportal";
+        self.steps.lock().unwrap().push_back(Step {
+            method: HttpMethod::Get,
+            path,
+            body: None,
+            token: None,
+            secondary: None,
+            response: Ok(HttpResponse::new(
+                401,
+                format!("{}{path}", wire::ORIGIN),
+                Vec::new(),
+            )),
+        });
+    }
+
     pub(super) fn status(&self, status: u16) {
         self.steps
             .lock()
@@ -585,3 +601,98 @@ fn 当次动态授权允许_direct对象传输且保留_web_vpn未验证() {
 
 #[path = "pagination_tests.rs"]
 mod pagination;
+
+#[tokio::test]
+async fn oauth_rejection_evicts_token_in_all_seven_paths_and_blocks_upload_fallback() {
+    for (index, method, path) in [
+        (0, HttpMethod::Post, "/api/efast/v1/dir/size"),
+        (1, HttpMethod::Post, "/api/efast/v1/file/getsuggestname"),
+        (2, HttpMethod::Get, "/api/efast/v1/owned-doc-lib"),
+        (
+            3,
+            HttpMethod::Get,
+            "/api/doc-share/v1/docs-shared-with-anyone",
+        ),
+        (
+            4,
+            HttpMethod::Get,
+            "/api/shared-link/v1/document/folder/gns%3A%2F%2Ffixture%2Ftarget?type=anonymous",
+        ),
+        (5, HttpMethod::Post, "/api/efast/v1/file/batchdownload"),
+        (6, HttpMethod::Post, "/api/efast/v1/file/predupload"),
+    ] {
+        let script = Script::default();
+        script.add(method, path, None, b"");
+        script.status(401);
+        script.oauth_unavailable();
+        let (mut client, root) = client(script.clone());
+        let parent = item(&mut client, BhpanScope::Personal);
+        let handle = parent.handle.as_str();
+        let cached = SecretValue::new("personal-fixture");
+        let binding = client.bhpan_binding();
+        client.bhpan_token.set(binding.clone(), cached);
+
+        let result = match index {
+            0 => client.bhpan_size(handle).await.map(drop),
+            1 => client
+                .bhpan_suggest_name(handle, "notes.txt")
+                .await
+                .map(drop),
+            2 => client.bhpan_recycle().await.map(drop),
+            3 => client.bhpan_share_history().await.map(drop),
+            4 => client.bhpan_share_records(handle).await.map(drop),
+            5 => client
+                .bhpan_download_preparation(std::slice::from_ref(&parent.handle), "download")
+                .await
+                .map(drop),
+            6 => {
+                let file = root.join("notes.txt");
+                std::fs::write(&file, b"fixture").unwrap();
+                client
+                    .bhpan_upload_file(handle, file, "notes.txt", BhpanTransfer::new())
+                    .await
+                    .map(drop)
+            }
+            _ => unreachable!(),
+        };
+        assert!(is_bhpan_token_rejected(&result.unwrap_err()), "{path}");
+        assert!(client.lock_bhpan().token.is_none(), "{path}");
+        assert!(client.bhpan_token.get(&binding).is_none(), "{path}");
+        script.done();
+    }
+}
+
+#[tokio::test]
+async fn private_read_retries_once_with_a_new_oauth_token() {
+    let script = Script::default();
+    let path = "/api/doc-share/v1/docs-shared-with-anyone";
+    script.add(HttpMethod::Get, path, None, b"");
+    script.status(401);
+
+    let login = "/anyshare/oauth2/login?redirect=%2Fanyshare%2Fzh-cn%2Fportal";
+    let callback = "/anyshare/oauth2/login/callback";
+    let refresh = "/anyshare/oauth2/login/refreshToken";
+    for target in [login, callback, refresh] {
+        script.add(HttpMethod::Get, target, None, b"");
+        let mut steps = script.steps.lock().unwrap();
+        let step = steps.back_mut().unwrap();
+        step.token = None;
+        let response = step.response.as_mut().unwrap();
+        if target == login {
+            response.status = 302;
+            response
+                .headers
+                .insert("Location".into(), vec![callback.into()]);
+        } else if target == refresh {
+            response.headers.insert(
+                "Set-Cookie".into(),
+                vec!["client.oauth2_token=fixture-fresh; Path=/; Secure".into()],
+            );
+        }
+    }
+    script.add(HttpMethod::Get, path, None, br#"{"entries":[]}"#);
+    script.steps.lock().unwrap().back_mut().unwrap().token = Some("Bearer fixture-fresh");
+    let (client, _root) = client(script.clone());
+    assert_eq!(client.bhpan_share_history().await.unwrap().len(), 0);
+    script.done();
+}

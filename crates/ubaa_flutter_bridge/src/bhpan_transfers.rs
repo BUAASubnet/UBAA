@@ -11,6 +11,7 @@ static NEXT_BHPAN_TRANSFER_ID: AtomicU64 = AtomicU64::new(1);
 
 pub(crate) type BhpanTransferRegistry = Arc<Mutex<Vec<(u64, c::bhpan::BhpanTransfer)>>>;
 
+#[must_use]
 pub(crate) struct BhpanTransferRegistration {
     transfers: BhpanTransferRegistry,
     id: u64,

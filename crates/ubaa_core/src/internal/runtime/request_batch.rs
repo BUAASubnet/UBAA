@@ -215,7 +215,7 @@ impl ClientRuntime {
     }
 }
 
-fn request_domain(request_url: &str) -> Option<String> {
+pub(super) fn request_domain(request_url: &str) -> Option<String> {
     crate::connection::from_webvpn_url(request_url)
         .ok()
         .and_then(|url| url::Url::parse(&url).ok())

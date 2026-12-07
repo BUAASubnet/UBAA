@@ -106,9 +106,4 @@ impl RequestContext {
             cancellation: CancellationToken::new(),
         }
     }
-
-    pub(crate) fn reset_observation(&mut self) {
-        self.network_failure_domain = None;
-        self.reached_domains.clear();
-    }
 }

@@ -1,10 +1,10 @@
 //! 单向 `BridgeEvent` 事件泵与 L0b / 失效推送。
 
 use std::sync::{
-    Arc, Mutex,
+    Arc,
     atomic::{AtomicBool, AtomicU32, Ordering},
 };
-use tokio::sync::{broadcast, oneshot, watch};
+use tokio::sync::{Mutex, broadcast, watch};
 use tokio::task::JoinHandle;
 
 use super::{BridgeConnectionMode, BridgeEvent};
@@ -28,7 +28,6 @@ pub(crate) struct EventPumpState {
     next_generation: AtomicU32,
     disposed: AtomicBool,
     active: Mutex<Option<EventPumpControl>>,
-    stopping: Mutex<Vec<JoinHandle<()>>>,
     active_tasks: Arc<AtomicU32>,
     local_sender: broadcast::Sender<BridgeEvent>,
 }
@@ -50,7 +49,6 @@ impl Default for EventPumpState {
             next_generation: AtomicU32::new(1),
             disposed: AtomicBool::new(false),
             active: Mutex::new(None),
-            stopping: Mutex::new(Vec::new()),
             active_tasks: Arc::new(AtomicU32::new(0)),
             local_sender,
         }
@@ -67,120 +65,142 @@ impl EventPumpState {
         self.active_tasks.load(Ordering::SeqCst)
     }
 
-    pub(crate) fn stop(&self) {
-        let previous = self
-            .active
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .take();
-        if let Some(previous) = previous {
-            let _ = previous.cancel_tx.send(true);
-            let mut stopping = self
-                .stopping
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            stopping.retain(|handle| !handle.is_finished());
-            stopping.push(previous.handle);
-        }
-    }
-
     pub(crate) async fn stop_and_wait(&self) {
         self.disposed.store(true, Ordering::SeqCst);
-        self.stop();
-        let handles = {
-            let mut stopping = self
-                .stopping
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            std::mem::take(&mut *stopping)
-        };
-        for handle in handles {
-            let _ = handle.await;
-        }
+        let mut active = self.active.lock().await;
+        stop_active(&mut active).await;
     }
 
     pub(crate) async fn start<S: EventSink>(
         &self,
-        client: &ubaa_core::facade::UbaaClient,
+        client: &Arc<ubaa_core::facade::UbaaClient>,
         sink: S,
     ) {
-        if self.disposed.load(Ordering::SeqCst) {
+        let generation = self.next_generation.fetch_add(1, Ordering::SeqCst);
+        let mut active = self.active.lock().await;
+        if self.start_is_stale(generation) {
             return;
         }
-        let _generation = self.next_generation.fetch_add(1, Ordering::SeqCst);
-        let (cancel_tx, mut cancel_rx) = watch::channel(false);
-        let mut core_rx = client.subscribe_events();
-        let pending_l0b = client.pending_l0b_requests();
-        let cooldown_reason = client.l0_cooldown_reason();
-        let mut local_rx = self.local_sender.subscribe();
+        stop_active(&mut active).await;
+        if self.start_is_stale(generation) {
+            return;
+        }
+
+        client.enable_interactive_l0b();
+        let (cancel_tx, cancel_rx) = watch::channel(false);
+        let core_rx = client.subscribe_events();
+        let local_rx = self.local_sender.subscribe();
+        let weak_client = Arc::downgrade(client);
         let active_tasks = Arc::clone(&self.active_tasks);
         active_tasks.fetch_add(1, Ordering::SeqCst);
-        let (started_tx, started_rx) = oneshot::channel();
+        let guard = TaskGuard { active_tasks };
         let handle = tokio::spawn(async move {
-            let _guard = TaskGuard { active_tasks };
-            let _ = started_tx.send(());
-            for request_id in pending_l0b {
-                if !sink.send(BridgeEvent::request_l0b_credential(request_id.to_string())) {
-                    return;
-                }
-            }
-            if let Some(reason) = cooldown_reason
-                && !sink.send(BridgeEvent::auth_needs_interaction(Some(reason)))
-            {
-                return;
-            }
-            loop {
-                if *cancel_rx.borrow_and_update() {
-                    return;
-                }
-                tokio::select! {
-                    biased;
-                    changed = cancel_rx.changed() => {
-                        if changed.is_err() || *cancel_rx.borrow() {
-                            return;
-                        }
-                    }
-                    core_event = core_rx.recv() => {
-                        let Some(event) = core_event else {
-                            return;
-                        };
-                        if !sink.send(map_core_event(event)) {
-                            return;
-                        }
-                    }
-                    local_event = local_rx.recv() => {
-                        match local_event {
-                            Ok(event) => {
-                                if !sink.send(event) {
-                                    return;
-                                }
-                            }
-                            Err(broadcast::error::RecvError::Lagged(_)) => {}
-                            Err(broadcast::error::RecvError::Closed) => return,
-                        }
-                    }
-                }
-            }
+            let _guard = guard;
+            pump_events(weak_client, sink, cancel_rx, core_rx, local_rx).await;
         });
-        let _ = started_rx.await;
+        *active = Some(EventPumpControl { cancel_tx, handle });
+    }
 
-        let next = EventPumpControl { cancel_tx, handle };
-        let previous = {
-            let mut active = self
-                .active
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if self.disposed.load(Ordering::SeqCst) {
-                let _ = next.cancel_tx.send(true);
-                drop(active);
-                let _ = next.handle.await;
-                return;
+    fn start_is_stale(&self, generation: u32) -> bool {
+        self.disposed.load(Ordering::SeqCst)
+            || self.next_generation.load(Ordering::SeqCst) != generation.wrapping_add(1)
+    }
+}
+
+async fn stop_active(active: &mut Option<EventPumpControl>) {
+    if let Some(previous) = active {
+        let _ = previous.cancel_tx.send(true);
+        let _ = (&mut previous.handle).await;
+        *active = None;
+    }
+}
+
+#[derive(Default)]
+struct AuthReplay {
+    last_request: u64,
+    cooldown: Option<String>,
+}
+
+impl AuthReplay {
+    fn request(&mut self, sink: &impl EventSink, request_id: u64) -> bool {
+        if request_id <= self.last_request {
+            return true;
+        }
+        self.last_request = request_id;
+        self.cooldown = None;
+        sink.send(BridgeEvent::request_l0b_credential(request_id.to_string()))
+    }
+
+    fn sync(&mut self, sink: &impl EventSink, core: &ubaa_core::facade::UbaaClient) -> bool {
+        for request_id in core.pending_l0b_requests() {
+            if !self.request(sink, request_id) {
+                return false;
             }
-            active.replace(next)
-        };
-        if let Some(previous) = previous {
-            let _ = previous.cancel_tx.send(true);
-            let _ = previous.handle.await;
+        }
+        self.update_cooldown(sink, core.l0_cooldown_reason())
+    }
+
+    fn update_cooldown(&mut self, sink: &impl EventSink, reason: Option<String>) -> bool {
+        if self.cooldown == reason {
+            return true;
+        }
+        self.cooldown.clone_from(&reason);
+        reason.is_none_or(|reason| sink.send(BridgeEvent::auth_needs_interaction(Some(reason))))
+    }
+}
+
+async fn pump_events(
+    client: std::sync::Weak<ubaa_core::facade::UbaaClient>,
+    sink: impl EventSink,
+    mut cancel_rx: watch::Receiver<bool>,
+    mut core_rx: ubaa_core::facade::CoreEventReceiver,
+    mut local_rx: broadcast::Receiver<BridgeEvent>,
+) {
+    use ubaa_core::facade::CoreEvent;
+    let mut replay = AuthReplay::default();
+    let Some(core) = client.upgrade() else { return };
+    if *cancel_rx.borrow() || !replay.sync(&sink, &core) {
+        return;
+    }
+    drop(core);
+    loop {
+        tokio::select! {
+            biased;
+            _ = cancel_rx.changed() => return,
+            event = core_rx.recv_result() => {
+                let delivered = match event {
+                    Ok(CoreEvent::RequestL0bCredential { request_id }) => {
+                        replay.request(&sink, request_id)
+                    }
+                    Ok(CoreEvent::AuthNeedsInteraction { reason }) => {
+                        replay.update_cooldown(&sink, Some(reason))
+                    }
+                    Ok(event) => {
+                        if matches!(event, CoreEvent::SessionChanged { authenticated: true, .. }) {
+                            replay.cooldown = None;
+                        }
+                        sink.send(map_core_event(event))
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => {
+                        client.upgrade().is_some_and(|core| replay.sync(&sink, &core))
+                    }
+                    Err(broadcast::error::RecvError::Closed) => return,
+                };
+                if !delivered {
+                    return;
+                }
+            }
+            event = local_rx.recv() => {
+                match event {
+                    Ok(event) => {
+                        if !sink.send(event) {
+                            return;
+                        }
+                    }
+                    Err(broadcast::error::RecvError::Lagged(_)) => {}
+                    Err(broadcast::error::RecvError::Closed) => return,
+                }
+            }
         }
     }
 }

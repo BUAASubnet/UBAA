@@ -586,10 +586,6 @@ impl ClientRuntime {
         self.request_with_pre_send_check(request, |_| Ok(())).await
     }
 
-    pub(crate) fn reset_network_observation(&mut self) {
-        self.ctx.reset_observation();
-    }
-
     pub(crate) async fn request_with_pre_send_check<F>(
         &mut self,
         mut request: HttpRequest,
@@ -652,6 +648,10 @@ impl ClientRuntime {
             Err(mut error) => {
                 if error.is_zero_byte_connect_failure() {
                     self.ctx.non_idempotent_boundary_crossed = prev_crossed;
+                    if let Some(domain) = request_batch::request_domain(&request_url) {
+                        crate::transport::context::record_task_failure_domain(&domain);
+                        self.ctx.network_failure_domain = Some(domain);
+                    }
                 }
                 error.retryable = false;
                 return Err(error);
