@@ -305,6 +305,31 @@ async fn 未绑定共享归属的客户端释放时也撤销原生会话和密�
     assert_eq!(std::fs::read(fixture.ticket()).unwrap(), ticket);
 }
 
+#[tokio::test]
+async fn 同账号收紧会话保留策略会删除票据且保留已登录会话() {
+    let fixture = Fixture::new();
+    let mut client = fixture.client();
+    client.bind_shared_account_with_diagnostics(
+        Some(account_generation(&fixture, 1)),
+        Some(ACCOUNT.into()),
+    );
+    Fixture::bind(&mut client);
+    client
+        .login_required_route(ConnectionMode::Direct, Fixture::input())
+        .await
+        .unwrap();
+    assert!(fixture.ticket().exists());
+
+    client.bind_shared_account_with_diagnostics(
+        Some(account_generation(&fixture, 2).with_session_retention(false)),
+        Some(ACCOUNT.into()),
+    );
+    assert!(!fixture.ticket().exists());
+    assert_eq!(client.active_routes(), vec![ConnectionMode::Direct]);
+    Fixture::bind(&mut client);
+    assert!(!fixture.ticket().exists());
+}
+
 async fn 仅保留原生票据(fixture: &Fixture) {
     seed_ticket(fixture).await;
     let store = FileSessionStore::new(&fixture.root).unwrap();

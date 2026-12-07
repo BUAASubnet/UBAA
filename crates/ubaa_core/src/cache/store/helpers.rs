@@ -31,9 +31,10 @@ pub(super) fn build_merged_record(
     };
     if completeness == CacheCompleteness::Partial
         && let Some(mut previous) = previous
+        && !(merge_subscopes
+            && !failed_subscopes.is_empty()
+            && merge_subscope_payload(&mut payload, &previous.payload, &failed_subscopes))
         && previous.completeness == CacheCompleteness::Complete
-        && (!merge_subscopes
-            || !merge_subscope_payload(&mut payload, &previous.payload, &failed_subscopes))
     {
         previous.last_attempt_at = observation.attempted_at;
         previous.last_attempt_succeeded = false;

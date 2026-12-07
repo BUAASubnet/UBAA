@@ -238,6 +238,18 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
     advance(&root);
     let revoked = BridgeSharedAccount::capture(root.to_string_lossy().into(), 2, false).unwrap();
     bridge.logout_with_shared_account(&revoked).await.unwrap();
+    let mut cache = core::OfflineRepository::open(
+        &root.join("core"),
+        "0123456789abcdef0123456789abcdef",
+        core::CacheKey::new([7; 32]),
+        core::CacheLimits::default(),
+    )
+    .unwrap();
+    assert!(matches!(
+        cache.begin_fence(),
+        Err(core::CacheError::Inactive)
+    ));
+    drop(cache);
     assert_eq!(direct.requests().unwrap().len(), 1);
     assert_eq!(web.requests().unwrap().len(), 1);
     direct.assert_exhausted().unwrap();

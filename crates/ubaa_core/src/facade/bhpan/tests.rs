@@ -40,6 +40,12 @@ impl HttpTransport for Script {
             .pop_front()
             .expect("不得额外发送请求或自动重试");
         assert_eq!(request.method, step.method);
+        if step.path.starts_with("https://sso.buaa.edu.cn/") {
+            assert_eq!(request.url.split('?').next(), step.path.split('?').next());
+            let mut response = step.response?;
+            response.final_url = request.url;
+            return Ok(response);
+        }
         if step.path == "/api/efast/v1/entry-item" {
             let cookie = request.headers.get("Cookie").map_or_default(String::as_str);
             assert!(cookie.contains("link_token:synthetic-share=share-fixture"));
@@ -669,6 +675,14 @@ async fn private_read_retries_once_with_a_new_oauth_token() {
     script.add(HttpMethod::Get, path, None, b"");
     script.status(401);
 
+    add_fresh_oauth(&script);
+    add_share_history(&script);
+    let (client, _root) = client(script.clone());
+    assert_eq!(client.bhpan_share_history().await.unwrap().len(), 0);
+    script.done();
+}
+
+fn add_fresh_oauth(script: &Script) {
     let login = "/anyshare/oauth2/login?redirect=%2Fanyshare%2Fzh-cn%2Fportal";
     let callback = "/anyshare/oauth2/login/callback";
     let refresh = "/anyshare/oauth2/login/refreshToken";
@@ -690,9 +704,152 @@ async fn private_read_retries_once_with_a_new_oauth_token() {
             );
         }
     }
-    script.add(HttpMethod::Get, path, None, br#"{"entries":[]}"#);
+}
+
+fn add_share_history(script: &Script) {
+    script.add(
+        HttpMethod::Get,
+        "/api/doc-share/v1/docs-shared-with-anyone",
+        None,
+        br#"{"entries":[]}"#,
+    );
     script.steps.lock().unwrap().back_mut().unwrap().token = Some("Bearer fixture-fresh");
-    let (client, _root) = client(script.clone());
-    assert_eq!(client.bhpan_share_history().await.unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn oauth_and_main_session_recovery_preserve_directory_handles() {
+    let script = Script::default();
+    script.add(
+        HttpMethod::Get,
+        "/api/doc-share/v1/docs-shared-with-anyone",
+        None,
+        b"",
+    );
+    script.status(401);
+    script.oauth_unavailable();
+    add_sso_recovery(&script);
+    add_fresh_oauth(&script);
+    add_share_history(&script);
+    script.add(
+        HttpMethod::Post,
+        "/api/efast/v1/dir/list",
+        Some(json!({"by":"name","docid":"gns://fixture/target","sort":"asc"})),
+        br#"{"dirs":[],"files":[]}"#,
+    );
+    script.steps.lock().unwrap().back_mut().unwrap().token = Some("Bearer fixture-fresh");
+
+    let (mut client, _root) = client(script.clone());
+    client.remember_account_username("fixture-user");
+    client.lock_bhpan().binding = Some(client.bhpan_binding());
+    let target = item(&mut client, BhpanScope::Personal);
+    let before = client.bhpan_binding().authentication;
+    client.enable_interactive_l0b();
+    let mut events = client.subscribe_events();
+    let reply = async {
+        while let Some(event) = events.recv().await {
+            if let crate::events::CoreEvent::RequestL0bCredential { request_id } = event {
+                assert!(client.supply_l0b_credential(
+                    request_id,
+                    zeroize::Zeroizing::new("fixture-password".into())
+                ));
+                break;
+            }
+        }
+    };
+    let read = async {
+        client.bhpan_share_history().await.unwrap();
+        assert_ne!(client.bhpan_binding().authentication, before);
+        assert!(client.bhpan_token.get(&client.bhpan_binding()).is_some());
+        assert_eq!(client.bhpan_list(&target.handle).await.unwrap().items, []);
+    };
+    tokio::time::timeout(crate::test_timeout::TEST_HANG_TIMEOUT, async {
+        tokio::join!(reply, read);
+    })
+    .await
+    .unwrap();
     script.done();
+}
+
+fn add_sso_recovery(script: &Script) {
+    let login = "https://sso.buaa.edu.cn/login";
+    script.add(HttpMethod::Get, login, None, b"");
+    script.status(401);
+    script.add(
+        HttpMethod::Get,
+        login,
+        None,
+        br#"<form id="fm1"><input name="execution" value="fixture-execution"></form>"#,
+    );
+    for method in [HttpMethod::Post, HttpMethod::Get] {
+        script.add(method, login, None, b"");
+        let mut steps = script.steps.lock().unwrap();
+        let response = steps.back_mut().unwrap().response.as_mut().unwrap();
+        response.status = 302;
+        let location = if method == HttpMethod::Post {
+            "https://uc.buaa.edu.cn/"
+        } else {
+            "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/index.do?contextPath=/jwapp&ticket=ST-fixture"
+        };
+        response
+            .headers
+            .insert("Location".into(), vec![location.into()]);
+    }
+    script.add(
+        HttpMethod::Get,
+        "https://sso.buaa.edu.cn/serviceValidate",
+        None,
+        br#"{"user":"fixture-user","attributes":{"employeeNumber":["fixture-user"]}}"#,
+    );
+}
+
+#[tokio::test]
+async fn external_session_change_blocks_oauth_read_retry() {
+    struct LogoutTransport;
+    #[async_trait::async_trait]
+    impl HttpTransport for LogoutTransport {
+        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+            assert_eq!(
+                crate::facade::testing::from_webvpn_url(&request.url).unwrap(),
+                "https://sso.buaa.edu.cn/logout"
+            );
+            Ok(HttpResponse::new(200, request.url, Vec::new()))
+        }
+    }
+
+    for logout in [true, false] {
+        let root = crate::test_tmp::test_temp_dir("bhpan_external_session_change").unwrap();
+        let client = UbaaClient::with_routing(
+            LogoutTransport,
+            LogoutTransport,
+            FileSessionStore::new(&root).unwrap(),
+            RouteConfig::parse("[route]\ndefault = \"direct\"\n").unwrap(),
+            NeverProbe,
+        )
+        .unwrap();
+        client
+            .runtime_for(ConnectionMode::Direct)
+            .refresh_authentication(&mut || {})
+            .unwrap();
+        client.remember_account_username("fixture-a");
+        let binding = client.bhpan_binding();
+        client
+            .bhpan_token
+            .set(binding, SecretValue::new("fixture-token"));
+        let result = client
+            .bhpan_call_read(None, |_, _| async {
+                if logout {
+                    client.logout().await.unwrap();
+                } else {
+                    client
+                        .runtime_for(ConnectionMode::Direct)
+                        .remember_account_name(Some("fixture-b"));
+                }
+                crate::features::bhpan::wire::status(
+                    &HttpResponse::new(401, wire::ORIGIN, Vec::new()),
+                    false,
+                )
+            })
+            .await;
+        assert_eq!(result.unwrap_err().code, ErrorCode::AuthenticationRequired);
+    }
 }

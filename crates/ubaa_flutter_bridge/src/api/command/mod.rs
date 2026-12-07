@@ -3,6 +3,7 @@ pub(crate) mod backend;
 mod cache;
 pub mod output;
 use super::client::{BridgeClient, BridgeError};
+use super::shared_account::LogoutRestore;
 pub use output::BridgeCommandDelivery;
 use std::{
     io::Cursor,
@@ -619,15 +620,25 @@ impl BridgeClient {
                         .guard
                         .check()
                         .map_err(|error| BridgeError::from_core(error, None))?;
-                    let previous = client.shared_account_guard();
-                    client.bind_shared_account(Some(logout.guard.clone()));
-                    let restore = super::shared_account::LogoutRestore {
-                        client: &client,
-                        previous,
-                    };
+                    let cache_result = LogoutRestore::deactivate_cache(self, logout).await;
+                    let restore = LogoutRestore::bind(&client, logout)?;
                     let outcome =
                         command::execute_auth_attempt(prepared, restore.client, &command.control)
                             .await;
+                    let outcome = cache_result.err().map_or(outcome, |error| {
+                        command::runtime::preflight_failure(
+                            prepared,
+                            core::RoutedError {
+                                error: core::UbaaError::new(
+                                    core::ErrorCode::InternalError,
+                                    core::ErrorKind::Internal,
+                                    false,
+                                    error.to_string(),
+                                ),
+                                resolution: None,
+                            },
+                        )
+                    });
                     return Ok((outcome, Some(logout.guard.clone())));
                 }
                 let scope = client.shared_account_guard();

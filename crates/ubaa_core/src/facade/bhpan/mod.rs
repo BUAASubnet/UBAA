@@ -156,20 +156,17 @@ impl UbaaClient {
         share_token: Option<&SecretValue>,
         read: impl Fn(crate::runtime::ClientRuntime, SecretValue) -> Fut,
     ) -> Result<T> {
-        let token = match share_token {
-            Some(token) => token.clone(),
-            None => self.bhpan_ready().await?,
+        let (token, binding) = match share_token {
+            Some(token) => (token.clone(), self.bhpan_binding()),
+            None => self.bhpan_ready_bound(None).await?,
         };
-        let binding = self.bhpan_binding();
+        self.guard_bhpan_read_binding(&binding)?;
         let runtime = self.runtime_for(ConnectionMode::Direct);
         let first = read(runtime, token.clone()).await;
         let first = self.finish_bhpan_oauth_call(share_token.is_none().then_some(&token), first);
         self.guard_bhpan_read_binding(&binding)?;
-        if share_token.is_some() {
-            return first;
-        }
-        if first.as_ref().is_err_and(is_bhpan_token_rejected) {
-            let token = self.bhpan_ready().await?;
+        if share_token.is_none() && first.as_ref().is_err_and(is_bhpan_token_rejected) {
+            let (token, binding) = self.bhpan_ready_bound(Some(&binding)).await?;
             self.guard_bhpan_read_binding(&binding)?;
             let runtime = self.runtime_for(ConnectionMode::Direct);
             let second = read(runtime, token.clone()).await;
@@ -183,57 +180,121 @@ impl UbaaClient {
     fn guard_bhpan_read_binding(&self, binding: &state::Binding) -> Result<()> {
         self.guard_latest_session_ownership()?;
         if &self.bhpan_binding() != binding {
-            return Err(UbaaError::authentication_required("云盘操作所属会话已变化"));
+            return Err(bhpan_session_changed());
         }
         Ok(())
     }
 
     pub(super) async fn bhpan_ready_unlocked(&self) -> Result<SecretValue> {
+        self.bhpan_ready_bound_unlocked(None)
+            .await
+            .map(|(token, _)| token)
+    }
+
+    async fn bhpan_ready_bound_unlocked(
+        &self,
+        expected: Option<&state::Binding>,
+    ) -> Result<(SecretValue, state::Binding)> {
         self.bhpan_scope().map_err(UbaaError::for_facade)?;
-        if !self.state_for(ConnectionMode::Direct).has_local_session()
-            && self.guard_latest_session_ownership().is_ok()
-        {
-            let observed_gen = self.auth_tree.l1_gate(ConnectionMode::Direct).current_gen();
-            let _ =
-                Box::pin(self.try_l1_reauth_for_read(ConnectionMode::Direct, observed_gen)).await;
+        let mut binding = self.bhpan_binding();
+        if expected.is_some_and(|expected| expected != &binding) {
+            return Err(bhpan_session_changed());
         }
-        crate::features::require_session(&self.runtime_for(ConnectionMode::Direct))
-            .map_err(UbaaError::for_facade)?;
+        let mode = ConnectionMode::Direct;
+        if !self.state_for(mode).has_local_session() {
+            let observed_gen = self.auth_tree.l1_gate(mode).current_gen();
+            Box::pin(self.reauth_bhpan(&mut binding, observed_gen)).await?;
+        }
+        crate::features::require_session(&self.runtime_for(mode)).map_err(UbaaError::for_facade)?;
+        self.guard_bhpan_read_binding(&binding)?;
         if let Some(token) = self.lock_bhpan().token.clone() {
-            return Ok(token);
+            return Ok((token, binding));
         }
-        let binding = self.bhpan_binding();
         if let Some(token) = self.bhpan_token.get(&binding) {
             self.lock_bhpan().token = Some(token.clone());
-            return Ok(token);
+            return Ok((token, binding));
         }
-        let observed_gen = self.auth_tree.l1_gate(ConnectionMode::Direct).current_gen();
-        let mut rt = self.runtime_for(ConnectionMode::Direct);
+        let observed_gen = self.auth_tree.l1_gate(mode).current_gen();
+        let mut rt = self.runtime_for(mode);
         let first = Box::pin(auth::login(&mut rt)).await;
-        let token = if first.as_ref().is_err_and(|error| {
-            error.code == crate::error::ErrorCode::AuthenticationRequired
-                && !error.is_business_authentication()
-        }) && self.guard_latest_session_ownership().is_ok()
-            && Box::pin(self.try_l1_reauth_for_read(ConnectionMode::Direct, observed_gen)).await
+        let token = if first.as_ref().is_err_and(auth::requires_main_session)
+            && Box::pin(self.reauth_bhpan(&mut binding, observed_gen)).await?
         {
-            let mut retry_rt = self.runtime_for(ConnectionMode::Direct);
-            Box::pin(auth::login(&mut retry_rt))
-                .await
-                .map_err(UbaaError::for_facade)?
+            let mut retry_rt = self.runtime_for(mode);
+            Box::pin(auth::login(&mut retry_rt)).await
         } else {
-            first.map_err(UbaaError::for_facade)?
-        };
-        self.lock_bhpan().token = Some(token.clone());
-        self.bhpan_token.set(binding, token.clone());
-        Ok(token)
+            first
+        }
+        .map_err(UbaaError::for_facade)?;
+        self.guard_bhpan_read_binding(&binding)?;
+        let mut bhpan = self.lock_bhpan();
+        if bhpan.binding.as_ref() != Some(&binding) {
+            return Err(bhpan_session_changed());
+        }
+        bhpan.token = Some(token.clone());
+        self.bhpan_token.set(binding.clone(), token.clone());
+        Ok((token, binding))
     }
-    async fn bhpan_ready(&self) -> Result<SecretValue> {
+
+    async fn reauth_bhpan(&self, binding: &mut state::Binding, observed_gen: u64) -> Result<bool> {
+        use crate::auth::tree::ReauthOutcome;
+
+        self.guard_bhpan_read_binding(binding)?;
+        let account = binding
+            .account
+            .clone()
+            .or_else(|| self.known_account_username());
+        let Some(account) = account else {
+            return Ok(false);
+        };
+        let mut runtime = self.runtime_for(ConnectionMode::Direct);
+        let result = self
+            .auth_tree
+            .ensure_l1_reauth(&mut runtime, observed_gen)
+            .await;
+        let Ok(outcome) = result else {
+            return Ok(false);
+        };
+        self.guard_latest_session_ownership()?;
+        let next = self.bhpan_binding();
+        if next != *binding {
+            // 仅接纳本次 L1 刷新产生的认证代次，保留同账号同路线签发的目录句柄。
+            let gate = self.auth_tree.l1_gate(ConnectionMode::Direct);
+            if !matches!(outcome, ReauthOutcome::Refreshed { auth_gen } if auth_gen == gate.current_gen())
+                || next.authentication != runtime.authentication_generation()
+                || next.route != binding.route
+                || !next
+                    .account
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(&account))
+            {
+                return Err(bhpan_session_changed());
+            }
+            let mut bhpan = self.lock_bhpan();
+            if bhpan.binding.as_ref() != Some(binding) {
+                return Err(bhpan_session_changed());
+            }
+            bhpan.binding = Some(next.clone());
+            bhpan.token = None;
+            *binding = next;
+        }
+        Ok(true)
+    }
+
+    async fn bhpan_ready_bound(
+        &self,
+        expected: Option<&state::Binding>,
+    ) -> Result<(SecretValue, state::Binding)> {
         let _gate = self
             .auth_tree
             .subsystem_gate(SubsystemKind::Bhpan)
             .lock()
             .await;
-        self.bhpan_ready_unlocked().await
+        self.bhpan_ready_bound_unlocked(expected).await
+    }
+
+    async fn bhpan_ready(&self) -> Result<SecretValue> {
+        self.bhpan_ready_bound(None).await.map(|(token, _)| token)
     }
     fn bhpan_page(
         &self,
@@ -503,6 +564,10 @@ impl UbaaClient {
             &uuid::Uuid::new_v4().to_string(),
         )
     }
+}
+
+fn bhpan_session_changed() -> UbaaError {
+    UbaaError::authentication_required("云盘操作所属会话已变化")
 }
 
 fn is_bhpan_token_rejected(error: &UbaaError) -> bool {

@@ -1,3 +1,4 @@
+import 'package:ubaa_ui/src/app/home.dart';
 import 'package:ubaa_ui/src/shared/layout/refresh_shortcuts.dart';
 import 'package:ubaa_ui/src/shared/sync_status.dart';
 import 'dart:async';
@@ -56,6 +57,45 @@ void main() {
     );
     await _refreshKey(tester, LogicalKeyboardKey.controlLeft);
     expect(calls, 0);
+  });
+
+  testWidgets('首页刷新共享同一请求并显示顶栏刷新状态', (tester) async {
+    final gate = Completer<void>();
+    var calls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: ShellFixture(
+          initialDestination: UiDestination.home,
+          snapshots: const {
+            FeatureId.schedule: FeatureSnapshot(
+              feature: FeatureId.schedule,
+              status: FeatureLoadStatus.success,
+            ),
+          },
+          onRefreshHome: () {
+            calls++;
+            return gate.future;
+          },
+        ).build(),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 450));
+    final pending = tester.widget<HomeView>(find.byType(HomeView)).onRefresh();
+    await _refreshKey(tester, LogicalKeyboardKey.metaLeft);
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(calls, 1);
+    expect(
+      tester.widget<UiSyncStatus>(find.byType(UiSyncStatus).first).activity,
+      SyncActivity.userRefreshing,
+    );
+    gate.complete();
+    await pending;
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(
+      tester.widget<UiSyncStatus>(find.byType(UiSyncStatus).first).activity,
+      SyncActivity.idle,
+    );
   });
 
   testWidgets('学习页连续快捷键刷新合并为一次', (tester) async {

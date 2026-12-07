@@ -47,7 +47,9 @@ macro_rules! read_with_fallback {
         let confirms_success = $confirms_success;
         let mut $resolution = $resolution;
         let initial_resolution = $resolution;
-        let fast_connect = $resolution.policy == crate::domain::RoutePolicy::Auto
+        let allow_fallback = $allow_fallback;
+        let fast_connect = allow_fallback
+            && $resolution.policy == crate::domain::RoutePolicy::Auto
             && $resolution.mode == crate::domain::ConnectionMode::Direct
             && $resolution.diagnostic.network != crate::connection::NetworkState::Campus;
 
@@ -93,7 +95,7 @@ macro_rules! read_with_fallback {
             error
         };
 
-        let (resolution, result) = if !$allow_fallback {
+        let (resolution, result) = if !allow_fallback {
             ($resolution, result)
         } else {
             match Box::pin(network.run_read(initial_resolution.mode, false, async {

@@ -430,7 +430,8 @@ final class AppSession with AppSessionWrites {
         await bindSessionSharedAccountAndIbuaa(
           client: client,
           binding: binding,
-          cacheKey: key,
+          username: account.username,
+          cacheKey: _localAccountStore == null ? null : key,
           appService: _appService,
         );
         final snapshot = await client.activateAccount(
@@ -774,19 +775,26 @@ final class AppSession with AppSessionWrites {
     final mappedProfile = outcome.profile == null
         ? null
         : bridgeProfileSummary(outcome.profile!, allowSchoolIdIdentity: true);
-    final binding = await _lifecycle(scope.client).completeInPlaceReauth(
-      input,
-      mappedProfile,
-      scope.account,
-      scope.sharedSnapshot,
-    );
-    if (binding != null && !_disposed && !scope.isDisposed) {
+    final cacheKey = await _localAccountStore?.cacheKey(scope.account);
+    try {
+      if (_disposed || scope.isDisposed) return;
+      final binding = await _lifecycle(scope.client).completeInPlaceReauth(
+        input,
+        mappedProfile,
+        scope.account,
+        scope.sharedSnapshot,
+      );
+      if (_disposed || scope.isDisposed) return;
       await bindSessionSharedAccountAndIbuaa(
         client: scope.client,
         binding: binding,
+        username: scope.account.username,
+        cacheKey: cacheKey,
         appService: _appService,
       );
-      scope.sharedSnapshot = binding.snapshot;
+      if (binding != null) scope.sharedSnapshot = binding.snapshot;
+    } finally {
+      cacheKey?.fillRange(0, cacheKey.length, 0);
     }
     _autoLoginEnabled = input.autoLogin;
     scope.autoLoginAllowed = input.autoLogin;

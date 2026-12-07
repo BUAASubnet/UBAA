@@ -426,10 +426,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
       onFeatureTap: _openFeatureList,
       onRetryFeature:
           widget.home.onRetryHomeSource ?? widget.reads.onRetryFeature,
-      onRefresh: () => _joinRefresh(
-        'home',
-        widget.home.onRefreshHome ?? widget.reads.onRefresh,
-      ),
+      onRefresh: _refreshHome,
     );
     return HomeShortcutsScope(
       savedRaw: _places[UiPlaceKeys.homeShortcuts],
@@ -534,8 +531,10 @@ extension UbaaShellNavigation on _UbaaMainShellState {
   }
 
   /// 标题栏按钮与快捷键走首页自身的刷新，补充来源一起重读。
-  Future<void> _refreshHome() =>
-      _joinRefresh('home', widget.home.onRefreshHome ?? widget.reads.onRefresh);
+  Future<void> _refreshHome() => _joinRefresh(
+    UiDestination.home,
+    widget.home.onRefreshHome ?? widget.reads.onRefresh,
+  );
 
   Future<void> _importAgendaSchedule() => importAgendaSchedule(
     context,

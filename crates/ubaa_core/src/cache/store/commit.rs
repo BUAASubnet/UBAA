@@ -7,7 +7,8 @@ use super::{
 };
 use crate::cache::{CacheWriteMode, CommitOutcome, ReadFence, StorageWatermark};
 use crate::repository::BackingMode;
-use std::fs::{self, File};
+use std::fs::File;
+use std::hash::{DefaultHasher, Hash, Hasher};
 use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
@@ -169,7 +170,8 @@ impl OfflineRepository {
         let agenda = root.join("agenda");
         let db = agenda.join(format!("{}.sqlite", self.account));
         let wal = agenda.join(format!("{}.sqlite-wal", self.account));
-        let agenda_change_fingerprint = agenda_fingerprint(&db, &wal)?;
+        let shm = agenda.join(format!("{}.sqlite-shm", self.account));
+        let agenda_change_fingerprint = agenda_fingerprint(&db, &wal, &shm)?;
         Ok(StorageWatermark {
             cache_mutation_seq,
             agenda_change_fingerprint,
@@ -289,7 +291,7 @@ fn advance_mutation(control: &mut Control) -> CacheResult<()> {
     Ok(())
 }
 
-fn agenda_fingerprint(db: &Path, wal: &Path) -> CacheResult<u64> {
+fn agenda_fingerprint(db: &Path, wal: &Path, shm: &Path) -> CacheResult<u64> {
     let mut counter = [0; 4];
     match File::open(db) {
         Ok(mut file) => {
@@ -306,16 +308,32 @@ fn agenda_fingerprint(db: &Path, wal: &Path) -> CacheResult<u64> {
         Err(_) => return Err(CacheError::Unavailable),
     }
     let counter = u64::from(u32::from_be_bytes(counter));
-    match fs::metadata(wal) {
-        Ok(meta) => {
-            use std::hash::{DefaultHasher, Hash, Hasher};
+    match File::open(wal) {
+        Ok(mut file) => {
+            let meta = file.metadata().map_err(|_| CacheError::Unavailable)?;
             let mtime = meta.modified().map_err(|_| CacheError::Unavailable)?;
             let mtime_ns = mtime.duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos());
             let mut hasher = DefaultHasher::new();
-            (counter, meta.len(), mtime_ns).hash(&mut hasher);
+            // WAL 头记录重启序号和 salts，索引头记录每次提交及最后一帧校验值。
+            let wal_header = read_header::<32>(&mut file)?;
+            let index_header = match File::open(shm) {
+                Ok(mut file) => read_header::<48>(&mut file)?,
+                Err(error) if error.kind() == ErrorKind::NotFound => None,
+                Err(_) => return Err(CacheError::Unavailable),
+            };
+            (counter, meta.len(), mtime_ns, wal_header, index_header).hash(&mut hasher);
             Ok(hasher.finish())
         }
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(counter),
+        Err(_) => Err(CacheError::Unavailable),
+    }
+}
+
+fn read_header<const N: usize>(file: &mut File) -> CacheResult<Option<[u8; N]>> {
+    let mut header = [0; N];
+    match file.read_exact(&mut header) {
+        Ok(()) => Ok(Some(header)),
+        Err(error) if error.kind() == ErrorKind::UnexpectedEof => Ok(None),
         Err(_) => Err(CacheError::Unavailable),
     }
 }

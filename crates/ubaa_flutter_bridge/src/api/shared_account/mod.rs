@@ -157,12 +157,9 @@ impl BridgeClient {
             .map_err(|_| super::client::panic_error())?
             .map_err(|error| BridgeError::from_core(error, None))?;
         self.hangzhou_challenges.clear();
-        let previous = client.shared_account_guard();
-        client.bind_shared_account(Some(scope.guard.clone()));
-        let restore = LogoutRestore {
-            client: client.as_ref(),
-            previous,
-        };
+        // 更换为匿名撤销票据会解绑缓存，先在该票据下关闭旧库的写回栅栏。
+        let cache_result = LogoutRestore::deactivate_cache(self, scope).await;
+        let restore = LogoutRestore::bind(client.as_ref(), scope)?;
         let result = std::panic::AssertUnwindSafe(restore.client.logout())
             .catch_unwind()
             .await;
@@ -177,6 +174,7 @@ impl BridgeClient {
         }
         match result {
             Ok(Ok(())) => {
+                cache_result.map_err(cache_error)?;
                 let guard_after = scope.guard.clone();
                 tokio::task::spawn_blocking(move || guard_after.check())
                     .await
@@ -218,12 +216,7 @@ impl BridgeClient {
                 .await
                 .map_err(|_| super::client::panic_error())?
                 .map_err(|error| BridgeError::from_core(error, None))?;
-            let previous = client.shared_account_guard();
-            client.bind_shared_account(Some(scope.guard.clone()));
-            let restore = LogoutRestore {
-                client: client.as_ref(),
-                previous,
-            };
+            let restore = LogoutRestore::bind(client.as_ref(), scope)?;
             restore
                 .client
                 .clear_ibuaa_ticket()

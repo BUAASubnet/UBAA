@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
@@ -14,7 +15,14 @@ final class _CaptchaFakeClient extends FakeBridgeSessionClient
     implements InteractiveLoginSessionClient {
   _CaptchaFakeClient({super.accountId});
 
+  final ticketBindings = <(String?, List<int>?)>[];
   int activateCalls = 0;
+
+  @override
+  Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) async {
+    ticketBindings.add((accountId, key?.toList()));
+  }
+
   int startCalls = 0;
   int submitCalls = 0;
   int completeCalls = 0;
@@ -115,7 +123,8 @@ final class _CaptchaFakeClient extends FakeBridgeSessionClient
   ) async {
     completeCalls++;
     if (failComplete) {
-      throw const BackendException(UbaaErrorCode.authenticationRequired);
+      ticketBindings.clear();
+      throw const BackendException(UbaaErrorCode.invalidCredentials);
     }
     return BridgeLoginOutcome(
       readiness: BridgeLoginReadiness.allReady,
@@ -132,6 +141,29 @@ final class _CaptchaFakeClient extends FakeBridgeSessionClient
 }
 
 void main() {
+  test('首次登录为当前账号绑定 i 北航票据密钥', () async {
+    final client = _CaptchaFakeClient(accountId: '20200001')
+      ..requireCaptcha = false;
+    final accounts = MemoryLocalAccountStore();
+    final session = AppSession(
+      configDir: '/tmp/ubaa-ibuaa-ticket-login',
+      bridge: FakeBridgeAdapter(openClientFactory: () => client),
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+
+    await session.login(
+      const LoginInput(username: '20200001', password: 'fixture-password'),
+      triggerStartupRevalidation: false,
+    );
+
+    expect(client.ticketBindings.single.$1, '20200001');
+    expect(
+      client.ticketBindings.single.$2,
+      await accounts.cacheKey((await accounts.read())!.account!),
+    );
+  });
+
   test('P0-1: 交互式登录验证码流可展示、输入、提交完成登录并支持取消', () async {
     final client = _CaptchaFakeClient(accountId: '20200001');
     final session = AppSession(
@@ -224,6 +256,11 @@ void main() {
     expect(session.phase.value, AppPhase.home);
     expect(session.needsInteraction.value, isNull);
     expect(session.store.scheduleToday.value.data?.summary, '已缓存今日课表');
+    expect(client.ticketBindings.single.$1, '20200002');
+    expect(
+      client.ticketBindings.single.$2,
+      await accounts.cacheKey((await accounts.read())!.account!),
+    );
   });
 
   test('P1-9: 清理业务库及 WAL/SHM，保留本账号日程、别名与其他账号文件', () async {

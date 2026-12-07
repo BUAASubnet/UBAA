@@ -23,7 +23,12 @@ impl UbaaClient {
             .as_ref()
             .map(SharedAccountGuard::acquire)
             .transpose()?;
-        self.auth_tree.ibuaa.bind_ticket_key(account_id, key);
+        let retain = shared
+            .as_ref()
+            .is_none_or(SharedAccountGuard::retains_session);
+        self.auth_tree
+            .ibuaa
+            .bind_ticket_key(account_id, key.filter(|_| retain));
         Ok(())
     }
 

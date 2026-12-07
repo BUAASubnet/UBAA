@@ -188,6 +188,11 @@ impl IbuaaCoordinator {
         })
     }
 
+    #[cfg(test)]
+    pub(crate) fn has_ticket_binding(&self) -> bool {
+        self.state.lock().unwrap().binding.is_some()
+    }
+
     pub(crate) fn bind_ticket_key(&self, account: Option<String>, key: Option<CacheKey>) {
         let mut state = self.state.lock().expect("i 北航会话锁");
         state.binding = account
@@ -206,6 +211,13 @@ impl IbuaaCoordinator {
             state.account = None;
         }
         state.revision = state.revision.wrapping_add(1);
+    }
+
+    pub(crate) fn discard_ticket_binding(&self) -> Result<()> {
+        let mut state = self.state.lock().expect("i 北航会话锁");
+        state.binding = None;
+        state.revision = state.revision.wrapping_add(1);
+        self.store.as_ref().map_or(Ok(()), TicketStore::delete)
     }
 
     pub(crate) fn clear_now(&self) -> Result<()> {

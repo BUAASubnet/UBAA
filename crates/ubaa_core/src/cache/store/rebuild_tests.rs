@@ -253,11 +253,27 @@ fn 日程双水位检测_delete和未检查点的_wal写入() {
             writer
                 .execute_batch("PRAGMA wal_checkpoint(RESTART)")
                 .unwrap();
-            let checked = repo.storage_watermark().unwrap();
-            let len = std::fs::metadata(&wal).unwrap().len();
-            writer.execute("INSERT INTO event VALUES (2)", []).unwrap();
-            assert_eq!(std::fs::metadata(&wal).unwrap().len(), len);
-            assert_ne!(checked, repo.storage_watermark().unwrap());
+            let wal_file = std::fs::OpenOptions::new().write(true).open(&wal).unwrap();
+            let metadata = wal_file.metadata().unwrap();
+            let times = std::fs::FileTimes::new().set_modified(metadata.modified().unwrap());
+            let checkpoint_header = header(&path);
+            let mut checked = repo.storage_watermark().unwrap();
+            for id in [2, 3] {
+                writer
+                    .execute("INSERT INTO event VALUES (?1)", [id])
+                    .unwrap();
+                wal_file.set_times(times).unwrap();
+                let rewritten = wal_file.metadata().unwrap();
+                assert_eq!(rewritten.len(), metadata.len());
+                assert_eq!(rewritten.modified().unwrap(), metadata.modified().unwrap());
+                assert_eq!(header(&path), checkpoint_header);
+                let after = repo.storage_watermark().unwrap();
+                assert_ne!(
+                    checked.agenda_change_fingerprint,
+                    after.agenda_change_fingerprint
+                );
+                checked = after;
+            }
         } else {
             assert_ne!(initial_header, header(&path));
         }

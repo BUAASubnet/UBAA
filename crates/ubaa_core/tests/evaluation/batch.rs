@@ -97,7 +97,7 @@ fn ambiguous_or_transport_final_stops_the_remaining_batch() {
             if expected_unknown {
                 ErrorCode::OutcomeUnknown
             } else {
-                ErrorCode::NetworkError
+                ErrorCode::Timeout
             }
         );
         assert_eq!(count_path(&transport, "reviseQuestionnairePattern"), 1);

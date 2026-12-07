@@ -132,7 +132,7 @@ impl UbaaClient {
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
-            crate::features::campus::get_usage(&mut self.runtime_for(route.mode)).await
+            operation => crate::features::campus::get_usage(&mut self.runtime_for(route.mode)).await
         );
         let routed = self.finish_routed(route, result)?;
         self.persist_read_cache(

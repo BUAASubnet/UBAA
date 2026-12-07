@@ -35,8 +35,12 @@ use super::types::RoutedResult;
 
 #[path = "client/account_scope.rs"]
 mod account_scope;
+
 #[path = "client/ibuaa.rs"]
 mod ibuaa;
+#[cfg(test)]
+#[path = "client/shared_rebind_tests.rs"]
+mod shared_rebind_tests;
 
 #[cfg(test)]
 #[path = "client/paging_tests.rs"]
@@ -183,11 +187,16 @@ impl UbaaClient {
     ) {
         let current = self.shared_account_guard();
         let guard = guard.map(|guard| {
-            guard.with_account_identity(
-                username
-                    .as_deref()
-                    .or_else(|| current.as_ref()?.account_identity()),
-            )
+            if username.is_none() && guard.account_identity().is_some() {
+                return guard;
+            }
+            let identity = username.as_deref().or_else(|| {
+                current
+                    .as_ref()
+                    .filter(|current| current.same_scope(&guard))?
+                    .account_identity()
+            });
+            guard.with_account_identity(identity)
         });
         let changed = match (&current, &guard) {
             (Some(current), Some(next)) => !current.same_account(next),
@@ -229,8 +238,25 @@ impl UbaaClient {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
+        if !changed
+            && let (Some(previous), Some(next)) = (&current, &guard)
+            && previous.retains_session()
+            && !next.retains_session()
+            && let Err(error) = next
+                .with_current(|| {
+                    self.clear_business_session_cache();
+                    self.auth_tree.ibuaa.discard_ticket_binding()
+                })
+                .and_then(std::convert::identity)
+        {
+            tracing::warn!(code = ?error.code, "无法撤销本机持久会话材料");
+        }
+        let diagnostic_username = guard
+            .as_ref()
+            .and_then(super::SharedAccountGuard::account_identity)
+            .map(str::to_owned);
         self.raw_diagnostics
-            .bind_shared_account(guard.clone(), username.clone());
+            .bind_shared_account(guard.clone(), diagnostic_username);
         *self
             .repository
             .shared_account
@@ -271,8 +297,14 @@ impl UbaaClient {
         self.auth_tree.remember_username(Some(username));
         self.direct_state.seed_account_name_if_missing(username);
         self.webvpn_state.seed_account_name_if_missing(username);
-        self.direct_state.hydrate_business_sessions(username);
-        self.webvpn_state.hydrate_business_sessions(username);
+        if self
+            .shared_account_guard()
+            .as_ref()
+            .is_none_or(super::SharedAccountGuard::retains_session)
+        {
+            self.direct_state.hydrate_business_sessions(username);
+            self.webvpn_state.hydrate_business_sessions(username);
+        }
     }
 
     /// 读取当前内存认证树记录的账号用户名（供测试与诊断核对）。

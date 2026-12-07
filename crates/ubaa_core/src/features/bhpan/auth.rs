@@ -3,7 +3,7 @@ use super::{
     wire::{self, ORIGIN},
 };
 use crate::domain::{ConnectionMode, SecretValue};
-use crate::error::{Result, UbaaError};
+use crate::error::{ErrorCode, Result, UbaaError};
 use crate::ports::HttpRequest;
 use crate::runtime::ClientRuntime;
 use url::Url;
@@ -80,10 +80,7 @@ async fn navigate(runtime: &mut ClientRuntime, start: &str, stop_signin: bool) -
         }
         if (200..=299).contains(&response.status) {
             if current.host_str() == Some("sso.buaa.edu.cn") {
-                return Err(UbaaError::new(
-                    crate::error::ErrorCode::PermissionDenied,
-                    crate::error::ErrorKind::Authentication,
-                    false,
+                return Err(UbaaError::authentication_required(
                     "学校 SSO 会话需要恢复，请重新登录后打开云盘",
                 ));
             }
@@ -108,6 +105,11 @@ async fn navigate(runtime: &mut ClientRuntime, start: &str, stop_signin: bool) -
     }
     Err(UbaaError::upstream_changed("云盘认证跳转次数超过上限"))
 }
+pub(crate) fn requires_main_session(error: &UbaaError) -> bool {
+    (error.code == ErrorCode::AuthenticationRequired && !error.is_business_authentication())
+        || error.diagnostic().reason.as_deref() == Some("bearer_session_required")
+}
+
 pub(crate) fn checked(raw: &str) -> Result<Url> {
     let u = Url::parse(raw).map_err(|_| parse::invalid())?;
     if u.scheme() != "https"
