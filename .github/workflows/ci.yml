@@ -218,6 +218,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
+  ux-e2e:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.checkout_ref }}
+      - uses: ./.github/actions/toolchain
+      - uses: ./.github/actions/rust_cache
+        with:
+          kind: ux-e2e
+      - uses: ./.github/actions/flutter
+      - run: just flutter-dependencies
+      - name: 运行真实 FFI 全栈用户体验与视觉不变量测试
+        env:
+          UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
+        run: just ux-e2e
+
   app-service-contracts:
     runs-on: ubuntu-latest
     steps:
@@ -263,7 +280,7 @@ jobs:
   main-required:
     name: main-required
     if: ${{ always() }}
-    needs: [plan, scripts, rust-checks, rust-builds, rust-tests, dependency-audit, codegen, flutter-analysis, flutter-tests, app-service-contracts, native]
+    needs: [plan, scripts, rust-checks, rust-builds, rust-tests, dependency-audit, codegen, flutter-analysis, flutter-tests, ux-e2e, app-service-contracts, native]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

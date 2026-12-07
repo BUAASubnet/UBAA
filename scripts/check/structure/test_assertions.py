@@ -57,7 +57,7 @@ def test_path(path):
     parts = Path(path).parts
     file = Path(path)
     return file.suffix in {'.rs', '.dart', '.py', '.js', '.mjs', '.cjs', '.ts', '.swift'} and (
-        bool({'test', 'tests', 'integration_test'}.intersection(parts[:-1]))
+        bool({'test', 'tests', 'integration_test', 'test_ux'}.intersection(parts[:-1]))
         or re.search(r'(?:^|[_.])(?:test|tests|spec)$', file.stem) is not None
     )
 

@@ -167,14 +167,14 @@ CI 分为三层：
 
 | 层级 | 工作流 | 当前作用 |
 |---|---|---|
-| dev 推送检查 | [dev.yml](../../.github/workflows/dev.yml) | 推送 dev、目标为 dev 的 PR 或手动运行；按改动检查脚本、Rust、受影响 Flutter 包和应用服务 |
+| dev 推送检查 | [dev.yml](../../.github/workflows/dev.yml) | 推送 dev、目标为 dev 的 PR 或手动运行；按改动检查脚本、Rust、受影响 Flutter 包、真实 FFI 用户体验测试（`ux-e2e`）和应用服务 |
 | dev 夜间完整验收 | [dev-nightly.yml](../../.github/workflows/dev-nightly.yml) | 定时或手动固定 dev 候选；未通过时调用完整验收工作流 |
-| main 完整验收 | [ci.yml](../../.github/workflows/ci.yml) | main PR、手动调用、发布和 dev 夜间复用；执行完整 Rust/Flutter、FRB、依赖、应用服务、文档和原生矩阵，并由 `main-required` 汇总 |
+| main 完整验收 | [ci.yml](../../.github/workflows/ci.yml) | main PR、手动调用、发布和 dev 夜间复用；执行完整 Rust/Flutter、真实 FFI 用户体验测试（`ux-e2e`）、FRB、依赖、应用服务、文档和原生矩阵，并由 `main-required` 汇总 |
 
 | 工作流 / 作业 | 当前触发与实际执行 |
 |---|---|
-| [dev.yml](../../.github/workflows/dev.yml) | 推送 dev、目标为 dev 的 PR 或手动运行。执行脚本和敏感材料检查，按改动选择 Rust 格式、Clippy 与测试，Dart 格式、分析与受影响包的非 golden 测试，以及应用服务内容与合同检查 |
-| [ci.yml](../../.github/workflows/ci.yml) | 目标为 main 的所有 PR、手动调用、发布和 dev 夜间完整验收复用：完整 Rust/Flutter、按生成输入选择 FRB、依赖审计、应用服务合同、文档构建和原生矩阵。main-required 要求全部必要作业成功，FRB 仅在计划明确不需要时允许跳过，不使用顶层路径过滤 |
+| [dev.yml](../../.github/workflows/dev.yml) | 推送 dev、目标为 dev 的 PR 或手动运行。执行脚本和敏感材料检查，按改动选择 Rust 格式、Clippy 与测试，Dart 格式、分析与受影响包的非 golden 测试，真实 FFI 全栈用户体验与视觉不变量测试（`just ux-e2e`），以及应用服务内容与合同检查 |
+| [ci.yml](../../.github/workflows/ci.yml) | 目标为 main 的所有 PR、手动调用、发布和 dev 夜间完整验收复用：完整 Rust/Flutter、真实 FFI 全栈用户体验与视觉不变量测试（`just ux-e2e`）、按生成输入选择 FRB、依赖审计、应用服务合同、文档构建和原生矩阵。main-required 要求全部必要作业成功，FRB 仅在计划明确不需要时允许跳过，不使用顶层路径过滤 |
 | [flutter-platforms.yml](../../.github/workflows/flutter-platforms.yml) | 由完整验收调用或手动运行；构建 Linux/Windows/macOS/iOS simulator，Android 的三个 ABI 分别构建 APK。macOS 执行原生能力与 FFI 集成，Linux 执行隔离安全存储，HarmonyOS 使用托管 Linux runner 构建无签名 Debug HAP |
 | [dev-nightly.yml](../../.github/workflows/dev-nightly.yml) | 定时或手动运行。固定 dev 候选，若该提交尚未通过完整验收，则调用 `ci.yml` 验收 |
 | [worker.yml](../../.github/workflows/worker.yml) | 推送 main 的服务相关改动、目标为 main 的 PR 或手动运行。PR 只运行检查作业。main 的部署作业在 `app-service-production` 环境通过 SSH 通知服务器下载本次产物，更新 Node.js 应用与 PostgreSQL Schema |

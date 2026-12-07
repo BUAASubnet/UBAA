@@ -30,7 +30,11 @@ File locateUxSimLibrary() {
     'windows' => 'ubaa_flutter_bridge.dll',
     final other => throw UnsupportedError('不支持的桌面测试平台：$other'),
   };
-  final library = File('${root.path}/target/debug/$fileName');
+  final targetDir = Platform.environment['CARGO_TARGET_DIR'];
+  final baseDir = (targetDir != null && targetDir.isNotEmpty)
+      ? targetDir
+      : '${root.path}/target';
+  final library = File('$baseDir/debug/$fileName');
   if (!library.existsSync()) {
     throw StateError(
       '未找到回环仿真 Rust 动态库：${library.path}\n'

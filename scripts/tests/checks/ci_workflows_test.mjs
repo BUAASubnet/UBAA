@@ -397,3 +397,23 @@ test("Rust 离线结构检查前预取 PR 基线的锁定依赖", () => {
   assert.match(steps[prepare].run, /git archive/);
   assert.equal(steps[prepare].env.UBAA_STRUCTURE_BASE, "${{ github.event.pull_request.base.sha }}");
 });
+
+test("dev 与完整验收均运行真实 FFI 全栈用户体验测试", () => {
+  const devUx = workflow("dev").jobs["ux-e2e"];
+  assert.equal(devUx["runs-on"], "ubuntu-24.04");
+  assert.equal(devUx.needs, "changes");
+  assert.equal(devUx.if, "needs.changes.outputs.rust == 'true' || needs.changes.outputs.flutter == 'true'");
+  assert.equal(devUx.steps.find(step => step.uses === "./.github/actions/rust_cache").with.kind, "ux-e2e");
+  assert.ok(devUx.steps.some(step => step.uses === "./.github/actions/flutter"));
+  stepRunning(devUx.steps, "just flutter-dependencies");
+  stepRunning(devUx.steps, "just ux-e2e");
+
+  const ci = workflow("ci");
+  const ciUx = ci.jobs["ux-e2e"];
+  assert.equal(ciUx["runs-on"], "ubuntu-24.04");
+  assert.equal(ciUx.steps.find(step => step.uses === "./.github/actions/rust_cache").with.kind, "ux-e2e");
+  assert.ok(ciUx.steps.some(step => step.uses === "./.github/actions/flutter"));
+  stepRunning(ciUx.steps, "just flutter-dependencies");
+  stepRunning(ciUx.steps, "just ux-e2e");
+  assert.ok(ci.jobs["main-required"].needs.includes("ux-e2e"));
+});
