@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 export 'package:ubaa_domain/ubaa_domain.dart'
@@ -77,12 +78,39 @@ AgendaTime? recurrenceAt(AgendaOccurrence occurrence) =>
     ? null
     : AgendaTime(rfc3339: occurrence.recurrenceId, timezone: 'Asia/Shanghai');
 
+/// 宿主同步投影给 [AgendaView] 的实时日程服务、状态与学期。
+final class AgendaLiveState {
+  const AgendaLiveState({
+    this.service,
+    this.failure,
+    this.term = '',
+    this.revision = 0,
+  });
+
+  final AgendaService? service;
+  final AgendaFailure? failure;
+  final String term;
+  final int revision;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AgendaLiveState &&
+      identical(other.service, service) &&
+      other.failure == failure &&
+      other.term == term &&
+      other.revision == revision;
+
+  @override
+  int get hashCode => Object.hash(service, failure, term, revision);
+}
+
 /// 本机日程入口所需的服务与状态由宿主一起投影。
 final class AgendaAccess {
   const AgendaAccess({
     this.service,
     this.failure,
     this.term = '',
+    this.liveState,
     this.onChanged,
     this.prepareSync,
     this.ensureSchedule,
@@ -91,6 +119,7 @@ final class AgendaAccess {
   final AgendaService? service;
   final AgendaFailure? failure;
   final String term;
+  final ValueListenable<AgendaLiveState>? liveState;
   final void Function()? onChanged;
   final AgendaSyncPrepare? prepareSync;
   final Future<void> Function()? ensureSchedule;

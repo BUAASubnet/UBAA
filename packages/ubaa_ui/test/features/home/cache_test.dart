@@ -229,6 +229,7 @@ Future<void> mount(
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
   });
 }

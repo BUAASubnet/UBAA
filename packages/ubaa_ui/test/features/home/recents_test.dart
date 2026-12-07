@@ -179,9 +179,7 @@ void main() {
           valueListenable: profile,
           builder: (_, user, _) => ShellFixture(
             user: user,
-            snapshots: {
-              for (final f in FeatureId.values) f: FeatureSnapshot(feature: f),
-            },
+            snapshots: resolvedHomeSnapshots(),
             onLoadRecentFeatures: () async {
               reads++;
               return [FeatureId.grades, FeatureId.exam];

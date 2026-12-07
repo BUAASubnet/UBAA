@@ -209,7 +209,7 @@ class UiShellLayers extends StatelessWidget {
           Expanded(
             key: const ValueKey<String>('feature-pages'),
             child: UiSecondaryRouteLayer(
-              root: rootPane,
+              root: TickerMode(enabled: !secondaryOpen, child: rootPane),
               secondary: ephemeralPane,
               secondaryKey: ephemeralKey,
               persistentSecondary: _buildFeaturePane(context),

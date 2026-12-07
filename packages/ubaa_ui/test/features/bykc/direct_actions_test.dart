@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/features/bykc/detail_view.dart';
+import '../../support/home_shell_harness.dart';
 import '../../support/navigation.dart';
 import '../../support/write_harness.dart';
 
@@ -231,12 +232,7 @@ Future<Scenario> mount(
           return coordinatedShell(
             user: const UserSummary(username: 'synthetic'),
             agenda: agenda,
-            snapshots: {
-              for (final feature in FeatureId.values)
-                feature: feature == FeatureId.bykc
-                    ? state.snapshot
-                    : FeatureSnapshot(feature: feature),
-            },
+            snapshots: resolvedHomeSnapshots({FeatureId.bykc: state.snapshot}),
             onRefresh: () async {},
             onRetryFeature: (_) async {},
             onFeatureQuery: (_, query) async {

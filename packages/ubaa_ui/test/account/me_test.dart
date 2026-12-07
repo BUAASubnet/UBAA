@@ -111,10 +111,7 @@ Widget _app(
     readLibraryLoans: readLibraryLoans,
     onFeatureOpened: onFeatureOpened,
     onLibraryLoanRenew: onLibraryLoanRenew,
-    snapshots: {
-      for (final feature in FeatureId.values)
-        feature: FeatureSnapshot(feature: feature),
-    },
+    snapshots: resolvedHomeSnapshots(),
   ).build(),
 );
 
@@ -620,6 +617,7 @@ void main() {
         home: ShellFixture(
           user: const UserSummary(username: '22001001', displayName: '李测试'),
           initialDestination: UiDestination.me,
+          snapshots: resolvedHomeSnapshots(),
           campusAccountService: _FakeCampusService(),
           readLibraryLoans: ({bool force = false}) async =>
               throw UnimplementedError(),

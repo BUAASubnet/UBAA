@@ -23,6 +23,7 @@ void main() {
           fixture: ShellFixture(
             user: const UserSummary(username: username),
             initialDestination: UiDestination.agenda,
+            snapshots: resolvedHomeSnapshots(),
             agenda: AgendaAccess(service: service, term: ''),
           ),
         ),

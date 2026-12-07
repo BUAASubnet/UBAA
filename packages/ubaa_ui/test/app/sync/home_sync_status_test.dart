@@ -136,19 +136,23 @@ void main() {
       await mount(cache: true, failed: true);
       expect(statusText('部分更新失败'), findsOneWidget);
       await tester.tap(statusText('部分更新失败'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('${FeatureId.exam.title}：更新失败：连接失败'), findsOneWidget);
       await tester.tap(find.text('关闭'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await mount(abandoned: true);
       final staleLabel = '更新于 ${uiFormatSyncTime(old, now: now)}';
       expect(statusText('部分数据使用缓存'), findsNothing);
       await tester.tap(statusText(staleLabel));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('${FeatureId.exam.title}：显示上次数据'), findsOneWidget);
       expect(find.text('${FeatureId.schedule.title}：尚未更新'), findsOneWidget);
       await tester.tap(find.text('关闭'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       await mount(cache: true, failed: true, busy: true);
       expect(statusText('更新中'), findsOneWidget);
       await mount(incomplete: true);
@@ -222,14 +226,16 @@ void main() {
           ).build(),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
       expect(find.text('部分数据未更新完整'), findsNothing);
       await tester.tap(
         find.text(
           '更新于 ${uiFormatSyncTime(now.subtract(const Duration(days: 1)), now: now)}',
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('${FeatureId.exam.title}：显示上次数据'), findsOneWidget);
       expect(find.text('${FeatureId.schedule.title}：更新完成'), findsOneWidget);
       expect(find.text('${FeatureId.ygdk.title}：部分数据未更新完整'), findsOneWidget);
@@ -273,10 +279,12 @@ void main() {
           ).build(),
         ),
       );
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 50));
       expect(find.text('部分数据使用缓存'), findsNothing);
       await tester.tap(find.text('更新于 ${uiFormatSyncTime(now, now: now)}'));
-      await tester.pumpAndSettle();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('${FeatureId.schedule.title}：更新完成'), findsOneWidget);
       expect(find.text('${FeatureId.exam.title}：显示上次数据'), findsOneWidget);
     });

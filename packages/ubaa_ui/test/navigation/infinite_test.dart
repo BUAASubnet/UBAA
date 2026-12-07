@@ -567,10 +567,7 @@ class _HarnessState extends State<_Harness> {
   Widget build(BuildContext context) => ShellFixture(
     readCacheEpoch: epoch,
     businessCacheEpoch: contentEpoch,
-    snapshots: {
-      for (final id in FeatureId.values)
-        id: id == FeatureId.bykc ? snapshot : FeatureSnapshot(feature: id),
-    },
+    snapshots: resolvedHomeSnapshots({FeatureId.bykc: snapshot}),
     onFeatureQuery: read,
   ).build();
 }

@@ -63,10 +63,7 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.reset);
     final fixture = ShellFixture(
-      snapshots: {
-        for (final feature in FeatureId.values)
-          feature: FeatureSnapshot(feature: feature),
-      },
+      snapshots: resolvedHomeSnapshots(),
       placePreferences: const {UiPlaceKeys.homeShortcuts: 'cgyy,grades'},
     );
 
@@ -126,7 +123,10 @@ void main() {
       projected: true,
       schedule: HomeScheduleState(
         date: '2026-11-05',
-        snapshot: FeatureSnapshot(feature: FeatureId.schedule),
+        snapshot: FeatureSnapshot(
+          feature: FeatureId.schedule,
+          status: FeatureLoadStatus.empty,
+        ),
       ),
       week: FeatureResult.failure(
         const UiError(
@@ -135,8 +135,7 @@ void main() {
           message: '合成周次失败',
         ),
       ),
-      sources: {
-        for (final f in FeatureId.values) f: FeatureSnapshot(feature: f),
+      sources: resolvedHomeSnapshots({
         FeatureId.bykc: const FeatureSnapshot(
           feature: FeatureId.bykc,
           status: FeatureLoadStatus.failure,
@@ -155,7 +154,7 @@ void main() {
             message: '打卡失败',
           ),
         ),
-      },
+      }),
       todos: [
         HomeTodo(
           id: 'bykc:1',
@@ -178,7 +177,7 @@ void main() {
       ],
     );
     final fixture = ShellFixture(
-      snapshots: homeState.sources,
+      snapshots: resolvedHomeSnapshots(homeState.sources),
       homeState: homeState,
       onLoadRecentFeatures: () async => [FeatureId.bykc, FeatureId.ygdk],
       healthCloudRead: (_) async => const HealthCloudPage(

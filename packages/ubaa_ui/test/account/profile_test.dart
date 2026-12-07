@@ -26,10 +26,7 @@ void main() {
         theme: UbaaTheme.light(),
         home: ShellFixture(
           user: _profile,
-          snapshots: {
-            for (final feature in FeatureId.values)
-              feature: FeatureSnapshot(feature: feature),
-          },
+          snapshots: resolvedHomeSnapshots(),
           onResetNetworkRouting: () async => resets++,
         ).build(),
       ),
@@ -167,10 +164,7 @@ Future<void> _mount(
         valueListenable: profile,
         builder: (context, user, _) => ShellFixture(
           user: user,
-          snapshots: {
-            for (final feature in FeatureId.values)
-              feature: FeatureSnapshot(feature: feature),
-          },
+          snapshots: resolvedHomeSnapshots(),
           onRefresh: () async => reads.add('refresh'),
           onRetryFeature: (_) async => reads.add('retry'),
           onFeatureQuery: (_, _) async => reads.add('query'),

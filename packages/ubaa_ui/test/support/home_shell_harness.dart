@@ -10,6 +10,14 @@ import 'home_todos.dart';
 Future<void> _ignore() async {}
 Future<void> _ignoreFeature(FeatureId _) async {}
 
+Map<FeatureId, FeatureSnapshot> resolvedHomeSnapshots([
+  Map<FeatureId, FeatureSnapshot> overrides = const {},
+]) => {
+  for (final feature in FeatureId.values)
+    feature: FeatureSnapshot(feature: feature, status: FeatureLoadStatus.empty),
+  ...overrides,
+};
+
 /// 保存场景传入的替身，让独立、首页和写入测试共用一次主壳构造。
 class ShellFixture {
   const ShellFixture({

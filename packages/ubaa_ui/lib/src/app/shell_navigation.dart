@@ -291,49 +291,82 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     );
   }
 
-  Widget _buildAgendaTab() => _courseEntries(
-    widget.details.agenda.term,
-    AgendaView(
-      signedIn: widget.user != null || widget.cache.cacheAccountId != null,
-      service: widget.details.agenda.service,
-      scopeKey: widget.cache.cacheAccountId ?? '',
-      projectionKey: (
-        widget.cache.readCacheEpoch,
-        widget.cache.businessCacheEpoch,
-        widget.reads.agendaEpoch,
+  Widget _buildAgendaTab() {
+    Widget buildWithLive(
+      AgendaLiveState live,
+      FeatureSnapshot? signinSnapshot,
+    ) => _courseEntries(
+      live.term,
+      AgendaView(
+        signedIn: widget.user != null || widget.cache.cacheAccountId != null,
+        service: live.service,
+        scopeKey: widget.cache.cacheAccountId ?? '',
+        projectionKey: (
+          widget.cache.readCacheEpoch,
+          widget.cache.businessCacheEpoch,
+          widget.reads.agendaEpoch,
+          live.revision,
+        ),
+        term: live.term,
+        reminder: featureAudience(FeatureId.ygdk).matches(_accountScope)
+            ? _effectiveReminder ?? const YgdkReminderSettings(enabled: false)
+            : const YgdkReminderSettings(enabled: false),
+        onOpenSchool: _openHomeNavigation,
+        onChanged: widget.details.agenda.onChanged,
+        onSaveFile: widget.details.agenda.saveFile,
+        display: AgendaDisplayOptions(
+          todoRequest: _agendaTodoRequest,
+          initialDate: _takeAgendaDate(),
+          dateRequest: _widgetDateRequest,
+          visible:
+              _selectedIndex == UiDestination.agenda.index &&
+              _openedFeature == null &&
+              _utilityPage == null &&
+              _hubPage == null,
+          agendaClock: widget.home.homeClock,
+        ),
+        school: AgendaSchoolOptions(
+          prepareSync: widget.details.agenda.prepareSync,
+          failure: live.failure,
+          signinSnapshot: signinSnapshot,
+          signinAccess: widget.details.signinAccess,
+          onRefreshSchool: () =>
+              _joinRefresh('home-core', widget.reads.onRefresh),
+          onImportSchedule: _importAgendaSchedule,
+          onEnsureSchedule: widget.session.connecting
+              ? null
+              : widget.details.agenda.ensureSchedule,
+        ),
       ),
-      term: widget.details.agenda.term,
-      reminder: featureAudience(FeatureId.ygdk).matches(_accountScope)
-          ? _effectiveReminder ?? const YgdkReminderSettings(enabled: false)
-          : const YgdkReminderSettings(enabled: false),
-      onOpenSchool: _openHomeNavigation,
-      onChanged: widget.details.agenda.onChanged,
-      onSaveFile: widget.details.agenda.saveFile,
-      display: AgendaDisplayOptions(
-        todoRequest: _agendaTodoRequest,
-        initialDate: _takeAgendaDate(),
-        dateRequest: _widgetDateRequest,
-        visible:
-            _selectedIndex == UiDestination.agenda.index &&
-            _openedFeature == null &&
-            _utilityPage == null &&
-            _hubPage == null,
-        agendaClock: widget.home.homeClock,
-      ),
-      school: AgendaSchoolOptions(
-        prepareSync: widget.details.agenda.prepareSync,
-        failure: widget.details.agenda.failure,
-        signinSnapshot: widget.reads.snapshots[FeatureId.signin],
-        signinAccess: widget.details.signinAccess,
-        onRefreshSchool: () =>
-            _joinRefresh('home-core', widget.reads.onRefresh),
-        onImportSchedule: _importAgendaSchedule,
-        onEnsureSchedule: widget.session.connecting
-            ? null
-            : widget.details.agenda.ensureSchedule,
-      ),
-    ),
-  );
+    );
+
+    Widget wrapSignin(AgendaLiveState live) {
+      final signinListenable =
+          widget.reads.snapshotListenables[FeatureId.signin];
+      if (signinListenable == null) {
+        return buildWithLive(live, widget.reads.snapshots[FeatureId.signin]);
+      }
+      return ValueListenableBuilder<FeatureSnapshot>(
+        valueListenable: signinListenable,
+        builder: (_, signinSnapshot, _) => buildWithLive(live, signinSnapshot),
+      );
+    }
+
+    final liveListenable = widget.details.agenda.liveState;
+    if (liveListenable == null) {
+      return wrapSignin(
+        AgendaLiveState(
+          service: widget.details.agenda.service,
+          failure: widget.details.agenda.failure,
+          term: widget.details.agenda.term,
+        ),
+      );
+    }
+    return ValueListenableBuilder<AgendaLiveState>(
+      valueListenable: liveListenable,
+      builder: (_, live, _) => wrapSignin(live),
+    );
+  }
 
   Widget _buildTabPage(BuildContext context, int index) => switch (index) {
     0 => _buildHomeTab(context),
