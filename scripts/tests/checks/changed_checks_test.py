@@ -171,6 +171,7 @@ class ChangedChecksTest(unittest.TestCase):
              'ubaa_ui', 'ubaa_bindings', 'ubaa_host', 'ubaa_flutter', 'ubaa_test_support'],
             ['just', 'integration-test'],
             ['env', 'CARGO_INCREMENTAL=0', 'CARGO_BUILD_JOBS=1', 'just', 'flutter-codegen-check'],
+            ['just', 'ux-e2e'],
         ]
         for paths, extras in [((), []), (('docs/site/index.md',), [['npm', 'run', 'docs:build']])]:
             with self.subTest(paths=paths):
@@ -554,6 +555,18 @@ class RustManifestTierTest(unittest.TestCase):
                 plan = gates.select_checks(ROOT, [path])
                 self.assertIn('ubaa_flutter', plan['packages'])
                 self.assertIn(['just', 'ux-e2e'], gates.commands(plan))
+
+    def test_v2_network_and_store_paths_use_l1_plus(self):
+        for path in ('crates/ubaa_core/src/transport/hub.rs',
+                     'crates/ubaa_core/src/routing/engine.rs',
+                     'crates/ubaa_core/src/repository/mod.rs',
+                     'crates/ubaa_core/src/facade/command_executor.rs',
+                     'packages/ubaa_app/lib/src/session/app_session.dart',
+                     'packages/ubaa_app/lib/src/store/resource_store.dart'):
+            with self.subTest(path=path):
+                plan = gates.select_checks(ROOT, [path])
+                self.assertFalse(plan['full'])
+                self.assertTrue(plan['risk'])
 
 
 if __name__ == '__main__':

@@ -13,6 +13,7 @@ final class SimRecordedRequest {
     required this.kind,
     required this.method,
     required this.url,
+    this.unwrappedUrl,
     required this.headers,
     required this.bodyBytes,
   });
@@ -21,6 +22,7 @@ final class SimRecordedRequest {
   final String kind;
   final String method;
   final String url;
+  final String? unwrappedUrl;
   final Map<String, String> headers;
   final List<int> bodyBytes;
 
@@ -226,6 +228,7 @@ final class SimCampusServer {
       kind: (json['kind'] ?? 'execute').toString(),
       method: (json['method'] ?? 'GET').toString(),
       url: (json['url'] ?? '').toString(),
+      unwrappedUrl: json['unwrapped_url']?.toString(),
       headers: headers,
       bodyBytes: base64Decode((json['body_base64'] ?? '').toString()),
     );

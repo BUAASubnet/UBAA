@@ -179,12 +179,13 @@ SECURE_STORAGE = (
 )
 PROTOCOL = tuple(CORE + path for path in (
     'auth/', 'session/', 'connection/', 'connection.rs', 'connection_codec.rs', 'config.rs',
+    'transport/', 'routing/', 'events.rs',
     'internal/route_state/', 'internal/runtime.rs', 'internal/runtime/main_session.rs',
     'internal/runtime/bearer.rs', 'internal/runtime/school_gate.rs', 'internal/runtime/request_batch.rs',
     'ports/reqwest_transport.rs', 'upstream/mod.rs', 'upstream/interactive_auth.rs',
     'facade/auth.rs', 'facade/auth/', 'facade/interactive_auth/', 'facade/required_recovery/',
-    'facade/routing.rs', 'facade/routing/', 'facade/write/', 'facade/read/write_readback.rs',
-    'facade/agenda_sync/remote.rs',
+    'facade/routing.rs', 'facade/routing/', 'facade/write/', 'facade/command_executor.rs',
+    'facade/read/write_readback.rs', 'facade/agenda_sync/remote.rs',
 ))
 FFI = (
     BRIDGE_SRC + 'api/', BRIDGE_SRC + 'api.rs', BRIDGE_SRC + 'lib.rs', BRIDGE_SRC + 'android_tls.rs',
@@ -195,7 +196,7 @@ FFI = (
 HIGH_RISK = (
     *PROTOCOL, *SECURE_STORAGE, *FFI,
     *(CORE + path for path in (
-        'error/', 'cache/files.rs', 'cache/mod.rs', 'cache/store.rs', 'cache/store/', 'cache/profile/mod.rs',
+        'error/', 'repository/', 'cache/files.rs', 'cache/mod.rs', 'cache/store.rs', 'cache/store/', 'cache/profile/mod.rs',
         'internal/sqlite.rs', 'agenda/operations.rs', 'agenda/sqlite.rs', 'agenda/store.rs', 'agenda/sync/',
         'app_service/privacy.rs', 'app_service/queue.rs', 'app_service/sqlite.rs', 'app_service/upload.rs',
         'ports/reqwest_object.rs', 'features/libbook/service.rs', 'features/libbook/crypto.rs',
@@ -213,6 +214,10 @@ HIGH_RISK = (
         'facade/bhpan/upload.rs', 'facade/bhpan/versions.rs', 'facade/bhpan/download_file.rs',
     )),
     *(APP_LIB + path for path in (
+        'session/', 'store/',
+        'bridge/live_bridge_adapter.dart', 'bridge/live_bridge_reads.dart',
+        'bridge/live_bridge_dynamic_reads.dart', 'bridge/live_bridge_writes.dart',
+        'bridge/live_bridge_interactive_login.dart',
         'bridge/auth/', 'bridge/write/', 'bridge/cache/account.dart', 'controller/recovery/',
         'controller/session/', 'controller/reads/session.dart', 'controller/write/', 'write/',
         'contracts/interactive_auth.dart', 'contracts/recovery.dart', 'contracts/session_recovery.dart',
@@ -552,7 +557,7 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
             'app_service_content': checks['app_service_content'] or full,
             'packages': [name for name in PACKAGES if name in selected],
             'extra': ([CODEGEN] if codegen or full else [])
-                     + ([['just', 'ux-e2e']] if ux_e2e else [])
+                     + ([['just', 'ux-e2e']] if ux_e2e or full else [])
                      + ([['npm', 'run', 'docs:build']] if site else []),
             'notes': sorted(notes)}
 

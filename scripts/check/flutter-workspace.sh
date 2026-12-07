@@ -53,7 +53,7 @@ fi
 
 format_targets=()
 for package_dir in "${packages[@]}"; do
-  for candidate in lib test integration_test test_ux; do
+  for candidate in lib test integration_test test_ux store; do
     if [[ -d "$package_dir/$candidate" ]]; then
       format_targets+=("$package_dir/$candidate")
     fi

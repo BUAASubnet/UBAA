@@ -90,6 +90,20 @@ final class SimCampusRoutes {
         finalUrl: req.url,
       );
     }
+    if (req.unwrappedUrl case final unwrapped? when unwrapped.isNotEmpty) {
+      final innerUri = Uri.tryParse(unwrapped);
+      if (innerUri != null && innerUri.host.toLowerCase() != 'd.buaa.edu.cn') {
+        final innerReq = SimRecordedRequest(
+          route: req.route,
+          kind: req.kind,
+          method: req.method,
+          url: unwrapped,
+          headers: req.headers,
+          bodyBytes: req.bodyBytes,
+        );
+        return dispatch(innerReq);
+      }
+    }
     return SimHttpReply.text('{"code":"0","datas":[]}', finalUrl: req.url);
   }
 

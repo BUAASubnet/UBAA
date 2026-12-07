@@ -156,8 +156,15 @@ final class RealStackTestEnv {
   Future<void> dispose() async {
     appServiceHandle.dispose();
     await server.close();
-    if (configDir.existsSync()) {
-      await configDir.delete(recursive: true);
+    for (var attempt = 0; attempt < 5; attempt++) {
+      if (!configDir.existsSync()) break;
+      try {
+        await configDir.delete(recursive: true);
+        break;
+      } on FileSystemException {
+        if (attempt == 4) break;
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+      }
     }
   }
 }
