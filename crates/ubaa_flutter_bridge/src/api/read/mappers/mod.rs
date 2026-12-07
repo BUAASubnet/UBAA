@@ -27,7 +27,6 @@ mod cgyy;
 pub(super) use cgyy::map_cgyy_lock_code;
 pub(crate) use cgyy::{
     map_cgyy_day_info, map_cgyy_order, map_cgyy_orders, map_cgyy_purpose_types, map_cgyy_sites,
-    map_cgyy_time_slot,
 };
 
 // 转换函数保持显式字段清单；禁止使用 serde/json 反射把 Core DTO 整体透传。
@@ -711,32 +710,6 @@ pub(crate) fn cached_ygdk(v: domain::CachedYgdkOverview) -> BridgeCachedYgdkOver
                 sort: item.sort,
             })
             .collect(),
-    }
-}
-
-pub(crate) fn map_cached_ygdk_records(v: domain::CachedYgdkRecordsPage) -> BridgeYgdkRecordsPage {
-    BridgeYgdkRecordsPage {
-        content: v
-            .content
-            .into_iter()
-            .map(|r| BridgeYgdkRecord {
-                record_id: r.record_id,
-                item_id: r.item_id,
-                item_name: r.item_name,
-                start_time: r.start_time,
-                end_time: r.end_time,
-                place: r.place,
-                image_count: r.image_count,
-                is_open: r.is_open,
-                state: r.state,
-                created_at: r.created_at,
-                created_at_label: r.created_at_label,
-            })
-            .collect(),
-        total: v.total,
-        page: v.page,
-        size: v.size,
-        has_more: v.has_more,
     }
 }
 

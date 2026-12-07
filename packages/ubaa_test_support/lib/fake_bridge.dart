@@ -13,6 +13,7 @@ BootstrapData sampleBootstrapData({
   String accountId = 'fixture-user',
   String? displayName = '测试同学',
   int mutationSeq = 1,
+  int agendaChangeFingerprint = 0,
   int accountEpoch = 1,
   DateTime? fetchedAt,
   List<FeatureDetail> todayDetails = const <FeatureDetail>[
@@ -50,6 +51,7 @@ BootstrapData sampleBootstrapData({
       fetchedAt: ts,
     ),
     mutationSeq: mutationSeq,
+    agendaChangeFingerprint: agendaChangeFingerprint,
     accountEpoch: accountEpoch,
     fetchedAt: ts,
   );
@@ -236,6 +238,10 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
 
   bool savedSession = false;
   int mutationSeq = 1;
+  int agendaChangeFingerprint = 0;
+  final localImportedSchedules = <String, List<CourseHubWeek>>{};
+  final remoteImportedSchedules = <String, List<CourseHubWeek>>{};
+  final importedScheduleRequests = <String>[];
   int disposeCalls = 0;
   int logoutCalls = 0;
   int resetNetworkRoutingCalls = 0;
@@ -338,6 +344,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
         sampleBootstrapData(
           accountId: expectedIdentity,
           mutationSeq: mutationSeq,
+          agendaChangeFingerprint: agendaChangeFingerprint,
         );
   }
 
@@ -364,9 +371,12 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   }
 
   @override
-  Future<int> checkMutationSeq() async {
+  Future<StorageWatermark> checkStorageWatermark() async {
     checkMutationSeqCalls++;
-    return mutationSeq;
+    return StorageWatermark(
+      cacheMutationSeq: mutationSeq,
+      agendaChangeFingerprint: agendaChangeFingerprint,
+    );
   }
 
   @override
@@ -418,14 +428,18 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   }
 
   @override
-  Future<Object?> readLocalCoreSlot(CoreSlotId id) async {
+  Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) async {
     localReadCoreSlots.add(id);
+    if (id == CoreSlotId.importedSchedule && scopeKey != null) {
+      return localImportedSchedules[scopeKey];
+    }
     return localCoreData[id];
   }
 
   @override
   Future<Object?> fetchCoreSlot(
     CoreSlotId id, {
+    String? scopeKey,
     bool forceRefresh = false,
     RequestCancellation? cancellation,
   }) async {
@@ -434,6 +448,10 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     if (cancellation?.isCancelled == true) return null;
     if (onFetchCoreSlot != null) {
       return onFetchCoreSlot!(id, forceRefresh, cancellation);
+    }
+    if (id == CoreSlotId.importedSchedule && scopeKey != null) {
+      importedScheduleRequests.add(scopeKey);
+      return remoteImportedSchedules[scopeKey];
     }
     if (remoteCoreData.containsKey(id)) return remoteCoreData[id];
     return _defaultCoreValue(id);
@@ -528,7 +546,7 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       _runWrite(WriteOperation.libbookCancelBooking);
 
   @override
-  Future<ActionResult> libraryLoanRenew(String loanId) =>
+  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
       _runWrite(WriteOperation.libraryLoanRenew);
 
   @override
@@ -736,11 +754,6 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   Future<CgyyLockDisplaySession> openCgyyLockDisplay() async =>
       _FakeCgyyLockDisplaySession();
-
-  @override
-  void setImportedScheduleTerm(String? term) {
-    importedScheduleTermOverride = term;
-  }
 }
 
 final class _FakeCgyyLockDisplaySession implements CgyyLockDisplaySession {

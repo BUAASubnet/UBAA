@@ -4,6 +4,7 @@ mod required_recovery;
 pub use crate::domain::{
     RequiredRecoveryControl, RequiredRecoveryInterruption, RequiredRecoveryOperation,
 };
+pub use crate::repository::scanners::judge::JudgeScanOutcome;
 #[path = "auth/verified_identity.rs"]
 mod verified_identity;
 pub use verified_identity::VerifiedLoginIdentity;

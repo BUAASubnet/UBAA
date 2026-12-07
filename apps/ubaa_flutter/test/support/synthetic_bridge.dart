@@ -279,7 +279,8 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
   Future<void> resetNetworkRouting() => _delegate.resetNetworkRouting();
 
   @override
-  Future<int> checkMutationSeq() => _delegate.checkMutationSeq();
+  Future<StorageWatermark> checkStorageWatermark() =>
+      _delegate.checkStorageWatermark();
 
   @override
   Future<void> bindSharedAccount(
@@ -323,11 +324,13 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       _delegate.setCampusPreference(preference);
 
   @override
-  Future<Object?> readLocalCoreSlot(CoreSlotId id) => fetchCoreSlot(id);
+  Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) =>
+      fetchCoreSlot(id);
 
   @override
   Future<Object?> fetchCoreSlot(
     CoreSlotId id, {
+    String? scopeKey,
     bool forceRefresh = false,
     RequestCancellation? cancellation,
   }) => _fetchCore(id);
@@ -631,15 +634,6 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       ),
     ),
     LibraryLoansKey() => _backend.loadLibraryLoans(),
-    BhpanDirKey(:final dirId, :final page, :final size) =>
-      _delegate.fetchDynamicSlot(
-        BhpanDirKey(dirId: dirId, page: page, size: size),
-        forceRefresh: forceRefresh,
-      ),
-    CloudPrintKey(:final scans) => _delegate.fetchDynamicSlot(
-      CloudPrintKey(scans: scans),
-      forceRefresh: forceRefresh,
-    ),
     CgyySitesKey(:final hangzhou) => _backend.loadFeatureQuery(
       hangzhou ? FeatureId.hangzhouCgyy : FeatureId.cgyy,
       const FeatureQuery(view: FeatureQueryView.summary),
@@ -708,8 +702,8 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       _backend.handleLibbookCancelBooking(action);
 
   @override
-  Future<ActionResult> libraryLoanRenew(String loanId) =>
-      _backend.handleLibraryLoanRenew(loanId);
+  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
+      _backend.handleLibraryLoanRenew(request.loanId);
 
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) =>
@@ -856,8 +850,4 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
   @override
   Future<CgyyLockDisplaySession> openCgyyLockDisplay() =>
       _delegate.openCgyyLockDisplay();
-
-  @override
-  void setImportedScheduleTerm(String? term) =>
-      _delegate.setImportedScheduleTerm(term);
 }

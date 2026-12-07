@@ -10,6 +10,7 @@ import 'support/mapping.dart';
 AppBridgeEvent mapBridgeEvent(BridgeEvent event) => switch (event.kind) {
   BridgeEventKind.resourceUpdated => ResourceUpdatedEvent(
     resource: event.resource ?? '',
+    scopeKey: event.scopeKey,
     mutationSeq: event.mutationSeq?.toInt() ?? 0,
     batchFinal: event.batchFinal ?? true,
   ),
@@ -96,6 +97,9 @@ BootstrapData mapBootstrapSnapshot(
     displayProfile: display,
     campusProfile: campus,
     mutationSeq: snapshot.mutationSeq.toInt(),
+    agendaChangeFingerprint: snapshot.agendaChangeFingerprint
+        .toSigned(64)
+        .toInt(),
     accountEpoch: snapshot.accountEpoch.toInt(),
     fetchedAt: persistedAt,
   );
@@ -254,7 +258,8 @@ ActionResult mapBridgeActionResult(
 EvaluationBatchResult _mapEvaluationBatch(BridgeEvaluationBatchResult raw) =>
     EvaluationBatchResult(
       success: raw.success,
-      outcomeUnknown: false,
+      outcomeUnknown: raw.outcomeUnknown,
+      stoppedForUpdate: raw.stoppedForUpdate,
       items: List<EvaluationCourseResult>.unmodifiable(
         raw.items.map(
           (item) => EvaluationCourseResult(
@@ -270,6 +275,8 @@ EvaluationBatchResult _mapEvaluationBatch(BridgeEvaluationBatchResult raw) =>
                 EvaluationCourseOutcome.success,
               BridgeEvaluationCourseOutcome.failure =>
                 EvaluationCourseOutcome.failure,
+              BridgeEvaluationCourseOutcome.outcomeUnknown =>
+                EvaluationCourseOutcome.outcomeUnknown,
               BridgeEvaluationCourseOutcome.unattempted =>
                 EvaluationCourseOutcome.unattempted,
             },

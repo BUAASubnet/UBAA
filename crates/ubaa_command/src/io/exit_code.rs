@@ -43,9 +43,11 @@ pub(crate) fn safe_error_exit_code(error: &SafeError) -> i32 {
         | "invalid_credentials"
         | "password_risk_confirmation_failed"
         | "permission_denied" => ExitCode::Authentication as i32,
-        "network_error" | "timeout" | "upstream_unavailable" | "business_unavailable" => {
-            ExitCode::Network as i32
-        }
+        "network_error"
+        | "timeout"
+        | "upstream_unavailable"
+        | "business_unavailable"
+        | "outcome_unknown" => ExitCode::Network as i32,
         "unsupported" | "business_rejected" | "upstream_changed" | "parse_error" => {
             ExitCode::Upstream as i32
         }

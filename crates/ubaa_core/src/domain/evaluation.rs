@@ -94,4 +94,6 @@ pub struct EvaluationBatchResult {
     pub items: Vec<EvaluationCourseResult>,
     pub success: bool,
     pub outcome_unknown: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interruption: Option<crate::error::UbaaError>,
 }

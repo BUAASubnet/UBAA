@@ -22,7 +22,7 @@ pub(crate) use mappers::{
 };
 
 /// FRB 合同版本。
-pub const BRIDGE_CONTRACT_VERSION: u32 = 104;
+pub const BRIDGE_CONTRACT_VERSION: u32 = 105;
 
 /// Core 与 bridge 共用的机器错误码。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -199,7 +199,15 @@ pub struct BridgeBootstrapSnapshot {
     pub display_profile: Option<BridgeUserProfile>,
     pub campus_profile: Option<super::campus::BridgePortalProfile>,
     pub mutation_seq: u64,
+    pub agenda_change_fingerprint: u64,
     pub account_epoch: u64,
+}
+
+/// 业务缓存与本地日程独立变更水位。
+#[derive(Debug)]
+pub struct BridgeStorageWatermark {
+    pub cache_mutation_seq: u64,
+    pub agenda_change_fingerprint: u64,
 }
 
 /// 账号启动结果，携带已绑定仓储的客户端与离线快照。
@@ -223,6 +231,7 @@ pub enum BridgeEventKind {
 pub struct BridgeEvent {
     pub kind: BridgeEventKind,
     pub resource: Option<String>,
+    pub scope_key: Option<String>,
     pub mutation_seq: Option<u64>,
     pub batch_final: Option<bool>,
     pub request_id: Option<String>,
@@ -487,15 +496,18 @@ impl BridgeClient {
         Ok(())
     }
 
-    /// 读取当前账号 SQLite `control.mutation_seq`，供前台切回时同步跨进程 CLI 写入。
+    /// 读取当前账号业务缓存与日程双水位，供前台切回时同步跨进程 CLI 写入。
     ///
     /// # Errors
     /// 客户端已销毁、未绑定仓储或账号已失效时返回稳定错误。
-    pub async fn check_mutation_seq(&self) -> Result<u64, BridgeError> {
+    pub async fn check_storage_watermark(&self) -> Result<BridgeStorageWatermark, BridgeError> {
         let client = self.current_client()?;
         let event_pump = Arc::clone(&self.event_pump);
-        super::cache::local_task(move || match client.check_mutation_seq() {
-            Ok(seq) => Ok(seq),
+        super::cache::local_task(move || match client.storage_watermark() {
+            Ok(watermark) => Ok(BridgeStorageWatermark {
+                cache_mutation_seq: watermark.cache_mutation_seq,
+                agenda_change_fingerprint: watermark.agenda_change_fingerprint,
+            }),
             Err(error @ (CacheError::Inactive | CacheError::Superseded)) => {
                 event_pump.emit_local(BridgeEvent::account_invalidated(match error {
                     CacheError::Inactive => "account_inactive".to_owned(),
@@ -824,7 +836,10 @@ impl BridgeError {
                 BridgeErrorCode::ClientDisposed
             } else if error.is_captcha_required() {
                 BridgeErrorCode::CaptchaRequired
-            } else if error.is_shared_account_conflict() || error.is_session_conflict() {
+            } else if error.is_shared_account_conflict()
+                || error.is_session_conflict()
+                || error.diagnostic().reason.as_deref() == Some("library_renew_changed")
+            {
                 BridgeErrorCode::OperationConflict
             } else {
                 error.code.into()

@@ -95,7 +95,7 @@ fn 记录读取在项目响应期间代次变化后重新完整读取权威() {
         .enable_all()
         .build()
         .unwrap()
-        .block_on(get_records(&mut runtime, 1, 20))
+        .block_on(get_records(&mut runtime, 1, 20, None))
         .expect("只读链可从新代次完整重取后继续");
 
     assert_eq!(page.content.len(), 0);

@@ -146,7 +146,7 @@ final class _ParityClient implements BridgeSessionClient {
   }
 
   @override
-  Future<Object?> readLocalCoreSlot(CoreSlotId id) async {
+  Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) async {
     localCoreReads.add(id);
     if (id == CoreSlotId.exams) {
       return const FeatureResult.success(
@@ -154,12 +154,13 @@ final class _ParityClient implements BridgeSessionClient {
         details: [FeatureDetail(title: '高等数学')],
       );
     }
-    return _inner.readLocalCoreSlot(id);
+    return _inner.readLocalCoreSlot(id, scopeKey: scopeKey);
   }
 
   @override
   Future<Object?> fetchCoreSlot(
     CoreSlotId id, {
+    String? scopeKey,
     bool forceRefresh = false,
     RequestCancellation? cancellation,
   }) async {
@@ -172,6 +173,7 @@ final class _ParityClient implements BridgeSessionClient {
     }
     return _inner.fetchCoreSlot(
       id,
+      scopeKey: scopeKey,
       forceRefresh: forceRefresh,
       cancellation: cancellation,
     );

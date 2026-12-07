@@ -9,7 +9,7 @@ use crate::domain::{
     EvaluationBatchResult, EvaluationCourseOutcome, EvaluationCourseResult,
     EvaluationSubmitCoursesRequest, EvaluationSubmitPreflight, EvaluationSubmitTarget,
 };
-use crate::error::{ErrorCode, Result};
+use crate::error::{ErrorCode, Result, UbaaError};
 use crate::ports::{HttpRequest, HttpResponse};
 use crate::runtime::ClientRuntime;
 
@@ -80,6 +80,7 @@ pub(crate) async fn submit_courses(
     let snapshot = read_authority(runtime, true).await?;
     let mut items = Vec::with_capacity(request.targets.len());
     let mut stop_message = None;
+    let mut interruption = None;
 
     for target in &request.targets {
         if let Some(message) = stop_message {
@@ -102,6 +103,7 @@ pub(crate) async fn submit_courses(
         let authority = authority.clone();
         let outcome = match submit_one_course(runtime, &authority).await {
             Err(error) if error.is_campus_network_required() => {
+                interruption = Some(error.clone());
                 let outcome = if error.code == ErrorCode::OutcomeUnknown {
                     stop_message = Some("前序课程结果未知且服务仅限校园网访问，本课程未尝试");
                     EvaluationCourseOutcome::OutcomeUnknown
@@ -121,6 +123,7 @@ pub(crate) async fn submit_courses(
             Err(error) if error.code == ErrorCode::UpdateRequired && runtime.has_sent_write() => {
                 // 已发出的课程结果仍需交付；剩余课程未尝试，不可自动重放。
                 let message = "请先更新客户端，本课程未尝试";
+                interruption = Some(error);
                 stop_message = Some(message);
                 items.push(unattempted(target, Some(course_name), message));
                 continue;
@@ -129,13 +132,16 @@ pub(crate) async fn submit_courses(
                 if matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
                     && runtime.has_sent_write() =>
             {
-                // M1 post-POST transport/timeout failure returns real failure and stops remaining batch.
+                interruption = Some(error);
                 stop_message = Some("前序课程请求网络异常，本课程未尝试");
                 EvaluationCourseOutcome::Failure
             }
             outcome => outcome?,
         };
         if outcome == EvaluationCourseOutcome::OutcomeUnknown {
+            interruption = Some(UbaaError::outcome_unknown(
+                "评教提交结果未知，请刷新课程后核对",
+            ));
             stop_message = Some("前序课程结果未知，本课程未尝试");
         }
         items.push(course_result(target, Some(course_name), outcome));
@@ -151,6 +157,7 @@ pub(crate) async fn submit_courses(
         items,
         success,
         outcome_unknown,
+        interruption,
     })
 }
 

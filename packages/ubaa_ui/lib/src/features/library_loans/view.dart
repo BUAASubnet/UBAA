@@ -89,14 +89,14 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
     await _load();
   }
 
-  Future<void> _renew(String loanId) async {
+  Future<void> _renew(LibraryLoan loan) async {
     final renew = widget.renew;
     if (renew == null || _renewing != null) return;
     final readerRevision = _readerRevision;
-    setState(() => _renewing = loanId);
+    setState(() => _renewing = loan.id);
     ActionResult? result;
     try {
-      result = await renew(loanId);
+      result = await renew(LibraryLoanRenewRequest.fromLoan(loan));
     } finally {
       if (mounted && readerRevision == _readerRevision) {
         setState(() => _renewing = null);
@@ -181,7 +181,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
                         widget.renew != null &&
                         _renewing == null &&
                         (loan.canRenewTimes ?? 0) > 0,
-                    onRenew: () => _renew(loan.id),
+                    onRenew: () => _renew(loan),
                   );
                 },
               ),

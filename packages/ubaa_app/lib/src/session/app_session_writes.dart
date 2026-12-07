@@ -28,7 +28,11 @@ mixin AppSessionWrites {
     if (res.success) {
       markMutationCommitted();
       unawaited(
-        writeStore.refreshCoreSlot(CoreSlotId.bykcChosen, userInitiated: false),
+        writeStore.refreshCoreSlot(
+          CoreSlotId.bykcChosen,
+          supersedeInFlight: true,
+          userInitiated: false,
+        ),
       );
       writeStore.invalidateDynamicMatching('bykc');
     }
@@ -41,7 +45,11 @@ mixin AppSessionWrites {
     if (res.success) {
       markMutationCommitted();
       unawaited(
-        writeStore.refreshCoreSlot(CoreSlotId.bykcChosen, userInitiated: false),
+        writeStore.refreshCoreSlot(
+          CoreSlotId.bykcChosen,
+          supersedeInFlight: true,
+          userInitiated: false,
+        ),
       );
       writeStore.invalidateDynamicMatching('bykc');
     }
@@ -63,7 +71,11 @@ mixin AppSessionWrites {
     if (res.success) {
       markMutationCommitted();
       unawaited(
-        writeStore.refreshCoreSlot(CoreSlotId.bykcChosen, userInitiated: false),
+        writeStore.refreshCoreSlot(
+          CoreSlotId.bykcChosen,
+          supersedeInFlight: true,
+          userInitiated: false,
+        ),
       );
       writeStore.invalidateDynamicMatching('bykc');
     }
@@ -91,13 +103,14 @@ mixin AppSessionWrites {
     return res;
   }
 
-  Future<ActionResult> libraryLoanRenew(String loanId) async {
-    final res = await requireActiveWriteClient().libraryLoanRenew(loanId);
+  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) async {
+    final res = await requireActiveWriteClient().libraryLoanRenew(request);
     if (res.success) {
       markMutationCommitted();
       unawaited(
         writeStore.refreshCoreSlot(
           CoreSlotId.campusMetrics,
+          supersedeInFlight: true,
           userInitiated: false,
         ),
       );
@@ -115,6 +128,7 @@ mixin AppSessionWrites {
   Future<bool> checkSigninSigned(String courseId) async {
     await writeStore.refreshCoreSlot(
       CoreSlotId.signinToday,
+      supersedeInFlight: true,
       userInitiated: true,
       forceRefresh: true,
     );
@@ -137,19 +151,14 @@ mixin AppSessionWrites {
       requireActiveWriteClient().openCgyyLockDisplay();
 
   Future<void> importScheduleTerm(String termCode) async {
-    final client = requireActiveWriteClient();
-    client.setImportedScheduleTerm(termCode);
-    try {
-      await writeStore.refreshCoreSlot(
-        CoreSlotId.importedSchedule,
-        userInitiated: true,
-        forceRefresh: true,
-      );
-      final slot = writeStore.importedSchedule.value;
-      if (slot.issue != null) throw slot.issue!;
-    } finally {
-      client.setImportedScheduleTerm(null);
-    }
+    requireActiveWriteClient();
+    await writeStore.refreshCoreSlot(
+      CoreSlotId.importedSchedule,
+      scopeKey: termCode.trim(),
+      supersedeInFlight: true,
+    );
+    final slot = writeStore.importedSchedule.value;
+    if (slot.issue != null) throw slot.issue!;
   }
 
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) async {
@@ -159,7 +168,11 @@ mixin AppSessionWrites {
     if (res.success) {
       markMutationCommitted();
       unawaited(
-        writeStore.refreshCoreSlot(CoreSlotId.ygdk, userInitiated: false),
+        writeStore.refreshCoreSlot(
+          CoreSlotId.ygdk,
+          supersedeInFlight: true,
+          userInitiated: false,
+        ),
       );
       writeStore.invalidateDynamicMatching('ygdk');
     }
@@ -173,7 +186,11 @@ mixin AppSessionWrites {
     if (res.success) {
       markMutationCommitted();
       unawaited(
-        writeStore.refreshCoreSlot(CoreSlotId.cgyyOrders, userInitiated: false),
+        writeStore.refreshCoreSlot(
+          CoreSlotId.cgyyOrders,
+          supersedeInFlight: true,
+          userInitiated: false,
+        ),
       );
       writeStore.invalidateDynamicMatching('cgyy');
     }
@@ -190,7 +207,11 @@ mixin AppSessionWrites {
     if (res.success) {
       markMutationCommitted();
       unawaited(
-        writeStore.refreshCoreSlot(CoreSlotId.cgyyOrders, userInitiated: false),
+        writeStore.refreshCoreSlot(
+          CoreSlotId.cgyyOrders,
+          supersedeInFlight: true,
+          userInitiated: false,
+        ),
       );
       writeStore.invalidateDynamicMatching('cgyy');
     }
@@ -240,7 +261,11 @@ mixin AppSessionWrites {
     if (res.success) {
       markMutationCommitted();
       unawaited(
-        writeStore.refreshCoreSlot(CoreSlotId.evaluation, userInitiated: false),
+        writeStore.refreshCoreSlot(
+          CoreSlotId.evaluation,
+          supersedeInFlight: true,
+          userInitiated: false,
+        ),
       );
     }
     return res;
@@ -261,6 +286,7 @@ mixin AppSessionWrites {
       unawaited(
         writeStore.refreshCoreSlot(
           CoreSlotId.spocAssignments,
+          supersedeInFlight: true,
           userInitiated: false,
         ),
       );

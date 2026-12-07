@@ -238,14 +238,22 @@ class BridgeCgyySubmitReservationRequest {
 class BridgeEvaluationBatchResult {
   final List<BridgeEvaluationCourseResult> items;
   final bool success;
+  final bool outcomeUnknown;
+  final bool stoppedForUpdate;
 
   const BridgeEvaluationBatchResult({
     required this.items,
     required this.success,
+    required this.outcomeUnknown,
+    required this.stoppedForUpdate,
   });
 
   @override
-  int get hashCode => items.hashCode ^ success.hashCode;
+  int get hashCode =>
+      items.hashCode ^
+      success.hashCode ^
+      outcomeUnknown.hashCode ^
+      stoppedForUpdate.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -253,10 +261,17 @@ class BridgeEvaluationBatchResult {
       other is BridgeEvaluationBatchResult &&
           runtimeType == other.runtimeType &&
           items == other.items &&
-          success == other.success;
+          success == other.success &&
+          outcomeUnknown == other.outcomeUnknown &&
+          stoppedForUpdate == other.stoppedForUpdate;
 }
 
-enum BridgeEvaluationCourseOutcome { success, failure, unattempted }
+enum BridgeEvaluationCourseOutcome {
+  success,
+  failure,
+  outcomeUnknown,
+  unattempted,
+}
 
 class BridgeEvaluationCourseResult {
   final BridgeEvaluationSubmitTarget target;
@@ -471,18 +486,33 @@ class BridgeLibbookReserveRequest {
 
 class BridgeLibraryLoanRenewRequest {
   final String loanId;
+  final String? dueDate;
+  final int? renewTimes;
+  final int? canRenewTimes;
 
-  const BridgeLibraryLoanRenewRequest({required this.loanId});
+  const BridgeLibraryLoanRenewRequest({
+    required this.loanId,
+    this.dueDate,
+    this.renewTimes,
+    this.canRenewTimes,
+  });
 
   @override
-  int get hashCode => loanId.hashCode;
+  int get hashCode =>
+      loanId.hashCode ^
+      dueDate.hashCode ^
+      renewTimes.hashCode ^
+      canRenewTimes.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeLibraryLoanRenewRequest &&
           runtimeType == other.runtimeType &&
-          loanId == other.loanId;
+          loanId == other.loanId &&
+          dueDate == other.dueDate &&
+          renewTimes == other.renewTimes &&
+          canRenewTimes == other.canRenewTimes;
 }
 
 class BridgePhotoUpload {

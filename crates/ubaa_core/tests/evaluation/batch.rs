@@ -92,6 +92,14 @@ fn ambiguous_or_transport_final_stops_the_remaining_batch() {
         assert_eq!(result.items[0].message, expected_msg);
         assert!(!result.success);
         assert_eq!(result.outcome_unknown, expected_unknown);
+        assert_eq!(
+            result.interruption.unwrap().code,
+            if expected_unknown {
+                ErrorCode::OutcomeUnknown
+            } else {
+                ErrorCode::NetworkError
+            }
+        );
         assert_eq!(count_path(&transport, "reviseQuestionnairePattern"), 1);
         assert_eq!(count_path(&transport, "submitSaveEvaluation"), 1);
         let _ = std::fs::remove_dir_all(root);
@@ -183,6 +191,7 @@ fn 门控拒绝首门时保留错误而在提交一门后保留已确认结果()
             );
             assert!(!result.success);
             assert!(!result.outcome_unknown);
+            assert_eq!(result.interruption.unwrap().code, ErrorCode::UpdateRequired);
         } else {
             let error = result.unwrap_err();
             assert_eq!(error.code, ErrorCode::UpdateRequired);

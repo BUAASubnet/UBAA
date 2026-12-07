@@ -3,6 +3,29 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 
 void main() {
+  test('重复移除同一回调和移除未注册回调后仍通知其余订阅者', () {
+    final source = ValueNotifier(0);
+    final derived = ComputedListenable(
+      dependencies: [source],
+      compute: () => source.value,
+    );
+    addTearDown(source.dispose);
+    addTearDown(derived.dispose);
+    var notifications = 0;
+    void active() => notifications++;
+    void removed() {}
+    derived.addListener(active);
+    derived.addListener(removed);
+    derived.addListener(removed);
+    derived.removeListener(removed);
+    derived.removeListener(removed);
+    derived.removeListener(removed);
+    derived.removeListener(() {});
+    source.value = 1;
+    expect(notifications, 1);
+    expect(derived.value, 1);
+  });
+
   test('ComputedListenable 仅在输出值变化（!=）时通知下游订阅者', () {
     final left = ValueNotifier<int>(1);
     final right = ValueNotifier<int>(2);

@@ -85,27 +85,32 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     required bool userInitiated,
     required DateTime Function() now,
     bool forceRefresh = false,
+    bool supersedeInFlight = false,
     bool preferSilentWhenEmpty = false,
   }) {
     if (_disposed) return Future<void>.value();
     final existing = _inFlight;
-    if (existing != null) {
-      if (forceRefresh && !_inFlightForced) {
-        cancelInFlight();
-      } else {
-        if (userInitiated && value.activity != SyncActivity.userRefreshing) {
-          value = value.copyWith(
-            activity: value.hasData
-                ? SyncActivity.userRefreshing
-                : SyncActivity.initialLoading,
-          );
-        }
-        return existing;
+    final replacesInFlight =
+        supersedeInFlight || (forceRefresh && !_inFlightForced);
+    if (existing != null && !replacesInFlight) {
+      if (userInitiated && value.activity != SyncActivity.userRefreshing) {
+        value = value.copyWith(
+          activity: value.hasData
+              ? SyncActivity.userRefreshing
+              : SyncActivity.initialLoading,
+        );
       }
+      return existing;
     }
-    if (!forceRefresh && !isStale(now())) {
+    if (!supersedeInFlight && !forceRefresh && !isStale(now())) {
       return Future<void>.value();
     }
+    final previousCancellation = _cancellation;
+    final cancellation = RequestCancellation();
+    _cancellation = cancellation;
+    final generation = ++_generation;
+    _inFlightForced = forceRefresh;
+    previousCancellation?.cancel();
     final activity = !value.hasData
         ? (preferSilentWhenEmpty
               ? SyncActivity.silentRevalidating
@@ -114,11 +119,6 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
               ? SyncActivity.userRefreshing
               : SyncActivity.silentRevalidating);
     value = value.copyWith(activity: activity, clearIssue: userInitiated);
-
-    final cancellation = RequestCancellation();
-    _cancellation = cancellation;
-    final generation = ++_generation;
-    _inFlightForced = forceRefresh;
 
     final future = _executeLoad(
       fetcher: fetcher,

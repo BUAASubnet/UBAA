@@ -165,12 +165,14 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
   @override
   Future<Object?> fetchCoreSlot(
     CoreSlotId id, {
+    String? scopeKey,
     bool forceRefresh = false,
     RequestCancellation? cancellation,
   }) async {
     try {
       return await _inner.fetchCoreSlot(
         id,
+        scopeKey: scopeKey,
         forceRefresh: forceRefresh,
         cancellation: cancellation,
       );
@@ -197,8 +199,8 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
   );
 
   @override
-  Future<Object?> readLocalCoreSlot(CoreSlotId id) =>
-      _inner.readLocalCoreSlot(id);
+  Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) =>
+      _inner.readLocalCoreSlot(id, scopeKey: scopeKey);
 
   @override
   void supplyL0bCredential(String requestId, String password) =>
@@ -244,7 +246,8 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
   Future<void> resetNetworkRouting() => _inner.resetNetworkRouting();
 
   @override
-  Future<int> checkMutationSeq() => _inner.checkMutationSeq();
+  Future<StorageWatermark> checkStorageWatermark() =>
+      _inner.checkStorageWatermark();
 
   @override
   Future<void> bindSharedAccount(
@@ -320,8 +323,8 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
       _inner.libbookCancelBooking(action);
 
   @override
-  Future<ActionResult> libraryLoanRenew(String loanId) =>
-      _inner.libraryLoanRenew(loanId);
+  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
+      _inner.libraryLoanRenew(request);
 
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) =>
@@ -467,8 +470,4 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
   @override
   Future<CgyyLockDisplaySession> openCgyyLockDisplay() =>
       _inner.openCgyyLockDisplay();
-
-  @override
-  void setImportedScheduleTerm(String? term) =>
-      _inner.setImportedScheduleTerm(term);
 }

@@ -20,7 +20,8 @@ impl AgendaSyncCommandResult {
         // 宿主确认总期限后也会发出取消通知。超时时仍需提示只读核对。
         let keep_result = match &result {
             Err(AgendaSyncError::Remote(error)) => error.code == ErrorCode::Timeout,
-            Ok(_) | Err(AgendaSyncError::Local(_)) => false,
+            Ok(_) => true,
+            Err(AgendaSyncError::Local(_)) => false,
         };
         if !keep_result && let Err(reason) = control.check() {
             result = Err(AgendaSyncError::Remote(UbaaError::new(
@@ -113,7 +114,8 @@ fn status(value: AgendaSyncStatus) -> &'static str {
         AgendaSyncStatus::Pending => "pending",
         AgendaSyncStatus::NeedsCreation => "needs_creation",
         AgendaSyncStatus::LocationUnknown => "location_unknown",
-        AgendaSyncStatus::Unverified | AgendaSyncStatus::OutcomeUnknown => "unverified",
+        AgendaSyncStatus::Unverified => "unverified",
+        AgendaSyncStatus::OutcomeUnknown => "outcome_unknown",
         AgendaSyncStatus::Failed => "failed",
         AgendaSyncStatus::Conflict => "conflict",
     }
@@ -130,7 +132,10 @@ fn outcome(value: AgendaSyncStatus) -> (i32, &'static str, &'static str) {
             "sync_location_unknown",
             "尚未找到可确认的云端日程，修改保存在本机",
         ),
-        AgendaSyncStatus::Unverified | AgendaSyncStatus::OutcomeUnknown => {
+        AgendaSyncStatus::OutcomeUnknown => {
+            (5, "outcome_unknown", "云端提交结果未知，请先同步核对")
+        }
+        AgendaSyncStatus::Unverified => {
             (6, "sync_unverified", "云端同步能力尚未验证，修改保存在本机")
         }
         AgendaSyncStatus::Failed => (5, "sync_failed", "同步未完成，修改保存在本机"),

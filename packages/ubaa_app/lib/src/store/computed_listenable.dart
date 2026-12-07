@@ -17,7 +17,7 @@ final class ComputedListenable<T> extends ChangeNotifier
   final T Function() _compute;
   final bool Function(T previous, T next) _equals;
   late T _cached;
-  int _listenerCount = 0;
+  final Map<VoidCallback, int> _listenerRefs = <VoidCallback, int>{};
   bool _disposed = false;
 
   static bool _defaultEquals<V>(V a, V b) => a == b;
@@ -60,7 +60,7 @@ final class ComputedListenable<T> extends ChangeNotifier
   );
 
   @override
-  T get value => _listenerCount > 0 ? _cached : _compute();
+  T get value => _listenerRefs.isNotEmpty ? _cached : _compute();
 
   void _onDependencyChanged() {
     if (_disposed) return;
@@ -73,9 +73,9 @@ final class ComputedListenable<T> extends ChangeNotifier
   @override
   void addListener(VoidCallback listener) {
     if (_disposed) return;
-    final wasIdle = _listenerCount == 0;
+    final wasIdle = _listenerRefs.isEmpty;
     super.addListener(listener);
-    _listenerCount++;
+    _listenerRefs.update(listener, (count) => count + 1, ifAbsent: () => 1);
     if (wasIdle) {
       _cached = _compute();
       for (final dep in _dependencies) {
@@ -86,10 +86,15 @@ final class ComputedListenable<T> extends ChangeNotifier
 
   @override
   void removeListener(VoidCallback listener) {
-    if (_disposed || _listenerCount == 0) return;
+    final count = _listenerRefs[listener];
+    if (_disposed || count == null) return;
     super.removeListener(listener);
-    _listenerCount--;
-    if (_listenerCount == 0) {
+    if (count == 1) {
+      _listenerRefs.remove(listener);
+    } else {
+      _listenerRefs[listener] = count - 1;
+    }
+    if (_listenerRefs.isEmpty) {
       for (final dep in _dependencies) {
         dep.removeListener(_onDependencyChanged);
       }
@@ -100,11 +105,11 @@ final class ComputedListenable<T> extends ChangeNotifier
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    if (_listenerCount > 0) {
+    if (_listenerRefs.isNotEmpty) {
       for (final dep in _dependencies) {
         dep.removeListener(_onDependencyChanged);
       }
-      _listenerCount = 0;
+      _listenerRefs.clear();
     }
     super.dispose();
   }

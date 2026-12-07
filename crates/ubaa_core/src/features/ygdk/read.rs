@@ -177,6 +177,7 @@ pub(crate) async fn get_records(
     runtime: &mut ClientRuntime,
     page: i32,
     size: i32,
+    classify_id: Option<i32>,
 ) -> Result<YgdkRecordsPage> {
     if page <= 0 || size <= 0 {
         return Err(UbaaError::new(
@@ -186,7 +187,20 @@ pub(crate) async fn get_records(
             "分页参数无效",
         ));
     }
-    let context = get_overview_context(runtime).await?;
+    let context = if let Some(classify_id) = classify_id {
+        let credential = ensure_login(runtime).await?;
+        YgdkOverviewContext {
+            overview: YgdkOverview {
+                classify_id,
+                ..YgdkOverview::default()
+            },
+            complete: true,
+            generation: runtime.feature_state().ygdk.generation(),
+            credential,
+        }
+    } else {
+        get_overview_context(runtime).await?
+    };
     get_records_in_context(runtime, &context, page, size)
         .await
         .map(|(data, _)| data)

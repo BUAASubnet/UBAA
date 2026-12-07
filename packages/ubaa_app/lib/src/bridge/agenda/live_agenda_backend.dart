@@ -8,7 +8,7 @@ import '../support/mapping.dart' show bridgeMapError;
 import 'models.dart';
 import 'school.dart';
 
-/// 基于 v104 `BridgeClient` + `BridgeAgendaStore` 的日程读写与云盘同步后端。
+/// 基于 v105 `BridgeClient` + `BridgeAgendaStore` 的日程读写与云盘同步后端。
 final class LiveAgendaBackend
     implements
         AgendaBackend,
@@ -389,6 +389,7 @@ AgendaSyncStatus _mapSyncStatus(BridgeAgendaSyncStatus s) => switch (s) {
   BridgeAgendaSyncStatus.needsCreation => AgendaSyncStatus.needsCreation,
   BridgeAgendaSyncStatus.locationUnknown => AgendaSyncStatus.locationUnknown,
   BridgeAgendaSyncStatus.unverified => AgendaSyncStatus.unverified,
+  BridgeAgendaSyncStatus.outcomeUnknown => AgendaSyncStatus.outcomeUnknown,
   BridgeAgendaSyncStatus.failed => AgendaSyncStatus.failed,
   BridgeAgendaSyncStatus.conflict => AgendaSyncStatus.conflict,
 };

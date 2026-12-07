@@ -41,15 +41,18 @@ FeatureResult bridgeCountResult(
   FeaturePagination? pagination,
   FeatureOverview? overview,
   ConnectionMode? resolvedRoute,
+  DataEvidence? evidence,
 }) => count == 0
     ? FeatureResult.empty(
         resolvedRoute: resolvedRoute,
         pagination: pagination,
         overview: overview,
+        evidence: evidence,
       )
     : FeatureResult.success(
         summary: '$count$unit',
         overview: overview,
+        evidence: evidence,
         details: details,
         pagination: pagination,
         resolvedRoute: resolvedRoute,

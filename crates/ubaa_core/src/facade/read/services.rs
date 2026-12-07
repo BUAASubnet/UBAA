@@ -752,15 +752,25 @@ impl UbaaClient {
     /// # Errors
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
-    pub async fn ygdk_records(&self, page: i32, size: i32) -> RoutedResult<YgdkRecordsPage> {
+    pub async fn ygdk_records(
+        &self,
+        page: i32,
+        size: i32,
+        classify_id: Option<i32>,
+    ) -> RoutedResult<YgdkRecordsPage> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))
             .await?;
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::ygdk::get_records(&mut self.runtime_for(resolution.mode), page, size)
-                .await
+            crate::features::ygdk::get_records(
+                &mut self.runtime_for(resolution.mode),
+                page,
+                size,
+                classify_id
+            )
+            .await
         );
         self.finish_routed(resolution, result)
     }
@@ -778,7 +788,7 @@ impl UbaaClient {
     ) -> crate::error::Result<CallerPinned<YgdkRecordsPage>> {
         self.guard_caller_pinned_route(route)?;
         Box::pin(self.read_on_pinned_route(route, async |runtime| {
-            crate::features::ygdk::get_records(runtime, page, size).await
+            crate::features::ygdk::get_records(runtime, page, size, None).await
         }))
         .await
     }

@@ -6,6 +6,44 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
+  test('写后刷新打断在途强刷且仅在新结果到达后结束加载', () async {
+    final slot = ResourceSlot<String>(
+      staleTime: Duration.zero,
+      backing: ResourceBacking.memoryOnly,
+    );
+    addTearDown(slot.dispose);
+    final activities = <SyncActivity>[];
+    slot.addListener(() => activities.add(slot.value.activity));
+    final first = Completer<String>();
+    final second = Completer<String>();
+    RequestCancellation? oldCancellation;
+    final oldLoad = slot.load(
+      fetcher: (cancel) {
+        oldCancellation = cancel;
+        return first.future;
+      },
+      userInitiated: true,
+      forceRefresh: true,
+      now: DateTime.now,
+    );
+    final newLoad = slot.load(
+      fetcher: (_) => second.future,
+      userInitiated: false,
+      forceRefresh: true,
+      supersedeInFlight: true,
+      now: DateTime.now,
+    );
+    expect(oldCancellation?.isCancelled, isTrue);
+    first.complete('写前');
+    await oldLoad;
+    expect(slot.value.data, isNull);
+    expect(activities, isNot(contains(SyncActivity.idle)));
+    second.complete('写后');
+    await newLoad;
+    expect(slot.value.data, '写后');
+    expect(activities.where((a) => a == SyncActivity.idle), hasLength(1));
+  });
+
   test('SWR staleTime 策略：3-5 分钟内前台切回跳过重复刷新，超期仅重验可见槽位，手动强制刷新穿透', () async {
     var clock = DateTime.utc(2026, 9, 21, 8, 0);
     final client = FakeBridgeSessionClient();

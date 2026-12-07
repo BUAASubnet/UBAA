@@ -38,7 +38,6 @@ const List<CoreSlotId> kHomeLocalHydrationSlots = <CoreSlotId>[
 const Set<CoreSlotId> kHomeTodoSourceSlots = <CoreSlotId>{
   CoreSlotId.spocAssignments,
   CoreSlotId.judgeSummaries,
-  CoreSlotId.evaluation,
   CoreSlotId.ygdk,
   CoreSlotId.signinToday,
   CoreSlotId.cgyyOrders,
@@ -280,7 +279,7 @@ void applyTypedCoreSlotData(
 List<CoreSlotId> coreSlotsForResource(String resource) => switch (resource) {
   'spoc' => const [CoreSlotId.spocAssignments, CoreSlotId.homeTodos],
   'judge' => const [CoreSlotId.judgeSummaries, CoreSlotId.homeTodos],
-  'evaluation' => const [CoreSlotId.evaluation, CoreSlotId.homeTodos],
+  'evaluation' => const [CoreSlotId.evaluation],
   'schedule_import' => const [
     CoreSlotId.importedSchedule,
     CoreSlotId.scheduleTerms,
@@ -301,36 +300,38 @@ List<CoreSlotId> coreSlotsForResource(String resource) => switch (resource) {
   _ => const <CoreSlotId>[],
 };
 
-bool matchesDynamicResource(DynamicResourceKey key, String resource) =>
-    switch (key) {
-      CgyySitesKey(:final hangzhou) ||
-      CgyyDayKey(:final hangzhou) ||
-      CgyyOrdersKey(
-        :final hangzhou,
-      ) => hangzhou ? resource == 'hangzhou_cgyy' : resource == 'cgyy',
-      CgyyOrderDetailKey() => resource == 'cgyy',
-      LibbookLibrariesKey() ||
-      LibbookAreasKey() ||
-      LibbookAreaDetailKey() ||
-      LibbookSeatsKey() ||
-      LibbookBookingsKey() => resource == 'libbook',
-      BhpanDirKey() => resource == 'bhpan',
-      BykcCoursesKey() ||
-      BykcCourseDetailKey() ||
-      BykcStatisticsKey() ||
-      BykcProfileKey() ||
-      BykcChosenDetailKey() => resource == 'bykc',
-      LibraryLoansKey() => resource == 'library_loans',
-      CloudPrintKey() => resource == 'cloud_print',
-      SpocDetailKey() => resource == 'spoc',
-      JudgeSummariesKey() || JudgeDetailKey() => resource == 'judge',
-      YgdkRecordsKey() => resource == 'ygdk',
-      ScheduleWeekKey() || ScheduleWeeksKey() => resource == 'schedule_import',
-      ClassroomsKey() ||
-      ExamArrangementKey() ||
-      GradesTermKey() ||
-      GradesOverviewKey() => false,
-    };
+bool matchesDynamicResource(
+  DynamicResourceKey key,
+  String resource, {
+  String? scopeKey,
+}) => switch (key) {
+  CgyySitesKey(:final hangzhou) ||
+  CgyyDayKey(:final hangzhou) ||
+  CgyyOrdersKey(
+    :final hangzhou,
+  ) => hangzhou ? resource == 'hangzhou_cgyy' : resource == 'cgyy',
+  CgyyOrderDetailKey() => resource == 'cgyy',
+  LibbookLibrariesKey() ||
+  LibbookAreasKey() ||
+  LibbookAreaDetailKey() ||
+  LibbookSeatsKey() ||
+  LibbookBookingsKey() => resource == 'libbook',
+  BykcCoursesKey() ||
+  BykcCourseDetailKey() ||
+  BykcStatisticsKey() ||
+  BykcProfileKey() ||
+  BykcChosenDetailKey() => resource == 'bykc',
+  LibraryLoansKey() => resource == 'library_loans',
+  SpocDetailKey() => resource == 'spoc',
+  JudgeSummariesKey() || JudgeDetailKey() => resource == 'judge',
+  YgdkRecordsKey() => resource == 'ygdk',
+  ScheduleWeekKey(:final term) || ScheduleWeeksKey(:final term) =>
+    resource == 'schedule_import' && (scopeKey == null || scopeKey == term),
+  ClassroomsKey() ||
+  ExamArrangementKey() ||
+  GradesTermKey() ||
+  GradesOverviewKey() => false,
+};
 
 bool shouldOnlineRefreshDynamicOnEvent(
   DynamicResourceKey key,
@@ -609,4 +610,28 @@ CourseHubSourceStatus courseHubSlotStatus(
         : CourseHubSourceStatus(CourseHubSourceState.partial, state.issue);
   }
   return const CourseHubSourceStatus(CourseHubSourceState.notLoaded);
+}
+
+DateTime? cachedCoreSlotTimestamp(Object data) => switch (data) {
+  FeatureResult(:final evidence) => evidence?.fetchedAt,
+  UserSummary(:final profileEvidence) => profileEvidence?.fetchedAt,
+  PortalIdentity(:final fetchedAt) ||
+  NetworkUsage(:final fetchedAt) => fetchedAt,
+  CampusMetrics() => latestCampusMetricsReading(data),
+  _ => null,
+};
+
+DateTime? latestCampusMetricsReading(CampusMetrics metrics) {
+  DateTime? latest;
+  for (final metric in [
+    metrics.networkBalance,
+    metrics.cardBalance,
+    metrics.unreadMail,
+    metrics.borrowedBooks,
+    metrics.cloudStorageRemaining,
+  ]) {
+    final at = metric?.fetchedAt;
+    if (at != null && (latest == null || at.isAfter(latest))) latest = at;
+  }
+  return latest;
 }

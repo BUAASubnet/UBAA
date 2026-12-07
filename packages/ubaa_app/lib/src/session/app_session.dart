@@ -45,7 +45,10 @@ final class AppSession with AppSessionWrites {
        ) {
     _store.onCoreDataUpdated = _onCoreDataUpdated;
     _store.onLoadCourseHub = ({required forceRefresh}) =>
-        _store.ensureCourseHubLoaded(forceRefresh: forceRefresh);
+        _store.ensureCourseHubLoaded(
+          agendaService: _store.agendaService,
+          forceRefresh: forceRefresh,
+        );
   }
 
   final String _configDir;
@@ -581,6 +584,7 @@ final class AppSession with AppSessionWrites {
           event.resource,
           mutationSeq: event.mutationSeq,
           batchFinal: event.batchFinal,
+          scopeKey: event.scopeKey,
         );
       case RequestL0bCredentialEvent():
         await _handleL0bCredentialRequest(scope, event.requestId);

@@ -9,14 +9,16 @@ void main() {
     final updated = mapBridgeEvent(
       BridgeEvent(
         kind: BridgeEventKind.resourceUpdated,
-        resource: 'cgyy',
+        resource: 'schedule_import',
+        scopeKey: 'T2',
         mutationSeq: BigInt.from(12),
         batchFinal: true,
       ),
     );
     expect(updated, isA<ResourceUpdatedEvent>());
     final r = updated as ResourceUpdatedEvent;
-    expect(r.resource, 'cgyy');
+    expect(r.resource, 'schedule_import');
+    expect(r.scopeKey, 'T2');
     expect(r.mutationSeq, 12);
     expect(r.batchFinal, isTrue);
 
@@ -58,6 +60,7 @@ void main() {
   test('mapBootstrapSnapshot 同步投影今日课表、周课表、待办预览与资料', () {
     final fetchedAt = DateTime.utc(2026, 9, 21, 8, 0);
     final snapshot = BridgeBootstrapSnapshot(
+      agendaChangeFingerprint: (BigInt.one << 64) - BigInt.one,
       todaySchedule: const <BridgeTodayClass>[
         BridgeTodayClass(
           bizName: '计算机组成',
@@ -94,6 +97,7 @@ void main() {
       fetchedAt: fetchedAt,
       accountId: 'acc-1',
     );
+    expect(mapped.agendaChangeFingerprint, -1);
     expect(mapped.todaySchedule!.details.single.title, '计算机组成');
     expect(mapped.todaySchedule!.evidence?.origin, DataOrigin.persisted);
     expect(mapped.todaySchedule!.evidence?.accountId, 'acc-1');
@@ -106,6 +110,7 @@ void main() {
 
   test('_mapHomeTodoPreview 为 SPOC/希冀/评教生成可导航目标，并投影无 outcomeUnknown 的评教结果', () {
     final snapshot = BridgeBootstrapSnapshot(
+      agendaChangeFingerprint: BigInt.from(9),
       todaySchedule: const <BridgeTodayClass>[],
       homeTodos: const <BridgeHomeTodoPreviewItem>[
         BridgeHomeTodoPreviewItem(
@@ -160,32 +165,44 @@ void main() {
 
     expect(mapped.homeTodos[3].navigation, isNull);
 
-    final action = mapBridgeActionResult(
-      WriteOperation.evaluationSubmitCourses,
-      const BridgeActionResult(
-        success: true,
-        message: '完成',
-        evaluationResult: BridgeEvaluationBatchResult(
-          success: true,
-          items: [
-            BridgeEvaluationCourseResult(
-              target: BridgeEvaluationSubmitTarget(
-                rwid: 'r1',
-                wjid: 'w1',
-                kcdm: 'k1',
-              ),
-              courseName: '高等数学',
-              outcome: BridgeEvaluationCourseOutcome.success,
-              message: '成功',
-            ),
-          ],
-        ),
+    for (final (rawOutcome, outcome, success) in [
+      (
+        BridgeEvaluationCourseOutcome.success,
+        EvaluationCourseOutcome.success,
+        true,
       ),
-    );
-    expect(action.evaluationResult?.outcomeUnknown, isFalse);
-    expect(
-      action.evaluationResult?.items.single.outcome,
-      EvaluationCourseOutcome.success,
-    );
+      (
+        BridgeEvaluationCourseOutcome.outcomeUnknown,
+        EvaluationCourseOutcome.outcomeUnknown,
+        false,
+      ),
+    ]) {
+      final action = mapBridgeActionResult(
+        WriteOperation.evaluationSubmitCourses,
+        BridgeActionResult(
+          success: success,
+          message: success ? '成功' : '结果未知',
+          evaluationResult: BridgeEvaluationBatchResult(
+            outcomeUnknown: !success,
+            stoppedForUpdate: false,
+            success: success,
+            items: [
+              BridgeEvaluationCourseResult(
+                target: const BridgeEvaluationSubmitTarget(
+                  rwid: 'r1',
+                  wjid: 'w1',
+                  kcdm: 'k1',
+                ),
+                courseName: '高等数学',
+                outcome: rawOutcome,
+                message: success ? '成功' : '评教提交结果未知',
+              ),
+            ],
+          ),
+        ),
+      );
+      expect(action.evaluationResult?.outcomeUnknown, !success);
+      expect(action.evaluationResult?.items.single.outcome, outcome);
+    }
   });
 }

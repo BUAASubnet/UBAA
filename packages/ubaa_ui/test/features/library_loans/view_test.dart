@@ -99,7 +99,7 @@ void main() {
   testWidgets('续借成功后重新读取并更新应还日期和次数', (tester) async {
     await withClock(Clock.fixed(DateTime(2026, 11, 17, 9)), () async {
       var current = loan();
-      String? renewed;
+      LibraryLoanRenewRequest? renewed;
       await pump(
         tester,
         read: () async => [current],
@@ -119,7 +119,10 @@ void main() {
       );
       await tester.tap(find.widgetWithText(FilledButton, '续借'));
       await tester.pumpAndSettle();
-      expect(renewed, 'loan-1');
+      expect(renewed?.loanId, 'loan-1');
+      expect(renewed?.dueDate, loan().dueDate);
+      expect(renewed?.renewTimes, loan().renewTimes);
+      expect(renewed?.canRenewTimes, loan().canRenewTimes);
       expect(find.textContaining('1月5日'), findsWidgets);
       expect(find.text('续借 2 次'), findsOneWidget);
       expect(find.text('可续借 1 次'), findsOneWidget);

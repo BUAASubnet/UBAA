@@ -2481,11 +2481,22 @@ class BridgeRoutedJudgeAssignmentDetails {
 class BridgeRoutedJudgeSummaries {
   final List<BridgeJudgeAssignmentSummary> data;
   final BridgeRouteDecision route;
+  final bool complete;
+  final List<String> failedSubscopes;
 
-  const BridgeRoutedJudgeSummaries({required this.data, required this.route});
+  const BridgeRoutedJudgeSummaries({
+    required this.data,
+    required this.route,
+    required this.complete,
+    required this.failedSubscopes,
+  });
 
   @override
-  int get hashCode => data.hashCode ^ route.hashCode;
+  int get hashCode =>
+      data.hashCode ^
+      route.hashCode ^
+      complete.hashCode ^
+      failedSubscopes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -2493,7 +2504,9 @@ class BridgeRoutedJudgeSummaries {
       other is BridgeRoutedJudgeSummaries &&
           runtimeType == other.runtimeType &&
           data == other.data &&
-          route == other.route;
+          route == other.route &&
+          complete == other.complete &&
+          failedSubscopes == other.failedSubscopes;
 }
 
 class BridgeRoutedLibBookAreaDetail {

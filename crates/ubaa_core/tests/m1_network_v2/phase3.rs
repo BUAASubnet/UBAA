@@ -349,7 +349,7 @@ async fn judge_detail_finishes_between_scan_chunks() {
         .await
         .unwrap();
     last_release.notify_one();
-    assert_eq!(scan.await.unwrap().unwrap().data.len(), 5);
+    assert_eq!(scan.await.unwrap().unwrap().data.summaries.len(), 5);
 }
 
 #[tokio::test]

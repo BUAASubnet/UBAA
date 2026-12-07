@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "urn:ubaa:cli:json:schema:23",
+  "$id": "urn:ubaa:cli:json:schema:24",
   "title": "UBAA CLI JSON envelope",
   "oneOf": [
     { "$ref": "#/$defs/resolvedRoutedEnvelope" },
@@ -21,7 +21,7 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 23
+          "const": 24
         },
         "ok": {
           "type": "boolean"
@@ -46,6 +46,7 @@
                     "needs_creation",
                     "location_unknown",
                     "unverified",
+                    "outcome_unknown",
                     "failed",
                     "conflict"
                   ]
@@ -761,6 +762,7 @@
         "network_error",
         "timeout",
         "upstream_unavailable",
+        "outcome_unknown",
         "business_unavailable",
         "business_rejected",
         "update_required",
@@ -1305,7 +1307,7 @@
       "additionalProperties": false
     },
     "evaluationCourseOutcome": {
-      "enum": ["success", "failure", "unattempted"]
+      "enum": ["success", "failure", "outcome_unknown", "unattempted"]
     },
     "evaluationCourseResult": {
       "type": "object",
@@ -1926,7 +1928,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "meta"],
       "properties": {
-        "schemaVersion": { "const": 23 },
+        "schemaVersion": { "const": 24 },
         "ok": { "type": "boolean" },
         "data": {},
         "error": { "$ref": "#/$defs/error" },
@@ -2124,15 +2126,33 @@
                     "properties": {
                       "success": { "const": false },
                       "items": {
-                        "prefixItems": [{ "properties": { "outcome": { "enum": ["success", "failure"] } } }],
-                        "contains": { "properties": { "outcome": { "const": "unattempted" } } }
+                        "contains": {
+                          "properties": { "outcome": { "enum": ["outcome_unknown", "unattempted", "failure"] } }
+                        }
                       }
                     }
-                  },
-                  "error": {
-                    "properties": { "code": { "const": "update_required" }, "retryable": { "const": false } }
                   }
-                }
+                },
+                "oneOf": [
+                  {
+                    "properties": {
+                      "data": { "properties": { "items": { "contains": { "properties": { "outcome": { "const": "outcome_unknown" } } } } } },
+                      "error": { "properties": { "code": { "const": "outcome_unknown" }, "retryable": { "const": false } } }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "data": { "properties": { "items": { "not": { "contains": { "properties": { "outcome": { "const": "outcome_unknown" } } } } } } },
+                      "error": { "properties": { "code": { "enum": ["network_error", "timeout"] } } }
+                    }
+                  },
+                  {
+                    "properties": {
+                      "data": { "properties": { "items": { "contains": { "properties": { "outcome": { "const": "unattempted" } } }, "items": { "properties": { "outcome": { "enum": ["success", "failure", "unattempted"] } } } } } },
+                      "error": { "properties": { "code": { "const": "update_required" }, "retryable": { "const": false } } }
+                    }
+                  }
+                ]
               },
               {
                 "not": { "required": ["data"] },
@@ -2148,7 +2168,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "error", "meta"],
       "properties": {
-        "schemaVersion": { "const": 23 },
+        "schemaVersion": { "const": 24 },
         "ok": { "const": false },
         "error": { "$ref": "#/$defs/error" },
         "meta": { "$ref": "#/$defs/unresolvedRoutedMeta" }
@@ -2304,7 +2324,7 @@
       "required": ["schemaVersion", "ok", "data", "meta"],
       "properties": {
         "agendaRegistration": { "$ref": "#/$defs/agendaRegistration" },
-        "schemaVersion": { "const": 23 },
+        "schemaVersion": { "const": 24 },
         "ok": { "type": "boolean" },
         "data": { "$ref": "#/$defs/aggregateAuthData" },
         "error": { "$ref": "#/$defs/error" },
@@ -2380,7 +2400,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "data", "meta"],
       "properties": {
-        "schemaVersion": { "const": 23 },
+        "schemaVersion": { "const": 24 },
         "ok": { "const": true },
         "data": { "$ref": "#/$defs/aggregateLogoutData" },
         "meta": { "$ref": "#/$defs/aggregateMeta" }
@@ -2661,7 +2681,7 @@
       "agendaLocalCommandSuccess": {
         "type": "object",
         "properties": {
-          "schemaVersion": { "const": 23 },
+          "schemaVersion": { "const": 24 },
           "ok": { "const": true },
           "meta": {
             "type": "object",
@@ -2782,7 +2802,7 @@
             "type": "object",
             "properties": {
               "schemaVersion": {
-                "const": 23
+                "const": 24
               },
               "ok": {
                 "const": true
@@ -2918,7 +2938,7 @@
             "type": "object",
             "properties": {
               "schemaVersion": {
-                "const": 23
+                "const": 24
               },
               "ok": {
                 "const": false

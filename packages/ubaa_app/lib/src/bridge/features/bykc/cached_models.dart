@@ -8,25 +8,6 @@ bool bridgeIsBykcCacheQuery(FeatureId feature, FeatureQuery query) =>
       FeatureQueryView.bykcStatistics,
     }.contains(query.view);
 
-BridgeBykcCourse bridgeCachedBykcCourse(BridgeCachedBykcCourse v) =>
-    BridgeBykcCourse(
-      id: v.id,
-      courseName: v.courseName,
-      coursePosition: v.coursePosition,
-      courseTeacher: v.courseTeacher,
-      courseStartDate: v.courseStartDate,
-      courseEndDate: v.courseEndDate,
-      courseSelectStartDate: v.courseSelectStartDate,
-      courseSelectEndDate: v.courseSelectEndDate,
-      courseCancelEndDate: v.courseCancelEndDate,
-      courseMaxCount: v.courseMaxCount,
-      courseCurrentCount: v.courseCurrentCount,
-      status: v.status,
-      selected: v.selected,
-      selectEligibility: BridgeActionEligibility.unknown,
-      deselectEligibility: BridgeActionEligibility.unknown,
-    );
-
 BridgeBykcChosenCourse bridgeCachedBykcChosen(BridgeCachedBykcChosenCourse v) =>
     BridgeBykcChosenCourse(
       id: v.id,
@@ -57,32 +38,3 @@ BridgeBykcChosenCourse bridgeCachedBykcChosen(BridgeCachedBykcChosenCourse v) =>
             ),
       courseSignType: v.courseSignType,
     );
-
-BridgeBykcCourseCatalogItem bridgeCachedBykcCatalog(
-  BridgeCachedBykcCourse value,
-) => BridgeBykcCourseCatalogItem(
-  course: bridgeCachedBykcCourse(value),
-  category: value.category,
-  subCategory: value.subCategory,
-  audienceCampuses: value.audienceCampuses ?? const [],
-  hasSignPoints: value.hasSignPoints ?? false,
-);
-
-BykcCourseSupplement? bridgeCachedBykcSupplement(BridgeCachedBykcCourse value) {
-  final supplement = value.supplement;
-  if (supplement == null) return null;
-  return bridgeBykcSupplement(
-    BridgeBykcCourseFullDetail(
-      course: bridgeCachedBykcCatalog(value),
-      courseContact: supplement.courseContact,
-      courseContactMobile: supplement.courseContactMobile,
-      organizerCollegeName: supplement.organizerCollegeName,
-      descriptionPlainText: supplement.descriptionPlainText,
-      audienceColleges: supplement.audienceColleges,
-      audienceTerms: supplement.audienceTerms,
-      audienceGroups: supplement.audienceGroups,
-      signConfig: supplement.signConfig,
-      attendance: supplement.attendance,
-    ),
-  );
-}

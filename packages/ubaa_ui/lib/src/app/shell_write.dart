@@ -200,11 +200,13 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
     );
   }
 
-  Future<ActionResult?> _startLibraryLoanRenewWrite(String loanId) {
+  Future<ActionResult?> _startLibraryLoanRenewWrite(
+    LibraryLoanRenewRequest request,
+  ) {
     final execute = widget.loans.onLibraryLoanRenew;
     if (execute == null) return Future.value();
     return _runDirectWrite(
-      action: () => execute(loanId),
+      action: () => execute(request),
       failureMessage: '续借失败，请刷新后重试',
       operation: WriteOperation.libraryLoanRenew,
       confirmFirst: () => uiConfirmIrreversible(

@@ -5,6 +5,7 @@ import '../store/resource_keys.dart';
 import 'assignments/projection.dart';
 import 'features/academic/graduate_projection.dart';
 import 'features/cgyy/projection.dart';
+import 'features/spoc/judge_scan_projection.dart';
 import 'features/spoc/projection.dart';
 import 'live_bridge_reads.dart';
 import 'support/mapping.dart';
@@ -25,6 +26,7 @@ Future<Object?> readLiveLocalDynamicSlot(
     case JudgeSummariesKey():
     case JudgeDetailKey():
     case CgyyOrdersKey():
+    case CgyyOrderDetailKey():
       return _readLocalFeatureDynamic(client, key, accountId: accountId);
     case LibbookLibrariesKey():
     case LibbookAreasKey():
@@ -33,8 +35,6 @@ Future<Object?> readLiveLocalDynamicSlot(
     case LibbookBookingsKey():
     case CgyySitesKey():
     case CgyyDayKey():
-    case CgyyOrderDetailKey():
-    case BhpanDirKey():
     case BykcCoursesKey():
     case BykcCourseDetailKey():
     case BykcStatisticsKey():
@@ -43,7 +43,6 @@ Future<Object?> readLiveLocalDynamicSlot(
     case ClassroomsKey():
     case YgdkRecordsKey():
     case LibraryLoansKey():
-    case CloudPrintKey():
       return null;
   }
 }
@@ -149,7 +148,6 @@ Future<Object?> _readLocalAcademicDynamic(
     case CgyySitesKey():
     case CgyyDayKey():
     case CgyyOrderDetailKey():
-    case BhpanDirKey():
     case BykcCoursesKey():
     case BykcCourseDetailKey():
     case BykcStatisticsKey():
@@ -158,7 +156,6 @@ Future<Object?> _readLocalAcademicDynamic(
     case ClassroomsKey():
     case YgdkRecordsKey():
     case LibraryLoansKey():
-    case CloudPrintKey():
       return null;
   }
 }
@@ -183,19 +180,7 @@ Future<Object?> _readLocalFeatureDynamic(
         includeExpired: key.includeExpired,
       );
       if (r == null) return null;
-      final details = bridgeJudgeSummaryDetails(
-        r.data,
-        includeExpired: key.includeExpired,
-      );
-      return _attachDynamicEvidence(
-        bridgeCountResult(
-          details.length,
-          '项希冀作业',
-          details: details,
-          resolvedRoute: bridgeToConnectionMode(r.sourceRoute),
-        ),
-        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
-      );
+      return projectCachedJudge(r, accountId: accountId);
     case JudgeDetailKey():
       final r = await client.readJudgeDetailCached(
         key: BridgeJudgeAssignmentKey(
@@ -213,7 +198,7 @@ Future<Object?> _readLocalFeatureDynamic(
         _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
       );
     case CgyyOrdersKey():
-      if (key.hangzhou || key.page != 0) return null;
+      if (key.hangzhou) return null;
       final r = await client.readCgyyOrdersCached(
         page: key.page,
         size: key.size,
@@ -222,6 +207,16 @@ Future<Object?> _readLocalFeatureDynamic(
       return _attachDynamicEvidence(
         bridgeMapCgyyOrdersResult(
           bridgeCachedCgyyOrdersPage(r.data),
+          bridgeToConnectionMode(r.sourceRoute),
+        ),
+        _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+      );
+    case CgyyOrderDetailKey():
+      final r = await client.readCgyyDetailCached(orderId: key.orderId);
+      if (r == null) return null;
+      return _attachDynamicEvidence(
+        bridgeMapCgyyOrderDetailResult(
+          bridgeCachedCgyyOrder(r.data),
           bridgeToConnectionMode(r.sourceRoute),
         ),
         _persistedDynamicEvidence(r.fetchedAt.toInt(), r.complete, accountId),
@@ -238,8 +233,6 @@ Future<Object?> _readLocalFeatureDynamic(
     case LibbookBookingsKey():
     case CgyySitesKey():
     case CgyyDayKey():
-    case CgyyOrderDetailKey():
-    case BhpanDirKey():
     case BykcCoursesKey():
     case BykcCourseDetailKey():
     case BykcStatisticsKey():
@@ -248,7 +241,6 @@ Future<Object?> _readLocalFeatureDynamic(
     case ClassroomsKey():
     case YgdkRecordsKey():
     case LibraryLoansKey():
-    case CloudPrintKey():
       return null;
   }
 }

@@ -8,8 +8,8 @@ import '../client.dart';
 import '../read.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `map_cached_bykc_chosen_course`, `map_cached_bykc_course_page`, `map_cached_cgyy_day_info`, `map_cached_cgyy_order`, `map_cached_libbook_booking`, `map_cached_libbook_seat`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `map_cached_bykc_chosen_course`, `map_cached_cgyy_order`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 class BridgeCachedBykcChosen {
   final String semesterStart;
@@ -146,128 +146,6 @@ class BridgeCachedBykcChosenRecord {
           complete == other.complete;
 }
 
-class BridgeCachedBykcCourse {
-  final PlatformInt64 id;
-  final String courseName;
-  final String? coursePosition;
-  final String? courseTeacher;
-  final String? courseStartDate;
-  final String? courseEndDate;
-  final String? courseSelectStartDate;
-  final String? courseSelectEndDate;
-  final String? courseCancelEndDate;
-  final int? courseMaxCount;
-  final int? courseCurrentCount;
-  final BridgeBykcCourseStatus status;
-  final bool? selected;
-  final BridgeBykcCourseCategory? category;
-  final BridgeBykcCourseSubCategory? subCategory;
-  final List<String>? audienceCampuses;
-  final bool? hasSignPoints;
-  final BridgeCachedBykcSupplement? supplement;
-
-  const BridgeCachedBykcCourse({
-    required this.id,
-    required this.courseName,
-    this.coursePosition,
-    this.courseTeacher,
-    this.courseStartDate,
-    this.courseEndDate,
-    this.courseSelectStartDate,
-    this.courseSelectEndDate,
-    this.courseCancelEndDate,
-    this.courseMaxCount,
-    this.courseCurrentCount,
-    required this.status,
-    this.selected,
-    this.category,
-    this.subCategory,
-    this.audienceCampuses,
-    this.hasSignPoints,
-    this.supplement,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^
-      courseName.hashCode ^
-      coursePosition.hashCode ^
-      courseTeacher.hashCode ^
-      courseStartDate.hashCode ^
-      courseEndDate.hashCode ^
-      courseSelectStartDate.hashCode ^
-      courseSelectEndDate.hashCode ^
-      courseCancelEndDate.hashCode ^
-      courseMaxCount.hashCode ^
-      courseCurrentCount.hashCode ^
-      status.hashCode ^
-      selected.hashCode ^
-      category.hashCode ^
-      subCategory.hashCode ^
-      audienceCampuses.hashCode ^
-      hasSignPoints.hashCode ^
-      supplement.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCachedBykcCourse &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          courseName == other.courseName &&
-          coursePosition == other.coursePosition &&
-          courseTeacher == other.courseTeacher &&
-          courseStartDate == other.courseStartDate &&
-          courseEndDate == other.courseEndDate &&
-          courseSelectStartDate == other.courseSelectStartDate &&
-          courseSelectEndDate == other.courseSelectEndDate &&
-          courseCancelEndDate == other.courseCancelEndDate &&
-          courseMaxCount == other.courseMaxCount &&
-          courseCurrentCount == other.courseCurrentCount &&
-          status == other.status &&
-          selected == other.selected &&
-          category == other.category &&
-          subCategory == other.subCategory &&
-          audienceCampuses == other.audienceCampuses &&
-          hasSignPoints == other.hasSignPoints &&
-          supplement == other.supplement;
-}
-
-class BridgeCachedBykcCoursePage {
-  final List<BridgeCachedBykcCourse> content;
-  final int totalElements;
-  final int totalPages;
-  final int size;
-  final int number;
-
-  const BridgeCachedBykcCoursePage({
-    required this.content,
-    required this.totalElements,
-    required this.totalPages,
-    required this.size,
-    required this.number,
-  });
-
-  @override
-  int get hashCode =>
-      content.hashCode ^
-      totalElements.hashCode ^
-      totalPages.hashCode ^
-      size.hashCode ^
-      number.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCachedBykcCoursePage &&
-          runtimeType == other.runtimeType &&
-          content == other.content &&
-          totalElements == other.totalElements &&
-          totalPages == other.totalPages &&
-          size == other.size &&
-          number == other.number;
-}
-
 class BridgeCachedBykcSignWindow {
   final String? signStartDate;
   final String? signEndDate;
@@ -303,94 +181,35 @@ class BridgeCachedBykcSignWindow {
           hasPoints == other.hasPoints;
 }
 
-class BridgeCachedBykcSupplement {
-  final String? courseContact;
-  final String? courseContactMobile;
-  final String? organizerCollegeName;
-  final String? descriptionPlainText;
-  final List<String> audienceColleges;
-  final List<String> audienceTerms;
-  final List<String> audienceGroups;
-  final BridgeBykcSignDisplayConfig? signConfig;
-  final BridgeBykcCourseAttendanceDisplay? attendance;
+class BridgeCachedCgyyDetailRecord {
+  final BridgeCachedCgyyOrder data;
+  final BridgeConnectionMode sourceRoute;
+  final PlatformInt64 fetchedAt;
+  final bool complete;
 
-  const BridgeCachedBykcSupplement({
-    this.courseContact,
-    this.courseContactMobile,
-    this.organizerCollegeName,
-    this.descriptionPlainText,
-    required this.audienceColleges,
-    required this.audienceTerms,
-    required this.audienceGroups,
-    this.signConfig,
-    this.attendance,
+  const BridgeCachedCgyyDetailRecord({
+    required this.data,
+    required this.sourceRoute,
+    required this.fetchedAt,
+    required this.complete,
   });
 
   @override
   int get hashCode =>
-      courseContact.hashCode ^
-      courseContactMobile.hashCode ^
-      organizerCollegeName.hashCode ^
-      descriptionPlainText.hashCode ^
-      audienceColleges.hashCode ^
-      audienceTerms.hashCode ^
-      audienceGroups.hashCode ^
-      signConfig.hashCode ^
-      attendance.hashCode;
+      data.hashCode ^
+      sourceRoute.hashCode ^
+      fetchedAt.hashCode ^
+      complete.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is BridgeCachedBykcSupplement &&
+      other is BridgeCachedCgyyDetailRecord &&
           runtimeType == other.runtimeType &&
-          courseContact == other.courseContact &&
-          courseContactMobile == other.courseContactMobile &&
-          organizerCollegeName == other.organizerCollegeName &&
-          descriptionPlainText == other.descriptionPlainText &&
-          audienceColleges == other.audienceColleges &&
-          audienceTerms == other.audienceTerms &&
-          audienceGroups == other.audienceGroups &&
-          signConfig == other.signConfig &&
-          attendance == other.attendance;
-}
-
-class BridgeCachedCgyyDayInfo {
-  final int venueSiteId;
-  final String reservationDate;
-  final List<String> availableDates;
-  final List<BridgeCgyyTimeSlot> timeSlots;
-  final List<BridgeCachedCgyySpaceAvailability> spaces;
-  final int? reservationTotalNum;
-
-  const BridgeCachedCgyyDayInfo({
-    required this.venueSiteId,
-    required this.reservationDate,
-    required this.availableDates,
-    required this.timeSlots,
-    required this.spaces,
-    this.reservationTotalNum,
-  });
-
-  @override
-  int get hashCode =>
-      venueSiteId.hashCode ^
-      reservationDate.hashCode ^
-      availableDates.hashCode ^
-      timeSlots.hashCode ^
-      spaces.hashCode ^
-      reservationTotalNum.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCachedCgyyDayInfo &&
-          runtimeType == other.runtimeType &&
-          venueSiteId == other.venueSiteId &&
-          reservationDate == other.reservationDate &&
-          availableDates == other.availableDates &&
-          timeSlots == other.timeSlots &&
-          spaces == other.spaces &&
-          reservationTotalNum == other.reservationTotalNum;
+          data == other.data &&
+          sourceRoute == other.sourceRoute &&
+          fetchedAt == other.fetchedAt &&
+          complete == other.complete;
 }
 
 class BridgeCachedCgyyOrder {
@@ -532,215 +351,4 @@ class BridgeCachedCgyyOrdersRecord {
           sourceRoute == other.sourceRoute &&
           fetchedAt == other.fetchedAt &&
           complete == other.complete;
-}
-
-class BridgeCachedCgyySlotStatus {
-  final int timeId;
-  final int? reservationStatus;
-  final String? startDate;
-  final String? endDate;
-
-  const BridgeCachedCgyySlotStatus({
-    required this.timeId,
-    this.reservationStatus,
-    this.startDate,
-    this.endDate,
-  });
-
-  @override
-  int get hashCode =>
-      timeId.hashCode ^
-      reservationStatus.hashCode ^
-      startDate.hashCode ^
-      endDate.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCachedCgyySlotStatus &&
-          runtimeType == other.runtimeType &&
-          timeId == other.timeId &&
-          reservationStatus == other.reservationStatus &&
-          startDate == other.startDate &&
-          endDate == other.endDate;
-}
-
-class BridgeCachedCgyySpaceAvailability {
-  final int spaceId;
-  final String spaceName;
-  final int venueSiteId;
-  final int? venueSpaceGroupId;
-  final List<BridgeCachedCgyySlotStatus> slots;
-
-  const BridgeCachedCgyySpaceAvailability({
-    required this.spaceId,
-    required this.spaceName,
-    required this.venueSiteId,
-    this.venueSpaceGroupId,
-    required this.slots,
-  });
-
-  @override
-  int get hashCode =>
-      spaceId.hashCode ^
-      spaceName.hashCode ^
-      venueSiteId.hashCode ^
-      venueSpaceGroupId.hashCode ^
-      slots.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCachedCgyySpaceAvailability &&
-          runtimeType == other.runtimeType &&
-          spaceId == other.spaceId &&
-          spaceName == other.spaceName &&
-          venueSiteId == other.venueSiteId &&
-          venueSpaceGroupId == other.venueSpaceGroupId &&
-          slots == other.slots;
-}
-
-class BridgeCachedLibBookBooking {
-  final String id;
-  final String nameMerge;
-  final String areaName;
-  final String seatNo;
-  final String day;
-  final String beginTime;
-  final String endTime;
-  final int? status;
-  final String statusName;
-
-  const BridgeCachedLibBookBooking({
-    required this.id,
-    required this.nameMerge,
-    required this.areaName,
-    required this.seatNo,
-    required this.day,
-    required this.beginTime,
-    required this.endTime,
-    this.status,
-    required this.statusName,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^
-      nameMerge.hashCode ^
-      areaName.hashCode ^
-      seatNo.hashCode ^
-      day.hashCode ^
-      beginTime.hashCode ^
-      endTime.hashCode ^
-      status.hashCode ^
-      statusName.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCachedLibBookBooking &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          nameMerge == other.nameMerge &&
-          areaName == other.areaName &&
-          seatNo == other.seatNo &&
-          day == other.day &&
-          beginTime == other.beginTime &&
-          endTime == other.endTime &&
-          status == other.status &&
-          statusName == other.statusName;
-}
-
-class BridgeCachedLibBookBookingsPage {
-  final List<BridgeCachedLibBookBooking> bookings;
-  final int page;
-  final int limit;
-  final int total;
-
-  const BridgeCachedLibBookBookingsPage({
-    required this.bookings,
-    required this.page,
-    required this.limit,
-    required this.total,
-  });
-
-  @override
-  int get hashCode =>
-      bookings.hashCode ^ page.hashCode ^ limit.hashCode ^ total.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCachedLibBookBookingsPage &&
-          runtimeType == other.runtimeType &&
-          bookings == other.bookings &&
-          page == other.page &&
-          limit == other.limit &&
-          total == other.total;
-}
-
-class BridgeCachedLibBookBookingsRecord {
-  final BridgeCachedLibBookBookingsPage data;
-  final BridgeConnectionMode sourceRoute;
-  final PlatformInt64 fetchedAt;
-  final bool complete;
-
-  const BridgeCachedLibBookBookingsRecord({
-    required this.data,
-    required this.sourceRoute,
-    required this.fetchedAt,
-    required this.complete,
-  });
-
-  @override
-  int get hashCode =>
-      data.hashCode ^
-      sourceRoute.hashCode ^
-      fetchedAt.hashCode ^
-      complete.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCachedLibBookBookingsRecord &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          sourceRoute == other.sourceRoute &&
-          fetchedAt == other.fetchedAt &&
-          complete == other.complete;
-}
-
-class BridgeCachedLibBookSeat {
-  final String id;
-  final String name;
-  final String no;
-  final int? status;
-  final String statusName;
-
-  const BridgeCachedLibBookSeat({
-    required this.id,
-    required this.name,
-    required this.no,
-    this.status,
-    required this.statusName,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^
-      name.hashCode ^
-      no.hashCode ^
-      status.hashCode ^
-      statusName.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCachedLibBookSeat &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          name == other.name &&
-          no == other.no &&
-          status == other.status &&
-          statusName == other.statusName;
 }

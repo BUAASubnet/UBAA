@@ -19,9 +19,7 @@ use crate::cache::{
 };
 use crate::config::RouteConfig;
 use crate::connection::{CachingGatewayProbe, GatewayProbe, NetworkState, SystemGatewayProbe};
-use crate::domain::{
-    ConnectionMode, EvaluationCoursesResponse, JudgeAssignmentSummary, RoutePolicy, SpocAssignments,
-};
+use crate::domain::{ConnectionMode, EvaluationCoursesResponse, RoutePolicy, SpocAssignments};
 use crate::error::{InitializationFailure, Result};
 use crate::events::{CoreEventBus, CoreEventReceiver};
 use crate::ports::{HttpTransport, ReqwestTransport};
@@ -438,15 +436,13 @@ impl UbaaClient {
         &self,
         include_expired: bool,
         force_refresh: bool,
-    ) -> RoutedResult<Vec<JudgeAssignmentSummary>> {
+    ) -> RoutedResult<super::JudgeScanOutcome> {
         let target = super::types::Operation::Feature(crate::domain::ReadonlyFeature::Judge);
         let fence = self.repository.begin_fence().ok().flatten();
         let resolution = self.resolve_operation(target).await?;
         let now_secs = chrono::Utc::now().timestamp();
-        let (resolution, outcome) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            {
+        let (resolution, outcome) =
+            crate::facade::routing::read_with_fallback!(self, resolution, {
                 let mut rt = self.open_call(
                     resolution.mode,
                     resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
@@ -464,12 +460,7 @@ impl UbaaClient {
                     now_secs,
                 )
                 .await
-                .map(|res| {
-                    tracing::debug!(completeness = ?res.completeness, failed_count = res.failed_subscopes.len(), "希冀扫描完成");
-                    res.summaries
-                })
-            }
-        );
+            });
         self.finish_routed(resolution, outcome)
     }
 

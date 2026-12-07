@@ -50,6 +50,9 @@ pub struct BridgeLibbookCancelBookingRequest {
 #[derive(Clone, Debug)]
 pub struct BridgeLibraryLoanRenewRequest {
     pub loan_id: String,
+    pub due_date: Option<String>,
+    pub renew_times: Option<u32>,
+    pub can_renew_times: Option<u32>,
 }
 
 #[derive(Clone)]
@@ -188,6 +191,7 @@ pub struct BridgeEvaluationSubmitCoursesRequest {
 pub enum BridgeEvaluationCourseOutcome {
     Success,
     Failure,
+    OutcomeUnknown,
     Unattempted,
 }
 
@@ -203,6 +207,8 @@ pub struct BridgeEvaluationCourseResult {
 pub struct BridgeEvaluationBatchResult {
     pub items: Vec<BridgeEvaluationCourseResult>,
     pub success: bool,
+    pub outcome_unknown: bool,
+    pub stopped_for_update: bool,
 }
 
 /// 统一直接写入结果；无两阶段意图或全局 `outcome_unknown` 语义。

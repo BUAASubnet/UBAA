@@ -84,10 +84,16 @@ impl From<ErrorKind> for BridgeErrorKind {
 }
 
 impl BridgeEvent {
-    pub(crate) fn resource_updated(resource: String, mutation_seq: u64, batch_final: bool) -> Self {
+    pub(crate) fn resource_updated(
+        resource: String,
+        scope_key: Option<String>,
+        mutation_seq: u64,
+        batch_final: bool,
+    ) -> Self {
         Self {
             kind: BridgeEventKind::ResourceUpdated,
             resource: Some(resource),
+            scope_key,
             mutation_seq: Some(mutation_seq),
             batch_final: Some(batch_final),
             request_id: None,
@@ -101,6 +107,7 @@ impl BridgeEvent {
         Self {
             kind: BridgeEventKind::RequestL0bCredential,
             resource: None,
+            scope_key: None,
             mutation_seq: None,
             batch_final: None,
             request_id: Some(request_id),
@@ -114,6 +121,7 @@ impl BridgeEvent {
         Self {
             kind: BridgeEventKind::AuthNeedsInteraction,
             resource: None,
+            scope_key: None,
             mutation_seq: None,
             batch_final: None,
             request_id: None,
@@ -130,6 +138,7 @@ impl BridgeEvent {
         Self {
             kind: BridgeEventKind::SessionChanged,
             resource: None,
+            scope_key: None,
             mutation_seq: None,
             batch_final: None,
             request_id: None,
@@ -143,6 +152,7 @@ impl BridgeEvent {
         Self {
             kind: BridgeEventKind::AccountInvalidated,
             resource: None,
+            scope_key: None,
             mutation_seq: None,
             batch_final: None,
             request_id: None,
@@ -261,6 +271,7 @@ pub(crate) fn map_bootstrap_snapshot(snapshot: BootstrapSnapshot) -> BridgeBoots
         display_profile,
         campus_profile: snapshot.campus_profile.map(Into::into),
         mutation_seq: snapshot.mutation_seq,
+        agenda_change_fingerprint: snapshot.agenda_change_fingerprint,
         account_epoch: snapshot.account_epoch,
     }
 }

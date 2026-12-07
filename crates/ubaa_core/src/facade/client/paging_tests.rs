@@ -160,7 +160,7 @@ async fn 五项共享分页样本验证_core_校验与实际发送() {
                     .await
                     .map(|_| ()),
                 "libbook" => client.libbook_bookings(page, size).await.map(|_| ()),
-                "ygdk" => client.ygdk_records(page, size).await.map(|_| ()),
+                "ygdk" => client.ygdk_records(page, size, None).await.map(|_| ()),
                 _ => panic!("未登记分页功能 {name}"),
             };
             let requests = std::mem::take(&mut *transport.0.lock().unwrap());

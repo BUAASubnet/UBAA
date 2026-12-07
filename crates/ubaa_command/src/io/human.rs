@@ -42,6 +42,7 @@ fn write_evaluation_batch<W: Write>(
         let outcome = match item.outcome {
             CliEvaluationCourseOutcome::Success => "成功",
             CliEvaluationCourseOutcome::Failure => "失败",
+            CliEvaluationCourseOutcome::OutcomeUnknown => "结果未知",
             CliEvaluationCourseOutcome::Unattempted => "未尝试",
         };
         writeln!(

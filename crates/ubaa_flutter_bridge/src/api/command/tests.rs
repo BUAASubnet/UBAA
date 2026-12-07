@@ -463,3 +463,68 @@ fn libbook_list_shape_transport() -> ubaa_test_support::MockTransport {
     }
     MockTransport::with_sso_checks(requests)
 }
+
+#[tokio::test]
+async fn 日程同步身份预检失败保留日程信封() {
+    let root = ubaa_test_support::test_temp_dir("command-agenda-identity").unwrap();
+    for (name, value) in [
+        ("materials.lock", ""),
+        ("transaction.v1", "UBAA1:C"),
+        ("account-generation.v1", "UBAA1:1"),
+    ] {
+        std::fs::write(root.join(name), value).unwrap();
+    }
+    let path = root.to_string_lossy().into_owned();
+    let scope =
+        crate::api::shared_account::BridgeSharedAccount::capture(path.clone(), 1, true).unwrap();
+    let agenda = crate::api::agenda::BridgeAgendaStore::open(
+        path.clone(),
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa".into(),
+    )
+    .await
+    .unwrap();
+    let client = crate::api::client::BridgeClient::open(path.clone()).unwrap();
+    let command = BridgeCommand::parse(
+        ["ubaa-cli", "--json", "agenda", "sync", "--pull"]
+            .map(str::to_owned)
+            .to_vec(),
+        120_000,
+    );
+    command.prepare(vec![]).await;
+    let result = command
+        .execute_agenda_sync(&client, &agenda, &scope, path)
+        .await
+        .unwrap();
+    assert!(matches!(
+        lock_unpoisoned(&result.body).as_ref(),
+        Some(Body::AgendaSync { json: true, .. })
+    ));
+    let delivery = result.deliver().await;
+    let (bytes, ()) = tokio::join!(
+        async {
+            let mut bytes = Vec::new();
+            while let Some(chunk) = delivery.next_stdout().await.unwrap() {
+                bytes.extend(chunk);
+                delivery.acknowledge_stdout().unwrap();
+            }
+            bytes
+        },
+        async {
+            while delivery.next_stderr().await.unwrap().is_some() {
+                delivery.acknowledge_stderr().unwrap();
+            }
+        },
+    );
+    assert_eq!(delivery.finish().await, 3);
+    let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(value["schemaVersion"], 24);
+    assert_eq!(
+        value["meta"],
+        serde_json::json!({"feature":"agenda","operation":"sync"})
+    );
+    assert!(value["data"].is_null());
+    assert_eq!(value["error"]["code"], "authentication_required");
+    client.dispose().await.unwrap();
+    drop(agenda);
+    std::fs::remove_dir_all(root).unwrap();
+}

@@ -12,7 +12,7 @@ import 'spoc_files.dart';
 
 // These functions are ignored because they are not marked as `pub`: `read_query`, `shanghai_compact_today_date`, `shanghai_today_date`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `BridgeCachedAcademicClassrooms`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 class BridgeCachedAcademicExams {
   final BridgeExamArrangement data;
@@ -414,6 +414,7 @@ class BridgeCachedJudge {
   final bool includeExpired;
   final PlatformInt64 fetchedAt;
   final bool complete;
+  final List<String> failedSubscopes;
 
   const BridgeCachedJudge({
     required this.data,
@@ -421,6 +422,7 @@ class BridgeCachedJudge {
     required this.includeExpired,
     required this.fetchedAt,
     required this.complete,
+    required this.failedSubscopes,
   });
 
   @override
@@ -429,7 +431,8 @@ class BridgeCachedJudge {
       sourceRoute.hashCode ^
       includeExpired.hashCode ^
       fetchedAt.hashCode ^
-      complete.hashCode;
+      complete.hashCode ^
+      failedSubscopes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -440,7 +443,8 @@ class BridgeCachedJudge {
           sourceRoute == other.sourceRoute &&
           includeExpired == other.includeExpired &&
           fetchedAt == other.fetchedAt &&
-          complete == other.complete;
+          complete == other.complete &&
+          failedSubscopes == other.failedSubscopes;
 }
 
 class BridgeCachedJudgeDetail {
@@ -642,62 +646,6 @@ class BridgeCachedYgdkOverview {
           items == other.items;
 }
 
-class BridgeCachedYgdkRecords {
-  final BridgeYgdkRecordsPage data;
-  final int classifyId;
-  final BridgeConnectionMode sourceRoute;
-  final PlatformInt64 fetchedAt;
-  final bool complete;
-
-  const BridgeCachedYgdkRecords({
-    required this.data,
-    required this.classifyId,
-    required this.sourceRoute,
-    required this.fetchedAt,
-    required this.complete,
-  });
-
-  @override
-  int get hashCode =>
-      data.hashCode ^
-      classifyId.hashCode ^
-      sourceRoute.hashCode ^
-      fetchedAt.hashCode ^
-      complete.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCachedYgdkRecords &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          classifyId == other.classifyId &&
-          sourceRoute == other.sourceRoute &&
-          fetchedAt == other.fetchedAt &&
-          complete == other.complete;
-}
-
-class BridgeCachedYgdkSelection {
-  final BridgeYgdkRecordsSelection data;
-  final BridgeConnectionMode sourceRoute;
-
-  const BridgeCachedYgdkSelection({
-    required this.data,
-    required this.sourceRoute,
-  });
-
-  @override
-  int get hashCode => data.hashCode ^ sourceRoute.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeCachedYgdkSelection &&
-          runtimeType == other.runtimeType &&
-          data == other.data &&
-          sourceRoute == other.sourceRoute;
-}
-
 class BridgeCourseHubScheduleResult {
   final String termCode;
   final List<BridgeCourseHubWeek> weeks;
@@ -742,25 +690,4 @@ class BridgeCourseHubWeek {
           runtimeType == other.runtimeType &&
           week == other.week &&
           schedule == other.schedule;
-}
-
-class BridgeYgdkRecordsSelection {
-  final int classifyId;
-  final String classifyName;
-
-  const BridgeYgdkRecordsSelection({
-    required this.classifyId,
-    required this.classifyName,
-  });
-
-  @override
-  int get hashCode => classifyId.hashCode ^ classifyName.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeYgdkRecordsSelection &&
-          runtimeType == other.runtimeType &&
-          classifyId == other.classifyId &&
-          classifyName == other.classifyName;
 }

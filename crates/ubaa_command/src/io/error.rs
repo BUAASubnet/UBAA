@@ -83,7 +83,8 @@ const fn error_code_name(code: ErrorCode) -> &'static str {
         ErrorCode::PermissionDenied => "permission_denied",
         ErrorCode::NetworkError => "network_error",
         ErrorCode::Timeout => "timeout",
-        ErrorCode::UpstreamUnavailable | ErrorCode::OutcomeUnknown => "upstream_unavailable",
+        ErrorCode::UpstreamUnavailable => "upstream_unavailable",
+        ErrorCode::OutcomeUnknown => "outcome_unknown",
         ErrorCode::BusinessUnavailable => "business_unavailable",
         ErrorCode::BusinessRejected => "business_rejected",
         ErrorCode::Unsupported => "unsupported",
@@ -116,6 +117,7 @@ fn is_error_code(code: &str) -> bool {
             | "network_error"
             | "timeout"
             | "upstream_unavailable"
+            | "outcome_unknown"
             | "business_unavailable"
             | "business_rejected"
             | "update_required"

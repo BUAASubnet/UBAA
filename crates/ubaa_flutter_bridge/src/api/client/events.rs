@@ -214,11 +214,11 @@ fn map_core_event(event: ubaa_core::facade::CoreEvent) -> BridgeEvent {
             BridgeEvent::auth_needs_interaction((!reason.is_empty()).then_some(reason))
         }
         ubaa_core::facade::CoreEvent::ResourceUpdated {
-            scope_key: _,
+            scope_key,
             resource,
             mutation_seq,
             batch_final,
-        } => BridgeEvent::resource_updated(resource, mutation_seq, batch_final),
+        } => BridgeEvent::resource_updated(resource, scope_key, mutation_seq, batch_final),
         ubaa_core::facade::CoreEvent::SessionChanged {
             route,
             authenticated,

@@ -114,7 +114,7 @@ void main() {
 
     await session.bootstrap(triggerStartupRevalidation: false);
     await expectLater(
-      session.libraryLoanRenew('loan-1'),
+      session.libraryLoanRenew(const LibraryLoanRenewRequest(loanId: 'loan-1')),
       throwsA(
         isA<BackendException>().having(
           (e) => e.code,

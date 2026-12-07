@@ -341,7 +341,7 @@ async fn scenario_05_judge_3xx_waits_for_all_four_and_ttl_bypass_works() {
         .await
         .expect("scenario_05 首次 Judge 扫描不应超时")
         .unwrap();
-    assert_eq!(scanned.data.len(), 4);
+    assert_eq!(scanned.data.summaries.len(), 4);
     assert_eq!(
         state.judge_batch_arrivals.load(Ordering::SeqCst),
         4,
@@ -361,7 +361,7 @@ async fn scenario_05_judge_3xx_waits_for_all_four_and_ttl_bypass_works() {
     *state.judge_batch_barrier.lock().unwrap() = None;
     let fetches_after_first = state.judge_detail_fetches.load(Ordering::SeqCst);
     let cached_hit = client.scan_judge(true, false).await.unwrap();
-    assert_eq!(cached_hit.data.len(), 4);
+    assert_eq!(cached_hit.data.summaries.len(), 4);
     assert_eq!(
         state.judge_detail_fetches.load(Ordering::SeqCst),
         fetches_after_first,
@@ -369,7 +369,7 @@ async fn scenario_05_judge_3xx_waits_for_all_four_and_ttl_bypass_works() {
     );
 
     let forced = client.scan_judge(true, true).await.unwrap();
-    assert_eq!(forced.data.len(), 4);
+    assert_eq!(forced.data.summaries.len(), 4);
     assert_eq!(
         state.judge_detail_fetches.load(Ordering::SeqCst),
         fetches_after_first + 4,

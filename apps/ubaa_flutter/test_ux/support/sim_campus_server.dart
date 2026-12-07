@@ -115,6 +115,7 @@ final class SimCampusServer {
   bool failAllNetwork = false;
   bool requireValidCasCookie = true;
   int expireByxtCookieRemaining = 0;
+  int libraryRenewTimes = 1;
   int expireBhpanRemaining = 0;
   int expireIbuaaRemaining = 0;
   String ssoUsername = 'fixture-user';

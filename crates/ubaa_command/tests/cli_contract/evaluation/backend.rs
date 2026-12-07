@@ -20,6 +20,8 @@ enum BatchFixture {
     Success,
     Partial,
     UpdateRequired,
+    OutcomeUnknown,
+    Network,
 }
 
 #[derive(Default)]

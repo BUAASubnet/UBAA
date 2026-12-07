@@ -138,7 +138,7 @@
                 "const": true
               },
               "schemaVersion": {
-                "const": 23
+                "const": 24
               }
             },
             "required": [
@@ -232,7 +232,7 @@
                 "const": false
               },
               "schemaVersion": {
-                "const": 23
+                "const": 24
               }
             },
             "required": [
@@ -725,7 +725,7 @@
             "const": true
           },
           "schemaVersion": {
-            "const": 23
+            "const": 24
           }
         },
         "required": [
@@ -855,6 +855,7 @@
                       "failed",
                       "location_unknown",
                       "needs_creation",
+                      "outcome_unknown",
                       "pending",
                       "unverified",
                       "up_to_date"
@@ -925,7 +926,7 @@
             "type": "boolean"
           },
           "schemaVersion": {
-            "const": 23
+            "const": 24
           }
         },
         "required": [
@@ -1165,7 +1166,7 @@
             "type": "boolean"
           },
           "schemaVersion": {
-            "const": 23
+            "const": 24
           }
         },
         "required": [
@@ -1205,7 +1206,7 @@
             "const": true
           },
           "schemaVersion": {
-            "const": 23
+            "const": 24
           }
         },
         "required": [
@@ -3231,6 +3232,7 @@
           "invalid_credentials",
           "invalid_input",
           "network_error",
+          "outcome_unknown",
           "parse_error",
           "password_risk_confirmation_failed",
           "permission_denied",
@@ -3371,6 +3373,7 @@
       "evaluationCourseOutcome": {
         "enum": [
           "failure",
+          "outcome_unknown",
           "success",
           "unattempted"
         ]
@@ -5009,6 +5012,102 @@
                   }
                 },
                 {
+                  "oneOf": [
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "items": {
+                              "contains": {
+                                "properties": {
+                                  "outcome": {
+                                    "const": "outcome_unknown"
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "error": {
+                          "properties": {
+                            "code": {
+                              "const": "outcome_unknown"
+                            },
+                            "retryable": {
+                              "const": false
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "items": {
+                              "contains": {
+                                "properties": {
+                                  "outcome": {
+                                    "const": "unattempted"
+                                  }
+                                }
+                              },
+                              "items": {
+                                "properties": {
+                                  "outcome": {
+                                    "enum": [
+                                      "failure",
+                                      "success",
+                                      "unattempted"
+                                    ]
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "error": {
+                          "properties": {
+                            "code": {
+                              "const": "update_required"
+                            },
+                            "retryable": {
+                              "const": false
+                            }
+                          }
+                        }
+                      }
+                    },
+                    {
+                      "properties": {
+                        "data": {
+                          "properties": {
+                            "items": {
+                              "not": {
+                                "contains": {
+                                  "properties": {
+                                    "outcome": {
+                                      "const": "outcome_unknown"
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        },
+                        "error": {
+                          "properties": {
+                            "code": {
+                              "enum": [
+                                "network_error",
+                                "timeout"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ],
                   "properties": {
                     "data": {
                       "$ref": "#/$defs/evaluationBatchResult",
@@ -5017,34 +5116,16 @@
                           "contains": {
                             "properties": {
                               "outcome": {
-                                "const": "unattempted"
+                                "enum": [
+                                  "failure",
+                                  "outcome_unknown",
+                                  "unattempted"
+                                ]
                               }
                             }
-                          },
-                          "prefixItems": [
-                            {
-                              "properties": {
-                                "outcome": {
-                                  "enum": [
-                                    "failure",
-                                    "success"
-                                  ]
-                                }
-                              }
-                            }
-                          ]
+                          }
                         },
                         "success": {
-                          "const": false
-                        }
-                      }
-                    },
-                    "error": {
-                      "properties": {
-                        "code": {
-                          "const": "update_required"
-                        },
-                        "retryable": {
                           "const": false
                         }
                       }
@@ -5475,7 +5556,7 @@
             "type": "boolean"
           },
           "schemaVersion": {
-            "const": 23
+            "const": 24
           }
         },
         "required": [
@@ -6114,7 +6195,7 @@
             "const": false
           },
           "schemaVersion": {
-            "const": 23
+            "const": 24
           }
         },
         "required": [
@@ -6665,5 +6746,5 @@
       }
     ]
   },
-  "version": 23
+  "version": 24
 }

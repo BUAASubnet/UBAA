@@ -875,8 +875,8 @@ final class HostFeatureAccess {
 
   ShellLibraryInputs get shellLoans => ShellLibraryInputs(
     readLibraryLoans: _bindings.readLibraryLoans,
-    onLibraryLoanRenew: (loanId) =>
-        _guardWrite(() => _session.libraryLoanRenew(loanId)),
+    onLibraryLoanRenew: (request) =>
+        _guardWrite(() => _session.libraryLoanRenew(request)),
     libbookAccess: libbookAccess,
   );
 

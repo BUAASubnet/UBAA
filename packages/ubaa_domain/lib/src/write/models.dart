@@ -203,15 +203,14 @@ class EvaluationBatchResult {
     required this.items,
     required this.success,
     required this.outcomeUnknown,
+    this.stoppedForUpdate = false,
   });
 
   final List<EvaluationCourseResult> items;
   final bool success;
   final bool outcomeUnknown;
 
-  bool get stoppedForUpdate =>
-      !outcomeUnknown &&
-      items.any((item) => item.outcome == EvaluationCourseOutcome.unattempted);
+  final bool stoppedForUpdate;
 }
 
 @immutable

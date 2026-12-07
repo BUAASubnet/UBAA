@@ -33,6 +33,17 @@ final class RequestCancellation {
   }
 }
 
+/// 业务缓存和本地日程各自独立的变更水位。
+final class StorageWatermark {
+  const StorageWatermark({
+    required this.cacheMutationSeq,
+    required this.agendaChangeFingerprint,
+  });
+
+  final int cacheMutationSeq;
+  final int agendaChangeFingerprint;
+}
+
 /// Core/Bridge 单向推送事件领域投影。
 @immutable
 sealed class AppBridgeEvent {
@@ -44,11 +55,13 @@ final class ResourceUpdatedEvent extends AppBridgeEvent {
     required this.resource,
     required this.mutationSeq,
     required this.batchFinal,
+    this.scopeKey,
   });
 
   final String resource;
   final int mutationSeq;
   final bool batchFinal;
+  final String? scopeKey;
 }
 
 final class RequestL0bCredentialEvent extends AppBridgeEvent {
@@ -87,6 +100,7 @@ final class BootstrapData {
     this.displayProfile,
     this.campusProfile,
     required this.mutationSeq,
+    this.agendaChangeFingerprint = 0,
     required this.accountEpoch,
     this.fetchedAt,
   });
@@ -99,6 +113,7 @@ final class BootstrapData {
   final PortalIdentity? campusProfile;
   final int mutationSeq;
   final int accountEpoch;
+  final int agendaChangeFingerprint;
   final DateTime? fetchedAt;
 
   UserSummary? get effectiveProfile => displayProfile ?? maskedProfile;
@@ -167,7 +182,7 @@ abstract interface class InteractiveLoginSessionClient {
   void cancelInteractiveLogin(InteractiveLoginAttempt? current);
 }
 
-/// 已打开的 Bridge 会话客户端抽象（生产实现直连 FRB v104 `BridgeClient`，测试使用 Fake）。
+/// 已打开的 Bridge 会话客户端抽象（生产实现直连 FRB v105 `BridgeClient`，测试使用 Fake）。
 abstract interface class BridgeSessionClient {
   int get contractVersion;
 
@@ -197,7 +212,7 @@ abstract interface class BridgeSessionClient {
 
   Future<void> resetNetworkRouting();
 
-  Future<int> checkMutationSeq();
+  Future<StorageWatermark> checkStorageWatermark();
 
   Future<void> bindSharedAccount(
     BridgeSharedAccount scope, {
@@ -264,11 +279,12 @@ abstract interface class BridgeSessionClient {
   Future<List<HomeTodo>?> projectHomeTodos({required HomeTodoRequest request});
 
   /// 本地只读加载 `SqliteBacked` 槽位（用于 `mutation_seq` 同步或 `ResourceUpdated` 重载）。
-  Future<Object?> readLocalCoreSlot(CoreSlotId id);
+  Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey});
 
   /// 在线（或带写入仓储的刷新）拉取常驻核心槽位。
   Future<Object?> fetchCoreSlot(
     CoreSlotId id, {
+    String? scopeKey,
     bool forceRefresh = false,
     RequestCancellation? cancellation,
   });
@@ -302,7 +318,7 @@ abstract interface class BridgeSessionClient {
 
   Future<ActionResult> libbookCancelBooking(LibbookCancelAction action);
 
-  Future<ActionResult> libraryLoanRenew(String loanId);
+  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request);
 
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input);
 
@@ -366,8 +382,6 @@ abstract interface class BridgeSessionClient {
   Future<FeatureResult> cgyyPurposeTypes({bool forceRefresh = false});
 
   Future<CgyyLockDisplaySession> openCgyyLockDisplay();
-
-  void setImportedScheduleTerm(String? term);
 }
 
 /// 打开登录前客户端或同步打开已保存账号的工厂边界。

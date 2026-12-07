@@ -763,10 +763,13 @@ routed!(BridgeRoutedSigninClasses, Vec<BridgeSigninClass>);
 routed!(BridgeRoutedSigninQr, BridgeSigninQr);
 routed!(BridgeRoutedSpocAssignments, BridgeSpocAssignments);
 routed!(BridgeRoutedSpocAssignmentDetail, BridgeSpocAssignmentDetail);
-routed!(
-    BridgeRoutedJudgeSummaries,
-    Vec<BridgeJudgeAssignmentSummary>
-);
+#[derive(Clone, Debug)]
+pub struct BridgeRoutedJudgeSummaries {
+    pub data: Vec<BridgeJudgeAssignmentSummary>,
+    pub route: BridgeRouteDecision,
+    pub complete: bool,
+    pub failed_subscopes: Vec<String>,
+}
 routed!(
     BridgeRoutedJudgeAssignmentDetail,
     BridgeJudgeAssignmentDetail

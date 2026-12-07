@@ -91,6 +91,7 @@ enum BridgeAgendaSyncStatus {
   needsCreation,
   locationUnknown,
   unverified,
+  outcomeUnknown,
   failed,
   conflict,
 }

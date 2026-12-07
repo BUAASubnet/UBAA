@@ -621,16 +621,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_box_autoadd_bridge_cached_bykc_chosen_record(dynamic raw);
 
   @protected
-  BridgeCachedBykcCoursePage
-  dco_decode_box_autoadd_bridge_cached_bykc_course_page(dynamic raw);
-
-  @protected
   BridgeCachedBykcSignWindow
   dco_decode_box_autoadd_bridge_cached_bykc_sign_window(dynamic raw);
-
-  @protected
-  BridgeCachedBykcSupplement
-  dco_decode_box_autoadd_bridge_cached_bykc_supplement(dynamic raw);
 
   @protected
   BridgeCachedCampusSection dco_decode_box_autoadd_bridge_cached_campus_section(
@@ -638,9 +630,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCachedCgyyDayInfo dco_decode_box_autoadd_bridge_cached_cgyy_day_info(
-    dynamic raw,
-  );
+  BridgeCachedCgyyDetailRecord
+  dco_decode_box_autoadd_bridge_cached_cgyy_detail_record(dynamic raw);
 
   @protected
   BridgeCachedCgyyOrdersRecord
@@ -681,24 +672,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCachedLibBookBookingsRecord
-  dco_decode_box_autoadd_bridge_cached_lib_book_bookings_record(dynamic raw);
-
-  @protected
   BridgeCachedProfile dco_decode_box_autoadd_bridge_cached_profile(dynamic raw);
 
   @protected
   BridgeCachedToday dco_decode_box_autoadd_bridge_cached_today(dynamic raw);
-
-  @protected
-  BridgeCachedYgdkRecords dco_decode_box_autoadd_bridge_cached_ygdk_records(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedYgdkSelection dco_decode_box_autoadd_bridge_cached_ygdk_selection(
-    dynamic raw,
-  );
 
   @protected
   BridgeCampusAmount dco_decode_box_autoadd_bridge_campus_amount(dynamic raw);
@@ -1247,20 +1224,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCachedBykcCourse dco_decode_bridge_cached_bykc_course(dynamic raw);
-
-  @protected
-  BridgeCachedBykcCoursePage dco_decode_bridge_cached_bykc_course_page(
-    dynamic raw,
-  );
-
-  @protected
   BridgeCachedBykcSignWindow dco_decode_bridge_cached_bykc_sign_window(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedBykcSupplement dco_decode_bridge_cached_bykc_supplement(
     dynamic raw,
   );
 
@@ -1270,7 +1234,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCachedCgyyDayInfo dco_decode_bridge_cached_cgyy_day_info(dynamic raw);
+  BridgeCachedCgyyDetailRecord dco_decode_bridge_cached_cgyy_detail_record(
+    dynamic raw,
+  );
 
   @protected
   BridgeCachedCgyyOrder dco_decode_bridge_cached_cgyy_order(dynamic raw);
@@ -1284,15 +1250,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCachedCgyyOrdersRecord dco_decode_bridge_cached_cgyy_orders_record(
     dynamic raw,
   );
-
-  @protected
-  BridgeCachedCgyySlotStatus dco_decode_bridge_cached_cgyy_slot_status(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedCgyySpaceAvailability
-  dco_decode_bridge_cached_cgyy_space_availability(dynamic raw);
 
   @protected
   BridgeCachedEvaluationCourse dco_decode_bridge_cached_evaluation_course(
@@ -1333,22 +1290,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCachedJudgeDetail dco_decode_bridge_cached_judge_detail(dynamic raw);
 
   @protected
-  BridgeCachedLibBookBooking dco_decode_bridge_cached_lib_book_booking(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeCachedLibBookBookingsPage
-  dco_decode_bridge_cached_lib_book_bookings_page(dynamic raw);
-
-  @protected
-  BridgeCachedLibBookBookingsRecord
-  dco_decode_bridge_cached_lib_book_bookings_record(dynamic raw);
-
-  @protected
-  BridgeCachedLibBookSeat dco_decode_bridge_cached_lib_book_seat(dynamic raw);
-
-  @protected
   BridgeCachedProfile dco_decode_bridge_cached_profile(dynamic raw);
 
   @protected
@@ -1362,14 +1303,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCachedYgdkOverview dco_decode_bridge_cached_ygdk_overview(dynamic raw);
-
-  @protected
-  BridgeCachedYgdkRecords dco_decode_bridge_cached_ygdk_records(dynamic raw);
-
-  @protected
-  BridgeCachedYgdkSelection dco_decode_bridge_cached_ygdk_selection(
-    dynamic raw,
-  );
 
   @protected
   BridgeCallerPinnedCgyyOrder dco_decode_bridge_caller_pinned_cgyy_order(
@@ -2260,6 +2193,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeSpocSubmittedFile dco_decode_bridge_spoc_submitted_file(dynamic raw);
 
   @protected
+  BridgeStorageWatermark dco_decode_bridge_storage_watermark(dynamic raw);
+
+  @protected
   BridgeStudentKind dco_decode_bridge_student_kind(dynamic raw);
 
   @protected
@@ -2320,11 +2256,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeYgdkRecordsPage dco_decode_bridge_ygdk_records_page(dynamic raw);
-
-  @protected
-  BridgeYgdkRecordsSelection dco_decode_bridge_ygdk_records_selection(
-    dynamic raw,
-  );
 
   @protected
   BridgeYgdkSubmitReceipt dco_decode_bridge_ygdk_submit_receipt(dynamic raw);
@@ -2418,35 +2349,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_list_bridge_cached_bykc_chosen_course(dynamic raw);
 
   @protected
-  List<BridgeCachedBykcCourse> dco_decode_list_bridge_cached_bykc_course(
-    dynamic raw,
-  );
-
-  @protected
   List<BridgeCachedCgyyOrder> dco_decode_list_bridge_cached_cgyy_order(
     dynamic raw,
   );
 
   @protected
-  List<BridgeCachedCgyySlotStatus>
-  dco_decode_list_bridge_cached_cgyy_slot_status(dynamic raw);
-
-  @protected
-  List<BridgeCachedCgyySpaceAvailability>
-  dco_decode_list_bridge_cached_cgyy_space_availability(dynamic raw);
-
-  @protected
   List<BridgeCachedEvaluationCourse>
   dco_decode_list_bridge_cached_evaluation_course(dynamic raw);
-
-  @protected
-  List<BridgeCachedLibBookBooking>
-  dco_decode_list_bridge_cached_lib_book_booking(dynamic raw);
-
-  @protected
-  List<BridgeCachedLibBookSeat> dco_decode_list_bridge_cached_lib_book_seat(
-    dynamic raw,
-  );
 
   @protected
   List<BridgeCachedSigninClass> dco_decode_list_bridge_cached_signin_class(
@@ -2862,24 +2771,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_bridge_cached_bykc_chosen_record(dynamic raw);
 
   @protected
-  BridgeCachedBykcCoursePage?
-  dco_decode_opt_box_autoadd_bridge_cached_bykc_course_page(dynamic raw);
-
-  @protected
   BridgeCachedBykcSignWindow?
   dco_decode_opt_box_autoadd_bridge_cached_bykc_sign_window(dynamic raw);
-
-  @protected
-  BridgeCachedBykcSupplement?
-  dco_decode_opt_box_autoadd_bridge_cached_bykc_supplement(dynamic raw);
 
   @protected
   BridgeCachedCampusSection?
   dco_decode_opt_box_autoadd_bridge_cached_campus_section(dynamic raw);
 
   @protected
-  BridgeCachedCgyyDayInfo?
-  dco_decode_opt_box_autoadd_bridge_cached_cgyy_day_info(dynamic raw);
+  BridgeCachedCgyyDetailRecord?
+  dco_decode_opt_box_autoadd_bridge_cached_cgyy_detail_record(dynamic raw);
 
   @protected
   BridgeCachedCgyyOrdersRecord?
@@ -2923,12 +2824,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_bridge_cached_judge_detail(dynamic raw);
 
   @protected
-  BridgeCachedLibBookBookingsRecord?
-  dco_decode_opt_box_autoadd_bridge_cached_lib_book_bookings_record(
-    dynamic raw,
-  );
-
-  @protected
   BridgeCachedProfile? dco_decode_opt_box_autoadd_bridge_cached_profile(
     dynamic raw,
   );
@@ -2937,14 +2832,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCachedToday? dco_decode_opt_box_autoadd_bridge_cached_today(
     dynamic raw,
   );
-
-  @protected
-  BridgeCachedYgdkRecords?
-  dco_decode_opt_box_autoadd_bridge_cached_ygdk_records(dynamic raw);
-
-  @protected
-  BridgeCachedYgdkSelection?
-  dco_decode_opt_box_autoadd_bridge_cached_ygdk_selection(dynamic raw);
 
   @protected
   BridgeCampusAmount? dco_decode_opt_box_autoadd_bridge_campus_amount(
@@ -3102,13 +2989,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? dco_decode_opt_box_autoadd_u_64(dynamic raw);
-
-  @protected
-  List<String>? dco_decode_opt_list_String(dynamic raw);
-
-  @protected
-  List<BridgeCachedLibBookSeat>?
-  dco_decode_opt_list_bridge_cached_lib_book_seat(dynamic raw);
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
@@ -3670,20 +3550,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCachedBykcCoursePage
-  sse_decode_box_autoadd_bridge_cached_bykc_course_page(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeCachedBykcSignWindow
   sse_decode_box_autoadd_bridge_cached_bykc_sign_window(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedBykcSupplement
-  sse_decode_box_autoadd_bridge_cached_bykc_supplement(
     SseDeserializer deserializer,
   );
 
@@ -3693,7 +3561,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCachedCgyyDayInfo sse_decode_box_autoadd_bridge_cached_cgyy_day_info(
+  BridgeCachedCgyyDetailRecord
+  sse_decode_box_autoadd_bridge_cached_cgyy_detail_record(
     SseDeserializer deserializer,
   );
 
@@ -3746,28 +3615,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCachedLibBookBookingsRecord
-  sse_decode_box_autoadd_bridge_cached_lib_book_bookings_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeCachedProfile sse_decode_box_autoadd_bridge_cached_profile(
     SseDeserializer deserializer,
   );
 
   @protected
   BridgeCachedToday sse_decode_box_autoadd_bridge_cached_today(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedYgdkRecords sse_decode_box_autoadd_bridge_cached_ygdk_records(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedYgdkSelection sse_decode_box_autoadd_bridge_cached_ygdk_selection(
     SseDeserializer deserializer,
   );
 
@@ -4504,22 +4357,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCachedBykcCourse sse_decode_bridge_cached_bykc_course(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedBykcCoursePage sse_decode_bridge_cached_bykc_course_page(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeCachedBykcSignWindow sse_decode_bridge_cached_bykc_sign_window(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedBykcSupplement sse_decode_bridge_cached_bykc_supplement(
     SseDeserializer deserializer,
   );
 
@@ -4529,7 +4367,7 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCachedCgyyDayInfo sse_decode_bridge_cached_cgyy_day_info(
+  BridgeCachedCgyyDetailRecord sse_decode_bridge_cached_cgyy_detail_record(
     SseDeserializer deserializer,
   );
 
@@ -4545,17 +4383,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCachedCgyyOrdersRecord sse_decode_bridge_cached_cgyy_orders_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedCgyySlotStatus sse_decode_bridge_cached_cgyy_slot_status(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedCgyySpaceAvailability
-  sse_decode_bridge_cached_cgyy_space_availability(
     SseDeserializer deserializer,
   );
 
@@ -4610,26 +4437,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCachedLibBookBooking sse_decode_bridge_cached_lib_book_booking(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedLibBookBookingsPage
-  sse_decode_bridge_cached_lib_book_bookings_page(SseDeserializer deserializer);
-
-  @protected
-  BridgeCachedLibBookBookingsRecord
-  sse_decode_bridge_cached_lib_book_bookings_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedLibBookSeat sse_decode_bridge_cached_lib_book_seat(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeCachedProfile sse_decode_bridge_cached_profile(
     SseDeserializer deserializer,
   );
@@ -4651,16 +4458,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCachedYgdkOverview sse_decode_bridge_cached_ygdk_overview(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedYgdkRecords sse_decode_bridge_cached_ygdk_records(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedYgdkSelection sse_decode_bridge_cached_ygdk_selection(
     SseDeserializer deserializer,
   );
 
@@ -5843,6 +5640,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeStorageWatermark sse_decode_bridge_storage_watermark(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeStudentKind sse_decode_bridge_student_kind(
     SseDeserializer deserializer,
   );
@@ -5929,11 +5731,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeYgdkRecordsPage sse_decode_bridge_ygdk_records_page(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeYgdkRecordsSelection sse_decode_bridge_ygdk_records_selection(
     SseDeserializer deserializer,
   );
 
@@ -6055,37 +5852,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<BridgeCachedBykcCourse> sse_decode_list_bridge_cached_bykc_course(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<BridgeCachedCgyyOrder> sse_decode_list_bridge_cached_cgyy_order(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  List<BridgeCachedCgyySlotStatus>
-  sse_decode_list_bridge_cached_cgyy_slot_status(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeCachedCgyySpaceAvailability>
-  sse_decode_list_bridge_cached_cgyy_space_availability(
     SseDeserializer deserializer,
   );
 
   @protected
   List<BridgeCachedEvaluationCourse>
   sse_decode_list_bridge_cached_evaluation_course(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeCachedLibBookBooking>
-  sse_decode_list_bridge_cached_lib_book_booking(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeCachedLibBookSeat> sse_decode_list_bridge_cached_lib_book_seat(
-    SseDeserializer deserializer,
-  );
 
   @protected
   List<BridgeCachedSigninClass> sse_decode_list_bridge_cached_signin_class(
@@ -6615,20 +6388,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCachedBykcCoursePage?
-  sse_decode_opt_box_autoadd_bridge_cached_bykc_course_page(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeCachedBykcSignWindow?
   sse_decode_opt_box_autoadd_bridge_cached_bykc_sign_window(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedBykcSupplement?
-  sse_decode_opt_box_autoadd_bridge_cached_bykc_supplement(
     SseDeserializer deserializer,
   );
 
@@ -6639,8 +6400,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCachedCgyyDayInfo?
-  sse_decode_opt_box_autoadd_bridge_cached_cgyy_day_info(
+  BridgeCachedCgyyDetailRecord?
+  sse_decode_opt_box_autoadd_bridge_cached_cgyy_detail_record(
     SseDeserializer deserializer,
   );
 
@@ -6694,30 +6455,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  BridgeCachedLibBookBookingsRecord?
-  sse_decode_opt_box_autoadd_bridge_cached_lib_book_bookings_record(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   BridgeCachedProfile? sse_decode_opt_box_autoadd_bridge_cached_profile(
     SseDeserializer deserializer,
   );
 
   @protected
   BridgeCachedToday? sse_decode_opt_box_autoadd_bridge_cached_today(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedYgdkRecords?
-  sse_decode_opt_box_autoadd_bridge_cached_ygdk_records(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeCachedYgdkSelection?
-  sse_decode_opt_box_autoadd_bridge_cached_ygdk_selection(
     SseDeserializer deserializer,
   );
 
@@ -6907,13 +6650,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BigInt? sse_decode_opt_box_autoadd_u_64(SseDeserializer deserializer);
-
-  @protected
-  List<String>? sse_decode_opt_list_String(SseDeserializer deserializer);
-
-  @protected
-  List<BridgeCachedLibBookSeat>?
-  sse_decode_opt_list_bridge_cached_lib_book_seat(SseDeserializer deserializer);
 
   @protected
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
@@ -7563,20 +7299,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_cached_bykc_course_page(
-    BridgeCachedBykcCoursePage self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_bridge_cached_bykc_sign_window(
     BridgeCachedBykcSignWindow self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_bykc_supplement(
-    BridgeCachedBykcSupplement self,
     SseSerializer serializer,
   );
 
@@ -7587,8 +7311,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_cached_cgyy_day_info(
-    BridgeCachedCgyyDayInfo self,
+  void sse_encode_box_autoadd_bridge_cached_cgyy_detail_record(
+    BridgeCachedCgyyDetailRecord self,
     SseSerializer serializer,
   );
 
@@ -7647,12 +7371,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_box_autoadd_bridge_cached_lib_book_bookings_record(
-    BridgeCachedLibBookBookingsRecord self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_box_autoadd_bridge_cached_profile(
     BridgeCachedProfile self,
     SseSerializer serializer,
@@ -7661,18 +7379,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_cached_today(
     BridgeCachedToday self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_ygdk_records(
-    BridgeCachedYgdkRecords self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_cached_ygdk_selection(
-    BridgeCachedYgdkSelection self,
     SseSerializer serializer,
   );
 
@@ -8571,26 +8277,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_cached_bykc_course(
-    BridgeCachedBykcCourse self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_bykc_course_page(
-    BridgeCachedBykcCoursePage self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_cached_bykc_sign_window(
     BridgeCachedBykcSignWindow self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_bykc_supplement(
-    BridgeCachedBykcSupplement self,
     SseSerializer serializer,
   );
 
@@ -8601,8 +8289,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_cached_cgyy_day_info(
-    BridgeCachedCgyyDayInfo self,
+  void sse_encode_bridge_cached_cgyy_detail_record(
+    BridgeCachedCgyyDetailRecord self,
     SseSerializer serializer,
   );
 
@@ -8621,18 +8309,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_cached_cgyy_orders_record(
     BridgeCachedCgyyOrdersRecord self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_cgyy_slot_status(
-    BridgeCachedCgyySlotStatus self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_cgyy_space_availability(
-    BridgeCachedCgyySpaceAvailability self,
     SseSerializer serializer,
   );
 
@@ -8697,30 +8373,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_bridge_cached_lib_book_booking(
-    BridgeCachedLibBookBooking self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_lib_book_bookings_page(
-    BridgeCachedLibBookBookingsPage self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_lib_book_bookings_record(
-    BridgeCachedLibBookBookingsRecord self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_lib_book_seat(
-    BridgeCachedLibBookSeat self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_bridge_cached_profile(
     BridgeCachedProfile self,
     SseSerializer serializer,
@@ -8747,18 +8399,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_cached_ygdk_overview(
     BridgeCachedYgdkOverview self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_ygdk_records(
-    BridgeCachedYgdkRecords self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_cached_ygdk_selection(
-    BridgeCachedYgdkSelection self,
     SseSerializer serializer,
   );
 
@@ -10227,6 +9867,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_storage_watermark(
+    BridgeStorageWatermark self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_student_kind(
     BridgeStudentKind self,
     SseSerializer serializer,
@@ -10337,12 +9983,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_ygdk_records_page(
     BridgeYgdkRecordsPage self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_ygdk_records_selection(
-    BridgeYgdkRecordsSelection self,
     SseSerializer serializer,
   );
 
@@ -10485,44 +10125,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_bridge_cached_bykc_course(
-    List<BridgeCachedBykcCourse> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_bridge_cached_cgyy_order(
     List<BridgeCachedCgyyOrder> self,
     SseSerializer serializer,
   );
 
   @protected
-  void sse_encode_list_bridge_cached_cgyy_slot_status(
-    List<BridgeCachedCgyySlotStatus> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cached_cgyy_space_availability(
-    List<BridgeCachedCgyySpaceAvailability> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_bridge_cached_evaluation_course(
     List<BridgeCachedEvaluationCourse> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cached_lib_book_booking(
-    List<BridgeCachedLibBookBooking> self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_list_bridge_cached_lib_book_seat(
-    List<BridgeCachedLibBookSeat> self,
     SseSerializer serializer,
   );
 
@@ -11157,20 +10767,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_bykc_course_page(
-    BridgeCachedBykcCoursePage? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_bridge_cached_bykc_sign_window(
     BridgeCachedBykcSignWindow? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_bykc_supplement(
-    BridgeCachedBykcSupplement? self,
     SseSerializer serializer,
   );
 
@@ -11181,8 +10779,8 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_cgyy_day_info(
-    BridgeCachedCgyyDayInfo? self,
+  void sse_encode_opt_box_autoadd_bridge_cached_cgyy_detail_record(
+    BridgeCachedCgyyDetailRecord? self,
     SseSerializer serializer,
   );
 
@@ -11241,12 +10839,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_lib_book_bookings_record(
-    BridgeCachedLibBookBookingsRecord? self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_opt_box_autoadd_bridge_cached_profile(
     BridgeCachedProfile? self,
     SseSerializer serializer,
@@ -11255,18 +10847,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_cached_today(
     BridgeCachedToday? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_ygdk_records(
-    BridgeCachedYgdkRecords? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_cached_ygdk_selection(
-    BridgeCachedYgdkSelection? self,
     SseSerializer serializer,
   );
 
@@ -11479,15 +11059,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_64(BigInt? self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_opt_list_String(List<String>? self, SseSerializer serializer);
-
-  @protected
-  void sse_encode_opt_list_bridge_cached_lib_book_seat(
-    List<BridgeCachedLibBookSeat>? self,
-    SseSerializer serializer,
-  );
 
   @protected
   void sse_encode_opt_list_prim_u_8_strict(

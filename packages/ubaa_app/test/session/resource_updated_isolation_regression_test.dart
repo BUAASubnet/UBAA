@@ -148,19 +148,19 @@ final class _PausedLocalClient implements BridgeSessionClient {
   final AsyncPause? mutationSeqPause;
 
   @override
-  Future<Object?> readLocalCoreSlot(CoreSlotId id) async {
+  Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) async {
     if (localReadPause != null && id == CoreSlotId.spocAssignments) {
       await localReadPause!.pause();
     }
-    return inner.readLocalCoreSlot(id);
+    return inner.readLocalCoreSlot(id, scopeKey: scopeKey);
   }
 
   @override
-  Future<int> checkMutationSeq() async {
+  Future<StorageWatermark> checkStorageWatermark() async {
     if (mutationSeqPause != null) {
       await mutationSeqPause!.pause();
     }
-    return inner.checkMutationSeq();
+    return inner.checkStorageWatermark();
   }
 
   @override
@@ -279,10 +279,12 @@ final class _PausedLocalClient implements BridgeSessionClient {
   @override
   Future<Object?> fetchCoreSlot(
     CoreSlotId id, {
+    String? scopeKey,
     bool forceRefresh = false,
     RequestCancellation? cancellation,
   }) => inner.fetchCoreSlot(
     id,
+    scopeKey: scopeKey,
     forceRefresh: forceRefresh,
     cancellation: cancellation,
   );
@@ -325,8 +327,8 @@ final class _PausedLocalClient implements BridgeSessionClient {
   Future<ActionResult> libbookCancelBooking(LibbookCancelAction action) =>
       inner.libbookCancelBooking(action);
   @override
-  Future<ActionResult> libraryLoanRenew(String loanId) =>
-      inner.libraryLoanRenew(loanId);
+  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
+      inner.libraryLoanRenew(request);
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) =>
       inner.ygdkSubmit(input);
@@ -398,7 +400,4 @@ final class _PausedLocalClient implements BridgeSessionClient {
   @override
   Future<CgyyLockDisplaySession> openCgyyLockDisplay() =>
       inner.openCgyyLockDisplay();
-  @override
-  void setImportedScheduleTerm(String? term) =>
-      inner.setImportedScheduleTerm(term);
 }

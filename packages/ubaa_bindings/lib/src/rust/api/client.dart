@@ -32,7 +32,7 @@ import 'write/signin.dart';
 import 'write/spoc.dart';
 
 // These functions are ignored because they are not marked as `pub`: `current_client`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `local_cache`, `local_diagnostic`, `local`, `open_inner`, `with_diagnostic`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>>
 abstract class BridgeClient implements RustOpaqueInterface {
@@ -232,11 +232,11 @@ abstract class BridgeClient implements RustOpaqueInterface {
     required BridgeCgyySubmitReservationRequest request,
   });
 
-  /// 读取当前账号 SQLite `control.mutation_seq`，供前台切回时同步跨进程 CLI 写入。
+  /// 读取当前账号业务缓存与日程双水位，供前台切回时同步跨进程 CLI 写入。
   ///
   /// # Errors
   /// 客户端已销毁、未绑定仓储或账号已失效时返回稳定错误。
-  Future<BigInt> checkMutationSeq();
+  Future<BridgeStorageWatermark> checkStorageWatermark();
 
   Future<BridgeRoutedClassroomQuery> classroomSearch({
     required int campus,
@@ -731,20 +731,13 @@ abstract class BridgeClient implements RustOpaqueInterface {
 
   Future<BridgeCachedBykcChosenRecord?> readBykcChosenCached();
 
-  Future<BridgeCachedBykcCoursePage?> readBykcCoursesCached({
-    required int page,
-    required int size,
-    required bool all,
-  });
-
   /// 读取统一 `UbaaClient` 仓储中的校园本地快照（无需独立 `BridgeOfflineCache` 句柄）。
   Future<BridgeCachedCampusSection?> readCampusCached({
     required BridgeCampusCacheQuery query,
   });
 
-  Future<BridgeCachedCgyyDayInfo?> readCgyyDayCached({
-    required int siteId,
-    required String date,
+  Future<BridgeCachedCgyyDetailRecord?> readCgyyDetailCached({
+    required int orderId,
   });
 
   /// fresh读取密码/预约白名单，最长显示30秒；取消不会等待本方法。
@@ -799,30 +792,10 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 未绑定仓储、学期无效或账号退出时返回缓存错误。
   Future<List<String>> readJudgeOverrides({required String term});
 
-  Future<BridgeCachedLibBookBookingsRecord?> readLibbookBookingsCached({
-    required int page,
-    required int limit,
-  });
-
-  Future<List<BridgeCachedLibBookSeat>?> readLibbookSeatsCached({
-    required String areaId,
-    required String day,
-    required String startTime,
-    required String endTime,
-  });
-
   Future<BridgeCachedProfile?> readProfileCached();
 
   /// 读取今日课表 SQLite v9 缓存（缺失时回退至已导入全学期课表投影）。
   Future<BridgeCachedToday?> readTodayCached();
-
-  Future<BridgeCachedYgdkRecords?> readYgdkRecordsCached({
-    int? classifyId,
-    required int page,
-    required int size,
-  });
-
-  Future<BridgeCachedYgdkSelection?> readYgdkRecordsSelectionCached();
 
   /// 仅使用账号密码重建当前账号的 i 北航原生会话，不修改已有 CAS 会话。
   ///
@@ -1053,6 +1026,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeRoutedYgdkRecords> ygdkRecords({
     required int page,
     required int size,
+    int? classifyId,
   });
 
   /// 在调用方指定的已认证路线读取阳光打卡记录，不执行 Auto 探测或回退。
@@ -1087,6 +1061,7 @@ class BridgeBootstrapSnapshot {
   final BridgeUserProfile? displayProfile;
   final BridgePortalProfile? campusProfile;
   final BigInt mutationSeq;
+  final BigInt agendaChangeFingerprint;
   final BigInt accountEpoch;
 
   const BridgeBootstrapSnapshot({
@@ -1097,6 +1072,7 @@ class BridgeBootstrapSnapshot {
     this.displayProfile,
     this.campusProfile,
     required this.mutationSeq,
+    required this.agendaChangeFingerprint,
     required this.accountEpoch,
   });
 
@@ -1109,6 +1085,7 @@ class BridgeBootstrapSnapshot {
       displayProfile.hashCode ^
       campusProfile.hashCode ^
       mutationSeq.hashCode ^
+      agendaChangeFingerprint.hashCode ^
       accountEpoch.hashCode;
 
   @override
@@ -1123,6 +1100,7 @@ class BridgeBootstrapSnapshot {
           displayProfile == other.displayProfile &&
           campusProfile == other.campusProfile &&
           mutationSeq == other.mutationSeq &&
+          agendaChangeFingerprint == other.agendaChangeFingerprint &&
           accountEpoch == other.accountEpoch;
 }
 
@@ -1223,6 +1201,7 @@ enum BridgeErrorKind {
 class BridgeEvent {
   final BridgeEventKind kind;
   final String? resource;
+  final String? scopeKey;
   final BigInt? mutationSeq;
   final bool? batchFinal;
   final String? requestId;
@@ -1233,6 +1212,7 @@ class BridgeEvent {
   const BridgeEvent({
     required this.kind,
     this.resource,
+    this.scopeKey,
     this.mutationSeq,
     this.batchFinal,
     this.requestId,
@@ -1245,6 +1225,7 @@ class BridgeEvent {
   int get hashCode =>
       kind.hashCode ^
       resource.hashCode ^
+      scopeKey.hashCode ^
       mutationSeq.hashCode ^
       batchFinal.hashCode ^
       requestId.hashCode ^
@@ -1259,6 +1240,7 @@ class BridgeEvent {
           runtimeType == other.runtimeType &&
           kind == other.kind &&
           resource == other.resource &&
+          scopeKey == other.scopeKey &&
           mutationSeq == other.mutationSeq &&
           batchFinal == other.batchFinal &&
           requestId == other.requestId &&
@@ -1491,6 +1473,29 @@ class BridgeSafeError {
           kind == other.kind &&
           retryable == other.retryable &&
           message == other.message;
+}
+
+/// 业务缓存与本地日程独立变更水位。
+class BridgeStorageWatermark {
+  final BigInt cacheMutationSeq;
+  final BigInt agendaChangeFingerprint;
+
+  const BridgeStorageWatermark({
+    required this.cacheMutationSeq,
+    required this.agendaChangeFingerprint,
+  });
+
+  @override
+  int get hashCode =>
+      cacheMutationSeq.hashCode ^ agendaChangeFingerprint.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeStorageWatermark &&
+          runtimeType == other.runtimeType &&
+          cacheMutationSeq == other.cacheMutationSeq &&
+          agendaChangeFingerprint == other.agendaChangeFingerprint;
 }
 
 /// 用户资料白名单。

@@ -9,7 +9,7 @@ import '../bridge_exceptions.dart';
 import '../live_bridge_writes.dart';
 import '../support/mapping.dart' show bridgeMapError;
 
-/// 北航云盘 Bridge 服务直连适配器（v104 直接 `bhpanWrite` / `bhpanUpload`）。
+/// 北航云盘 Bridge 服务直连适配器（v105 直接 `bhpanWrite` / `bhpanUpload`）。
 final class LiveBhpanService implements BhpanService {
   const LiveBhpanService(this._client);
 

@@ -234,7 +234,12 @@ impl BridgeClient {
                 map_judge_summaries,
             )
             .await?;
-        Ok(BridgeRoutedJudgeSummaries { data, route })
+        Ok(BridgeRoutedJudgeSummaries {
+            data,
+            route,
+            complete: true,
+            failed_subscopes: Vec::new(),
+        })
     }
     pub async fn judge_assignment(
         &self,
@@ -466,10 +471,13 @@ impl BridgeClient {
         &self,
         page: i32,
         size: i32,
+        classify_id: Option<i32>,
     ) -> Result<BridgeRoutedYgdkRecords, BridgeError> {
         let (data, route) = self
             .execute_read(
-                |client| Box::pin(async move { client.ygdk_records(page, size).await }),
+                |client| {
+                    Box::pin(async move { client.ygdk_records(page, size, classify_id).await })
+                },
                 map_ygdk_records,
             )
             .await?;

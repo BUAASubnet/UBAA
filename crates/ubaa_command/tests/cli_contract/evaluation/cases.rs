@@ -423,8 +423,9 @@ fn batch(fixture: BatchFixture, targets: &[EvaluationSubmitTarget]) -> Evaluatio
                 (BatchFixture::Success, _) | (BatchFixture::Partial | BatchFixture::UpdateRequired, 0) => {
                     EvaluationCourseOutcome::Success
                 }
-                (BatchFixture::Partial, _) | (BatchFixture::UpdateRequired, 1) => EvaluationCourseOutcome::Failure,
-                (BatchFixture::UpdateRequired, _) => EvaluationCourseOutcome::Unattempted,
+                (BatchFixture::Partial, _) | (BatchFixture::UpdateRequired, 1) | (BatchFixture::Network, 0) => EvaluationCourseOutcome::Failure,
+                (BatchFixture::OutcomeUnknown, 0) => EvaluationCourseOutcome::OutcomeUnknown,
+                (BatchFixture::UpdateRequired | BatchFixture::OutcomeUnknown | BatchFixture::Network, _) => EvaluationCourseOutcome::Unattempted,
             };
             EvaluationCourseResult {
                 target: target.clone(),
@@ -444,7 +445,12 @@ fn batch(fixture: BatchFixture, targets: &[EvaluationSubmitTarget]) -> Evaluatio
     EvaluationBatchResult {
         items,
         success: matches!(fixture, BatchFixture::Success),
-        outcome_unknown: false,
+        outcome_unknown: matches!(fixture, BatchFixture::OutcomeUnknown),
+        interruption: match fixture {
+            BatchFixture::UpdateRequired => Some(UbaaError::update_required()),
+            BatchFixture::Network => Some(UbaaError::new(ErrorCode::NetworkError, ErrorKind::Network, false, "评教请求网络异常")),
+            BatchFixture::Success | BatchFixture::Partial | BatchFixture::OutcomeUnknown => None,
+        },
     }
 }
 
@@ -503,4 +509,36 @@ fn gated_envelope() -> serde_json::Value {
             "feature": "evaluation"
         }
     })
+}
+
+#[tokio::test]
+async fn 评教结果未知和网络中断保留批次及实际错误码() {
+    for (fixture, count, code, outcome) in [
+        (BatchFixture::OutcomeUnknown, 1, "outcome_unknown", "outcome_unknown"),
+        (BatchFixture::OutcomeUnknown, 2, "outcome_unknown", "outcome_unknown"),
+        (BatchFixture::Network, 2, "network_error", "failure"),
+    ] {
+        for route in [None, Some(ConnectionMode::WebVpn)] {
+            let mut backend = EvaluationBackend {
+                courses: ["first", "second"].into_iter().take(count).map(|id|
+                    pending_course(id, ActionEligibility::Allowed, Some(target(id, None)))
+                ).collect(),
+                batch: fixture,
+                route,
+                ..EvaluationBackend::default()
+            };
+            let (exit, value, stderr) = run_json(submit_pending_cli(), &mut backend).await;
+            assert_eq!(exit, 5);
+            assert_eq!(value["ok"], false);
+            assert_eq!(value["schemaVersion"], 24);
+            assert_eq!(value["error"]["code"], code);
+            assert_eq!(value["data"]["items"][0]["outcome"], outcome);
+            if count == 2 {
+                assert_eq!(value["data"]["items"][1]["outcome"], "unattempted");
+            }
+            assert_cli_schema(&value);
+            assert_eq!(stderr.len(), 0);
+            assert_eq!(backend.submit_calls, 1);
+        }
+    }
 }

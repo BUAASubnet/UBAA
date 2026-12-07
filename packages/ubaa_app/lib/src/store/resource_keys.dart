@@ -224,24 +224,6 @@ final class LibbookBookingsKey extends DynamicResourceKey {
   int get hashCode => Object.hash(LibbookBookingsKey, page, limit);
 }
 
-final class BhpanDirKey extends DynamicResourceKey {
-  const BhpanDirKey({required this.dirId, this.page = 0, this.size = 50});
-
-  final String dirId;
-  final int page;
-  final int size;
-
-  @override
-  bool operator ==(Object other) =>
-      other is BhpanDirKey &&
-      other.dirId == dirId &&
-      other.page == page &&
-      other.size == size;
-
-  @override
-  int get hashCode => Object.hash(BhpanDirKey, dirId, page, size);
-}
-
 final class BykcCoursesKey extends DynamicResourceKey {
   const BykcCoursesKey({this.page = 1, this.size = 8, this.all = false});
 
@@ -431,19 +413,6 @@ final class LibraryLoansKey extends DynamicResourceKey {
 
   @override
   int get hashCode => (LibraryLoansKey).hashCode;
-}
-
-final class CloudPrintKey extends DynamicResourceKey {
-  const CloudPrintKey({required this.scans});
-
-  final bool scans;
-
-  @override
-  bool operator ==(Object other) =>
-      other is CloudPrintKey && other.scans == scans;
-
-  @override
-  int get hashCode => Object.hash(CloudPrintKey, scans);
 }
 
 final class CgyySitesKey extends DynamicResourceKey {

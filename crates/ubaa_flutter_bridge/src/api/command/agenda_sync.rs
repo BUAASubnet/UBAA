@@ -21,7 +21,7 @@ impl BridgeCommand {
             return Err(stopped());
         }
         let prepared = self.prepared.lock().await;
-        let prepared = prepared.as_ref().ok_or_else(stopped)?;
+        prepared.as_ref().ok_or_else(stopped)?;
         let plan = self.plan.as_ref().ok_or_else(stopped)?;
         let command::Command::Agenda(command::AgendaArgs {
             command: command::AgendaCommand::Sync { pull, create, .. },
@@ -48,9 +48,12 @@ impl BridgeCommand {
         match verification {
             Ok(Ok(_)) => {}
             Ok(Err(error)) => {
-                let mut result = self.result(Body::Result(
-                    command::runtime::preflight_failure(prepared, error).into_result(),
-                ));
+                let mut result = self.result(Body::AgendaSync {
+                    json: plan.cli().json,
+                    result: command::agenda::sync::AgendaSyncCommandResult(Err(
+                        core::AgendaSyncError::Remote(error.error),
+                    )),
+                });
                 result.scope = Some(scope.guard.clone());
                 return Ok(result);
             }

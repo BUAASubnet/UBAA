@@ -12,7 +12,7 @@
 |---|---|
 | 原生 | 角色分流、标准流和信号、单调起点、消息循环、本进程强制收尾 |
 | 纯 Dart 命令运行时 | 最少能力初始化、账号绑定、一次恢复和重跑编排、普通关闭（严禁引入 Flutter/UI 闭合依赖，`D1-CLI`） |
-| `crates/ubaa_command` | 唯一 clap 命令树、计划、typed 输入、direct backend、单次执行、结果与 human/JSON v23 渲染、退出码 |
+| `crates/ubaa_command` | 唯一 clap 命令树、计划、typed 输入、direct backend、单次执行、结果与 human/JSON v24 渲染、退出码 |
 | Bridge 命令适配器 | 在 Rust 内共享单槽 `Arc<UbaaClient>`（无 `ClientPool` 与 `barrier.write()`）与可选 `AgendaStore` |
 | Core facade | 纯 `Auto` 软路由、学校协议、`AuthTree`、SQLite v9 仓储与 `CommandExecutor` 直接写入 |
 
@@ -53,7 +53,7 @@ ResultHandle.render(control, stdout, stderr) -> exitCode
 
 输入由宿主注入，支持逐行、EOF、错误和取消。密码由宿主的隐藏输入能力准备，不新增明文密码 argv，也不把密码交给普通回显输入。文件路径由 Rust 解释一次，保持相对当前目录语义。Windows 逐项传参数，不重新拼接命令字符串。
 
-执行返回 typed 结果，不向 stdout 渲染。最终尝试确认后才能输出。Rust renderer 遵循 [CLI JSON 合同（v23）](../contracts/auth-and-user.md) 及 [`cli-json.schema.json`](../contracts/cli-json.schema.json)（`CLI_JSON_SCHEMA_VERSION = 23`）规定的 envelope、human 格式和帮助参数树：元数据保留 `schemaVersion: 23` 与 `resolvedRoute` / `networkState` / `usedFallback` 事实观测，移除 `routePolicy`、`outcome_unknown` 与 `hints`。本机结果继续使用 `feature=agenda`、operation、accountState，不伪造 `resolvedRoute`。云盘传输进度最多每 500 毫秒向 stderr 交付一行，逐次等待实际写入，不占用 stdout 的最终结果。进度输出失败取消同一命令并返回 7，总期限停止仍保留在线退出码 5。
+执行返回 typed 结果，不向 stdout 渲染。最终尝试确认后才能输出。Rust renderer 遵循 [CLI JSON 合同（v24）](../contracts/auth-and-user.md) 及 [`cli-json.schema.json`](../contracts/cli-json.schema.json)（`CLI_JSON_SCHEMA_VERSION = 24`）规定的 envelope、human 格式和帮助参数树：元数据保留 `schemaVersion: 24` 与 `resolvedRoute` / `networkState` / `usedFallback` 事实观测，移除 `routePolicy` 与 `hints`。评教与日程同步保留 `outcome_unknown` 状态及可供核对的结果。本机结果继续使用 `feature=agenda`、operation、accountState，不伪造 `resolvedRoute`。云盘传输进度最多每 500 毫秒向 stderr 交付一行，逐次等待实际写入，不占用 stdout 的最终结果。进度输出失败取消同一命令并返回 7，总期限停止仍保留在线退出码 5。
 
 有界输出采用拉取与确认：每块最多 64 KiB，每条流的队列及在途块合计最多四块；stdout/stderr 两条流合计最多 512 KiB。每条流每次只有一个尚未确认的块。生产线程在队列满时等待，消费端完成实际写入及刷新后才确认。不得使用无界 StreamSink 或先构造完整输出字符串代替背压。短写继续写入剩余字节，断管或刷新失败停止输出并返回 7，两条流都刷新完成后才允许返回 0。
 

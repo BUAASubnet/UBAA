@@ -16,7 +16,7 @@ use crate::io::error::{CliJsonError, output_invariant_error};
 use crate::io::input::internal_error;
 
 /// CLI 唯一支持的 JSON 架构版本。
-pub const CLI_JSON_SCHEMA_VERSION: u32 = 23;
+pub const CLI_JSON_SCHEMA_VERSION: u32 = 24;
 
 /// CLI JSON 元数据使用的封闭功能名称集合。
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
@@ -433,6 +433,8 @@ fn validate_auth_outcome(outcome: &LoginOutcome, success: bool) -> Result<(), Ub
 pub(crate) enum CliEvaluationCourseOutcome {
     Success,
     Failure,
+    #[serde(rename = "outcome_unknown")]
+    OutcomeUnknown,
     #[default]
     Unattempted,
 }
@@ -441,9 +443,8 @@ impl From<EvaluationCourseOutcome> for CliEvaluationCourseOutcome {
     fn from(value: EvaluationCourseOutcome) -> Self {
         match value {
             EvaluationCourseOutcome::Success => Self::Success,
-            EvaluationCourseOutcome::Failure | EvaluationCourseOutcome::OutcomeUnknown => {
-                Self::Failure
-            }
+            EvaluationCourseOutcome::Failure => Self::Failure,
+            EvaluationCourseOutcome::OutcomeUnknown => Self::OutcomeUnknown,
             EvaluationCourseOutcome::Unattempted => Self::Unattempted,
         }
     }
@@ -472,6 +473,8 @@ impl From<EvaluationCourseResult> for CliEvaluationCourseResult {
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct CliEvaluationBatchResult {
+    #[serde(skip)]
+    pub(crate) interruption: Option<UbaaError>,
     pub(crate) items: Vec<CliEvaluationCourseResult>,
     pub(crate) success: bool,
 }
@@ -479,6 +482,7 @@ pub(crate) struct CliEvaluationBatchResult {
 impl From<EvaluationBatchResult> for CliEvaluationBatchResult {
     fn from(value: EvaluationBatchResult) -> Self {
         Self {
+            interruption: value.interruption,
             items: value.items.into_iter().map(Into::into).collect(),
             success: value.success,
         }

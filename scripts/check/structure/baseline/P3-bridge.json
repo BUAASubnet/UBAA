@@ -451,6 +451,7 @@
         "needsCreation",
         "locationUnknown",
         "unverified",
+        "outcomeUnknown",
         "failed",
         "conflict"
       ]
@@ -953,7 +954,6 @@
       "abstract class BridgeClient implements RustOpaqueInterface": [
         "BridgeAgendaSyncScope captureAgendaSyncScope ()",
         "BridgeInteractiveLogin beginInteractiveLogin ({required String username})",
-        "Future<BigInt> checkMutationSeq ()",
         "Future<BridgeAccountScope> accountScope ()",
         "Future<BridgeAccountScope> setCampusPreference ({required BridgeCampusPreference preference})",
         "Future<BridgeActionResult> bykcDeselectCourse ({required BridgeBykcCourseRequest request})",
@@ -988,9 +988,8 @@
         "Future<BridgeCachedAcademicWeek?> readAcademicWeekCached ({required String term, required int week})",
         "Future<BridgeCachedAcademicWeeks?> readAcademicWeeksCached ({required String term})",
         "Future<BridgeCachedBykcChosenRecord?> readBykcChosenCached ()",
-        "Future<BridgeCachedBykcCoursePage?> readBykcCoursesCached ({required int page, required int size, required bool all})",
         "Future<BridgeCachedCampusSection?> readCampusCached ({required BridgeCampusCacheQuery query})",
-        "Future<BridgeCachedCgyyDayInfo?> readCgyyDayCached ({required int siteId, required String date})",
+        "Future<BridgeCachedCgyyDetailRecord?> readCgyyDetailCached ({required int orderId})",
         "Future<BridgeCachedCgyyOrdersRecord?> readCgyyOrdersCached ({required int page, required int size})",
         "Future<BridgeCachedEvaluationRecord?> readEvaluationCached ()",
         "Future<BridgeCachedFinance?> readFinanceCached ()",
@@ -1000,11 +999,8 @@
         "Future<BridgeCachedHomeYgdk?> readHomeYgdkCached ()",
         "Future<BridgeCachedJudge?> readJudgeCached ({required bool includeExpired})",
         "Future<BridgeCachedJudgeDetail?> readJudgeDetailCached ({required BridgeJudgeAssignmentKey key})",
-        "Future<BridgeCachedLibBookBookingsRecord?> readLibbookBookingsCached ({required int page, required int limit})",
         "Future<BridgeCachedProfile?> readProfileCached ()",
         "Future<BridgeCachedToday?> readTodayCached ()",
-        "Future<BridgeCachedYgdkRecords?> readYgdkRecordsCached ({int? classifyId, required int page, required int size})",
-        "Future<BridgeCachedYgdkSelection?> readYgdkRecordsSelectionCached ()",
         "Future<BridgeCallerPinnedCgyyOrder> cgyyOrderDetailOnRoute ({required BridgeConnectionMode route, required int id})",
         "Future<BridgeCallerPinnedCgyyOrders> cgyyOrdersOnRoute ({required BridgeConnectionMode route, required int page, required int size})",
         "Future<BridgeCallerPinnedCgyyOrders> hangzhouCgyyOrdersOnRoute ({required BridgeConnectionMode route, required int page, required int size})",
@@ -1095,12 +1091,12 @@
         "Future<BridgeRoutedWeeklySchedule> scheduleWeek ({required String term, required int week})",
         "Future<BridgeRoutedWeeks> scheduleWeeks ({required String term})",
         "Future<BridgeRoutedYgdkOverview> ygdkOverview ()",
-        "Future<BridgeRoutedYgdkRecords> ygdkRecords ({required int page, required int size})",
+        "Future<BridgeRoutedYgdkRecords> ygdkRecords ({required int page, required int size, int? classifyId})",
         "Future<BridgeSigninActionResult> commitSigninScan ({required BridgeSigninScanPreparation preparation, required String qrContent})",
         "Future<BridgeSigninScanPreparation> prepareSigninScan ()",
         "Future<BridgeSpocSubmitReceipt> spocSubmitAssignment ({required BridgeSpocSubmitAction action, required String path, required String name, required BridgeBhpanTransfer transfer})",
+        "Future<BridgeStorageWatermark> checkStorageWatermark ()",
         "Future<List<BridgeBhpanShare>> bhpanShares ({String? item})",
-        "Future<List<BridgeCachedLibBookSeat>?> readLibbookSeatsCached ({required String areaId, required String day, required String startTime, required String endTime})",
         "Future<List<BridgeCourseHubWeek>> readCourseHubScheduleCached ({required String term})",
         "Future<List<BridgeError?>> cloudPrintDelete ({required bool scans, required List<String> ids})",
         "Future<List<BridgeError?>> cloudPrintUpload ({required List<BridgePrintFile> files, required BridgePrintOptions options})",
@@ -1160,8 +1156,9 @@
         "set snapshot (BridgeBootstrapSnapshot snapshot)"
       ],
       "class BridgeBootstrapSnapshot": [
-        "const new ({required this.todaySchedule, this.weekSchedule, required this.homeTodos, this.maskedProfile, this.displayProfile, this.campusProfile, required this.mutationSeq, required this.accountEpoch})",
+        "const new ({required this.todaySchedule, this.weekSchedule, required this.homeTodos, this.maskedProfile, this.displayProfile, this.campusProfile, required this.mutationSeq, required this.agendaChangeFingerprint, required this.accountEpoch})",
         "final BigInt accountEpoch",
+        "final BigInt agendaChangeFingerprint",
         "final BigInt mutationSeq",
         "final BridgePortalProfile? campusProfile",
         "final BridgeUserProfile? displayProfile",
@@ -1183,13 +1180,14 @@
         "final bool retryable"
       ],
       "class BridgeEvent": [
-        "const new ({required this.kind, this.resource, this.mutationSeq, this.batchFinal, this.requestId, this.reason, this.route, this.authenticated})",
+        "const new ({required this.kind, this.resource, this.scopeKey, this.mutationSeq, this.batchFinal, this.requestId, this.reason, this.route, this.authenticated})",
         "final BigInt? mutationSeq",
         "final BridgeConnectionMode? route",
         "final BridgeEventKind kind",
         "final String? reason",
         "final String? requestId",
         "final String? resource",
+        "final String? scopeKey",
         "final bool? authenticated",
         "final bool? batchFinal"
       ],
@@ -1239,6 +1237,11 @@
         "final String? authStage",
         "final String? diagnosticJson",
         "final bool retryable"
+      ],
+      "class BridgeStorageWatermark": [
+        "const new ({required this.cacheMutationSeq, required this.agendaChangeFingerprint})",
+        "final BigInt agendaChangeFingerprint",
+        "final BigInt cacheMutationSeq"
       ],
       "class BridgeUserProfile": [
         "const new ({this.username, this.name, this.schoolId, this.email, this.phone, this.idCardTypeName})",
@@ -2298,9 +2301,11 @@
         "final List<BridgeJudgeAssignmentDetail> data"
       ],
       "class BridgeRoutedJudgeSummaries": [
-        "const new ({required this.data, required this.route})",
+        "const new ({required this.data, required this.route, required this.complete, required this.failedSubscopes})",
         "final BridgeRouteDecision route",
-        "final List<BridgeJudgeAssignmentSummary> data"
+        "final List<BridgeJudgeAssignmentSummary> data",
+        "final List<String> failedSubscopes",
+        "final bool complete"
       ],
       "class BridgeRoutedLibBookAreaDetail": [
         "const new ({required this.data, required this.route})",
@@ -2668,9 +2673,10 @@
         "final bool complete"
       ],
       "class BridgeCachedJudge": [
-        "const new ({required this.data, required this.sourceRoute, required this.includeExpired, required this.fetchedAt, required this.complete})",
+        "const new ({required this.data, required this.sourceRoute, required this.includeExpired, required this.fetchedAt, required this.complete, required this.failedSubscopes})",
         "final BridgeConnectionMode sourceRoute",
         "final List<BridgeJudgeAssignmentSummary> data",
+        "final List<String> failedSubscopes",
         "final PlatformInt64 fetchedAt",
         "final bool complete",
         "final bool includeExpired"
@@ -2721,19 +2727,6 @@
         "final int classifyId",
         "final int defaultItemId"
       ],
-      "class BridgeCachedYgdkRecords": [
-        "const new ({required this.data, required this.classifyId, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final BridgeYgdkRecordsPage data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete",
-        "final int classifyId"
-      ],
-      "class BridgeCachedYgdkSelection": [
-        "const new ({required this.data, required this.sourceRoute})",
-        "final BridgeConnectionMode sourceRoute",
-        "final BridgeYgdkRecordsSelection data"
-      ],
       "class BridgeCourseHubScheduleResult": [
         "const new ({required this.termCode, required this.weeks, required this.fetchedAt, required this.route})",
         "final BridgeRouteDecision route",
@@ -2745,11 +2738,6 @@
         "const new ({required this.week, required this.schedule})",
         "final BridgeWeek week",
         "final BridgeWeeklySchedule schedule"
-      ],
-      "class BridgeYgdkRecordsSelection": [
-        "const new ({required this.classifyId, required this.classifyName})",
-        "final String classifyName",
-        "final int classifyId"
       ]
     },
     "read/cached_services.dart": {
@@ -2785,35 +2773,6 @@
         "final PlatformInt64 fetchedAt",
         "final bool complete"
       ],
-      "class BridgeCachedBykcCourse": [
-        "const new ({required this.id, required this.courseName, this.coursePosition, this.courseTeacher, this.courseStartDate, this.courseEndDate, this.courseSelectStartDate, this.courseSelectEndDate, this.courseCancelEndDate, this.courseMaxCount, this.courseCurrentCount, required this.status, this.selected, this.category, this.subCategory, this.audienceCampuses, this.hasSignPoints, this.supplement})",
-        "final BridgeBykcCourseCategory? category",
-        "final BridgeBykcCourseStatus status",
-        "final BridgeBykcCourseSubCategory? subCategory",
-        "final BridgeCachedBykcSupplement? supplement",
-        "final List<String>? audienceCampuses",
-        "final PlatformInt64 id",
-        "final String courseName",
-        "final String? courseCancelEndDate",
-        "final String? courseEndDate",
-        "final String? coursePosition",
-        "final String? courseSelectEndDate",
-        "final String? courseSelectStartDate",
-        "final String? courseStartDate",
-        "final String? courseTeacher",
-        "final bool? hasSignPoints",
-        "final bool? selected",
-        "final int? courseCurrentCount",
-        "final int? courseMaxCount"
-      ],
-      "class BridgeCachedBykcCoursePage": [
-        "const new ({required this.content, required this.totalElements, required this.totalPages, required this.size, required this.number})",
-        "final List<BridgeCachedBykcCourse> content",
-        "final int number",
-        "final int size",
-        "final int totalElements",
-        "final int totalPages"
-      ],
       "class BridgeCachedBykcSignWindow": [
         "const new ({this.signStartDate, this.signEndDate, this.signOutStartDate, this.signOutEndDate, required this.hasPoints})",
         "final String? signEndDate",
@@ -2822,26 +2781,12 @@
         "final String? signStartDate",
         "final bool hasPoints"
       ],
-      "class BridgeCachedBykcSupplement": [
-        "const new ({this.courseContact, this.courseContactMobile, this.organizerCollegeName, this.descriptionPlainText, required this.audienceColleges, required this.audienceTerms, required this.audienceGroups, this.signConfig, this.attendance})",
-        "final BridgeBykcCourseAttendanceDisplay? attendance",
-        "final BridgeBykcSignDisplayConfig? signConfig",
-        "final List<String> audienceColleges",
-        "final List<String> audienceGroups",
-        "final List<String> audienceTerms",
-        "final String? courseContact",
-        "final String? courseContactMobile",
-        "final String? descriptionPlainText",
-        "final String? organizerCollegeName"
-      ],
-      "class BridgeCachedCgyyDayInfo": [
-        "const new ({required this.venueSiteId, required this.reservationDate, required this.availableDates, required this.timeSlots, required this.spaces, this.reservationTotalNum})",
-        "final List<BridgeCachedCgyySpaceAvailability> spaces",
-        "final List<BridgeCgyyTimeSlot> timeSlots",
-        "final List<String> availableDates",
-        "final String reservationDate",
-        "final int venueSiteId",
-        "final int? reservationTotalNum"
+      "class BridgeCachedCgyyDetailRecord": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeCachedCgyyOrder data",
+        "final BridgeConnectionMode sourceRoute",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
       ],
       "class BridgeCachedCgyyOrder": [
         "const new ({required this.id, this.venueSiteId, this.reservationDate, this.reservationDateDetail, this.venueSpaceName, this.campusName, this.venueName, this.siteName, this.reservationStartDate, this.reservationEndDate, this.orderStatus, this.checkStatus, this.theme, this.purposeTypeName, this.joinerNum})",
@@ -2875,55 +2820,6 @@
         "final BridgeConnectionMode sourceRoute",
         "final PlatformInt64 fetchedAt",
         "final bool complete"
-      ],
-      "class BridgeCachedCgyySlotStatus": [
-        "const new ({required this.timeId, this.reservationStatus, this.startDate, this.endDate})",
-        "final String? endDate",
-        "final String? startDate",
-        "final int timeId",
-        "final int? reservationStatus"
-      ],
-      "class BridgeCachedCgyySpaceAvailability": [
-        "const new ({required this.spaceId, required this.spaceName, required this.venueSiteId, this.venueSpaceGroupId, required this.slots})",
-        "final List<BridgeCachedCgyySlotStatus> slots",
-        "final String spaceName",
-        "final int spaceId",
-        "final int venueSiteId",
-        "final int? venueSpaceGroupId"
-      ],
-      "class BridgeCachedLibBookBooking": [
-        "const new ({required this.id, required this.nameMerge, required this.areaName, required this.seatNo, required this.day, required this.beginTime, required this.endTime, this.status, required this.statusName})",
-        "final String areaName",
-        "final String beginTime",
-        "final String day",
-        "final String endTime",
-        "final String id",
-        "final String nameMerge",
-        "final String seatNo",
-        "final String statusName",
-        "final int? status"
-      ],
-      "class BridgeCachedLibBookBookingsPage": [
-        "const new ({required this.bookings, required this.page, required this.limit, required this.total})",
-        "final List<BridgeCachedLibBookBooking> bookings",
-        "final int limit",
-        "final int page",
-        "final int total"
-      ],
-      "class BridgeCachedLibBookBookingsRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeCachedLibBookBookingsPage data",
-        "final BridgeConnectionMode sourceRoute",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedLibBookSeat": [
-        "const new ({required this.id, required this.name, required this.no, this.status, required this.statusName})",
-        "final String id",
-        "final String name",
-        "final String no",
-        "final String statusName",
-        "final int? status"
       ]
     },
     "read/graduate.dart": {
@@ -3254,8 +3150,10 @@
         "final int venueSiteId"
       ],
       "class BridgeEvaluationBatchResult": [
-        "const new ({required this.items, required this.success})",
+        "const new ({required this.items, required this.success, required this.outcomeUnknown, required this.stoppedForUpdate})",
         "final List<BridgeEvaluationCourseResult> items",
+        "final bool outcomeUnknown",
+        "final bool stoppedForUpdate",
         "final bool success"
       ],
       "class BridgeEvaluationCourseResult": [
@@ -3308,8 +3206,11 @@
         "final String startTime"
       ],
       "class BridgeLibraryLoanRenewRequest": [
-        "const new ({required this.loanId})",
-        "final String loanId"
+        "const new ({required this.loanId, this.dueDate, this.renewTimes, this.canRenewTimes})",
+        "final String loanId",
+        "final String? dueDate",
+        "final int? canRenewTimes",
+        "final int? renewTimes"
       ],
       "class BridgePhotoUpload": [
         "const new ({required this.bytes, required this.fileName, required this.mimeType})",
@@ -3337,6 +3238,7 @@
       "enum BridgeEvaluationCourseOutcome": [
         "success",
         "failure",
+        "outcomeUnknown",
         "unattempted"
       ]
     },
@@ -3365,5 +3267,5 @@
       ]
     }
   },
-  "version": 104
+  "version": 105
 }

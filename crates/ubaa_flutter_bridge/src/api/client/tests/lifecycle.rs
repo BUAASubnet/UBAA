@@ -225,7 +225,15 @@ async fn open_account_loads_bootstrap_snapshot_and_rejects_bad_keys() {
         Some("student-1"),
         "open_account 必须记住账号用户名，避免冷启动后 L0b 报 l0b_missing_username"
     );
-    assert_eq!(opened.client.check_mutation_seq().await.unwrap(), seq);
+    assert_eq!(
+        opened
+            .client
+            .check_storage_watermark()
+            .await
+            .unwrap()
+            .cache_mutation_seq,
+        seq
+    );
     opened.client.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
@@ -278,7 +286,11 @@ async fn activate_account_and_cross_process_mutation_seq_sync_and_invalidate() {
         .activate_account(account_id, "student-2".to_owned(), raw_key.to_vec())
         .await
         .unwrap();
-    let initial_seq = bridge.check_mutation_seq().await.unwrap();
+    let initial_seq = bridge
+        .check_storage_watermark()
+        .await
+        .unwrap()
+        .cache_mutation_seq;
     assert_eq!(snapshot.mutation_seq, initial_seq);
 
     external_repo
@@ -286,13 +298,20 @@ async fn activate_account_and_cross_process_mutation_seq_sync_and_invalidate() {
         .unwrap();
     let bumped_seq = external_repo.mutation_seq().unwrap();
     assert!(bumped_seq > initial_seq);
-    assert_eq!(bridge.check_mutation_seq().await.unwrap(), bumped_seq);
+    assert_eq!(
+        bridge
+            .check_storage_watermark()
+            .await
+            .unwrap()
+            .cache_mutation_seq,
+        bumped_seq
+    );
 
     let (sink, events, notify) = MockEventSink::new();
     let core_client = bridge.current_client().unwrap();
     bridge.event_pump.start(&core_client, sink).await;
     external_repo.deactivate().unwrap();
-    let err = bridge.check_mutation_seq().await.unwrap_err();
+    let err = bridge.check_storage_watermark().await.unwrap_err();
     assert_eq!(err.code, BridgeErrorCode::AuthenticationRequired);
     tokio::time::timeout(Duration::from_secs(2), async {
         loop {
@@ -534,7 +553,7 @@ async fn 共享代次变化立即阻断已激活缓存并通知宿主() {
         .activate_account_shared(account.into(), "fixture-user".into(), key.to_vec(), &scope)
         .await
         .unwrap();
-    assert!(bridge.check_mutation_seq().await.is_ok());
+    assert!(bridge.check_storage_watermark().await.is_ok());
     let term = "2026-2027-1";
     bridge
         .set_judge_link(term.into(), "fixture-course".into(), false)
@@ -549,7 +568,11 @@ async fn 共享代次变化立即阻断已激活缓存并通知宿主() {
     bridge.event_pump.start(&core, sink).await;
     std::fs::write(root.join("account-generation.v1"), "UBAA1:2").unwrap();
     assert_eq!(
-        bridge.check_mutation_seq().await.unwrap_err().cache_failure,
+        bridge
+            .check_storage_watermark()
+            .await
+            .unwrap_err()
+            .cache_failure,
         Some(crate::api::cache::BridgeCacheFailure::Superseded)
     );
     assert_eq!(

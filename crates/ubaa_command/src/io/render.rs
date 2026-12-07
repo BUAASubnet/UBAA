@@ -4,7 +4,7 @@ use std::io::Write;
 
 use serde_json::Value;
 use ubaa_core::facade::ConnectionMode;
-use ubaa_core::facade::UbaaError;
+use ubaa_core::facade::{ErrorCode, UbaaError};
 use ubaa_core::facade::{RouteResolution, Routed, RoutedError, RoutedResult};
 
 use crate::io::error::CliJsonError;
@@ -27,7 +27,7 @@ pub(crate) fn render_routed_result<O: Write, E: Write>(
         Ok(Routed {
             data: CommandOutput::EvaluationBatch { data, route },
             resolution,
-        }) if evaluation_batch_incomplete(&data) => {
+        }) if data.interruption.is_some() || evaluation_outcome_unknown(&data) => {
             render_incomplete_evaluation_batch(json_mode, data, route, resolution, stdout, stderr)
         }
         Ok(Routed { data, resolution }) => {
@@ -75,10 +75,10 @@ pub(crate) fn render_routed_result<O: Write, E: Write>(
     }
 }
 
-fn evaluation_batch_incomplete(data: &CliEvaluationBatchResult) -> bool {
+fn evaluation_outcome_unknown(data: &CliEvaluationBatchResult) -> bool {
     data.items
         .iter()
-        .any(|item| item.outcome == CliEvaluationCourseOutcome::Unattempted)
+        .any(|item| item.outcome == CliEvaluationCourseOutcome::OutcomeUnknown)
 }
 
 fn render_incomplete_evaluation_batch<O: Write, E: Write>(
@@ -89,8 +89,12 @@ fn render_incomplete_evaluation_batch<O: Write, E: Write>(
     stdout: &mut O,
     stderr: &mut E,
 ) -> i32 {
-    // 已发送结果确定，只有更新门控会让剩余课程处于未尝试状态。
-    let error = UbaaError::update_required();
+    let outcome_unknown = evaluation_outcome_unknown(&data);
+    let error = data
+        .interruption
+        .clone()
+        .filter(|error| !outcome_unknown || error.code == ErrorCode::OutcomeUnknown)
+        .unwrap_or_else(|| UbaaError::outcome_unknown("评教提交结果未知，请刷新课程后核对"));
     let code = exit_code(error.code) as i32;
     if json_mode {
         let Ok(data) = serde_json::to_value(data) else {

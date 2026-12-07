@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_host/src/session_bindings.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
@@ -131,12 +132,18 @@ void main() {
           contains(_title),
         );
         final agendaService = AgendaService(restarted.agendaBackend!);
-        await agendaService.openAccount(restarted.localAccountId!);
-        await agendaService.dispose();
+        final bindings = HostSessionBindings(session: restarted);
+        try {
+          await agendaService.openAccount(restarted.localAccountId!);
+          await _checkCliAgendaWatermark(stack, restarted, bindings);
+        } finally {
+          bindings.dispose();
+          await agendaService.dispose();
+        }
       } finally {
         await restarted.dispose();
       }
-      expect(await _command(stack, ['agenda', 'unsynced']), contains('1'));
+      expect(await _command(stack, ['agenda', 'unsynced']), contains('2'));
     });
 
     final widgets = _Widgets();
@@ -189,4 +196,36 @@ void main() {
     });
     await expectForegroundInvalidation();
   }, timeout: const Timeout(Duration(minutes: 2)));
+}
+
+Future<void> _checkCliAgendaWatermark(
+  RealStackTestEnv stack,
+  AppSession session,
+  HostSessionBindings bindings,
+) async {
+  final store = session.store;
+  await store.syncMutationSeq();
+  final initialRevision = bindings.agendaRevision.value;
+  final cacheSeq = store.lastSeenMutationSeq;
+  final businessSlot = store.dynamicSlot<FeatureResult>(const YgdkRecordsKey());
+  businessSlot.seed(const FeatureResult.empty(), updatedAt: DateTime.now());
+  const title = 'CLI 新建待办';
+  final due = DateTime.now().toUtc().add(const Duration(hours: 2));
+  await _command(
+    stack,
+    ['agenda', 'create', '--input', '-', '--confirm-local-write'],
+    input: jsonEncode({
+      'kind': 'task',
+      'title': title,
+      'due': '${due.toIso8601String().split('.').first}Z',
+    }),
+  );
+  await session.onForegroundResumed();
+  expect(bindings.agendaRevision.value, initialRevision + 1);
+  expect(store.lastSeenMutationSeq, cacheSeq);
+  expect(businessSlot.value.stale, isFalse);
+  expect(
+    store.homeTodos.value.data?.map((todo) => todo.title),
+    contains(title),
+  );
 }

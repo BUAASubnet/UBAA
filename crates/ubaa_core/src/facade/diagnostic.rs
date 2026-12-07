@@ -655,7 +655,7 @@ impl RouteClient {
         size: i32,
     ) -> Result<FeatureResult<YgdkRecordsPage>> {
         self.guard_session_ownership()?;
-        let result = crate::features::ygdk::get_records(&mut self.runtime, page, size).await;
+        let result = crate::features::ygdk::get_records(&mut self.runtime, page, size, None).await;
         let data = self.finish_readonly_operation(result)?;
         Ok(crate::features::feature_result(&self.runtime, data))
     }

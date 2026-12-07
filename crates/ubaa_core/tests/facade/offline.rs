@@ -262,7 +262,7 @@ fn judge_summary_cache_keeps_expired_scope_and_persists_across_reopen() {
         .build()
         .unwrap();
     let result = runtime.block_on(client.scan_judge(true, false)).unwrap();
-    assert_eq!(result.data.len(), 1);
+    assert_eq!(result.data.summaries.len(), 1);
     let scope = ubaa_core::facade::CacheScope {
         route: result.resolution.mode,
         query: ubaa_core::facade::CacheQuery::JudgeSummaries {
@@ -285,7 +285,7 @@ fn judge_summary_cache_keeps_expired_scope_and_persists_across_reopen() {
             .unwrap()
             .unwrap()
             .payload,
-        CachePayload::JudgeSummaries(result.data)
+        CachePayload::JudgeSummaries(result.data.summaries)
     );
     let other_scope = ubaa_core::facade::CacheScope {
         route: ConnectionMode::Direct,

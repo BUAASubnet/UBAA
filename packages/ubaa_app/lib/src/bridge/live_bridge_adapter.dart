@@ -23,7 +23,7 @@ import 'live_bridge_reads.dart';
 import 'live_bridge_writes.dart';
 import 'support/mapping.dart';
 
-/// 生产环境 FRB v104 `BridgeClient` 适配器。
+/// 生产环境 FRB v105 `BridgeClient` 适配器。
 final class LiveBridgeAdapter implements BridgeAdapter {
   const LiveBridgeAdapter({this.configDirOverride, this.appServiceOverride});
 
@@ -38,6 +38,8 @@ final class LiveBridgeAdapter implements BridgeAdapter {
     required String configDir,
     BridgeAppService? appService,
   }) async {
+    configDir = configDirOverride ?? configDir;
+    appService = appServiceOverride ?? appService;
     try {
       final client = appService == null
           ? await BridgeClient.open(configDir: configDir)
@@ -59,6 +61,8 @@ final class LiveBridgeAdapter implements BridgeAdapter {
     required String expectedIdentity,
     required List<int> cacheKey,
   }) {
+    configDir = configDirOverride ?? configDir;
+    appService = appServiceOverride ?? appService;
     final keyCopy = Uint8List.fromList(cacheKey);
     try {
       final res = appService == null
@@ -103,7 +107,6 @@ final class LiveBridgeSessionClient
   final BridgeClient _client;
   final String configDir;
   String? accountId;
-  String? _importedScheduleTerm;
   BridgeSharedAccount? _sharedAccount;
   LiveAgendaBackend? _agendaBackend;
   bool _disposed = false;
@@ -239,9 +242,15 @@ final class LiveBridgeSessionClient
   }
 
   @override
-  Future<int> checkMutationSeq() async {
+  Future<StorageWatermark> checkStorageWatermark() async {
     try {
-      return (await _client.checkMutationSeq()).toInt();
+      final watermark = await _client.checkStorageWatermark();
+      return StorageWatermark(
+        cacheMutationSeq: watermark.cacheMutationSeq.toInt(),
+        agendaChangeFingerprint: watermark.agendaChangeFingerprint
+            .toSigned(64)
+            .toInt(),
+      );
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
@@ -318,12 +327,12 @@ final class LiveBridgeSessionClient
       );
 
   @override
-  Future<Object?> readLocalCoreSlot(CoreSlotId id) async {
+  Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey}) async {
     try {
       return await readLiveLocalCoreSlot(
         _client,
         id,
-        activeTerm: _importedScheduleTerm,
+        scopeKey: scopeKey,
         accountId: accountId ?? '',
         agendaStore: _agendaBackend?.openStore,
       );
@@ -335,6 +344,7 @@ final class LiveBridgeSessionClient
   @override
   Future<Object?> fetchCoreSlot(
     CoreSlotId id, {
+    String? scopeKey,
     bool forceRefresh = false,
     RequestCancellation? cancellation,
   }) async {
@@ -344,7 +354,7 @@ final class LiveBridgeSessionClient
         id,
         forceRefresh: forceRefresh,
         cancellation: cancellation,
-        activeTerm: _importedScheduleTerm,
+        scopeKey: scopeKey,
         accountId: accountId ?? '',
         agendaStore: _agendaBackend?.openStore,
       );
@@ -506,12 +516,18 @@ final class LiveBridgeSessionClient
       );
 
   @override
-  Future<ActionResult> libraryLoanRenew(String loanId) => executeLiveWrite(
-    WriteOperation.libraryLoanRenew,
-    () => _client.libraryLoanRenew(
-      request: BridgeLibraryLoanRenewRequest(loanId: loanId),
-    ),
-  );
+  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
+      executeLiveWrite(
+        WriteOperation.libraryLoanRenew,
+        () => _client.libraryLoanRenew(
+          request: BridgeLibraryLoanRenewRequest(
+            loanId: request.loanId,
+            dueDate: request.dueDate,
+            renewTimes: request.renewTimes,
+            canRenewTimes: request.canRenewTimes,
+          ),
+        ),
+      );
 
   @override
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) => executeLiveWrite(
@@ -900,14 +916,6 @@ final class LiveBridgeSessionClient
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
-  }
-
-  @override
-  void setImportedScheduleTerm(String? term) {
-    final trimmed = term?.trim();
-    _importedScheduleTerm = (trimmed == null || trimmed.isEmpty)
-        ? null
-        : trimmed;
   }
 }
 

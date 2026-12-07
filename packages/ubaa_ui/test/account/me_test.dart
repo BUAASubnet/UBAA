@@ -212,8 +212,8 @@ void main() {
       _app(
         _FakeCampusService(),
         readLibraryLoans: () async => loans,
-        onLibraryLoanRenew: (loanId) async {
-          expect(loanId, 'loan-1');
+        onLibraryLoanRenew: (request) async {
+          expect(request.loanId, 'loan-1');
           renewed++;
           loans = const [
             LibraryLoan(

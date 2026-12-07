@@ -51,6 +51,7 @@ pub enum BridgeAgendaSyncStatus {
     NeedsCreation,
     LocationUnknown,
     Unverified,
+    OutcomeUnknown,
     Failed,
     Conflict,
 }
@@ -109,7 +110,8 @@ impl TryFrom<core::AgendaSyncReport> for BridgeAgendaSyncReport {
                 S::Pending => BridgeAgendaSyncStatus::Pending,
                 S::NeedsCreation => BridgeAgendaSyncStatus::NeedsCreation,
                 S::LocationUnknown => BridgeAgendaSyncStatus::LocationUnknown,
-                S::Unverified | S::OutcomeUnknown => BridgeAgendaSyncStatus::Unverified,
+                S::Unverified => BridgeAgendaSyncStatus::Unverified,
+                S::OutcomeUnknown => BridgeAgendaSyncStatus::OutcomeUnknown,
                 S::Failed => BridgeAgendaSyncStatus::Failed,
                 S::Conflict => BridgeAgendaSyncStatus::Conflict,
             },

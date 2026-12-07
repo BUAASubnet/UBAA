@@ -3,16 +3,16 @@
 use super::evaluation::map_evaluation;
 use super::graduate::{BridgeGradeOverview, map_overview};
 use super::mappers::{
-    cached_ygdk, map_cached_ygdk_records, map_exam_arrangement, map_grade_data, map_judge_detail,
-    map_judge_summaries, map_spoc_assignments, map_spoc_detail, map_terms, map_today_classes,
-    map_week, map_weekly_schedule, map_weeks,
+    cached_ygdk, map_exam_arrangement, map_grade_data, map_judge_detail, map_judge_summaries,
+    map_spoc_assignments, map_spoc_detail, map_terms, map_today_classes, map_week,
+    map_weekly_schedule, map_weeks,
 };
 use super::{
     BridgeClassroomQuery, BridgeEvaluationProgress, BridgeExamArrangement, BridgeGradeData,
     BridgeJudgeAssignmentDetail, BridgeJudgeAssignmentKey, BridgeJudgeAssignmentSummary,
     BridgeRoutedEvaluation, BridgeRoutedJudgeSummaries, BridgeRoutedSpocAssignments,
     BridgeSpocAssignmentDetail, BridgeSpocAssignments, BridgeTerm, BridgeTodayClass, BridgeWeek,
-    BridgeWeeklySchedule, BridgeYgdkRecordsPage, BridgeYgdkTermSummary,
+    BridgeWeeklySchedule, BridgeYgdkTermSummary,
 };
 use crate::api::cache::{cache_error, local_task};
 use crate::api::client::{
@@ -38,6 +38,7 @@ pub struct BridgeCachedJudge {
     pub include_expired: bool,
     pub fetched_at: i64,
     pub complete: bool,
+    pub failed_subscopes: Vec<String>,
 }
 
 #[derive(Clone, Debug)]
@@ -179,27 +180,6 @@ pub struct BridgeCachedHomeYgdk {
 }
 
 #[derive(Clone, Debug)]
-pub struct BridgeYgdkRecordsSelection {
-    pub classify_id: i32,
-    pub classify_name: String,
-}
-
-#[derive(Clone, Debug)]
-pub struct BridgeCachedYgdkSelection {
-    pub data: BridgeYgdkRecordsSelection,
-    pub source_route: BridgeConnectionMode,
-}
-
-#[derive(Clone, Debug)]
-pub struct BridgeCachedYgdkRecords {
-    pub data: BridgeYgdkRecordsPage,
-    pub classify_id: i32,
-    pub source_route: BridgeConnectionMode,
-    pub fetched_at: i64,
-    pub complete: bool,
-}
-
-#[derive(Clone, Debug)]
 pub struct BridgeCachedEvaluationCourse {
     pub id: String,
     pub kcmc: String,
@@ -283,8 +263,15 @@ impl BridgeClient {
                 .map_err(BridgeError::from_routed)?;
             client.persist_business_session(routed.resolution.mode);
             Ok(BridgeRoutedJudgeSummaries {
-                data: map_judge_summaries(routed.data),
+                data: map_judge_summaries(routed.data.summaries),
                 route: map_route(routed.resolution),
+                complete: routed.data.completeness == core::CacheCompleteness::Complete,
+                failed_subscopes: routed
+                    .data
+                    .failed_subscopes
+                    .into_iter()
+                    .map(|failure| failure.scope)
+                    .collect(),
             })
         })
         .await
@@ -700,6 +687,11 @@ impl BridgeClient {
                         include_expired,
                         fetched_at: record.fetched_at,
                         complete: record.completeness == core::CacheCompleteness::Complete,
+                        failed_subscopes: record
+                            .failed_subscopes
+                            .into_iter()
+                            .map(|failure| failure.scope)
+                            .collect(),
                     })
                 })
                 .transpose()
@@ -815,76 +807,6 @@ impl BridgeClient {
                     }
                     Ok(BridgeCachedHomeYgdk {
                         data: cached_ygdk(data),
-                        source_route: record.scope.route.into(),
-                        fetched_at: record.fetched_at,
-                        complete: record.completeness == core::CacheCompleteness::Complete,
-                    })
-                })
-                .transpose()
-        })
-        .await
-    }
-
-    pub async fn read_ygdk_records_selection_cached(
-        &self,
-    ) -> Result<Option<BridgeCachedYgdkSelection>, BridgeError> {
-        let client = self.current_client()?;
-        local_task(move || {
-            let record = read_query(&client, core::CacheQuery::YgdkRecordsSelection)?;
-            record
-                .map(|record| {
-                    let core::CachePayload::YgdkRecordsSelection(v) = record.payload else {
-                        return Err(cache_error(core::CacheError::Corrupt));
-                    };
-                    Ok(BridgeCachedYgdkSelection {
-                        data: BridgeYgdkRecordsSelection {
-                            classify_id: v.classify_id,
-                            classify_name: v.classify_name,
-                        },
-                        source_route: record.scope.route.into(),
-                    })
-                })
-                .transpose()
-        })
-        .await
-    }
-
-    pub async fn read_ygdk_records_cached(
-        &self,
-        classify_id: Option<i32>,
-        page: i32,
-        size: i32,
-    ) -> Result<Option<BridgeCachedYgdkRecords>, BridgeError> {
-        let client = self.current_client()?;
-        local_task(move || {
-            let classify_id = if let Some(id) = classify_id {
-                id
-            } else {
-                let Some(selection) = read_query(&client, core::CacheQuery::YgdkRecordsSelection)?
-                else {
-                    return Ok(None);
-                };
-                let core::CachePayload::YgdkRecordsSelection(v) = selection.payload else {
-                    return Err(cache_error(core::CacheError::Corrupt));
-                };
-                v.classify_id
-            };
-            let record = read_query(
-                &client,
-                core::CacheQuery::YgdkRecords {
-                    classify_id,
-                    page,
-                    size,
-                },
-            )?;
-            record
-                .map(|record| {
-                    let core::CachePayload::YgdkRecords(data) = record.payload else {
-                        return Err(cache_error(core::CacheError::Corrupt));
-                    };
-                    Ok(BridgeCachedYgdkRecords {
-                        data: map_cached_ygdk_records(data),
-                        classify_id,
                         source_route: record.scope.route.into(),
                         fetched_at: record.fetched_at,
                         complete: record.completeness == core::CacheCompleteness::Complete,

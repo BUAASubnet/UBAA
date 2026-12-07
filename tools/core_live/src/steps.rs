@@ -528,7 +528,7 @@ async fn run_ygdk(client: &UbaaClient, evidence: &mut Evidence) {
         Ok(result) => evidence.pass("ygdk", "overview", Some(result.data.items.len())),
         Err(error) => evidence.fail("ygdk", "overview", error.error.code),
     }
-    match client.ygdk_records(1, 20).await {
+    match client.ygdk_records(1, 20, None).await {
         Ok(result) => evidence.pass("ygdk", "records", Some(result.data.content.len())),
         Err(error) => evidence.fail("ygdk", "records", error.error.code),
     }

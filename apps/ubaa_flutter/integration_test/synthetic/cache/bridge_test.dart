@@ -205,19 +205,21 @@ Future<void> _checkUnauthenticatedClient(BridgeClient client) async {
 }
 
 Future<void> _checkEmptyAccountCache(BridgeClient client) async {
-  expect(
-    await client.readBykcCoursesCached(page: 1, size: 20, all: true),
-    isNull,
-  );
+  final local = LiveBridgeSessionClient(client, configDir: '');
+  const courses = BykcCoursesKey(page: 1, size: 20, all: true);
+  const defaultRecords = YgdkRecordsKey();
+  const classifiedRecords = YgdkRecordsKey(classifyId: 1);
+  expect(courses.backing, ResourceBacking.memoryOnly);
+  expect(await local.readLocalDynamicSlot(courses), isNull);
   expect(await client.readBykcChosenCached(), isNull);
-  expect(await client.readYgdkRecordsSelectionCached(), isNull);
-  expect(
-    await client.readYgdkRecordsCached(classifyId: 1, page: 1, size: 20),
-    isNull,
-  );
+  expect(await local.readLocalDynamicSlot(defaultRecords), isNull);
+  expect(await local.readLocalDynamicSlot(classifiedRecords), isNull);
   expect(await client.readProfileCached(), isNull);
   expect(await client.readEvaluationCached(), isNull);
-  expect(await client.readCgyyDayCached(siteId: 4, date: '2026-09-22'), isNull);
+  const day = CgyyDayKey(siteId: 4, date: '2026-09-22');
+  expect(day.backing, ResourceBacking.memoryOnly);
+  expect(await local.readLocalDynamicSlot(day), isNull);
+  expect(await client.readCgyyDetailCached(orderId: 9), isNull);
   expect(await client.readCgyyOrdersCached(page: 0, size: 20), isNull);
   expect(await client.readTodayCached(), isNull);
   expect(await client.readJudgeCached(includeExpired: false), isNull);
@@ -247,7 +249,7 @@ Future<void> _checkEmptyAccountCache(BridgeClient client) async {
 Future<void> _checkUnauthenticatedAccountReads(BridgeClient client) async {
   for (final call in <Future<dynamic> Function()>[
     () => client.bykcCourses(page: 1, size: 20, all: true),
-    () => client.ygdkRecords(page: 1, size: 20),
+    () => client.ygdkRecords(page: 1, size: 20, classifyId: null),
     client.userInfo,
     () => client.cgyyOrders(page: 0, size: 20),
     client.signinToday,
@@ -301,16 +303,19 @@ Future<void> _checkGradeBaseline(
 }
 
 Future<void> _checkLibbookCache(BridgeClient client) async {
-  expect(
-    await client.readLibbookSeatsCached(
-      areaId: 'a1',
-      day: '2026-09-22',
-      startTime: '08:00',
-      endTime: '09:00',
-    ),
-    isNull,
+  final local = LiveBridgeSessionClient(client, configDir: '');
+  const seats = LibbookSeatsKey(
+    areaId: 'a1',
+    day: '2026-09-22',
+    segment: '合成时段',
+    startTime: '08:00',
+    endTime: '09:00',
   );
-  expect(await client.readLibbookBookingsCached(page: 1, limit: 20), isNull);
+  const bookings = LibbookBookingsKey();
+  expect(seats.backing, ResourceBacking.memoryOnly);
+  expect(bookings.backing, ResourceBacking.memoryOnly);
+  expect(await local.readLocalDynamicSlot(seats), isNull);
+  expect(await local.readLocalDynamicSlot(bookings), isNull);
   await expectLater(
     client.libbookBookings(page: 1, limit: 20),
     throwsA(

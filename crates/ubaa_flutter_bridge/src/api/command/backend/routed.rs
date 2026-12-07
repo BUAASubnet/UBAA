@@ -476,7 +476,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
             );
         }
 
-        UbaaClient::ygdk_records(&client, page, size).await
+        UbaaClient::ygdk_records(&client, page, size, None).await
     }
     async fn ygdk_submit(
         &mut self,
@@ -640,7 +640,13 @@ impl RoutedCliBackend for CommandBackend<'_> {
     ) -> RoutedResult<Vec<JudgeAssignmentSummary>> {
         current_core!(self, client);
         if self.cache.is_some() {
-            return client.scan_judge(include_expired, false).await;
+            return client
+                .scan_judge(include_expired, false)
+                .await
+                .map(|routed| core::Routed {
+                    data: routed.data.summaries,
+                    resolution: routed.resolution,
+                });
         }
         client.judge_assignments(include_expired).await
     }

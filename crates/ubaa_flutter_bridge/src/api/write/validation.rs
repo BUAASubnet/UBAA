@@ -116,9 +116,9 @@ pub(crate) fn validate_library_loan_renew(
     };
     Ok(core::LibraryLoanRenewRequest {
         loan_id: loan_id.to_owned(),
-        due_date: None,
-        renew_times: None,
-        can_renew_times: None,
+        due_date: request.due_date.clone(),
+        renew_times: request.renew_times,
+        can_renew_times: request.can_renew_times,
     })
 }
 
@@ -371,9 +371,9 @@ pub(crate) fn map_evaluation_batch(
         .map(|item| {
             let outcome = match item.outcome {
                 core::EvaluationCourseOutcome::Success => BridgeEvaluationCourseOutcome::Success,
-                core::EvaluationCourseOutcome::Failure
-                | core::EvaluationCourseOutcome::OutcomeUnknown => {
-                    BridgeEvaluationCourseOutcome::Failure
+                core::EvaluationCourseOutcome::Failure => BridgeEvaluationCourseOutcome::Failure,
+                core::EvaluationCourseOutcome::OutcomeUnknown => {
+                    BridgeEvaluationCourseOutcome::OutcomeUnknown
                 }
                 core::EvaluationCourseOutcome::Unattempted => {
                     BridgeEvaluationCourseOutcome::Unattempted
@@ -395,5 +395,9 @@ pub(crate) fn map_evaluation_batch(
     BridgeEvaluationBatchResult {
         items,
         success: batch.success,
+        outcome_unknown: batch.outcome_unknown,
+        stopped_for_update: batch
+            .interruption
+            .is_some_and(|error| error.code == core::ErrorCode::UpdateRequired),
     }
 }

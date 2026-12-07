@@ -103,10 +103,12 @@ typedef CgyyReservationExecutor =
     Future<ActionResult> Function(CgyySubmitInput input);
 
 /// 图书续借启动回调；确认、防重入和直接提交由壳层与按钮共同完成。
-typedef LibraryLoanRenewStarter = Future<ActionResult?> Function(String loanId);
+typedef LibraryLoanRenewStarter =
+    Future<ActionResult?> Function(LibraryLoanRenewRequest request);
 
 /// 图书续借直接写入回调。
-typedef LibraryLoanRenewExecutor = Future<ActionResult> Function(String loanId);
+typedef LibraryLoanRenewExecutor =
+    Future<ActionResult> Function(LibraryLoanRenewRequest request);
 
 /// 杭州空间预约界面回调：取验证码只读；预约与取消直接调用提交动作。
 final class HangzhouCgyyWriteCallbacks {

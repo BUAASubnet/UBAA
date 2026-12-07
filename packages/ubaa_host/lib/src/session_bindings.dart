@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import 'agenda_schedule_refresh.dart';
 import 'session_bindings_campus.dart';
 
 export 'session_bindings_campus.dart' show slotToFeatureSnapshot;
@@ -40,6 +41,7 @@ final class HostSessionBindings {
     _initCampus();
     _initFeatures();
     _store.onBusinessCacheCleared = _onBusinessCacheCleared;
+    _store.onExternalAgendaChanged = _refreshAgendaProjection;
   }
 
   final AppSession _session;
@@ -53,7 +55,7 @@ final class HostSessionBindings {
   late final CampusAccountService campusAccountService;
   final ValueNotifier<int> agendaRevision = ValueNotifier<int>(0);
   int businessCacheEpoch = 0;
-  AgendaService? _agendaService;
+  AgendaService? get _agendaService => _store.agendaService;
   final Map<FeatureId, ValueNotifier<FeatureSnapshot>> snapshotListenables = {};
   final Map<FeatureId, _FeatureBinding> _features = {};
   int _bykcWriteGeneration = 0;
@@ -894,7 +896,7 @@ final class HostSessionBindings {
 
   void onAgendaStoreOpened(AgendaService? service) {
     if (_disposed) return;
-    _agendaService = service;
+    _store.agendaService = service;
     agendaRevision.value++;
     unawaited(_store.recomputeHomeTodosLocal());
     if (service != null) {
@@ -904,28 +906,18 @@ final class HostSessionBindings {
 
   void notifyAgendaChanged() {
     if (_disposed) return;
-    agendaRevision.value++;
     unawaited(_store.recomputeHomeTodosLocal());
+    _refreshAgendaProjection();
+  }
+
+  void _refreshAgendaProjection() {
+    agendaRevision.value++;
     unawaited(_store.refreshCourseHubLocalTodos(_agendaService));
   }
 
   Future<void> ensureAgendaSchedule() async {
     if (_disposed) return;
-    final now = _now();
-    final tasks = <Future<void>>[
-      if (!_store.scheduleTerms.value.hasData ||
-          _store.scheduleTerms.value.stale ||
-          _store.scheduleTerms.isStale(now))
-        _store.refreshCoreSlot(CoreSlotId.scheduleTerms, userInitiated: false),
-      if (!_store.scheduleWeeks.value.hasData ||
-          _store.scheduleWeeks.value.stale ||
-          _store.scheduleWeeks.isStale(now))
-        _store.refreshCoreSlot(CoreSlotId.scheduleWeeks, userInitiated: false),
-      if (!_store.scheduleWeek.value.hasData ||
-          _store.scheduleWeek.value.stale ||
-          _store.scheduleWeek.isStale(now))
-        _store.refreshCoreSlot(CoreSlotId.scheduleWeek, userInitiated: false),
-    ];
+    final tasks = refreshMissingAgendaSchedule(_store, _now());
     if (tasks.isEmpty) return;
     await Future.wait<void>(tasks);
     if (!_disposed) agendaRevision.value++;
@@ -971,6 +963,7 @@ final class HostSessionBindings {
     if (_disposed) return;
     _disposed = true;
     _store.onBusinessCacheCleared = null;
+    _store.onExternalAgendaChanged = null;
     for (final binding in _features.values) {
       if (binding.listener case final listener?) {
         binding.activeSlot.removeListener(listener);

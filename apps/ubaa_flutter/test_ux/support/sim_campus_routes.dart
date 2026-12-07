@@ -23,6 +23,17 @@ final class SimCampusRoutes {
     final host = uri.host.toLowerCase();
     if (host == 'd.buaa.edu.cn') return _handleWebVpn(req, uri);
     if (host == 'sso.buaa.edu.cn') return _handleSso(req, uri);
+    if (uri.path == '/uc/api/oauth/index' &&
+        uri.queryParameters.values.any(
+          (value) => value.contains('ygdk.buaa.edu.cn'),
+        )) {
+      return SimHttpReply.text(
+        '',
+        finalUrl: 'https://ygdk.buaa.edu.cn/#/home?code=fixture-code',
+      );
+    }
+    if (host == 'space.lib.buaa.edu.cn') return _handleLibrary(req, uri);
+    if (host == 'ygdk.buaa.edu.cn') return _handleYgdk(req, uri);
     if (host == 'uc.buaa.edu.cn') return _handleUc(req, uri);
     if (host == 'byxt.buaa.edu.cn') return _handleByxt(req, uri);
     if (host == 'app.buaa.edu.cn') return _handleAppBuaa(req, uri);
@@ -315,6 +326,33 @@ final class SimCampusRoutes {
   }
 
   SimHttpReply _handleCgyy(SimRecordedRequest req, Uri uri) {
+    if (uri.path.endsWith('/sso/manageLogin')) {
+      return SimHttpReply.text(
+        '已登录',
+        contentType: 'text/plain',
+        finalUrl: req.url,
+        headers: const {
+          'Set-Cookie': [
+            'sso_buaa_zhjs_token=fixture; Path=/; Secure; HttpOnly',
+          ],
+        },
+      );
+    }
+    if (uri.path.endsWith('/api/login')) {
+      return SimHttpReply.text(
+        '{"code":200,"data":{"token":{"access_token":"fixture"}}}',
+        finalUrl: req.url,
+      );
+    }
+    if (uri.path.endsWith('/orders/9')) {
+      final fixture =
+          jsonDecode(readFixtureText('readonly/cgyy-orders.json')) as Map;
+      final order = (fixture['data']['content'] as List).single;
+      return SimHttpReply.text(
+        jsonEncode({'code': 200, 'data': order}),
+        finalUrl: req.url,
+      );
+    }
     if (uri.path.contains('order')) {
       return SimHttpReply.text(
         readFixtureText('readonly/cgyy-orders.json'),
@@ -331,6 +369,66 @@ final class SimCampusRoutes {
       readFixtureText('readonly/cgyy-sites.json'),
       finalUrl: req.url,
     );
+  }
+
+  SimHttpReply _handleLibrary(SimRecordedRequest req, Uri uri) {
+    if (uri.path.endsWith('/batch_renew') && req.method == 'POST') {
+      _server.libraryRenewTimes++;
+      return SimHttpReply.text(
+        '{"code":0,"msg":null,"data":null}',
+        finalUrl: req.url,
+      );
+    }
+    if (uri.path.endsWith('/loan_max_renew_times')) {
+      return SimHttpReply.text(
+        '{"code":0,"data":{"items":[{"barCode":"fixture-bar","maxRenewTimes":3}]}}',
+        finalUrl: req.url,
+      );
+    }
+    if (uri.path.endsWith('/loans')) {
+      return SimHttpReply.text(
+        jsonEncode({
+          'code': 0,
+          'data': {
+            'currentPage': 1,
+            'pageSize': 20,
+            'total': 1,
+            'totalPage': 1,
+            'items': [
+              {
+                'loanId': 'fixture-loan',
+                'title': '合成书目',
+                'item': {'barCode': 'fixture-bar'},
+                'dueDate': '2027-01-05 23:59:00',
+                'renewTimes': _server.libraryRenewTimes,
+                'loanStatus': 'normal',
+                'loanType': 'normal',
+              },
+            ],
+          },
+        }),
+        finalUrl: req.url,
+        headers: const {
+          'Set-Cookie': [
+            'meta-opac.session=fixture; Path=/meta-local; Secure; HttpOnly',
+          ],
+        },
+      );
+    }
+    return SimHttpReply.text('图书馆仿真路由未匹配', status: 404, finalUrl: req.url);
+  }
+
+  SimHttpReply _handleYgdk(SimRecordedRequest req, Uri uri) {
+    final body = switch (uri.path) {
+      '/api/Front/Clockin/User/campusAppLogin' =>
+        '{"code":1,"result":{"uid":7,"token":"fixture-token"}}',
+      '/api/Front/Clockin/Clockin/getList' =>
+        '{"code":1,"result":{"total":0,"list":[]}}',
+      _ => null,
+    };
+    return body == null
+        ? SimHttpReply.text('阳光打卡仿真路由未匹配', status: 404, finalUrl: req.url)
+        : SimHttpReply.text(body, finalUrl: req.url);
   }
 
   SimHttpReply _handleSignin(SimRecordedRequest req, Uri uri) {

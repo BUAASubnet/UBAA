@@ -34,7 +34,7 @@ async fn probe_4_judge_3xx_waits_for_all_4_before_reauth_and_read_fence_blocks_s
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(scanned.data.len(), 4);
+    assert_eq!(scanned.data.summaries.len(), 4);
     assert_eq!(state.judge_batch_arrivals.load(Ordering::SeqCst), 4);
     assert!(state.judge_select_course_calls.load(Ordering::SeqCst) >= 2);
 

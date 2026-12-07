@@ -51,7 +51,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1372406719;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1131369293;
 
 // Section: executor
 
@@ -5505,7 +5505,7 @@ fn wire__crate__api__client__BridgeClient_cgyy_submit_reservation_impl(
         },
     )
 }
-fn wire__crate__api__client__BridgeClient_check_mutation_seq_impl(
+fn wire__crate__api__client__BridgeClient_check_storage_watermark_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -5513,7 +5513,7 @@ fn wire__crate__api__client__BridgeClient_check_mutation_seq_impl(
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "BridgeClient_check_mutation_seq",
+            debug_name: "BridgeClient_check_storage_watermark",
             port: Some(port_),
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
@@ -5551,9 +5551,10 @@ fn wire__crate__api__client__BridgeClient_check_mutation_seq_impl(
                             }
                         }
                         let api_that_guard = api_that_guard.unwrap();
-                        let output_ok =
-                            crate::api::client::BridgeClient::check_mutation_seq(&*api_that_guard)
-                                .await?;
+                        let output_ok = crate::api::client::BridgeClient::check_storage_watermark(
+                            &*api_that_guard,
+                        )
+                        .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -10959,70 +10960,6 @@ fn wire__crate__api__client__BridgeClient_read_bykc_chosen_cached_impl(
         },
     )
 }
-fn wire__crate__api__client__BridgeClient_read_bykc_courses_cached_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "BridgeClient_read_bykc_courses_cached",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
-            >>::sse_decode(&mut deserializer);
-            let api_page = <i32>::sse_decode(&mut deserializer);
-            let api_size = <i32>::sse_decode(&mut deserializer);
-            let api_all = <bool>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| async move {
-                transform_result_sse::<_, crate::api::client::BridgeError>(
-                    (move || async move {
-                        let mut api_that_guard = None;
-                        let decode_indices_ =
-                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
-                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, false,
-                                )],
-                            );
-                        for i in decode_indices_ {
-                            match i {
-                                0 => {
-                                    api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref().await)
-                                }
-                                _ => unreachable!(),
-                            }
-                        }
-                        let api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::api::client::BridgeClient::read_bykc_courses_cached(
-                            &*api_that_guard,
-                            api_page,
-                            api_size,
-                            api_all,
-                        )
-                        .await?;
-                        std::result::Result::Ok(output_ok)
-                    })()
-                    .await,
-                )
-            }
-        },
-    )
-}
 fn wire__crate__api__client__BridgeClient_read_campus_cached_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -11084,7 +11021,7 @@ fn wire__crate__api__client__BridgeClient_read_campus_cached_impl(
         },
     )
 }
-fn wire__crate__api__client__BridgeClient_read_cgyy_day_cached_impl(
+fn wire__crate__api__client__BridgeClient_read_cgyy_detail_cached_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -11092,7 +11029,7 @@ fn wire__crate__api__client__BridgeClient_read_cgyy_day_cached_impl(
 ) {
     FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
         flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "BridgeClient_read_cgyy_day_cached",
+            debug_name: "BridgeClient_read_cgyy_detail_cached",
             port: Some(port_),
             mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
         },
@@ -11109,8 +11046,7 @@ fn wire__crate__api__client__BridgeClient_read_cgyy_day_cached_impl(
             let api_that = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
             >>::sse_decode(&mut deserializer);
-            let api_site_id = <i32>::sse_decode(&mut deserializer);
-            let api_date = <String>::sse_decode(&mut deserializer);
+            let api_order_id = <i32>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, crate::api::client::BridgeError>(
@@ -11132,10 +11068,9 @@ fn wire__crate__api__client__BridgeClient_read_cgyy_day_cached_impl(
                             }
                         }
                         let api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::api::client::BridgeClient::read_cgyy_day_cached(
+                        let output_ok = crate::api::client::BridgeClient::read_cgyy_detail_cached(
                             &*api_that_guard,
-                            api_site_id,
-                            api_date,
+                            api_order_id,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -11992,136 +11927,6 @@ fn wire__crate__api__client__BridgeClient_read_judge_overrides_impl(
         },
     )
 }
-fn wire__crate__api__client__BridgeClient_read_libbook_bookings_cached_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "BridgeClient_read_libbook_bookings_cached",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
-            >>::sse_decode(&mut deserializer);
-            let api_page = <i32>::sse_decode(&mut deserializer);
-            let api_limit = <i32>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| async move {
-                transform_result_sse::<_, crate::api::client::BridgeError>(
-                    (move || async move {
-                        let mut api_that_guard = None;
-                        let decode_indices_ =
-                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
-                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, false,
-                                )],
-                            );
-                        for i in decode_indices_ {
-                            match i {
-                                0 => {
-                                    api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref().await)
-                                }
-                                _ => unreachable!(),
-                            }
-                        }
-                        let api_that_guard = api_that_guard.unwrap();
-                        let output_ok =
-                            crate::api::client::BridgeClient::read_libbook_bookings_cached(
-                                &*api_that_guard,
-                                api_page,
-                                api_limit,
-                            )
-                            .await?;
-                        std::result::Result::Ok(output_ok)
-                    })()
-                    .await,
-                )
-            }
-        },
-    )
-}
-fn wire__crate__api__client__BridgeClient_read_libbook_seats_cached_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "BridgeClient_read_libbook_seats_cached",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
-            >>::sse_decode(&mut deserializer);
-            let api_area_id = <String>::sse_decode(&mut deserializer);
-            let api_day = <String>::sse_decode(&mut deserializer);
-            let api_start_time = <String>::sse_decode(&mut deserializer);
-            let api_end_time = <String>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| async move {
-                transform_result_sse::<_, crate::api::client::BridgeError>(
-                    (move || async move {
-                        let mut api_that_guard = None;
-                        let decode_indices_ =
-                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
-                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, false,
-                                )],
-                            );
-                        for i in decode_indices_ {
-                            match i {
-                                0 => {
-                                    api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref().await)
-                                }
-                                _ => unreachable!(),
-                            }
-                        }
-                        let api_that_guard = api_that_guard.unwrap();
-                        let output_ok =
-                            crate::api::client::BridgeClient::read_libbook_seats_cached(
-                                &*api_that_guard,
-                                api_area_id,
-                                api_day,
-                                api_start_time,
-                                api_end_time,
-                            )
-                            .await?;
-                        std::result::Result::Ok(output_ok)
-                    })()
-                    .await,
-                )
-            }
-        },
-    )
-}
 fn wire__crate__api__client__BridgeClient_read_profile_cached_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -12228,129 +12033,6 @@ fn wire__crate__api__client__BridgeClient_read_today_cached_impl(
                         let output_ok =
                             crate::api::client::BridgeClient::read_today_cached(&*api_that_guard)
                                 .await?;
-                        std::result::Result::Ok(output_ok)
-                    })()
-                    .await,
-                )
-            }
-        },
-    )
-}
-fn wire__crate__api__client__BridgeClient_read_ygdk_records_cached_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "BridgeClient_read_ygdk_records_cached",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
-            >>::sse_decode(&mut deserializer);
-            let api_classify_id = <Option<i32>>::sse_decode(&mut deserializer);
-            let api_page = <i32>::sse_decode(&mut deserializer);
-            let api_size = <i32>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| async move {
-                transform_result_sse::<_, crate::api::client::BridgeError>(
-                    (move || async move {
-                        let mut api_that_guard = None;
-                        let decode_indices_ =
-                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
-                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, false,
-                                )],
-                            );
-                        for i in decode_indices_ {
-                            match i {
-                                0 => {
-                                    api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref().await)
-                                }
-                                _ => unreachable!(),
-                            }
-                        }
-                        let api_that_guard = api_that_guard.unwrap();
-                        let output_ok = crate::api::client::BridgeClient::read_ygdk_records_cached(
-                            &*api_that_guard,
-                            api_classify_id,
-                            api_page,
-                            api_size,
-                        )
-                        .await?;
-                        std::result::Result::Ok(output_ok)
-                    })()
-                    .await,
-                )
-            }
-        },
-    )
-}
-fn wire__crate__api__client__BridgeClient_read_ygdk_records_selection_cached_impl(
-    port_: flutter_rust_bridge::for_generated::MessagePort,
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_async::<flutter_rust_bridge::for_generated::SseCodec, _, _, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "BridgeClient_read_ygdk_records_selection_cached",
-            port: Some(port_),
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that = <RustOpaqueMoi<
-                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>,
-            >>::sse_decode(&mut deserializer);
-            deserializer.end();
-            move |context| async move {
-                transform_result_sse::<_, crate::api::client::BridgeError>(
-                    (move || async move {
-                        let mut api_that_guard = None;
-                        let decode_indices_ =
-                            flutter_rust_bridge::for_generated::lockable_compute_decode_order(
-                                vec![flutter_rust_bridge::for_generated::LockableOrderInfo::new(
-                                    &api_that, 0, false,
-                                )],
-                            );
-                        for i in decode_indices_ {
-                            match i {
-                                0 => {
-                                    api_that_guard =
-                                        Some(api_that.lockable_decode_async_ref().await)
-                                }
-                                _ => unreachable!(),
-                            }
-                        }
-                        let api_that_guard = api_that_guard.unwrap();
-                        let output_ok =
-                            crate::api::client::BridgeClient::read_ygdk_records_selection_cached(
-                                &*api_that_guard,
-                            )
-                            .await?;
                         std::result::Result::Ok(output_ok)
                     })()
                     .await,
@@ -14854,6 +14536,7 @@ fn wire__crate__api__client__BridgeClient_ygdk_records_impl(
             >>::sse_decode(&mut deserializer);
             let api_page = <i32>::sse_decode(&mut deserializer);
             let api_size = <i32>::sse_decode(&mut deserializer);
+            let api_classify_id = <Option<i32>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, crate::api::client::BridgeError>(
@@ -14879,6 +14562,7 @@ fn wire__crate__api__client__BridgeClient_ygdk_records_impl(
                             &*api_that_guard,
                             api_page,
                             api_size,
+                            api_classify_id,
                         )
                         .await?;
                         std::result::Result::Ok(output_ok)
@@ -17895,8 +17579,9 @@ impl SseDecode for crate::api::agenda::sync::BridgeAgendaSyncStatus {
             2 => crate::api::agenda::sync::BridgeAgendaSyncStatus::NeedsCreation,
             3 => crate::api::agenda::sync::BridgeAgendaSyncStatus::LocationUnknown,
             4 => crate::api::agenda::sync::BridgeAgendaSyncStatus::Unverified,
-            5 => crate::api::agenda::sync::BridgeAgendaSyncStatus::Failed,
-            6 => crate::api::agenda::sync::BridgeAgendaSyncStatus::Conflict,
+            5 => crate::api::agenda::sync::BridgeAgendaSyncStatus::OutcomeUnknown,
+            6 => crate::api::agenda::sync::BridgeAgendaSyncStatus::Failed,
+            7 => crate::api::agenda::sync::BridgeAgendaSyncStatus::Conflict,
             _ => unreachable!("Invalid variant for BridgeAgendaSyncStatus: {}", inner),
         };
     }
@@ -18549,6 +18234,7 @@ impl SseDecode for crate::api::client::BridgeBootstrapSnapshot {
         let mut var_campusProfile =
             <Option<crate::api::campus::BridgePortalProfile>>::sse_decode(deserializer);
         let mut var_mutationSeq = <u64>::sse_decode(deserializer);
+        let mut var_agendaChangeFingerprint = <u64>::sse_decode(deserializer);
         let mut var_accountEpoch = <u64>::sse_decode(deserializer);
         return crate::api::client::BridgeBootstrapSnapshot {
             today_schedule: var_todaySchedule,
@@ -18558,6 +18244,7 @@ impl SseDecode for crate::api::client::BridgeBootstrapSnapshot {
             display_profile: var_displayProfile,
             campus_profile: var_campusProfile,
             mutation_seq: var_mutationSeq,
+            agenda_change_fingerprint: var_agendaChangeFingerprint,
             account_epoch: var_accountEpoch,
         };
     }
@@ -19149,75 +18836,6 @@ impl SseDecode for crate::api::read::cached_services::BridgeCachedBykcChosenReco
     }
 }
 
-impl SseDecode for crate::api::read::cached_services::BridgeCachedBykcCourse {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_id = <i64>::sse_decode(deserializer);
-        let mut var_courseName = <String>::sse_decode(deserializer);
-        let mut var_coursePosition = <Option<String>>::sse_decode(deserializer);
-        let mut var_courseTeacher = <Option<String>>::sse_decode(deserializer);
-        let mut var_courseStartDate = <Option<String>>::sse_decode(deserializer);
-        let mut var_courseEndDate = <Option<String>>::sse_decode(deserializer);
-        let mut var_courseSelectStartDate = <Option<String>>::sse_decode(deserializer);
-        let mut var_courseSelectEndDate = <Option<String>>::sse_decode(deserializer);
-        let mut var_courseCancelEndDate = <Option<String>>::sse_decode(deserializer);
-        let mut var_courseMaxCount = <Option<i32>>::sse_decode(deserializer);
-        let mut var_courseCurrentCount = <Option<i32>>::sse_decode(deserializer);
-        let mut var_status = <crate::api::read::BridgeBykcCourseStatus>::sse_decode(deserializer);
-        let mut var_selected = <Option<bool>>::sse_decode(deserializer);
-        let mut var_category =
-            <Option<crate::api::read::BridgeBykcCourseCategory>>::sse_decode(deserializer);
-        let mut var_subCategory =
-            <Option<crate::api::read::BridgeBykcCourseSubCategory>>::sse_decode(deserializer);
-        let mut var_audienceCampuses = <Option<Vec<String>>>::sse_decode(deserializer);
-        let mut var_hasSignPoints = <Option<bool>>::sse_decode(deserializer);
-        let mut var_supplement = <Option<
-            crate::api::read::cached_services::BridgeCachedBykcSupplement,
-        >>::sse_decode(deserializer);
-        return crate::api::read::cached_services::BridgeCachedBykcCourse {
-            id: var_id,
-            course_name: var_courseName,
-            course_position: var_coursePosition,
-            course_teacher: var_courseTeacher,
-            course_start_date: var_courseStartDate,
-            course_end_date: var_courseEndDate,
-            course_select_start_date: var_courseSelectStartDate,
-            course_select_end_date: var_courseSelectEndDate,
-            course_cancel_end_date: var_courseCancelEndDate,
-            course_max_count: var_courseMaxCount,
-            course_current_count: var_courseCurrentCount,
-            status: var_status,
-            selected: var_selected,
-            category: var_category,
-            sub_category: var_subCategory,
-            audience_campuses: var_audienceCampuses,
-            has_sign_points: var_hasSignPoints,
-            supplement: var_supplement,
-        };
-    }
-}
-
-impl SseDecode for crate::api::read::cached_services::BridgeCachedBykcCoursePage {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_content =
-            <Vec<crate::api::read::cached_services::BridgeCachedBykcCourse>>::sse_decode(
-                deserializer,
-            );
-        let mut var_totalElements = <i32>::sse_decode(deserializer);
-        let mut var_totalPages = <i32>::sse_decode(deserializer);
-        let mut var_size = <i32>::sse_decode(deserializer);
-        let mut var_number = <i32>::sse_decode(deserializer);
-        return crate::api::read::cached_services::BridgeCachedBykcCoursePage {
-            content: var_content,
-            total_elements: var_totalElements,
-            total_pages: var_totalPages,
-            size: var_size,
-            number: var_number,
-        };
-    }
-}
-
 impl SseDecode for crate::api::read::cached_services::BridgeCachedBykcSignWindow {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -19232,34 +18850,6 @@ impl SseDecode for crate::api::read::cached_services::BridgeCachedBykcSignWindow
             sign_out_start_date: var_signOutStartDate,
             sign_out_end_date: var_signOutEndDate,
             has_points: var_hasPoints,
-        };
-    }
-}
-
-impl SseDecode for crate::api::read::cached_services::BridgeCachedBykcSupplement {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_courseContact = <Option<String>>::sse_decode(deserializer);
-        let mut var_courseContactMobile = <Option<String>>::sse_decode(deserializer);
-        let mut var_organizerCollegeName = <Option<String>>::sse_decode(deserializer);
-        let mut var_descriptionPlainText = <Option<String>>::sse_decode(deserializer);
-        let mut var_audienceColleges = <Vec<String>>::sse_decode(deserializer);
-        let mut var_audienceTerms = <Vec<String>>::sse_decode(deserializer);
-        let mut var_audienceGroups = <Vec<String>>::sse_decode(deserializer);
-        let mut var_signConfig =
-            <Option<crate::api::read::BridgeBykcSignDisplayConfig>>::sse_decode(deserializer);
-        let mut var_attendance =
-            <Option<crate::api::read::BridgeBykcCourseAttendanceDisplay>>::sse_decode(deserializer);
-        return crate::api::read::cached_services::BridgeCachedBykcSupplement {
-            course_contact: var_courseContact,
-            course_contact_mobile: var_courseContactMobile,
-            organizer_college_name: var_organizerCollegeName,
-            description_plain_text: var_descriptionPlainText,
-            audience_colleges: var_audienceColleges,
-            audience_terms: var_audienceTerms,
-            audience_groups: var_audienceGroups,
-            sign_config: var_signConfig,
-            attendance: var_attendance,
         };
     }
 }
@@ -19279,25 +18869,20 @@ impl SseDecode for crate::api::campus::BridgeCachedCampusSection {
     }
 }
 
-impl SseDecode for crate::api::read::cached_services::BridgeCachedCgyyDayInfo {
+impl SseDecode for crate::api::read::cached_services::BridgeCachedCgyyDetailRecord {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_venueSiteId = <i32>::sse_decode(deserializer);
-        let mut var_reservationDate = <String>::sse_decode(deserializer);
-        let mut var_availableDates = <Vec<String>>::sse_decode(deserializer);
-        let mut var_timeSlots =
-            <Vec<crate::api::read::BridgeCgyyTimeSlot>>::sse_decode(deserializer);
-        let mut var_spaces = <Vec<
-            crate::api::read::cached_services::BridgeCachedCgyySpaceAvailability,
-        >>::sse_decode(deserializer);
-        let mut var_reservationTotalNum = <Option<i32>>::sse_decode(deserializer);
-        return crate::api::read::cached_services::BridgeCachedCgyyDayInfo {
-            venue_site_id: var_venueSiteId,
-            reservation_date: var_reservationDate,
-            available_dates: var_availableDates,
-            time_slots: var_timeSlots,
-            spaces: var_spaces,
-            reservation_total_num: var_reservationTotalNum,
+        let mut var_data =
+            <crate::api::read::cached_services::BridgeCachedCgyyOrder>::sse_decode(deserializer);
+        let mut var_sourceRoute =
+            <crate::api::client::BridgeConnectionMode>::sse_decode(deserializer);
+        let mut var_fetchedAt = <i64>::sse_decode(deserializer);
+        let mut var_complete = <bool>::sse_decode(deserializer);
+        return crate::api::read::cached_services::BridgeCachedCgyyDetailRecord {
+            data: var_data,
+            source_route: var_sourceRoute,
+            fetched_at: var_fetchedAt,
+            complete: var_complete,
         };
     }
 }
@@ -19377,43 +18962,6 @@ impl SseDecode for crate::api::read::cached_services::BridgeCachedCgyyOrdersReco
             source_route: var_sourceRoute,
             fetched_at: var_fetchedAt,
             complete: var_complete,
-        };
-    }
-}
-
-impl SseDecode for crate::api::read::cached_services::BridgeCachedCgyySlotStatus {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_timeId = <i32>::sse_decode(deserializer);
-        let mut var_reservationStatus = <Option<i32>>::sse_decode(deserializer);
-        let mut var_startDate = <Option<String>>::sse_decode(deserializer);
-        let mut var_endDate = <Option<String>>::sse_decode(deserializer);
-        return crate::api::read::cached_services::BridgeCachedCgyySlotStatus {
-            time_id: var_timeId,
-            reservation_status: var_reservationStatus,
-            start_date: var_startDate,
-            end_date: var_endDate,
-        };
-    }
-}
-
-impl SseDecode for crate::api::read::cached_services::BridgeCachedCgyySpaceAvailability {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_spaceId = <i32>::sse_decode(deserializer);
-        let mut var_spaceName = <String>::sse_decode(deserializer);
-        let mut var_venueSiteId = <i32>::sse_decode(deserializer);
-        let mut var_venueSpaceGroupId = <Option<i32>>::sse_decode(deserializer);
-        let mut var_slots =
-            <Vec<crate::api::read::cached_services::BridgeCachedCgyySlotStatus>>::sse_decode(
-                deserializer,
-            );
-        return crate::api::read::cached_services::BridgeCachedCgyySpaceAvailability {
-            space_id: var_spaceId,
-            space_name: var_spaceName,
-            venue_site_id: var_venueSiteId,
-            venue_space_group_id: var_venueSpaceGroupId,
-            slots: var_slots,
         };
     }
 }
@@ -19563,12 +19111,14 @@ impl SseDecode for crate::api::read::cached::BridgeCachedJudge {
         let mut var_includeExpired = <bool>::sse_decode(deserializer);
         let mut var_fetchedAt = <i64>::sse_decode(deserializer);
         let mut var_complete = <bool>::sse_decode(deserializer);
+        let mut var_failedSubscopes = <Vec<String>>::sse_decode(deserializer);
         return crate::api::read::cached::BridgeCachedJudge {
             data: var_data,
             source_route: var_sourceRoute,
             include_expired: var_includeExpired,
             fetched_at: var_fetchedAt,
             complete: var_complete,
+            failed_subscopes: var_failedSubscopes,
         };
     }
 }
@@ -19587,89 +19137,6 @@ impl SseDecode for crate::api::read::cached::BridgeCachedJudgeDetail {
             source_route: var_sourceRoute,
             fetched_at: var_fetchedAt,
             complete: var_complete,
-        };
-    }
-}
-
-impl SseDecode for crate::api::read::cached_services::BridgeCachedLibBookBooking {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_id = <String>::sse_decode(deserializer);
-        let mut var_nameMerge = <String>::sse_decode(deserializer);
-        let mut var_areaName = <String>::sse_decode(deserializer);
-        let mut var_seatNo = <String>::sse_decode(deserializer);
-        let mut var_day = <String>::sse_decode(deserializer);
-        let mut var_beginTime = <String>::sse_decode(deserializer);
-        let mut var_endTime = <String>::sse_decode(deserializer);
-        let mut var_status = <Option<i32>>::sse_decode(deserializer);
-        let mut var_statusName = <String>::sse_decode(deserializer);
-        return crate::api::read::cached_services::BridgeCachedLibBookBooking {
-            id: var_id,
-            name_merge: var_nameMerge,
-            area_name: var_areaName,
-            seat_no: var_seatNo,
-            day: var_day,
-            begin_time: var_beginTime,
-            end_time: var_endTime,
-            status: var_status,
-            status_name: var_statusName,
-        };
-    }
-}
-
-impl SseDecode for crate::api::read::cached_services::BridgeCachedLibBookBookingsPage {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_bookings =
-            <Vec<crate::api::read::cached_services::BridgeCachedLibBookBooking>>::sse_decode(
-                deserializer,
-            );
-        let mut var_page = <i32>::sse_decode(deserializer);
-        let mut var_limit = <i32>::sse_decode(deserializer);
-        let mut var_total = <i32>::sse_decode(deserializer);
-        return crate::api::read::cached_services::BridgeCachedLibBookBookingsPage {
-            bookings: var_bookings,
-            page: var_page,
-            limit: var_limit,
-            total: var_total,
-        };
-    }
-}
-
-impl SseDecode for crate::api::read::cached_services::BridgeCachedLibBookBookingsRecord {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_data =
-            <crate::api::read::cached_services::BridgeCachedLibBookBookingsPage>::sse_decode(
-                deserializer,
-            );
-        let mut var_sourceRoute =
-            <crate::api::client::BridgeConnectionMode>::sse_decode(deserializer);
-        let mut var_fetchedAt = <i64>::sse_decode(deserializer);
-        let mut var_complete = <bool>::sse_decode(deserializer);
-        return crate::api::read::cached_services::BridgeCachedLibBookBookingsRecord {
-            data: var_data,
-            source_route: var_sourceRoute,
-            fetched_at: var_fetchedAt,
-            complete: var_complete,
-        };
-    }
-}
-
-impl SseDecode for crate::api::read::cached_services::BridgeCachedLibBookSeat {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_id = <String>::sse_decode(deserializer);
-        let mut var_name = <String>::sse_decode(deserializer);
-        let mut var_no = <String>::sse_decode(deserializer);
-        let mut var_status = <Option<i32>>::sse_decode(deserializer);
-        let mut var_statusName = <String>::sse_decode(deserializer);
-        return crate::api::read::cached_services::BridgeCachedLibBookSeat {
-            id: var_id,
-            name: var_name,
-            no: var_no,
-            status: var_status,
-            status_name: var_statusName,
         };
     }
 }
@@ -19761,39 +19228,6 @@ impl SseDecode for crate::api::read::cached::BridgeCachedYgdkOverview {
             default_item_id: var_defaultItemId,
             default_item_name: var_defaultItemName,
             items: var_items,
-        };
-    }
-}
-
-impl SseDecode for crate::api::read::cached::BridgeCachedYgdkRecords {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_data = <crate::api::read::BridgeYgdkRecordsPage>::sse_decode(deserializer);
-        let mut var_classifyId = <i32>::sse_decode(deserializer);
-        let mut var_sourceRoute =
-            <crate::api::client::BridgeConnectionMode>::sse_decode(deserializer);
-        let mut var_fetchedAt = <i64>::sse_decode(deserializer);
-        let mut var_complete = <bool>::sse_decode(deserializer);
-        return crate::api::read::cached::BridgeCachedYgdkRecords {
-            data: var_data,
-            classify_id: var_classifyId,
-            source_route: var_sourceRoute,
-            fetched_at: var_fetchedAt,
-            complete: var_complete,
-        };
-    }
-}
-
-impl SseDecode for crate::api::read::cached::BridgeCachedYgdkSelection {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_data =
-            <crate::api::read::cached::BridgeYgdkRecordsSelection>::sse_decode(deserializer);
-        let mut var_sourceRoute =
-            <crate::api::client::BridgeConnectionMode>::sse_decode(deserializer);
-        return crate::api::read::cached::BridgeCachedYgdkSelection {
-            data: var_data,
-            source_route: var_sourceRoute,
         };
     }
 }
@@ -20993,9 +20427,13 @@ impl SseDecode for crate::api::write::BridgeEvaluationBatchResult {
         let mut var_items =
             <Vec<crate::api::write::BridgeEvaluationCourseResult>>::sse_decode(deserializer);
         let mut var_success = <bool>::sse_decode(deserializer);
+        let mut var_outcomeUnknown = <bool>::sse_decode(deserializer);
+        let mut var_stoppedForUpdate = <bool>::sse_decode(deserializer);
         return crate::api::write::BridgeEvaluationBatchResult {
             items: var_items,
             success: var_success,
+            outcome_unknown: var_outcomeUnknown,
+            stopped_for_update: var_stoppedForUpdate,
         };
     }
 }
@@ -21029,7 +20467,8 @@ impl SseDecode for crate::api::write::BridgeEvaluationCourseOutcome {
         return match inner {
             0 => crate::api::write::BridgeEvaluationCourseOutcome::Success,
             1 => crate::api::write::BridgeEvaluationCourseOutcome::Failure,
-            2 => crate::api::write::BridgeEvaluationCourseOutcome::Unattempted,
+            2 => crate::api::write::BridgeEvaluationCourseOutcome::OutcomeUnknown,
+            3 => crate::api::write::BridgeEvaluationCourseOutcome::Unattempted,
             _ => unreachable!(
                 "Invalid variant for BridgeEvaluationCourseOutcome: {}",
                 inner
@@ -21116,6 +20555,7 @@ impl SseDecode for crate::api::client::BridgeEvent {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_kind = <crate::api::client::BridgeEventKind>::sse_decode(deserializer);
         let mut var_resource = <Option<String>>::sse_decode(deserializer);
+        let mut var_scopeKey = <Option<String>>::sse_decode(deserializer);
         let mut var_mutationSeq = <Option<u64>>::sse_decode(deserializer);
         let mut var_batchFinal = <Option<bool>>::sse_decode(deserializer);
         let mut var_requestId = <Option<String>>::sse_decode(deserializer);
@@ -21126,6 +20566,7 @@ impl SseDecode for crate::api::client::BridgeEvent {
         return crate::api::client::BridgeEvent {
             kind: var_kind,
             resource: var_resource,
+            scope_key: var_scopeKey,
             mutation_seq: var_mutationSeq,
             batch_final: var_batchFinal,
             request_id: var_requestId,
@@ -22515,8 +21956,14 @@ impl SseDecode for crate::api::write::BridgeLibraryLoanRenewRequest {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_loanId = <String>::sse_decode(deserializer);
+        let mut var_dueDate = <Option<String>>::sse_decode(deserializer);
+        let mut var_renewTimes = <Option<u32>>::sse_decode(deserializer);
+        let mut var_canRenewTimes = <Option<u32>>::sse_decode(deserializer);
         return crate::api::write::BridgeLibraryLoanRenewRequest {
             loan_id: var_loanId,
+            due_date: var_dueDate,
+            renew_times: var_renewTimes,
+            can_renew_times: var_canRenewTimes,
         };
     }
 }
@@ -23218,9 +22665,13 @@ impl SseDecode for crate::api::read::BridgeRoutedJudgeSummaries {
         let mut var_data =
             <Vec<crate::api::read::BridgeJudgeAssignmentSummary>>::sse_decode(deserializer);
         let mut var_route = <crate::api::client::BridgeRouteDecision>::sse_decode(deserializer);
+        let mut var_complete = <bool>::sse_decode(deserializer);
+        let mut var_failedSubscopes = <Vec<String>>::sse_decode(deserializer);
         return crate::api::read::BridgeRoutedJudgeSummaries {
             data: var_data,
             route: var_route,
+            complete: var_complete,
+            failed_subscopes: var_failedSubscopes,
         };
     }
 }
@@ -23849,6 +23300,18 @@ impl SseDecode for crate::api::read::spoc_files::BridgeSpocSubmittedFile {
     }
 }
 
+impl SseDecode for crate::api::client::BridgeStorageWatermark {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_cacheMutationSeq = <u64>::sse_decode(deserializer);
+        let mut var_agendaChangeFingerprint = <u64>::sse_decode(deserializer);
+        return crate::api::client::BridgeStorageWatermark {
+            cache_mutation_seq: var_cacheMutationSeq,
+            agenda_change_fingerprint: var_agendaChangeFingerprint,
+        };
+    }
+}
+
 impl SseDecode for crate::api::campus::BridgeStudentKind {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -24219,18 +23682,6 @@ impl SseDecode for crate::api::read::BridgeYgdkRecordsPage {
     }
 }
 
-impl SseDecode for crate::api::read::cached::BridgeYgdkRecordsSelection {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_classifyId = <i32>::sse_decode(deserializer);
-        let mut var_classifyName = <String>::sse_decode(deserializer);
-        return crate::api::read::cached::BridgeYgdkRecordsSelection {
-            classify_id: var_classifyId,
-            classify_name: var_classifyName,
-        };
-    }
-}
-
 impl SseDecode for crate::api::write::BridgeYgdkSubmitReceipt {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -24568,22 +24019,6 @@ impl SseDecode for Vec<crate::api::read::cached_services::BridgeCachedBykcChosen
     }
 }
 
-impl SseDecode for Vec<crate::api::read::cached_services::BridgeCachedBykcCourse> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = Vec::with_capacity(len_ as usize);
-        for idx_ in 0..len_ {
-            ans_.push(
-                <crate::api::read::cached_services::BridgeCachedBykcCourse>::sse_decode(
-                    deserializer,
-                ),
-            );
-        }
-        return ans_;
-    }
-}
-
 impl SseDecode for Vec<crate::api::read::cached_services::BridgeCachedCgyyOrder> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -24600,38 +24035,6 @@ impl SseDecode for Vec<crate::api::read::cached_services::BridgeCachedCgyyOrder>
     }
 }
 
-impl SseDecode for Vec<crate::api::read::cached_services::BridgeCachedCgyySlotStatus> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = Vec::with_capacity(len_ as usize);
-        for idx_ in 0..len_ {
-            ans_.push(
-                <crate::api::read::cached_services::BridgeCachedCgyySlotStatus>::sse_decode(
-                    deserializer,
-                ),
-            );
-        }
-        return ans_;
-    }
-}
-
-impl SseDecode for Vec<crate::api::read::cached_services::BridgeCachedCgyySpaceAvailability> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = Vec::with_capacity(len_ as usize);
-        for idx_ in 0..len_ {
-            ans_.push(
-                <crate::api::read::cached_services::BridgeCachedCgyySpaceAvailability>::sse_decode(
-                    deserializer,
-                ),
-            );
-        }
-        return ans_;
-    }
-}
-
 impl SseDecode for Vec<crate::api::read::cached::BridgeCachedEvaluationCourse> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -24640,38 +24043,6 @@ impl SseDecode for Vec<crate::api::read::cached::BridgeCachedEvaluationCourse> {
         for idx_ in 0..len_ {
             ans_.push(
                 <crate::api::read::cached::BridgeCachedEvaluationCourse>::sse_decode(deserializer),
-            );
-        }
-        return ans_;
-    }
-}
-
-impl SseDecode for Vec<crate::api::read::cached_services::BridgeCachedLibBookBooking> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = Vec::with_capacity(len_ as usize);
-        for idx_ in 0..len_ {
-            ans_.push(
-                <crate::api::read::cached_services::BridgeCachedLibBookBooking>::sse_decode(
-                    deserializer,
-                ),
-            );
-        }
-        return ans_;
-    }
-}
-
-impl SseDecode for Vec<crate::api::read::cached_services::BridgeCachedLibBookSeat> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut len_ = <i32>::sse_decode(deserializer);
-        let mut ans_ = Vec::with_capacity(len_ as usize);
-        for idx_ in 0..len_ {
-            ans_.push(
-                <crate::api::read::cached_services::BridgeCachedLibBookSeat>::sse_decode(
-                    deserializer,
-                ),
             );
         }
         return ans_;
@@ -26101,42 +25472,12 @@ impl SseDecode for Option<crate::api::read::cached_services::BridgeCachedBykcCho
     }
 }
 
-impl SseDecode for Option<crate::api::read::cached_services::BridgeCachedBykcCoursePage> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(
-                <crate::api::read::cached_services::BridgeCachedBykcCoursePage>::sse_decode(
-                    deserializer,
-                ),
-            );
-        } else {
-            return None;
-        }
-    }
-}
-
 impl SseDecode for Option<crate::api::read::cached_services::BridgeCachedBykcSignWindow> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(
                 <crate::api::read::cached_services::BridgeCachedBykcSignWindow>::sse_decode(
-                    deserializer,
-                ),
-            );
-        } else {
-            return None;
-        }
-    }
-}
-
-impl SseDecode for Option<crate::api::read::cached_services::BridgeCachedBykcSupplement> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(
-                <crate::api::read::cached_services::BridgeCachedBykcSupplement>::sse_decode(
                     deserializer,
                 ),
             );
@@ -26159,12 +25500,12 @@ impl SseDecode for Option<crate::api::campus::BridgeCachedCampusSection> {
     }
 }
 
-impl SseDecode for Option<crate::api::read::cached_services::BridgeCachedCgyyDayInfo> {
+impl SseDecode for Option<crate::api::read::cached_services::BridgeCachedCgyyDetailRecord> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(
-                <crate::api::read::cached_services::BridgeCachedCgyyDayInfo>::sse_decode(
+                <crate::api::read::cached_services::BridgeCachedCgyyDetailRecord>::sse_decode(
                     deserializer,
                 ),
             );
@@ -26293,21 +25634,6 @@ impl SseDecode for Option<crate::api::read::cached::BridgeCachedJudgeDetail> {
     }
 }
 
-impl SseDecode for Option<crate::api::read::cached_services::BridgeCachedLibBookBookingsRecord> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(
-                <crate::api::read::cached_services::BridgeCachedLibBookBookingsRecord>::sse_decode(
-                    deserializer,
-                ),
-            );
-        } else {
-            return None;
-        }
-    }
-}
-
 impl SseDecode for Option<crate::api::read::cached::BridgeCachedProfile> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -26328,32 +25654,6 @@ impl SseDecode for Option<crate::api::read::cached::BridgeCachedToday> {
             return Some(<crate::api::read::cached::BridgeCachedToday>::sse_decode(
                 deserializer,
             ));
-        } else {
-            return None;
-        }
-    }
-}
-
-impl SseDecode for Option<crate::api::read::cached::BridgeCachedYgdkRecords> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(
-                <crate::api::read::cached::BridgeCachedYgdkRecords>::sse_decode(deserializer),
-            );
-        } else {
-            return None;
-        }
-    }
-}
-
-impl SseDecode for Option<crate::api::read::cached::BridgeCachedYgdkSelection> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(
-                <crate::api::read::cached::BridgeCachedYgdkSelection>::sse_decode(deserializer),
-            );
         } else {
             return None;
         }
@@ -26827,30 +26127,6 @@ impl SseDecode for Option<u64> {
     }
 }
 
-impl SseDecode for Option<Vec<String>> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(<Vec<String>>::sse_decode(deserializer));
-        } else {
-            return None;
-        }
-    }
-}
-
-impl SseDecode for Option<Vec<crate::api::read::cached_services::BridgeCachedLibBookSeat>> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        if (<bool>::sse_decode(deserializer)) {
-            return Some(<Vec<
-                crate::api::read::cached_services::BridgeCachedLibBookSeat,
-            >>::sse_decode(deserializer));
-        } else {
-            return None;
-        }
-    }
-}
-
 impl SseDecode for Option<Vec<u8>> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -26989,7 +26265,7 @@ fn pde_ffi_dispatcher_primary_impl(
 91 => wire__crate__api__client__BridgeClient_cgyy_purpose_types_impl(port, ptr, rust_vec_len, data_len),
 92 => wire__crate__api__client__BridgeClient_cgyy_sites_impl(port, ptr, rust_vec_len, data_len),
 93 => wire__crate__api__client__BridgeClient_cgyy_submit_reservation_impl(port, ptr, rust_vec_len, data_len),
-94 => wire__crate__api__client__BridgeClient_check_mutation_seq_impl(port, ptr, rust_vec_len, data_len),
+94 => wire__crate__api__client__BridgeClient_check_storage_watermark_impl(port, ptr, rust_vec_len, data_len),
 95 => wire__crate__api__client__BridgeClient_classroom_search_impl(port, ptr, rust_vec_len, data_len),
 96 => wire__crate__api__client__BridgeClient_clear_business_session_cache_impl(port, ptr, rust_vec_len, data_len),
 97 => wire__crate__api__client__BridgeClient_clear_cache_impl(port, ptr, rust_vec_len, data_len),
@@ -27074,93 +26350,88 @@ fn pde_ffi_dispatcher_primary_impl(
 183 => wire__crate__api__client__BridgeClient_read_academic_week_cached_impl(port, ptr, rust_vec_len, data_len),
 184 => wire__crate__api__client__BridgeClient_read_academic_weeks_cached_impl(port, ptr, rust_vec_len, data_len),
 185 => wire__crate__api__client__BridgeClient_read_bykc_chosen_cached_impl(port, ptr, rust_vec_len, data_len),
-186 => wire__crate__api__client__BridgeClient_read_bykc_courses_cached_impl(port, ptr, rust_vec_len, data_len),
-187 => wire__crate__api__client__BridgeClient_read_campus_cached_impl(port, ptr, rust_vec_len, data_len),
-188 => wire__crate__api__client__BridgeClient_read_cgyy_day_cached_impl(port, ptr, rust_vec_len, data_len),
-189 => wire__crate__api__client__BridgeClient_read_cgyy_lock_display_impl(port, ptr, rust_vec_len, data_len),
-190 => wire__crate__api__client__BridgeClient_read_cgyy_orders_cached_impl(port, ptr, rust_vec_len, data_len),
-191 => wire__crate__api__client__BridgeClient_read_course_hub_schedule_cached_impl(port, ptr, rust_vec_len, data_len),
-192 => wire__crate__api__client__BridgeClient_read_evaluation_cached_impl(port, ptr, rust_vec_len, data_len),
-193 => wire__crate__api__client__BridgeClient_read_exam_terms_cached_impl(port, ptr, rust_vec_len, data_len),
-194 => wire__crate__api__client__BridgeClient_read_finance_cached_impl(port, ptr, rust_vec_len, data_len),
-195 => wire__crate__api__client__BridgeClient_read_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
-196 => wire__crate__api__client__BridgeClient_read_home_signin_cached_impl(port, ptr, rust_vec_len, data_len),
-197 => wire__crate__api__client__BridgeClient_read_home_spoc_cached_impl(port, ptr, rust_vec_len, data_len),
-198 => wire__crate__api__client__BridgeClient_read_home_spoc_detail_cached_impl(port, ptr, rust_vec_len, data_len),
-199 => wire__crate__api__client__BridgeClient_read_home_ygdk_cached_impl(port, ptr, rust_vec_len, data_len),
-200 => wire__crate__api__client__BridgeClient_read_judge_cached_impl(port, ptr, rust_vec_len, data_len),
-201 => wire__crate__api__client__BridgeClient_read_judge_detail_cached_impl(port, ptr, rust_vec_len, data_len),
-202 => wire__crate__api__client__BridgeClient_read_judge_overrides_impl(port, ptr, rust_vec_len, data_len),
-203 => wire__crate__api__client__BridgeClient_read_libbook_bookings_cached_impl(port, ptr, rust_vec_len, data_len),
-204 => wire__crate__api__client__BridgeClient_read_libbook_seats_cached_impl(port, ptr, rust_vec_len, data_len),
-205 => wire__crate__api__client__BridgeClient_read_profile_cached_impl(port, ptr, rust_vec_len, data_len),
-206 => wire__crate__api__client__BridgeClient_read_today_cached_impl(port, ptr, rust_vec_len, data_len),
-207 => wire__crate__api__client__BridgeClient_read_ygdk_records_cached_impl(port, ptr, rust_vec_len, data_len),
-208 => wire__crate__api__client__BridgeClient_read_ygdk_records_selection_cached_impl(port, ptr, rust_vec_len, data_len),
-209 => wire__crate__api__client__BridgeClient_reauthenticate_ibuaa_impl(port, ptr, rust_vec_len, data_len),
-210 => wire__crate__api__client__BridgeClient_refresh_interactive_captcha_impl(port, ptr, rust_vec_len, data_len),
-211 => wire__crate__api__client__BridgeClient_release_revoked_shared_account_for_login_impl(port, ptr, rust_vec_len, data_len),
-212 => wire__crate__api__client__BridgeClient_release_shared_account_for_login_impl(port, ptr, rust_vec_len, data_len),
-213 => wire__crate__api__client__BridgeClient_reset_network_routing_impl(port, ptr, rust_vec_len, data_len),
-214 => wire__crate__api__client__BridgeClient_resume_required_captcha_impl(port, ptr, rust_vec_len, data_len),
-215 => wire__crate__api__client__BridgeClient_scan_evaluation_impl(port, ptr, rust_vec_len, data_len),
-216 => wire__crate__api__client__BridgeClient_scan_judge_impl(port, ptr, rust_vec_len, data_len),
-217 => wire__crate__api__client__BridgeClient_scan_schedule_import_impl(port, ptr, rust_vec_len, data_len),
-218 => wire__crate__api__client__BridgeClient_scan_spoc_impl(port, ptr, rust_vec_len, data_len),
-219 => wire__crate__api__client__BridgeClient_schedule_terms_impl(port, ptr, rust_vec_len, data_len),
-220 => wire__crate__api__client__BridgeClient_schedule_today_impl(port, ptr, rust_vec_len, data_len),
-221 => wire__crate__api__client__BridgeClient_schedule_week_impl(port, ptr, rust_vec_len, data_len),
-222 => wire__crate__api__client__BridgeClient_schedule_weeks_impl(port, ptr, rust_vec_len, data_len),
-223 => wire__crate__api__client__BridgeClient_set_campus_preference_impl(port, ptr, rust_vec_len, data_len),
-224 => wire__crate__api__client__BridgeClient_set_judge_link_impl(port, ptr, rust_vec_len, data_len),
-225 => wire__crate__api__client__BridgeClient_signin_perform_impl(port, ptr, rust_vec_len, data_len),
-226 => wire__crate__api__client__BridgeClient_signin_qr_impl(port, ptr, rust_vec_len, data_len),
-227 => wire__crate__api__client__BridgeClient_signin_today_impl(port, ptr, rust_vec_len, data_len),
-228 => wire__crate__api__client__BridgeClient_spoc_assignment_impl(port, ptr, rust_vec_len, data_len),
-229 => wire__crate__api__client__BridgeClient_spoc_assignments_impl(port, ptr, rust_vec_len, data_len),
-230 => wire__crate__api__client__BridgeClient_spoc_classroom_catalog_impl(port, ptr, rust_vec_len, data_len),
-231 => wire__crate__api__client__BridgeClient_spoc_classroom_session_impl(port, ptr, rust_vec_len, data_len),
-232 => wire__crate__api__client__BridgeClient_spoc_classroom_slides_impl(port, ptr, rust_vec_len, data_len),
-233 => wire__crate__api__client__BridgeClient_spoc_classroom_summary_impl(port, ptr, rust_vec_len, data_len),
-234 => wire__crate__api__client__BridgeClient_spoc_classroom_transcript_impl(port, ptr, rust_vec_len, data_len),
-235 => wire__crate__api__client__BridgeClient_spoc_course_files_impl(port, ptr, rust_vec_len, data_len),
-236 => wire__crate__api__client__BridgeClient_spoc_courses_impl(port, ptr, rust_vec_len, data_len),
-237 => wire__crate__api__client__BridgeClient_spoc_download_assignment_file_impl(port, ptr, rust_vec_len, data_len),
-238 => wire__crate__api__client__BridgeClient_spoc_download_course_file_impl(port, ptr, rust_vec_len, data_len),
-239 => wire__crate__api__client__BridgeClient_spoc_submit_assignment_impl(port, ptr, rust_vec_len, data_len),
-240 => wire__crate__api__client__BridgeClient_submit_interactive_login_impl(port, ptr, rust_vec_len, data_len),
-241 => wire__crate__api__client__BridgeClient_subscribe_events_impl(port, ptr, rust_vec_len, data_len),
-243 => wire__crate__api__client__BridgeClient_sync_agenda_impl(port, ptr, rust_vec_len, data_len),
-244 => wire__crate__api__client__BridgeClient_take_command_login_identity_impl(port, ptr, rust_vec_len, data_len),
-245 => wire__crate__api__client__BridgeClient_update_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
-246 => wire__crate__api__client__BridgeClient_user_info_impl(port, ptr, rust_vec_len, data_len),
-247 => wire__crate__api__client__BridgeClient_ygdk_overview_impl(port, ptr, rust_vec_len, data_len),
-248 => wire__crate__api__client__BridgeClient_ygdk_overview_on_route_impl(port, ptr, rust_vec_len, data_len),
-249 => wire__crate__api__client__BridgeClient_ygdk_records_impl(port, ptr, rust_vec_len, data_len),
-250 => wire__crate__api__client__BridgeClient_ygdk_records_on_route_impl(port, ptr, rust_vec_len, data_len),
-251 => wire__crate__api__client__BridgeClient_ygdk_submit_impl(port, ptr, rust_vec_len, data_len),
-254 => wire__crate__api__command__output__BridgeCommandDelivery_acknowledge_stderr_impl(port, ptr, rust_vec_len, data_len),
-255 => wire__crate__api__command__output__BridgeCommandDelivery_acknowledge_stdout_impl(port, ptr, rust_vec_len, data_len),
-256 => wire__crate__api__command__output__BridgeCommandDelivery_fail_impl(port, ptr, rust_vec_len, data_len),
-257 => wire__crate__api__command__output__BridgeCommandDelivery_finish_impl(port, ptr, rust_vec_len, data_len),
-258 => wire__crate__api__command__output__BridgeCommandDelivery_next_stderr_impl(port, ptr, rust_vec_len, data_len),
-259 => wire__crate__api__command__output__BridgeCommandDelivery_next_stdout_impl(port, ptr, rust_vec_len, data_len),
-260 => wire__crate__api__command__BridgeCommandResult_authentication_succeeded_impl(port, ptr, rust_vec_len, data_len),
-261 => wire__crate__api__command__BridgeCommandResult_deliver_impl(port, ptr, rust_vec_len, data_len),
-262 => wire__crate__api__command__BridgeCommandResult_registration_failed_impl(port, ptr, rust_vec_len, data_len),
-263 => wire__crate__api__command__BridgeCommandResult_registration_succeeded_impl(port, ptr, rust_vec_len, data_len),
-264 => wire__crate__api__command__BridgeCommand_agenda_open_failure_impl(port, ptr, rust_vec_len, data_len),
-266 => wire__crate__api__command__BridgeCommand_early_result_impl(port, ptr, rust_vec_len, data_len),
-267 => wire__crate__api__command__BridgeCommand_execute_agenda_impl(port, ptr, rust_vec_len, data_len),
-268 => wire__crate__api__command__BridgeCommand_execute_agenda_sync_impl(port, ptr, rust_vec_len, data_len),
-269 => wire__crate__api__command__BridgeCommand_fail_impl(port, ptr, rust_vec_len, data_len),
-270 => wire__crate__api__command__BridgeCommand_failure_impl(port, ptr, rust_vec_len, data_len),
-271 => wire__crate__api__command__BridgeCommand_input_request_impl(port, ptr, rust_vec_len, data_len),
-273 => wire__crate__api__command__BridgeCommand_prepare_impl(port, ptr, rust_vec_len, data_len),
-280 => wire__crate__api__shared_account__BridgeSharedAccount_capture_impl(port, ptr, rust_vec_len, data_len),
-282 => wire__crate__api__agenda__home__agenda_project_home_impl(port, ptr, rust_vec_len, data_len),
-283 => wire__crate__api__agenda__agenda_teaching_week_rule_impl(port, ptr, rust_vec_len, data_len),
-285 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
+186 => wire__crate__api__client__BridgeClient_read_campus_cached_impl(port, ptr, rust_vec_len, data_len),
+187 => wire__crate__api__client__BridgeClient_read_cgyy_detail_cached_impl(port, ptr, rust_vec_len, data_len),
+188 => wire__crate__api__client__BridgeClient_read_cgyy_lock_display_impl(port, ptr, rust_vec_len, data_len),
+189 => wire__crate__api__client__BridgeClient_read_cgyy_orders_cached_impl(port, ptr, rust_vec_len, data_len),
+190 => wire__crate__api__client__BridgeClient_read_course_hub_schedule_cached_impl(port, ptr, rust_vec_len, data_len),
+191 => wire__crate__api__client__BridgeClient_read_evaluation_cached_impl(port, ptr, rust_vec_len, data_len),
+192 => wire__crate__api__client__BridgeClient_read_exam_terms_cached_impl(port, ptr, rust_vec_len, data_len),
+193 => wire__crate__api__client__BridgeClient_read_finance_cached_impl(port, ptr, rust_vec_len, data_len),
+194 => wire__crate__api__client__BridgeClient_read_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
+195 => wire__crate__api__client__BridgeClient_read_home_signin_cached_impl(port, ptr, rust_vec_len, data_len),
+196 => wire__crate__api__client__BridgeClient_read_home_spoc_cached_impl(port, ptr, rust_vec_len, data_len),
+197 => wire__crate__api__client__BridgeClient_read_home_spoc_detail_cached_impl(port, ptr, rust_vec_len, data_len),
+198 => wire__crate__api__client__BridgeClient_read_home_ygdk_cached_impl(port, ptr, rust_vec_len, data_len),
+199 => wire__crate__api__client__BridgeClient_read_judge_cached_impl(port, ptr, rust_vec_len, data_len),
+200 => wire__crate__api__client__BridgeClient_read_judge_detail_cached_impl(port, ptr, rust_vec_len, data_len),
+201 => wire__crate__api__client__BridgeClient_read_judge_overrides_impl(port, ptr, rust_vec_len, data_len),
+202 => wire__crate__api__client__BridgeClient_read_profile_cached_impl(port, ptr, rust_vec_len, data_len),
+203 => wire__crate__api__client__BridgeClient_read_today_cached_impl(port, ptr, rust_vec_len, data_len),
+204 => wire__crate__api__client__BridgeClient_reauthenticate_ibuaa_impl(port, ptr, rust_vec_len, data_len),
+205 => wire__crate__api__client__BridgeClient_refresh_interactive_captcha_impl(port, ptr, rust_vec_len, data_len),
+206 => wire__crate__api__client__BridgeClient_release_revoked_shared_account_for_login_impl(port, ptr, rust_vec_len, data_len),
+207 => wire__crate__api__client__BridgeClient_release_shared_account_for_login_impl(port, ptr, rust_vec_len, data_len),
+208 => wire__crate__api__client__BridgeClient_reset_network_routing_impl(port, ptr, rust_vec_len, data_len),
+209 => wire__crate__api__client__BridgeClient_resume_required_captcha_impl(port, ptr, rust_vec_len, data_len),
+210 => wire__crate__api__client__BridgeClient_scan_evaluation_impl(port, ptr, rust_vec_len, data_len),
+211 => wire__crate__api__client__BridgeClient_scan_judge_impl(port, ptr, rust_vec_len, data_len),
+212 => wire__crate__api__client__BridgeClient_scan_schedule_import_impl(port, ptr, rust_vec_len, data_len),
+213 => wire__crate__api__client__BridgeClient_scan_spoc_impl(port, ptr, rust_vec_len, data_len),
+214 => wire__crate__api__client__BridgeClient_schedule_terms_impl(port, ptr, rust_vec_len, data_len),
+215 => wire__crate__api__client__BridgeClient_schedule_today_impl(port, ptr, rust_vec_len, data_len),
+216 => wire__crate__api__client__BridgeClient_schedule_week_impl(port, ptr, rust_vec_len, data_len),
+217 => wire__crate__api__client__BridgeClient_schedule_weeks_impl(port, ptr, rust_vec_len, data_len),
+218 => wire__crate__api__client__BridgeClient_set_campus_preference_impl(port, ptr, rust_vec_len, data_len),
+219 => wire__crate__api__client__BridgeClient_set_judge_link_impl(port, ptr, rust_vec_len, data_len),
+220 => wire__crate__api__client__BridgeClient_signin_perform_impl(port, ptr, rust_vec_len, data_len),
+221 => wire__crate__api__client__BridgeClient_signin_qr_impl(port, ptr, rust_vec_len, data_len),
+222 => wire__crate__api__client__BridgeClient_signin_today_impl(port, ptr, rust_vec_len, data_len),
+223 => wire__crate__api__client__BridgeClient_spoc_assignment_impl(port, ptr, rust_vec_len, data_len),
+224 => wire__crate__api__client__BridgeClient_spoc_assignments_impl(port, ptr, rust_vec_len, data_len),
+225 => wire__crate__api__client__BridgeClient_spoc_classroom_catalog_impl(port, ptr, rust_vec_len, data_len),
+226 => wire__crate__api__client__BridgeClient_spoc_classroom_session_impl(port, ptr, rust_vec_len, data_len),
+227 => wire__crate__api__client__BridgeClient_spoc_classroom_slides_impl(port, ptr, rust_vec_len, data_len),
+228 => wire__crate__api__client__BridgeClient_spoc_classroom_summary_impl(port, ptr, rust_vec_len, data_len),
+229 => wire__crate__api__client__BridgeClient_spoc_classroom_transcript_impl(port, ptr, rust_vec_len, data_len),
+230 => wire__crate__api__client__BridgeClient_spoc_course_files_impl(port, ptr, rust_vec_len, data_len),
+231 => wire__crate__api__client__BridgeClient_spoc_courses_impl(port, ptr, rust_vec_len, data_len),
+232 => wire__crate__api__client__BridgeClient_spoc_download_assignment_file_impl(port, ptr, rust_vec_len, data_len),
+233 => wire__crate__api__client__BridgeClient_spoc_download_course_file_impl(port, ptr, rust_vec_len, data_len),
+234 => wire__crate__api__client__BridgeClient_spoc_submit_assignment_impl(port, ptr, rust_vec_len, data_len),
+235 => wire__crate__api__client__BridgeClient_submit_interactive_login_impl(port, ptr, rust_vec_len, data_len),
+236 => wire__crate__api__client__BridgeClient_subscribe_events_impl(port, ptr, rust_vec_len, data_len),
+238 => wire__crate__api__client__BridgeClient_sync_agenda_impl(port, ptr, rust_vec_len, data_len),
+239 => wire__crate__api__client__BridgeClient_take_command_login_identity_impl(port, ptr, rust_vec_len, data_len),
+240 => wire__crate__api__client__BridgeClient_update_grade_score_baseline_impl(port, ptr, rust_vec_len, data_len),
+241 => wire__crate__api__client__BridgeClient_user_info_impl(port, ptr, rust_vec_len, data_len),
+242 => wire__crate__api__client__BridgeClient_ygdk_overview_impl(port, ptr, rust_vec_len, data_len),
+243 => wire__crate__api__client__BridgeClient_ygdk_overview_on_route_impl(port, ptr, rust_vec_len, data_len),
+244 => wire__crate__api__client__BridgeClient_ygdk_records_impl(port, ptr, rust_vec_len, data_len),
+245 => wire__crate__api__client__BridgeClient_ygdk_records_on_route_impl(port, ptr, rust_vec_len, data_len),
+246 => wire__crate__api__client__BridgeClient_ygdk_submit_impl(port, ptr, rust_vec_len, data_len),
+249 => wire__crate__api__command__output__BridgeCommandDelivery_acknowledge_stderr_impl(port, ptr, rust_vec_len, data_len),
+250 => wire__crate__api__command__output__BridgeCommandDelivery_acknowledge_stdout_impl(port, ptr, rust_vec_len, data_len),
+251 => wire__crate__api__command__output__BridgeCommandDelivery_fail_impl(port, ptr, rust_vec_len, data_len),
+252 => wire__crate__api__command__output__BridgeCommandDelivery_finish_impl(port, ptr, rust_vec_len, data_len),
+253 => wire__crate__api__command__output__BridgeCommandDelivery_next_stderr_impl(port, ptr, rust_vec_len, data_len),
+254 => wire__crate__api__command__output__BridgeCommandDelivery_next_stdout_impl(port, ptr, rust_vec_len, data_len),
+255 => wire__crate__api__command__BridgeCommandResult_authentication_succeeded_impl(port, ptr, rust_vec_len, data_len),
+256 => wire__crate__api__command__BridgeCommandResult_deliver_impl(port, ptr, rust_vec_len, data_len),
+257 => wire__crate__api__command__BridgeCommandResult_registration_failed_impl(port, ptr, rust_vec_len, data_len),
+258 => wire__crate__api__command__BridgeCommandResult_registration_succeeded_impl(port, ptr, rust_vec_len, data_len),
+259 => wire__crate__api__command__BridgeCommand_agenda_open_failure_impl(port, ptr, rust_vec_len, data_len),
+261 => wire__crate__api__command__BridgeCommand_early_result_impl(port, ptr, rust_vec_len, data_len),
+262 => wire__crate__api__command__BridgeCommand_execute_agenda_impl(port, ptr, rust_vec_len, data_len),
+263 => wire__crate__api__command__BridgeCommand_execute_agenda_sync_impl(port, ptr, rust_vec_len, data_len),
+264 => wire__crate__api__command__BridgeCommand_fail_impl(port, ptr, rust_vec_len, data_len),
+265 => wire__crate__api__command__BridgeCommand_failure_impl(port, ptr, rust_vec_len, data_len),
+266 => wire__crate__api__command__BridgeCommand_input_request_impl(port, ptr, rust_vec_len, data_len),
+268 => wire__crate__api__command__BridgeCommand_prepare_impl(port, ptr, rust_vec_len, data_len),
+275 => wire__crate__api__shared_account__BridgeSharedAccount_capture_impl(port, ptr, rust_vec_len, data_len),
+277 => wire__crate__api__agenda__home__agenda_project_home_impl(port, ptr, rust_vec_len, data_len),
+278 => wire__crate__api__agenda__agenda_teaching_week_rule_impl(port, ptr, rust_vec_len, data_len),
+280 => wire__crate__api__simple__init_app_impl(port, ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -27195,19 +26466,19 @@ fn pde_ffi_dispatcher_sync_impl(
 168 => wire__crate__api__client__BridgeClient_open_account_impl(ptr, rust_vec_len, data_len),
 169 => wire__crate__api__client__BridgeClient_open_account_with_app_service_impl(ptr, rust_vec_len, data_len),
 172 => wire__crate__api__client__BridgeClient_parse_signin_scan_qr_impl(ptr, rust_vec_len, data_len),
-242 => wire__crate__api__client__BridgeClient_supply_l0b_credential_impl(ptr, rust_vec_len, data_len),
-252 => wire__crate__api__command__BridgeCommandAttempt_auto_accessor_get_result_impl(ptr, rust_vec_len, data_len),
-253 => wire__crate__api__command__BridgeCommandAttempt_auto_accessor_set_result_impl(ptr, rust_vec_len, data_len),
-265 => wire__crate__api__command__BridgeCommand_cancel_impl(ptr, rust_vec_len, data_len),
-272 => wire__crate__api__command__BridgeCommand_parse_impl(ptr, rust_vec_len, data_len),
-274 => wire__crate__api__command__BridgeCommand_requirements_impl(ptr, rust_vec_len, data_len),
-275 => wire__crate__api__command__BridgeCommand_transfer_progress_line_impl(ptr, rust_vec_len, data_len),
-276 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_get_client_impl(ptr, rust_vec_len, data_len),
-277 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_get_snapshot_impl(ptr, rust_vec_len, data_len),
-278 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_set_client_impl(ptr, rust_vec_len, data_len),
-279 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_set_snapshot_impl(ptr, rust_vec_len, data_len),
-281 => wire__crate__api__write__signin__BridgeSigninScanPreparation_cancel_impl(ptr, rust_vec_len, data_len),
-284 => wire__crate__api__simple__bridge_hello_impl(ptr, rust_vec_len, data_len),
+237 => wire__crate__api__client__BridgeClient_supply_l0b_credential_impl(ptr, rust_vec_len, data_len),
+247 => wire__crate__api__command__BridgeCommandAttempt_auto_accessor_get_result_impl(ptr, rust_vec_len, data_len),
+248 => wire__crate__api__command__BridgeCommandAttempt_auto_accessor_set_result_impl(ptr, rust_vec_len, data_len),
+260 => wire__crate__api__command__BridgeCommand_cancel_impl(ptr, rust_vec_len, data_len),
+267 => wire__crate__api__command__BridgeCommand_parse_impl(ptr, rust_vec_len, data_len),
+269 => wire__crate__api__command__BridgeCommand_requirements_impl(ptr, rust_vec_len, data_len),
+270 => wire__crate__api__command__BridgeCommand_transfer_progress_line_impl(ptr, rust_vec_len, data_len),
+271 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_get_client_impl(ptr, rust_vec_len, data_len),
+272 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_get_snapshot_impl(ptr, rust_vec_len, data_len),
+273 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_set_client_impl(ptr, rust_vec_len, data_len),
+274 => wire__crate__api__client__BridgeOpenAccountResult_auto_accessor_set_snapshot_impl(ptr, rust_vec_len, data_len),
+276 => wire__crate__api__write__signin__BridgeSigninScanPreparation_cancel_impl(ptr, rust_vec_len, data_len),
+279 => wire__crate__api__simple__bridge_hello_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -28315,8 +27586,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::agenda::sync::BridgeAgendaSyn
             Self::NeedsCreation => 2.into_dart(),
             Self::LocationUnknown => 3.into_dart(),
             Self::Unverified => 4.into_dart(),
-            Self::Failed => 5.into_dart(),
-            Self::Conflict => 6.into_dart(),
+            Self::OutcomeUnknown => 5.into_dart(),
+            Self::Failed => 6.into_dart(),
+            Self::Conflict => 7.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -29190,6 +28462,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::client::BridgeBootstrapSnapsh
             self.display_profile.into_into_dart().into_dart(),
             self.campus_profile.into_into_dart().into_dart(),
             self.mutation_seq.into_into_dart().into_dart(),
+            self.agenda_change_fingerprint.into_into_dart().into_dart(),
             self.account_epoch.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -29933,70 +29206,6 @@ impl
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::read::cached_services::BridgeCachedBykcCourse {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.id.into_into_dart().into_dart(),
-            self.course_name.into_into_dart().into_dart(),
-            self.course_position.into_into_dart().into_dart(),
-            self.course_teacher.into_into_dart().into_dart(),
-            self.course_start_date.into_into_dart().into_dart(),
-            self.course_end_date.into_into_dart().into_dart(),
-            self.course_select_start_date.into_into_dart().into_dart(),
-            self.course_select_end_date.into_into_dart().into_dart(),
-            self.course_cancel_end_date.into_into_dart().into_dart(),
-            self.course_max_count.into_into_dart().into_dart(),
-            self.course_current_count.into_into_dart().into_dart(),
-            self.status.into_into_dart().into_dart(),
-            self.selected.into_into_dart().into_dart(),
-            self.category.into_into_dart().into_dart(),
-            self.sub_category.into_into_dart().into_dart(),
-            self.audience_campuses.into_into_dart().into_dart(),
-            self.has_sign_points.into_into_dart().into_dart(),
-            self.supplement.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::read::cached_services::BridgeCachedBykcCourse
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::read::cached_services::BridgeCachedBykcCourse>
-    for crate::api::read::cached_services::BridgeCachedBykcCourse
-{
-    fn into_into_dart(self) -> crate::api::read::cached_services::BridgeCachedBykcCourse {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart
-    for crate::api::read::cached_services::BridgeCachedBykcCoursePage
-{
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.content.into_into_dart().into_dart(),
-            self.total_elements.into_into_dart().into_dart(),
-            self.total_pages.into_into_dart().into_dart(),
-            self.size.into_into_dart().into_dart(),
-            self.number.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::read::cached_services::BridgeCachedBykcCoursePage
-{
-}
-impl
-    flutter_rust_bridge::IntoIntoDart<crate::api::read::cached_services::BridgeCachedBykcCoursePage>
-    for crate::api::read::cached_services::BridgeCachedBykcCoursePage
-{
-    fn into_into_dart(self) -> crate::api::read::cached_services::BridgeCachedBykcCoursePage {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart
     for crate::api::read::cached_services::BridgeCachedBykcSignWindow
 {
@@ -30024,37 +29233,6 @@ impl
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart
-    for crate::api::read::cached_services::BridgeCachedBykcSupplement
-{
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.course_contact.into_into_dart().into_dart(),
-            self.course_contact_mobile.into_into_dart().into_dart(),
-            self.organizer_college_name.into_into_dart().into_dart(),
-            self.description_plain_text.into_into_dart().into_dart(),
-            self.audience_colleges.into_into_dart().into_dart(),
-            self.audience_terms.into_into_dart().into_dart(),
-            self.audience_groups.into_into_dart().into_dart(),
-            self.sign_config.into_into_dart().into_dart(),
-            self.attendance.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::read::cached_services::BridgeCachedBykcSupplement
-{
-}
-impl
-    flutter_rust_bridge::IntoIntoDart<crate::api::read::cached_services::BridgeCachedBykcSupplement>
-    for crate::api::read::cached_services::BridgeCachedBykcSupplement
-{
-    fn into_into_dart(self) -> crate::api::read::cached_services::BridgeCachedBykcSupplement {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::campus::BridgeCachedCampusSection {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -30077,27 +29255,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::campus::BridgeCachedCampusSec
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::read::cached_services::BridgeCachedCgyyDayInfo {
+impl flutter_rust_bridge::IntoDart
+    for crate::api::read::cached_services::BridgeCachedCgyyDetailRecord
+{
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.venue_site_id.into_into_dart().into_dart(),
-            self.reservation_date.into_into_dart().into_dart(),
-            self.available_dates.into_into_dart().into_dart(),
-            self.time_slots.into_into_dart().into_dart(),
-            self.spaces.into_into_dart().into_dart(),
-            self.reservation_total_num.into_into_dart().into_dart(),
+            self.data.into_into_dart().into_dart(),
+            self.source_route.into_into_dart().into_dart(),
+            self.fetched_at.into_into_dart().into_dart(),
+            self.complete.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::read::cached_services::BridgeCachedCgyyDayInfo
+    for crate::api::read::cached_services::BridgeCachedCgyyDetailRecord
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::read::cached_services::BridgeCachedCgyyDayInfo>
-    for crate::api::read::cached_services::BridgeCachedCgyyDayInfo
+impl
+    flutter_rust_bridge::IntoIntoDart<
+        crate::api::read::cached_services::BridgeCachedCgyyDetailRecord,
+    > for crate::api::read::cached_services::BridgeCachedCgyyDetailRecord
 {
-    fn into_into_dart(self) -> crate::api::read::cached_services::BridgeCachedCgyyDayInfo {
+    fn into_into_dart(self) -> crate::api::read::cached_services::BridgeCachedCgyyDetailRecord {
         self
     }
 }
@@ -30186,62 +29366,6 @@ impl
     > for crate::api::read::cached_services::BridgeCachedCgyyOrdersRecord
 {
     fn into_into_dart(self) -> crate::api::read::cached_services::BridgeCachedCgyyOrdersRecord {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart
-    for crate::api::read::cached_services::BridgeCachedCgyySlotStatus
-{
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.time_id.into_into_dart().into_dart(),
-            self.reservation_status.into_into_dart().into_dart(),
-            self.start_date.into_into_dart().into_dart(),
-            self.end_date.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::read::cached_services::BridgeCachedCgyySlotStatus
-{
-}
-impl
-    flutter_rust_bridge::IntoIntoDart<crate::api::read::cached_services::BridgeCachedCgyySlotStatus>
-    for crate::api::read::cached_services::BridgeCachedCgyySlotStatus
-{
-    fn into_into_dart(self) -> crate::api::read::cached_services::BridgeCachedCgyySlotStatus {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart
-    for crate::api::read::cached_services::BridgeCachedCgyySpaceAvailability
-{
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.space_id.into_into_dart().into_dart(),
-            self.space_name.into_into_dart().into_dart(),
-            self.venue_site_id.into_into_dart().into_dart(),
-            self.venue_space_group_id.into_into_dart().into_dart(),
-            self.slots.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::read::cached_services::BridgeCachedCgyySpaceAvailability
-{
-}
-impl
-    flutter_rust_bridge::IntoIntoDart<
-        crate::api::read::cached_services::BridgeCachedCgyySpaceAvailability,
-    > for crate::api::read::cached_services::BridgeCachedCgyySpaceAvailability
-{
-    fn into_into_dart(
-        self,
-    ) -> crate::api::read::cached_services::BridgeCachedCgyySpaceAvailability {
         self
     }
 }
@@ -30436,6 +29560,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::read::cached::BridgeCachedJud
             self.include_expired.into_into_dart().into_dart(),
             self.fetched_at.into_into_dart().into_dart(),
             self.complete.into_into_dart().into_dart(),
+            self.failed_subscopes.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -30471,117 +29596,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::read::cached::BridgeCachedJud
     for crate::api::read::cached::BridgeCachedJudgeDetail
 {
     fn into_into_dart(self) -> crate::api::read::cached::BridgeCachedJudgeDetail {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart
-    for crate::api::read::cached_services::BridgeCachedLibBookBooking
-{
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.id.into_into_dart().into_dart(),
-            self.name_merge.into_into_dart().into_dart(),
-            self.area_name.into_into_dart().into_dart(),
-            self.seat_no.into_into_dart().into_dart(),
-            self.day.into_into_dart().into_dart(),
-            self.begin_time.into_into_dart().into_dart(),
-            self.end_time.into_into_dart().into_dart(),
-            self.status.into_into_dart().into_dart(),
-            self.status_name.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::read::cached_services::BridgeCachedLibBookBooking
-{
-}
-impl
-    flutter_rust_bridge::IntoIntoDart<crate::api::read::cached_services::BridgeCachedLibBookBooking>
-    for crate::api::read::cached_services::BridgeCachedLibBookBooking
-{
-    fn into_into_dart(self) -> crate::api::read::cached_services::BridgeCachedLibBookBooking {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart
-    for crate::api::read::cached_services::BridgeCachedLibBookBookingsPage
-{
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.bookings.into_into_dart().into_dart(),
-            self.page.into_into_dart().into_dart(),
-            self.limit.into_into_dart().into_dart(),
-            self.total.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::read::cached_services::BridgeCachedLibBookBookingsPage
-{
-}
-impl
-    flutter_rust_bridge::IntoIntoDart<
-        crate::api::read::cached_services::BridgeCachedLibBookBookingsPage,
-    > for crate::api::read::cached_services::BridgeCachedLibBookBookingsPage
-{
-    fn into_into_dart(self) -> crate::api::read::cached_services::BridgeCachedLibBookBookingsPage {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart
-    for crate::api::read::cached_services::BridgeCachedLibBookBookingsRecord
-{
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.data.into_into_dart().into_dart(),
-            self.source_route.into_into_dart().into_dart(),
-            self.fetched_at.into_into_dart().into_dart(),
-            self.complete.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::read::cached_services::BridgeCachedLibBookBookingsRecord
-{
-}
-impl
-    flutter_rust_bridge::IntoIntoDart<
-        crate::api::read::cached_services::BridgeCachedLibBookBookingsRecord,
-    > for crate::api::read::cached_services::BridgeCachedLibBookBookingsRecord
-{
-    fn into_into_dart(
-        self,
-    ) -> crate::api::read::cached_services::BridgeCachedLibBookBookingsRecord {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::read::cached_services::BridgeCachedLibBookSeat {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.id.into_into_dart().into_dart(),
-            self.name.into_into_dart().into_dart(),
-            self.no.into_into_dart().into_dart(),
-            self.status.into_into_dart().into_dart(),
-            self.status_name.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::read::cached_services::BridgeCachedLibBookSeat
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::read::cached_services::BridgeCachedLibBookSeat>
-    for crate::api::read::cached_services::BridgeCachedLibBookSeat
-{
-    fn into_into_dart(self) -> crate::api::read::cached_services::BridgeCachedLibBookSeat {
         self
     }
 }
@@ -30701,51 +29715,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::read::cached::BridgeCachedYgd
     for crate::api::read::cached::BridgeCachedYgdkOverview
 {
     fn into_into_dart(self) -> crate::api::read::cached::BridgeCachedYgdkOverview {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::read::cached::BridgeCachedYgdkRecords {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.data.into_into_dart().into_dart(),
-            self.classify_id.into_into_dart().into_dart(),
-            self.source_route.into_into_dart().into_dart(),
-            self.fetched_at.into_into_dart().into_dart(),
-            self.complete.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::read::cached::BridgeCachedYgdkRecords
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::read::cached::BridgeCachedYgdkRecords>
-    for crate::api::read::cached::BridgeCachedYgdkRecords
-{
-    fn into_into_dart(self) -> crate::api::read::cached::BridgeCachedYgdkRecords {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::read::cached::BridgeCachedYgdkSelection {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.data.into_into_dart().into_dart(),
-            self.source_route.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::read::cached::BridgeCachedYgdkSelection
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::read::cached::BridgeCachedYgdkSelection>
-    for crate::api::read::cached::BridgeCachedYgdkSelection
-{
-    fn into_into_dart(self) -> crate::api::read::cached::BridgeCachedYgdkSelection {
         self
     }
 }
@@ -32405,6 +31374,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::write::BridgeEvaluationBatchR
         [
             self.items.into_into_dart().into_dart(),
             self.success.into_into_dart().into_dart(),
+            self.outcome_unknown.into_into_dart().into_dart(),
+            self.stopped_for_update.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -32451,7 +31422,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::write::BridgeEvaluationCourse
         match self {
             Self::Success => 0.into_dart(),
             Self::Failure => 1.into_dart(),
-            Self::Unattempted => 2.into_dart(),
+            Self::OutcomeUnknown => 2.into_dart(),
+            Self::Unattempted => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -32579,6 +31551,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::client::BridgeEvent {
         [
             self.kind.into_into_dart().into_dart(),
             self.resource.into_into_dart().into_dart(),
+            self.scope_key.into_into_dart().into_dart(),
             self.mutation_seq.into_into_dart().into_dart(),
             self.batch_final.into_into_dart().into_dart(),
             self.request_id.into_into_dart().into_dart(),
@@ -34397,7 +33370,13 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::campus::BridgeLibraryLoan>
 // Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::write::BridgeLibraryLoanRenewRequest {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [self.loan_id.into_into_dart().into_dart()].into_dart()
+        [
+            self.loan_id.into_into_dart().into_dart(),
+            self.due_date.into_into_dart().into_dart(),
+            self.renew_times.into_into_dart().into_dart(),
+            self.can_renew_times.into_into_dart().into_dart(),
+        ]
+        .into_dart()
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
@@ -35539,6 +34518,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::read::BridgeRoutedJudgeSummar
         [
             self.data.into_into_dart().into_dart(),
             self.route.into_into_dart().into_dart(),
+            self.complete.into_into_dart().into_dart(),
+            self.failed_subscopes.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -36455,6 +35436,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::read::spoc_files::BridgeSpocS
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::client::BridgeStorageWatermark {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.cache_mutation_seq.into_into_dart().into_dart(),
+            self.agenda_change_fingerprint.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::client::BridgeStorageWatermark
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::client::BridgeStorageWatermark>
+    for crate::api::client::BridgeStorageWatermark
+{
+    fn into_into_dart(self) -> crate::api::client::BridgeStorageWatermark {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::campus::BridgeStudentKind {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -36946,27 +35948,6 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::read::BridgeYgdkRecordsPage>
     for crate::api::read::BridgeYgdkRecordsPage
 {
     fn into_into_dart(self) -> crate::api::read::BridgeYgdkRecordsPage {
-        self
-    }
-}
-// Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::read::cached::BridgeYgdkRecordsSelection {
-    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
-        [
-            self.classify_id.into_into_dart().into_dart(),
-            self.classify_name.into_into_dart().into_dart(),
-        ]
-        .into_dart()
-    }
-}
-impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::read::cached::BridgeYgdkRecordsSelection
-{
-}
-impl flutter_rust_bridge::IntoIntoDart<crate::api::read::cached::BridgeYgdkRecordsSelection>
-    for crate::api::read::cached::BridgeYgdkRecordsSelection
-{
-    fn into_into_dart(self) -> crate::api::read::cached::BridgeYgdkRecordsSelection {
         self
     }
 }
@@ -38013,8 +36994,9 @@ impl SseEncode for crate::api::agenda::sync::BridgeAgendaSyncStatus {
                 crate::api::agenda::sync::BridgeAgendaSyncStatus::NeedsCreation => 2,
                 crate::api::agenda::sync::BridgeAgendaSyncStatus::LocationUnknown => 3,
                 crate::api::agenda::sync::BridgeAgendaSyncStatus::Unverified => 4,
-                crate::api::agenda::sync::BridgeAgendaSyncStatus::Failed => 5,
-                crate::api::agenda::sync::BridgeAgendaSyncStatus::Conflict => 6,
+                crate::api::agenda::sync::BridgeAgendaSyncStatus::OutcomeUnknown => 5,
+                crate::api::agenda::sync::BridgeAgendaSyncStatus::Failed => 6,
+                crate::api::agenda::sync::BridgeAgendaSyncStatus::Conflict => 7,
                 _ => {
                     unimplemented!("");
                 }
@@ -38606,6 +37588,7 @@ impl SseEncode for crate::api::client::BridgeBootstrapSnapshot {
             serializer,
         );
         <u64>::sse_encode(self.mutation_seq, serializer);
+        <u64>::sse_encode(self.agenda_change_fingerprint, serializer);
         <u64>::sse_encode(self.account_epoch, serializer);
     }
 }
@@ -39019,50 +38002,6 @@ impl SseEncode for crate::api::read::cached_services::BridgeCachedBykcChosenReco
     }
 }
 
-impl SseEncode for crate::api::read::cached_services::BridgeCachedBykcCourse {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i64>::sse_encode(self.id, serializer);
-        <String>::sse_encode(self.course_name, serializer);
-        <Option<String>>::sse_encode(self.course_position, serializer);
-        <Option<String>>::sse_encode(self.course_teacher, serializer);
-        <Option<String>>::sse_encode(self.course_start_date, serializer);
-        <Option<String>>::sse_encode(self.course_end_date, serializer);
-        <Option<String>>::sse_encode(self.course_select_start_date, serializer);
-        <Option<String>>::sse_encode(self.course_select_end_date, serializer);
-        <Option<String>>::sse_encode(self.course_cancel_end_date, serializer);
-        <Option<i32>>::sse_encode(self.course_max_count, serializer);
-        <Option<i32>>::sse_encode(self.course_current_count, serializer);
-        <crate::api::read::BridgeBykcCourseStatus>::sse_encode(self.status, serializer);
-        <Option<bool>>::sse_encode(self.selected, serializer);
-        <Option<crate::api::read::BridgeBykcCourseCategory>>::sse_encode(self.category, serializer);
-        <Option<crate::api::read::BridgeBykcCourseSubCategory>>::sse_encode(
-            self.sub_category,
-            serializer,
-        );
-        <Option<Vec<String>>>::sse_encode(self.audience_campuses, serializer);
-        <Option<bool>>::sse_encode(self.has_sign_points, serializer);
-        <Option<crate::api::read::cached_services::BridgeCachedBykcSupplement>>::sse_encode(
-            self.supplement,
-            serializer,
-        );
-    }
-}
-
-impl SseEncode for crate::api::read::cached_services::BridgeCachedBykcCoursePage {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Vec<crate::api::read::cached_services::BridgeCachedBykcCourse>>::sse_encode(
-            self.content,
-            serializer,
-        );
-        <i32>::sse_encode(self.total_elements, serializer);
-        <i32>::sse_encode(self.total_pages, serializer);
-        <i32>::sse_encode(self.size, serializer);
-        <i32>::sse_encode(self.number, serializer);
-    }
-}
-
 impl SseEncode for crate::api::read::cached_services::BridgeCachedBykcSignWindow {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -39071,27 +38010,6 @@ impl SseEncode for crate::api::read::cached_services::BridgeCachedBykcSignWindow
         <Option<String>>::sse_encode(self.sign_out_start_date, serializer);
         <Option<String>>::sse_encode(self.sign_out_end_date, serializer);
         <bool>::sse_encode(self.has_points, serializer);
-    }
-}
-
-impl SseEncode for crate::api::read::cached_services::BridgeCachedBykcSupplement {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Option<String>>::sse_encode(self.course_contact, serializer);
-        <Option<String>>::sse_encode(self.course_contact_mobile, serializer);
-        <Option<String>>::sse_encode(self.organizer_college_name, serializer);
-        <Option<String>>::sse_encode(self.description_plain_text, serializer);
-        <Vec<String>>::sse_encode(self.audience_colleges, serializer);
-        <Vec<String>>::sse_encode(self.audience_terms, serializer);
-        <Vec<String>>::sse_encode(self.audience_groups, serializer);
-        <Option<crate::api::read::BridgeBykcSignDisplayConfig>>::sse_encode(
-            self.sign_config,
-            serializer,
-        );
-        <Option<crate::api::read::BridgeBykcCourseAttendanceDisplay>>::sse_encode(
-            self.attendance,
-            serializer,
-        );
     }
 }
 
@@ -39104,18 +38022,15 @@ impl SseEncode for crate::api::campus::BridgeCachedCampusSection {
     }
 }
 
-impl SseEncode for crate::api::read::cached_services::BridgeCachedCgyyDayInfo {
+impl SseEncode for crate::api::read::cached_services::BridgeCachedCgyyDetailRecord {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.venue_site_id, serializer);
-        <String>::sse_encode(self.reservation_date, serializer);
-        <Vec<String>>::sse_encode(self.available_dates, serializer);
-        <Vec<crate::api::read::BridgeCgyyTimeSlot>>::sse_encode(self.time_slots, serializer);
-        <Vec<crate::api::read::cached_services::BridgeCachedCgyySpaceAvailability>>::sse_encode(
-            self.spaces,
-            serializer,
+        <crate::api::read::cached_services::BridgeCachedCgyyOrder>::sse_encode(
+            self.data, serializer,
         );
-        <Option<i32>>::sse_encode(self.reservation_total_num, serializer);
+        <crate::api::client::BridgeConnectionMode>::sse_encode(self.source_route, serializer);
+        <i64>::sse_encode(self.fetched_at, serializer);
+        <bool>::sse_encode(self.complete, serializer);
     }
 }
 
@@ -39163,29 +38078,6 @@ impl SseEncode for crate::api::read::cached_services::BridgeCachedCgyyOrdersReco
         <crate::api::client::BridgeConnectionMode>::sse_encode(self.source_route, serializer);
         <i64>::sse_encode(self.fetched_at, serializer);
         <bool>::sse_encode(self.complete, serializer);
-    }
-}
-
-impl SseEncode for crate::api::read::cached_services::BridgeCachedCgyySlotStatus {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.time_id, serializer);
-        <Option<i32>>::sse_encode(self.reservation_status, serializer);
-        <Option<String>>::sse_encode(self.start_date, serializer);
-        <Option<String>>::sse_encode(self.end_date, serializer);
-    }
-}
-
-impl SseEncode for crate::api::read::cached_services::BridgeCachedCgyySpaceAvailability {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.space_id, serializer);
-        <String>::sse_encode(self.space_name, serializer);
-        <i32>::sse_encode(self.venue_site_id, serializer);
-        <Option<i32>>::sse_encode(self.venue_space_group_id, serializer);
-        <Vec<crate::api::read::cached_services::BridgeCachedCgyySlotStatus>>::sse_encode(
-            self.slots, serializer,
-        );
     }
 }
 
@@ -39280,6 +38172,7 @@ impl SseEncode for crate::api::read::cached::BridgeCachedJudge {
         <bool>::sse_encode(self.include_expired, serializer);
         <i64>::sse_encode(self.fetched_at, serializer);
         <bool>::sse_encode(self.complete, serializer);
+        <Vec<String>>::sse_encode(self.failed_subscopes, serializer);
     }
 }
 
@@ -39290,57 +38183,6 @@ impl SseEncode for crate::api::read::cached::BridgeCachedJudgeDetail {
         <crate::api::client::BridgeConnectionMode>::sse_encode(self.source_route, serializer);
         <i64>::sse_encode(self.fetched_at, serializer);
         <bool>::sse_encode(self.complete, serializer);
-    }
-}
-
-impl SseEncode for crate::api::read::cached_services::BridgeCachedLibBookBooking {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.id, serializer);
-        <String>::sse_encode(self.name_merge, serializer);
-        <String>::sse_encode(self.area_name, serializer);
-        <String>::sse_encode(self.seat_no, serializer);
-        <String>::sse_encode(self.day, serializer);
-        <String>::sse_encode(self.begin_time, serializer);
-        <String>::sse_encode(self.end_time, serializer);
-        <Option<i32>>::sse_encode(self.status, serializer);
-        <String>::sse_encode(self.status_name, serializer);
-    }
-}
-
-impl SseEncode for crate::api::read::cached_services::BridgeCachedLibBookBookingsPage {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Vec<crate::api::read::cached_services::BridgeCachedLibBookBooking>>::sse_encode(
-            self.bookings,
-            serializer,
-        );
-        <i32>::sse_encode(self.page, serializer);
-        <i32>::sse_encode(self.limit, serializer);
-        <i32>::sse_encode(self.total, serializer);
-    }
-}
-
-impl SseEncode for crate::api::read::cached_services::BridgeCachedLibBookBookingsRecord {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <crate::api::read::cached_services::BridgeCachedLibBookBookingsPage>::sse_encode(
-            self.data, serializer,
-        );
-        <crate::api::client::BridgeConnectionMode>::sse_encode(self.source_route, serializer);
-        <i64>::sse_encode(self.fetched_at, serializer);
-        <bool>::sse_encode(self.complete, serializer);
-    }
-}
-
-impl SseEncode for crate::api::read::cached_services::BridgeCachedLibBookSeat {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <String>::sse_encode(self.id, serializer);
-        <String>::sse_encode(self.name, serializer);
-        <String>::sse_encode(self.no, serializer);
-        <Option<i32>>::sse_encode(self.status, serializer);
-        <String>::sse_encode(self.status_name, serializer);
     }
 }
 
@@ -39395,25 +38237,6 @@ impl SseEncode for crate::api::read::cached::BridgeCachedYgdkOverview {
         <i32>::sse_encode(self.default_item_id, serializer);
         <String>::sse_encode(self.default_item_name, serializer);
         <Vec<crate::api::read::cached::BridgeCachedYgdkItem>>::sse_encode(self.items, serializer);
-    }
-}
-
-impl SseEncode for crate::api::read::cached::BridgeCachedYgdkRecords {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <crate::api::read::BridgeYgdkRecordsPage>::sse_encode(self.data, serializer);
-        <i32>::sse_encode(self.classify_id, serializer);
-        <crate::api::client::BridgeConnectionMode>::sse_encode(self.source_route, serializer);
-        <i64>::sse_encode(self.fetched_at, serializer);
-        <bool>::sse_encode(self.complete, serializer);
-    }
-}
-
-impl SseEncode for crate::api::read::cached::BridgeCachedYgdkSelection {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <crate::api::read::cached::BridgeYgdkRecordsSelection>::sse_encode(self.data, serializer);
-        <crate::api::client::BridgeConnectionMode>::sse_encode(self.source_route, serializer);
     }
 }
 
@@ -40321,6 +39144,8 @@ impl SseEncode for crate::api::write::BridgeEvaluationBatchResult {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<crate::api::write::BridgeEvaluationCourseResult>>::sse_encode(self.items, serializer);
         <bool>::sse_encode(self.success, serializer);
+        <bool>::sse_encode(self.outcome_unknown, serializer);
+        <bool>::sse_encode(self.stopped_for_update, serializer);
     }
 }
 
@@ -40349,7 +39174,8 @@ impl SseEncode for crate::api::write::BridgeEvaluationCourseOutcome {
             match self {
                 crate::api::write::BridgeEvaluationCourseOutcome::Success => 0,
                 crate::api::write::BridgeEvaluationCourseOutcome::Failure => 1,
-                crate::api::write::BridgeEvaluationCourseOutcome::Unattempted => 2,
+                crate::api::write::BridgeEvaluationCourseOutcome::OutcomeUnknown => 2,
+                crate::api::write::BridgeEvaluationCourseOutcome::Unattempted => 3,
                 _ => {
                     unimplemented!("");
                 }
@@ -40408,6 +39234,7 @@ impl SseEncode for crate::api::client::BridgeEvent {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::client::BridgeEventKind>::sse_encode(self.kind, serializer);
         <Option<String>>::sse_encode(self.resource, serializer);
+        <Option<String>>::sse_encode(self.scope_key, serializer);
         <Option<u64>>::sse_encode(self.mutation_seq, serializer);
         <Option<bool>>::sse_encode(self.batch_final, serializer);
         <Option<String>>::sse_encode(self.request_id, serializer);
@@ -41354,6 +40181,9 @@ impl SseEncode for crate::api::write::BridgeLibraryLoanRenewRequest {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <String>::sse_encode(self.loan_id, serializer);
+        <Option<String>>::sse_encode(self.due_date, serializer);
+        <Option<u32>>::sse_encode(self.renew_times, serializer);
+        <Option<u32>>::sse_encode(self.can_renew_times, serializer);
     }
 }
 
@@ -41875,6 +40705,8 @@ impl SseEncode for crate::api::read::BridgeRoutedJudgeSummaries {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<crate::api::read::BridgeJudgeAssignmentSummary>>::sse_encode(self.data, serializer);
         <crate::api::client::BridgeRouteDecision>::sse_encode(self.route, serializer);
+        <bool>::sse_encode(self.complete, serializer);
+        <Vec<String>>::sse_encode(self.failed_subscopes, serializer);
     }
 }
 
@@ -42303,6 +41135,14 @@ impl SseEncode for crate::api::read::spoc_files::BridgeSpocSubmittedFile {
     }
 }
 
+impl SseEncode for crate::api::client::BridgeStorageWatermark {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u64>::sse_encode(self.cache_mutation_seq, serializer);
+        <u64>::sse_encode(self.agenda_change_fingerprint, serializer);
+    }
+}
+
 impl SseEncode for crate::api::campus::BridgeStudentKind {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -42625,14 +41465,6 @@ impl SseEncode for crate::api::read::BridgeYgdkRecordsPage {
     }
 }
 
-impl SseEncode for crate::api::read::cached::BridgeYgdkRecordsSelection {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.classify_id, serializer);
-        <String>::sse_encode(self.classify_name, serializer);
-    }
-}
-
 impl SseEncode for crate::api::write::BridgeYgdkSubmitReceipt {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -42879,18 +41711,6 @@ impl SseEncode for Vec<crate::api::read::cached_services::BridgeCachedBykcChosen
     }
 }
 
-impl SseEncode for Vec<crate::api::read::cached_services::BridgeCachedBykcCourse> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.len() as _, serializer);
-        for item in self {
-            <crate::api::read::cached_services::BridgeCachedBykcCourse>::sse_encode(
-                item, serializer,
-            );
-        }
-    }
-}
-
 impl SseEncode for Vec<crate::api::read::cached_services::BridgeCachedCgyyOrder> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -42903,60 +41723,12 @@ impl SseEncode for Vec<crate::api::read::cached_services::BridgeCachedCgyyOrder>
     }
 }
 
-impl SseEncode for Vec<crate::api::read::cached_services::BridgeCachedCgyySlotStatus> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.len() as _, serializer);
-        for item in self {
-            <crate::api::read::cached_services::BridgeCachedCgyySlotStatus>::sse_encode(
-                item, serializer,
-            );
-        }
-    }
-}
-
-impl SseEncode for Vec<crate::api::read::cached_services::BridgeCachedCgyySpaceAvailability> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.len() as _, serializer);
-        for item in self {
-            <crate::api::read::cached_services::BridgeCachedCgyySpaceAvailability>::sse_encode(
-                item, serializer,
-            );
-        }
-    }
-}
-
 impl SseEncode for Vec<crate::api::read::cached::BridgeCachedEvaluationCourse> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::read::cached::BridgeCachedEvaluationCourse>::sse_encode(item, serializer);
-        }
-    }
-}
-
-impl SseEncode for Vec<crate::api::read::cached_services::BridgeCachedLibBookBooking> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.len() as _, serializer);
-        for item in self {
-            <crate::api::read::cached_services::BridgeCachedLibBookBooking>::sse_encode(
-                item, serializer,
-            );
-        }
-    }
-}
-
-impl SseEncode for Vec<crate::api::read::cached_services::BridgeCachedLibBookSeat> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <i32>::sse_encode(self.len() as _, serializer);
-        for item in self {
-            <crate::api::read::cached_services::BridgeCachedLibBookSeat>::sse_encode(
-                item, serializer,
-            );
         }
     }
 }
@@ -44029,36 +42801,12 @@ impl SseEncode for Option<crate::api::read::cached_services::BridgeCachedBykcCho
     }
 }
 
-impl SseEncode for Option<crate::api::read::cached_services::BridgeCachedBykcCoursePage> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <crate::api::read::cached_services::BridgeCachedBykcCoursePage>::sse_encode(
-                value, serializer,
-            );
-        }
-    }
-}
-
 impl SseEncode for Option<crate::api::read::cached_services::BridgeCachedBykcSignWindow> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::read::cached_services::BridgeCachedBykcSignWindow>::sse_encode(
-                value, serializer,
-            );
-        }
-    }
-}
-
-impl SseEncode for Option<crate::api::read::cached_services::BridgeCachedBykcSupplement> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <crate::api::read::cached_services::BridgeCachedBykcSupplement>::sse_encode(
                 value, serializer,
             );
         }
@@ -44075,12 +42823,12 @@ impl SseEncode for Option<crate::api::campus::BridgeCachedCampusSection> {
     }
 }
 
-impl SseEncode for Option<crate::api::read::cached_services::BridgeCachedCgyyDayInfo> {
+impl SseEncode for Option<crate::api::read::cached_services::BridgeCachedCgyyDetailRecord> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
-            <crate::api::read::cached_services::BridgeCachedCgyyDayInfo>::sse_encode(
+            <crate::api::read::cached_services::BridgeCachedCgyyDetailRecord>::sse_encode(
                 value, serializer,
             );
         }
@@ -44179,18 +42927,6 @@ impl SseEncode for Option<crate::api::read::cached::BridgeCachedJudgeDetail> {
     }
 }
 
-impl SseEncode for Option<crate::api::read::cached_services::BridgeCachedLibBookBookingsRecord> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <crate::api::read::cached_services::BridgeCachedLibBookBookingsRecord>::sse_encode(
-                value, serializer,
-            );
-        }
-    }
-}
-
 impl SseEncode for Option<crate::api::read::cached::BridgeCachedProfile> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -44207,26 +42943,6 @@ impl SseEncode for Option<crate::api::read::cached::BridgeCachedToday> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::read::cached::BridgeCachedToday>::sse_encode(value, serializer);
-        }
-    }
-}
-
-impl SseEncode for Option<crate::api::read::cached::BridgeCachedYgdkRecords> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <crate::api::read::cached::BridgeCachedYgdkRecords>::sse_encode(value, serializer);
-        }
-    }
-}
-
-impl SseEncode for Option<crate::api::read::cached::BridgeCachedYgdkSelection> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <crate::api::read::cached::BridgeCachedYgdkSelection>::sse_encode(value, serializer);
         }
     }
 }
@@ -44599,28 +43315,6 @@ impl SseEncode for Option<u64> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <u64>::sse_encode(value, serializer);
-        }
-    }
-}
-
-impl SseEncode for Option<Vec<String>> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <Vec<String>>::sse_encode(value, serializer);
-        }
-    }
-}
-
-impl SseEncode for Option<Vec<crate::api::read::cached_services::BridgeCachedLibBookSeat>> {
-    // Codec=Sse (Serialization based), see doc to use other codecs
-    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <bool>::sse_encode(self.is_some(), serializer);
-        if let Some(value) = self {
-            <Vec<crate::api::read::cached_services::BridgeCachedLibBookSeat>>::sse_encode(
-                value, serializer,
-            );
         }
     }
 }

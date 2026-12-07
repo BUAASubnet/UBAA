@@ -3,13 +3,13 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../store/resource_keys.dart';
 import 'assignments/projection.dart';
-import 'bhpan/projection.dart';
 import 'bridge_adapter.dart';
 import 'features/academic/graduate_projection.dart';
 import 'features/bykc/projection.dart';
 import 'features/cgyy/projection.dart';
 import 'features/libbook/projection.dart';
 import 'features/spoc/projection.dart';
+import 'features/spoc/judge_scan_projection.dart';
 import 'features/ygdk/projection.dart';
 import 'live_bridge_reads.dart';
 import 'support/mapping.dart';
@@ -19,6 +19,25 @@ Future<Object?> fetchLiveDynamicSlot(
   DynamicResourceKey key, {
   bool forceRefresh = false,
   RequestCancellation? cancellation,
+}) async {
+  if (cancellation?.isCancelled ?? false) return null;
+  try {
+    final result = await _fetchLiveDynamicSlot(
+      client,
+      key,
+      forceRefresh: forceRefresh,
+    );
+    return (cancellation?.isCancelled ?? false) ? null : result;
+  } on Object {
+    if (cancellation?.isCancelled ?? false) return null;
+    rethrow;
+  }
+}
+
+Future<Object?> _fetchLiveDynamicSlot(
+  BridgeClient client,
+  DynamicResourceKey key, {
+  bool forceRefresh = false,
 }) {
   switch (key) {
     case LibbookLibrariesKey():
@@ -32,14 +51,12 @@ Future<Object?> fetchLiveDynamicSlot(
     case CgyyOrderDetailKey():
     case CgyyOrdersKey():
       return _fetchDynamicCgyy(client, key);
-    case BhpanDirKey():
     case BykcCoursesKey():
     case BykcCourseDetailKey():
     case BykcStatisticsKey():
     case BykcProfileKey():
     case BykcChosenDetailKey():
     case LibraryLoansKey():
-    case CloudPrintKey():
       return _fetchDynamicLifeService(client, key);
     case ClassroomsKey():
     case ScheduleWeekKey():
@@ -125,7 +142,6 @@ Future<Object?> _fetchDynamicLibbook(
     case CgyyDayKey():
     case CgyyOrderDetailKey():
     case CgyyOrdersKey():
-    case BhpanDirKey():
     case BykcCoursesKey():
     case BykcCourseDetailKey():
     case BykcStatisticsKey():
@@ -142,7 +158,6 @@ Future<Object?> _fetchDynamicLibbook(
     case JudgeDetailKey():
     case YgdkRecordsKey():
     case LibraryLoansKey():
-    case CloudPrintKey():
       return null;
   }
 }
@@ -203,7 +218,6 @@ Future<Object?> _fetchDynamicCgyy(
     case LibbookAreaDetailKey():
     case LibbookSeatsKey():
     case LibbookBookingsKey():
-    case BhpanDirKey():
     case BykcCoursesKey():
     case BykcCourseDetailKey():
     case BykcStatisticsKey():
@@ -220,7 +234,6 @@ Future<Object?> _fetchDynamicCgyy(
     case JudgeDetailKey():
     case YgdkRecordsKey():
     case LibraryLoansKey():
-    case CloudPrintKey():
       return null;
   }
 }
@@ -230,16 +243,6 @@ Future<Object?> _fetchDynamicLifeService(
   DynamicResourceKey key,
 ) async {
   switch (key) {
-    case BhpanDirKey():
-      final r = await client.bhpanRead(
-        query: BridgeBhpanQuery(
-          view: key.dirId.isEmpty
-              ? BridgeBhpanReadView.personalRoot
-              : BridgeBhpanReadView.list,
-          target: key.dirId.isEmpty ? null : key.dirId,
-        ),
-      );
-      return bhpanPage(r);
     case BykcCoursesKey():
       final r = await client.bykcCourseCatalog(
         page: key.page,
@@ -281,8 +284,6 @@ Future<Object?> _fetchDynamicLifeService(
       return _fetchDynamicBykcChosenDetail(client, key);
     case LibraryLoansKey():
       return _fetchDynamicLibraryLoans(client);
-    case CloudPrintKey():
-      return _fetchDynamicCloudPrint(client, key);
     case LibbookLibrariesKey():
     case LibbookAreasKey():
     case LibbookAreaDetailKey():
@@ -340,26 +341,6 @@ Future<List<LibraryLoan>> _fetchDynamicLibraryLoans(BridgeClient client) async {
         canRenewTimes: loan.canRenewTimes,
         status: LibraryLoanStatus.values[loan.status.index],
         location: loan.location,
-      ),
-  ];
-}
-
-Future<List<PrintDocument>> _fetchDynamicCloudPrint(
-  BridgeClient client,
-  CloudPrintKey key,
-) async {
-  final docs = await client.cloudPrintDocuments(scans: key.scans);
-  return [
-    for (final doc in docs)
-      PrintDocument(
-        id: doc.id,
-        name: doc.name,
-        date: doc.date,
-        time: doc.time,
-        expired: doc.expired,
-        bytes: doc.bytes?.toInt(),
-        pages: doc.pages,
-        copies: doc.copies?.toInt(),
       ),
   ];
 }
@@ -451,16 +432,7 @@ Future<Object?> _fetchDynamicStudy(
         includeExpired: key.includeExpired,
         forceRefresh: forceRefresh,
       );
-      final details = bridgeJudgeSummaryDetails(
-        r.data,
-        includeExpired: key.includeExpired,
-      );
-      return bridgeCountResult(
-        details.length,
-        '项希冀作业',
-        details: details,
-        resolvedRoute: bridgeToConnectionMode(r.route.resolvedRoute),
-      );
+      return projectJudgeScan(r, includeExpired: key.includeExpired);
     case JudgeDetailKey():
       final r = await client.judgeAssignment(
         courseId: key.courseId,
@@ -472,7 +444,11 @@ Future<Object?> _fetchDynamicStudy(
         resolvedRoute: bridgeToConnectionMode(r.route.resolvedRoute),
       );
     case YgdkRecordsKey():
-      final r = await client.ygdkRecords(page: key.page, size: key.size);
+      final r = await client.ygdkRecords(
+        page: key.page,
+        size: key.size,
+        classifyId: key.classifyId,
+      );
       return bridgeMapYgdkRecordsResult(
         r.data,
         bridgeToConnectionMode(r.route.resolvedRoute),
@@ -486,14 +462,12 @@ Future<Object?> _fetchDynamicStudy(
     case CgyyDayKey():
     case CgyyOrderDetailKey():
     case CgyyOrdersKey():
-    case BhpanDirKey():
     case BykcCoursesKey():
     case BykcCourseDetailKey():
     case BykcStatisticsKey():
     case BykcProfileKey():
     case BykcChosenDetailKey():
     case LibraryLoansKey():
-    case CloudPrintKey():
       return null;
   }
 }

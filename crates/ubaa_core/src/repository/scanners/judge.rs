@@ -38,10 +38,10 @@ pub(crate) struct JudgeScanOptions {
 }
 
 #[derive(Clone, Debug)]
-pub(crate) struct JudgeScanOutcome {
-    pub(crate) summaries: Vec<JudgeAssignmentSummary>,
-    pub(crate) completeness: CacheCompleteness,
-    pub(crate) failed_subscopes: Vec<SubscopeFailure>,
+pub struct JudgeScanOutcome {
+    pub summaries: Vec<JudgeAssignmentSummary>,
+    pub completeness: CacheCompleteness,
+    pub failed_subscopes: Vec<SubscopeFailure>,
 }
 
 struct JudgeScanContext<'a> {

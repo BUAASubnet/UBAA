@@ -40,7 +40,7 @@
 | H2 | 一个错误码触发只适用于其中一种原因的处置（如 L0b 失败保留缓存可读、断网不误触发认证降级） | 阻断 | Flutter 的 `ubaa_app` 测试 | — | [L0b 交互降级保留缓存可读](../../packages/ubaa_app/test/session/l0b_and_events_test.dart)、[断网 0ms 收敛与恢复重验](../../packages/ubaa_app/test/session/network_and_sync_test.dart) |
 | H3 | 转换错误时丢掉最终展示依赖的原因、阶段或路线 | 评审 | PR 清单 | — | — |
 | T1 | 新能力的实现绕开了正式宿主的装配入口 | 评审 | PR 清单 | — | — |
-| T2 | 替身绕开生产分派，导致测试没有命中实际调用（`AppSession` / `ResourceStore` / `LiveBridgeAdapter` 与 v104 `BridgeClient` 对齐） | 阻断、评审 | Flutter 的 `ubaa_app` 测试、PR 清单 | — | [Bridge v104 事件与快照投影合同](../../packages/ubaa_app/test/bridge/live_bridge_adapter_test.dart)、[启动预填与静默重验合同](../../packages/ubaa_app/test/session/app_session_startup_test.dart) |
+| T2 | 替身绕开生产分派，导致测试没有命中实际调用（`AppSession` / `ResourceStore` / `LiveBridgeAdapter` 与 v105 `BridgeClient` 对齐） | 阻断、评审 | Flutter 的 `ubaa_app` 测试、PR 清单 | — | [Bridge v105 事件与快照投影合同](../../packages/ubaa_app/test/bridge/live_bridge_adapter_test.dart)、[启动预填与静默重验合同](../../packages/ubaa_app/test/session/app_session_startup_test.dart) |
 | T3 | 测试重复装配与断言无关的参数，放大签名变更 | 阻断、评审 | `just structure-dart-check` 通过 Dart AST 拦截测试装配入口（`host_harness.dart`、`home_shell_harness.dart`）之外的生产 `UbaaMainShell`、`UbaaAppHost` 构造，其余重复装配由 PR 清单评审 | — | [Dart 结构夹具](../../scripts/tests/structure/dart_fixtures.py)、[宿主装配入口](../../packages/ubaa_host/test/support/host_harness.dart)、[UI 壳装配入口](../../packages/ubaa_ui/test/support/home_shell_harness.dart) |
 | T4 | 断言反转、跳过测试或删除用例后失去覆盖 | 阻断 | `just test-diff-check` | — | [测试差异夹具](../../scripts/tests/structure/test_assertions_test.py) |
 | T5 | 用例共享可变录波，或把实现顺序当成公开行为 | 评审 | PR 清单 | — | — |

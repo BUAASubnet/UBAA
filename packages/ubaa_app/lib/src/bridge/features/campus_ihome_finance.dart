@@ -172,7 +172,7 @@ Future<HealthCloudPage> bridgeFetchHealthCloudPage(
   }
 }
 
-/// iHome Bridge 服务直连适配器（v104 `ihomeSetReaction` 无 `expectedRoute`）。
+/// iHome Bridge 服务直连适配器（v105 `ihomeSetReaction` 无 `expectedRoute`）。
 final class LiveIhomeService implements IhomeService {
   const LiveIhomeService(this._client);
 

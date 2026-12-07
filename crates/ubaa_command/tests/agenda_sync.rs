@@ -88,10 +88,63 @@ async fn 固定webvpn首次创建通过同步服务输出未验证且不启用�
     let value: serde_json::Value = serde_json::from_slice(&out).unwrap();
     assert!(!store.sync_enabled().unwrap());
     assert!(!scratch.exists());
+    assert_schema(&value);
     assert_eq!(exit, 6);
     assert_eq!(value["ok"], false);
     assert_eq!(value["error"]["code"], "sync_unverified");
     assert_eq!(value["data"]["status"], "unverified");
     drop((service, store, client));
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn 日程同步保留结果未知状态并通过_schema() {
+    use ubaa_core::facade::{AgendaSyncReport, AgendaSyncStatus};
+    let (mut out, mut err) = (vec![], vec![]);
+    let expired =
+        ubaa_command::CommandControl::new(std::time::Instant::now(), std::time::Duration::ZERO);
+    let exit = AgendaSyncCommandResult(Ok(AgendaSyncReport {
+        status: AgendaSyncStatus::OutcomeUnknown,
+        pending_count: 2,
+        changed_count: 1,
+    }))
+    .render(true, &expired, &mut out, &mut err);
+    let value: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(exit, 5);
+    assert_eq!(value["ok"], false);
+    assert_eq!(value["data"]["status"], "outcome_unknown");
+    assert_eq!(value["data"]["pendingCount"], 2);
+    assert_eq!(value["error"]["code"], "outcome_unknown");
+    assert_schema(&value);
+}
+
+fn assert_schema(value: &serde_json::Value) {
+    let schema =
+        serde_json::from_str(include_str!("../../../docs/contracts/cli-json.schema.json")).unwrap();
+    let validator = jsonschema::validator_for(&schema).unwrap();
+    assert!(validator.is_valid(value), "{value}");
+}
+
+#[test]
+fn 预检身份失败输出日程同步信封() {
+    use ubaa_core::facade::{AgendaSyncError, ErrorCode, ErrorKind};
+    let (mut out, mut err) = (vec![], vec![]);
+    let result = AgendaSyncCommandResult(Err(AgendaSyncError::Remote(UbaaError::new(
+        ErrorCode::PermissionDenied,
+        ErrorKind::Authentication,
+        false,
+        "本机会话与已核实账号不一致",
+    ))));
+    let exit = result.render(
+        true,
+        &ubaa_command::CommandControl::default(),
+        &mut out,
+        &mut err,
+    );
+    let value: serde_json::Value = serde_json::from_slice(&out).unwrap();
+    assert_eq!(exit, 3);
+    assert_eq!(value["error"]["code"], "permission_denied");
+    assert_eq!(value["data"], serde_json::Value::Null);
+    assert_eq!(value["meta"]["operation"], "sync");
+    assert_schema(&value);
 }
