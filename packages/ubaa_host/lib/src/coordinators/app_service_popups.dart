@@ -45,6 +45,7 @@ final class HostAppServicePopups {
   AppServiceView _view = AppServiceView.unavailable(
     bundledPrivacyPolicy.version,
   );
+  int _viewEpoch = 0;
   bool _updateReminderLoaded = false;
   bool _popupOpen = false;
   bool _updatePromptOpen = false;
@@ -58,6 +59,7 @@ final class HostAppServicePopups {
 
   void _setView(AppServiceView next) {
     if (_isDisposed()) return;
+    _viewEpoch++;
     _view = next;
     _onChanged?.call();
     sync();
@@ -66,9 +68,10 @@ final class HostAppServicePopups {
   Future<void> _readInitialState() async {
     final service = _appService;
     if (service == null || _isDisposed()) return;
+    final epoch = _viewEpoch;
     try {
       final state = await service.appServiceState();
-      _setView(state);
+      if (_viewEpoch == epoch) _setView(state);
     } on Object {
       // 初始读取失败保留默认不可用状态，等待后续刷新。
     }

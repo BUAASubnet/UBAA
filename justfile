@@ -180,9 +180,10 @@ app-service-e2e:
     python3 scripts/tests/app_service/e2e.py
 
 # 构建回环仿真 Rust 动态库，并运行真栈跨层用户体验端到端测试与全页面视觉不变量巡检。
+# 仿真测试仅连接本机 127.0.0.1 回环服务，清空 CI/UBAA_TELEMETRY 以与真实用户设备开关语义一致。
 ux-e2e:
     cargo build --locked -p ubaa_flutter_bridge --features ux-sim
-    cd apps/ubaa_flutter && just flutter test --no-pub test_ux/ test/ux/all_screens_ux_invariants_test.dart
+    cd apps/ubaa_flutter && env -u CI -u UBAA_TELEMETRY just flutter test --no-pub test_ux/ test/ux/all_screens_ux_invariants_test.dart
 
 # 校验发布内容，并用合成内容构建网站、用假 CLI 验证发布边界。
 app-service-content-check:
