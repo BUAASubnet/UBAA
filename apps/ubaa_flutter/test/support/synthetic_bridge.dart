@@ -303,6 +303,10 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
   Future<void> clearIbuaaTicket() => _delegate.clearIbuaaTicket();
 
   @override
+  Future<void> reauthenticateIbuaa(String username, String password) =>
+      _delegate.reauthenticateIbuaa(username, password);
+
+  @override
   Future<String> exportRawDiagnostics() => _delegate.exportRawDiagnostics();
 
   @override
@@ -475,6 +479,9 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       ),
     );
   }
+
+  @override
+  Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) async => null;
 
   @override
   Future<Object?> fetchDynamicSlot(

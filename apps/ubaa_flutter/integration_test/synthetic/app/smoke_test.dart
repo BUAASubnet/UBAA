@@ -182,6 +182,10 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
   }
 
   @override
+  Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) =>
+      _inner.readLocalDynamicSlot(key);
+
+  @override
   Future<Object?> fetchDynamicSlot(
     DynamicResourceKey key, {
     bool forceRefresh = false,
@@ -262,6 +266,10 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
 
   @override
   Future<void> clearIbuaaTicket() => _inner.clearIbuaaTicket();
+
+  @override
+  Future<void> reauthenticateIbuaa(String username, String password) =>
+      _inner.reauthenticateIbuaa(username, password);
 
   @override
   Future<String> exportRawDiagnostics() => _inner.exportRawDiagnostics();

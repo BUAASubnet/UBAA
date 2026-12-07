@@ -35,7 +35,9 @@ extension _BackendStartup on _UbaaAppHostState {
           credentialVault: widget.credentialVault,
           appService: appService,
         ),
-        appService: appService,
+        appService: appService == null
+            ? null
+            : BridgeAppServiceBackend(appService),
       );
       _updateStartup(() {});
     } on Object catch (error, stackTrace) {

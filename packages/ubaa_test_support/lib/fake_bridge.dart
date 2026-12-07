@@ -383,6 +383,9 @@ final class FakeBridgeSessionClient implements BridgeSessionClient {
   Future<void> clearIbuaaTicket() async {}
 
   @override
+  Future<void> reauthenticateIbuaa(String username, String password) async {}
+
+  @override
   Future<String> exportRawDiagnostics() async => '{}';
 
   @override
@@ -428,6 +431,9 @@ final class FakeBridgeSessionClient implements BridgeSessionClient {
     if (remoteCoreData.containsKey(id)) return remoteCoreData[id];
     return _defaultCoreValue(id);
   }
+
+  @override
+  Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) async => null;
 
   @override
   Future<Object?> fetchDynamicSlot(

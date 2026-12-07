@@ -13,6 +13,7 @@ final class AccountSessionScope {
     required this.client,
     required this.store,
     this.autoLoginAllowed = true,
+    this.sharedSnapshot,
   });
 
   final int generation;
@@ -20,6 +21,7 @@ final class AccountSessionScope {
   final BridgeSessionClient client;
   final ResourceStore store;
   final bool autoLoginAllowed;
+  final LocalAccountSnapshot? sharedSnapshot;
 
   StreamSubscription<AppBridgeEvent>? eventSubscription;
   bool _disposed = false;

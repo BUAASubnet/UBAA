@@ -1,6 +1,7 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../../support/mapping.dart' show bridgeMapError, bridgeToConnectionMode;
 
 final class BridgeClassroomService implements ClassroomService {
@@ -17,7 +18,10 @@ final class BridgeClassroomService implements ClassroomService {
         route: bridgeToConnectionMode(result.route.resolvedRoute),
       );
     } on BridgeError catch (error, stack) {
-      Error.throwWithStackTrace(bridgeMapError(error), stack);
+      Error.throwWithStackTrace(
+        UbaaErrorMapper.fromObject(bridgeMapError(error)),
+        stack,
+      );
     }
   }
 

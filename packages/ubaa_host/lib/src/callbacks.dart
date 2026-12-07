@@ -75,9 +75,9 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         businessCacheEpoch:
             _session.accountGeneration + _bindings.businessCacheEpoch,
         localPreferencesRevision: _preferenceRevision,
-        cacheAccountId: localOwner.accountKey.isEmpty
-            ? null
-            : localOwner.accountKey,
+        cacheAccountId: _session.localAccountId?.isNotEmpty == true
+            ? _session.localAccountId
+            : (localOwner.accountKey.isEmpty ? null : localOwner.accountKey),
         canClearBusinessCache: true,
         onReadCacheUsage: _callbackCache.resolveReadCacheUsage(
           (_) => _session.cacheUsage(),

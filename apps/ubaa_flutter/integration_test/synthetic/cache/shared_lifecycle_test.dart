@@ -107,6 +107,14 @@ final class _LocalOnlyLogoutClient implements BridgeSessionClient {
   Future<void> clearIbuaaTicket() => _delegate.clearIbuaaTicket();
 
   @override
+  Future<void> reauthenticateIbuaa(String username, String password) =>
+      _delegate.reauthenticateIbuaa(username, password);
+
+  @override
+  Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) =>
+      _delegate.readLocalDynamicSlot(key);
+
+  @override
   void endLocalSession() => _delegate.endLocalSession();
 
   @override

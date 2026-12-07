@@ -142,11 +142,23 @@ final class AppSession {
         await result.client.dispose();
         return false;
       }
+      final sharedSnapshot = await bindSessionSharedAccountAndIbuaa(
+        client: result.client,
+        store: accounts,
+        account: account,
+        cacheKey: cacheKey,
+        appService: _appService,
+      );
+      if (_disposed) {
+        await result.client.dispose();
+        return false;
+      }
       await _activateOpenedScope(
         account: account,
         client: result.client,
         snapshot: result.snapshot,
         triggerStartupRevalidation: triggerStartupRevalidation,
+        sharedSnapshot: sharedSnapshot,
       );
       return true;
     } on Object {
@@ -163,6 +175,7 @@ final class AppSession {
     required BootstrapData snapshot,
     required bool triggerStartupRevalidation,
     UserSummary? initialProfile,
+    LocalAccountSnapshot? sharedSnapshot,
   }) async {
     await _teardownActiveScope();
     if (_disposed) {
@@ -194,6 +207,7 @@ final class AppSession {
       client: client,
       store: _store,
       autoLoginAllowed: _autoLoginEnabled,
+      sharedSnapshot: sharedSnapshot,
     );
     _activeScope = scope;
     _user.value = mergedUser ?? UserSummary(username: account.username);
@@ -331,12 +345,24 @@ final class AppSession {
           await client.dispose();
           return;
         }
+        final sharedSnapshot = await bindSessionSharedAccountAndIbuaa(
+          client: client,
+          store: _localAccountStore,
+          account: account,
+          cacheKey: cacheKey,
+          appService: _appService,
+        );
+        if (_disposed) {
+          await client.dispose();
+          return;
+        }
         await _activateOpenedScope(
           account: account,
           client: client,
           snapshot: snapshot,
           triggerStartupRevalidation: triggerStartupRevalidation,
           initialProfile: mappedProfile,
+          sharedSnapshot: sharedSnapshot,
         );
       } finally {
         cacheKey.fillRange(0, cacheKey.length, 0);
@@ -360,9 +386,15 @@ final class AppSession {
     if (scope != null) {
       await scope.dispose(
         disposeClient: true,
-        beforeDisposeClient: scope.client.logout,
+        beforeDisposeClient: () => revokeAndLogoutSharedAccount(
+          client: scope.client,
+          store: _localAccountStore,
+          snapshot: scope.sharedSnapshot,
+          appService: _appService,
+        ),
       );
     } else {
+      _appService?.clearAccount();
       _store.resetAll();
       _store.attachClient(null);
     }
@@ -426,40 +458,17 @@ final class AppSession {
   Future<void> _handleL0bCredentialRequest(
     AccountSessionScope scope,
     String requestId,
-  ) async {
-    if (_disposed ||
-        scope.isDisposed ||
-        scope.generation != _accountGeneration) {
-      return;
-    }
-    final vault = _credentialVault;
-    if (!scope.autoLoginAllowed || vault == null || !vault.isAvailable) {
-      scope.client.declineL0bCredential(requestId);
-      return;
-    }
-    try {
-      final saved = await vault.read();
-      if (_disposed ||
-          scope.isDisposed ||
-          scope.generation != _accountGeneration) {
-        return;
-      }
-      if (saved != null &&
-          saved.isUsable &&
-          saved.autoLogin &&
-          saved.username.trim() == scope.account.username.trim()) {
-        scope.client.supplyL0bCredential(requestId, saved.password);
-      } else {
-        scope.client.declineL0bCredential(requestId);
-      }
-    } on Object {
-      if (!_disposed &&
-          !scope.isDisposed &&
-          scope.generation == _accountGeneration) {
-        scope.client.declineL0bCredential(requestId);
-      }
-    }
-  }
+  ) => replyL0bCredentialRequest(
+    client: scope.client,
+    vault: _credentialVault,
+    expectedUsername: scope.account.username,
+    requestId: requestId,
+    autoLoginAllowed: scope.autoLoginAllowed,
+    isCurrent: () =>
+        !_disposed &&
+        !scope.isDisposed &&
+        scope.generation == _accountGeneration,
+  );
 
   Future<void> _handleAccountInvalidated(
     AccountSessionScope scope,
@@ -545,19 +554,11 @@ final class AppSession {
       );
     }
     _autoLoginEnabled = input.autoLogin;
-    if (input.rememberPassword && _credentialVault != null) {
-      await _credentialVault.save(
-        Credential(
-          username: outcome.profile?.username ?? input.username.trim(),
-          password: input.password,
-          autoLogin: input.autoLogin,
-        ),
-      );
-    } else if (!input.rememberPassword && _credentialVault != null) {
-      try {
-        await _credentialVault.clear();
-      } on Object {}
-    }
+    await persistLoginCredentials(
+      vault: _credentialVault,
+      input: input,
+      username: outcome.profile?.username ?? input.username.trim(),
+    );
     if (_disposed) return;
     _needsInteraction.value = null;
     _error.value = null;
@@ -617,14 +618,49 @@ final class AppSession {
   ScannedSigninQr parseSigninScanQr(String raw) =>
       _requireActiveClient().parseSigninScanQr(raw);
 
-  Future<SigninScanHandle> prepareSigninScan() =>
-      _requireActiveClient().prepareSigninScan();
+  Future<SigninScanHandle> prepareSigninScan() {
+    final scope = _activeScope;
+    final client = _requireActiveClient();
+    return prepareSigninScanWithRecovery(
+      client: client,
+      vault: _credentialVault,
+      expectedUsername: scope?.account.username ?? '',
+      autoLoginAllowed: scope?.autoLoginAllowed ?? _autoLoginEnabled,
+    );
+  }
 
-  Future<ActionResult> libbookReserve(LibbookReserveAction action) =>
-      _requireActiveClient().libbookReserve(action);
+  Future<bool> recoverAuthForAgendaSync() async {
+    final scope = _activeScope;
+    if (_disposed || scope == null || scope.isDisposed) return false;
+    try {
+      await _store.refreshCoreSlot(
+        CoreSlotId.campusProfile,
+        userInitiated: false,
+        forceRefresh: true,
+      );
+      return !_disposed &&
+          !scope.isDisposed &&
+          _store.campusProfile.value.issue == null;
+    } on Object {
+      return false;
+    }
+  }
 
-  Future<ActionResult> libbookCancelBooking(LibbookCancelAction action) =>
-      _requireActiveClient().libbookCancelBooking(action);
+  Future<ActionResult> libbookReserve(LibbookReserveAction action) async {
+    final res = await _requireActiveClient().libbookReserve(action);
+    if (res.success) {
+      _store.invalidateDynamicMatching('libbook');
+    }
+    return res;
+  }
+
+  Future<ActionResult> libbookCancelBooking(LibbookCancelAction action) async {
+    final res = await _requireActiveClient().libbookCancelBooking(action);
+    if (res.success) {
+      _store.invalidateDynamicMatching('libbook');
+    }
+    return res;
+  }
 
   Future<ActionResult> libraryLoanRenew(String loanId) async {
     final res = await _requireActiveClient().libraryLoanRenew(loanId);
@@ -632,6 +668,7 @@ final class AppSession {
       unawaited(
         _store.refreshCoreSlot(CoreSlotId.campusMetrics, userInitiated: false),
       );
+      _store.invalidateDynamicMatching('library_loans');
     }
     return res;
   }
@@ -683,17 +720,20 @@ final class AppSession {
   }
 
   Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) async {
-    final validated = validateYgdkSubmitInput(input);
-    final res = await _requireActiveClient().ygdkSubmit(validated);
+    final res = await _requireActiveClient().ygdkSubmit(
+      validateYgdkSubmitInput(input),
+    );
     if (res.success) {
       unawaited(_store.refreshCoreSlot(CoreSlotId.ygdk, userInitiated: false));
+      _store.invalidateDynamicMatching('ygdk');
     }
     return res;
   }
 
   Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) async {
-    final validated = validateCgyySubmitInput(input);
-    final res = await _requireActiveClient().cgyySubmitReservation(validated);
+    final res = await _requireActiveClient().cgyySubmitReservation(
+      validateCgyySubmitInput(input),
+    );
     if (res.success) {
       unawaited(
         _store.refreshCoreSlot(CoreSlotId.cgyyOrders, userInitiated: false),
@@ -725,13 +765,10 @@ final class AppSession {
   Future<ActionResult> hangzhouCgyySubmitReservation(
     HangzhouCgyySubmitInput input,
   ) async {
-    final validated = validateHangzhouCgyySubmitInput(input);
     final res = await _requireActiveClient().hangzhouCgyySubmitReservation(
-      validated,
+      validateHangzhouCgyySubmitInput(input),
     );
-    if (res.success) {
-      _store.invalidateDynamicMatching('hangzhou_cgyy');
-    }
+    if (res.success) _store.invalidateDynamicMatching('hangzhou_cgyy');
     return res;
   }
 
@@ -742,14 +779,11 @@ final class AppSession {
     if (!action.isUsable) {
       throw const BackendException(UbaaErrorCode.invalidInput);
     }
-    final cleanReason = validateHangzhouCgyyCancelReason(reason);
     final res = await _requireActiveClient().hangzhouCgyyCancelOrder(
       orderId: action.orderId,
-      reason: cleanReason,
+      reason: validateHangzhouCgyyCancelReason(reason),
     );
-    if (res.success) {
-      _store.invalidateDynamicMatching('hangzhou_cgyy');
-    }
+    if (res.success) _store.invalidateDynamicMatching('hangzhou_cgyy');
     return res;
   }
 
@@ -782,6 +816,7 @@ final class AppSession {
           userInitiated: false,
         ),
       );
+      _store.invalidateDynamicMatching('spoc');
     }
     return res;
   }
@@ -838,17 +873,7 @@ final class AppSession {
   Future<CacheUsageSummary> cacheUsage() {
     final client = activeClient;
     if (_disposed || client == null) {
-      return Future<CacheUsageSummary>.value(
-        const CacheUsageSummary(
-          accountId: '',
-          entryCount: 0,
-          contentBytes: 0,
-          databaseBytes: 0,
-          reusableBytes: 0,
-          softLimitBytes: 0,
-          hardLimitBytes: 0,
-        ),
-      );
+      return Future<CacheUsageSummary>.value(emptyCacheUsageSummary);
     }
     return client.cacheUsage();
   }

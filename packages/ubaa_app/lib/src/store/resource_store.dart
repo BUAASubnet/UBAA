@@ -37,12 +37,32 @@ final class ResourceStore {
   static const List<CoreSlotId> _homeStartupSlots = <CoreSlotId>[
     CoreSlotId.campusProfile,
     CoreSlotId.scheduleToday,
+    CoreSlotId.scheduleWeeks,
     CoreSlotId.scheduleWeek,
+    CoreSlotId.exams,
     CoreSlotId.spocAssignments,
     CoreSlotId.judgeSummaries,
     CoreSlotId.evaluation,
     CoreSlotId.ygdk,
+    CoreSlotId.bykcChosen,
+    CoreSlotId.cgyyOrders,
     CoreSlotId.signinToday,
+  ];
+
+  static const List<CoreSlotId> _homeLocalHydrationSlots = <CoreSlotId>[
+    CoreSlotId.scheduleTerms,
+    CoreSlotId.scheduleWeeks,
+    CoreSlotId.examTerms,
+    CoreSlotId.exams,
+    CoreSlotId.spocAssignments,
+    CoreSlotId.judgeSummaries,
+    CoreSlotId.evaluation,
+    CoreSlotId.ygdk,
+    CoreSlotId.bykcChosen,
+    CoreSlotId.cgyyOrders,
+    CoreSlotId.signinToday,
+    CoreSlotId.campusMetrics,
+    CoreSlotId.networkUsage,
   ];
 
   static const Set<CoreSlotId> _homeTodoSourceSlots = <CoreSlotId>{
@@ -222,11 +242,13 @@ final class ResourceStore {
     }
   }
 
-  /// 进入首页后触发 1 次核心首页槽位静默重验（不转圈）。
+  /// 进入首页后先从本地 SQLite 回填缓存，再触发核心首页槽位静默重验（不转圈、不闪空）。
   Future<void> revalidateHomeOnStartup() async {
     final client = _client;
     if (_disposed || client == null) return;
     final epoch = _sessionGeneration;
+    await reloadSqliteBackedFromLocalCache(_homeLocalHydrationSlots, true);
+    if (_disposed || epoch != _sessionGeneration) return;
     await Future.wait<void>([
       for (final id in _homeStartupSlots)
         refreshCoreSlot(id, userInitiated: false, forceRefresh: false),
@@ -298,6 +320,7 @@ final class ResourceStore {
 
   Future<void> reloadSqliteBackedFromLocalCache([
     Iterable<CoreSlotId>? targets,
+    bool markStale = false,
   ]) async {
     final client = _client;
     if (_disposed || client == null) return;
@@ -307,7 +330,8 @@ final class ResourceStore {
         .where((id) => id != CoreSlotId.homeTodos && id != CoreSlotId.courseHub)
         .toList(growable: false);
     await Future.wait<void>([
-      for (final id in baseIds) _reloadOneLocalSlot(client, id, epoch),
+      for (final id in baseIds)
+        _reloadOneLocalSlot(client, id, epoch, markStale: markStale),
     ]);
     if (_disposed || epoch != _sessionGeneration) return;
     final shouldUpdateTodos =
@@ -324,8 +348,9 @@ final class ResourceStore {
   Future<void> _reloadOneLocalSlot(
     BridgeSessionClient client,
     CoreSlotId id,
-    int epoch,
-  ) async {
+    int epoch, {
+    bool markStale = false,
+  }) async {
     final slot = _coreSlots[id];
     if (slot == null ||
         slot.isDisposed ||
@@ -341,8 +366,9 @@ final class ResourceStore {
           data == null) {
         return;
       }
-      final at = _now();
-      _applyTypedData(id, slot, data, at, stale: false);
+      final at =
+          (data is FeatureResult ? data.evidence?.fetchedAt : null) ?? _now();
+      _applyTypedData(id, slot, data, at, stale: markStale);
     } on Object {
       // 本地重读异常不覆盖既有有效视图。
     }
@@ -505,11 +531,26 @@ final class ResourceStore {
     ResourceSlot<dynamic> slot, {
     required bool userInitiated,
     required bool forceRefresh,
-  }) {
+  }) async {
     final client = _client;
-    if (_disposed || client == null) return Future<void>.value();
+    if (_disposed || client == null) return;
+    final epoch = _sessionGeneration;
+    if (!forceRefresh &&
+        !slot.value.hasData &&
+        key.backing == ResourceBacking.sqliteBacked) {
+      try {
+        final local = await client.readLocalDynamicSlot(key);
+        if (_disposed || epoch != _sessionGeneration || slot.isDisposed) return;
+        if (local != null && !slot.value.hasData) {
+          _seedDynamicSlot(slot, local);
+        }
+      } on Object {
+        // 本地回填失败时继续在线拉取。
+      }
+    }
+    if (_disposed || epoch != _sessionGeneration || slot.isDisposed) return;
     if (slot is ResourceSlot<FeatureResult>) {
-      return slot.load(
+      await slot.load(
         fetcher: (cancel) async =>
             await client.fetchDynamicSlot(
                   key,
@@ -521,9 +562,10 @@ final class ResourceStore {
         now: _now,
         forceRefresh: forceRefresh,
       );
+      return;
     }
     if (slot is ResourceSlot<BhpanPage>) {
-      return slot.load(
+      await slot.load(
         fetcher: (cancel) async =>
             await client.fetchDynamicSlot(
                   key,
@@ -535,9 +577,10 @@ final class ResourceStore {
         now: _now,
         forceRefresh: forceRefresh,
       );
+      return;
     }
     if (slot is ResourceSlot<List<LibraryLoan>>) {
-      return slot.load(
+      await slot.load(
         fetcher: (cancel) async =>
             await client.fetchDynamicSlot(
                   key,
@@ -549,9 +592,10 @@ final class ResourceStore {
         now: _now,
         forceRefresh: forceRefresh,
       );
+      return;
     }
     if (slot is ResourceSlot<List<PrintDocument>>) {
-      return slot.load(
+      await slot.load(
         fetcher: (cancel) async =>
             await client.fetchDynamicSlot(
                   key,
@@ -564,7 +608,21 @@ final class ResourceStore {
         forceRefresh: forceRefresh,
       );
     }
-    return Future<void>.value();
+  }
+
+  void _seedDynamicSlot(ResourceSlot<dynamic> slot, Object data) {
+    final at = _now();
+    if (slot is ResourceSlot<FeatureResult> && data is FeatureResult) {
+      slot.seed(data, updatedAt: data.evidence?.fetchedAt ?? at, stale: true);
+    } else if (slot is ResourceSlot<BhpanPage> && data is BhpanPage) {
+      slot.seed(data, updatedAt: at, stale: true);
+    } else if (slot is ResourceSlot<List<LibraryLoan>> &&
+        data is List<LibraryLoan>) {
+      slot.seed(data, updatedAt: at, stale: true);
+    } else if (slot is ResourceSlot<List<PrintDocument>> &&
+        data is List<PrintDocument>) {
+      slot.seed(data, updatedAt: at, stale: true);
+    }
   }
 
   /// 仅用当前客户端本地槽位与离线日程重算 `homeTodos`，零网络请求。

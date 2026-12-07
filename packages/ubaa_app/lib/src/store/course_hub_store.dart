@@ -87,25 +87,7 @@ extension CourseHubResourceStore on ResourceStore {
     await _hydrateCourseHubLocal(client, epoch);
     if (isDisposed || epoch != sessionGeneration) return;
 
-    await _resolveCourseHubIdentity(client, epoch);
-    if (isDisposed || epoch != sessionGeneration) return;
-    rebuildCourseHubSnapshot();
-
-    final isGrad = effectiveGraduate == true;
-    if (!isGrad) {
-      await _ensureCourseHubSlot(
-        CoreSlotId.scheduleTerms,
-        forceRefresh: forceRefresh,
-      );
-      if (isDisposed || epoch != sessionGeneration) return;
-    }
-    final selectedTerms = scheduleTerms.value.data?.details
-        .map((d) => d.presentation)
-        .whereType<TermPresentation>()
-        .where((t) => t.selected)
-        .toList(growable: false);
-    final hasUniqueTerm = selectedTerms != null && selectedTerms.length == 1;
-    final tasks = <Future<void>>[
+    final independentTasks = <Future<void>>[
       _ensureCourseHubSlot(CoreSlotId.spocCourses, forceRefresh: forceRefresh),
       _ensureCourseHubSlot(
         CoreSlotId.spocAssignments,
@@ -115,25 +97,46 @@ extension CourseHubResourceStore on ResourceStore {
         CoreSlotId.judgeSummaries,
         forceRefresh: forceRefresh,
       ),
-      if (!isGrad) ...[
-        if (hasUniqueTerm)
+      if (agendaService != null) refreshCourseHubLocalTodos(agendaService),
+    ];
+
+    await _resolveCourseHubIdentity(client, epoch);
+    if (isDisposed || epoch != sessionGeneration) return;
+    rebuildCourseHubSnapshot();
+
+    final isGrad = effectiveGraduate == true;
+    final academicTasks = <Future<void>>[];
+    if (!isGrad) {
+      await _ensureCourseHubSlot(
+        CoreSlotId.scheduleTerms,
+        forceRefresh: forceRefresh,
+      );
+      if (isDisposed || epoch != sessionGeneration) return;
+      final selectedTerms = scheduleTerms.value.data?.details
+          .map((d) => d.presentation)
+          .whereType<TermPresentation>()
+          .where((t) => t.selected)
+          .toList(growable: false);
+      final hasUniqueTerm = selectedTerms != null && selectedTerms.length == 1;
+      if (hasUniqueTerm) {
+        academicTasks.add(
           _ensureCourseHubSlot(
             CoreSlotId.scheduleWeeks,
             forceRefresh: forceRefresh,
           ),
+        );
+      }
+      academicTasks.addAll([
         _ensureCourseHubSlot(
           CoreSlotId.importedSchedule,
           forceRefresh: forceRefresh,
         ),
         _ensureCourseHubSlot(CoreSlotId.exams, forceRefresh: forceRefresh),
         _ensureCourseHubSlot(CoreSlotId.grades, forceRefresh: forceRefresh),
-      ],
-    ];
-    if (agendaService != null) {
-      tasks.add(refreshCourseHubLocalTodos(agendaService));
+      ]);
     }
     rebuildCourseHubSnapshot();
-    await Future.wait<void>(tasks);
+    await Future.wait<void>([...independentTasks, ...academicTasks]);
     if (isDisposed || epoch != sessionGeneration) return;
     await _loadCourseHubJudgeOverrides(client, epoch);
     if (isDisposed || epoch != sessionGeneration) return;

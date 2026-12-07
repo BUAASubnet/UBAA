@@ -155,6 +155,8 @@ abstract interface class BridgeSessionClient {
 
   Future<void> clearIbuaaTicket();
 
+  Future<void> reauthenticateIbuaa(String username, String password);
+
   Future<String> exportRawDiagnostics();
 
   void endLocalSession();
@@ -213,6 +215,9 @@ abstract interface class BridgeSessionClient {
     bool forceRefresh = false,
     RequestCancellation? cancellation,
   });
+
+  /// 本地只读加载 `SqliteBacked` 动态槽位（用于打开详情/列表页前秒出离线缓存）。
+  Future<Object?> readLocalDynamicSlot(DynamicResourceKey key);
 
   /// 按引用计数键拉取动态槽位。
   Future<Object?> fetchDynamicSlot(

@@ -216,6 +216,10 @@ final class _PausedLocalClient implements BridgeSessionClient {
       inner.releaseRevokedSharedAccountForLogin(scope);
   @override
   Future<void> clearIbuaaTicket() => inner.clearIbuaaTicket();
+
+  @override
+  Future<void> reauthenticateIbuaa(String username, String password) =>
+      inner.reauthenticateIbuaa(username, password);
   @override
   Future<String> exportRawDiagnostics() => inner.exportRawDiagnostics();
   @override
@@ -282,6 +286,10 @@ final class _PausedLocalClient implements BridgeSessionClient {
     forceRefresh: forceRefresh,
     cancellation: cancellation,
   );
+  @override
+  Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) =>
+      inner.readLocalDynamicSlot(key);
+
   @override
   Future<Object?> fetchDynamicSlot(
     DynamicResourceKey key, {

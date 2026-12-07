@@ -62,6 +62,7 @@ void main() {
 
   testWidgets('预约记录滚动续载保留零基请求，刷新从首页重新开始', (tester) async {
     final backend = await _open(tester, state: 'paged');
+    final before = backend.roomReads.length;
     await tapVisible(tester, find.text('我的预约'));
     expect(backend.roomReads.last.page, 0);
     final scroll = find
@@ -77,6 +78,7 @@ void main() {
       maxScrolls: 100,
     );
     final reads = backend.roomReads
+        .skip(before)
         .where((q) => q.view == FeatureQueryView.cgyyOrders)
         .toList();
     expect(reads.map((q) => q.page), [0, 1, 2]);

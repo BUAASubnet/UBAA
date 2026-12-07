@@ -606,8 +606,11 @@ Future<Object?> _fetchCoreScheduleWeek(
 }) async {
   final term = await _resolveCurrentTerm(client);
   if (term == null) return const FeatureResult.empty();
-  final weeksRes = await client.scheduleWeeks(term: term);
-  final weekNum = _pickCurrentWeekNumber(weeksRes.data) ?? 1;
+  final cachedWeeks = await client.readAcademicWeeksCached(term: term);
+  final weeks = (cachedWeeks != null && cachedWeeks.data.isNotEmpty)
+      ? cachedWeeks.data
+      : (await client.scheduleWeeks(term: term)).data;
+  final weekNum = _pickCurrentWeekNumber(weeks) ?? 1;
   final r = await client.scheduleWeek(term: term, week: weekNum);
   return bridgeWeekResult(
     r.data,
@@ -633,10 +636,7 @@ Future<Object?> _fetchCoreAcademicSlot(
         route: bridgeToConnectionMode(r.route.resolvedRoute),
       );
     case CoreSlotId.exams:
-      final terms = (await client.examTerms()).data;
-      final term =
-          terms.where((t) => t.selected).firstOrNull?.itemCode ??
-          terms.firstOrNull?.itemCode;
+      final term = await _resolveCurrentExamTerm(client);
       if (term == null) return const FeatureResult.empty();
       final r = await client.examArrangement(term: term);
       return bridgeExamsResult(
@@ -702,6 +702,19 @@ Future<String?> _currentCachedTermCode(BridgeClient client) async {
   final terms = await client.readAcademicTermsCached();
   return terms?.data.where((t) => t.selected).firstOrNull?.itemCode ??
       terms?.data.firstOrNull?.itemCode;
+}
+
+Future<String?> _resolveCurrentExamTerm(BridgeClient client) async {
+  final examTerms = await client.readExamTermsCached();
+  final cachedExam =
+      examTerms?.data.where((t) => t.selected).firstOrNull?.itemCode ??
+      examTerms?.data.firstOrNull?.itemCode;
+  if (cachedExam != null) return cachedExam;
+  final cachedAcademic = await _currentCachedTermCode(client);
+  if (cachedAcademic != null) return cachedAcademic;
+  final terms = (await client.examTerms()).data;
+  return terms.where((t) => t.selected).firstOrNull?.itemCode ??
+      terms.firstOrNull?.itemCode;
 }
 
 Future<String?> _resolveCurrentTerm(BridgeClient client) async {
@@ -798,7 +811,8 @@ Future<Object?> _readLocalExams(
   final terms = await client.readExamTermsCached();
   final term =
       terms?.data.where((t) => t.selected).firstOrNull?.itemCode ??
-      terms?.data.firstOrNull?.itemCode;
+      terms?.data.firstOrNull?.itemCode ??
+      await _currentCachedTermCode(client);
   if (term == null) return null;
   final r = await client.readAcademicExamsCached(term: term);
   if (r == null) return null;

@@ -124,10 +124,14 @@ final class LiveAgendaBackend
       var polling = true;
       Timer? pollTimer;
       if (onPhase != null) {
+        onPhase(AgendaSyncPhase.connecting);
         pollTimer = Timer.periodic(const Duration(milliseconds: 80), (_) {
-          if (!polling) return;
+          if (!polling || !identical(store, _handle)) return;
           try {
-            onPhase(_mapSyncPhase(handle.phase()));
+            final current = handle.phase();
+            if (current != BridgeAgendaSyncPhase.idle) {
+              onPhase(_mapSyncPhase(current));
+            }
           } on Object {
             polling = false;
           }

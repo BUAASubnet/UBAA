@@ -1,6 +1,7 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../../bridge_exceptions.dart';
 import '../../support/mapping.dart' show bridgeMapError, bridgeToConnectionMode;
 
@@ -12,7 +13,10 @@ final class BridgeSpocFilesService implements SpocFilesService {
     try {
       return await call();
     } on BridgeError catch (error, stack) {
-      Error.throwWithStackTrace(bridgeMapError(error), stack);
+      Error.throwWithStackTrace(
+        UbaaErrorMapper.fromObject(bridgeMapError(error)),
+        stack,
+      );
     }
   }
 

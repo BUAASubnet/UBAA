@@ -18,9 +18,14 @@ Future<CampusAccountSnapshot> bridgeReadCachedCampusAccount(
     }
   }
 
-  final profile = await readSection(BridgeCampusCacheQuery.profile);
-  final metrics = await readSection(BridgeCampusCacheQuery.metrics);
-  final network = await readSection(BridgeCampusCacheQuery.networkUsage);
+  final results = await Future.wait<BridgeCachedCampusSection?>([
+    readSection(BridgeCampusCacheQuery.profile),
+    readSection(BridgeCampusCacheQuery.metrics),
+    readSection(BridgeCampusCacheQuery.networkUsage),
+  ]);
+  final profile = results[0];
+  final metrics = results[1];
+  final network = results[2];
   return CampusAccountSnapshot(
     identity: profile?.data.profile == null
         ? null

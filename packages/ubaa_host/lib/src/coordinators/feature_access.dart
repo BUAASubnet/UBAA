@@ -178,12 +178,8 @@ final class HostFeatureAccess {
           _guardWrite(() => _session.fetchSigninQr(courseId, offset)),
       checkStatus: (courseId) =>
           _guardWrite(() => _session.checkSigninSigned(courseId)),
-      scan: (target, confirmMismatch) async {
-        try {
-          owner.checkCurrent();
-        } on BackendException catch (error) {
-          throw UbaaErrorMapper.fromException(error);
-        }
+      scan: (target, confirmMismatch) => _guardWrite(() async {
+        owner.checkCurrent();
         final handle = await _session.prepareSigninScan();
         try {
           final qrRaw = await scanSigninQr();
@@ -193,23 +189,34 @@ final class HostFeatureAccess {
             return false;
           }
           final result = await handle.commit(qrRaw);
-          if (result.success) {
+          if (!result.success) {
+            final msg = result.message.trim();
+            throw UiError(
+              code: UbaaErrorCode.businessRejected,
+              title: '扫码签到失败',
+              message: msg.isNotEmpty ? msg : '扫码签到未完成',
+              retryable: false,
+            );
+          }
+          try {
             await _session.store.refreshCoreSlot(
               CoreSlotId.signinToday,
               userInitiated: false,
             );
+          } on Object {
+            // 签到已提交成功，后置刷新失败不改判为签到失败。
           }
-          return result.success;
+          return true;
         } finally {
           handle.cancel();
         }
-      },
+      }),
       saveQr: canSave
-          ? (png, name) async {
+          ? (png, name) => _guardWrite(() async {
               owner.checkCurrent();
               final result = await saver.save(png, name: name);
               return result == GalleryImageSaveResult.saved;
-            }
+            })
           : null,
     );
     _cache.signin = (key: key, value: value);
@@ -276,7 +283,7 @@ final class HostFeatureAccess {
         () => _session.fetchCgyyPurposes(forceRefresh: forceRefresh),
       ),
       hangzhou: HangzhouCgyyShellCallbacks(
-        loadCaptcha: _session.hangzhouCgyyCaptcha,
+        loadCaptcha: () => _guardWrite(_session.hangzhouCgyyCaptcha),
         submit: (input) =>
             _guardWrite(() => _session.hangzhouCgyySubmitReservation(input)),
         cancel: (action, reason) => _guardWrite(
@@ -493,7 +500,8 @@ final class HostFeatureAccess {
     canSave: true,
     loadTerms: _loadScheduleTerms,
     loadWeeks: _loadScheduleWeeks,
-    onSave: (termCode) => _session.importScheduleTerm(termCode),
+    onSave: (termCode) =>
+        _guardWrite(() => _session.importScheduleTerm(termCode)),
     onCancelImport: (_) {},
   );
 
@@ -591,8 +599,12 @@ final class HostFeatureAccess {
       return cached.service;
     }
     if (cached != null) unawaited(cached.service.dispose());
-    final service = AgendaService(backend);
+    final service = AgendaService(
+      backend,
+      syncDebounce: const Duration(seconds: 3),
+    );
     service.onFailure = (_, _) {};
+    service.onRecoverAuth = (_, _, _) => _session.recoverAuthForAgendaSync();
     _agendaCache = (
       backend: backend,
       accountKey: agendaAccountId,
@@ -648,15 +660,16 @@ final class HostFeatureAccess {
   }
 
   AgendaAccess _agendaAccess(LocalDataOwnerScope owner) {
-    final service = _resolveAgendaService(owner);
+    _resolveAgendaService(owner);
     return _cache.resolveAgendaAccess(
       liveState: _agendaLiveState,
       onChanged: _bindings.notifyAgendaChanged,
       prepareSync: (action, now) {
-        if (service == null) {
+        final current = _agendaState.value.service ?? _agendaCache?.service;
+        if (current == null) {
           throw const AgendaException(AgendaFailure.inactive);
         }
-        return service.prepareSync(action, now);
+        return current.prepareSync(action, now);
       },
       ensureSchedule: _bindings.ensureAgendaSchedule,
       saver: _inputs().agendaFileSaver,
@@ -858,6 +871,7 @@ final class HostFeatureAccess {
   ShellReadInputs get shellReads => ShellReadInputs(
     snapshots: _bindings.initialSnapshots,
     snapshotListenables: _bindings.snapshotListenables,
+    agendaEpoch: _agendaState.value.revision,
     onRefresh: _bindings.refreshHome,
     onRetryFeature: _bindings.onRetryFeature,
     onFeatureQuery: _cache.resolveFeatureQuery(_bindings.onFeatureQuery),

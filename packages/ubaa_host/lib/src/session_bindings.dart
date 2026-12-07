@@ -194,7 +194,11 @@ final class HostSessionBindings {
       _store.signinToday.value,
     ];
     DateTime? latest;
-    for (final slot in slots) {
+    for (final slot in [
+      ...slots,
+      _store.exams.value,
+      _store.scheduleWeeks.value,
+    ]) {
       final t = slot.updatedAt;
       if (t != null && (latest == null || t.isAfter(latest))) {
         latest = t;

@@ -38,12 +38,14 @@ void main() {
                 .canClearBusinessCache,
       );
       var shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
-      expect(shell.cache.cacheAccountId, 'synthetic');
+      expect(shell.cache.cacheAccountId, account.account!.id);
       expect(shell.cache.canClearBusinessCache, isTrue);
-      final usage = await shell.cache.onReadCacheUsage!(account.account!.id);
-      expect(usage.accountId, account.account!.id);
+      final usage = await shell.cache.onReadCacheUsage!(
+        shell.cache.cacheAccountId!,
+      );
+      expect(usage.accountId, shell.cache.cacheAccountId);
       final outcome = await shell.cache.onClearBusinessCache!(
-        account.account!.id,
+        shell.cache.cacheAccountId!,
       );
       expect(outcome.compacted, isTrue);
       await tester.pumpAndSettle();

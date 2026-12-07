@@ -15,6 +15,7 @@ import 'features/cgyy/projection.dart';
 import 'features/spoc/classroom.dart';
 import 'features/spoc/files.dart';
 import 'home/agenda_projection.dart';
+import 'live_bridge_dynamic_local.dart';
 import 'live_bridge_dynamic_reads.dart';
 import 'live_bridge_mappers.dart';
 import 'live_bridge_reads.dart';
@@ -201,6 +202,9 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
   Future<void> dispose() async {
     await _agendaBackend?.deactivate();
     await _client.dispose();
+    final shared = _sharedAccount;
+    _sharedAccount = null;
+    shared?.dispose();
   }
 
   @override
@@ -232,12 +236,20 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
   Future<void> bindSharedAccount(
     BridgeSharedAccount scope, {
     String? expectedUsername,
-  }) {
-    _sharedAccount = scope;
-    return _client.bindSharedAccount(
-      scope: scope,
-      expectedDiagnosticsUsername: expectedUsername,
-    );
+  }) async {
+    try {
+      await _client.bindSharedAccount(
+        scope: scope,
+        expectedDiagnosticsUsername: expectedUsername,
+      );
+      final previous = _sharedAccount;
+      _sharedAccount = scope;
+      if (previous != null && !identical(previous, scope)) {
+        previous.dispose();
+      }
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
   }
 
   @override
@@ -254,6 +266,15 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
 
   @override
   Future<void> clearIbuaaTicket() => _client.clearIbuaaTicket();
+
+  @override
+  Future<void> reauthenticateIbuaa(String username, String password) async {
+    try {
+      await _client.reauthenticateIbuaa(username: username, password: password);
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
 
   @override
   Future<String> exportRawDiagnostics() => _client.exportRawDiagnostics();
@@ -317,6 +338,19 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
   }
 
   @override
+  Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) async {
+    try {
+      return await readLiveLocalDynamicSlot(
+        _client,
+        key,
+        accountId: accountId ?? '',
+      );
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
+
+  @override
   Future<Object?> fetchDynamicSlot(
     DynamicResourceKey key, {
     bool forceRefresh = false,
@@ -369,11 +403,15 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
 
   @override
   ScannedSigninQr parseSigninScanQr(String raw) {
-    final parsed = BridgeClient.parseSigninScanQr(raw: raw);
-    return ScannedSigninQr(
-      courseId: parsed.courseId,
-      timestamp: parsed.timestamp,
-    );
+    try {
+      final parsed = BridgeClient.parseSigninScanQr(raw: raw);
+      return ScannedSigninQr(
+        courseId: parsed.courseId,
+        timestamp: parsed.timestamp,
+      );
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
   }
 
   @override

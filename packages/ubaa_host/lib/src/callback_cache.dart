@@ -38,6 +38,10 @@ class HostCallbackCache {
   ExamDetailAccess? exam;
   ({
     ValueListenable<AgendaLiveState> liveState,
+    AgendaService? service,
+    AgendaFailure? failure,
+    String term,
+    int revision,
     bool hasEnsure,
     AgendaFileSaver saver,
     AgendaAccess value,
@@ -143,14 +147,18 @@ class HostCallbackCache {
     required AgendaFileSaver saver,
   }) {
     final hasEnsure = ensureSchedule != null;
+    final live = liveState.value;
     final cached = agenda;
     if (cached != null &&
         identical(cached.liveState, liveState) &&
+        identical(cached.service, live.service) &&
+        cached.failure == live.failure &&
+        cached.term == live.term &&
+        cached.revision == live.revision &&
         cached.hasEnsure == hasEnsure &&
         identical(cached.saver, saver)) {
       return cached.value;
     }
-    final live = liveState.value;
     final value = AgendaAccess(
       service: live.service,
       failure: live.failure,
@@ -171,6 +179,10 @@ class HostCallbackCache {
     );
     agenda = (
       liveState: liveState,
+      service: live.service,
+      failure: live.failure,
+      term: live.term,
+      revision: live.revision,
       hasEnsure: hasEnsure,
       saver: saver,
       value: value,

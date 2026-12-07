@@ -4,8 +4,20 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/shared_accounts.dart';
 
+import '../bridge/bridge_adapter.dart';
+import '../bridge/bridge_exceptions.dart';
 import '../bridge/support/mapping.dart';
 import '../controller/error_mapper.dart';
+
+const CacheUsageSummary emptyCacheUsageSummary = CacheUsageSummary(
+  accountId: '',
+  entryCount: 0,
+  contentBytes: 0,
+  databaseBytes: 0,
+  reusableBytes: 0,
+  softLimitBytes: 0,
+  hardLimitBytes: 0,
+);
 
 UiError resolveLoginFailureUiError(BridgeLoginOutcome outcome) {
   final err = outcome.routes
@@ -92,4 +104,141 @@ UserSummary? mergeSessionUserSummary({
     profileRoute: override?.profileRoute ?? base?.profileRoute,
     profileNotice: override?.profileNotice ?? base?.profileNotice,
   );
+}
+
+/// 绑定共享账号代次守卫、AppService 账号上下文与 iBUAA 原生会话票据密钥。
+Future<LocalAccountSnapshot?> bindSessionSharedAccountAndIbuaa({
+  required BridgeSessionClient client,
+  required LocalAccountStore? store,
+  required LocalAccount account,
+  required List<int> cacheKey,
+  BridgeAppService? appService,
+}) async {
+  LocalAccountSnapshot? capturedSnapshot;
+  if (store is SecureLocalAccountStore) {
+    try {
+      final snapshot = await store.capture();
+      if (snapshot != null && snapshot.state.account?.id == account.id) {
+        final binding = await store.bindSnapshot(
+          snapshot,
+          requireRestore: false,
+        );
+        final native = await BridgeSharedAccount.capture(
+          directory: binding.directory,
+          generation: BigInt.from(binding.generation),
+          retainSession: binding.snapshot.state.canRestore,
+        );
+        var adopted = false;
+        try {
+          await client.bindSharedAccount(
+            native,
+            expectedUsername: account.username,
+          );
+          adopted = true;
+          appService?.bindAccount(
+            scope: native,
+            expectedUsername: account.username,
+          );
+          capturedSnapshot = snapshot;
+        } finally {
+          if (!adopted) native.dispose();
+        }
+      }
+    } on Object {
+      // 测试假客户端或无共享目录场景降级，不阻断正常打开。
+    }
+  }
+  final keyCopy = Uint8List.fromList(cacheKey);
+  try {
+    await client.bindIbuaaTicketKey(accountId: account.username, key: keyCopy);
+  } on Object {
+    // 票据绑定失败不阻断冷启动，扫码时会走原生重认证兜底。
+  } finally {
+    keyCopy.fillRange(0, keyCopy.length, 0);
+  }
+  return capturedSnapshot;
+}
+
+/// 退出前撤销共享账号代次并在必要时向 Core 传入撤销守卫。
+Future<void> revokeAndLogoutSharedAccount({
+  required BridgeSessionClient client,
+  required LocalAccountStore? store,
+  required LocalAccountSnapshot? snapshot,
+  BridgeAppService? appService,
+}) async {
+  appService?.clearAccount();
+  BridgeSharedAccount? revokedScope;
+  if (store is SecureLocalAccountStore && snapshot != null) {
+    try {
+      final revoked = await store.revokeBinding(snapshot);
+      revokedScope = await BridgeSharedAccount.capture(
+        directory: revoked.directory,
+        generation: BigInt.from(revoked.generation),
+        retainSession: false,
+      );
+    } on Object {
+      revokedScope = null;
+    }
+  }
+  try {
+    await client.logout(sharedScope: revokedScope);
+  } finally {
+    revokedScope?.dispose();
+  }
+}
+
+/// 准备扫码签到；若冷启后缺少 iBUAA 原生会话，尝试用已保存凭据静默重认证后重试一次。
+Future<SigninScanHandle> prepareSigninScanWithRecovery({
+  required BridgeSessionClient client,
+  required CredentialVault? vault,
+  required String expectedUsername,
+  required bool autoLoginAllowed,
+}) async {
+  try {
+    return await client.prepareSigninScan();
+  } on BackendException catch (error) {
+    if (!(error.diagnostic?.isIbuaaNativeSessionUnavailable ?? false) ||
+        !autoLoginAllowed ||
+        vault == null ||
+        !vault.isAvailable) {
+      rethrow;
+    }
+    final saved = await vault.read();
+    if (saved == null ||
+        saved.password.isEmpty ||
+        saved.username.trim().toLowerCase() !=
+            expectedUsername.trim().toLowerCase()) {
+      rethrow;
+    }
+    await client.reauthenticateIbuaa(saved.username, saved.password);
+    return client.prepareSigninScan();
+  }
+}
+
+Future<void> replyL0bCredentialRequest({
+  required BridgeSessionClient client,
+  required CredentialVault? vault,
+  required String expectedUsername,
+  required String requestId,
+  required bool autoLoginAllowed,
+  required bool Function() isCurrent,
+}) async {
+  if (!autoLoginAllowed || vault == null || !vault.isAvailable) {
+    client.declineL0bCredential(requestId);
+    return;
+  }
+  try {
+    final saved = await vault.read();
+    if (!isCurrent()) return;
+    if (saved != null &&
+        saved.isUsable &&
+        saved.autoLogin &&
+        saved.username.trim() == expectedUsername.trim()) {
+      client.supplyL0bCredential(requestId, saved.password);
+    } else {
+      client.declineL0bCredential(requestId);
+    }
+  } on Object {
+    if (isCurrent()) client.declineL0bCredential(requestId);
+  }
 }

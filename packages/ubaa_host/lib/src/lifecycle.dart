@@ -225,7 +225,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   void _installBridge(
     BridgeAdapter adapter, {
     AppSession Function()? createSession,
-    dynamic appService,
+    AppBootstrapBackend? appService,
   }) {
     _installPreferenceStores();
     _networkChanges =
@@ -317,20 +317,33 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     }
   }
 
-  void _installCoordinators({dynamic appService}) {
+  void _installCoordinators({AppBootstrapBackend? appService}) {
     _feedback = HostHomeFeedback(
       session: _session,
       messengerKey: _messengerKey,
       navigatorKey: _navigatorKey,
       isDisposed: () => _disposed,
     );
+    _popups = HostAppServicePopups(
+      preferences: _preferences,
+      navigatorKey: _navigatorKey,
+      messengerKey: _messengerKey,
+      openExternalUrl: (url) => widget.openExternalUrl(url),
+      lifecycle: (
+        isDisposed: () => _disposed,
+        isBackgrounded: () => _wasBackgrounded,
+      ),
+      onChanged: () => _updateStartup(() {}),
+      appService: appService,
+    );
     _appSync = HostAppServiceSync(
       preferences: _preferences,
       navigatorKey: _navigatorKey,
-      materialRecovery: widget.materialRecovery,
       isDisposed: () => _disposed,
       isBackgrounded: () => _wasBackgrounded,
       onChanged: () => _updateStartup(() {}),
+      onRefreshBootstrap: ({required force}) =>
+          _popups?.refresh(force: force) ?? Future<void>.value(),
       appService: appService,
     );
     _login = HostLoginPresenter(
@@ -344,14 +357,6 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
           (widget.appInformation ?? SystemAppInformation()).open(link),
       appServiceAvailable: () => _appSync!.appServiceAvailable,
       readDiagnostics: _diagnostics.exportText,
-    );
-    _popups = HostAppServicePopups(
-      preferences: _preferences,
-      messengerKey: _messengerKey,
-      openExternalUrl: (url) => widget.openExternalUrl(url),
-      isDisposed: () => _disposed,
-      isBackgrounded: () => _wasBackgrounded,
-      appService: appService,
     );
     _syncAccountScopeControls();
     _callbackCache.reset();
@@ -439,6 +444,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _wasBackgrounded = false;
       if (_readySession == null) return;
       _listenNetworkChanges();
+      unawaited(_popups?.refresh(force: false) ?? Future<void>.value());
       _popups?.sync();
       _syncLocalPreferences();
       unawaited(_appSync?.attempt(force: false) ?? Future<void>.value());

@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:ubaa_app/app_service_host.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
@@ -16,13 +17,14 @@ final class HostAppServiceSync {
     required bool Function() isDisposed,
     required bool Function() isBackgrounded,
     required VoidCallback onChanged,
-    MaterialTransactionRecovery? materialRecovery,
-    dynamic appService,
+    Future<void> Function({required bool force})? onRefreshBootstrap,
+    AppBootstrapBackend? appService,
   }) : _preferences = preferences,
        _navigatorKey = navigatorKey,
        _isDisposed = isDisposed,
        _isBackgrounded = isBackgrounded,
        _onChanged = onChanged,
+       _onRefreshBootstrap = onRefreshBootstrap,
        _appService = appService;
 
   static const _interval = Duration(minutes: 30);
@@ -32,7 +34,8 @@ final class HostAppServiceSync {
   final bool Function() _isDisposed;
   final bool Function() _isBackgrounded;
   final VoidCallback _onChanged;
-  final dynamic _appService;
+  final Future<void> Function({required bool force})? _onRefreshBootstrap;
+  final AppBootstrapBackend? _appService;
 
   Timer? _timer;
   bool _busy = false;
@@ -53,7 +56,7 @@ final class HostAppServiceSync {
     if (_isDisposed() || _busy || _appService == null) return;
     _busy = true;
     try {
-      await (_appService as dynamic).upload(force: force, budgetMillis: 2000);
+      await _appService.uploadAppService(force: force);
     } on Object {
       // 统计服务失败不影响启动、前台恢复或业务输出。
     } finally {
@@ -76,6 +79,7 @@ final class HostAppServiceSync {
     if (accepted == version) {
       _allowPrivacy();
       unawaited(attempt(force: true));
+      unawaited(_onRefreshBootstrap?.call(force: true) ?? Future<void>.value());
       await onReady(privacyAccepted: true);
       return;
     }
@@ -98,9 +102,12 @@ final class HostAppServiceSync {
   }
 
   void _allowPrivacy() {
-    try {
-      (_appService as dynamic)?.allowHostPrivacy();
-    } on Object {}
+    final service = _appService;
+    if (service is HostPrivacyAppServiceBackend) {
+      try {
+        (service as HostPrivacyAppServiceBackend).allowHostPrivacy();
+      } on Object {}
+    }
     _privacyAccepted = true;
     _onChanged();
   }
@@ -113,11 +120,12 @@ final class HostAppServiceSync {
     );
     if (_isDisposed()) return;
     try {
-      await (_appService as dynamic)?.agree();
+      await _appService?.agreeAppService();
     } on Object {}
     if (_isDisposed()) return;
     _allowPrivacy();
     unawaited(attempt(force: true));
+    unawaited(_onRefreshBootstrap?.call(force: true) ?? Future<void>.value());
   }
 
   void dispose() {
