@@ -188,11 +188,7 @@ class UiFormScaffold extends StatelessWidget {
       );
     }
     return Scaffold(
-      appBar: AppBar(
-        title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
-        centerTitle: false,
-        leading: BackButton(onPressed: close),
-      ),
+      appBar: _buildCompactAppBar(close),
       body: SafeArea(
         top: false,
         bottom: false,
@@ -243,6 +239,13 @@ class UiFormScaffold extends StatelessWidget {
       ),
     );
   }
+
+  AppBar _buildCompactAppBar(VoidCallback close) => AppBar(
+    title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+    centerTitle: false,
+    titleSpacing: 4,
+    leading: BackButton(onPressed: close),
+  );
 }
 
 /// 表单里的分组：小标题加字段，不加底色，分组之间靠留白区分。

@@ -237,6 +237,7 @@ class _BhpanSharesPageState extends State<BhpanSharesPage> {
     }
     return Scaffold(
       appBar: AppBar(
+        titleSpacing: 4,
         title: Text(
           widget.item == null ? '分享管理' : '「${widget.item!.name}」的分享',
           maxLines: 1,

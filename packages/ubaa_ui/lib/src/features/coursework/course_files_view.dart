@@ -236,16 +236,13 @@ class _CourseFilesViewState extends State<CourseFilesView> {
     }
     return Scaffold(
       appBar: AppBar(
-        // 与应用内其它下钻页保持一致：同一枚返回箭头、同样的标题间距和字号。
+        // 与应用内其它下钻页保持一致：同一枚返回箭头、同样的标题间距。
         leading: IconButton(
           tooltip: '返回',
           onPressed: () => Navigator.of(context).maybePop(),
           icon: const Icon(Icons.arrow_back),
         ),
         titleSpacing: 4,
-        titleTextStyle: theme.appBarTheme.titleTextStyle?.copyWith(
-          fontSize: 20,
-        ),
         title: const Text('课程文件'),
         actions: [
           IconButton(

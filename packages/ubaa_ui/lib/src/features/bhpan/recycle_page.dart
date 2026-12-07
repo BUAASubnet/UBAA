@@ -254,7 +254,7 @@ class _BhpanRecyclePageState extends State<BhpanRecyclePage> {
       );
     }
     return Scaffold(
-      appBar: AppBar(title: const Text('回收站')),
+      appBar: AppBar(titleSpacing: 4, title: const Text('回收站')),
       body: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

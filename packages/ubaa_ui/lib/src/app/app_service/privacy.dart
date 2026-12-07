@@ -293,7 +293,7 @@ class PrivacyPolicyPage extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(policy.title)),
+      appBar: AppBar(titleSpacing: 4, title: Text(policy.title)),
       body: SelectionArea(
         child: ListView(
           key: const ValueKey('privacy-policy-body'),

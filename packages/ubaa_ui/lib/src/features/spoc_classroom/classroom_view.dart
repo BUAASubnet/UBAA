@@ -72,9 +72,6 @@ class _ClassroomViewState extends State<ClassroomView> {
           icon: const Icon(Icons.arrow_back),
         ),
         titleSpacing: 4,
-        titleTextStyle: theme.appBarTheme.titleTextStyle?.copyWith(
-          fontSize: 20,
-        ),
         title: const Text('课堂'),
         actions: [
           IconButton(

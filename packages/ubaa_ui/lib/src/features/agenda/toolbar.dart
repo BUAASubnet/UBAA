@@ -7,7 +7,7 @@ extension _AgendaToolbar on AgendaViewState {
       (includeCompleted ? 0 : 1) +
       (includeHidden ? 1 : 0);
 
-  /// 与外壳标题栏同高、同左边线和同字号，切换到日程时标题不跳动。
+  /// 与外壳标题栏同高、同左边线和同字号，用月份/范围切换替代重复的“日程”字样。
   Widget _buildToolbar({required bool wide}) {
     final width = MediaQuery.sizeOf(context).width;
     return Padding(
@@ -18,18 +18,10 @@ extension _AgendaToolbar on AgendaViewState {
         0,
       ),
       child: SizedBox(
-        height: width >= 600 ? 72 : 64,
+        height: UbaaTheme.appBarHeight(width >= 600),
         child: Row(
           children: [
-            Expanded(
-              child: Semantics(
-                header: true,
-                child: Text(
-                  '日程',
-                  style: Theme.of(context).appBarTheme.titleTextStyle,
-                ),
-              ),
-            ),
+            Expanded(child: _buildPeriodTitle(Theme.of(context))),
             // 与外壳标题栏同一“更新中”状态，首次读取也在这里显示；
             // 下拉期间已有下拉指示器，不重复显示。
             UiSyncStatus(busy: loading && !pulling),
@@ -113,6 +105,45 @@ extension _AgendaToolbar on AgendaViewState {
     );
   }
 
+  Widget _buildPeriodTitle(ThemeData theme) {
+    final periodTitle = customRange
+        ? rangeLabel
+        : '${focusDate.year == agendaDay(now).year ? '' : '${focusDate.year}年'}${focusDate.month}月';
+    return Align(
+      alignment: Alignment.centerLeft,
+      child: Semantics(
+        header: true,
+        button: true,
+        label: '日程，$periodTitle，选择日期范围',
+        child: InkWell(
+          key: const ValueKey('agenda-range-picker'),
+          borderRadius: BorderRadius.circular(8),
+          onTap: range,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Flexible(
+                  child: Text(
+                    periodTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.appBarTheme.titleTextStyle,
+                  ),
+                ),
+                Icon(
+                  Icons.arrow_drop_down,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   PopupMenuItem<String> _menuItem(
     String value,
     IconData icon,
@@ -133,99 +164,59 @@ extension _AgendaToolbar on AgendaViewState {
     final colors = theme.colorScheme;
     final prev = mode == AgendaViewMode.month ? '上一月' : '上一周';
     final next = mode == AgendaViewMode.month ? '下一月' : '下一周';
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return Row(
       children: [
-        Row(
-          children: [
-            Expanded(
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(8),
-                  onTap: range,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 6,
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Flexible(
-                          child: Text(
-                            customRange
-                                ? rangeLabel
-                                : '${focusDate.year == agendaDay(now).year ? '' : '${focusDate.year}年'}${focusDate.month}月',
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.titleLarge?.copyWith(
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                        ),
-                        Icon(
-                          Icons.arrow_drop_down,
-                          color: colors.onSurfaceVariant,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: prev,
+          onPressed: () => move(-1),
+          icon: const Icon(Icons.chevron_left),
+        ),
+        IconButton(
+          visualDensity: VisualDensity.compact,
+          tooltip: next,
+          onPressed: () => move(1),
+          icon: const Icon(Icons.chevron_right),
+        ),
+        if (!_onToday)
+          IconButton(
+            visualDensity: VisualDensity.compact,
+            tooltip: '回到今天',
+            color: colors.primary,
+            onPressed: () => goDate(agendaDay(now)),
+            icon: const Icon(Icons.today),
+          ),
+        const Spacer(),
+        SegmentedButton<AgendaViewMode>(
+          showSelectedIcon: false,
+          style: ButtonStyle(
+            visualDensity: VisualDensity.compact,
+            padding: const WidgetStatePropertyAll(
+              EdgeInsets.symmetric(horizontal: 6),
             ),
-            // 放在翻页箭头左侧：出现或隐藏时只占用月份那侧的空间，箭头与视图切换不移动。
-            if (!_onToday)
-              IconButton(
-                visualDensity: VisualDensity.compact,
-                tooltip: '回到今天',
-                color: colors.primary,
-                onPressed: () => goDate(agendaDay(now)),
-                icon: const Icon(Icons.today),
-              ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: prev,
-              onPressed: () => move(-1),
-              icon: const Icon(Icons.chevron_left),
+            minimumSize: const WidgetStatePropertyAll(Size(40, 36)),
+            tapTargetSize: MaterialTapTargetSize.padded,
+            textStyle: WidgetStatePropertyAll(theme.textTheme.labelMedium),
+          ),
+          segments: const [
+            ButtonSegment(
+              value: AgendaViewMode.list,
+              label: Text('列表'),
+              tooltip: '列表视图',
             ),
-            IconButton(
-              visualDensity: VisualDensity.compact,
-              tooltip: next,
-              onPressed: () => move(1),
-              icon: const Icon(Icons.chevron_right),
+            ButtonSegment(
+              value: AgendaViewMode.week,
+              label: Text('周'),
+              tooltip: '周视图',
             ),
-            SegmentedButton<AgendaViewMode>(
-              showSelectedIcon: false,
-              style: ButtonStyle(
-                visualDensity: VisualDensity.compact,
-                padding: const WidgetStatePropertyAll(
-                  EdgeInsets.symmetric(horizontal: 6),
-                ),
-                minimumSize: const WidgetStatePropertyAll(Size(40, 36)),
-                tapTargetSize: MaterialTapTargetSize.padded,
-                textStyle: WidgetStatePropertyAll(theme.textTheme.labelMedium),
-              ),
-              segments: const [
-                ButtonSegment(
-                  value: AgendaViewMode.list,
-                  label: Text('列表'),
-                  tooltip: '列表视图',
-                ),
-                ButtonSegment(
-                  value: AgendaViewMode.week,
-                  label: Text('周'),
-                  tooltip: '周视图',
-                ),
-                ButtonSegment(
-                  value: AgendaViewMode.month,
-                  label: Text('月'),
-                  tooltip: '月视图',
-                ),
-              ],
-              selected: {mode},
-              onSelectionChanged: (value) => goMode(value.single),
+            ButtonSegment(
+              value: AgendaViewMode.month,
+              label: Text('月'),
+              tooltip: '月视图',
             ),
           ],
+          selected: {mode},
+          onSelectionChanged: (value) => goMode(value.single),
         ),
       ],
     );

@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_ui/src/app/navigation/content.dart';
+import 'package:ubaa_ui/src/app/navigation/header.dart';
 import 'package:ubaa_ui/src/shared/layout/period_switcher.dart';
 import 'package:ubaa_ui/src/shared/tab_navigation.dart';
 import 'package:ubaa_ui/src/theme.dart';
 
 void main() {
-  test('ThemeData 统一控件 12px 与卡片 16px 圆角规范并配置分段与芯片主题', () {
+  test('ThemeData 统一控件 12px、卡片 16px 与紧凑 56px/20px 顶栏规范', () {
     for (final theme in [UbaaTheme.light(), UbaaTheme.dark()]) {
+      expect(theme.appBarTheme.toolbarHeight, UbaaTheme.appBarHeightCompact);
+      expect(theme.appBarTheme.titleTextStyle?.fontSize, 20);
+      expect(theme.appBarTheme.titleTextStyle?.fontWeight, FontWeight.w600);
       final segShape = theme.segmentedButtonTheme.style?.shape?.resolve({});
       expect(
         segShape,
@@ -123,5 +128,51 @@ void main() {
     await tester.tap(find.text('第1周'));
     await tester.tap(find.byTooltip('下一周'));
     expect((prev, select, next), (1, 1, 1));
+  });
+
+  testWidgets('主壳根页与二级页使用同一紧凑顶栏高度与字号规范', (tester) async {
+    final visiblePage = ValueNotifier<(FeatureSnapshot, String)?>(null);
+    final slots = ValueNotifier<Map<FeatureId, Widget>>(const {});
+    addTearDown(visiblePage.dispose);
+    addTearDown(slots.dispose);
+    final spec = UiShellHeaderSpec(
+      visiblePage: visiblePage,
+      slots: slots,
+      goBack: () {},
+      selectTerm: () {},
+      connectionStatus: null,
+      onReconnect: null,
+      onCompleteLogin: null,
+      syncStatusBuilder: (_, _) => const SizedBox.shrink(),
+      touchRefresh: true,
+    );
+    for (final (wide, atRoot) in [
+      (false, true),
+      (false, false),
+      (true, true),
+      (true, false),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: UbaaTheme.light(),
+          home: Builder(
+            builder: (context) => Scaffold(
+              appBar: spec.build(
+                context,
+                wide: wide,
+                atRoot: atRoot,
+                feature: null,
+                rootTitle: atRoot ? '首页' : '详情',
+                refreshAction: null,
+              ),
+              body: const SizedBox.shrink(),
+            ),
+          ),
+        ),
+      );
+      final appBar = tester.widget<AppBar>(find.byType(AppBar));
+      expect(appBar.toolbarHeight, UbaaTheme.appBarHeight(wide));
+      expect(appBar.titleTextStyle, isNull);
+    }
   });
 }
