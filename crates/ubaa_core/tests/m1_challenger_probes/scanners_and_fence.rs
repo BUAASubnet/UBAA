@@ -8,8 +8,8 @@ use ubaa_core::facade::testing::{
     zero_byte_connect_error,
 };
 use ubaa_core::facade::{
-    CacheCompleteness, CacheInvalidation, CacheKey, CacheLimits, CacheObservation, CachePayload,
-    CacheQuery, CacheScope, CachedCgyyDayInfo, CachedCgyySlotStatus, CachedCgyySpaceAvailability,
+    CacheInvalidation, CacheKey, CacheLimits, CacheObservation, CachePayload, CacheQuery,
+    CacheScope, CachedCgyyDayInfo, CachedCgyySlotStatus, CachedCgyySpaceAvailability,
     ConnectionMode, NetworkState, OfflineRepository,
 };
 
@@ -91,8 +91,7 @@ async fn probe_4_judge_3xx_waits_for_all_4_before_reauth_and_read_fence_blocks_s
                 source_at: 100,
                 attempted_at: 100,
             },
-            CacheCompleteness::Complete,
-            vec![],
+            ubaa_core::facade::CacheWriteMode::ReplaceComplete,
         )
         .unwrap_err();
     assert_eq!(err, ubaa_core::facade::CacheError::Superseded);

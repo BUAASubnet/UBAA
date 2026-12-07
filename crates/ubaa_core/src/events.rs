@@ -21,6 +21,7 @@ pub enum CoreEvent {
     },
     /// 后台自驱扫描器或写后静默刷新产生了新的缓存版本。
     ResourceUpdated {
+        scope_key: Option<String>,
         /// 更新的资源范围键或名称。
         resource: String,
         /// 对应的 `control.mutation_seq` 版本号。

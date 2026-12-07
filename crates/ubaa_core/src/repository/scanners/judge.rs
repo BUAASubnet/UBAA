@@ -1,8 +1,8 @@
 //! 希冀（Judge）自驱扫描器：
 //! - 跨课程严格串行并持有 L2 `SubsystemKind::Judge` 单飞锁（严禁跨课程并发 `select_course`）；
 //! - 同课程内按 `buffer_unordered(4)` 并发详情 GET，使用 `redirect::Policy::none()`；
-//! - 若批次内任一请求返回 3xx 重定向 / `AuthenticationRequired`，先等 4 个并发全部落定，
-//!   再串行清会话、重认证、重新 `select_course` 并串行重试失败项；
+//! - 若批次内任一请求返回 3xx 重定向，先等 4 个并发全部落定，
+//!   再串行重认证、重新 `select_course` 并重试重定向项；401、会话冲突与校园网拦截交由外层恢复；
 //! - 保留三段分级 TTL（15m 活跃未交 / 6h 活跃已settled / 7d 历史），手动全量或单条详情绕过缓存；
 //! - 支持部分失败子作用域合并（保留旧缓存中本次失败课程/作业摘要并记录 `failed_subscopes`）。
 
@@ -11,18 +11,18 @@ use std::time::Instant;
 use crate::auth::tree::{AuthTree, SubsystemKind};
 use crate::cache::{
     CacheCompleteness, CacheObservation, CachePayload, CacheQuery, CacheRecord, CacheScope,
-    ReadFence, SubscopeFailure,
+    CacheWriteMode, ReadFence, SubscopeFailure,
 };
 use crate::domain::{
     Assignment, JudgeAssignmentDetail, JudgeAssignmentSummary, JudgeSubmissionStatus,
 };
-use crate::error::{ErrorCode, Result};
+use crate::error::{ErrorCode, Result, UbaaError};
 use crate::features::judge::{BASE_URL, parse_detail, scan as judge_scan, service, to_summary};
 use crate::ports::HttpRequest;
 use crate::repository::Repository;
 use crate::runtime::ClientRuntime;
 
-use super::BatchEmitter;
+use super::session::ScanSession;
 
 /// 活跃开放作业 TTL：15 分钟。
 pub(crate) const TTL_ACTIVE_OPEN_SECS: i64 = 15 * 60;
@@ -40,6 +40,8 @@ pub(crate) struct JudgeScanOptions {
 #[derive(Clone, Debug)]
 pub(crate) struct JudgeScanOutcome {
     pub(crate) summaries: Vec<JudgeAssignmentSummary>,
+    pub(crate) completeness: CacheCompleteness,
+    pub(crate) failed_subscopes: Vec<SubscopeFailure>,
 }
 
 struct JudgeScanContext<'a> {
@@ -50,7 +52,7 @@ struct JudgeScanContext<'a> {
     now_secs: i64,
 }
 
-/// 根据作业状态与截止时间选择三段分级 TTL（`15m` / `6h` / `7d`），与 `judge_refresh/policy` 严格对齐。
+/// 根据作业状态与截止时间选择三段分级 TTL（`15m` / `6h` / `7d`）。
 #[must_use]
 pub(crate) fn detail_ttl_seconds(
     summary: Option<&JudgeAssignmentSummary>,
@@ -138,9 +140,7 @@ pub(crate) async fn run_judge_scan(
             include_expired: options.include_expired,
         },
     };
-    let existing = repo.read_cache(&summary_scope, now_secs).ok().flatten();
-    let had_local_cache = existing.is_some();
-    let mut emitter = BatchEmitter::new(repo.events(), "judge", had_local_cache);
+    let mut session = ScanSession::new(repo, fence, summary_scope.clone(), "judge", now_secs);
 
     let mut activated = false;
     let courses_read = judge_scan::courses(runtime, &mut activated, options.force_refresh).await;
@@ -167,57 +167,39 @@ pub(crate) async fn run_judge_scan(
             &mut summaries,
             &mut failed_subscopes,
         )
-        .await;
+        .await?;
 
-        let now = Instant::now();
-        if emitter.should_emit_progress(now) && !summaries.is_empty() {
-            let mut partial = summaries.clone();
-            sort_judge_summaries(&mut partial);
-            let _ = repo.publish_or_commit(
-                fence,
-                &summary_scope,
-                CachePayload::JudgeSummaries(partial),
-                CacheObservation {
-                    source_at: now_secs,
-                    attempted_at: now_secs,
-                },
-                CacheCompleteness::Partial,
-                Vec::new(),
-            );
-            if let Ok(seq) = repo.current_mutation_seq() {
-                emitter.on_batch_progress(now, seq);
-            }
+        if !summaries.is_empty() {
+            session.stage_partial(Instant::now(), || {
+                let mut partial = summaries.clone();
+                sort_judge_summaries(&mut partial);
+                Ok(CachePayload::JudgeSummaries(partial))
+            });
         }
     }
 
     sort_judge_summaries(&mut summaries);
 
-    let completeness = if failed_subscopes.is_empty() {
-        CacheCompleteness::Complete
+    let (completeness, mode) = if failed_subscopes.is_empty() {
+        (CacheCompleteness::Complete, CacheWriteMode::ReplaceComplete)
     } else {
-        CacheCompleteness::Partial
+        (
+            CacheCompleteness::Partial,
+            CacheWriteMode::MergeSubscopes(failed_subscopes.clone()),
+        )
     };
+    let published = session.commit_final(CachePayload::JudgeSummaries(summaries.clone()), mode);
 
-    let _ = repo.publish_or_commit(
-        fence,
-        &summary_scope,
-        CachePayload::JudgeSummaries(summaries.clone()),
-        CacheObservation {
-            source_at: now_secs,
-            attempted_at: now_secs,
-        },
-        completeness,
-        failed_subscopes,
-    );
-
-    // 重新读取合并后的权威摘要，确保部分失败时不返回空列表掩盖旧缓存，并维持过滤与排序。
-    let mut final_summaries = match repo.read_cache(&summary_scope, now_secs) {
-        Ok(Some(CacheRecord {
-            payload: CachePayload::JudgeSummaries(merged),
-            ..
-        })) => merged,
-        _ => summaries,
-    };
+    // 部分失败时返回仓储合并后的摘要，并维持过滤与排序。
+    let mut final_summaries = summaries;
+    if published
+        && completeness == CacheCompleteness::Partial
+        && let Some(fence) = fence
+        && let Ok(Some(record)) = repo.read_cache_with_fence(fence, &summary_scope, now_secs)
+        && let CachePayload::JudgeSummaries(merged) = record.payload
+    {
+        final_summaries = merged;
+    }
     if !options.include_expired {
         final_summaries.retain(|item| {
             !item
@@ -228,11 +210,10 @@ pub(crate) async fn run_judge_scan(
     }
     sort_judge_summaries(&mut final_summaries);
 
-    let mutation_seq = repo.current_mutation_seq().unwrap_or(0);
-    emitter.finish(mutation_seq);
-
     Ok(JudgeScanOutcome {
         summaries: final_summaries,
+        completeness,
+        failed_subscopes,
     })
 }
 
@@ -255,19 +236,20 @@ async fn collect_course_judge_summaries(
     cutoff: &str,
     summaries: &mut Vec<JudgeAssignmentSummary>,
     failed_subscopes: &mut Vec<SubscopeFailure>,
-) {
+) -> Result<()> {
     let route = runtime.mode();
     let assignments_read =
         judge_scan::assignments(runtime, course, activated, ctx.options.force_refresh).await;
     let page = match assignments_read.result {
         Ok(page) => page,
+        Err(error) if assignments_read.fatal || is_fatal_scan_error(&error) => return Err(error),
         Err(error) => {
             failed_subscopes.push(SubscopeFailure {
                 scope: course.course_id.clone(),
                 code: format!("{:?}", error.code),
                 message: "课程作业列表读取失败".into(),
             });
-            return;
+            return Ok(());
         }
     };
 
@@ -280,8 +262,13 @@ async fn collect_course_judge_summaries(
                 assignment_id: assignment.assignment_id.clone(),
             },
         };
-        if let Ok(Some(cached)) = ctx.repo.read_cache(&detail_scope, ctx.now_secs)
+        if let Some(fence) = ctx.fence
+            && let Ok(Some(cached)) =
+                ctx.repo
+                    .read_cache_with_fence(fence, &detail_scope, ctx.now_secs)
             && let CachePayload::JudgeDetail(detail) = &cached.payload
+            && detail.course_name == assignment.course_name
+            && detail.title == assignment.title
             && cached_detail_is_fresh(&cached, None, ctx.now_secs, ctx.options.force_refresh)
         {
             if ctx.options.include_expired
@@ -296,11 +283,8 @@ async fn collect_course_judge_summaries(
         to_fetch.push(assignment.clone());
     }
 
-    if to_fetch.is_empty() {
-        return;
-    }
     let batch_results =
-        fetch_course_details_in_chunks(runtime, ctx.auth, &course.course_id, &to_fetch).await;
+        fetch_course_details_in_chunks(runtime, ctx.auth, &course.course_id, &to_fetch).await?;
     for (assignment, detail_res) in batch_results {
         match detail_res {
             Ok(detail) => {
@@ -311,17 +295,20 @@ async fn collect_course_judge_summaries(
                         assignment_id: detail.assignment_id.clone(),
                     },
                 };
-                let _ = ctx.repo.publish_or_commit(
-                    ctx.fence,
-                    &detail_scope,
-                    CachePayload::JudgeDetail(Box::new(detail.clone())),
-                    CacheObservation {
-                        source_at: ctx.now_secs,
-                        attempted_at: ctx.now_secs,
-                    },
-                    CacheCompleteness::Complete,
-                    Vec::new(),
-                );
+                if let Some(fence) = ctx.fence
+                    && let Err(error) = ctx.repo.publish_or_commit(
+                        fence,
+                        &detail_scope,
+                        CachePayload::JudgeDetail(Box::new(detail.clone())),
+                        CacheObservation {
+                            source_at: ctx.now_secs,
+                            attempted_at: ctx.now_secs,
+                        },
+                        CacheWriteMode::ReplaceComplete,
+                    )
+                {
+                    tracing::debug!(%error, "希冀详情缓存未发布");
+                }
                 if ctx.options.include_expired
                     || !detail.start_time.as_deref().is_some_and(|start| {
                         crate::features::judge::started_before_cutoff(start, cutoff)
@@ -339,21 +326,31 @@ async fn collect_course_judge_summaries(
             }
         }
     }
+    Ok(())
 }
 
-/// 每批最多 4 个 `buffer_unordered(4)` 并发详情 GET；任一项遇 3xx / 认证失效时，
+fn is_fatal_scan_error(error: &UbaaError) -> bool {
+    error.code == ErrorCode::AuthenticationRequired
+        || error.is_session_conflict()
+        || error.is_campus_network_required()
+}
+
+/// 每批最多 4 个 `buffer_unordered(4)` 并发详情 GET；任一项遇 3xx 时，
 /// 等待全批 4 项落定后再串行重认证 + `select_course` + 串行重试失败项。
 pub(crate) async fn fetch_course_details_in_chunks(
     runtime: &mut ClientRuntime,
     auth: &AuthTree,
     course_id: &str,
     assignments: &[Assignment],
-) -> Vec<(Assignment, Result<JudgeAssignmentDetail>)> {
+) -> Result<Vec<(Assignment, Result<JudgeAssignmentDetail>)>> {
     let mut all_results = Vec::with_capacity(assignments.len());
 
     for chunk in assignments.chunks(4) {
         if let Err(error) = crate::features::judge::service::select_course(runtime, course_id).await
         {
+            if is_fatal_scan_error(&error) {
+                return Err(error);
+            }
             for assignment in chunk {
                 all_results.push((assignment.clone(), Err(error.clone())));
             }
@@ -377,6 +374,7 @@ pub(crate) async fn fetch_course_details_in_chunks(
 
         let requests = match requests {
             Ok(reqs) => reqs,
+            Err(error) if is_fatal_scan_error(&error) => return Err(error),
             Err(error) => {
                 for assignment in chunk {
                     all_results.push((assignment.clone(), Err(error.clone())));
@@ -388,6 +386,7 @@ pub(crate) async fn fetch_course_details_in_chunks(
         let observed_gen = auth.l1_gate(runtime.mode()).current_gen();
         let responses = match runtime.request_judge_details(requests).await {
             Ok(responses) => responses,
+            Err(error) if is_fatal_scan_error(&error) => return Err(error),
             Err(error) => {
                 for assignment in chunk {
                     all_results.push((assignment.clone(), Err(error.clone())));
@@ -396,15 +395,13 @@ pub(crate) async fn fetch_course_details_in_chunks(
             }
         };
 
-        // 第一阶段：全部 4 个响应均已收回，逐个检查是否存在 3xx 或认证失效。
         let mut parsed = Vec::with_capacity(chunk.len());
-        let mut needs_serial_reauth = false;
+        let mut redirects = Vec::new();
         for (assignment, resp_res) in chunk.iter().zip(responses) {
             let checked = resp_res.and_then(|response| {
                 if (300..400).contains(&response.status) {
-                    return Err(crate::error::UbaaError::authentication_required(
-                        "希冀详情收到 3xx 重定向，等待全批完成后串行重认证",
-                    ));
+                    redirects.push(parsed.len());
+                    return Err(UbaaError::authentication_required("希冀详情收到重定向"));
                 }
                 service::check_judge_response(&response)?;
                 parse_detail(
@@ -415,36 +412,35 @@ pub(crate) async fn fetch_course_details_in_chunks(
                     &assignment.title,
                 )
             });
-            if checked
-                .as_ref()
-                .is_err_and(|err| err.code == ErrorCode::AuthenticationRequired)
+            if let Err(error) = &checked
+                && is_fatal_scan_error(error)
+                && redirects.last() != Some(&parsed.len())
             {
-                needs_serial_reauth = true;
+                return Err(error.clone());
             }
             parsed.push((assignment.clone(), checked));
         }
 
-        // 第二阶段：全批落定后，若任一项返回 3xx/401，串行 L1 重认证 + select_course + 重试。
-        if needs_serial_reauth {
+        if !redirects.is_empty() {
             runtime.set_judge_selected_course(None);
-            let _ = auth.ensure_l1_reauth(runtime, observed_gen).await;
+            auth.ensure_l1_reauth(runtime, observed_gen).await?;
             let mut activated = false;
-            for (assignment, slot) in &mut parsed {
-                if slot
-                    .as_ref()
-                    .is_err_and(|err| err.code == ErrorCode::AuthenticationRequired)
+            for index in redirects {
+                let (assignment, slot) = &mut parsed[index];
+                let retry = judge_scan::detail(runtime, assignment, &mut activated, true).await;
+                if let Err(error) = &retry.result
+                    && (retry.fatal || is_fatal_scan_error(error))
                 {
-                    let retry_read =
-                        judge_scan::detail(runtime, assignment, &mut activated, true).await;
-                    *slot = retry_read.result;
+                    return Err(error.clone());
                 }
+                *slot = retry.result;
             }
         }
 
         all_results.extend(parsed);
     }
 
-    all_results
+    Ok(all_results)
 }
 
 #[cfg(test)]
@@ -552,3 +548,6 @@ mod tests {
         ));
     }
 }
+
+#[cfg(test)]
+mod scan_tests;

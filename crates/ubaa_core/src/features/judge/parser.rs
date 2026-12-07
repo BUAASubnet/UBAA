@@ -542,9 +542,5 @@ pub(super) fn parse_assignment_page(html: &str, course: &Course) -> super::servi
                 || detail.max_score.is_some())
             .then_some(detail)
         });
-    super::service::AssignmentPage {
-        list,
-        detail,
-        source_at: chrono::Utc::now().timestamp(),
-    }
+    super::service::AssignmentPage { list, detail }
 }

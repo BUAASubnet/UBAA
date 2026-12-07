@@ -380,7 +380,7 @@ fn school_client(root: &std::path::Path) -> crate::api::client::BridgeClient {
                 query,
             })
             .unwrap();
-        repository
+        let _ = repository
             .publish(
                 &ticket,
                 payload,

@@ -1,7 +1,9 @@
 //! 评教安全课程投影与调用方固定路线读取入口。
 
+use crate::cache::{CacheQuery, CacheScope};
 use crate::domain::{ConnectionMode, EvaluationCoursesResponse, ReadonlyFeature};
 
+use super::super::OfflineCache;
 use super::super::client::UbaaClient;
 use super::super::types::{CallerPinned, Operation, RoutedResult};
 
@@ -35,5 +37,24 @@ impl UbaaClient {
         self.guard_caller_pinned_route(route)?;
         let result = crate::features::evaluation::get_all(&mut self.runtime_for(route)).await;
         self.finish_caller_pinned(route, result)
+    }
+}
+
+impl OfflineCache {
+    /// 读取明确查询范围的缓存，不获取网络锁或恢复学校写资格。
+    ///
+    /// # Errors
+    /// 参数、账号栅栏或存储错误按本地缓存分类返回。
+    pub fn read_evaluation(
+        &self,
+        route: ConnectionMode,
+    ) -> crate::cache::CacheResult<Option<crate::cache::CacheRecord>> {
+        self.read(
+            &CacheScope {
+                route,
+                query: CacheQuery::EvaluationCurrent,
+            },
+            chrono::Utc::now().timestamp(),
+        )
     }
 }

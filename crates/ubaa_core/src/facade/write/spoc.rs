@@ -56,6 +56,7 @@ impl UbaaClient {
             )
         {
             self.events.emit(crate::events::CoreEvent::ResourceUpdated {
+                scope_key: None,
                 resource: "spoc".to_owned(),
                 mutation_seq,
                 batch_final: true,

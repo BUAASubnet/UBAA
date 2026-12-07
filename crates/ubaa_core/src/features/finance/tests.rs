@@ -550,7 +550,8 @@ fn finance_加密快照跨路线复用且失败保留旧值() {
         total: 1,
     };
     let payload = CachePayload::FinanceIncomes(data);
-    repo.publish(&ticket, payload.clone(), 100, CacheCompleteness::Complete)
+    let _ = repo
+        .publish(&ticket, payload.clone(), 100, CacheCompleteness::Complete)
         .unwrap();
     let cross = CacheScope {
         route: ConnectionMode::WebVpn,

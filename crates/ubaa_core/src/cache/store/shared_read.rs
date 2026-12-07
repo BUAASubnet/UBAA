@@ -147,38 +147,6 @@ pub(super) fn seal_record(
 }
 
 impl OfflineRepository {
-    /// 父查询被跨仓库替代后，按原账号代次读取指定的子查询；不补发任何票据。
-    pub(crate) fn read_after_shared_superseded(
-        &mut self,
-        ticket: &CacheReadTicket,
-        query: &CacheQuery,
-    ) -> CacheResult<Option<CacheRecord>> {
-        let parent_key = self.crypto.index(&(&self.account, &ticket.scope.query))?;
-        let key = self.crypto.index(&(&self.account, query))?;
-        let tx = self.db.transaction().map_err(CacheError::from)?;
-        let control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
-        require_active(&control)?;
-        if ticket.account != self.account
-            || ticket.database_id != control.database_id
-            || ticket.epoch != control.epoch
-            || ticket.generation != control.generation
-            || !self.shared_reads.is_latest(&parent_key, ticket)
-        {
-            return Err(CacheError::Superseded);
-        }
-        let record = load_body(&tx, &key)?
-            .map(|body| self.crypto.open::<CacheRecord>(&body, &key))
-            .transpose()?;
-        if record
-            .as_ref()
-            .is_some_and(|record| record.scope.query != *query || !record.payload.matches(query))
-        {
-            return Err(CacheError::Corrupt);
-        }
-        tx.commit().map_err(CacheError::from)?;
-        Ok(record)
-    }
-
     pub(crate) fn recover_shared_read(
         &mut self,
         ticket: &CacheReadTicket,

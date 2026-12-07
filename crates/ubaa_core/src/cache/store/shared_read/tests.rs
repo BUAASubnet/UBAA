@@ -47,7 +47,8 @@ fn shared_read_second_competition_preserves_previous_content_and_next_ticket() {
     let mut a = dir.open();
     let scope = today();
     let saved = a.begin_read(scope.clone()).unwrap();
-    a.publish(&saved, class("旧缓存"), 100, CacheCompleteness::Complete)
+    let _ = a
+        .publish(&saved, class("旧缓存"), 100, CacheCompleteness::Complete)
         .unwrap();
     let first = a.begin_read(scope.clone()).unwrap();
     let pending = a.begin_read(scope.clone()).unwrap();
@@ -73,7 +74,8 @@ fn shared_read_prefers_newer_complete_even_with_later_request_pending() {
     let scope = today();
     let first = a.begin_read(scope.clone()).unwrap();
     let complete = b.begin_read(scope.clone()).unwrap();
-    b.publish(&complete, class("已更新"), 100, CacheCompleteness::Complete)
+    let _ = b
+        .publish(&complete, class("已更新"), 100, CacheCompleteness::Complete)
         .unwrap();
     let winner = b.begin_read(scope).unwrap();
     let SharedReadRecovery::Reuse(record) = a.recover_shared_read(&first, true).unwrap() else {
@@ -130,7 +132,7 @@ async fn shared_read_rejects_late_result_after_external_clear_and_commit() {
             timeout(limit, reading).await.unwrap().unwrap();
             writer.clear().unwrap();
             let replacement = writer.begin_read(scope.clone()).unwrap();
-            writer
+            let _ = writer
                 .publish(
                     &replacement,
                     class("清理后"),
@@ -162,13 +164,14 @@ fn shared_read_cannot_cross_invalidation_even_after_another_instance_saves() {
     )
     .unwrap();
     let winner = b.begin_read(scope).unwrap();
-    b.publish(
-        &winner,
-        CachePayload::SigninToday(Vec::new()),
-        100,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = b
+        .publish(
+            &winner,
+            CachePayload::SigninToday(Vec::new()),
+            100,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
     assert!(matches!(
         a.recover_shared_read(&old, true),
         Err(CacheError::Superseded)
@@ -181,7 +184,8 @@ fn shared_read_can_retry_after_competing_failure_retains_previous_record() {
     let (mut a, mut b) = (dir.open(), dir.open());
     let scope = today();
     let saved = a.begin_read(scope.clone()).unwrap();
-    a.publish(&saved, class("旧缓存"), 100, CacheCompleteness::Complete)
+    let _ = a
+        .publish(&saved, class("旧缓存"), 100, CacheCompleteness::Complete)
         .unwrap();
     let first = a.begin_read(scope.clone()).unwrap();
     let newer = b.begin_read(scope).unwrap();

@@ -32,30 +32,17 @@ pub(crate) use shared_account::SharedAccountPermit;
 pub use shared_account::{ClientCloseControl, SharedAccountGuard};
 mod diagnostic;
 pub use crate::ports::diagnostics::RawDiagnostics;
-mod judge_refresh;
-mod judge_scan;
-#[path = "client/readonly.rs"]
-mod readonly_client;
-pub use judge_refresh::{
-    JudgeDetailRefresh, JudgeDetailsRead, JudgeDetailsReadBatch, JudgeRefresh, JudgeRefreshBatch,
-    JudgeRefreshOptions,
-};
 mod academic_cache;
 mod bykc_cache;
 mod cgyy_cache;
+#[path = "client/readonly.rs"]
+mod readonly_client;
 pub use bykc_cache::{BykcCacheQuery, BykcReadData};
 pub use cgyy_cache::{CgyyCacheQuery, CgyyReadData, CgyyRefresh};
 mod home_cache;
 mod offline;
 pub use academic_cache::AcademicQuery;
-pub use home_cache::{
-    HomeQuery, HomeReadData, HomeRefresh, SpocDetailScan, SpocDetailScanBatch, SpocScan,
-    SpocScanBatch, SpocScanCancellation,
-};
-pub use judge_scan::{
-    JudgeOnlineOptions, JudgeOnlineProgress, JudgeOnlineScan, JudgeScan, JudgeScanBatch,
-    JudgeScanCancellation, JudgeScanKind,
-};
+pub use home_cache::{HomeQuery, HomeReadData, HomeRefresh};
 pub(super) use offline::begin_refresh_async;
 pub use offline::{CachedRefresh, OfflineCache, OfflineReadError, OfflineRefresh};
 #[path = "read/health_cloud.rs"]
@@ -152,24 +139,20 @@ pub use crate::cache::{
     CACHE_SCHEMA_VERSION, CacheClearReport, CacheCompleteness, CacheError, CacheInvalidation,
     CacheInvalidationReport, CacheKey, CacheLimits, CacheObservation, CachePayload,
     CachePublication, CacheQuery, CacheReadTicket, CacheRecord, CacheRecovery, CacheResult,
-    CacheScope, CacheUsage, CachedBykcChosen, CachedBykcChosenCourse, CachedBykcCourse,
-    CachedBykcCoursePage, CachedBykcSignDisplay, CachedBykcSignWindow, CachedBykcSupplement,
-    CachedCampusItem, CachedCampusMetrics, CachedCgyyDayInfo, CachedCgyyOrder,
-    CachedCgyyOrdersPage, CachedCgyySlotStatus, CachedCgyySpaceAvailability, CachedDisplayProfile,
-    CachedEvaluationCourse, CachedEvaluationCourses, CachedGradeScoreBaseline,
-    CachedGradeScoreEntry, CachedLibBookBooking, CachedLibBookBookingsPage, CachedLibBookSeat,
-    CachedMaskedProfile, CachedSemesterSchedule, CachedSigninClass, CachedYgdkItem,
-    CachedYgdkOverview, CachedYgdkRecord, CachedYgdkRecordsPage, CachedYgdkRecordsSelection,
-    JudgeCourseReview, OfflineRepository, ReadFence, SubscopeFailure,
+    CacheScope, CacheUsage, CacheWriteMode, CachedBykcChosen, CachedBykcChosenCourse,
+    CachedBykcCourse, CachedBykcCoursePage, CachedBykcSignDisplay, CachedBykcSignWindow,
+    CachedBykcSupplement, CachedCampusItem, CachedCampusMetrics, CachedCgyyDayInfo,
+    CachedCgyyOrder, CachedCgyyOrdersPage, CachedCgyySlotStatus, CachedCgyySpaceAvailability,
+    CachedDisplayProfile, CachedEvaluationCourse, CachedEvaluationCourses,
+    CachedGradeScoreBaseline, CachedGradeScoreEntry, CachedLibBookBooking,
+    CachedLibBookBookingsPage, CachedLibBookSeat, CachedMaskedProfile, CachedSemesterSchedule,
+    CachedSigninClass, CachedYgdkItem, CachedYgdkOverview, CachedYgdkRecord, CachedYgdkRecordsPage,
+    CachedYgdkRecordsSelection, CommitOutcome, JudgeCourseReview, OfflineRepository, ReadFence,
+    StorageWatermark, SubscopeFailure,
 };
 
 mod libbook_cache;
 pub use libbook_cache::{LibBookCacheQuery, LibBookReadData, LibBookRefresh};
-
-mod evaluation_cache;
-pub use evaluation_cache::{
-    EvaluationRefresh, EvaluationScan, EvaluationScanBatch, EvaluationScanCancellation,
-};
 
 mod ygdk_cache;
 pub use ygdk_cache::YgdkRecordsRefresh;
@@ -181,9 +164,6 @@ mod profile_cache;
 #[path = "campus/cache.rs"]
 mod campus_cache;
 pub use campus_cache::{CampusCacheQuery, CampusMetricsRead, CampusReadData, CampusRefresh};
-
-mod schedule_import;
-pub use schedule_import::{ScheduleImport, ScheduleImportBatch, ScheduleImportCancellation};
 
 mod agenda;
 pub use crate::agenda::{

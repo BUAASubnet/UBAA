@@ -117,14 +117,8 @@ impl RoutedCliBackend for CommandBackend<'_> {
 
     async fn evaluation_all(&mut self) -> RoutedResult<EvaluationCoursesResponse> {
         current_core!(self, client);
-        if let Some(cache) = &self.cache {
-            return project(
-                client
-                    .refresh_cached_evaluation(cache)
-                    .await
-                    .map(|v| v.result),
-                Some,
-            );
+        if self.cache.is_some() {
+            return client.scan_evaluation().await;
         }
 
         UbaaClient::evaluation_all(&client).await
@@ -624,17 +618,10 @@ impl RoutedCliBackend for CommandBackend<'_> {
 
     async fn spoc_assignments(&mut self) -> RoutedResult<SpocAssignments> {
         current_core!(self, client);
-        if let Some(cache) = &self.cache {
-            return project(
-                client
-                    .refresh_cached_home(cache, core::HomeQuery::SpocAssignments)
-                    .await
-                    .map(|v| v.result),
-                cache::spoc_assignments,
-            );
+        if self.cache.is_some() {
+            return client.scan_spoc(None).await;
         }
-
-        UbaaClient::spoc_assignments(&client).await
+        client.spoc_assignments().await
     }
     async fn spoc_assignments_diagnostics(&mut self) -> RoutedResult<SpocAssignmentsDiagnostics> {
         current_core!(self, client);
@@ -644,22 +631,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
 
     async fn spoc_assignment(&mut self, id: &str) -> RoutedResult<SpocAssignmentDetail> {
         current_core!(self, client);
-        if let Some(cache) = &self.cache {
-            return project(
-                client
-                    .refresh_cached_home(
-                        cache,
-                        core::HomeQuery::SpocDetail {
-                            assignment_id: id.into(),
-                        },
-                    )
-                    .await
-                    .map(|v| v.result),
-                cache::spoc_assignment,
-            );
-        }
-
-        UbaaClient::spoc_assignment(&client, id).await
+        client.spoc_assignment(id).await
     }
 
     async fn judge_assignments(
@@ -667,14 +639,10 @@ impl RoutedCliBackend for CommandBackend<'_> {
         include_expired: bool,
     ) -> RoutedResult<Vec<JudgeAssignmentSummary>> {
         current_core!(self, client);
-        if let Some(cache) = &self.cache {
-            return project(
-                client.refresh_cached_judge(cache, include_expired).await,
-                Some,
-            );
+        if self.cache.is_some() {
+            return client.scan_judge(include_expired, false).await;
         }
-
-        UbaaClient::judge_assignments(&client, include_expired).await
+        client.judge_assignments(include_expired).await
     }
     async fn judge_assignments_diagnostics(
         &mut self,

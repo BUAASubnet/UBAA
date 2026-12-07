@@ -49,7 +49,8 @@ fn detail(id: &str, due: Option<&str>) -> (CacheScope, CachePayload) {
 }
 fn put(repo: &mut OfflineRepository, scope: CacheScope, payload: CachePayload, now: i64) {
     let ticket = repo.begin_read(scope).unwrap();
-    repo.publish(&ticket, payload, now, CacheCompleteness::Complete)
+    let _ = repo
+        .publish(&ticket, payload, now, CacheCompleteness::Complete)
         .unwrap();
 }
 fn bytes(repo: &OfflineRepository) -> u64 {

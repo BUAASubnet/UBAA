@@ -114,7 +114,7 @@ fn 阳光部分结果保留完整范围_未知学期与跨日读取不能冒充�
         save(&cache, route, at + 1, &value(Some(10), 1, 0), false).1,
         CachePublication::Preserved
     );
-    save(&cache, route, at + 2, &value(None, 1, 0), false);
+    let _ = save(&cache, route, at + 2, &value(None, 1, 0), false);
     assert_eq!(
         ygdk::read(&cache, route, at + 2).unwrap().unwrap().scope,
         full
@@ -173,7 +173,7 @@ fn 阳光迟到父票据与写后失效不能重建旧周期或撤销新读取()
         ygdk::publish(&cache, &parent, &value(Some(10), 1, 3), at, at + 2, true),
         Err(CacheError::Superseded)
     ));
-    cache.validate_read(&newer).unwrap();
+    cache.repository(|repo| repo.validate_read(&newer)).unwrap();
     let other = save(
         &cache,
         ConnectionMode::WebVpn,
@@ -189,7 +189,7 @@ fn 阳光迟到父票据与写后失效不能重建旧周期或撤销新读取()
     assert!(ygdk::read(&cache, route, at).unwrap().is_none());
     assert!(cache.read(&other, at).unwrap().is_none());
     assert!(matches!(
-        cache.validate_read(&newer),
+        cache.repository(|repo| repo.validate_read(&newer)),
         Err(CacheError::Superseded)
     ));
     drop(cache);
@@ -209,11 +209,12 @@ fn 阳光未知学期不完整_范围和载荷必须一致() {
     );
     let mismatched = cache.begin(unknown).unwrap();
     assert!(matches!(
-        cache.publish(
+        cache.repository(|repo| repo.publish(
             &mismatched,
             CachePayload::YgdkOverview(value(Some(10), 1, 2)),
-            at
-        ),
+            at,
+            CacheCompleteness::Complete,
+        )),
         Err(CacheError::InvalidInput)
     ));
     let non_monday = CacheScope {

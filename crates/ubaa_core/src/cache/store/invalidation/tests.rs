@@ -38,7 +38,8 @@ fn payload(id: i64) -> CachePayload {
 }
 fn seed(repo: &mut OfflineRepository, route: ConnectionMode, id: i64) {
     let ticket = repo.begin_read(scope(route, id)).unwrap();
-    repo.publish(&ticket, payload(id), 100, CacheCompleteness::Complete)
+    let _ = repo
+        .publish(&ticket, payload(id), 100, CacheCompleteness::Complete)
         .unwrap();
 }
 #[test]
@@ -57,7 +58,8 @@ fn 两条路线读取同一业务缓存且任一路线写后失效同时生效()
         repo.validate_read(&old),
         Err(CacheError::Superseded)
     ));
-    repo.publish(&current, payload(42), 102, CacheCompleteness::Complete)
+    let _ = repo
+        .publish(&current, payload(42), 102, CacheCompleteness::Complete)
         .unwrap();
     assert_eq!(
         repo.read(&scope(ConnectionMode::Direct, 42), 103)
@@ -135,7 +137,7 @@ fn 写后精确失效阻止两路线迟到结果并保留其他目标和账号()
         other.publish(&old, payload(1), 201, CacheCompleteness::Complete),
         Err(CacheError::Superseded)
     ));
-    other
+    let _ = other
         .publish(&unrelated, payload(2), 202, CacheCompleteness::Complete)
         .unwrap();
     seed(&mut repo, ConnectionMode::Direct, 1);
@@ -175,13 +177,14 @@ fn 持久失效事务失败保留条目和未发送读取资格() {
         })
     };
     let seed_ticket = repo.begin_read(cgyy_scope(1)).unwrap();
-    repo.publish(
-        &seed_ticket,
-        cgyy_payload(1),
-        100,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &seed_ticket,
+            cgyy_payload(1),
+            100,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
     let ticket = repo.begin_read(cgyy_scope(1)).unwrap();
     repo.db.execute_batch("CREATE TRIGGER synthetic_failure BEFORE DELETE ON entries BEGIN SELECT RAISE(FAIL,'synthetic'); END;").unwrap();
     assert!(
@@ -393,7 +396,8 @@ fn 无关损坏条目不阻断可识别目标失效_坏条目仍由原单条读�
     };
     for id in [1_i32, 2_i32] {
         let t = repo.begin_read(cgyy_scope(id)).unwrap();
-        repo.publish(&t, cgyy_payload(id), 100, CacheCompleteness::Complete)
+        let _ = repo
+            .publish(&t, cgyy_payload(id), 100, CacheCompleteness::Complete)
             .unwrap();
     }
     let key = repo
@@ -493,6 +497,45 @@ fn impact_cases() -> Vec<(CacheInvalidation, CacheQuery, CacheQuery)> {
 }
 
 #[test]
+fn 内存提交在外部连接持有写事务时仍可完成() {
+    let (root, mut repo) = fixture();
+    let scope = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::CgyyDay {
+            site_id: 4,
+            date: "2099-05-01".into(),
+        },
+    };
+    let fence = repo.begin_fence().unwrap();
+    let writer = rusqlite::Connection::open(repo.path()).unwrap();
+    writer.execute_batch("BEGIN IMMEDIATE").unwrap();
+    repo.db.busy_timeout(std::time::Duration::ZERO).unwrap();
+    let result = repo.commit_with_fence(
+        &fence,
+        &scope,
+        CachePayload::CgyyDay(crate::cache::CachedCgyyDayInfo {
+            venue_site_id: 4,
+            reservation_date: "2099-05-01".into(),
+            available_dates: vec![],
+            time_slots: vec![],
+            spaces: vec![],
+            reservation_total_num: None,
+        }),
+        crate::cache::CacheObservation {
+            source_at: 100,
+            attempted_at: 100,
+        },
+        crate::cache::CacheWriteMode::ReplaceComplete,
+    );
+    writer.execute_batch("ROLLBACK").unwrap();
+    assert!(result.is_ok(), "{result:?}");
+    assert_eq!(repo.mutation_seq().unwrap(), fence.started_seq);
+    assert!(repo.read(&scope, 100).unwrap().is_some());
+    drop(repo);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn memory_entries_bounded_to_256_with_lru_and_ttl_eviction() {
     use crate::cache::{CacheObservation, CachedCgyyDayInfo};
 
@@ -517,18 +560,18 @@ fn memory_entries_bounded_to_256_with_lru_and_ttl_eviction() {
 
     let fence = repo.begin_fence().unwrap();
     for id in 1..=256 {
-        repo.commit_with_fence(
-            &fence,
-            &day_scope(id),
-            day_payload(id),
-            CacheObservation {
-                source_at: 1000,
-                attempted_at: 1000,
-            },
-            CacheCompleteness::Complete,
-            vec![],
-        )
-        .unwrap();
+        let _ = repo
+            .commit_with_fence(
+                &fence,
+                &day_scope(id),
+                day_payload(id),
+                CacheObservation {
+                    source_at: 1000,
+                    attempted_at: 1000,
+                },
+                crate::cache::CacheWriteMode::ReplaceComplete,
+            )
+            .unwrap();
     }
     assert_eq!(repo.memory_entries.len(), super::super::MAX_MEMORY_ENTRIES);
 
@@ -536,36 +579,36 @@ fn memory_entries_bounded_to_256_with_lru_and_ttl_eviction() {
     assert!(repo.read(&day_scope(1), 1010).unwrap().is_some());
 
     // Inserting 257th entry evicts site 2 (LRU) while retaining site 1 and capping len at 256.
-    repo.commit_with_fence(
-        &fence,
-        &day_scope(257),
-        day_payload(257),
-        CacheObservation {
-            source_at: 1020,
-            attempted_at: 1020,
-        },
-        CacheCompleteness::Complete,
-        vec![],
-    )
-    .unwrap();
+    let _ = repo
+        .commit_with_fence(
+            &fence,
+            &day_scope(257),
+            day_payload(257),
+            CacheObservation {
+                source_at: 1020,
+                attempted_at: 1020,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
     assert_eq!(repo.memory_entries.len(), super::super::MAX_MEMORY_ENTRIES);
     assert!(repo.read(&day_scope(2), 1025).unwrap().is_none());
     assert!(repo.read(&day_scope(1), 1025).unwrap().is_some());
     assert!(repo.read(&day_scope(257), 1025).unwrap().is_some());
 
     // Advancing past TTL (15m = 900s) and inserting 258th entry purges all expired entries.
-    repo.commit_with_fence(
-        &fence,
-        &day_scope(258),
-        day_payload(258),
-        CacheObservation {
-            source_at: 2000,
-            attempted_at: 2000,
-        },
-        CacheCompleteness::Complete,
-        vec![],
-    )
-    .unwrap();
+    let _ = repo
+        .commit_with_fence(
+            &fence,
+            &day_scope(258),
+            day_payload(258),
+            CacheObservation {
+                source_at: 2000,
+                attempted_at: 2000,
+            },
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
     assert_eq!(repo.memory_entries.len(), 1);
     assert!(repo.read(&day_scope(258), 2001).unwrap().is_some());
     drop(repo);
@@ -586,20 +629,21 @@ fn invalidate_queries_rollback_preserves_memory_entries() {
         query: mem_query.clone(),
     };
     let t1 = repo.begin_read(mem_scope.clone()).unwrap();
-    repo.publish(
-        &t1,
-        CachePayload::CgyyDay(CachedCgyyDayInfo {
-            venue_site_id: 4,
-            reservation_date: "2099-05-01".into(),
-            available_dates: vec!["2099-05-01".into()],
-            time_slots: vec![],
-            spaces: vec![],
-            reservation_total_num: Some(0),
-        }),
-        100,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &t1,
+            CachePayload::CgyyDay(CachedCgyyDayInfo {
+                venue_site_id: 4,
+                reservation_date: "2099-05-01".into(),
+                available_dates: vec!["2099-05-01".into()],
+                time_slots: vec![],
+                spaces: vec![],
+                reservation_total_num: Some(0),
+            }),
+            100,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
 
     let sql_query = CacheQuery::CgyyDetail { order_id: 9 };
     let t2 = repo
@@ -608,16 +652,17 @@ fn invalidate_queries_rollback_preserves_memory_entries() {
             query: sql_query.clone(),
         })
         .unwrap();
-    repo.publish(
-        &t2,
-        CachePayload::CgyyDetail(CachedCgyyOrder {
-            id: 9,
-            ..Default::default()
-        }),
-        100,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &t2,
+            CachePayload::CgyyDetail(CachedCgyyOrder {
+                id: 9,
+                ..Default::default()
+            }),
+            100,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
 
     repo.db
         .execute_batch(
@@ -628,6 +673,54 @@ fn invalidate_queries_rollback_preserves_memory_entries() {
     assert!(
         repo.read(&mem_scope, 105).unwrap().is_some(),
         "rolled-back invalidate_queries must preserve MemoryOnly entries"
+    );
+    drop(repo);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn 博雅写后删除个人资料且拒绝陈旧栅栏() {
+    let (root, mut repo) = fixture();
+    let scope = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::BykcProfile,
+    };
+    let fence = repo.begin_fence().unwrap();
+    let payload = CachePayload::BykcProfile(crate::domain::BykcUserProfile {
+        id: 1,
+        ..Default::default()
+    });
+    let observation = crate::cache::CacheObservation {
+        source_at: 100,
+        attempted_at: 100,
+    };
+    let stored = repo
+        .commit_with_fence(
+            &fence,
+            &scope,
+            payload.clone(),
+            observation,
+            crate::cache::CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
+    assert_eq!(stored.publication, crate::cache::CachePublication::Stored);
+    let report = repo
+        .invalidate(
+            ConnectionMode::Direct,
+            &CacheInvalidation::Bykc { course_id: 42 },
+        )
+        .unwrap();
+    assert_eq!(report.removed_entries, 1);
+    assert!(repo.read(&scope, 100).unwrap().is_none());
+    assert_eq!(
+        repo.commit_with_fence(
+            &fence,
+            &scope,
+            payload,
+            observation,
+            crate::cache::CacheWriteMode::ReplaceComplete
+        ),
+        Err(CacheError::Superseded)
     );
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();

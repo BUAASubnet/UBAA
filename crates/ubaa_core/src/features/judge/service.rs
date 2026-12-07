@@ -74,7 +74,6 @@ pub(super) async fn get_course_assignments_cached(
 pub(crate) struct AssignmentPage {
     pub(crate) list: AssignmentList,
     pub(crate) detail: Option<JudgeAssignmentDetail>,
-    pub(crate) source_at: i64,
 }
 
 pub(super) async fn get_assignment_page_cached(
@@ -94,10 +93,6 @@ pub(super) async fn get_assignment_page_cached(
         return Ok(AssignmentPage {
             list: assignments,
             detail: None,
-            source_at: state
-                .judge
-                .source_time(Some(&course.course_id), None)
-                .unwrap_or_default(),
         });
     }
     ensure_worker_activated(runtime, activated).await?;

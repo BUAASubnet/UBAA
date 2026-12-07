@@ -287,13 +287,14 @@ fn 资料持久入口拒绝未遮罩载荷且重开保留原范围() {
         username: Some("fixture-user".into()),
         ..Default::default()
     });
-    repo.publish(
-        &ticket,
-        CachePayload::MaskedProfile(good.clone()),
-        101,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &ticket,
+            CachePayload::MaskedProfile(good.clone()),
+            101,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
     let _new = repo.begin_read(scope.clone()).unwrap();
     assert_eq!(
         repo.publish(

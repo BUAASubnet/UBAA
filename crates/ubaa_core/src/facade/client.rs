@@ -310,16 +310,24 @@ impl UbaaClient {
             return;
         };
         let now_secs = chrono::Utc::now().timestamp();
+        let mode = match completeness {
+            CacheCompleteness::Complete => crate::cache::CacheWriteMode::ReplaceComplete,
+            CacheCompleteness::Partial if failed_subscopes.is_empty() => {
+                crate::cache::CacheWriteMode::PreservePreviousIfIncomplete
+            }
+            CacheCompleteness::Partial => {
+                crate::cache::CacheWriteMode::MergeSubscopes(failed_subscopes)
+            }
+        };
         let _ = self.repository.publish_or_commit(
-            Some(fence),
+            fence,
             &CacheScope { route, query },
             payload,
             CacheObservation {
                 source_at: now_secs,
                 attempted_at: now_secs,
             },
-            completeness,
-            failed_subscopes,
+            mode,
         );
     }
 
@@ -343,6 +351,14 @@ impl UbaaClient {
     /// 未绑定仓储或账号已退出时返回稳定缓存错误。
     pub fn check_mutation_seq(&self) -> CacheResult<u64> {
         self.repository.current_mutation_seq()
+    }
+
+    /// 读取当前账号的缓存业务写入序号和日程文件变更指纹。
+    ///
+    /// # Errors
+    /// 未绑定仓储、账号已退出或读取失败时返回缓存错误。
+    pub fn storage_watermark(&self) -> CacheResult<crate::cache::StorageWatermark> {
+        self.repository.storage_watermark()
     }
 
     /// 返回当前已绑定仓储的数值用量（不读取业务正文）。
@@ -385,8 +401,8 @@ impl UbaaClient {
     /// 路线解析、认证或 SPOC 扫描失败时返回安全路由错误。
     pub async fn scan_spoc(&self, term_override: Option<&str>) -> RoutedResult<SpocAssignments> {
         let target = super::types::Operation::Feature(crate::domain::ReadonlyFeature::Spoc);
-        let resolution = self.resolve_operation(target).await?;
         let fence = self.repository.begin_fence().ok().flatten();
+        let resolution = self.resolve_operation(target).await?;
         let now_secs = chrono::Utc::now().timestamp();
         let (resolution, outcome) =
             crate::facade::routing::read_with_fallback!(self, resolution, {
@@ -419,11 +435,13 @@ impl UbaaClient {
         force_refresh: bool,
     ) -> RoutedResult<Vec<JudgeAssignmentSummary>> {
         let target = super::types::Operation::Feature(crate::domain::ReadonlyFeature::Judge);
-        let resolution = self.resolve_operation(target).await?;
         let fence = self.repository.begin_fence().ok().flatten();
+        let resolution = self.resolve_operation(target).await?;
         let now_secs = chrono::Utc::now().timestamp();
-        let (resolution, outcome) =
-            crate::facade::routing::read_with_fallback!(self, resolution, {
+        let (resolution, outcome) = crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            {
                 let mut rt = self.open_call(
                     resolution.mode,
                     resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
@@ -441,8 +459,12 @@ impl UbaaClient {
                     now_secs,
                 )
                 .await
-                .map(|res| res.summaries)
-            });
+                .map(|res| {
+                    tracing::debug!(completeness = ?res.completeness, failed_count = res.failed_subscopes.len(), "希冀扫描完成");
+                    res.summaries
+                })
+            }
+        );
         self.finish_routed(resolution, outcome)
     }
 
@@ -452,8 +474,8 @@ impl UbaaClient {
     /// 路线解析、认证或评教扫描失败时返回安全路由错误。
     pub async fn scan_evaluation(&self) -> RoutedResult<EvaluationCoursesResponse> {
         let target = super::types::Operation::Feature(crate::domain::ReadonlyFeature::Evaluation);
-        let resolution = self.resolve_operation(target).await?;
         let fence = self.repository.begin_fence().ok().flatten();
+        let resolution = self.resolve_operation(target).await?;
         let now_secs = chrono::Utc::now().timestamp();
         let (resolution, outcome) =
             crate::facade::routing::read_with_fallback!(self, resolution, {
@@ -480,8 +502,8 @@ impl UbaaClient {
     /// 路线解析、认证或课表导入失败时返回安全路由错误。
     pub async fn scan_schedule_import(&self, term: &str) -> RoutedResult<CachedSemesterSchedule> {
         let target = super::types::Operation::Feature(crate::domain::ReadonlyFeature::Schedule);
-        let resolution = self.resolve_operation(target).await?;
         let fence = self.repository.begin_fence().ok().flatten();
+        let resolution = self.resolve_operation(target).await?;
         let now_secs = chrono::Utc::now().timestamp();
         let (resolution, outcome) =
             crate::facade::routing::read_with_fallback!(self, resolution, {

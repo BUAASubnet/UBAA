@@ -5,7 +5,7 @@ fn reused_payload_keeps_its_original_source_time_and_new_attempt_time() {
     let root = root();
     let mut repository = open(&root);
     let ticket = repository.begin_read(scope()).unwrap();
-    repository
+    let _ = repository
         .publish_observed(
             &ticket,
             payload("合成复用"),
@@ -65,7 +65,8 @@ fn 学业范围不串学期周次校区日期() {
             query,
         };
         let ticket = repo.begin_read(scope.clone()).unwrap();
-        repo.publish(&ticket, payload, 100, CacheCompleteness::Complete)
+        let _ = repo
+            .publish(&ticket, payload, 100, CacheCompleteness::Complete)
             .unwrap();
     }
     for query in [
@@ -119,17 +120,18 @@ fn 成绩不能无损保存时保留旧内容() {
         },
     };
     let original = repo.begin_read(scope.clone()).unwrap();
-    repo.publish(
-        &original,
-        CachePayload::Grades(GradeData {
-            statistics: None,
-            term_code: "2025-2026-1".into(),
-            grades: vec![],
-        }),
-        100,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &original,
+            CachePayload::Grades(GradeData {
+                statistics: None,
+                term_code: "2025-2026-1".into(),
+                grades: vec![],
+            }),
+            100,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
     let ticket = repo.begin_read(scope.clone()).unwrap();
     for (term, credit) in [
         ("2025-2026-2", 2.0),
@@ -233,7 +235,7 @@ fn 博雅缓存按页大小筛选隔离并跨路线共享且不持久化写资�
         size: 20,
         ..Default::default()
     };
-    repository
+    let _ = repository
         .publish(
             &ticket,
             CachePayload::BykcCourses(page.into()),
@@ -389,7 +391,8 @@ fn campus_snapshots_round_trip_and_reject_mismatched_payloads() {
             Err(CacheError::InvalidInput)
         );
         let ticket = repo.begin_read(scope.clone()).unwrap();
-        repo.publish(&ticket, payload.clone(), 100, CacheCompleteness::Complete)
+        let _ = repo
+            .publish(&ticket, payload.clone(), 100, CacheCompleteness::Complete)
             .unwrap();
         assert_eq!(repo.read(&scope, 120).unwrap().unwrap().payload, payload);
     }
@@ -445,10 +448,12 @@ fn read_hit_does_not_write_database_or_fsync_while_preserving_lru_retention() {
         }])
     };
     let t_a = repo.begin_read(scope_a.clone()).unwrap();
-    repo.publish(&t_a, big("A"), 10, CacheCompleteness::Complete)
+    let _ = repo
+        .publish(&t_a, big("A"), 10, CacheCompleteness::Complete)
         .unwrap();
     let t_b = repo.begin_read(scope_b.clone()).unwrap();
-    repo.publish(&t_b, big("B"), 20, CacheCompleteness::Complete)
+    let _ = repo
+        .publish(&t_b, big("B"), 20, CacheCompleteness::Complete)
         .unwrap();
 
     // 纯读取命中不应执行 SQLite 写事务（total_changes 不增加）。
@@ -462,7 +467,8 @@ fn read_hit_does_not_write_database_or_fsync_while_preserving_lru_retention() {
 
     // 写入触发容量淘汰时，刚被读取的 A（accessed=100）应比更早写的 B（accessed=20）更晚被淘汰。
     let t_c = repo.begin_read(scope_c.clone()).unwrap();
-    repo.publish(&t_c, big("C"), 110, CacheCompleteness::Complete)
+    let _ = repo
+        .publish(&t_c, big("C"), 110, CacheCompleteness::Complete)
         .unwrap();
     assert!(
         repo.read(&scope_a, 120).unwrap().is_some(),
@@ -495,13 +501,14 @@ fn invalidate_skips_unrelated_entry_decryption() {
             },
         };
         let t = repo.begin_read(scope).unwrap();
-        repo.publish(
-            &t,
-            CachePayload::Today(vec![]),
-            10,
-            CacheCompleteness::Complete,
-        )
-        .unwrap();
+        let _ = repo
+            .publish(
+                &t,
+                CachePayload::Today(vec![]),
+                10,
+                CacheCompleteness::Complete,
+            )
+            .unwrap();
     }
     let signin_scope = CacheScope {
         route: ConnectionMode::Direct,
@@ -510,13 +517,14 @@ fn invalidate_skips_unrelated_entry_decryption() {
         },
     };
     let t = repo.begin_read(signin_scope.clone()).unwrap();
-    repo.publish(
-        &t,
-        CachePayload::SigninToday(vec![]),
-        10,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &t,
+            CachePayload::SigninToday(vec![]),
+            10,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
 
     let before = super::store::invalidate_entry_decrypt_calls();
     let report = repo

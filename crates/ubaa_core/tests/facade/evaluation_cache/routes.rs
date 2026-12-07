@@ -9,7 +9,8 @@ struct RouteTransport {
 impl HttpTransport for RouteTransport {
     async fn execute(&self, mut request: HttpRequest) -> Result<HttpResponse> {
         let outer = request.url.clone();
-        request.url = ubaa_core::facade::testing::from_webvpn_url(&outer).unwrap();
+        request.url =
+            ubaa_core::facade::testing::from_webvpn_url(&outer).unwrap_or_else(|_| outer.clone());
         if request.url.contains("/pjxt/cas") {
             self.activated.store(true, Ordering::SeqCst);
         }
@@ -30,7 +31,7 @@ impl HttpTransport for RouteTransport {
     }
 }
 #[tokio::test]
-async fn 分段课程网络失败回退后保留游标并激活新路线() {
+async fn 评教课程网络失败回退后激活新路线并提交完整结果() {
     let root = test_root("evaluation-domain");
     let (client, cache, transport) = setup(&root);
     drop(client);
@@ -56,19 +57,21 @@ async fn 分段课程网络失败回退后保留游标并激活新路线() {
         CountingProbe(Arc::default()),
     )
     .unwrap();
-    let mut plan = client
-        .begin_evaluation_scan(Some(&cache), None)
-        .await
+    client.bind_offline_cache(&cache).unwrap();
+    client.remember_account_username("TEST-0001");
+    let result = client.scan_evaluation().await.unwrap();
+    assert_eq!(result.resolution.mode, ConnectionMode::WebVpn);
+    assert!(result.resolution.diagnostic.used_fallback);
+    assert_eq!(result.data.courses.len(), 1);
+    let stored = cache
+        .read_evaluation(ConnectionMode::Direct)
+        .unwrap()
         .unwrap();
-    loop {
-        let result = client.next_evaluation_scan(&mut plan).await.unwrap();
-        if result.finished {
-            assert!(result.complete);
-            assert_eq!(result.resolution.mode, ConnectionMode::WebVpn);
-            assert_eq!(result.data.courses.len(), 1);
-            break;
-        }
-    }
+    assert_eq!(stored.scope.route, ConnectionMode::WebVpn);
+    assert_eq!(
+        stored.completeness,
+        ubaa_core::facade::CacheCompleteness::Complete
+    );
     drop((client, cache));
     let _ = std::fs::remove_dir_all(root);
 }

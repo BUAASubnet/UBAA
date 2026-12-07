@@ -2,6 +2,7 @@ use super::*;
 #[tokio::test]
 async fn 普通上传在确认后流式发送并检查最终登记且确认只消费一次() {
     let f = Fixture::new();
+    let (events, before) = f.bind_cache_for_write_event();
     let path = f.source(200_003);
     f.begin(200_003);
     f.end(b"{}");
@@ -18,6 +19,7 @@ async fn 普通上传在确认后流式发送并检查最终登记且确认只�
         .unwrap();
     assert_eq!(f.transport.business_calls.load(Ordering::SeqCst), 0);
     f.client.bhpan_commit_write(&prepared.handle).await.unwrap();
+    f.assert_write_event(events, before);
     assert_eq!(transfer.progress().phase, BhpanTransferPhase::Completed);
     assert_eq!(transfer.progress().bytes, 200_003);
     assert!(f.client.bhpan_commit_write(&prepared.handle).await.is_err());

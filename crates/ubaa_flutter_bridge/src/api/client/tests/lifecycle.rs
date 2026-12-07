@@ -117,37 +117,39 @@ fn seed_open_account_fixture(root: &std::path::Path, account_id: &str, raw_key: 
         query: CacheQuery::ScheduleToday { date: today },
     };
     let ticket = repo.begin_read(scope).unwrap();
-    repo.publish(
-        &ticket,
-        CachePayload::Today(vec![TodayClass {
-            biz_name: "高等数学".to_owned(),
-            place: Some("主M101".to_owned()),
-            time: Some("08:00".to_owned()),
-            short_name: Some("高数".to_owned()),
-        }]),
-        now.timestamp(),
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &ticket,
+            CachePayload::Today(vec![TodayClass {
+                biz_name: "高等数学".to_owned(),
+                place: Some("主M101".to_owned()),
+                time: Some("08:00".to_owned()),
+                short_name: Some("高数".to_owned()),
+            }]),
+            now.timestamp(),
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
     let profile_ticket = repo
         .begin_read(CacheScope {
             route: ConnectionMode::Direct,
             query: CacheQuery::DisplayProfile,
         })
         .unwrap();
-    repo.publish(
-        &profile_ticket,
-        CachePayload::DisplayProfile(ubaa_core::facade::CachedDisplayProfile::from_profile(
-            &UserProfile {
-                username: Some("student-1".to_owned()),
-                school_id: Some("20371234".to_owned()),
-                ..Default::default()
-            },
-        )),
-        now.timestamp(),
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &profile_ticket,
+            CachePayload::DisplayProfile(ubaa_core::facade::CachedDisplayProfile::from_profile(
+                &UserProfile {
+                    username: Some("student-1".to_owned()),
+                    school_id: Some("20371234".to_owned()),
+                    ..Default::default()
+                },
+            )),
+            now.timestamp(),
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
     let store = AgendaStore::open(root, account_id).unwrap();
     store
         .create(AgendaItem::new(
@@ -246,7 +248,7 @@ async fn activate_account_and_cross_process_mutation_seq_sync_and_invalidate() {
             query: CacheQuery::DisplayProfile,
         })
         .unwrap();
-    external_repo
+    let _ = external_repo
         .publish(
             &profile_ticket,
             CachePayload::DisplayProfile(ubaa_core::facade::CachedDisplayProfile::from_profile(

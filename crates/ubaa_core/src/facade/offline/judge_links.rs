@@ -1,5 +1,5 @@
 use super::{CacheError, CachePayload, CacheQuery, CacheResult, CacheScope, OfflineCache};
-use crate::cache::{CacheCompleteness, OfflineRepository};
+use crate::cache::{CacheObservation, CacheWriteMode, OfflineRepository};
 use crate::domain::ConnectionMode;
 use std::collections::BTreeSet;
 
@@ -52,25 +52,39 @@ impl OfflineCache {
         self.repository(|repo| {
             let scope = scope(term);
             let now = chrono::Utc::now().timestamp();
-            let mut unlinked = read(repo, &scope, now)?;
-            let changed = if linked {
-                unlinked.remove(id)
-            } else {
-                unlinked.insert(id.into())
-            };
-            if changed {
-                let ticket = repo.begin_read(scope)?;
-                repo.publish(
-                    &ticket,
-                    CachePayload::JudgeLinkOverrides {
+            let fence = repo.begin_fence()?;
+            repo.modify_with_fence(
+                &fence,
+                &scope,
+                CacheObservation {
+                    source_at: now,
+                    attempted_at: now,
+                },
+                CacheWriteMode::ReplaceComplete,
+                |current| {
+                    let mut unlinked = current
+                        .and_then(|record| {
+                            if let CachePayload::JudgeLinkOverrides { unlinked, .. } =
+                                &record.payload
+                            {
+                                Some(unlinked.clone())
+                            } else {
+                                None
+                            }
+                        })
+                        .unwrap_or_default();
+                    let changed = if linked {
+                        unlinked.remove(id)
+                    } else {
+                        unlinked.insert(id.into())
+                    };
+                    Ok(changed.then(|| CachePayload::JudgeLinkOverrides {
                         term: term.into(),
                         unlinked,
-                    },
-                    now,
-                    CacheCompleteness::Complete,
-                )?;
-            }
-            Ok(())
+                    }))
+                },
+            )
+            .map(|_| ())
         })
     }
 }

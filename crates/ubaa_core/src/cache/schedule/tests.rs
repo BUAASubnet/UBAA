@@ -1,4 +1,5 @@
 use super::*;
+use crate::cache::SharedReadRecovery;
 use crate::cache::{
     CacheCompleteness, CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
     OfflineRepository,
@@ -101,7 +102,7 @@ fn 普通学业读取复用同查询的较新完整导入投影() {
         .unwrap()
         .with_terms_observation((100, observed[0]))
         .unwrap();
-    importer.publish_imported_semester(&import, value).unwrap();
+    let _ = importer.publish_imported_semester(&import, value).unwrap();
 
     for (((ticket, scope), revision), fetched_at) in stale
         .into_iter()
@@ -136,7 +137,8 @@ fn 完整导入重开保留各学期与原时间_普通周查询不能成为整�
     .unwrap();
     for (term, date, time) in [("a", "2026-09-22", 100), ("b", "2026-09-29", 200)] {
         let ticket = repo.begin_read(scope()).unwrap();
-        repo.publish_imported_semester(&ticket, semester(term, date, term, time))
+        let _ = repo
+            .publish_imported_semester(&ticket, semester(term, date, term, time))
             .unwrap();
     }
     drop(repo);
@@ -235,7 +237,8 @@ fn 新导入失败和迟到发布不能覆盖旧快照() {
     )
     .unwrap();
     let old = repo.begin_read(scope()).unwrap();
-    repo.publish_imported_semester(&old, semester("a", "2026-09-22", "旧课程", 100))
+    let _ = repo
+        .publish_imported_semester(&old, semester("a", "2026-09-22", "旧课程", 100))
         .unwrap();
     let stale = repo.begin_read(scope()).unwrap();
     let current = repo.begin_read(scope()).unwrap();
@@ -274,11 +277,12 @@ fn 普通缓存容量压力不能淘汰明确导入的学期() {
     };
     let mut repo = OfflineRepository::open(&root, ACCOUNT, CacheKey::new([7; 32]), limits).unwrap();
     let ticket = repo.begin_read(scope()).unwrap();
-    repo.publish_imported_semester(
-        &ticket,
-        semester("a", "2026-09-22", &"预留".repeat(400), 100),
-    )
-    .unwrap();
+    let _ = repo
+        .publish_imported_semester(
+            &ticket,
+            semester("a", "2026-09-22", &"预留".repeat(400), 100),
+        )
+        .unwrap();
     let now = chrono::NaiveDate::from_ymd_opt(2026, 9, 22)
         .unwrap()
         .and_hms_opt(0, 0, 0)
@@ -343,7 +347,7 @@ fn 跨学期重叠选择开学更晚的覆盖_没有覆盖不返回空() {
     later.weeks[0].end_date = "2026-09-28".into();
     for value in [later, earlier] {
         let ticket = repo.begin_read(scope()).unwrap();
-        repo.publish_imported_semester(&ticket, value).unwrap();
+        let _ = repo.publish_imported_semester(&ticket, value).unwrap();
     }
     let result = repo
         .read_imported_schedule(
@@ -376,13 +380,14 @@ fn 跨学期重叠选择开学更晚的覆盖_没有覆盖不返回空() {
         },
     };
     let ticket = repo.begin_read(weekly.clone()).unwrap();
-    repo.publish(
-        &ticket,
-        CachePayload::Week(WeeklySchedule::default()),
-        300,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &ticket,
+            CachePayload::Week(WeeklySchedule::default()),
+            300,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
     assert!(
         repo.read_imported_schedule(ConnectionMode::Direct, weekly.query, 300)
             .unwrap()
@@ -434,7 +439,8 @@ fn 教学周当前标记按覆盖日期计算但不刷新取得时间() {
     )
     .unwrap();
     let ticket = repo.begin_read(scope()).unwrap();
-    repo.publish_imported_semester(&ticket, semester("a", "2026-09-22", "合成", 100))
+    let _ = repo
+        .publish_imported_semester(&ticket, semester("a", "2026-09-22", "合成", 100))
         .unwrap();
     let now = chrono::NaiveDate::from_ymd_opt(2026, 9, 22)
         .unwrap()
@@ -472,7 +478,7 @@ fn 导入投影保留单周和周次索引的实际取得时间() {
         .with_observations((110, 10), [(1, (120, 11))].into())
         .unwrap();
     let ticket = repo.begin_read(scope()).unwrap();
-    repo.publish_imported_semester(&ticket, value).unwrap();
+    let _ = repo.publish_imported_semester(&ticket, value).unwrap();
     for (query, time) in [
         (
             CacheQuery::ScheduleWeek {
@@ -517,7 +523,7 @@ fn 导入学期索引保留原取得时间和修订_不冒充最终周完成时�
         .with_terms_observation((100, 9))
         .unwrap();
     let ticket = repo.begin_read(scope()).unwrap();
-    repo.publish_imported_semester(&ticket, value).unwrap();
+    let _ = repo.publish_imported_semester(&ticket, value).unwrap();
     let index = repo
         .read_imported_schedule(ConnectionMode::Direct, CacheQuery::ScheduleTerms, 1000)
         .unwrap()

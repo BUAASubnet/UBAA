@@ -109,7 +109,7 @@ impl CacheInvalidation {
     }
 
     const fn matches_no_entries(&self) -> bool {
-        matches!(self, Self::Library)
+        matches!(self, Self::Library | Self::LibBook { .. })
     }
 
     /// 沿原课堂读取的校园日期确定关联范围，不从宿主时区或展示名称推断。
@@ -168,6 +168,7 @@ impl CacheInvalidation {
             (
                 Self::Bykc { .. },
                 CacheQuery::BykcCourses { .. }
+                | CacheQuery::BykcProfile
                 | CacheQuery::BykcChosen
                 | CacheQuery::BykcStatistics,
             )

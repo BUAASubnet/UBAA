@@ -27,19 +27,20 @@ async fn read_home_signin_cached_uses_compact_shanghai_date() {
             },
         })
         .unwrap();
-    repo.publish(
-        &signin_ticket,
-        core::CachePayload::SigninToday(vec![core::CachedSigninClass {
-            course_id: "c-1".into(),
-            course_name: "高等数学".into(),
-            class_begin_time: "08:00".into(),
-            class_end_time: "09:40".into(),
-            sign_status: Some(1),
-        }]),
-        1000,
-        core::CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &signin_ticket,
+            core::CachePayload::SigninToday(vec![core::CachedSigninClass {
+                course_id: "c-1".into(),
+                course_name: "高等数学".into(),
+                class_begin_time: "08:00".into(),
+                class_end_time: "09:40".into(),
+                sign_status: Some(1),
+            }]),
+            1000,
+            core::CacheCompleteness::Complete,
+        )
+        .unwrap();
     drop(repo);
 
     let opened = BridgeClient::open_account(

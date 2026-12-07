@@ -219,14 +219,6 @@ fn 首页可选步骤失败不能覆盖原完整缓存() {
         .build()
         .unwrap();
     for (query, failure) in [
-        (HomeQuery::SpocAssignments, 1),
-        (HomeQuery::SpocAssignments, 32),
-        (
-            HomeQuery::SpocDetail {
-                assignment_id: "a1".into(),
-            },
-            2,
-        ),
         (HomeQuery::YgdkOverview, 4),
         (HomeQuery::YgdkOverview, 8),
         (HomeQuery::YgdkOverview, 64),
@@ -272,12 +264,6 @@ fn 首页可选步骤失败不能覆盖原完整缓存() {
             assert_eq!(home.payload, old.payload);
         }
     }
-    mode.store(16, Ordering::SeqCst);
-    assert!(
-        runtime
-            .block_on(client.refresh_cached_home(&cache, HomeQuery::SpocAssignments))
-            .is_err()
-    );
     cache.clear().unwrap();
     mode.store(4, Ordering::SeqCst);
     let partial = runtime
@@ -319,25 +305,18 @@ fn spoc_错页必须拒绝且缺少分页观察不能清空完整快照() {
         .enable_all()
         .build()
         .unwrap();
-    let full = runtime
-        .block_on(client.refresh_cached_home(&cache, HomeQuery::SpocAssignments))
-        .unwrap();
+    client.bind_offline_cache(&cache).unwrap();
+    runtime.block_on(client.scan_spoc(None)).unwrap();
     let old = cache
-        .read(&full.result.scope, full.result.fetched_at)
+        .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
         .unwrap()
         .unwrap();
-    mode.store(128, Ordering::SeqCst);
-    assert!(
-        runtime
-            .block_on(client.refresh_cached_home(&cache, HomeQuery::SpocAssignments))
-            .is_err(),
-        "不能接受请求第1页却返回第2页"
-    );
+    for mode_value in [128, 16] {
+        mode.store(mode_value, Ordering::SeqCst);
+        assert!(runtime.block_on(client.scan_spoc(None)).is_err());
+    }
     mode.store(256, Ordering::SeqCst);
-    let partial = runtime
-        .block_on(client.refresh_cached_home(&cache, HomeQuery::SpocAssignments))
-        .unwrap();
-    assert!(!partial.complete, "缺字段不等于完整空页");
+    runtime.block_on(client.scan_spoc(None)).unwrap();
     let preserved = cache
         .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
         .unwrap()

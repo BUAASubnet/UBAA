@@ -163,6 +163,7 @@ impl UbaaClient {
                     spec.singleflight_domains,
                 ) {
                     self.events.emit(CoreEvent::ResourceUpdated {
+                        scope_key: None,
                         resource: spec.resource_name.to_owned(),
                         mutation_seq,
                         batch_final: true,

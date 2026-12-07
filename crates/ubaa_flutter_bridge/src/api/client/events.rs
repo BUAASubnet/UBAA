@@ -194,6 +194,7 @@ fn map_core_event(event: ubaa_core::facade::CoreEvent) -> BridgeEvent {
             BridgeEvent::auth_needs_interaction((!reason.is_empty()).then_some(reason))
         }
         ubaa_core::facade::CoreEvent::ResourceUpdated {
+            scope_key: _,
             resource,
             mutation_seq,
             batch_final,

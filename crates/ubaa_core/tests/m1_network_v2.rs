@@ -112,18 +112,19 @@ async fn scenario_02_l0b_five_second_timeout_sets_cooldown_keeps_cache_readable_
             query: CacheQuery::ScheduleToday { date: today },
         })
         .unwrap();
-    repo.publish(
-        &ticket,
-        CachePayload::Today(vec![TodayClass {
-            biz_name: "操作系统".into(),
-            time: Some("08:00-09:35".into()),
-            place: Some("F201".into()),
-            short_name: Some("OS".into()),
-        }]),
-        1000,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &ticket,
+            CachePayload::Today(vec![TodayClass {
+                biz_name: "操作系统".into(),
+                time: Some("08:00-09:35".into()),
+                place: Some("F201".into()),
+                short_name: Some("OS".into()),
+            }]),
+            1000,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
 
     // 先完成一次显式登录（记住用户名）后使会话失效。
     client
@@ -442,13 +443,14 @@ fn assert_judge_summary_subscope_merge(repo: &mut OfflineRepository) {
         submission_status_text: "已提交".into(),
     };
     let t1 = repo.begin_read(scope.clone()).unwrap();
-    repo.publish(
-        &t1,
-        CachePayload::JudgeSummaries(vec![summary_a, summary_b]),
-        100,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &t1,
+            CachePayload::JudgeSummaries(vec![summary_a, summary_b]),
+            100,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
 
     let updated_a = JudgeAssignmentSummary {
         course_id: "cA".into(),
@@ -465,22 +467,22 @@ fn assert_judge_summary_subscope_merge(repo: &mut OfflineRepository) {
         submission_status_text: "已提交".into(),
     };
     let fence = repo.begin_fence().unwrap();
-    repo.commit_with_fence(
-        &fence,
-        &scope,
-        CachePayload::JudgeSummaries(vec![updated_a]),
-        CacheObservation {
-            source_at: 200,
-            attempted_at: 200,
-        },
-        CacheCompleteness::Partial,
-        vec![SubscopeFailure {
-            scope: "cB".into(),
-            code: "upstream_unavailable".into(),
-            message: "503".into(),
-        }],
-    )
-    .unwrap();
+    let _ = repo
+        .commit_with_fence(
+            &fence,
+            &scope,
+            CachePayload::JudgeSummaries(vec![updated_a]),
+            CacheObservation {
+                source_at: 200,
+                attempted_at: 200,
+            },
+            ubaa_core::facade::CacheWriteMode::MergeSubscopes(vec![SubscopeFailure {
+                scope: "cB".into(),
+                code: "upstream_unavailable".into(),
+                message: "503".into(),
+            }]),
+        )
+        .unwrap();
 
     let merged = repo.read(&scope, 200).unwrap().unwrap();
     assert_eq!(merged.completeness, CacheCompleteness::Partial);
@@ -505,47 +507,48 @@ fn assert_campus_metrics_subscope_merge(repo: &mut OfflineRepository) {
         query: CacheQuery::CampusMetrics,
     };
     let t_cm = repo.begin_read(cm_scope.clone()).unwrap();
-    repo.publish(
-        &t_cm,
-        CachePayload::CampusMetrics(CachedCampusMetrics {
-            unread_mail: Some(CachedCampusItem {
-                value: 3,
-                fetched_at: 100,
+    let _ = repo
+        .publish(
+            &t_cm,
+            CachePayload::CampusMetrics(CachedCampusMetrics {
+                unread_mail: Some(CachedCampusItem {
+                    value: 3,
+                    fetched_at: 100,
+                }),
+                borrowed_books: Some(CachedCampusItem {
+                    value: 5,
+                    fetched_at: 100,
+                }),
+                ..Default::default()
             }),
-            borrowed_books: Some(CachedCampusItem {
-                value: 5,
-                fetched_at: 100,
-            }),
-            ..Default::default()
-        }),
-        100,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+            100,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
     let cm_fence = repo.begin_fence().unwrap();
-    repo.commit_with_fence(
-        &cm_fence,
-        &cm_scope,
-        CachePayload::CampusMetrics(CachedCampusMetrics {
-            unread_mail: Some(CachedCampusItem {
-                value: 9,
-                fetched_at: 200,
+    let _ = repo
+        .commit_with_fence(
+            &cm_fence,
+            &cm_scope,
+            CachePayload::CampusMetrics(CachedCampusMetrics {
+                unread_mail: Some(CachedCampusItem {
+                    value: 9,
+                    fetched_at: 200,
+                }),
+                borrowed_books: None,
+                ..Default::default()
             }),
-            borrowed_books: None,
-            ..Default::default()
-        }),
-        CacheObservation {
-            source_at: 200,
-            attempted_at: 200,
-        },
-        CacheCompleteness::Partial,
-        vec![SubscopeFailure {
-            scope: "borrowed_books".into(),
-            code: "upstream_unavailable".into(),
-            message: "503".into(),
-        }],
-    )
-    .unwrap();
+            CacheObservation {
+                source_at: 200,
+                attempted_at: 200,
+            },
+            ubaa_core::facade::CacheWriteMode::MergeSubscopes(vec![SubscopeFailure {
+                scope: "borrowed_books".into(),
+                code: "upstream_unavailable".into(),
+                message: "503".into(),
+            }]),
+        )
+        .unwrap();
     let CachePayload::CampusMetrics(cm) = repo.read(&cm_scope, 200).unwrap().unwrap().payload
     else {
         panic!("expected CampusMetrics");
@@ -650,8 +653,7 @@ fn scenario_08_read_fence_and_scope_watermarks_prevent_slow_read_resurrection() 
             source_at: 100,
             attempted_at: 100,
         },
-        CacheCompleteness::Complete,
-        vec![],
+        ubaa_core::facade::CacheWriteMode::ReplaceComplete,
     );
     assert!(rejected.is_err());
     assert!(
@@ -661,18 +663,18 @@ fn scenario_08_read_fence_and_scope_watermarks_prevent_slow_read_resurrection() 
 
     // 失效后新开启的 ReadFence（started_seq >= invalidated_seq）可正常提交。
     let fresh_fence = repo.begin_fence().unwrap();
-    repo.commit_with_fence(
-        &fresh_fence,
-        &scope,
-        CachePayload::BykcChosen(chosen),
-        CacheObservation {
-            source_at: 200,
-            attempted_at: 200,
-        },
-        CacheCompleteness::Complete,
-        vec![],
-    )
-    .unwrap();
+    let _ = repo
+        .commit_with_fence(
+            &fresh_fence,
+            &scope,
+            CachePayload::BykcChosen(chosen),
+            CacheObservation {
+                source_at: 200,
+                attempted_at: 200,
+            },
+            ubaa_core::facade::CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
     assert!(repo.read(&scope, 200).unwrap().is_some());
 
     drop(root);
@@ -761,22 +763,23 @@ fn scenario_10_v9_user_state_survives_clear_and_bootstrap_snapshot_is_zero_netwo
         },
     };
     let ticket = repo.begin_read(baseline_scope.clone()).unwrap();
-    repo.publish(
-        &ticket,
-        CachePayload::GradeScoreBaseline(CachedGradeScoreBaseline {
-            term_code: "2025-2026-1".into(),
-            term_name: "2025秋".into(),
-            scores: vec![CachedGradeScoreEntry {
-                key: "CS201".into(),
-                course_name: Some("算法".into()),
-                course_code: Some("CS201".into()),
-                score: Some("98".into()),
-            }],
-        }),
-        1000,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &ticket,
+            CachePayload::GradeScoreBaseline(CachedGradeScoreBaseline {
+                term_code: "2025-2026-1".into(),
+                term_name: "2025秋".into(),
+                scores: vec![CachedGradeScoreEntry {
+                    key: "CS201".into(),
+                    course_name: Some("算法".into()),
+                    course_code: Some("CS201".into()),
+                    score: Some("98".into()),
+                }],
+            }),
+            1000,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
     repo.clear().unwrap();
     assert!(
         repo.read(&baseline_scope, 2000).unwrap().is_some(),
@@ -855,7 +858,7 @@ async fn scenario_12_cold_start_remember_username_persists_and_hydrates_business
 }
 
 #[tokio::test]
-async fn scenario_13_readonly_fork_rejects_writes_and_legacy_publish_bumps_mutation_seq() {
+async fn scenario_13_readonly_fork_rejects_writes_and_legacy_publish_keeps_mutation_seq() {
     let root = test_root("s13_readonly_and_seq");
     let state = V2MockState::default();
     let (client, _probe, _store) = make_client(&root, state, NetworkState::Campus);
@@ -889,22 +892,20 @@ async fn scenario_13_readonly_fork_rejects_writes_and_legacy_publish_bumps_mutat
         query: CacheQuery::CampusProfile,
     };
     let ticket = repo.begin_read(scope).unwrap();
-    repo.publish(
-        &ticket,
-        CachePayload::CampusProfile(ubaa_core::facade::PortalProfile {
-            identity: "本科生".into(),
-            department: "计算机学院".into(),
-            fetched_at: 1_700_000_000,
-        }),
-        1_700_000_000,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &ticket,
+            CachePayload::CampusProfile(ubaa_core::facade::PortalProfile {
+                identity: "本科生".into(),
+                department: "计算机学院".into(),
+                fetched_at: 1_700_000_000,
+            }),
+            1_700_000_000,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
     let after = repo.mutation_seq().unwrap();
-    assert!(
-        after > before,
-        "legacy OfflineRepository::publish 必须推进 control.mutation_seq"
-    );
+    assert_eq!(after, before);
 
     drop(root);
 }

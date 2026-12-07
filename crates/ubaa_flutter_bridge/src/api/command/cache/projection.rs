@@ -244,23 +244,3 @@ pub(in crate::api::command) fn classroom_search(
         None
     }
 }
-
-pub(in crate::api::command) fn spoc_assignments(
-    v: core::HomeReadData,
-) -> Option<core::SpocAssignments> {
-    if let core::HomeReadData::SpocAssignments(v) = v {
-        Some(v)
-    } else {
-        None
-    }
-}
-
-pub(in crate::api::command) fn spoc_assignment(
-    v: core::HomeReadData,
-) -> Option<core::SpocAssignmentDetail> {
-    if let core::HomeReadData::SpocDetail { data, .. } = v {
-        Some(*data)
-    } else {
-        None
-    }
-}

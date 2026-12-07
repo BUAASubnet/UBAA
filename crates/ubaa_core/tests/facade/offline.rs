@@ -261,17 +261,14 @@ fn judge_summary_cache_keeps_expired_scope_and_persists_across_reopen() {
         .enable_all()
         .build()
         .unwrap();
-    let result = runtime
-        .block_on(client.refresh_cached_judge(&cache, true))
-        .unwrap();
+    let result = runtime.block_on(client.scan_judge(true, false)).unwrap();
     assert_eq!(result.data.len(), 1);
-    assert!(result.save_error.is_none());
-    assert_eq!(
-        result.scope.query,
-        ubaa_core::facade::CacheQuery::JudgeSummaries {
-            include_expired: true
-        }
-    );
+    let scope = ubaa_core::facade::CacheScope {
+        route: result.resolution.mode,
+        query: ubaa_core::facade::CacheQuery::JudgeSummaries {
+            include_expired: true,
+        },
+    };
     drop(cache);
     let cache = OfflineCache::open(
         &root,
@@ -284,7 +281,7 @@ fn judge_summary_cache_keeps_expired_scope_and_persists_across_reopen() {
     client.bind_offline_cache(&cache).unwrap();
     assert_eq!(
         cache
-            .read(&result.scope, result.fetched_at)
+            .read(&scope, chrono::Utc::now().timestamp())
             .unwrap()
             .unwrap()
             .payload,
@@ -298,7 +295,7 @@ fn judge_summary_cache_keeps_expired_scope_and_persists_across_reopen() {
     };
     assert!(
         cache
-            .read(&other_scope, result.fetched_at)
+            .read(&other_scope, chrono::Utc::now().timestamp())
             .unwrap()
             .is_none()
     );
@@ -377,7 +374,7 @@ impl HttpTransport for LateCacheTransport {
                     })
                     .unwrap();
                 if matches!(self.change, LateCacheChange::NewerComplete) {
-                    repository
+                    let _ = repository
                         .publish(
                             &ticket,
                             CachePayload::Today(Vec::new()),
@@ -392,7 +389,7 @@ impl HttpTransport for LateCacheTransport {
     }
 }
 
-fn assert_late_cache_change_is_rejected(judge: bool, change: LateCacheChange) {
+fn assert_late_cache_change_is_rejected(change: LateCacheChange) {
     let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_offline").unwrap();
     let cache = OfflineCache::open(
         &root,
@@ -409,23 +406,16 @@ fn assert_late_cache_change_is_rejected(judge: bool, change: LateCacheChange) {
             cache: cache.clone(),
             root: root.to_path_buf(),
             change,
-            judge,
+            judge: false,
         },
     );
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    let error = if judge {
-        runtime
-            .block_on(client.refresh_cached_judge(&cache, true))
-            .map(|_| ())
-    } else {
-        runtime
-            .block_on(client.refresh_cached_today(&cache))
-            .map(|_| ())
-    }
-    .expect_err("退出或较新读取后，旧在线结果必须停止交付");
+    let error = runtime
+        .block_on(client.refresh_cached_today(&cache))
+        .expect_err("退出后，旧在线结果必须停止交付");
     let expected = match change {
         LateCacheChange::Logout => ubaa_core::facade::CacheError::Inactive,
         _ => ubaa_core::facade::CacheError::Superseded,
@@ -437,7 +427,7 @@ fn assert_late_cache_change_is_rejected(judge: bool, change: LateCacheChange) {
 
 #[test]
 fn 今日读取期间退出后拒绝迟到结果() {
-    assert_late_cache_change_is_rejected(false, LateCacheChange::Logout);
+    assert_late_cache_change_is_rejected(LateCacheChange::Logout);
 }
 
 fn assert_shared_today_recovery(change: LateCacheChange, expected_classes: usize) {
@@ -502,17 +492,12 @@ fn shared_profile_today_retries_only_local_save() {
 
 #[test]
 fn shared_profile_today_rejects_epoch_change_even_when_newer_read_exists() {
-    assert_late_cache_change_is_rejected(false, LateCacheChange::ClearThenNewerRead);
+    assert_late_cache_change_is_rejected(LateCacheChange::ClearThenNewerRead);
 }
 
 #[test]
-fn 希冀读取期间退出后拒绝迟到结果() {
-    assert_late_cache_change_is_rejected(true, LateCacheChange::Logout);
-}
-
-#[test]
-fn 希冀普通摘要被另一连接取代后只重试保存() {
-    let root = crate::test_tmp::test_temp_dir("ubaa_core_facade_offline").unwrap();
+fn 希冀读取期间退出后拒绝迟到写回与事件() {
+    let root = crate::test_tmp::test_temp_dir("judge-logout").unwrap();
     let cache = OfflineCache::open(
         &root,
         "0123456789abcdef0123456789abcdef",
@@ -521,44 +506,38 @@ fn 希冀普通摘要被另一连接取代后只重试保存() {
         CacheLimits::default(),
     )
     .unwrap();
-    let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
     let client = cached_client_transport(
         &root,
         LateCacheTransport {
-            inner: OfflineTransport(requests.clone()),
+            inner: OfflineTransport(Arc::default()),
             cache: cache.clone(),
             root: root.to_path_buf(),
-            change: LateCacheChange::NewerRead,
+            change: LateCacheChange::Logout,
             judge: true,
         },
     );
+    client.bind_offline_cache(&cache).unwrap();
+    let mut events = client.subscribe_events();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap();
-    let value = runtime
-        .block_on(client.refresh_cached_judge(&cache, true))
-        .unwrap();
-    assert_eq!(value.save_error, None);
-    assert_eq!(
-        cache
-            .read(&value.scope, value.fetched_at)
+    runtime.block_on(client.scan_judge(true, false)).unwrap();
+    while let Some(event) = events.try_recv() {
+        assert!(!matches!(
+            event,
+            ubaa_core::facade::CoreEvent::ResourceUpdated { .. }
+        ));
+    }
+    cache.activate().unwrap();
+    assert!(
+        client
+            .read_cached_query(ubaa_core::facade::CacheQuery::JudgeSummaries {
+                include_expired: true
+            })
             .unwrap()
-            .unwrap()
-            .payload,
-        CachePayload::JudgeSummaries(value.data)
+            .is_none()
     );
-    assert_eq!(
-        requests
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|req| req.url.ends_with("assignment/index.jsp"))
-            .count(),
-        1
-    );
-    drop((client, cache));
-    std::fs::remove_dir_all(root).unwrap();
 }
 
 #[derive(Clone)]

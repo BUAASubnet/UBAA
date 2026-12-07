@@ -22,7 +22,7 @@ pub const CACHE_SCHEMA_VERSION: u32 = 9;
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub enum CacheQuery {
     ImportedSchedules,
-    /// 仅作为逐学期导入的读取租约，不存业务载荷。
+    /// 本学期课表导入进度，可由业务缓存淘汰。
     ScheduleImport {
         term: String,
     },
@@ -236,6 +236,31 @@ pub enum CacheCompleteness {
     Partial,
 }
 
+/// 缓存写入策略，独立于读回记录的完整度。
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum CacheWriteMode {
+    ReplaceComplete,
+    StagePartial,
+    MergeSubscopes(Vec<SubscopeFailure>),
+    PreservePreviousIfIncomplete,
+}
+
+/// 缓存业务写入序号与日程文件变更指纹。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StorageWatermark {
+    pub cache_mutation_seq: u64,
+    pub agenda_change_fingerprint: u64,
+}
+
+/// 在同一次提交中观察到的发布结果、水位和修订号。
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[must_use]
+pub struct CommitOutcome {
+    pub publication: CachePublication,
+    pub revision: u64,
+    pub mutation_seq: u64,
+}
+
 /// 子作用域失败诊断记录（用于 `JudgeSummaries` / `CampusMetrics` 局部合并降级）。
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct SubscopeFailure {
@@ -297,6 +322,7 @@ impl Default for CacheLimits {
 
 /// 成功保存或因部分更新保留原完整结果。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[must_use]
 pub enum CachePublication {
     Stored,
     Preserved,
@@ -353,6 +379,7 @@ impl CacheReadTicket {
         &self.scope
     }
 
+    #[cfg(test)]
     pub(crate) const fn request_revision(&self) -> i64 {
         self.revision
     }
@@ -412,6 +439,13 @@ impl CacheQuery {
             | Self::NetworkUsage
             | Self::FinanceIncomes => false,
         }
+    }
+
+    pub(super) const fn is_user_preference(&self) -> bool {
+        matches!(
+            self,
+            Self::JudgeLinkOverrides { .. } | Self::GradeScoreBaseline { .. }
+        )
     }
 
     #[must_use]
@@ -671,6 +705,9 @@ impl CachePayload {
                 },
             ) => data.classify_id == *classify_id && data.summary.term_id == *term_id,
 
+            (Self::ImportedSchedules(values), CacheQuery::ScheduleImport { term }) => {
+                matches!(values.as_slice(), [value] if &value.term_code == term && value.is_valid())
+            }
             (Self::ImportedSchedules(values), CacheQuery::ImportedSchedules) => {
                 super::schedule::valid_collection(values)
             }
@@ -761,11 +798,6 @@ pub struct JudgeCourseReview {
     /// 紧凑课程摘要只用于排序和复查依据，不替代逐项详情的新鲜度判断。
     #[serde(default)]
     pub summaries: Vec<JudgeAssignmentSummary>,
-}
-impl CacheReadTicket {
-    pub(crate) const fn revision(&self) -> i64 {
-        self.revision
-    }
 }
 
 fn valid_observation_week(raw: &str) -> bool {

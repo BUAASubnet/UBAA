@@ -72,7 +72,7 @@ pub(super) fn publish(
             fetched_at,
             completeness,
         )?;
-        repository.publish(
+        let _ = repository.publish(
             parent,
             CachePayload::YgdkOverviewSelection {
                 classify_id: data.classify_id,

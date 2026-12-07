@@ -37,8 +37,6 @@ mod domain_routes;
 mod grade_baseline;
 #[path = "facade/home_cache.rs"]
 mod home_cache;
-#[path = "facade/judge_scan.rs"]
-mod judge_scan;
 #[path = "facade/offline.rs"]
 mod offline;
 #[path = "facade/recovery.rs"]

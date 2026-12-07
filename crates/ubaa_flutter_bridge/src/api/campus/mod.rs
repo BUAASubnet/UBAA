@@ -771,19 +771,20 @@ mod tests {
                 query: domain::CacheQuery::CampusMetrics,
             })
             .unwrap();
-        repo.publish(
-            &ticket,
-            domain::CachePayload::CampusMetrics(domain::CachedCampusMetrics {
-                unread_mail: Some(domain::CachedCampusItem {
-                    value: 0,
-                    fetched_at: 100,
+        let _ = repo
+            .publish(
+                &ticket,
+                domain::CachePayload::CampusMetrics(domain::CachedCampusMetrics {
+                    unread_mail: Some(domain::CachedCampusItem {
+                        value: 0,
+                        fetched_at: 100,
+                    }),
+                    ..Default::default()
                 }),
-                ..Default::default()
-            }),
-            100,
-            domain::CacheCompleteness::Partial,
-        )
-        .unwrap();
+                100,
+                domain::CacheCompleteness::Partial,
+            )
+            .unwrap();
         drop(repo);
         let opened = BridgeClient::open_account(
             root.to_string_lossy().into(),

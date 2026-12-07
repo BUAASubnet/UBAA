@@ -1,6 +1,5 @@
 //! 门面工作流共享的线程安全路线会话与栈上请求视图。
 
-use std::collections::BTreeSet;
 use std::sync::{
     Arc, RwLock, Weak,
     atomic::{AtomicBool, Ordering},
@@ -589,22 +588,6 @@ impl ClientRuntime {
 
     pub(crate) fn reset_network_observation(&mut self) {
         self.ctx.reset_observation();
-    }
-
-    pub(crate) fn network_failure_domain(&self) -> Option<&str> {
-        self.ctx.network_failure_domain.as_deref()
-    }
-
-    pub(crate) fn set_network_failure_domain(&mut self, domain: Option<String>) {
-        self.ctx.network_failure_domain = domain;
-    }
-
-    pub(crate) fn reached_domains(&self) -> &BTreeSet<String> {
-        &self.ctx.reached_domains
-    }
-
-    pub(crate) fn set_reached_domains(&mut self, domains: BTreeSet<String>) {
-        self.ctx.reached_domains = domains;
     }
 
     pub(crate) async fn request_with_pre_send_check<F>(

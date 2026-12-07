@@ -4,16 +4,14 @@ use std::collections::HashSet;
 use std::time::Instant;
 
 use crate::auth::tree::{AuthTree, SubsystemKind};
-use crate::cache::{
-    CacheCompleteness, CacheObservation, CachePayload, CacheQuery, CacheScope, ReadFence,
-};
+use crate::cache::{CachePayload, CacheQuery, CacheScope, CacheWriteMode, ReadFence};
 use crate::domain::SpocAssignments;
 use crate::error::Result;
 use crate::features::spoc::scan as spoc_scan;
 use crate::repository::Repository;
 use crate::runtime::ClientRuntime;
 
-use super::BatchEmitter;
+use super::session::ScanSession;
 
 #[derive(Clone, Debug)]
 pub(crate) struct SpocScanOutcome {
@@ -31,17 +29,6 @@ pub(crate) async fn run_spoc_scan(
     let _l2_guard = auth.subsystem_gate(SubsystemKind::Spoc).lock().await;
 
     let route = runtime.mode();
-    let sel_scope = CacheScope {
-        route,
-        query: CacheQuery::SpocSelection,
-    };
-    let had_local_cache = repo
-        .read_cache(&sel_scope, now_secs)
-        .ok()
-        .flatten()
-        .is_some();
-    let mut emitter = BatchEmitter::new(repo.events(), "spoc", had_local_cache);
-
     let (term_code, term_name, initial_assignments) = if let Some(explicit) = term_override {
         (
             explicit.to_owned(),
@@ -59,22 +46,24 @@ pub(crate) async fn run_spoc_scan(
         (code, name, initial)
     };
 
-    let courses = spoc_scan::courses(runtime, &term_code).await?;
     let mut seen_ids = HashSet::new();
     let mut collected = Vec::new();
     let mut deduplicated_count = 0usize;
     let mut all_pages_complete = true;
     let mut reached_end = false;
 
-    let persist_ctx = SpocPersistCtx {
-        repo,
-        fence,
+    let scope = CacheScope {
         route,
-        update_selection: term_override.is_none(),
-        term_code: &term_code,
-        now_secs,
+        query: CacheQuery::SpocTerm {
+            term: term_code.clone(),
+        },
     };
+    let mut session = ScanSession::new(repo, fence, scope, "spoc", now_secs);
+    if term_override.is_none() {
+        session.track_spoc_selection(term_code.clone());
+    }
 
+    let courses = spoc_scan::courses(runtime, &term_code).await?;
     for page_num in 1..=200 {
         let page = spoc_scan::page(runtime, &initial_assignments, page_num, &courses).await?;
         if !page.complete {
@@ -87,18 +76,16 @@ pub(crate) async fn run_spoc_scan(
                 deduplicated_count += 1;
             }
         }
-        let now = Instant::now();
-        if emitter.should_emit_progress(now) && !collected.is_empty() {
-            let mut partial = SpocAssignments {
-                term_code: term_code.clone(),
-                term_name: term_name.clone(),
-                assignments: collected.clone(),
-            };
-            spoc_scan::sort(&mut partial);
-            persist_ctx.persist(partial, CacheCompleteness::Partial);
-            if let Ok(seq) = repo.current_mutation_seq() {
-                emitter.on_batch_progress(now, seq);
-            }
+        if !collected.is_empty() {
+            session.stage_partial(Instant::now(), || {
+                let mut partial = SpocAssignments {
+                    term_code: term_code.clone(),
+                    term_name: term_name.clone(),
+                    assignments: collected.clone(),
+                };
+                spoc_scan::sort(&mut partial);
+                Ok(CachePayload::SpocAssignments(partial))
+            });
         }
         if page.has_next != Some(true) {
             reached_end = true;
@@ -122,64 +109,11 @@ pub(crate) async fn run_spoc_scan(
     };
     spoc_scan::sort(&mut data);
 
-    let completeness = if all_pages_complete && reached_end {
-        CacheCompleteness::Complete
+    let mode = if all_pages_complete && reached_end {
+        CacheWriteMode::ReplaceComplete
     } else {
-        CacheCompleteness::Partial
+        CacheWriteMode::MergeSubscopes(Vec::new())
     };
-
-    persist_ctx.persist(data.clone(), completeness);
-
-    let mutation_seq = repo.current_mutation_seq().unwrap_or(0);
-    emitter.finish(mutation_seq);
-
+    session.commit_final(CachePayload::SpocAssignments(data.clone()), mode);
     Ok(SpocScanOutcome { data })
-}
-
-struct SpocPersistCtx<'a> {
-    repo: &'a Repository,
-    fence: Option<&'a ReadFence>,
-    route: crate::domain::ConnectionMode,
-    update_selection: bool,
-    term_code: &'a str,
-    now_secs: i64,
-}
-
-impl SpocPersistCtx<'_> {
-    fn persist(&self, data: SpocAssignments, completeness: CacheCompleteness) {
-        let obs = CacheObservation {
-            source_at: self.now_secs,
-            attempted_at: self.now_secs,
-        };
-        if self.update_selection {
-            let sel_scope = CacheScope {
-                route: self.route,
-                query: CacheQuery::SpocSelection,
-            };
-            let _ = self.repo.publish_or_commit(
-                self.fence,
-                &sel_scope,
-                CachePayload::SpocSelection {
-                    term: self.term_code.to_owned(),
-                },
-                obs,
-                CacheCompleteness::Complete,
-                Vec::new(),
-            );
-        }
-        let term_scope = CacheScope {
-            route: self.route,
-            query: CacheQuery::SpocTerm {
-                term: self.term_code.to_owned(),
-            },
-        };
-        let _ = self.repo.publish_or_commit(
-            self.fence,
-            &term_scope,
-            CachePayload::SpocAssignments(data),
-            obs,
-            completeness,
-            Vec::new(),
-        );
-    }
 }

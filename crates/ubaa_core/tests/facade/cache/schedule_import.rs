@@ -1,8 +1,10 @@
 use super::*;
 use std::sync::Mutex;
+use tokio::sync::Notify;
+
+type WeekPause = (Arc<Notify>, Arc<Notify>);
 use ubaa_core::facade::{
-    CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, OfflineCache,
-    OfflineReadError,
+    CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope, CoreEvent, OfflineCache,
 };
 
 #[derive(Clone, Default)]
@@ -13,38 +15,56 @@ struct ImportTransport {
     weeks_today: Arc<std::sync::atomic::AtomicBool>,
     unknown_weeks: Arc<std::sync::atomic::AtomicBool>,
     unknown_week: Arc<std::sync::atomic::AtomicBool>,
-    cancel_on_week: Arc<Mutex<Option<ubaa_core::facade::ScheduleImportCancellation>>>,
-    replace_on_last_week: Arc<Mutex<Option<ubaa_core::facade::OfflineRepository>>>,
+    pause_last_week: Arc<Mutex<Option<WeekPause>>>,
 }
 impl ImportTransport {
-    fn replace_import_before_week_result(&self, request_body: &str) {
-        if request_body.contains("week=2")
-            && let Some(mut repo) = self.replace_on_last_week.lock().unwrap().take()
-        {
-            repo.begin_read(CacheScope {
-                route: ConnectionMode::Direct,
-                query: CacheQuery::ScheduleImport {
-                    term: "2025-2026-1".into(),
-                },
-            })
-            .unwrap();
+    fn apply_current_weeks(&self, body: &mut Vec<u8>) {
+        if self.weeks_today.load(Ordering::SeqCst) {
+            let today = chrono::Utc::now()
+                .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap())
+                .date_naive();
+            let mut value: serde_json::Value = serde_json::from_slice(body).unwrap();
+            for (index, week) in value["datas"]
+                .as_array_mut()
+                .unwrap()
+                .iter_mut()
+                .enumerate()
+            {
+                let start = today + chrono::Days::new(u64::try_from(index).unwrap() * 7);
+                week["startDate"] = serde_json::json!(start.to_string());
+                week["endDate"] = serde_json::json!((start + chrono::Days::new(6)).to_string());
+            }
+            *body = serde_json::to_vec(&value).unwrap();
+        }
+    }
+
+    async fn wait_if_paused(&self) {
+        let pause = self.pause_last_week.lock().unwrap().take();
+        if let Some((entered, release)) = pause {
+            entered.notify_one();
+            release.notified().await;
         }
     }
 }
 #[async_trait]
 impl HttpTransport for ImportTransport {
-    async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+    async fn execute(&self, mut request: HttpRequest) -> Result<HttpResponse> {
+        if let Some(response) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
+            return Ok(response);
+        }
+        let actual_url = request.url.clone();
+        if let Ok(direct) = ubaa_core::facade::testing::from_webvpn_url(&actual_url) {
+            request.url = direct;
+        }
+
         if request.url.contains("/personal/frontend/data/info") {
             return Ok(HttpResponse::new(
                 200,
-                request.url,
+                actual_url,
                 r#"{"e":0,"d":{"info":{"identity":"本科生","depart":"示例学院"}}}"#
                     .as_bytes()
                     .to_vec(),
             ));
-        }
-        if let Some(response) = ubaa_core::facade::testing::sso_fixture_ticket(&request) {
-            return Ok(response);
         }
         self.requests.lock().unwrap().push(request.clone());
         if request.url.contains("/gsapp/sys/wdkbapp/") {
@@ -72,27 +92,15 @@ impl HttpTransport for ImportTransport {
                     "合成第二周失败",
                 ));
             }
-            self.replace_import_before_week_result(&body);
+            if body.contains("week=2") {
+                self.wait_if_paused().await;
+            }
             include_bytes!("../../../../../fixtures/readonly/schedule-week.json").to_vec()
         } else {
             panic!("未预期的合成只读请求");
         };
-        if request.url.contains("getTermWeeks.do") && self.weeks_today.load(Ordering::SeqCst) {
-            let today = chrono::Utc::now()
-                .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).unwrap())
-                .date_naive();
-            let mut value: serde_json::Value = serde_json::from_slice(&body).unwrap();
-            for (index, week) in value["datas"]
-                .as_array_mut()
-                .unwrap()
-                .iter_mut()
-                .enumerate()
-            {
-                let start = today + chrono::Days::new(u64::try_from(index).unwrap() * 7);
-                week["startDate"] = serde_json::json!(start.to_string());
-                week["endDate"] = serde_json::json!((start + chrono::Days::new(6)).to_string());
-            }
-            body = serde_json::to_vec(&value).unwrap();
+        if request.url.contains("getTermWeeks.do") {
+            self.apply_current_weeks(&mut body);
         }
         if self.two_terms.load(Ordering::SeqCst) {
             if request.url.contains("schoolCalendars.do") {
@@ -115,9 +123,6 @@ impl HttpTransport for ImportTransport {
             }
         }
         let weekly = request.url.contains("getMyScheduleDetail.do");
-        if weekly && let Some(cancel) = self.cancel_on_week.lock().unwrap().take() {
-            cancel.cancel();
-        }
         if (weekly && self.unknown_week.load(Ordering::SeqCst))
             || (request.url.contains("getTermWeeks.do")
                 && self.unknown_weeks.load(Ordering::SeqCst))
@@ -127,9 +132,7 @@ impl HttpTransport for ImportTransport {
             body = serde_json::to_vec(&value).unwrap();
         }
         Ok(ubaa_core::facade::testing::sso_fixture_response(
-            200,
-            request.url,
-            body,
+            200, actual_url, body,
         ))
     }
 }
@@ -168,6 +171,7 @@ fn setup(
         CacheLimits::default(),
     )
     .unwrap();
+    client.bind_offline_cache(&cache).unwrap();
     (client, cache)
 }
 fn imported(mode: ConnectionMode) -> CacheScope {
@@ -177,141 +181,6 @@ fn imported(mode: ConnectionMode) -> CacheScope {
     }
 }
 
-#[test]
-fn 共享资料目录中的学期导入复用另一仓库已完成结果且不再读取学校() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let root = test_root("schedule-import-shared-complete");
-    let transport = ImportTransport::default();
-    let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
-    let other = OfflineCache::open(
-        &root,
-        "0123456789abcdef0123456789abcdef",
-        "fixture-user",
-        CacheKey::new([9; 32]),
-        CacheLimits::default(),
-    )
-    .unwrap();
-    runtime.block_on(async {
-        let mut old = client
-            .begin_schedule_import(&cache, "2025-2026-1")
-            .await
-            .unwrap();
-        client.next_schedule_import(&mut old).await.unwrap();
-        let mut latest = client
-            .begin_schedule_import(&other, "2025-2026-1")
-            .await
-            .unwrap();
-        for _ in 0..4 {
-            client.next_schedule_import(&mut latest).await.unwrap();
-        }
-        let scope = imported(ConnectionMode::Direct);
-        let stored = other.read(&scope, 1).unwrap().unwrap();
-        let before = transport.requests.lock().unwrap().len();
-        let batch = client.next_schedule_import(&mut old).await.unwrap();
-        assert!(batch.data.finished);
-        assert!(batch.data.save_error.is_none());
-        assert_eq!(batch.data.completed_weeks, 2);
-        assert_eq!(batch.data.total_weeks, Some(2));
-        assert_eq!(cache.read(&scope, 1).unwrap().unwrap(), stored);
-        assert_eq!(transport.requests.lock().unwrap().len(), before);
-    });
-    drop((client, cache, other));
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn 共享资料目录中的学期导入已经收齐时只补发本地保存() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let root = test_root("schedule-import-shared-pending");
-    let transport = ImportTransport::default();
-    let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
-    *transport.replace_on_last_week.lock().unwrap() = Some(
-        ubaa_core::facade::OfflineRepository::open(
-            &root,
-            "0123456789abcdef0123456789abcdef",
-            CacheKey::new([9; 32]),
-            CacheLimits::default(),
-        )
-        .unwrap(),
-    );
-    runtime.block_on(async {
-        let mut plan = client.begin_schedule_import(&cache, "2025-2026-1").await.unwrap();
-        for _ in 0..3 {
-            client.next_schedule_import(&mut plan).await.unwrap();
-        }
-        let batch = client.next_schedule_import(&mut plan).await.unwrap();
-        assert!(batch.data.finished);
-        assert!(batch.data.save_error.is_none());
-        assert_eq!(batch.data.completed_weeks, 2);
-        let saved = cache.read(&imported(ConnectionMode::Direct), 1).unwrap().unwrap();
-        assert!(matches!(saved.payload, CachePayload::ImportedSchedules(values) if values[0].schedules.len() == 2));
-        assert_eq!(transport.requests.lock().unwrap().iter().filter(|request| request.url.contains("getMyScheduleDetail.do")).count(), 2);
-    });
-    drop((client, cache));
-    std::fs::remove_dir_all(root).unwrap();
-}
-
-#[test]
-fn 共享资料目录中的学期导入尚未收齐时保留旧缓存且不继续读取() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let root = test_root("schedule-import-shared-incomplete");
-    let transport = ImportTransport::default();
-    transport.two_terms.store(true, Ordering::SeqCst);
-    let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
-    let other = OfflineCache::open(
-        &root,
-        "0123456789abcdef0123456789abcdef",
-        "fixture-user",
-        CacheKey::new([9; 32]),
-        CacheLimits::default(),
-    )
-    .unwrap();
-    runtime.block_on(async {
-        let mut saved = client
-            .begin_schedule_import(&cache, "2025-2026-1")
-            .await
-            .unwrap();
-        for _ in 0..4 {
-            client.next_schedule_import(&mut saved).await.unwrap();
-        }
-        let scope = imported(ConnectionMode::Direct);
-        let mut old = client
-            .begin_schedule_import(&cache, "2025-2026-1")
-            .await
-            .unwrap();
-        client.next_schedule_import(&mut old).await.unwrap();
-        let _pending = client
-            .begin_schedule_import(&cache, "2025-2026-1")
-            .await
-            .unwrap();
-        let mut different = client
-            .begin_schedule_import(&other, "2025-2026-2")
-            .await
-            .unwrap();
-        for _ in 0..4 {
-            client.next_schedule_import(&mut different).await.unwrap();
-        }
-        let stored = cache.read(&scope, 1).unwrap().unwrap();
-        let before = transport.requests.lock().unwrap().len();
-        assert!(matches!(
-            client.next_schedule_import(&mut old).await,
-            Err(OfflineReadError::Cache(CacheError::Superseded))
-        ));
-        assert_eq!(cache.read(&scope, 1).unwrap().unwrap(), stored);
-        assert_eq!(transport.requests.lock().unwrap().len(), before);
-    });
-    drop((client, cache, other));
-    std::fs::remove_dir_all(root).unwrap();
-}
 #[test]
 fn 两路线逐元数据和单周返回_全部完成后才发布() {
     let runtime = tokio::runtime::Builder::new_current_thread()
@@ -323,25 +192,16 @@ fn 两路线逐元数据和单周返回_全部完成后才发布() {
         let transport = ImportTransport::default();
         let (client, cache) = setup(&root, mode, transport.clone());
         runtime.block_on(async {
-            let mut plan = client
-                .begin_schedule_import(&cache, "2025-2026-1")
-                .await
-                .unwrap();
-            for expected in [0, 0, 1, 2] {
-                let batch = client.next_schedule_import(&mut plan).await.unwrap();
-                assert_eq!(batch.resolution.mode, mode);
-                assert_eq!(batch.data.completed_weeks, expected);
-                let saved = cache.read(&imported(mode), 1).unwrap();
-                assert_eq!(saved.is_some(), expected == 2);
-                if expected == 2 {
-                    assert!(batch.data.finished);
-                    assert!(batch.data.save_error.is_none());
-                }
-            }
-            assert!(matches!(
-                client.next_schedule_import(&mut plan).await,
-                Err(OfflineReadError::Cache(CacheError::Superseded))
-            ));
+            let mut events = client.subscribe_events();
+            let result = client.scan_schedule_import("2025-2026-1").await.unwrap();
+            assert_eq!(result.resolution.mode, mode);
+            assert_eq!(result.data.schedules.len(), 2);
+            assert!(cache.read(&imported(mode), 1).unwrap().is_some());
+            assert_eq!(
+                next_import_event(&mut events),
+                (false, "2025-2026-1".into())
+            );
+            assert_eq!(next_import_event(&mut events), (true, "2025-2026-1".into()));
         });
         let requests = transport.requests.lock().unwrap();
         let weeks: Vec<_> = requests
@@ -363,48 +223,6 @@ fn 两路线逐元数据和单周返回_全部完成后才发布() {
     }
 }
 #[test]
-fn 取消清理和较新导入不允许旧计划再发下一周() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    for action in [0, 1, 2] {
-        let root = test_root("schedule-import-cancel");
-        let transport = ImportTransport::default();
-        let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
-        runtime.block_on(async {
-            let mut plan = client
-                .begin_schedule_import(&cache, "2025-2026-1")
-                .await
-                .unwrap();
-            client.next_schedule_import(&mut plan).await.unwrap();
-            match action {
-                0 => plan.cancellation().cancel(),
-                1 => {
-                    cache.clear().unwrap();
-                }
-                _ => {
-                    client
-                        .begin_schedule_import(&cache, "2025-2026-1")
-                        .await
-                        .unwrap();
-                }
-            }
-            let before = transport.requests.lock().unwrap().len();
-            assert!(client.next_schedule_import(&mut plan).await.is_err());
-            assert_eq!(transport.requests.lock().unwrap().len(), before);
-            assert!(
-                cache
-                    .read(&imported(ConnectionMode::Direct), 1)
-                    .unwrap()
-                    .is_none()
-            );
-        });
-        drop((client, cache));
-        let _ = std::fs::remove_dir_all(root);
-    }
-}
-#[test]
 fn 部分周失败保留此前完整导入且不自动重发() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -414,17 +232,16 @@ fn 部分周失败保留此前完整导入且不自动重发() {
     let transport = ImportTransport::default();
     let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
     runtime.block_on(async {
-        let mut first=client.begin_schedule_import(&cache,"2025-2026-1").await.unwrap();
-        for _ in 0..4 {client.next_schedule_import(&mut first).await.unwrap();}
+        client.scan_schedule_import("2025-2026-1").await.unwrap();
         let before=cache.read(&imported(ConnectionMode::Direct),1).unwrap().unwrap();
         assert!(matches!(&before.payload,CachePayload::ImportedSchedules(values) if values[0].schedules.len()==2));
         transport.fail_second.store(true,Ordering::SeqCst);
-        let mut retry=client.begin_schedule_import(&cache,"2025-2026-1").await.unwrap();
-        for _ in 0..3 {client.next_schedule_import(&mut retry).await.unwrap();}
-        assert!(client.next_schedule_import(&mut retry).await.is_err());
-        let calls=transport.requests.lock().unwrap().len();
-        assert!(client.next_schedule_import(&mut retry).await.is_err());
-        assert_eq!(transport.requests.lock().unwrap().len(),calls);
+        let mut events = client.subscribe_events();
+        let before_calls = transport.requests.lock().unwrap().iter().filter(|r| r.url.contains("getMyScheduleDetail.do")).count();
+        assert!(client.scan_schedule_import("2025-2026-1").await.is_err());
+        let after_calls = transport.requests.lock().unwrap().iter().filter(|r| r.url.contains("getMyScheduleDetail.do")).count();
+        assert_eq!(after_calls - before_calls, 2);
+        assert_no_import_events(&mut events);
         let after=cache.read(&imported(ConnectionMode::Direct),1).unwrap().unwrap();
         assert_eq!(before.payload,after.payload);assert_eq!(before.fetched_at,after.fetched_at);
     });
@@ -443,20 +260,14 @@ fn 未获证实的包装码不进入完整导入_普通接口容错保持() {
         let transport = ImportTransport::default();
         let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
         runtime.block_on(async {
-            let mut plan = client
-                .begin_schedule_import(&cache, "2025-2026-1")
-                .await
-                .unwrap();
-            client.next_schedule_import(&mut plan).await.unwrap();
             if weeks {
                 transport.unknown_weeks.store(true, Ordering::SeqCst);
                 assert!(client.schedule_weeks("2025-2026-1").await.is_ok());
             } else {
-                client.next_schedule_import(&mut plan).await.unwrap();
                 transport.unknown_week.store(true, Ordering::SeqCst);
                 assert!(client.schedule_week("2025-2026-1", 1).await.is_ok());
             }
-            assert!(client.next_schedule_import(&mut plan).await.is_err());
+            assert!(client.scan_schedule_import("2025-2026-1").await.is_err());
             assert!(
                 cache
                     .read(&imported(ConnectionMode::Direct), 1)
@@ -469,41 +280,6 @@ fn 未获证实的包装码不进入完整导入_普通接口容错保持() {
     }
 }
 #[test]
-fn 请求返回时已取消不发布迟到周或继续下周() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let root = test_root("schedule-import-late");
-    let transport = ImportTransport::default();
-    let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
-    runtime.block_on(async {
-        let mut plan = client
-            .begin_schedule_import(&cache, "2025-2026-1")
-            .await
-            .unwrap();
-        client.next_schedule_import(&mut plan).await.unwrap();
-        client.next_schedule_import(&mut plan).await.unwrap();
-        *transport.cancel_on_week.lock().unwrap() = Some(plan.cancellation());
-        assert!(matches!(
-            client.next_schedule_import(&mut plan).await,
-            Err(OfflineReadError::Cache(CacheError::Superseded))
-        ));
-        assert!(
-            cache
-                .read(&imported(ConnectionMode::Direct), 1)
-                .unwrap()
-                .is_none()
-        );
-        let count = transport.requests.lock().unwrap().len();
-        assert!(client.next_schedule_import(&mut plan).await.is_err());
-        assert_eq!(transport.requests.lock().unwrap().len(), count);
-    });
-    drop((client, cache));
-    let _ = std::fs::remove_dir_all(root);
-}
-
-#[test]
 fn facade精确读取已导入的周次与日期_不发送网络() {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -513,13 +289,7 @@ fn facade精确读取已导入的周次与日期_不发送网络() {
     let transport = ImportTransport::default();
     let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
     runtime.block_on(async {
-        let mut plan = client
-            .begin_schedule_import(&cache, "2025-2026-1")
-            .await
-            .unwrap();
-        for _ in 0..4 {
-            client.next_schedule_import(&mut plan).await.unwrap();
-        }
+        client.scan_schedule_import("2025-2026-1").await.unwrap();
     });
     let before = transport.requests.lock().unwrap().len();
     let query = CacheQuery::ScheduleToday {
@@ -558,37 +328,136 @@ fn facade精确读取已导入的周次与日期_不发送网络() {
     let _ = std::fs::remove_dir_all(root);
 }
 
-#[test]
-fn 不同学期导入互不替代_交错完成后均保留() {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()
-        .unwrap();
-    let root = test_root("schedule-import-terms");
+#[tokio::test]
+async fn 不同学期导入互不替代_交错完成后均保留() {
+    let root = test_root("schedule-import-interleaved");
     let transport = ImportTransport::default();
     transport.two_terms.store(true, Ordering::SeqCst);
-    let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
-    runtime.block_on(async {
-        let mut first = client
-            .begin_schedule_import(&cache, "2025-2026-1")
-            .await
-            .unwrap();
-        let mut second = client
-            .begin_schedule_import(&cache, "2025-2026-2")
-            .await
-            .unwrap();
-        for _ in 0..4 {
-            client.next_schedule_import(&mut first).await.unwrap();
-            client.next_schedule_import(&mut second).await.unwrap();
-        }
-        let value = cache
+    let pause = pause_second_week(&transport);
+    let (client, cache) = setup(&root, ConnectionMode::Direct, transport);
+    let other_state = ImportTransport::default();
+    other_state.two_terms.store(true, Ordering::SeqCst);
+    let other_root = test_root("schedule-import-interleaved-other");
+    let (other, _) = setup(&other_root, ConnectionMode::Direct, other_state);
+    let same_cache = OfflineCache::open(
+        &root,
+        "0123456789abcdef0123456789abcdef",
+        "fixture-user",
+        CacheKey::new([9; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap();
+    other.bind_offline_cache(&same_cache).unwrap();
+    let mut events = client.subscribe_events();
+    let scan = tokio::spawn(async move { client.scan_schedule_import("2025-2026-1").await });
+    wait_for_week(&pause.0).await;
+    assert_eq!(
+        next_import_event(&mut events),
+        (false, "2025-2026-1".into())
+    );
+    let stage = cache
+        .read(
+            &CacheScope {
+                route: ConnectionMode::Direct,
+                query: CacheQuery::ScheduleImport {
+                    term: "2025-2026-1".into(),
+                },
+            },
+            1,
+        )
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        stage.completeness,
+        ubaa_core::facade::CacheCompleteness::Partial
+    );
+    assert!(
+        matches!(stage.payload, CachePayload::ImportedSchedules(values) if values[0].schedules.len() == 1)
+    );
+    assert!(
+        cache
             .read(&imported(ConnectionMode::Direct), 1)
             .unwrap()
-            .unwrap();
-        assert!(matches!(value.payload,CachePayload::ImportedSchedules(values) if values.len()==2));
-    });
-    drop((client, cache));
-    let _ = std::fs::remove_dir_all(root);
+            .is_none()
+    );
+    other.scan_schedule_import("2025-2026-2").await.unwrap();
+    pause.1.notify_one();
+    scan.await.unwrap().unwrap();
+    assert_eq!(next_import_event(&mut events), (true, "2025-2026-1".into()));
+    let saved = cache
+        .read(&imported(ConnectionMode::Direct), 1)
+        .unwrap()
+        .unwrap();
+    let CachePayload::ImportedSchedules(values) = saved.payload else {
+        panic!("应保存完整导入")
+    };
+    assert_eq!(values.len(), 2);
+    for term in ["2025-2026-1", "2025-2026-2"] {
+        assert!(
+            values
+                .iter()
+                .any(|value| value.term_code == term && value.schedules.len() == 2)
+        );
+    }
+}
+
+#[tokio::test]
+async fn 清理缓存后进行中的学期导入不再写回或广播() {
+    let root = test_root("schedule-import-superseded");
+    let transport = ImportTransport::default();
+    let pause = pause_second_week(&transport);
+    let (client, cache) = setup(&root, ConnectionMode::Direct, transport);
+    let mut events = client.subscribe_events();
+    let scan = tokio::spawn(async move { client.scan_schedule_import("2025-2026-1").await });
+    wait_for_week(&pause.0).await;
+    assert_eq!(
+        next_import_event(&mut events),
+        (false, "2025-2026-1".into())
+    );
+    cache.clear().unwrap();
+    pause.1.notify_one();
+    scan.await.unwrap().unwrap();
+    assert_no_import_events(&mut events);
+    assert!(
+        cache
+            .read(&imported(ConnectionMode::Direct), 1)
+            .unwrap()
+            .is_none()
+    );
+}
+
+fn pause_second_week(transport: &ImportTransport) -> WeekPause {
+    let pause = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+    *transport.pause_last_week.lock().unwrap() = Some(pause.clone());
+    pause
+}
+
+async fn wait_for_week(entered: &Notify) {
+    tokio::time::timeout(std::time::Duration::from_secs(30), entered.notified())
+        .await
+        .unwrap();
+}
+
+fn next_import_event(events: &mut ubaa_core::facade::CoreEventReceiver) -> (bool, String) {
+    while let Some(event) = events.try_recv() {
+        if let CoreEvent::ResourceUpdated {
+            resource,
+            scope_key: Some(term),
+            batch_final,
+            ..
+        } = event
+        {
+            assert_eq!(resource, "schedule_import");
+            return (batch_final, term);
+        }
+    }
+    panic!("缺少课表导入更新事件");
+}
+
+fn assert_no_import_events(events: &mut ubaa_core::facade::CoreEventReceiver) {
+    while let Some(event) = events.try_recv() {
+        assert!(!matches!(event, CoreEvent::ResourceUpdated { .. }));
+    }
 }
 
 #[test]
@@ -599,15 +468,14 @@ fn 完整导入收尾不遮蔽后来完成的精确周查询_时钟回退也保�
         .unwrap();
     let root = test_root("schedule-import-later-week");
     let transport = ImportTransport::default();
-    let (client, cache) = setup(&root, ConnectionMode::Direct, transport);
+    let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
     runtime.block_on(async {
-        let mut plan = client
-            .begin_schedule_import(&cache, "2025-2026-1")
-            .await
-            .unwrap();
-        for _ in 0..3 {
-            client.next_schedule_import(&mut plan).await.unwrap();
-        }
+        let pause = pause_second_week(&transport);
+        let client = Arc::new(client);
+        let scan_client = client.clone();
+        let scan =
+            tokio::spawn(async move { scan_client.scan_schedule_import("2025-2026-1").await });
+        wait_for_week(&pause.0).await;
         // 同一精确周范围的较新成功观察，取得时系统时钟发生回退。
         let mut repo = ubaa_core::facade::OfflineRepository::open(
             &root,
@@ -626,17 +494,19 @@ fn 完整导入收尾不遮蔽后来完成的精确周查询_时钟回退也保�
                 query,
             })
             .unwrap();
-        repo.publish(
-            &ticket,
-            CachePayload::Week(ubaa_core::facade::WeeklySchedule {
-                name: "后来单周结果".into(),
-                ..Default::default()
-            }),
-            100,
-            ubaa_core::facade::CacheCompleteness::Complete,
-        )
-        .unwrap();
-        client.next_schedule_import(&mut plan).await.unwrap();
+        let _ = repo
+            .publish(
+                &ticket,
+                CachePayload::Week(ubaa_core::facade::WeeklySchedule {
+                    name: "后来单周结果".into(),
+                    ..Default::default()
+                }),
+                100,
+                ubaa_core::facade::CacheCompleteness::Complete,
+            )
+            .unwrap();
+        pause.1.notify_one();
+        scan.await.unwrap().unwrap();
         let read = cache
             .read_academic(
                 ConnectionMode::Direct,
@@ -649,7 +519,7 @@ fn 完整导入收尾不遮蔽后来完成的精确周查询_时钟回退也保�
             .unwrap();
         assert!(matches!(read.payload,CachePayload::Week(week) if week.name=="后来单周结果"));
     });
-    drop((client, cache));
+    drop(cache);
     let _ = std::fs::remove_dir_all(root);
 }
 
@@ -664,13 +534,7 @@ fn 今日精确快照缺失时仅从已覆盖的完整导入恢复() {
     transport.weeks_today.store(true, Ordering::SeqCst);
     let (client, cache) = setup(&root, ConnectionMode::Direct, transport.clone());
     runtime.block_on(async {
-        let mut plan = client
-            .begin_schedule_import(&cache, "2025-2026-1")
-            .await
-            .unwrap();
-        for _ in 0..4 {
-            client.next_schedule_import(&mut plan).await.unwrap();
-        }
+        client.scan_schedule_import("2025-2026-1").await.unwrap();
     });
     let before = transport.requests.lock().unwrap().len();
     assert!(cache.read_today(ConnectionMode::Direct).unwrap().is_some());
@@ -696,17 +560,12 @@ fn 完整导入可恢复学期索引_保留原取得修订且较新普通索引�
     )
     .unwrap();
     runtime.block_on(async {
-        let mut plan = client.begin_schedule_import(&cache, "2025-2026-1").await.unwrap();
-        client.next_schedule_import(&mut plan).await.unwrap();
         assert!(cache.read_academic(ConnectionMode::Direct, &ubaa_core::facade::AcademicQuery::Terms).unwrap().is_none());
-        for _ in 0..3 { client.next_schedule_import(&mut plan).await.unwrap(); }
+        client.scan_schedule_import("2025-2026-1").await.unwrap();
         let terms = cache.read_academic(ConnectionMode::Direct, &ubaa_core::facade::AcademicQuery::Terms).unwrap().expect("完整导入需提供索引退路");
         assert!(matches!(&terms.payload, CachePayload::Terms(items) if items.iter().any(|term| term.item_code == "2025-2026-1")));
-        let mut later = client.begin_schedule_import(&cache, "2025-2026-1").await.unwrap();
-        client.next_schedule_import(&mut later).await.unwrap();
         let ordinary = repo.begin_read(CacheScope { route: ConnectionMode::Direct, query: CacheQuery::ScheduleTerms }).unwrap();
-        repo.publish(&ordinary, CachePayload::Terms(vec![ubaa_core::facade::Term { item_code: "newer".into(), ..Default::default() }]), 1, ubaa_core::facade::CacheCompleteness::Complete).unwrap();
-        for _ in 0..3 { client.next_schedule_import(&mut later).await.unwrap(); }
+        let _ = repo.publish(&ordinary, CachePayload::Terms(vec![ubaa_core::facade::Term { item_code: "newer".into(), ..Default::default() }]), 1, ubaa_core::facade::CacheCompleteness::Complete).unwrap();
         let newer = cache.read_academic(ConnectionMode::Direct, &ubaa_core::facade::AcademicQuery::Terms).unwrap().unwrap();
         assert_eq!(newer.fetched_at, 1);
         assert!(matches!(newer.payload, CachePayload::Terms(items) if items[0].item_code == "newer"));
@@ -772,13 +631,14 @@ fn 普通教学周缓存跨周重算当前周_未知日期和错学期不沿用�
             },
         })
         .unwrap();
-    repo.publish(
-        &ticket,
-        CachePayload::Weeks(weeks),
-        100,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &ticket,
+            CachePayload::Weeks(weeks),
+            100,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
     let value = cache
         .read_academic(
             ConnectionMode::Direct,

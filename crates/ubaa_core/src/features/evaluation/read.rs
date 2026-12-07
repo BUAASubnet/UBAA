@@ -18,26 +18,9 @@ pub(crate) async fn get_all(runtime: &mut ClientRuntime) -> Result<EvaluationCou
         .map(EvaluationAuthoritySnapshot::into_response)
 }
 
-pub(crate) async fn get_all_strict(
-    runtime: &mut ClientRuntime,
-    fallback_username: Option<&str>,
-) -> Result<EvaluationCoursesResponse> {
-    read_authority_with_fallback(runtime, true, fallback_username)
-        .await
-        .map(EvaluationAuthoritySnapshot::into_response)
-}
-
 pub(super) async fn read_authority(
     runtime: &mut ClientRuntime,
     strict: bool,
-) -> Result<EvaluationAuthoritySnapshot> {
-    read_authority_with_fallback(runtime, strict, None).await
-}
-
-async fn read_authority_with_fallback(
-    runtime: &mut ClientRuntime,
-    strict: bool,
-    fallback_username: Option<&str>,
 ) -> Result<EvaluationAuthoritySnapshot> {
     super::super::require_session(runtime)?;
     if let Err(error) = activate(runtime).await {
@@ -47,7 +30,7 @@ async fn read_authority_with_fallback(
         return Err(error);
     }
 
-    let tasks = fetch_result(runtime, tasks_url_with(runtime, fallback_username)?, strict).await?;
+    let tasks = fetch_result(runtime, tasks_url(runtime, None)?, strict).await?;
     let task_rows = rows_from_page_or_array(&tasks, "评教任务列表结构无效", strict)?;
     let mut entries = Vec::new();
 
@@ -80,11 +63,10 @@ async fn read_authority_with_fallback(
     Ok(EvaluationAuthoritySnapshot::finalize(entries))
 }
 
-pub(super) fn tasks_url(runtime: &ClientRuntime) -> Result<url::Url> {
-    tasks_url_with(runtime, None)
-}
-
-fn tasks_url_with(runtime: &ClientRuntime, fallback_username: Option<&str>) -> Result<url::Url> {
+pub(super) fn tasks_url(
+    runtime: &ClientRuntime,
+    fallback_username: Option<&str>,
+) -> Result<url::Url> {
     let mut url = parsed_runtime_url(runtime, TASKS_URL)?;
     let account = runtime.account_name();
     let yhdm = account

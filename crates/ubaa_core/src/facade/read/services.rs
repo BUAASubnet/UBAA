@@ -5,8 +5,8 @@ use std::time::SystemTime;
 use chrono::Datelike;
 
 use crate::cache::{
-    CacheCompleteness, CachePayload, CacheQuery, CachedBykcChosen, CachedDisplayProfile,
-    CachedMaskedProfile, CachedYgdkOverview,
+    CacheCompleteness, CacheObservation, CachePayload, CacheQuery, CacheScope, CacheWriteMode,
+    CachedBykcChosen, CachedDisplayProfile, CachedMaskedProfile, CachedYgdkOverview,
 };
 use crate::domain::{
     BykcChosenCourse, BykcCourse, BykcCoursePage, BykcStatistics, BykcUserProfile, CgyyDayInfo,
@@ -153,13 +153,24 @@ impl UbaaClient {
                 .await
         );
         let routed = self.finish_routed(resolution, result)?;
-        self.persist_read_cache(
-            fence.as_ref(),
-            routed.resolution.mode,
-            CacheQuery::BykcDetail { course_id: id },
-            CachePayload::BykcDetail(routed.data.clone().into()),
-            CacheCompleteness::Complete,
-        );
+        if let Some(fence) = &fence {
+            let now = chrono::Utc::now().timestamp();
+            let _ = self.repository.modify_with_fence(
+                fence,
+                &CacheScope {
+                    route: routed.resolution.mode,
+                    query: CacheQuery::BykcDetail { course_id: id },
+                },
+                CacheObservation { source_at: now, attempted_at: now },
+                CacheWriteMode::ReplaceComplete,
+                |previous| {
+                    let has_supplement = previous.is_some_and(|record| {
+                        matches!(&record.payload, CachePayload::BykcDetail(detail) if detail.supplement.is_some())
+                    });
+                    Ok((!has_supplement).then(|| CachePayload::BykcDetail(routed.data.clone().into())))
+                },
+            );
+        }
         Ok(routed)
     }
 

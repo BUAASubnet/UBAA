@@ -2,16 +2,15 @@
 
 use crate::auth::tree::{AuthTree, SubsystemKind};
 use crate::cache::{
-    CacheCompleteness, CacheObservation, CachePayload, CacheQuery, CacheScope,
-    CachedEvaluationCourses, ReadFence,
+    CachePayload, CacheQuery, CacheScope, CacheWriteMode, CachedEvaluationCourses, ReadFence,
 };
 use crate::domain::EvaluationCoursesResponse;
 use crate::error::Result;
-use crate::features::evaluation::read as eval_read;
+use crate::features::evaluation::scan::Cursor;
 use crate::repository::Repository;
 use crate::runtime::ClientRuntime;
 
-use super::BatchEmitter;
+use super::session::ScanSession;
 
 pub(crate) async fn run_evaluation_scan(
     runtime: &mut ClientRuntime,
@@ -26,24 +25,24 @@ pub(crate) async fn run_evaluation_scan(
         route: runtime.mode(),
         query: CacheQuery::EvaluationCurrent,
     };
-    let had_local_cache = repo.read_cache(&scope, now_secs).ok().flatten().is_some();
-    let mut emitter = BatchEmitter::new(repo.events(), "evaluation", had_local_cache);
+    let session = ScanSession::new(repo, fence, scope, "evaluation", now_secs);
 
     let fallback_username = auth.known_username();
-    let response = eval_read::get_all_strict(runtime, fallback_username.as_deref()).await?;
-    let cached = CachedEvaluationCourses::from(response.clone());
-    let _ = repo.publish_or_commit(
-        fence,
-        &scope,
-        CachePayload::EvaluationCurrent(cached),
-        CacheObservation {
-            source_at: now_secs,
-            attempted_at: now_secs,
-        },
-        CacheCompleteness::Complete,
-        Vec::new(),
+    let mut cursor = Cursor::default();
+    while !cursor.finished {
+        cursor
+            .advance(runtime, fallback_username.as_deref())
+            .await?;
+    }
+    let response = cursor.data();
+    let mode = if cursor.complete() {
+        CacheWriteMode::ReplaceComplete
+    } else {
+        CacheWriteMode::PreservePreviousIfIncomplete
+    };
+    session.commit_final(
+        CachePayload::EvaluationCurrent(CachedEvaluationCourses::from(response.clone())),
+        mode,
     );
-    let mutation_seq = repo.current_mutation_seq().unwrap_or(0);
-    emitter.finish(mutation_seq);
     Ok(response)
 }

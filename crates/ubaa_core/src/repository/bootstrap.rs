@@ -438,13 +438,14 @@ mod tests {
                 query: CacheQuery::ImportedSchedules,
             })
             .unwrap();
-        repo.publish(
-            &ticket,
-            CachePayload::ImportedSchedules(vec![semester]),
-            1_700_000_000,
-            CacheCompleteness::Complete,
-        )
-        .unwrap();
+        let _ = repo
+            .publish(
+                &ticket,
+                CachePayload::ImportedSchedules(vec![semester]),
+                1_700_000_000,
+                CacheCompleteness::Complete,
+            )
+            .unwrap();
 
         let monday = FixedOffset::east_opt(8 * 3600)
             .unwrap()

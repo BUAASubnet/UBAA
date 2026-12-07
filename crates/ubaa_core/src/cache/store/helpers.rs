@@ -2,10 +2,11 @@
 use super::{
     CACHE_SCHEMA_VERSION, CacheCompleteness, CacheError, CacheLimits, CacheObservation,
     CachePayload, CachePublication, CacheQuery, CacheReadTicket, CacheRecord, CacheResult,
-    CacheScope, Connection, Control, Crypto, Generation, HashMap, OpenFlags, Path, SubscopeFailure,
+    CacheScope, Connection, Control, Crypto, Generation, HashMap, OpenFlags, Path,
     TransactionBehavior, control_aad, load_current_control, management, migration, params,
     require_active, retention, shared_read,
 };
+use crate::cache::{CacheWriteMode, SubscopeFailure};
 use rusqlite::OptionalExtension;
 use std::{
     collections::{BTreeMap, HashSet},
@@ -16,62 +17,71 @@ pub(super) fn build_merged_record(
     scope: &CacheScope,
     mut payload: CachePayload,
     observation: CacheObservation,
-    completeness: CacheCompleteness,
-    failed_subscopes: Vec<SubscopeFailure>,
+    mode: CacheWriteMode,
     previous: Option<CacheRecord>,
     revision: i64,
-) -> CacheResult<(CacheRecord, CachePublication)> {
-    let now = observation.attempted_at;
-    let preserve_detail = matches!(
-        (&payload, previous.as_ref().map(|record| &record.payload)),
-        (CachePayload::BykcDetail(incoming), Some(CachePayload::BykcDetail(saved)))
-            if incoming.supplement.is_none() && saved.supplement.is_some()
-    );
-
-    if !failed_subscopes.is_empty()
-        && let Some(prev) = previous.as_ref()
-        && merge_subscope_payload(&mut payload, &prev.payload, &failed_subscopes)
+) -> (CacheRecord, CachePublication) {
+    let merge_subscopes = matches!(&mode, CacheWriteMode::MergeSubscopes(_));
+    let (completeness, failed_subscopes) = match mode {
+        CacheWriteMode::ReplaceComplete => (CacheCompleteness::Complete, Vec::new()),
+        CacheWriteMode::StagePartial | CacheWriteMode::PreservePreviousIfIncomplete => {
+            (CacheCompleteness::Partial, Vec::new())
+        }
+        CacheWriteMode::MergeSubscopes(failed) => (CacheCompleteness::Partial, failed),
+    };
+    if completeness == CacheCompleteness::Partial
+        && let Some(mut previous) = previous
+        && previous.completeness == CacheCompleteness::Complete
+        && (!merge_subscopes
+            || !merge_subscope_payload(&mut payload, &previous.payload, &failed_subscopes))
     {
-        return Ok((
-            CacheRecord {
-                scope: scope.clone(),
-                payload,
-                fetched_at: observation.source_at,
-                last_attempt_at: now,
-                last_verified_at: observation.source_at,
-                last_attempt_succeeded: true,
-                revision,
-                completeness: CacheCompleteness::Partial,
-                failed_subscopes,
-            },
-            CachePublication::Stored,
-        ));
-    }
-
-    let preserve =
-        (completeness == CacheCompleteness::Partial && previous.is_some()) || preserve_detail;
-    if preserve {
-        let mut previous = previous.ok_or(CacheError::Corrupt)?;
-        previous.last_attempt_at = now;
-        previous.last_attempt_succeeded = completeness == CacheCompleteness::Complete;
+        previous.last_attempt_at = observation.attempted_at;
+        previous.last_attempt_succeeded = false;
         previous.failed_subscopes = failed_subscopes;
-        Ok((previous, CachePublication::Preserved))
-    } else {
-        Ok((
-            CacheRecord {
-                scope: scope.clone(),
-                payload,
-                fetched_at: observation.source_at,
-                last_attempt_at: now,
-                last_verified_at: observation.source_at,
-                last_attempt_succeeded: completeness == CacheCompleteness::Complete,
-                revision,
-                completeness,
-                failed_subscopes,
-            },
-            CachePublication::Stored,
-        ))
+        return (previous, CachePublication::Preserved);
     }
+    (
+        CacheRecord {
+            scope: scope.clone(),
+            payload,
+            fetched_at: observation.source_at,
+            last_attempt_at: observation.attempted_at,
+            last_verified_at: observation.source_at,
+            last_attempt_succeeded: completeness == CacheCompleteness::Complete,
+            revision,
+            completeness,
+            failed_subscopes,
+        },
+        CachePublication::Stored,
+    )
+}
+
+/// 旧读取票据的 BYKC 详情在补充字段缺失时保留已有补充信息。
+pub(super) fn build_ticket_record(
+    scope: &CacheScope,
+    payload: CachePayload,
+    observation: CacheObservation,
+    completeness: CacheCompleteness,
+    previous: Option<CacheRecord>,
+    revision: i64,
+) -> (CacheRecord, CachePublication) {
+    if let Some(mut saved) = previous
+        && (matches!(
+            (&payload, &saved.payload),
+            (CachePayload::BykcDetail(incoming), CachePayload::BykcDetail(detail))
+                if incoming.supplement.is_none() && detail.supplement.is_some()
+        ) || completeness == CacheCompleteness::Partial)
+    {
+        saved.last_attempt_at = observation.attempted_at;
+        saved.last_attempt_succeeded = completeness == CacheCompleteness::Complete;
+        saved.failed_subscopes.clear();
+        return (saved, CachePublication::Preserved);
+    }
+    let mode = match completeness {
+        CacheCompleteness::Complete => CacheWriteMode::ReplaceComplete,
+        CacheCompleteness::Partial => CacheWriteMode::PreservePreviousIfIncomplete,
+    };
+    build_merged_record(scope, payload, observation, mode, None, revision)
 }
 
 fn merge_subscope_payload(
@@ -79,52 +89,54 @@ fn merge_subscope_payload(
     previous: &CachePayload,
     failed_subscopes: &[SubscopeFailure],
 ) -> bool {
-    match (incoming, previous) {
-        (CachePayload::CampusMetrics(inc), CachePayload::CampusMetrics(prev)) => {
-            if inc.network_balance.is_none() {
-                inc.network_balance.clone_from(&prev.network_balance);
-            }
-            if inc.card_balance.is_none() {
-                inc.card_balance.clone_from(&prev.card_balance);
-            }
-            if inc.unread_mail.is_none() {
-                inc.unread_mail.clone_from(&prev.unread_mail);
-            }
-            if inc.borrowed_books.is_none() {
-                inc.borrowed_books.clone_from(&prev.borrowed_books);
-            }
-            if inc.cloud_storage_remaining.is_none() {
-                inc.cloud_storage_remaining
-                    .clone_from(&prev.cloud_storage_remaining);
-            }
-            true
+    if let (CachePayload::CampusMetrics(inc), CachePayload::CampusMetrics(prev)) =
+        (&mut *incoming, previous)
+    {
+        if inc.network_balance.is_none() {
+            inc.network_balance.clone_from(&prev.network_balance);
         }
-        (CachePayload::JudgeSummaries(inc), CachePayload::JudgeSummaries(prev)) => {
-            let failed_keys: HashSet<&str> = failed_subscopes
-                .iter()
-                .map(|failure| failure.scope.as_str())
-                .collect();
-            let mut merged: BTreeMap<(String, String), crate::domain::JudgeAssignmentSummary> =
-                BTreeMap::new();
-            for item in prev {
-                let item_key = format!("{}:{}", item.course_id, item.assignment_id);
-                if failed_keys.contains(item.course_id.as_str())
-                    || failed_keys.contains(item_key.as_str())
-                {
-                    merged.insert(
-                        (item.course_id.clone(), item.assignment_id.clone()),
-                        item.clone(),
-                    );
-                }
-            }
-            for item in inc.drain(..) {
-                merged.insert((item.course_id.clone(), item.assignment_id.clone()), item);
-            }
-            *inc = merged.into_values().collect();
-            true
+        if inc.card_balance.is_none() {
+            inc.card_balance.clone_from(&prev.card_balance);
         }
-        _ => false,
+        if inc.unread_mail.is_none() {
+            inc.unread_mail.clone_from(&prev.unread_mail);
+        }
+        if inc.borrowed_books.is_none() {
+            inc.borrowed_books.clone_from(&prev.borrowed_books);
+        }
+        if inc.cloud_storage_remaining.is_none() {
+            inc.cloud_storage_remaining
+                .clone_from(&prev.cloud_storage_remaining);
+        }
+        return true;
     }
+    if let (CachePayload::JudgeSummaries(inc), CachePayload::JudgeSummaries(prev)) =
+        (incoming, previous)
+    {
+        let failed_keys: HashSet<&str> = failed_subscopes
+            .iter()
+            .map(|failure| failure.scope.as_str())
+            .collect();
+        let mut merged: BTreeMap<(String, String), crate::domain::JudgeAssignmentSummary> =
+            BTreeMap::new();
+        for item in prev {
+            let item_key = format!("{}:{}", item.course_id, item.assignment_id);
+            if failed_keys.contains(item.course_id.as_str())
+                || failed_keys.contains(item_key.as_str())
+            {
+                merged.insert(
+                    (item.course_id.clone(), item.assignment_id.clone()),
+                    item.clone(),
+                );
+            }
+        }
+        for item in inc.drain(..) {
+            merged.insert((item.course_id.clone(), item.assignment_id.clone()), item);
+        }
+        *inc = merged.into_values().collect();
+        return true;
+    }
+    false
 }
 
 pub(super) fn check_watermarks(

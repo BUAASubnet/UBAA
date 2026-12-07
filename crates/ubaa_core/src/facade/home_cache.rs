@@ -13,11 +13,7 @@ pub enum HomeQuery {
     YgdkOverview,
 }
 pub(super) mod spoc;
-mod spoc_scan;
 pub(super) mod ygdk;
-pub use spoc_scan::{
-    SpocDetailScan, SpocDetailScanBatch, SpocScan, SpocScanBatch, SpocScanCancellation,
-};
 
 impl HomeQuery {
     fn cache_query(&self, now: i64) -> super::CacheResult<CacheQuery> {
@@ -140,11 +136,11 @@ impl UbaaClient {
         cache: &OfflineCache,
         query: HomeQuery,
     ) -> Result<HomeRefresh, OfflineReadError> {
-        if matches!(query, HomeQuery::SpocAssignments) {
-            return self.refresh_spoc_scan(cache).await;
-        }
-        if let HomeQuery::SpocDetail { assignment_id } = &query {
-            return self.refresh_spoc_detail_scan(cache, assignment_id).await;
+        if matches!(
+            query,
+            HomeQuery::SpocAssignments | HomeQuery::SpocDetail { .. }
+        ) {
+            return Err(OfflineReadError::Cache(super::CacheError::InvalidInput));
         }
         let began_at = chrono::Utc::now().timestamp();
         let cache_query = query

@@ -7,7 +7,6 @@
 
 mod batch;
 mod calendar;
-pub(crate) mod parallel;
 mod parser;
 pub(crate) mod scan;
 pub(crate) mod service;

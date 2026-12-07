@@ -39,6 +39,10 @@ fn store(f: &mut Fixture) -> AgendaStore {
         AgendaStore::open_shared(&f.root, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", guard.clone())
             .unwrap();
     f.client.bind_shared_account(Some(guard));
+    // 共享账号绑定会撤销旧云盘资格，在新的账号代次中恢复夹具的已登录状态。
+    let mut bhpan = f.client.lock_bhpan();
+    bhpan.binding = Some(f.client.bhpan_binding());
+    bhpan.token = Some(SecretValue::new("personal-fixture"));
     store
 }
 fn entry(id: &str, name: &str, size: i64) -> serde_json::Value {

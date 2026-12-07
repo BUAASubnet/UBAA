@@ -95,10 +95,8 @@ fn 清理返回新句柄而旧克隆及独立连接不能再读取或取票() {
             client.refresh_cached_profile(&copied).await,
             Err(OfflineReadError::Cache(CacheError::Superseded))
         ));
-        assert!(matches!(
-            client.begin_judge_scan(&copied, false, None).await,
-            Err(OfflineReadError::Cache(CacheError::Superseded))
-        ));
+        client.bind_offline_cache(&copied).unwrap();
+        assert_eq!(client.check_mutation_seq(), Err(CacheError::Superseded));
         assert_eq!(transport.calls.load(Ordering::SeqCst), 0);
         client.refresh_cached_profile(&next).await.unwrap();
         assert_eq!(next.usage().unwrap().entry_count, 1);

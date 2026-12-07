@@ -437,41 +437,31 @@ impl OfflineCache {
             .map_err(|_| CacheError::Unavailable)?;
         operation(repository.as_mut().ok_or(CacheError::Superseded)?)
     }
-    pub(super) fn fail_scan(&self, parent: &CacheReadTicket, child: Option<&CacheReadTicket>) {
-        let now = chrono::Utc::now().timestamp();
-        let _ = self.repository(|repository| {
-            if let Some(child) = child {
-                let _ = repository.record_failure_guarded(child, parent, now);
-            }
-            repository.record_failure(parent, now)
-        });
-    }
     pub(super) fn matches(&self, profile: &UserProfile) -> bool {
         [profile.username.as_deref(), profile.school_id.as_deref()]
             .into_iter()
             .flatten()
             .any(|value| value.trim() == self.expected_identity.as_ref())
     }
-    pub(super) fn validate_read(&self, ticket: &CacheReadTicket) -> CacheResult<()> {
-        self.repository(|repository| repository.validate_read(ticket))
-    }
     pub(super) fn begin(&self, scope: CacheScope) -> CacheResult<CacheReadTicket> {
         self.repository(|repository| repository.begin_read(scope))
     }
-    pub(super) fn publish(
-        &self,
-        ticket: &CacheReadTicket,
-        payload: CachePayload,
-        now: i64,
-    ) -> CacheResult<()> {
-        self.repository(|repository| {
-            repository
-                .publish(ticket, payload, now, CacheCompleteness::Complete)
-                .map(|_| ())
-        })
-    }
     pub(super) fn failure(&self, ticket: &CacheReadTicket, now: i64) {
         let _ = self.repository(|repository| repository.record_failure(ticket, now));
+    }
+
+    /// 读取完整导入中的精确学期、周次或日期。
+    ///
+    /// # Errors
+    /// 账号不可用、范围无效或缓存损坏时返回缓存错误。
+    pub fn read_imported_schedule(
+        &self,
+        route: ConnectionMode,
+        query: CacheQuery,
+    ) -> CacheResult<Option<crate::cache::CacheRecord>> {
+        self.repository(|repo| {
+            repo.read_imported_schedule(route, query, chrono::Utc::now().timestamp())
+        })
     }
 
     #[cfg(test)]
@@ -481,7 +471,7 @@ impl OfflineCache {
     }
 
     pub(crate) fn attach_to_repository(&self, target: &crate::repository::Repository) {
-        target.attach_shared_sqlite(Arc::clone(&self.repository));
+        target.attach_shared_sqlite(Arc::clone(&self.repository), self.guard.clone());
     }
 }
 
@@ -509,49 +499,6 @@ pub enum OfflineReadError {
 }
 
 impl UbaaClient {
-    /// 保存希冀聚合摘要；包含过期项与默认筛选使用不同的持久范围。
-    ///
-    /// # Errors
-    /// 原聚合错误、身份不符或已关闭的本机账号会阻止本次替换。
-    pub async fn refresh_cached_judge(
-        &self,
-        cache: &OfflineCache,
-        include_expired: bool,
-    ) -> Result<OfflineRefresh<Vec<crate::domain::JudgeAssignmentSummary>>, OfflineReadError> {
-        let mut refresh = self
-            .prepare_cached_refresh(
-                cache,
-                ReadonlyFeature::Judge,
-                CacheQuery::JudgeSummaries { include_expired },
-            )
-            .await?;
-        let resolution = refresh.resolution;
-        let (resolution, read) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            crate::features::judge::get_assignments(
-                &mut self.runtime_for(resolution.mode),
-                include_expired,
-            )
-            .await
-        );
-        let data = refresh
-            .read_result_async(self.finish_routed(resolution, read))
-            .await?;
-        refresh
-            .finish_shared_async(
-                data,
-                true,
-                |data| CachePayload::JudgeSummaries(data.clone()),
-                |payload| match payload {
-                    CachePayload::JudgeSummaries(items) => Ok(items),
-                    _ => Err(CacheError::Corrupt),
-                },
-            )
-            .await
-            .map(|value| value.result)
-    }
-
     /// 保存今日课表；同一次捕获的日期同时用于精确请求和缓存键。
     ///
     /// # Errors

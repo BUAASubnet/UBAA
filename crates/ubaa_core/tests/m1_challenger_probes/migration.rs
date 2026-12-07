@@ -90,7 +90,7 @@ fn seed_user_state_entries(seed_repo: &mut OfflineRepository) {
             query,
         };
         let t = seed_repo.begin_read(scope).unwrap();
-        seed_repo
+        let _ = seed_repo
             .publish(&t, payload, 1000, CacheCompleteness::Complete)
             .unwrap();
     }
@@ -296,18 +296,18 @@ fn probe_f1_memory_only_never_writes_to_sqlite_entries() {
         reservation_total_num: Some(0),
     });
     let fence = repo.begin_fence().unwrap();
-    repo.commit_with_fence(
-        &fence,
-        &scope,
-        payload,
-        CacheObservation {
-            source_at: 100,
-            attempted_at: 100,
-        },
-        CacheCompleteness::Complete,
-        vec![],
-    )
-    .unwrap();
+    let _ = repo
+        .commit_with_fence(
+            &fence,
+            &scope,
+            payload,
+            CacheObservation {
+                source_at: 100,
+                attempted_at: 100,
+            },
+            ubaa_core::facade::CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
     assert!(repo.read(&scope, 105).unwrap().is_some());
 
     let db = Connection::open(repo.path()).unwrap();
@@ -355,19 +355,20 @@ fn probe_d1_read_cached_query_reads_memory_only_bykc_and_cgyy_without_sqlite_per
             query: bykc_query.clone(),
         })
         .unwrap();
-    repo.publish(
-        &bykc_ticket,
-        CachePayload::BykcCourses(CachedBykcCoursePage {
-            content: vec![],
-            total_elements: 0,
-            total_pages: 0,
-            size: 10,
-            number: 1,
-        }),
-        now,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &bykc_ticket,
+            CachePayload::BykcCourses(CachedBykcCoursePage {
+                content: vec![],
+                total_elements: 0,
+                total_pages: 0,
+                size: 10,
+                number: 1,
+            }),
+            now,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
 
     let cgyy_query = CacheQuery::CgyyDay {
         site_id: 4,
@@ -379,20 +380,21 @@ fn probe_d1_read_cached_query_reads_memory_only_bykc_and_cgyy_without_sqlite_per
             query: cgyy_query.clone(),
         })
         .unwrap();
-    repo.publish(
-        &cgyy_ticket,
-        CachePayload::CgyyDay(CachedCgyyDayInfo {
-            venue_site_id: 4,
-            reservation_date: "2099-05-02".into(),
-            available_dates: vec!["2099-05-02".into()],
-            time_slots: vec![],
-            spaces: vec![],
-            reservation_total_num: Some(0),
-        }),
-        now,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &cgyy_ticket,
+            CachePayload::CgyyDay(CachedCgyyDayInfo {
+                venue_site_id: 4,
+                reservation_date: "2099-05-02".into(),
+                available_dates: vec!["2099-05-02".into()],
+                time_slots: vec![],
+                spaces: vec![],
+                reservation_total_num: Some(0),
+            }),
+            now,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
 
     client.bind_sqlite_repository(repo);
     assert!(

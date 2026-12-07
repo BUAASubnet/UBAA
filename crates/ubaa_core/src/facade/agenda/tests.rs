@@ -172,7 +172,7 @@ fn publish(cache: &OfflineCache, query: CacheQuery, payload: CachePayload, fetch
         route: ConnectionMode::Direct,
         query,
     };
-    cache
+    let _ = cache
         .repository(|r| {
             let ticket = r.begin_read(scope)?;
             r.publish(&ticket, payload, fetched_at, CacheCompleteness::Complete)
@@ -484,7 +484,7 @@ fn imported_semester_projects_only_requested_dates_and_keeps_original_freshness(
         100,
     )
     .unwrap();
-    cache
+    let _ = cache
         .repository(|r| {
             let ticket = r.begin_read(CacheScope {
                 route: q.route,
@@ -845,7 +845,7 @@ fn query_agenda_decrypts_imported_schedules_at_most_once() {
         100,
     )
     .unwrap();
-    cache
+    let _ = cache
         .repository(|r| {
             let ticket = r.begin_read(CacheScope {
                 route: q.route,

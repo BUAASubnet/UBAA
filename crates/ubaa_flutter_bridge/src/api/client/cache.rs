@@ -492,18 +492,19 @@ mod tests {
                 query: core::CacheQuery::ScheduleTerms,
             })
             .unwrap();
-        repo.publish(
-            &ticket,
-            core::CachePayload::Terms(vec![core::Term {
-                item_code: "2026-2027-1".into(),
-                item_name: "2026秋".into(),
-                selected: true,
-                item_index: 1,
-            }]),
-            1000,
-            core::CacheCompleteness::Complete,
-        )
-        .unwrap();
+        let _ = repo
+            .publish(
+                &ticket,
+                core::CachePayload::Terms(vec![core::Term {
+                    item_code: "2026-2027-1".into(),
+                    item_name: "2026秋".into(),
+                    selected: true,
+                    item_index: 1,
+                }]),
+                1000,
+                core::CacheCompleteness::Complete,
+            )
+            .unwrap();
         drop(repo);
 
         let opened = BridgeClient::open_account(

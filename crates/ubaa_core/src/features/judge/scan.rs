@@ -77,5 +77,3 @@ pub(crate) async fn detail(
     .await;
     finish(runtime, result).await
 }
-
-pub(crate) use super::service::AssignmentPage;

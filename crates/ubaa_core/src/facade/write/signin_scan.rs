@@ -98,6 +98,7 @@ impl UbaaClient {
             )
         {
             self.events.emit(crate::events::CoreEvent::ResourceUpdated {
+                scope_key: None,
                 resource: "signin".to_owned(),
                 mutation_seq,
                 batch_final: true,

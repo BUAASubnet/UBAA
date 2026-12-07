@@ -1,4 +1,4 @@
-//! 显示读取在完整激活、任务、问卷或课程请求之间让位；不用于 strict 写授权。
+//! 评教展示扫描按任务、问卷和课程检查结果完整度。
 use super::parser::{
     AuthorityEntry, CourseContext, EvaluationAuthoritySnapshot, canonical_string, parse_course_rows,
 };
@@ -9,7 +9,7 @@ use crate::{
     runtime::ClientRuntime,
 };
 use serde_json::Value;
-#[derive(Clone, Default)]
+#[derive(Default)]
 enum Stage {
     #[default]
     Activation,
@@ -17,7 +17,7 @@ enum Stage {
     Questionnaires,
     Courses,
 }
-#[derive(Clone, Default)]
+#[derive(Default)]
 pub(crate) struct Cursor {
     stage: Stage,
     tasks: Vec<String>,
@@ -27,8 +27,6 @@ pub(crate) struct Cursor {
     entries: Vec<AuthorityEntry>,
     incomplete: bool,
     pub finished: bool,
-    pub error: Option<crate::error::UbaaError>,
-    pub completed_course_lists: u32,
 }
 impl Cursor {
     pub fn complete(&self) -> bool {
@@ -65,23 +63,19 @@ impl Cursor {
     pub async fn advance(
         &mut self,
         runtime: &mut ClientRuntime,
-        changed_route: bool,
+        fallback_username: Option<&str>,
     ) -> Result<()> {
         super::super::require_session(runtime)?;
-        if changed_route && !matches!(self.stage, Stage::Activation) {
-            read::activate(runtime).await?;
-        }
         match self.stage {
             Stage::Activation => match read::activate(runtime).await {
                 Ok(()) => self.stage = Stage::Tasks,
-                Err(error) if !must_propagate(&error) => {
+                Err(error) if !must_propagate(&error) && !error.is_zero_byte_connect_failure() => {
                     self.incomplete = true;
-                    self.error.get_or_insert(error);
                     self.finish();
                 }
                 Err(error) => return Err(error),
             },
-            Stage::Tasks => self.read_tasks(runtime).await?,
+            Stage::Tasks => self.read_tasks(runtime, fallback_username).await?,
             Stage::Questionnaires => self.read_forms(runtime).await?,
             Stage::Courses => self.read_courses(runtime).await?,
         }
@@ -95,16 +89,19 @@ impl Cursor {
     ) -> Result<Value> {
         match read::fetch_result(runtime, url, true).await {
             Ok(value) => Ok(value),
-            Err(error) if !must_propagate(&error) => {
+            Err(error) if !must_propagate(&error) && !error.is_zero_byte_connect_failure() => {
                 *complete = false;
-                self.error.get_or_insert(error);
                 Ok(Value::Array(Vec::new()))
             }
             Err(error) => Err(error),
         }
     }
-    async fn read_tasks(&mut self, runtime: &mut ClientRuntime) -> Result<()> {
-        let url = read::tasks_url(runtime)?;
+    async fn read_tasks(
+        &mut self,
+        runtime: &mut ClientRuntime,
+        fallback_username: Option<&str>,
+    ) -> Result<()> {
+        let url = read::tasks_url(runtime, fallback_username)?;
         let mut complete = true;
         let data = self.fetch(runtime, url, &mut complete).await?;
         let rows = read::rows_from_page_or_array(&data, "评教任务列表结构无效", false)?;
@@ -163,11 +160,12 @@ impl Cursor {
                 entry.authority = None;
                 entry
             })),
-            Err(error) if !must_propagate(&error) => complete = false,
+            Err(error) if !must_propagate(&error) && !error.is_zero_byte_connect_failure() => {
+                complete = false;
+            }
             Err(error) => return Err(error),
         }
         self.incomplete |= !complete;
-        self.completed_course_lists = self.completed_course_lists.saturating_add(1);
         self.form_index += 1;
         if self.form_index >= self.forms.len() {
             self.next_task();

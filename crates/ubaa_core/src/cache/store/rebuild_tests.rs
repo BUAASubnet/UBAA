@@ -172,9 +172,10 @@ fn 清空后初始化失败明确返回无可用仓库而不冒称旧内容保�
     std::fs::remove_dir_all(root).unwrap();
 }
 #[test]
-fn commit_with_fence推进mutation_seq且图书馆失效阻断陈旧校园指标落盘() {
+fn 常规读只推进revision且图书馆失效阻断陈旧校园指标落盘() {
     let (root, mut repo, scope) = fixture();
     let before = repo.mutation_seq().unwrap();
+    let revision = repo.begin_read(scope.clone()).unwrap().revision;
     let fence = repo.begin_fence().unwrap();
     let _pub = repo
         .commit_with_fence(
@@ -185,12 +186,12 @@ fn commit_with_fence推进mutation_seq且图书馆失效阻断陈旧校园指标
                 source_at: 100,
                 attempted_at: 100,
             },
-            CacheCompleteness::Complete,
-            Vec::new(),
+            crate::cache::CacheWriteMode::ReplaceComplete,
         )
         .unwrap();
     let after = repo.mutation_seq().unwrap();
-    assert!(after > before);
+    assert_eq!(after, before);
+    assert!(repo.read(&scope, 100).unwrap().unwrap().revision > revision);
 
     let metrics_scope = CacheScope {
         route: ConnectionMode::Direct,
@@ -213,10 +214,54 @@ fn commit_with_fence推进mutation_seq且图书馆失效阻断陈旧校园指标
             source_at: 101,
             attempted_at: 101,
         },
-        CacheCompleteness::Complete,
-        Vec::new(),
+        crate::cache::CacheWriteMode::ReplaceComplete,
     );
     assert_eq!(res, Err(CacheError::Superseded));
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn 日程双水位检测_delete和未检查点的_wal写入() {
+    for mode in ["DELETE", "WAL"] {
+        let (root, repo, _) = fixture();
+        let agenda = root.join("agenda");
+        std::fs::create_dir(&agenda).unwrap();
+        let path = agenda.join(format!("{ACCOUNT}.sqlite"));
+        let writer = rusqlite::Connection::open(&path).unwrap();
+        writer.pragma_update(None, "journal_mode", mode).unwrap();
+        writer.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
+        writer
+            .execute_batch("CREATE TABLE event(id INTEGER);")
+            .unwrap();
+        let before = repo.storage_watermark().unwrap();
+        let header = |path: &Path| std::fs::read(path).unwrap()[24..28].to_vec();
+        let initial_header = header(&path);
+        let wal = agenda.join(format!("{ACCOUNT}.sqlite-wal"));
+        let initial_len = std::fs::metadata(&wal).ok().map(|meta| meta.len());
+        writer.execute("INSERT INTO event VALUES (1)", []).unwrap();
+        let after = repo.storage_watermark().unwrap();
+        assert_eq!(before.cache_mutation_seq, after.cache_mutation_seq);
+        assert_ne!(
+            before.agenda_change_fingerprint,
+            after.agenda_change_fingerprint
+        );
+        assert_eq!(after, repo.storage_watermark().unwrap());
+        if mode == "WAL" {
+            assert_eq!(initial_header, header(&path));
+            assert!(std::fs::metadata(&wal).unwrap().len() > initial_len.unwrap());
+            writer
+                .execute_batch("PRAGMA wal_checkpoint(RESTART)")
+                .unwrap();
+            let checked = repo.storage_watermark().unwrap();
+            let len = std::fs::metadata(&wal).unwrap().len();
+            writer.execute("INSERT INTO event VALUES (2)", []).unwrap();
+            assert_eq!(std::fs::metadata(&wal).unwrap().len(), len);
+            assert_ne!(checked, repo.storage_watermark().unwrap());
+        } else {
+            assert_ne!(initial_header, header(&path));
+        }
+        drop((writer, repo));
+        std::fs::remove_dir_all(root).unwrap();
+    }
 }

@@ -14,11 +14,12 @@ use std::time::{Duration, Instant};
 use chrono::{DateTime, FixedOffset};
 
 use crate::cache::{
-    CacheCompleteness, CacheError, CacheInvalidation, CacheObservation, CachePayload,
-    CachePublication, CacheQuery, CacheRecord, CacheResult, CacheScope, OfflineRepository,
-    ReadFence, SubscopeFailure,
+    CacheError, CacheInvalidation, CacheObservation, CachePayload, CacheQuery, CacheRecord,
+    CacheResult, CacheScope, CacheWriteMode, CommitOutcome, OfflineRepository, ReadFence,
+    StorageWatermark,
 };
 use crate::events::CoreEventBus;
+use crate::facade::SharedAccountGuard;
 
 pub(crate) use backing::{BackingMode, MemoryOnlyStore, MemoryResourceKey};
 pub use bootstrap::{BootstrapSnapshot, HomeTodoPreviewItem};
@@ -26,17 +27,23 @@ pub(crate) use singleflight::{QuerySingleflight, SingleflightKey};
 
 /// `Repository` 为无 `&mut self` 的共享仓储入口，安全支持并发读与写后精确失效。
 pub(crate) struct Repository {
-    sqlite: Mutex<Arc<Mutex<Option<OfflineRepository>>>>,
+    sqlite: Mutex<Option<SqliteBinding>>,
     memory: MemoryOnlyStore,
     singleflight: QuerySingleflight,
     events: Arc<CoreEventBus>,
+}
+
+#[derive(Clone)]
+struct SqliteBinding {
+    slot: Arc<Mutex<Option<OfflineRepository>>>,
+    guard: Option<SharedAccountGuard>,
 }
 
 impl Repository {
     #[must_use]
     pub(crate) fn new(events: Arc<CoreEventBus>) -> Self {
         Self {
-            sqlite: Mutex::new(Arc::new(Mutex::new(None))),
+            sqlite: Mutex::default(),
             memory: MemoryOnlyStore::new(),
             singleflight: QuerySingleflight::new(),
             events,
@@ -44,32 +51,33 @@ impl Repository {
     }
 
     pub(crate) fn bind_sqlite(&self, repo: OfflineRepository) {
-        let slot = self
-            .sqlite
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        *slot
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(repo);
+        self.attach_shared_sqlite(Arc::new(Mutex::new(Some(repo))), None);
     }
 
-    pub(crate) fn attach_shared_sqlite(&self, shared: Arc<Mutex<Option<OfflineRepository>>>) {
+    pub(crate) fn attach_shared_sqlite(
+        &self,
+        slot: Arc<Mutex<Option<OfflineRepository>>>,
+        guard: Option<SharedAccountGuard>,
+    ) {
         *self
             .sqlite
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = shared;
+            .unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(SqliteBinding { slot, guard });
     }
 
     pub(crate) fn unbind_sqlite(&self) {
-        let slot = self
+        let binding = self
             .sqlite
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        *slot
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            .take();
+        if let Some(binding) = binding {
+            *binding
+                .slot
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        }
         self.memory.clear();
         self.singleflight.cancel_all();
     }
@@ -106,16 +114,32 @@ impl Repository {
         &self,
         f: impl FnOnce(&mut OfflineRepository) -> CacheResult<T>,
     ) -> CacheResult<T> {
-        let slot = self
+        self.with_sqlite_slot(|repo| f(repo.ok_or(CacheError::Unavailable)?))
+    }
+
+    fn with_sqlite_slot<T>(
+        &self,
+        f: impl FnOnce(Option<&mut OfflineRepository>) -> CacheResult<T>,
+    ) -> CacheResult<T> {
+        let binding = self
             .sqlite
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let mut guard = slot
+        let Some(binding) = binding else {
+            return f(None);
+        };
+        let _permit = binding
+            .guard
+            .as_ref()
+            .map(SharedAccountGuard::acquire)
+            .transpose()
+            .map_err(|_| CacheError::Superseded)?;
+        let mut slot = binding
+            .slot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let repo = guard.as_mut().ok_or(CacheError::Unavailable)?;
-        f(repo)
+        f(Some(slot.as_mut().ok_or(CacheError::Superseded)?))
     }
 
     /// 登出前先持久化失活 SQLite 账号栅栏（递增 `epoch` 与 `mutation_seq` 并置 `active = false`）。
@@ -124,18 +148,7 @@ impl Repository {
     }
 
     pub(crate) fn begin_fence(&self) -> CacheResult<Option<ReadFence>> {
-        let slot = self
-            .sqlite
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let mut guard = slot
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match guard.as_mut() {
-            Some(repo) => repo.begin_fence().map(Some),
-            None => Ok(None),
-        }
+        self.with_sqlite_slot(|repo| repo.map(OfflineRepository::begin_fence).transpose())
     }
 
     pub(crate) fn read_cache(
@@ -146,32 +159,35 @@ impl Repository {
         self.with_sqlite(|repo| repo.read(scope, now_secs))
     }
 
+    pub(crate) fn read_cache_with_fence(
+        &self,
+        fence: &ReadFence,
+        scope: &CacheScope,
+        now_secs: i64,
+    ) -> CacheResult<Option<CacheRecord>> {
+        self.with_sqlite(|repo| repo.read_with_fence(fence, scope, now_secs))
+    }
+
     pub(crate) fn publish_or_commit(
         &self,
-        fence: Option<&ReadFence>,
+        fence: &ReadFence,
         scope: &CacheScope,
         payload: CachePayload,
         observation: CacheObservation,
-        completeness: CacheCompleteness,
-        failed_subscopes: Vec<SubscopeFailure>,
-    ) -> CacheResult<CachePublication> {
-        self.with_sqlite(|repo| {
-            let owned_fence;
-            let active_fence = if let Some(existing) = fence {
-                existing
-            } else {
-                owned_fence = repo.begin_fence()?;
-                &owned_fence
-            };
-            repo.commit_with_fence(
-                active_fence,
-                scope,
-                payload,
-                observation,
-                completeness,
-                failed_subscopes,
-            )
-        })
+        mode: CacheWriteMode,
+    ) -> CacheResult<CommitOutcome> {
+        self.with_sqlite(|repo| repo.commit_with_fence(fence, scope, payload, observation, mode))
+    }
+
+    pub(crate) fn modify_with_fence(
+        &self,
+        fence: &ReadFence,
+        scope: &CacheScope,
+        observation: CacheObservation,
+        mode: CacheWriteMode,
+        modify: impl FnOnce(Option<&CacheRecord>) -> CacheResult<Option<CachePayload>>,
+    ) -> CacheResult<CommitOutcome> {
+        self.with_sqlite(|repo| repo.modify_with_fence(fence, scope, observation, mode, modify))
     }
 
     /// 写后原子失效：`QuerySingleflight` 取消同域在途 + 内存清除 + SQLite 水位推进 `mutation_seq`。
@@ -186,34 +202,29 @@ impl Repository {
             self.singleflight.cancel_domain(domain);
             self.memory.invalidate_domain(domain);
         }
-        let mut seq = 0;
-        let slot = self
-            .sqlite
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
-        let mut guard = slot
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(repo) = guard.as_mut() {
+        self.with_sqlite_slot(|repo| {
+            let Some(repo) = repo else {
+                return Ok(0);
+            };
             for impact in impacts {
-                let _ = repo.invalidate(route, impact)?;
+                repo.invalidate(route, impact)?;
             }
-            if extra_queries.is_empty() {
-                if impacts.is_empty() {
-                    seq = repo.bump_mutation_seq()?;
-                } else {
-                    seq = repo.mutation_seq()?;
-                }
+            if !extra_queries.is_empty() {
+                repo.invalidate_queries(extra_queries)
+            } else if impacts.is_empty() {
+                repo.bump_mutation_seq()
             } else {
-                seq = repo.invalidate_queries(extra_queries)?;
+                repo.mutation_seq()
             }
-        }
-        Ok(seq)
+        })
     }
 
     pub(crate) fn current_mutation_seq(&self) -> CacheResult<u64> {
-        self.with_sqlite(OfflineRepository::mutation_seq)
+        self.with_sqlite(|repo| repo.mutation_seq())
+    }
+
+    pub(crate) fn storage_watermark(&self) -> CacheResult<StorageWatermark> {
+        self.with_sqlite(|repo| repo.storage_watermark())
     }
 
     pub(crate) fn clear(&self) -> CacheResult<()> {

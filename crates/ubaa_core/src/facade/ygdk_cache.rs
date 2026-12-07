@@ -288,7 +288,7 @@ fn publish(
                 CacheCompleteness::Partial
             },
         )?;
-        repository.publish(
+        let _ = repository.publish(
             parent,
             CachePayload::YgdkRecordsSelection(selection.clone()),
             fetched_at,

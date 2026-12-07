@@ -1,13 +1,12 @@
 use super::*;
-use ubaa_core::facade::{CacheKey, CacheLimits, CachePayload, CachePublication, OfflineCache};
+use ubaa_core::facade::{CacheKey, CacheLimits, CachePayload, OfflineCache};
 #[path = "evaluation_cache/routes.rs"]
 mod routes;
 #[derive(Clone)]
 struct CacheTransport {
     mode: Arc<AtomicUsize>,
     calls: Arc<AtomicUsize>,
-    cancel: Arc<std::sync::Mutex<Option<ubaa_core::facade::EvaluationScanCancellation>>>,
-    replace: Arc<std::sync::Mutex<Option<ubaa_core::facade::OfflineRepository>>>,
+    clear_before_courses: Arc<std::sync::Mutex<Option<OfflineCache>>>,
 }
 #[async_trait]
 impl HttpTransport for CacheTransport {
@@ -18,15 +17,11 @@ impl HttpTransport for CacheTransport {
         self.calls.fetch_add(1, Ordering::SeqCst);
         let url = url::Url::parse(&request.url).unwrap();
         let path = url.path();
-        if path.ends_with("getRequiredReviewsData")
-            && let Some(cancel) = self.cancel.lock().unwrap().take()
-        {
-            cancel.cancel();
-        }
-        if path.ends_with("getRequiredReviewsData")
-            && let Some(mut repository) = self.replace.lock().unwrap().take()
-        {
-            repository.begin_read(scan::shared_scope()).unwrap();
+        if path.ends_with("getRequiredReviewsData") {
+            let cache = self.clear_before_courses.lock().unwrap().take();
+            if let Some(cache) = cache {
+                cache.clear().unwrap();
+            }
         }
         let mode = self.mode.load(Ordering::SeqCst);
         let query: std::collections::HashMap<_, _> = url.query_pairs().collect();
@@ -122,8 +117,7 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
     let transport = CacheTransport {
         mode: Arc::new(AtomicUsize::new(0)),
         calls: Arc::new(AtomicUsize::new(0)),
-        cancel: Arc::new(std::sync::Mutex::new(None)),
-        replace: Arc::new(std::sync::Mutex::new(None)),
+        clear_before_courses: Arc::default(),
     };
     let client = UbaaClient::with_routing(
         transport.clone(),
@@ -141,6 +135,8 @@ fn setup(root: &std::path::Path) -> (UbaaClient, OfflineCache, CacheTransport) {
         CacheLimits::default(),
     )
     .unwrap();
+    client.bind_offline_cache(&cache).unwrap();
+    client.remember_account_username("TEST-0001");
     (client, cache, transport)
 }
 
@@ -152,11 +148,8 @@ fn 评教持久快照剥离资格且部分失败不清空旧课程() {
         .enable_all()
         .build()
         .unwrap();
-    let fresh = runtime
-        .block_on(client.refresh_cached_evaluation(&cache))
-        .unwrap();
-    assert!(fresh.complete);
-    assert_eq!(fresh.publication, Some(CachePublication::Stored));
+    let fresh = runtime.block_on(client.scan_evaluation()).unwrap();
+    assert_eq!(fresh.data.courses.len(), 1);
     let old = cache
         .read_evaluation(ConnectionMode::Direct)
         .unwrap()
@@ -185,14 +178,10 @@ fn 评教持久快照剥离资格且部分失败不清空旧课程() {
     );
     for mode in [1, 3, 4, 5, 7, 9] {
         transport.mode.store(mode, Ordering::SeqCst);
-        let result = runtime
-            .block_on(client.refresh_cached_evaluation(&cache))
-            .unwrap();
-        assert!(!result.complete, "模式{mode}");
+        let result = runtime.block_on(client.scan_evaluation()).unwrap();
         if mode == 9 {
-            assert_eq!(result.result.data.courses.len(), 1);
+            assert_eq!(result.data.courses.len(), 1);
         }
-        assert_eq!(result.publication, Some(CachePublication::Preserved));
         assert_eq!(
             cache
                 .read_evaluation(ConnectionMode::Direct)
@@ -203,10 +192,8 @@ fn 评教持久快照剥离资格且部分失败不清空旧课程() {
         );
     }
     transport.mode.store(2, Ordering::SeqCst);
-    let empty = runtime
-        .block_on(client.refresh_cached_evaluation(&cache))
-        .unwrap();
-    assert!(empty.complete);
+    let empty = runtime.block_on(client.scan_evaluation()).unwrap();
+    assert_eq!(empty.data.courses.len(), 0);
     let CachePayload::EvaluationCurrent(saved) = cache
         .read_evaluation(ConnectionMode::Direct)
         .unwrap()
@@ -220,11 +207,7 @@ fn 评教持久快照剥离资格且部分失败不清空旧课程() {
         [] as [ubaa_core::facade::CachedEvaluationCourse; 0]
     );
     transport.mode.store(8, Ordering::SeqCst);
-    assert!(
-        runtime
-            .block_on(client.refresh_cached_evaluation(&cache))
-            .is_err()
-    );
+    assert!(runtime.block_on(client.scan_evaluation()).is_err());
     assert_eq!(
         cache
             .read_evaluation(ConnectionMode::Direct)
@@ -240,5 +223,51 @@ fn 评教持久快照剥离资格且部分失败不清空旧课程() {
     std::fs::remove_dir_all(root).unwrap();
 }
 
-#[path = "evaluation_cache/scan.rs"]
-mod scan;
+#[tokio::test]
+async fn 评教扫描期间缓存清理后不恢复条目也不广播() {
+    let root = test_root("evaluation-superseded");
+    let (client, cache, transport) = setup(&root);
+    let mut events = client.subscribe_events();
+    *transport.clear_before_courses.lock().unwrap() = Some(cache.clone());
+    let result = client.scan_evaluation().await.unwrap();
+    assert_eq!(result.data.courses.len(), 1);
+    assert!(
+        cache
+            .read_evaluation(ConnectionMode::Direct)
+            .unwrap()
+            .is_none()
+    );
+    while let Some(event) = events.try_recv() {
+        assert!(!matches!(
+            event,
+            ubaa_core::facade::CoreEvent::ResourceUpdated { .. }
+        ));
+    }
+}
+
+#[tokio::test]
+async fn 评教区分不同问卷并降级重复目标的提交资格() {
+    use ubaa_core::facade::CacheCompleteness;
+    let root = test_root("evaluation-duplicate");
+    let (client, cache, transport) = setup(&root);
+    for (mode, completeness) in [
+        (10, CacheCompleteness::Complete),
+        (11, CacheCompleteness::Partial),
+    ] {
+        cache.clear().unwrap();
+        transport.mode.store(mode, Ordering::SeqCst);
+        let result = client.scan_evaluation().await.unwrap();
+        assert_eq!(result.data.courses.len(), 2);
+        assert!(result.data.courses.iter().all(|course| {
+            course.submit_target.is_some() == (completeness == CacheCompleteness::Complete)
+        }));
+        assert_eq!(
+            cache
+                .read_evaluation(ConnectionMode::Direct)
+                .unwrap()
+                .unwrap()
+                .completeness,
+            completeness
+        );
+    }
+}

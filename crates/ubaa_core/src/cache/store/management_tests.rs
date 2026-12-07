@@ -26,16 +26,17 @@ fn fixture() -> (std::path::PathBuf, OfflineRepository, CacheScope) {
 }
 fn seed(repo: &mut OfflineRepository, scope: CacheScope) {
     let ticket = repo.begin_read(scope).unwrap();
-    repo.publish(
-        &ticket,
-        CachePayload::Today(vec![TodayClass {
-            biz_name: "合成".repeat(10000),
-            ..Default::default()
-        }]),
-        100,
-        CacheCompleteness::Complete,
-    )
-    .unwrap();
+    let _ = repo
+        .publish(
+            &ticket,
+            CachePayload::Today(vec![TodayClass {
+                biz_name: "合成".repeat(10000),
+                ..Default::default()
+            }]),
+            100,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
 }
 #[test]
 fn 用量不解密正文且清理回收空间并保持账号活动() {

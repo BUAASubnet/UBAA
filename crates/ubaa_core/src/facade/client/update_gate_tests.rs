@@ -325,7 +325,7 @@ fn assert_local_features(root: &Path) {
     };
     let mut cache = OfflineRepository::open(root, &alias, key(), CacheLimits::default()).unwrap();
     let ticket = cache.begin_read(scope.clone()).unwrap();
-    cache
+    let _ = cache
         .publish(
             &ticket,
             CachePayload::Today(vec![]),

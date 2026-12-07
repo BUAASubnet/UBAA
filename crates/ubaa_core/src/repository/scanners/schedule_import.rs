@@ -1,18 +1,17 @@
-//! 20 周课表导入自驱扫描器：将全部教学周持久化到不可淘汰 `user_state`。
-
+//! 课表按周扫描，完整学期在写事务内合并到 `user_state`。
 use std::collections::BTreeMap;
+use std::time::Instant;
 
 use crate::auth::tree::{AuthTree, SubsystemKind};
 use crate::cache::{
-    CacheCompleteness, CacheObservation, CachePayload, CacheQuery, CacheScope,
-    CachedSemesterSchedule, ReadFence,
+    CacheError, CachePayload, CacheQuery, CacheScope, CachedSemesterSchedule, ReadFence,
 };
-use crate::error::Result;
+use crate::error::{Result, UbaaError};
 use crate::features::schedule;
 use crate::repository::Repository;
 use crate::runtime::ClientRuntime;
 
-use super::BatchEmitter;
+use super::session::ScanSession;
 
 pub(crate) async fn run_schedule_import_scan(
     runtime: &mut ClientRuntime,
@@ -25,52 +24,79 @@ pub(crate) async fn run_schedule_import_scan(
     let _l2_guard = auth.subsystem_gate(SubsystemKind::Byxt).lock().await;
 
     let route = runtime.mode();
+    let mut session = ScanSession::new(
+        repo,
+        fence,
+        CacheScope {
+            route,
+            query: CacheQuery::ScheduleImport {
+                term: term.to_owned(),
+            },
+        },
+        "schedule_import",
+        now_secs,
+    );
+    let terms_revision = session.observe_revision();
+    let terms = schedule::get_terms(runtime).await?;
+    let terms_observation = (chrono::Utc::now().timestamp(), terms_revision);
+    let weeks_revision = session.observe_revision();
+    let selected_weeks = CachedSemesterSchedule::normalized_weeks(
+        term,
+        schedule::get_weeks_for_import(runtime, term).await?,
+    )
+    .map_err(|_| UbaaError::invalid_input("导入课表周次数据无效"))?;
+    let weeks_observation = (chrono::Utc::now().timestamp(), weeks_revision);
+    if !terms.iter().any(|item| item.item_code == term) {
+        return Err(UbaaError::invalid_input("导入课表学期无效"));
+    }
+    let mut schedules = BTreeMap::new();
+    let mut observations = BTreeMap::new();
+    for (index, week) in selected_weeks.iter().enumerate() {
+        let revision = session.observe_revision();
+        let weekly = schedule::get_week_for_import(runtime, term, week.serial_number).await?;
+        schedules.insert(week.serial_number, weekly);
+        observations.insert(
+            week.serial_number,
+            (chrono::Utc::now().timestamp(), revision),
+        );
+        session.stage_partial(Instant::now(), || {
+            CachedSemesterSchedule::new(
+                term.to_owned(),
+                terms.clone(),
+                selected_weeks[..=index].to_vec(),
+                schedules.clone(),
+                now_secs,
+            )
+            .map(|partial| CachePayload::ImportedSchedules(vec![partial]))
+        });
+    }
+
+    let semester = CachedSemesterSchedule::new(
+        term.to_owned(),
+        terms,
+        selected_weeks,
+        schedules,
+        chrono::Utc::now().timestamp(),
+    )
+    .and_then(|semester| semester.with_observations(weeks_observation, observations))
+    .and_then(|semester| semester.with_terms_observation(terms_observation))
+    .map_err(|_| UbaaError::invalid_input("导入课表学期或周次数据无效"))?;
     let imported_scope = CacheScope {
         route,
         query: CacheQuery::ImportedSchedules,
     };
-    let existing = match repo.read_cache(&imported_scope, now_secs) {
-        Ok(Some(rec)) => {
-            if let CachePayload::ImportedSchedules(values) = rec.payload {
-                values
-            } else {
-                Vec::new()
-            }
-        }
-        _ => Vec::new(),
-    };
-    let had_local_cache = existing.iter().any(|s| s.term_code == term);
-    let mut emitter = BatchEmitter::new(repo.events(), "schedule_import", had_local_cache);
-
-    let terms = schedule::get_terms(runtime).await?;
-    let selected_weeks = schedule::get_weeks_for_import(runtime, term).await?;
-    let mut schedules = BTreeMap::new();
-    for week in &selected_weeks {
-        let weekly = schedule::get_week_for_import(runtime, term, week.serial_number).await?;
-        schedules.insert(week.serial_number, weekly);
-    }
-
-    let semester =
-        CachedSemesterSchedule::new(term.to_owned(), terms, selected_weeks, schedules, now_secs)
-            .map_err(|_| crate::error::UbaaError::invalid_input("导入课表学期或周次数据无效"))?;
-
-    let mut all_semesters = existing;
-    all_semesters.retain(|s| s.term_code != term);
-    all_semesters.push(semester.clone());
-
-    let _ = repo.publish_or_commit(
-        fence,
-        &imported_scope,
-        CachePayload::ImportedSchedules(all_semesters),
-        CacheObservation {
-            source_at: now_secs,
-            attempted_at: now_secs,
-        },
-        CacheCompleteness::Complete,
-        Vec::new(),
-    );
-
-    let mutation_seq = repo.current_mutation_seq().unwrap_or(0);
-    emitter.finish(mutation_seq);
+    session.modify_final(&imported_scope, |current| {
+        let mut values = if let Some(record) = current {
+            let CachePayload::ImportedSchedules(values) = &record.payload else {
+                return Err(CacheError::Corrupt);
+            };
+            values.clone()
+        } else {
+            Vec::new()
+        };
+        values.retain(|value| value.term_code != term);
+        values.push(semester.clone());
+        Ok(Some(CachePayload::ImportedSchedules(values)))
+    });
     Ok(semester)
 }
