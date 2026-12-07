@@ -11,6 +11,7 @@ version.workspace = true
 default = []
 test-contract = []
 local-maintainer-diagnostics = []
+ux-sim = []
 
 [dependencies]
 async-trait.workspace = true

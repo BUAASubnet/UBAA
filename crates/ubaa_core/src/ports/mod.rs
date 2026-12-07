@@ -1,6 +1,8 @@
 //! 协议和会话代码使用的可注入宿主端口。
 
 pub(crate) mod diagnostics;
+#[cfg(feature = "ux-sim")]
+pub(crate) mod loopback_sim;
 mod object_transfer;
 mod stream_download;
 pub(crate) use stream_download::StreamDownload;

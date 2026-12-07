@@ -1,0 +1,197 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_ui/ubaa_ui.dart';
+
+import '../support/inspection/backend.dart';
+import 'ux_invariants.dart';
+
+Future<void> _pumpViewport(
+  WidgetTester tester,
+  Widget app, {
+  Size size = const Size(390, 844),
+}) async {
+  tester.view.physicalSize = size;
+  tester.view.devicePixelRatio = 1.0;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(app);
+  await tester.pump(const Duration(milliseconds: 250));
+}
+
+Future<void> _tapTab(WidgetTester tester, String label) async {
+  await tester.tap(find.text(label).hitTestable().last);
+  await tester.pump(const Duration(milliseconds: 400));
+}
+
+Future<void> _openAndReturn(
+  WidgetTester tester,
+  String label, {
+  required void Function(String screen) check,
+  bool settleAfterReturn = true,
+}) async {
+  final allMatches = find.text(label);
+  expect(allMatches, findsWidgets, reason: '应找到入口「$label」');
+  await tester.ensureVisible(allMatches.first);
+  await tester.pump(const Duration(milliseconds: 150));
+  final visible = find.text(label).hitTestable();
+  expect(visible, findsWidgets, reason: '滚动后入口「$label」应可点击');
+  await tester.tap(visible.first);
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 450));
+  check(label);
+  final back = find.byIcon(Icons.arrow_back).hitTestable();
+  if (back.evaluate().isNotEmpty) {
+    await tester.tap(back.first);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 450));
+  }
+  if (settleAfterReturn) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+void main() {
+  testWidgets('全应用体验不变量（手机竖屏）：首屏慢网加载全页面单转圈、顶对齐无居中、无双重缩进', (tester) async {
+    final gate = Completer<void>();
+    addTearDown(() {
+      if (!gate.isCompleted) gate.complete();
+    });
+    await _pumpViewport(
+      tester,
+      createInspectionApp(beforeRead: () => gate.future),
+    );
+    await tester.pump(const Duration(milliseconds: 350));
+    expectSingleActiveLoader(tester, screen: '首页首屏加载');
+    expectNoBodyCenteredSpinner(tester, screen: '首页首屏加载');
+    expectNoFrameworkException(tester, screen: '首页首屏加载');
+    expectNoRawErrorLeak(tester, screen: '首页首屏加载');
+
+    // 首页快捷功能（处于挂起慢网加载态）：逐个验证单转圈 + 顶对齐几何坐标！
+    for (final feature in const <String>['课表', '博雅课程', '空教室', '成绩']) {
+      await _openAndReturn(
+        tester,
+        feature,
+        settleAfterReturn: false,
+        check: (name) {
+          expectSingleActiveLoader(tester, screen: '首屏慢网-$name');
+          expectNoBodyCenteredSpinner(tester, screen: '首屏慢网-$name');
+          expectNoFrameworkException(tester, screen: '首屏慢网-$name');
+          expectNoRawErrorLeak(tester, screen: '首屏慢网-$name');
+          if (visibleActiveLoaders(tester)
+              .any((l) => !l.inHeader && l.widget is LinearProgressIndicator)) {
+            expectTopAlignedLoaderGeometry(tester, screen: '首屏慢网-$name');
+          }
+        },
+      );
+    }
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expectCleanSettledExperience(tester, screen: '首页稳态');
+  });
+
+  testWidgets('全应用体验不变量（手机竖屏）：全部主导航 + 学习/校园全部功能页 + 云打印五子页 + 健康云巡检', (
+    tester,
+  ) async {
+    await _pumpViewport(tester, createInspectionApp(state: 'normal'));
+    await tester.pumpAndSettle();
+    expectCleanSettledExperience(tester, screen: '首页');
+
+    // 1. 首页直达功能页
+    for (final feature in const <String>['课表', '博雅课程', '空教室', '成绩']) {
+      await _openAndReturn(
+        tester,
+        feature,
+        check: (name) => expectCleanSettledExperience(tester, screen: name),
+      );
+    }
+
+    // 2. 学习 tab
+    await _tapTab(tester, '学习');
+    expectCleanSettledExperience(tester, screen: '学习中心');
+
+    // 3. 日程 tab（列表/周/月切换）
+    await _tapTab(tester, '日程');
+    expectCleanSettledExperience(tester, screen: '日程-列表');
+    for (final mode in const <String>['周', '月', '列表']) {
+      final tab = find.text(mode).hitTestable();
+      if (tab.evaluate().isNotEmpty) {
+        await tester.tap(tab.first);
+        await tester.pump(const Duration(milliseconds: 250));
+        expectCleanSettledExperience(tester, screen: '日程-$mode');
+      }
+    }
+
+    // 4. 校园 tab 全入口遍历（覆盖全部校园服务与独立工具页）
+    await _tapTab(tester, '校园');
+    expectCleanSettledExperience(tester, screen: '校园服务');
+    for (final item in const <String>[
+      'iHome',
+      '云盘',
+      '图书馆云打印',
+      '财务查询',
+      '空教室查询',
+      '图书馆座位',
+      '研讨室预约',
+      '阳光打卡',
+      '健康云',
+    ]) {
+      if (find.text(item).evaluate().isEmpty) continue;
+      await _openAndReturn(
+        tester,
+        item,
+        check: (name) => expectCleanSettledExperience(tester, screen: name),
+      );
+    }
+
+    // 5. 我的 + 设置
+    await _tapTab(tester, '我的');
+    expectCleanSettledExperience(tester, screen: '我的');
+    await _openAndReturn(
+      tester,
+      '设置',
+      check: (name) => expectCleanSettledExperience(tester, screen: name),
+    );
+  });
+
+  testWidgets('全应用体验不变量（宽屏桌面 1024x768 + 网络失败态）：零溢出、零内部堆栈泄露、可重试', (
+    tester,
+  ) async {
+    await _pumpViewport(
+      tester,
+      createInspectionApp(
+        state: 'normal',
+        failingReads: const <FeatureId>{
+          FeatureId.exam,
+          FeatureId.grades,
+          FeatureId.bykc,
+          FeatureId.cgyy,
+        },
+      ),
+      size: const Size(1024, 768),
+    );
+    await tester.pumpAndSettle();
+    expectCleanSettledExperience(tester, screen: '宽屏首页-部分失败态');
+
+    for (final tab in const <String>['学习', '日程', '校园', '我的', '设置']) {
+      final target = find.text(tab).hitTestable();
+      if (target.evaluate().isEmpty) continue;
+      await tester.tap(target.first);
+      await tester.pump(const Duration(milliseconds: 300));
+      expectCleanSettledExperience(tester, screen: '宽屏-$tab');
+    }
+  });
+
+  testWidgets('全应用体验不变量（空数据态）：全部页面展示清晰空态而非崩溃或大块异常空白', (tester) async {
+    await _pumpViewport(tester, createInspectionApp(state: 'empty'));
+    await tester.pumpAndSettle();
+    expectCleanSettledExperience(tester, screen: '空数据-首页');
+
+    for (final tab in const <String>['学习', '日程', '校园', '我的']) {
+      await _tapTab(tester, tab);
+      expectCleanSettledExperience(tester, screen: '空数据-$tab');
+    }
+  });
+}

@@ -9,6 +9,10 @@ version.workspace = true
 [lib]
 crate-type = ["cdylib", "staticlib"]
 
+[features]
+default = []
+ux-sim = ["ubaa-core/ux-sim"]
+
 [dependencies]
 async-trait.workspace = true
 base64.workspace = true

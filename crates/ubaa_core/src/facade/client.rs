@@ -490,6 +490,34 @@ impl UbaaClient {
             Some(ConnectionMode::Direct) => RoutePolicy::Direct,
             Some(ConnectionMode::WebVpn) => RoutePolicy::WebVpn,
         });
+        #[cfg(feature = "ux-sim")]
+        if let Some(sim) = crate::ports::loopback_sim::config_for(config_dir) {
+            let direct =
+                crate::ports::loopback_sim::LoopbackSimTransport::new(&sim.base_url, "direct")?;
+            let webvpn =
+                crate::ports::loopback_sim::LoopbackSimTransport::new(&sim.base_url, "webvpn")?;
+            let ibuaa: Arc<dyn HttpTransport> = Arc::new(
+                crate::ports::loopback_sim::LoopbackSimTransport::new(&sim.base_url, "ibuaa")?,
+            );
+            let probe = CachingGatewayProbe::new(
+                Box::new(crate::ports::loopback_sim::SimGatewayProbe::new(
+                    sim.config_dir,
+                )) as Box<dyn GatewayProbe>,
+                std::time::Duration::ZERO,
+            );
+            return Self::build_with_all_transports(
+                direct,
+                webvpn,
+                ibuaa,
+                FileSessionStore::new(config_dir).map_err(|error| {
+                    error.with_initialization_failure(InitializationFailure::Session)
+                })?,
+                config,
+                probe,
+                (diagnostics, route_pin, Some(config_dir.to_path_buf())),
+            )
+            .map_err(|error| error.with_initialization_failure(InitializationFailure::Session));
+        }
         let probe = CachingGatewayProbe::with_default_ttl(
             Box::new(SystemGatewayProbe) as Box<dyn GatewayProbe>
         );
@@ -607,6 +635,34 @@ impl UbaaClient {
         TDirect: HttpTransport + 'static,
         TWebVpn: HttpTransport + 'static,
     {
+        Self::build_with_all_transports(
+            direct_transport,
+            webvpn_transport,
+            Arc::new(ReqwestTransport::new()),
+            store,
+            config,
+            probe,
+            extras,
+        )
+    }
+
+    fn build_with_all_transports<TDirect, TWebVpn>(
+        direct_transport: TDirect,
+        webvpn_transport: TWebVpn,
+        ibuaa_http: Arc<dyn HttpTransport>,
+        store: FileSessionStore,
+        config: RouteConfig,
+        probe: CachingGatewayProbe<Box<dyn GatewayProbe>>,
+        extras: (
+            super::RawDiagnostics,
+            Option<ConnectionMode>,
+            Option<PathBuf>,
+        ),
+    ) -> Result<Self>
+    where
+        TDirect: HttpTransport + 'static,
+        TWebVpn: HttpTransport + 'static,
+    {
         let (diagnostics, route_pin, config_dir) = extras;
         let business_sessions = Arc::new(
             crate::session::business_cache::BusinessSessionCache::new(&store),
@@ -626,7 +682,6 @@ impl UbaaClient {
                 diagnostics: diagnostics.clone(),
                 route: ConnectionMode::WebVpn,
             });
-        let ibuaa_http: Arc<dyn HttpTransport> = Arc::new(ReqwestTransport::new());
         let transport_hub = Arc::new(TransportHub::from_transports(
             direct_http,
             webvpn_http,
