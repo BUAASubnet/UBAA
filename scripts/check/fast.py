@@ -151,6 +151,7 @@ def build_plan(
         ))
     if flags['dart_guard']:
         steps.append(('dart-guard', [sys.executable, 'scripts/check/structure/dart_guard.py'], base_env))
+        steps.append(('cli-guard', [sys.executable, 'scripts/check/structure/cli_guard.py'], {}))
     if flags['shell']:
         steps.append(('shell-check', ['just', 'shell-check'], {}))
     if flags['docs']:

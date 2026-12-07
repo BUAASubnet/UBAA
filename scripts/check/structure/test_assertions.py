@@ -1,4 +1,4 @@
-"""识别提交后仍保留的断言反转、跳过和整例删除。"""
+"""识别提交后仍保留的断言反转、断言净减少、跳过和整例删除。"""
 import argparse
 import ast
 from collections import Counter, defaultdict, deque
@@ -22,6 +22,10 @@ MIRRORS = [
 POLARITY = {name: (positive, side) for positive, negative in MIRRORS
             for side, name in enumerate((positive, negative))}
 ASSERTION = re.compile(r'(?m)^\s*(assert(?:_eq|_ne)?!|expect)\s*\(([^;]*?)\)\s*;')
+ASSERTION_CALLS = {
+    '.dart': re.compile(r'\bexpect\s*\('),
+    '.rs': re.compile(r'\bassert(?:_eq|_ne)?\s*!\s*\('),
+}
 MATCHER = re.compile(r'(?s)(.+),\s*(' + '|'.join(POLARITY) + r')\s*(?:,\s*(?:reason:.*)?)?')
 COVERAGE = re.compile(r'^覆盖由哪里保留[：:][ \t]*\S.*$', re.M)
 COVERAGE_SUPPLEMENT = re.compile(r'^覆盖由哪里保留（([0-9a-f]{40})）[：:][ \t]*\S.*$', re.M)
@@ -215,17 +219,26 @@ def case_map(path, source):
         yield (path, name, counts[name]), Case(dedent(body).strip('\n'), skipped)
 
 
+def assertion_count(path, source):
+    suffix = Path(path).suffix
+    pattern = ASSERTION_CALLS.get(suffix)
+    return len(pattern.findall(masked(source, suffix))) if pattern else 0
+
+
 def findings(root, before, after):
     old, new = {}, {}
+    losses = {}
     changes = git(root, 'diff', '--name-status', '-z', '--no-renames', before, after, '--')
     fields = iter(changes.decode().split('\0')[:-1])
     for status, path in zip(fields, fields):
         if not test_path(path):
             continue
-        if status != 'A':
-            old.update(case_map(path, git(root, 'show', f'{before}:{path}').decode()))
-        if status != 'D':
-            new.update(case_map(path, git(root, 'show', f'{after}:{path}').decode()))
+        previous = git(root, 'show', f'{before}:{path}').decode() if status != 'A' else ''
+        current = git(root, 'show', f'{after}:{path}').decode() if status != 'D' else ''
+        old.update(case_map(path, previous))
+        new.update(case_map(path, current))
+        if status == 'M':
+            losses[path] = assertion_count(path, previous) - assertion_count(path, current)
 
     def body_key(identity, case):
         return Path(identity[0]).suffix, case.body
@@ -240,8 +253,18 @@ def findings(root, before, after):
             candidates = unmatched[body_key(identity, previous)]
             if not candidates:
                 yield identity, '整例删除', None
+            else:
+                target = candidates.popleft()
+            # 原样移动的断言仍归原文件计数，整例删除已单独记录。
+            path, destination = identity[0], target[0]
+            if target == identity or path != destination:
+                count = assertion_count(path, previous.body)
+                if path in losses:
+                    losses[path] -= count
+                if path != destination and destination in losses:
+                    losses[destination] += count
+            if target == identity:
                 continue
-            target = candidates.popleft()
         current = new.pop(target)
         if SKIP_ORDER[current.skip_kind] > SKIP_ORDER[previous.skip_kind]:
             yield identity, '新增跳过', None
@@ -251,6 +274,9 @@ def findings(root, before, after):
     for identity, current in new.items():
         if current.skipped:
             yield identity, '新增跳过', None
+    for path, count in losses.items():
+        for slot in range(count):
+            yield (path, '', 0), '断言净减少', slot
 
 
 def check(root, base):

@@ -27,7 +27,7 @@ Future<void> _tapTab(WidgetTester tester, String label) async {
 Future<void> _openAndReturn(
   WidgetTester tester,
   String label, {
-  required void Function(String screen) check,
+  required FutureOr<void> Function(String screen) check,
   bool settleAfterReturn = true,
 }) async {
   final allMatches = find.text(label);
@@ -39,7 +39,7 @@ Future<void> _openAndReturn(
   await tester.tap(visible.first);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 450));
-  check(label);
+  await check(label);
   final back = find.byIcon(Icons.arrow_back).hitTestable();
   if (back.evaluate().isNotEmpty) {
     await tester.tap(back.first);
@@ -49,6 +49,19 @@ Future<void> _openAndReturn(
   if (settleAfterReturn) {
     await tester.pump(const Duration(milliseconds: 100));
   }
+}
+
+Future<void> _checkNetworkRetry(WidgetTester tester, String screen) async {
+  final title = find.text('网络不可用').hitTestable();
+  final retry = find.widgetWithText(FilledButton, '重试').hitTestable();
+  expect(title, findsOneWidget, reason: '$screen 应显示网络错误');
+  expect(retry, findsOneWidget, reason: '$screen 应提供重试操作');
+  expect(tester.widget<FilledButton>(retry).onPressed, isNotNull);
+  expectCleanSettledExperience(tester, screen: '$screen 网络失败');
+  await tester.tap(retry);
+  await tester.pumpAndSettle();
+  expect(title, findsOneWidget, reason: '$screen 重试仍失败时应保留错误提示');
+  expectCleanSettledExperience(tester, screen: '$screen 重试后');
 }
 
 void main() {
@@ -186,6 +199,26 @@ void main() {
     await tester.pumpAndSettle();
     expectCleanSettledExperience(tester, screen: '宽屏首页-部分失败态');
 
+    for (final feature in const ['博雅课程', '成绩']) {
+      await _openAndReturn(
+        tester,
+        feature,
+        check: (screen) => _checkNetworkRetry(tester, screen),
+      );
+    }
+    await _tapTab(tester, '学习');
+    await _openAndReturn(
+      tester,
+      '考试',
+      check: (screen) => _checkNetworkRetry(tester, screen),
+    );
+    await _tapTab(tester, '校园');
+    await _openAndReturn(
+      tester,
+      '研讨室预约',
+      check: (screen) => _checkNetworkRetry(tester, screen),
+    );
+
     for (final tab in const <String>['学习', '日程', '校园', '我的', '设置']) {
       final target = find.text(tab).hitTestable();
       if (target.evaluate().isEmpty) continue;
@@ -199,6 +232,21 @@ void main() {
     await _pumpViewport(tester, createInspectionApp(state: 'empty'));
     await tester.pumpAndSettle();
     expectCleanSettledExperience(tester, screen: '空数据-首页');
+
+    for (final (feature, emptyTitle) in const [
+      ('博雅课程', '暂无博雅课程数据'),
+      ('成绩', '暂无成绩查询数据'),
+      ('空教室', '暂无空教室查询数据'),
+    ]) {
+      await _openAndReturn(
+        tester,
+        feature,
+        check: (screen) {
+          expect(find.text(emptyTitle).hitTestable(), findsOneWidget);
+          expectCleanSettledExperience(tester, screen: '空数据-$screen');
+        },
+      );
+    }
 
     for (final tab in const <String>['学习', '日程', '校园', '我的']) {
       await _tapTab(tester, tab);

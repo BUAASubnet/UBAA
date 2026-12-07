@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../test/ux/ux_invariants.dart';
@@ -26,6 +28,48 @@ Future<void> _loginToHome(WidgetTester tester, RealStackTestEnv stack) async {
     debugInfo: () =>
         'requests=${stack.server.requests.map((r) => '${r.method} ${r.url}').toList()}',
   );
+}
+
+Future<void> _expectSharedAccountRevocation(RealStackTestEnv stack) async {
+  final root = stack.configDir.path;
+  final accounts = stack.localAccountStore;
+  final state = (await accounts.read())!;
+  expect(await File('$root/materials.lock').exists(), isTrue);
+  expect(await File('$root/transaction.v1').readAsString(), 'UBAA1:C');
+  expect(
+    await File('$root/account-generation.v1').readAsString(),
+    'UBAA1:${state.generation}',
+  );
+  final scope = await BridgeSharedAccount.capture(
+    directory: root,
+    generation: BigInt.from(state.generation),
+    retainSession: state.canRestore,
+  );
+  try {
+    final agenda = await BridgeAgendaStore.openShared(
+      configDir: root,
+      accountId: state.account!.id,
+      scope: scope,
+    );
+    try {
+      expect(await agenda.unsyncedCount(), 1);
+      await accounts.signOut();
+      await expectLater(
+        agenda.unsyncedCount(),
+        throwsA(
+          isA<BridgeAgendaError>().having(
+            (error) => error.failure,
+            '失败类别',
+            BridgeAgendaFailure.superseded,
+          ),
+        ),
+      );
+    } finally {
+      agenda.dispose();
+    }
+  } finally {
+    scope.dispose();
+  }
 }
 
 void main() {
@@ -179,5 +223,6 @@ void main() {
       reason: '冷启动重启后真实日程必须从 Rust BridgeAgendaStore SQLite 恢复',
     );
     expectCleanSettledExperience(tester, screen: '重启恢复后的日程页');
+    await tester.runAsync(() => _expectSharedAccountRevocation(stack));
   });
 }

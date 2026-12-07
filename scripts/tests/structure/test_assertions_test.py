@@ -200,6 +200,45 @@ test('初始状态', () {
             '  openForm();', '  openForm();\n  expect(next, findsNothing);')})
         self.check()
 
+    def test_删掉Dart断言且留下用例仍阻断(self):
+        self.commit('删掉就绪断言', {
+            DART_TEST: "test('连接成功', () {\n  // expect(isReady, isTrue);\n  openForm();\n});\n",
+        })
+        self.assertIn(f'{DART_TEST}（断言净减少）', self.check(succeeds=False))
+
+    def test_删掉Rust断言宏且留下用例仍阻断(self):
+        before = '#[test]\nfn available() {\n    assert!(is_ready);\n    assert_eq!(count, 1);\n    assert_ne!(count, 0);\n}\n'
+        self.commit('登记三种断言宏', {RUST_TEST: before})
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        for line in before.splitlines(keepends=True)[2:5]:
+            with self.subTest(line=line):
+                self.commit('删掉断言宏', {RUST_TEST: before.replace(line, '')})
+                self.assertIn(f'{RUST_TEST}（断言净减少）', self.check(succeeds=False))
+                self.commit('恢复断言宏', {RUST_TEST: before})
+                self.check()
+
+    def test_等效改写和提取同文件辅助函数通过(self):
+        self.commit('提取复用断言', {
+            DART_TEST: "test('连接成功', () {\n  checkReady(isReady);\n});\n"
+                       "void checkReady(bool ready) {\n  expect(\n    ready,\n    equals(true),\n  );\n}\n",
+        })
+        self.check()
+
+    def test_移动完整用例且原文件保留其他用例通过(self):
+        original = "test('连接成功', () {\n  expect(isReady, isTrue);\n});\n"
+        moved = "test('打开表单', () {\n  expect(form, findsOneWidget);\n});\n"
+        other = 'packages/sample/test/other_test.dart'
+        self.commit('登记两个用例', {DART_TEST: original + moved})
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        self.commit('移动表单用例', {DART_TEST: original, other: moved})
+        self.check()
+
+    def test_删除断言有对应提交的覆盖说明时通过(self):
+        self.commit('合并就绪检查\n\n覆盖由哪里保留：连接结果测试仍检查就绪标记。', {
+            DART_TEST: "test('连接成功', () {\n  openForm();\n});\n",
+        })
+        self.check()
+
     def test_测试体改名和跨文件移动保留覆盖但真正删除仍阻断(self):
         body = """test('连接成功', () {
   expect(isReady, isTrue);

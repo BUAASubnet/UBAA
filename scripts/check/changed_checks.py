@@ -171,6 +171,7 @@ CORE = 'crates/ubaa_core/src/'
 BRIDGE_SRC = 'crates/ubaa_flutter_bridge/src/'
 PLATFORM_LIB = 'packages/ubaa_platform/lib/'
 APP_LIB = 'packages/ubaa_app/lib/src/'
+HOST_LIB = 'packages/ubaa_host/lib/src/'
 SECURE_STORAGE = (
     *(CORE + path for path in ('session/file_store.rs', 'session/file_safety.rs', 'session/storage.rs',
                                'cache/crypto.rs')),
@@ -185,10 +186,10 @@ PROTOCOL = tuple(CORE + path for path in (
     'ports/reqwest_transport.rs', 'upstream/mod.rs', 'upstream/interactive_auth.rs',
     'facade/auth.rs', 'facade/auth/', 'facade/interactive_auth/', 'facade/required_recovery/',
     'facade/routing.rs', 'facade/routing/', 'facade/write/', 'facade/command_executor.rs',
-    'facade/read/write_readback.rs', 'facade/agenda_sync/remote.rs',
+    'facade/agenda_sync/remote.rs',
 ))
 FFI = (
-    BRIDGE_SRC + 'api/', BRIDGE_SRC + 'api.rs', BRIDGE_SRC + 'lib.rs', BRIDGE_SRC + 'android_tls.rs',
+    BRIDGE_SRC + 'api/', BRIDGE_SRC + 'lib.rs', BRIDGE_SRC + 'android_tls.rs',
     'packages/ubaa_bindings/lib/ubaa_bindings.dart', 'packages/ubaa_bindings/lib/src/',
     'packages/ubaa_bindings/cargokit/',
     *(f'packages/ubaa_bindings/{platform}/' for platform in ('android', 'ios', 'macos', 'linux', 'windows', 'ohos')),
@@ -218,17 +219,19 @@ HIGH_RISK = (
         'bridge/live_bridge_adapter.dart', 'bridge/live_bridge_reads.dart',
         'bridge/live_bridge_dynamic_reads.dart', 'bridge/live_bridge_writes.dart',
         'bridge/live_bridge_interactive_login.dart',
-        'bridge/auth/', 'bridge/write/', 'bridge/cache/account.dart', 'controller/recovery/',
-        'controller/session/', 'controller/reads/session.dart', 'controller/write/', 'write/',
-        'contracts/interactive_auth.dart', 'contracts/recovery.dart', 'contracts/session_recovery.dart',
-        'services/session_recovery.dart',
+        'bridge/agenda/live_agenda_backend.dart', 'services/command/runtime.dart', 'write/',
     )),
+    *(HOST_LIB + path for path in (
+        'session_bindings.dart', 'local_data.dart',
+        'coordinators/login_presenter.dart', 'coordinators/schedule_widgets.dart',
+    )),
+    PLATFORM_LIB + 'src/infrastructure/network_monitor.dart',
     'packages/ubaa_ui/lib/src/write', 'packages/ubaa_ui/lib/src/app/shell_write.dart',
     'packages/ubaa_ui/lib/src/app/cache_settings.dart',
     'crates/ubaa_command/src/execute/', 'crates/ubaa_command/src/backend/',
     'crates/ubaa_command/src/command/', 'crates/ubaa_command/src/runtime/', 'crates/ubaa_command/src/agenda/',
     'crates/ubaa_command/src/io/input.rs', 'crates/ubaa_command/src/routing.rs',
-    'tools/core_live/src/', 'scripts/live/', 'scripts/check/sensitive', 'scripts/lib/sensitive',
+    'tools/core_live/src/', 'scripts/live/', 'scripts/check/sensitive.py', 'scripts/check/sensitive.sh',
     'scripts/lib/environment.py', 'scripts/lib/live-features.sh', 'scripts/release/macos-entitlements.sh',
     'scripts/release/platforms/apple_signing.py', 'scripts/release/platforms/ohos_signing.mjs',
     'Cargo.lock', 'pubspec.lock', 'rust-toolchain.toml', 'packages/ubaa_bindings/flutter_rust_bridge.yaml',
@@ -485,7 +488,9 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
             relative = path[len(PACKAGES[owner]) + 1:]
             if relative.startswith(('test/', 'integration_test/', 'test_ux/')):
                 selected.add(owner)
-                if relative.startswith('test_ux/') or relative == 'test/ux/all_screens_ux_invariants_test.dart':
+                if relative.startswith('test_ux/') or relative in {
+                    'test/ux/all_screens_ux_invariants_test.dart', 'test/ux/ux_invariants.dart',
+                }:
                     ux_e2e = True
                 if relative.startswith('integration_test/'):
                     native_checks.add(('ci', host_platform))

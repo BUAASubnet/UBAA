@@ -62,11 +62,13 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertIn('structure-source', commit_names)
             self.assertIn('dart-fmt', commit_names)
             self.assertIn('dart-guard', commit_names)
+            self.assertIn('cli-guard', commit_names)
             self.assertNotIn('flutter-analyze', commit_names)
 
             push_steps = FAST.build_plan(root, 'push', ['packages/ubaa_ui/lib/src/sample.dart'], 'origin/dev')
             push_names = [name for name, _, _ in push_steps]
             self.assertIn('dart-guard', push_names)
+            self.assertIn('cli-guard', push_names)
             self.assertIn('flutter-analyze', push_names)
             self.assertNotIn('dart-fmt', push_names)  # flutter-workspace.sh analyze 已包含格式检查
             self.assertEqual(
@@ -92,6 +94,7 @@ class FastCheckPlanTest(unittest.TestCase):
             ]
             self.assertIn('dart-fmt', domain_names)
             self.assertNotIn('dart-guard', domain_names)
+            self.assertNotIn('cli-guard', domain_names)
 
             ui_test_names = [
                 name for name, _, _ in FAST.build_plan(
@@ -99,6 +102,7 @@ class FastCheckPlanTest(unittest.TestCase):
                 )
             ]
             self.assertIn('dart-guard', ui_test_names)
+            self.assertIn('cli-guard', ui_test_names)
 
     def test_bridge_changes_trigger_contract_version_and_shape_in_commit(self):
         with tempfile.TemporaryDirectory() as tmp:

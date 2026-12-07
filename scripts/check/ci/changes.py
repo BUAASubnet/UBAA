@@ -72,6 +72,7 @@ BUILD_INPUTS = {
 }
 for desktop in ('macos', 'windows'):
     BUILD_INPUTS[desktop] += ('scripts/tests/platform/desktop_command.py',)
+BUILD_INPUTS['macos'] += ('apps/ubaa_flutter/integration_test/',)
 BUILD_INPUTS['linux-bundle'] = (*BUILD_INPUTS['linux'], *CLI_INPUTS,
                                 'scripts/tests/linux-secure-storage.sh')
 
@@ -117,10 +118,9 @@ def flutter_packages(paths, shared):
         return list(PACKAGES)
     seeds = {name for name, directory in PACKAGES.items()
              if any(path.startswith(directory + '/') for path in paths)}
-    selected = flutter_guard_packages(paths)
+    seeds.update(flutter_guard_packages(paths))
     try:
-        if seeds:
-            selected.update(dependents(ROOT, seeds))
+        selected = dependents(ROOT, seeds) if seeds else set()
     except (OSError, ValueError):
         return list(PACKAGES)
     return [name for name in PACKAGES if name in selected]

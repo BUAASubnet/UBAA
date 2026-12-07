@@ -27,6 +27,8 @@ class SelectionTest(unittest.TestCase):
             'packages/ubaa_platform/native/linux/command_materials.cc': ({'cli', 'linux-bundle'}, ['linux']),
             'apps/ubaa_flutter/linux/CMakeLists.txt': ({'linux', 'linux-bundle'}, ['linux']),
             'apps/ubaa_flutter/bin/ubaa.dart': ({'cli', 'linux-bundle'}, ['linux']),
+            'apps/ubaa_flutter/integration_test/synthetic/cache/shared_lifecycle_test.dart': (
+                {'macos'}, ['macos']),
             'packages/connectivity_plus_ohos/ohos/src/main/ets/Plugin.ets': ({'ohos'}, []),
             'docs/project/status.md': (set(), []),
         }
@@ -110,7 +112,8 @@ class SelectionTest(unittest.TestCase):
             with self.subTest(path=path):
                 selected = changes.select([path])
                 self.assertTrue(selected['flutter'])
-                self.assertIn('ubaa_app', selected['flutter_packages'])
+                self.assertLessEqual({'ubaa_app', 'ubaa_host', 'ubaa_ui', 'ubaa_flutter'},
+                                     set(selected['flutter_packages']))
 
     def test_dev单独修改原生通道会运行Flutter通道守卫(self):
         for path in ('apps/ubaa_flutter/android/app/src/main/kotlin/WidgetChannel.kt',

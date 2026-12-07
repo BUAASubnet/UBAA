@@ -48,6 +48,25 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ inputs.checkout_ref }}
+      - &structure-base
+        id: structure-base
+        name: 解析结构检查的比较基线
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        shell: bash
+        run: |
+          base="$PR_BASE_SHA"
+          if [[ -z "$base" ]]; then
+            head=$(git rev-parse HEAD)
+            base=$(git merge-base origin/main HEAD 2>/dev/null || true)
+            if [[ "$base" == "$head" && -n "$BEFORE_SHA" && ! "$BEFORE_SHA" =~ ^0+$ ]]; then
+              base="$BEFORE_SHA"
+            elif [[ -z "$base" || "$base" == "$head" ]]; then
+              base=$(git rev-parse HEAD~1)
+            fi
+          fi
+          printf 'sha=%s\n' "$base" >> "$GITHUB_OUTPUT"
       - uses: ./.github/actions/toolchain
       - uses: ./.github/actions/shellcheck
       - name: 准备脚本工具
@@ -56,7 +75,7 @@ jobs:
       - name: 通用脚本、格式、文档和敏感材料检查
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
-          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha }}
+          UBAA_STRUCTURE_BASE: ${{ steps.structure-base.outputs.sha }}
         run: |
           just check-sensitive
           just script-check
@@ -78,10 +97,11 @@ jobs:
         with:
           kind: checks
       - run: cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
+      - *structure-base
       - name: 预取 Rust 结构比较基线依赖
-        if: runner.os == 'Linux' && github.event.pull_request.base.sha != ''
+        if: runner.os == 'Linux'
         env:
-          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha }}
+          UBAA_STRUCTURE_BASE: ${{ steps.structure-base.outputs.sha }}
         shell: bash
         run: |
           baseline=$(mktemp -d)
@@ -91,7 +111,7 @@ jobs:
       - name: 检查 Rust 枚举通配和 lint 抑制理由
         if: runner.os == 'Linux'
         env:
-          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha }}
+          UBAA_STRUCTURE_BASE: ${{ steps.structure-base.outputs.sha }}
         run: just structure-rust-check
       - name: 默认 feature 与测试注入边界
         env:
@@ -177,6 +197,7 @@ jobs:
         with:
           fetch-depth: 0
           ref: ${{ inputs.checkout_ref }}
+      - *structure-base
       - uses: ./.github/actions/toolchain
         with:
           rust: false
@@ -185,7 +206,7 @@ jobs:
         run: bash scripts/check/flutter-workspace.sh analyze
       - name: 检查 Dart AST 结构额度
         env:
-          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha }}
+          UBAA_STRUCTURE_BASE: ${{ steps.structure-base.outputs.sha }}
         run: just structure-dart-check
 
   flutter-tests:

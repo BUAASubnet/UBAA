@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { parse } from "yaml";
 
 const workflow = (name) => parse(readFileSync(`.github/workflows/${name}.yml`, "utf8"));
+const resolvedStructureBase = "${{ steps.structure-base.outputs.sha }}";
 const stepRunning = (steps, command) => {
   const matches = steps.filter((step) => step.run?.split("\n").some((line) => line.trim() === command));
   assert.equal(matches.length, 1, command);
@@ -104,7 +105,7 @@ test("dev Rust 执行 Clippy、Core 合同及其余工作区测试", () => {
 test("Rust CI 用比较基线运行 Clippy 结构守卫", () => {
   for (const [workflowName, jobName, baseline] of [
     ["dev", "rust", "${{ github.event.pull_request.base.sha || github.event.before }}"],
-    ["ci", "rust-checks", "${{ github.event.pull_request.base.sha }}"],
+    ["ci", "rust-checks", resolvedStructureBase],
   ]) {
     const { steps } = workflow(workflowName).jobs[jobName];
     const checkout = steps.find(step => step.uses?.startsWith("actions/checkout@"));
@@ -128,7 +129,7 @@ test("dev Flutter 在静态分析后把选中的包传给非 golden 测试入口
 test("Flutter 在根依赖解析后运行 Dart AST 守卫并传递比较基线", () => {
   for (const [workflowName, jobName, baseline] of [
     ["dev", "flutter", "${{ github.event.pull_request.base.sha || github.event.before }}"],
-    ["ci", "flutter-analysis", "${{ github.event.pull_request.base.sha }}"],
+    ["ci", "flutter-analysis", resolvedStructureBase],
   ]) {
     const { steps } = workflow(workflowName).jobs[jobName];
     const analyze = stepRunning(steps, "bash scripts/check/flutter-workspace.sh analyze");
@@ -375,10 +376,10 @@ test("发布作业始终清理 runner 临时签名和商店密钥", () => {
   }
 });
 
-test("结构额度按 PR 目标或 dev 推送前版本比较", () => {
+test("脚本结构额度使用对应工作流的比较基线", () => {
   for (const [name, reference] of [
     ["dev", "${{ github.event.pull_request.base.sha || github.event.before }}"],
-    ["ci", "${{ github.event.pull_request.base.sha }}"],
+    ["ci", resolvedStructureBase],
   ]) {
     const { steps } = workflow(name).jobs.scripts;
     const checkout = steps.find(step => step.uses?.startsWith("actions/checkout@"));
@@ -388,14 +389,71 @@ test("结构额度按 PR 目标或 dev 推送前版本比较", () => {
   }
 });
 
+test("完整验收在各检出候选上解析同一套结构基线", () => {
+  const { jobs } = workflow("ci");
+  const resolver = jobs.scripts.steps.find(step => step.id === "structure-base");
+  assert.ok(resolver);
+  assert.equal(resolver.env.PR_BASE_SHA, "${{ github.event.pull_request.base.sha }}");
+  assert.equal(resolver.env.BEFORE_SHA, "${{ github.event.before }}");
+  for (const [job, command] of [
+    ["scripts", "just script-check"],
+    ["rust-checks", "just structure-rust-check"],
+    ["flutter-analysis", "just structure-dart-check"],
+  ]) {
+    const { steps } = jobs[job];
+    const checkout = steps.find(step => step.uses?.startsWith("actions/checkout@"));
+    const resolve = steps.find(step => step.id === resolver.id);
+    const guard = stepRunning(steps, command);
+    assert.deepEqual(resolve, resolver, job);
+    assert.equal(checkout.with["fetch-depth"], 0, job);
+    assert.equal(checkout.with.ref, "${{ inputs.checkout_ref }}", job);
+    assert.ok(steps.indexOf(checkout) < steps.indexOf(resolve) && steps.indexOf(resolve) < steps.indexOf(guard));
+  }
+});
 
-test("Rust 离线结构检查前预取 PR 基线的锁定依赖", () => {
+test("非 PR 基线覆盖 dev 累积提交，并在 main 上按事件前提交或父提交比较", () => {
+  const resolver = workflow("ci").jobs.scripts.steps.find(step => step.id === "structure-base");
+  assert.ok(resolver);
+  const [head, parent, fork, before, pr] = ["a", "b", "c", "d", "e"].map(c => c.repeat(40));
+  const fakeGit = `
+git() {
+  case "$*" in
+    'merge-base origin/main HEAD') [[ -n "$FORK" ]] && printf '%s\n' "$FORK" ;;
+    'rev-parse HEAD') printf '%s\n' "$HEAD_SHA" ;;
+    'rev-parse HEAD~1') printf '%s\n' "$PARENT_SHA" ;;
+    *) return 2 ;;
+  esac
+}
+`;
+  for (const [label, prBase, branchBase, eventBefore, expected] of [
+    ["PR", pr, fork, before, pr],
+    ["dev 夜间验收", "", fork, "", fork],
+    ["main 有推送前提交", "", head, before, before],
+    ["Release 手动验收", "", head, "", parent],
+    ["main 首次推送占位值", "", head, "0".repeat(40), parent],
+    ["无共同祖先", "", "", "", parent],
+  ]) {
+    const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", fakeGit + resolver.run], {
+      encoding: "utf8",
+      env: {
+        ...process.env, HEAD_SHA: head, PARENT_SHA: parent, FORK: branchBase,
+        PR_BASE_SHA: prBase, BEFORE_SHA: eventBefore, GITHUB_OUTPUT: "/dev/stdout",
+      },
+    });
+    assert.equal(result.status, 0, `${label} ${result.stderr}`);
+    assert.equal(result.stdout.trim(), `sha=${expected}`, label);
+  }
+});
+
+test("Rust 离线结构检查前预取解析后基线的锁定依赖", () => {
   const { steps } = workflow("ci").jobs["rust-checks"];
+  const resolve = steps.findIndex(step => step.id === "structure-base");
   const prepare = steps.findIndex(step => step.run?.includes("cargo fetch --locked"));
   const check = steps.findIndex(step => step.run === "just structure-rust-check");
-  assert.ok(prepare >= 0 && prepare < check);
+  assert.ok(resolve >= 0 && resolve < prepare && prepare < check);
   assert.match(steps[prepare].run, /git archive/);
-  assert.equal(steps[prepare].env.UBAA_STRUCTURE_BASE, "${{ github.event.pull_request.base.sha }}");
+  assert.equal(steps[prepare].if, steps[check].if);
+  assert.equal(steps[prepare].env.UBAA_STRUCTURE_BASE, resolvedStructureBase);
 });
 
 test("dev 与完整验收均运行真实 FFI 全栈用户体验测试", () => {
