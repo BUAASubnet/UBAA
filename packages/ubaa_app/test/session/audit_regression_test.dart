@@ -1,0 +1,257 @@
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_app/src/session/app_session_helpers.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_test_support/ubaa_test_support.dart';
+
+final class _CaptchaFakeClient extends FakeBridgeSessionClient
+    implements InteractiveLoginSessionClient {
+  _CaptchaFakeClient({super.accountId});
+
+  int startCalls = 0;
+  int submitCalls = 0;
+  int completeCalls = 0;
+  int cancelCalls = 0;
+  bool requireCaptcha = true;
+  bool failComplete = false;
+  Map<ConnectionMode, String>? lastAnswers;
+
+  @override
+  Future<InteractiveLoginAttempt> startInteractiveLogin(
+    String username,
+    String password,
+  ) async {
+    startCalls++;
+    if (requireCaptcha) {
+      return InteractiveLoginAttempt(
+        verification: LoginVerificationState(
+          routes: <LoginRouteVerification>[
+            LoginRouteVerification(
+              route: ConnectionMode.direct,
+              status: LoginRouteVerificationStatus.captchaRequired,
+              revision: 1,
+              validFor: const Duration(minutes: 2),
+            ),
+          ],
+        ),
+        readiness: BridgeLoginReadiness.noneReady,
+        rawOutcome: 'synthetic-captcha',
+      );
+    }
+    return InteractiveLoginAttempt(
+      verification: LoginVerificationState(
+        routes: <LoginRouteVerification>[
+          LoginRouteVerification(
+            route: ConnectionMode.direct,
+            status: LoginRouteVerificationStatus.ready,
+            revision: 1,
+            validFor: const Duration(minutes: 2),
+          ),
+        ],
+      ),
+      readiness: BridgeLoginReadiness.allReady,
+      rawOutcome: 'synthetic-ready',
+    );
+  }
+
+  @override
+  Future<InteractiveLoginAttempt> submitInteractiveCaptcha(
+    InteractiveLoginAttempt current, {
+    required String username,
+    required String password,
+    required Map<ConnectionMode, String> answers,
+  }) async {
+    submitCalls++;
+    lastAnswers = Map<ConnectionMode, String>.of(answers);
+    return InteractiveLoginAttempt(
+      verification: LoginVerificationState(
+        routes: <LoginRouteVerification>[
+          LoginRouteVerification(
+            route: ConnectionMode.direct,
+            status: LoginRouteVerificationStatus.ready,
+            revision: 2,
+            validFor: const Duration(minutes: 2),
+          ),
+        ],
+      ),
+      readiness: BridgeLoginReadiness.allReady,
+      rawOutcome: 'synthetic-ready',
+    );
+  }
+
+  @override
+  Future<InteractiveLoginAttempt> refreshInteractiveCaptcha(
+    InteractiveLoginAttempt current,
+    ConnectionMode route,
+  ) async => current;
+
+  @override
+  Future<BridgeLoginOutcome> completeInteractiveLogin(
+    InteractiveLoginAttempt current,
+  ) async {
+    completeCalls++;
+    if (failComplete) {
+      throw const BackendException(UbaaErrorCode.authenticationRequired);
+    }
+    return const BridgeLoginOutcome(
+      readiness: BridgeLoginReadiness.allReady,
+      routes: <BridgeRouteLoginResult>[],
+    );
+  }
+
+  @override
+  void cancelInteractiveLogin(InteractiveLoginAttempt? current) {
+    cancelCalls++;
+    current?.verification.releaseFrames();
+  }
+}
+
+void main() {
+  test('P0-1: 交互式登录验证码流可展示、输入、提交完成登录并支持取消', () async {
+    final client = _CaptchaFakeClient(accountId: '20200001');
+    final session = AppSession(
+      configDir: '/tmp/ubaa-audit-p0-1',
+      bridge: FakeBridgeAdapter(
+        openClientFactory: () => client,
+        accountClientFactory: (_, _) => client,
+      ),
+      localAccountStore: MemoryLocalAccountStore(),
+    );
+    addTearDown(session.dispose);
+
+    await session.login(
+      const LoginInput(username: '20200001', password: 'secret'),
+      triggerStartupRevalidation: false,
+    );
+    expect(session.phase.value, AppPhase.login);
+    expect(session.loginVerification.value, isNotNull);
+    expect(session.loginVerification.value!.hasCaptcha, isTrue);
+
+    session.setLoginCaptchaAnswer(ConnectionMode.direct, 'ABCD');
+    await session.submitLoginCaptcha();
+
+    expect(client.startCalls, 1);
+    expect(client.submitCalls, 1);
+    expect(client.completeCalls, 1);
+    expect(client.lastAnswers?[ConnectionMode.direct], 'ABCD');
+    expect(session.loginVerification.value, isNull);
+    expect(session.phase.value, AppPhase.home);
+  });
+
+  test('P0-2: 原地重认证拒绝不一致账号且失败时绝不踢回登录页或清空缓存', () async {
+    final client = _CaptchaFakeClient(accountId: '20200002')
+      ..requireCaptcha = false;
+    final accounts = MemoryLocalAccountStore();
+    final session = AppSession(
+      configDir: '/tmp/ubaa-audit-p0-2',
+      bridge: FakeBridgeAdapter(
+        openClientFactory: () => client,
+        accountClientFactory: (_, _) => client,
+      ),
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+
+    await session.login(
+      const LoginInput(username: '20200002', password: 'secret'),
+      triggerStartupRevalidation: false,
+    );
+    expect(session.phase.value, AppPhase.home);
+    session.store.scheduleToday.seed(
+      const FeatureResult.success(summary: '已缓存今日课表'),
+      updatedAt: DateTime.utc(2026, 9, 21, 9),
+    );
+    client.emitEvent(const AuthNeedsInteractionEvent(reason: '会话已过期'));
+    await Future<void>.delayed(Duration.zero);
+    expect(session.needsInteraction.value, '会话已过期');
+
+    // 1. 账号不一致必须拒绝且不退出主页、不清空缓存
+    await expectLater(
+      session.reauthenticateInPlace(
+        const LoginInput(username: 'other-user', password: 'secret'),
+      ),
+      throwsA(isA<BackendException>()),
+    );
+    expect(session.phase.value, AppPhase.home);
+    expect(session.store.scheduleToday.value.data?.summary, '已缓存今日课表');
+
+    // 2. 密码错误/认证失败必须停留在主页并保留缓存
+    client.failComplete = true;
+    await expectLater(
+      session.reauthenticateInPlace(
+        const LoginInput(username: '20200002', password: 'wrong'),
+      ),
+      throwsA(isA<BackendException>()),
+    );
+    expect(session.phase.value, AppPhase.home);
+    expect(session.store.scheduleToday.value.data?.summary, '已缓存今日课表');
+
+    // 3. 正确凭证原地重认证成功，清除横幅且不丢缓存
+    client.failComplete = false;
+    await session.reauthenticateInPlace(
+      const LoginInput(
+        username: '20200002',
+        password: 'secret',
+        rememberPassword: true,
+        autoLogin: false,
+      ),
+    );
+    expect(session.phase.value, AppPhase.home);
+    expect(session.needsInteraction.value, isNull);
+    expect(session.store.scheduleToday.value.data?.summary, '已缓存今日课表');
+  });
+
+  test('P1-9: deleteAccountSqliteFiles 彻底删除指定账号加密库及 WAL/SHM 且保留其他账号', () async {
+    final dir = await Directory.systemTemp.createTemp('ubaa_sqlite_cleanup_');
+    addTearDown(() async {
+      if (await dir.exists()) await dir.delete(recursive: true);
+    });
+
+    const idA = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    const idB = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    final targetFiles = <File>[
+      File('${dir.path}/business-cache/$idA.sqlite'),
+      File('${dir.path}/business-cache/$idA.sqlite-wal'),
+      File('${dir.path}/business-cache/$idA.sqlite-shm'),
+      File('${dir.path}/agenda/$idA.sqlite'),
+      File('${dir.path}/agenda/$idA.sqlite-wal'),
+    ];
+    final otherFiles = <File>[
+      File('${dir.path}/business-cache/$idB.sqlite'),
+      File('${dir.path}/agenda/$idB.sqlite'),
+    ];
+    for (final f in [...targetFiles, ...otherFiles]) {
+      await f.create(recursive: true);
+      await f.writeAsString('synthetic');
+    }
+
+    await deleteAccountSqliteFiles(dir.path, '../invalid');
+    await deleteAccountSqliteFiles(dir.path, idA);
+
+    for (final f in targetFiles) {
+      expect(await f.exists(), isFalse, reason: '应已删除 ${f.path}');
+    }
+    for (final f in otherFiles) {
+      expect(await f.exists(), isTrue, reason: '不应误删其他账号文件 ${f.path}');
+    }
+  });
+
+  test('P1-10: ResourceSlot.seed(preserveNewer: true) 不得用更旧时间戳覆盖较新数据', () {
+    final slot = ResourceSlot<String>(
+      staleTime: const Duration(minutes: 5),
+      backing: ResourceBacking.sqliteBacked,
+    );
+    addTearDown(slot.dispose);
+
+    slot.seed('fresh', updatedAt: DateTime.utc(2026, 9, 21, 10));
+    slot.seed(
+      'stale-cache',
+      updatedAt: DateTime.utc(2026, 9, 21, 9),
+      preserveNewer: true,
+    );
+    expect(slot.value.data, 'fresh');
+  });
+}

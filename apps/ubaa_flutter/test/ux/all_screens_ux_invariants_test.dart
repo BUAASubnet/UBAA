@@ -123,13 +123,12 @@ void main() {
       }
     }
 
-    // 4. 校园 tab 全入口遍历（覆盖全部校园服务与独立工具页）
+    // 4. 校园 tab 全入口遍历（覆盖全部校园服务与独立工具页，禁止静默跳过）
     await _tapTab(tester, '校园');
     expectCleanSettledExperience(tester, screen: '校园服务');
     for (final item in const <String>[
       'iHome',
       '云盘',
-      '图书馆云打印',
       '财务查询',
       '空教室查询',
       '图书馆座位',
@@ -137,7 +136,18 @@ void main() {
       '阳光打卡',
       '健康云',
     ]) {
-      if (find.text(item).evaluate().isEmpty) continue;
+      final target = find.text(item);
+      if (target.hitTestable().evaluate().isEmpty) {
+        final scrollable = find.byType(Scrollable).hitTestable();
+        if (scrollable.evaluate().isNotEmpty) {
+          await tester.scrollUntilVisible(
+            target,
+            180,
+            scrollable: scrollable.first,
+          );
+        }
+      }
+      expect(target, findsAtLeastNWidgets(1), reason: '校园页缺少预期入口：$item');
       await _openAndReturn(
         tester,
         item,

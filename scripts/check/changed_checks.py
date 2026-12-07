@@ -477,7 +477,7 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
             production.add('ubaa_bindings')
         elif owner:
             relative = path[len(PACKAGES[owner]) + 1:]
-            if relative.startswith(('test/', 'integration_test/')):
+            if relative.startswith(('test/', 'integration_test/', 'test_ux/')):
                 selected.add(owner)
                 if relative.startswith('integration_test/'):
                     native_checks.add(('ci', host_platform))

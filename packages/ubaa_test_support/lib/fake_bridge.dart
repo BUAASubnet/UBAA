@@ -199,7 +199,7 @@ final class FakeBridgeAdapter implements BridgeAdapter {
   }
 }
 
-final class FakeBridgeSessionClient implements BridgeSessionClient {
+class FakeBridgeSessionClient implements BridgeSessionClient {
   FakeBridgeSessionClient({
     this.accountId = 'fixture-user',
     this.contractVersion = supportedBridgeContractVersion,

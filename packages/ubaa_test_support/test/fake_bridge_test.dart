@@ -13,7 +13,7 @@ void main() {
       cacheKey: List<int>.filled(32, 1),
     );
     expect(opened.snapshot.maskedProfile?.username, '2020000000');
-    expect(opened.snapshot.todaySchedule.details.single.title, '高等数学');
+    expect(opened.snapshot.todaySchedule!.details.single.title, '高等数学');
 
     final client = opened.client as FakeBridgeSessionClient;
     final res = await client.fetchCoreSlot(CoreSlotId.scheduleToday);

@@ -94,9 +94,9 @@ void main() {
       fetchedAt: fetchedAt,
       accountId: 'acc-1',
     );
-    expect(mapped.todaySchedule.details.single.title, '计算机组成');
-    expect(mapped.todaySchedule.evidence?.origin, DataOrigin.persisted);
-    expect(mapped.todaySchedule.evidence?.accountId, 'acc-1');
+    expect(mapped.todaySchedule!.details.single.title, '计算机组成');
+    expect(mapped.todaySchedule!.evidence?.origin, DataOrigin.persisted);
+    expect(mapped.todaySchedule!.evidence?.accountId, 'acc-1');
     expect(mapped.homeTodos.single.feature, FeatureId.spoc);
     expect(mapped.maskedProfile?.username, '2020***001');
     expect(mapped.campusProfile?.department, '计算机学院');

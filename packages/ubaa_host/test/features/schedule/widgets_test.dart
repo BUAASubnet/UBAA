@@ -105,6 +105,7 @@ void main() {
       ..corePauseFor = (id) => id == CoreSlotId.scheduleToday ? pause : null;
     final gateway = _Gateway();
     final accounts = await startup.widgetAccounts(tester);
+    final expectedOwner = (await tester.runAsync(accounts.read))!.account!.id;
     await tester.pumpWidget(
       buildTestHost(
         backend: FakeBridgeAdapter(
@@ -117,11 +118,13 @@ void main() {
       ),
     );
     await accounts.settle(tester);
-    expect(gateway.owners, contains('fixture-user'));
+    expect(gateway.owners, contains(expectedOwner));
+    expect(gateway.owners, isNot(contains('fixture-user')));
     await tester.pump(const Duration(milliseconds: 1500));
     await accounts.settle(tester);
-    expect(gateway.published, contains('fixture-user'));
-    expect(gateway.published.toSet(), {'fixture-user'});
+    expect(gateway.published, contains(expectedOwner));
+    expect(gateway.published.toSet(), {expectedOwner});
+    expect(gateway.published, isNot(contains('fixture-user')));
     await tester.pump();
 
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
@@ -129,7 +132,7 @@ void main() {
     await tester.pump();
     await accounts.settle(tester);
     expect(gateway.published.length, greaterThan(1));
-    expect(gateway.owners.last, 'fixture-user');
+    expect(gateway.owners.last, expectedOwner);
 
     await tester.runAsync(shell.session.onLogout);
     await tester.pump();
