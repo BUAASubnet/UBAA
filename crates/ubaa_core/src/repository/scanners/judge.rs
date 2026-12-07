@@ -169,8 +169,24 @@ pub(crate) async fn run_judge_scan(
         )
         .await;
 
-        if let Ok(seq) = repo.current_mutation_seq() {
-            emitter.on_batch_progress(Instant::now(), seq);
+        let now = Instant::now();
+        if emitter.should_emit_progress(now) && !summaries.is_empty() {
+            let mut partial = summaries.clone();
+            sort_judge_summaries(&mut partial);
+            let _ = repo.publish_or_commit(
+                fence,
+                &summary_scope,
+                CachePayload::JudgeSummaries(partial),
+                CacheObservation {
+                    source_at: now_secs,
+                    attempted_at: now_secs,
+                },
+                CacheCompleteness::Partial,
+                Vec::new(),
+            );
+            if let Ok(seq) = repo.current_mutation_seq() {
+                emitter.on_batch_progress(now, seq);
+            }
         }
     }
 

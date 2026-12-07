@@ -120,17 +120,20 @@ pub(crate) async fn get_assignment_detail(
             "course id and assignment id are required",
         ));
     }
-    get_assignment_details(
+    let result = get_assignment_details_inner(
         runtime,
         &[crate::domain::JudgeAssignmentKey {
             course_id: course_id.into(),
             assignment_id: assignment_id.into(),
         }],
+        true,
     )
-    .await?
-    .into_iter()
-    .next()
-    .ok_or_else(not_found)
+    .await;
+    resolve_required_judge_result(runtime, result)
+        .await?
+        .into_iter()
+        .next()
+        .ok_or_else(not_found)
 }
 
 /// 获取多项 Judge 详情，保持输入顺序并拒绝空输入。
@@ -138,13 +141,14 @@ pub(crate) async fn get_assignment_details(
     runtime: &mut crate::runtime::ClientRuntime,
     keys: &[crate::domain::JudgeAssignmentKey],
 ) -> crate::error::Result<Vec<JudgeAssignmentDetail>> {
-    let result = get_assignment_details_inner(runtime, keys).await;
+    let result = get_assignment_details_inner(runtime, keys, false).await;
     resolve_required_judge_result(runtime, result).await
 }
 
 async fn get_assignment_details_inner(
     runtime: &mut crate::runtime::ClientRuntime,
     keys: &[crate::domain::JudgeAssignmentKey],
+    force_refresh_detail: bool,
 ) -> crate::error::Result<Vec<JudgeAssignmentDetail>> {
     crate::features::require_session(runtime)?;
     if keys.is_empty() {
@@ -208,8 +212,15 @@ async fn get_assignment_details_inner(
                 .acquire_owned()
                 .await
                 .map_err(|_| (first_index, worker_error()))?;
-            let result =
-                fetch_course_details(&mut worker, &state, generation, &course, course_keys).await;
+            let result = fetch_course_details(
+                &mut worker,
+                &state,
+                generation,
+                &course,
+                course_keys,
+                force_refresh_detail,
+            )
+            .await;
             drop(permit);
             result
         });
@@ -242,6 +253,7 @@ async fn fetch_course_details(
     generation: u64,
     course: &Course,
     keys: Vec<(usize, crate::domain::JudgeAssignmentKey)>,
+    force_refresh_detail: bool,
 ) -> Result<Vec<(usize, JudgeAssignmentDetail)>, (usize, crate::error::UbaaError)> {
     let first_index = keys[0].0;
     let mut activated = false;
@@ -264,7 +276,7 @@ async fn fetch_course_details(
             generation,
             assignment,
             &mut activated,
-            false,
+            force_refresh_detail,
         )
         .await
         .map_err(|error| (index, error))?;

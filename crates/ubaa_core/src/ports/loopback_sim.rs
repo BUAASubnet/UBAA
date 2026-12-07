@@ -108,11 +108,15 @@ impl LoopbackSimTransport {
     }
 
     async fn send_envelope(&self, kind: &str, request: HttpRequest) -> Result<HttpResponse> {
+        let unwrapped_url = crate::connection::from_webvpn_url(&request.url)
+            .ok()
+            .filter(|unwrapped| unwrapped != &request.url);
         let envelope = SimRequestEnvelope {
             route: self.route,
             kind,
             method: method_name(request.method),
             url: request.url,
+            unwrapped_url,
             headers: request.headers,
             body_base64: BASE64.encode(request.body),
         };
@@ -155,6 +159,9 @@ impl LoopbackSimTransport {
                     true,
                     message,
                 )),
+                "connect" | "network" => {
+                    Err(UbaaError::network_error(message).with_zero_byte_connect_failure())
+                }
                 _ => Err(UbaaError::network_error(message)),
             };
         }
@@ -188,6 +195,7 @@ struct SimRequestEnvelope<'a> {
     kind: &'a str,
     method: &'static str,
     url: String,
+    unwrapped_url: Option<String>,
     headers: BTreeMap<String, String>,
     body_base64: String,
 }

@@ -19,25 +19,7 @@ impl UbaaClient {
         &self,
         request: LibraryLoanRenewRequest,
     ) -> RoutedResult<LibraryLoanRenewResult> {
-        let req = request.clone();
-        self.execute_command_write(
-            WriteCommandSpec {
-                target: RouteTarget::Feature(ReadonlyFeature::Library),
-                subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
-                impacts: vec![CacheInvalidation::Library],
-                extra_queries: Vec::new(),
-                singleflight_domains: &["library"],
-                resource_name: "library_loans",
-            },
-            move |rt| {
-                let req = req.clone();
-                Box::pin(async move {
-                    rt.begin_non_idempotent_operation();
-                    crate::features::campus::renew(rt, req).await
-                })
-            },
-        )
-        .await
+        self.library_loan_renew_inner(request, None).await
     }
 
     /// 仅在本次权威路由解析仍匹配确认路线时执行单次续借。
@@ -49,9 +31,34 @@ impl UbaaClient {
         request: LibraryLoanRenewRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<LibraryLoanRenewResult> {
-        let _resolution = self
-            .resolve_write_route(ReadonlyFeature::Library, Some(expected_route))
-            .await?;
-        self.library_loan_renew(request).await
+        self.library_loan_renew_inner(request, Some(expected_route))
+            .await
+    }
+
+    async fn library_loan_renew_inner(
+        &self,
+        request: LibraryLoanRenewRequest,
+        expected_route: Option<ConnectionMode>,
+    ) -> RoutedResult<LibraryLoanRenewResult> {
+        let req = request.clone();
+        self.execute_command_write_opt_route(
+            WriteCommandSpec {
+                target: RouteTarget::Feature(ReadonlyFeature::Library),
+                subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
+                impacts: vec![CacheInvalidation::Library],
+                extra_queries: Vec::new(),
+                singleflight_domains: &["library"],
+                resource_name: "library_loans",
+            },
+            expected_route,
+            move |rt| {
+                let req = req.clone();
+                Box::pin(async move {
+                    rt.begin_non_idempotent_operation();
+                    crate::features::campus::renew(rt, req).await
+                })
+            },
+        )
+        .await
     }
 }

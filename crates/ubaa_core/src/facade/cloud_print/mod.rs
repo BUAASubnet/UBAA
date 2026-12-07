@@ -260,9 +260,15 @@ impl UbaaClient {
                     match read::documents(&mut runtime, scans).await {
                         Ok(jobs) => {
                             rt.begin_non_idempotent_operation();
-                            let out = delete_batch(&mut runtime, &jobs, scans, &ids).await;
-                            if runtime.ctx.non_idempotent_boundary_crossed {
+                            let (out, any_crossed) =
+                                delete_batch(&mut runtime, &jobs, scans, &ids).await;
+                            if any_crossed {
                                 rt.ctx.non_idempotent_boundary_crossed = true;
+                            }
+                            if !any_crossed
+                                && let Some(retryable) = first_batch_recoverable_error(&out)
+                            {
+                                return client.clear_print_on_auth_error(Err(retryable)).await;
                             }
                             Ok(out)
                         }
@@ -304,7 +310,14 @@ impl UbaaClient {
                     let mode = rt.mode();
                     let runtime = client.print_runtime(mode).await?;
                     rt.begin_non_idempotent_operation();
-                    Ok(upload_batch(&runtime, files, options).await)
+                    let (out, any_crossed) = upload_batch(&runtime, files, options).await;
+                    if any_crossed {
+                        rt.ctx.non_idempotent_boundary_crossed = true;
+                    }
+                    if !any_crossed && let Some(retryable) = first_batch_recoverable_error(&out) {
+                        return client.clear_print_on_auth_error(Err(retryable)).await;
+                    }
+                    Ok(out)
                 })
             },
         )
@@ -414,7 +427,7 @@ async fn delete_batch(
     jobs: &[PrintDocument],
     scans: bool,
     ids: &[String],
-) -> Vec<Result<()>> {
+) -> (Vec<Result<()>>, bool) {
     let mut seen = std::collections::HashSet::new();
     let targets: Vec<_> = ids
         .iter()
@@ -427,13 +440,16 @@ async fn delete_batch(
         })
         .collect();
     let mut results = Vec::with_capacity(ids.len());
+    let mut any_crossed = false;
     for target in targets {
         runtime.begin_non_idempotent_operation();
         let result = match target {
             Ok(job) => read::delete(runtime, job, scans).await,
             Err(error) => Err(error),
         };
-        let _ = runtime.take_non_idempotent_boundary_crossed();
+        if runtime.take_non_idempotent_boundary_crossed() {
+            any_crossed = true;
+        }
         let skipped = result.as_ref().err().and_then(|error| {
             if error.is_campus_network_required() {
                 error
@@ -450,20 +466,21 @@ async fn delete_batch(
             break;
         }
     }
-    results
+    (results, any_crossed)
 }
 
 async fn upload_batch(
     runtime: &ClientRuntime,
     files: Vec<PrintFile>,
     options: PrintOptions,
-) -> Vec<Result<()>> {
+) -> (Vec<Result<()>>, bool) {
     let stop_status = std::sync::Arc::new(AtomicU16::new(0));
     let send = |(index, file): (usize, PrintFile)| {
         let mut lane = runtime.fork_with_cookie_filter(|_| true);
         lane.observe_campus_network_writes_with(stop_status.clone());
         let stop_status = stop_status.clone();
         async move {
+            lane.begin_non_idempotent_operation();
             let result =
                 cloud_print::send_upload(&mut lane, &file.path, &file.name, options, || {
                     match stop_status.load(Ordering::Acquire) {
@@ -472,14 +489,19 @@ async fn upload_batch(
                     }
                 })
                 .await;
-            (index, result)
+            let crossed = lane.take_non_idempotent_boundary_crossed();
+            (index, result, crossed)
         }
     };
     let mut pending = files.into_iter().enumerate();
     let mut results = Vec::with_capacity(pending.len());
+    let mut any_crossed = false;
     let mut active: FuturesUnordered<_> = pending.by_ref().take(4).map(send).collect();
-    while let Some(result) = active.next().await {
-        results.push(result);
+    while let Some((index, result, crossed)) = active.next().await {
+        if crossed {
+            any_crossed = true;
+        }
+        results.push((index, result));
         if stop_status.load(Ordering::Acquire) == 0
             && let Some(file) = pending.next()
         {
@@ -491,7 +513,28 @@ async fn upload_batch(
         pending.map(|(index, _)| (index, Err(UbaaError::campus_network_unattempted(status)))),
     );
     results.sort_unstable_by_key(|(index, _)| *index);
-    results.into_iter().map(|(_, result)| result).collect()
+    (
+        results.into_iter().map(|(_, result)| result).collect(),
+        any_crossed,
+    )
+}
+
+fn first_batch_recoverable_error(results: &[Result<()>]) -> Option<UbaaError> {
+    if results.is_empty() || results.iter().any(Result::is_ok) {
+        return None;
+    }
+    results.iter().find_map(|item| {
+        item.as_ref().err().and_then(|err| {
+            if err.code == ErrorCode::AuthenticationRequired
+                || err.is_campus_network_required()
+                || err.is_zero_byte_connect_failure()
+            {
+                Some(err.clone())
+            } else {
+                None
+            }
+        })
+    })
 }
 
 fn valid_count(count: usize) -> Result<()> {

@@ -29,7 +29,8 @@ pub(crate) async fn run_evaluation_scan(
     let had_local_cache = repo.read_cache(&scope, now_secs).ok().flatten().is_some();
     let mut emitter = BatchEmitter::new(repo.events(), "evaluation", had_local_cache);
 
-    let response = eval_read::get_all(runtime).await?;
+    let fallback_username = auth.known_username();
+    let response = eval_read::get_all_strict(runtime, fallback_username.as_deref()).await?;
     let cached = CachedEvaluationCourses::from(response.clone());
     let _ = repo.publish_or_commit(
         fence,

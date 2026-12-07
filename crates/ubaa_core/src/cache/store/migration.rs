@@ -65,8 +65,12 @@ pub(super) fn migrate_v8_to_v9_in_tx(
     }
 
     tx.execute_batch(
-        "CREATE TABLE IF NOT EXISTS user_state(key BLOB PRIMARY KEY, body BLOB NOT NULL);
-         CREATE TABLE IF NOT EXISTS scope_watermarks(key BLOB PRIMARY KEY, invalidated_seq INTEGER NOT NULL);",
+        "DROP TABLE IF EXISTS requests;
+         DROP TABLE IF EXISTS readback_hints;
+         DROP TABLE IF EXISTS entries;
+         CREATE TABLE IF NOT EXISTS user_state(key BLOB PRIMARY KEY, body BLOB NOT NULL);
+         CREATE TABLE IF NOT EXISTS scope_watermarks(key BLOB PRIMARY KEY, invalidated_seq INTEGER NOT NULL);
+         CREATE TABLE entries(key BLOB PRIMARY KEY, body BLOB NOT NULL, accessed INTEGER NOT NULL);",
     )
     .map_err(CacheError::from)?;
 
@@ -77,14 +81,6 @@ pub(super) fn migrate_v8_to_v9_in_tx(
         )
         .map_err(CacheError::from)?;
     }
-
-    tx.execute_batch(
-        "DROP TABLE IF EXISTS requests;
-         DROP TABLE IF EXISTS readback_hints;
-         DROP TABLE IF EXISTS entries;
-         CREATE TABLE entries(key BLOB PRIMARY KEY, body BLOB NOT NULL, accessed INTEGER NOT NULL);",
-    )
-    .map_err(CacheError::from)?;
 
     let v9_control = Control {
         schema_version: CACHE_SCHEMA_VERSION,
@@ -119,8 +115,10 @@ fn is_matching_user_state_payload(query: &CacheQuery, payload: &CachePayload) ->
     )
 }
 
-pub(super) fn post_migration_vacuum(db: &Connection) -> CacheResult<()> {
-    db.execute_batch("VACUUM").map_err(CacheError::from)
+pub(super) fn post_migration_vacuum(db: &Connection) {
+    if let Err(err) = db.execute_batch("VACUUM") {
+        tracing::warn!(target: "ubaa::cache", error = %err, "v8->v9 迁移已完成，但事后 VACUUM 未成功（非致命）");
+    }
 }
 
 #[cfg(test)]

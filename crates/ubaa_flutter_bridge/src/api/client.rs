@@ -244,7 +244,8 @@ pub struct BridgeClient {
     pub(super) hangzhou_challenges: crate::hangzhou_challenge::ChallengeStore,
     pub(crate) auth_control: Arc<RwLock<ubaa_core::facade::InteractiveLoginCancellation>>,
     pub(crate) is_disposed: Arc<AtomicBool>,
-    pub(crate) bhpan_transfers: Arc<std::sync::Mutex<Vec<ubaa_core::facade::bhpan::BhpanTransfer>>>,
+    pub(crate) bhpan_transfers:
+        Arc<std::sync::Mutex<Vec<(u64, ubaa_core::facade::bhpan::BhpanTransfer)>>>,
 }
 
 impl BridgeClient {

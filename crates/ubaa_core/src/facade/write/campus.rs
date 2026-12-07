@@ -9,7 +9,6 @@ use crate::routing::domains::RouteTarget;
 
 use super::super::client::UbaaClient;
 use super::super::command_executor::WriteCommandSpec;
-use super::super::routing::{invalid_input, routed_error};
 use super::super::types::{Operation, RoutedError, RoutedResult};
 
 impl UbaaClient {
@@ -62,10 +61,24 @@ impl UbaaClient {
         course_id: i64,
         expected_route: ConnectionMode,
     ) -> RoutedResult<BykcActionResult> {
-        let _resolution = self
-            .resolve_write_route(ReadonlyFeature::Bykc, Some(expected_route))
-            .await?;
-        self.bykc_select_course(course_id).await
+        self.execute_command_write_if_route_matches(
+            WriteCommandSpec {
+                target: RouteTarget::Feature(ReadonlyFeature::Bykc),
+                subsystem: Some(crate::auth::tree::SubsystemKind::Bykc),
+                impacts: vec![CacheInvalidation::Bykc { course_id }],
+                extra_queries: Vec::new(),
+                singleflight_domains: &["bykc"],
+                resource_name: "bykc",
+            },
+            expected_route,
+            move |rt| {
+                Box::pin(async move {
+                    rt.begin_non_idempotent_operation();
+                    crate::features::bykc::select_course(rt, course_id).await
+                })
+            },
+        )
+        .await
     }
 
     /// 退选一门博雅课程。
@@ -101,10 +114,24 @@ impl UbaaClient {
         course_id: i64,
         expected_route: ConnectionMode,
     ) -> RoutedResult<BykcActionResult> {
-        let _resolution = self
-            .resolve_write_route(ReadonlyFeature::Bykc, Some(expected_route))
-            .await?;
-        self.bykc_deselect_course(course_id).await
+        self.execute_command_write_if_route_matches(
+            WriteCommandSpec {
+                target: RouteTarget::Feature(ReadonlyFeature::Bykc),
+                subsystem: Some(crate::auth::tree::SubsystemKind::Bykc),
+                impacts: vec![CacheInvalidation::Bykc { course_id }],
+                extra_queries: Vec::new(),
+                singleflight_domains: &["bykc"],
+                resource_name: "bykc",
+            },
+            expected_route,
+            move |rt| {
+                Box::pin(async move {
+                    rt.begin_non_idempotent_operation();
+                    crate::features::bykc::deselect_course(rt, course_id).await
+                })
+            },
+        )
+        .await
     }
 
     /// 执行博雅课程签到或签退。
@@ -146,10 +173,27 @@ impl UbaaClient {
         request: BykcSignRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<BykcActionResult> {
-        let _resolution = self
-            .resolve_write_route(ReadonlyFeature::Bykc, Some(expected_route))
-            .await?;
-        self.bykc_sign_course(request).await
+        let course_id = request.course_id;
+        let req = request.clone();
+        self.execute_command_write_if_route_matches(
+            WriteCommandSpec {
+                target: RouteTarget::Feature(ReadonlyFeature::Bykc),
+                subsystem: Some(crate::auth::tree::SubsystemKind::Bykc),
+                impacts: vec![CacheInvalidation::Bykc { course_id }],
+                extra_queries: Vec::new(),
+                singleflight_domains: &["bykc"],
+                resource_name: "bykc",
+            },
+            expected_route,
+            move |rt| {
+                let req = req.clone();
+                Box::pin(async move {
+                    rt.begin_non_idempotent_operation();
+                    crate::features::bykc::sign_course(rt, req).await
+                })
+            },
+        )
+        .await
     }
 
     /// 只读复核博雅签到或签退资格，不发送写请求。
@@ -176,7 +220,7 @@ impl UbaaClient {
     /// # Errors
     /// 当未登录、无权签到、网络不可达或响应不可解析时返回错误。
     pub async fn signin_perform(&self, course_id: &str) -> RoutedResult<SigninActionResult> {
-        self.signin_perform_impl(course_id).await
+        self.signin_perform_impl(course_id, None).await
     }
 
     /// 仅在本次权威解析仍匹配确认路线时重新核对资格并提交一次。
@@ -188,15 +232,17 @@ impl UbaaClient {
         course_id: &str,
         expected_route: ConnectionMode,
     ) -> RoutedResult<SigninActionResult> {
-        let _resolution = self
-            .resolve_write_route(ReadonlyFeature::Signin, Some(expected_route))
-            .await?;
-        self.signin_perform_impl(course_id).await
+        self.signin_perform_impl(course_id, Some(expected_route))
+            .await
     }
 
-    async fn signin_perform_impl(&self, course_id: &str) -> RoutedResult<SigninActionResult> {
+    async fn signin_perform_impl(
+        &self,
+        course_id: &str,
+        expected_route: Option<ConnectionMode>,
+    ) -> RoutedResult<SigninActionResult> {
         let cid = course_id.to_owned();
-        self.execute_command_write(
+        self.execute_command_write_opt_route(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Signin),
                 subsystem: None,
@@ -205,6 +251,7 @@ impl UbaaClient {
                 singleflight_domains: &["signin"],
                 resource_name: "signin",
             },
+            expected_route,
             move |rt| {
                 let cid = cid.clone();
                 Box::pin(async move {
@@ -292,16 +339,28 @@ impl UbaaClient {
         expected_route: ConnectionMode,
     ) -> RoutedResult<YgdkClockinSubmitResult> {
         validate_ygdk_submit_pre_route(&request)?;
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))
-            .await?;
-        if resolution.mode != expected_route {
-            return Err(routed_error(
-                invalid_input("阳光打卡提交路线已变化，请重新确认"),
-                resolution,
-            ));
-        }
-        self.ygdk_submit(request).await
+        let req = request.clone();
+        self.execute_command_write_if_route_matches(
+            WriteCommandSpec {
+                target: RouteTarget::Feature(ReadonlyFeature::Ygdk),
+                subsystem: Some(crate::auth::tree::SubsystemKind::Ygdk),
+                impacts: vec![CacheInvalidation::Ygdk {
+                    classify_id: request.target.classify_id,
+                }],
+                extra_queries: Vec::new(),
+                singleflight_domains: &["ygdk"],
+                resource_name: "ygdk",
+            },
+            expected_route,
+            move |rt| {
+                let req = req.clone();
+                Box::pin(async move {
+                    rt.begin_non_idempotent_operation();
+                    crate::features::ygdk::submit_clockin(rt, req).await
+                })
+            },
+        )
+        .await
     }
 }
 

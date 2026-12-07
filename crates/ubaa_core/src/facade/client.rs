@@ -140,6 +140,7 @@ impl UbaaClient {
     /// 绝不取消健康的在途请求。
     pub fn on_network_changed(&self) {
         self.transport_hub.reset_connections();
+        self.auth_tree.clear_transient_l0_cooldown();
         let routing = Arc::clone(&self.routing);
         if let Ok(handle) = tokio::runtime::Handle::try_current() {
             handle.spawn(async move {
@@ -151,6 +152,7 @@ impl UbaaClient {
     /// 显式重置全部网络路由状态并立即重新探测校园网关。
     pub async fn reset_network_routing(&self) -> NetworkState {
         self.transport_hub.reset_connections();
+        self.auth_tree.clear_transient_l0_cooldown();
         if let Ok(mut guard) = self.domain_routes.lock() {
             guard.campus();
         }
@@ -204,6 +206,23 @@ impl UbaaClient {
             self.invalidate_read_recovery_batch();
             self.direct_state.reset_msa();
             self.webvpn_state.reset_msa();
+            self.bhpan_token.clear();
+            *self
+                .bhpan
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) =
+                super::bhpan::state::BhpanState::default();
+            *self
+                .verified_login
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            *self
+                .verified_login_generations
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+            if current.is_some() || guard.is_none() {
+                self.auth_tree.clear_all();
+            }
             if let Ok(mut slot) = self.cloud_print.try_lock() {
                 *slot = None;
             }
@@ -800,10 +819,13 @@ impl UbaaClient {
     /// 打开一个栈上请求执行视图（零锁，供任意 `&self` 并发调用使用）。
     #[must_use]
     pub(crate) fn open_call(&self, route: ConnectionMode, use_fast_connect: bool) -> ClientRuntime {
-        ClientRuntime::from_route_state(
-            Arc::clone(self.state_for(route)),
-            RequestContext::for_read(use_fast_connect),
-        )
+        let state = Arc::clone(self.state_for(route));
+        let ctx = RequestContext::for_read(use_fast_connect);
+        if self.is_readonly_fork {
+            ClientRuntime::from_route_state_readonly(state, ctx)
+        } else {
+            ClientRuntime::from_route_state(state, ctx)
+        }
     }
 
     #[must_use]

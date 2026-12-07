@@ -22,6 +22,18 @@ pub(super) struct ReadonlyOwner {
     ygdk_login_revision: Option<u64>,
 }
 impl ReadonlyOwner {
+    pub(super) fn for_shared(shared: &crate::runtime::session_state::RouteSessionState) -> Self {
+        Self {
+            parent_alive: None,
+            state: Arc::downgrade(&shared.feature_state),
+            generation: shared.feature_state.lifecycle_generation(),
+            business_cache_account: None,
+            business_cache_stamp: None,
+            business_seeds: Box::default(),
+            ygdk_login_revision: None,
+        }
+    }
+
     pub(super) fn invalidate(&self) {
         if let Some(state) = self.state.upgrade()
             && state.lifecycle_generation() == self.generation

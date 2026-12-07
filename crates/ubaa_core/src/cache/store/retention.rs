@@ -154,10 +154,11 @@ pub(super) fn classify(record: &CacheRecord, context: &Context, now: i64) -> Pri
                 .iter()
                 .map(|v| ended(day_end(&v.day), now, Priority::Recent)),
         ),
+        CachePayload::GradeScoreBaseline(_) | CachePayload::JudgeLinkOverrides { .. } => {
+            Priority::Active
+        }
         CachePayload::Grades(_)
         | CachePayload::GradesOverview(_)
-        | CachePayload::GradeScoreBaseline(_)
-        | CachePayload::JudgeLinkOverrides { .. }
         | CachePayload::Terms(_)
         | CachePayload::Weeks(_)
         | CachePayload::JudgeCourses(_)

@@ -516,7 +516,7 @@ fn 聚合门面只保留唯一运行时选择器和路线算法() {
     assert!(observed.entry_points > 0, "必须发现 facade 业务入口");
     assert_eq!(
         observed.entry_points,
-        observed.resolve_operation + observed.caller_pinned,
+        observed.resolve_operation + observed.caller_pinned + shared_route_execution_reuse,
         "每个公开异步业务入口必须恰好选择 routed 或 caller-pinned 路线语义"
     );
     assert_eq!(
@@ -712,16 +712,19 @@ fn route_usage(tokens: &[String]) -> RouteUsage {
         resolve_operation: count_sequence(tokens, &["resolve_operation", "("])
             + count_sequence(tokens, &["resolve_write_route", "("])
             + count_sequence(tokens, &["execute_command_write", "("])
-            + count_sequence(tokens, &["execute_command_write_if_route_matches", "("]),
+            + count_sequence(tokens, &["execute_command_write_if_route_matches", "("])
+            + count_sequence(tokens, &["execute_command_write_opt_route", "("]),
         caller_pinned: count_sequence(tokens, &["guard_caller_pinned_route", "("]),
         runtime_for: count_sequence(tokens, &["runtime_for", "("])
             + count_sequence(tokens, &["execute_command_write", "("])
-            + count_sequence(tokens, &["execute_command_write_if_route_matches", "("]),
+            + count_sequence(tokens, &["execute_command_write_if_route_matches", "("])
+            + count_sequence(tokens, &["execute_command_write_opt_route", "("]),
         route_parts_for: count_sequence(tokens, &["route_parts_for", "("]),
         finish_routed: count_sequence(tokens, &["finish_routed", "("])
             + count_sequence(tokens, &["finish_routed_write", "("])
             + count_sequence(tokens, &["execute_command_write", "("])
-            + count_sequence(tokens, &["execute_command_write_if_route_matches", "("]),
+            + count_sequence(tokens, &["execute_command_write_if_route_matches", "("])
+            + count_sequence(tokens, &["execute_command_write_opt_route", "("]),
         finish_caller_pinned: count_sequence(tokens, &["finish_caller_pinned", "("]),
     }
 }

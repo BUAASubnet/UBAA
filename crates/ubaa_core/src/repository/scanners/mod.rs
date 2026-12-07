@@ -40,6 +40,17 @@ impl<'a> BatchEmitter<'a> {
         }
     }
 
+    #[must_use]
+    pub(crate) fn should_emit_progress(&self, now: Instant) -> bool {
+        if self.had_local_cache {
+            return false;
+        }
+        !self.emitted_first
+            || self
+                .last_emit
+                .is_some_and(|prev| now.saturating_duration_since(prev) >= SCANNER_EMIT_THROTTLE)
+    }
+
     pub(crate) fn on_batch_progress(&mut self, now: Instant, mutation_seq: u64) -> bool {
         if self.had_local_cache {
             return false;

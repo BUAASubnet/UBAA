@@ -289,11 +289,14 @@ impl HttpTransport for ReqwestTransport {
         for (name, value) in request.headers {
             builder = builder.header(name, value);
         }
-        let response = builder
-            .body(request.body)
-            .send()
-            .await
-            .map_err(|error| transport_error(&error))?;
+        let response = builder.body(request.body).send().await.map_err(|error| {
+            let err = transport_error(&error);
+            if error.is_connect() {
+                err.with_zero_byte_connect_failure()
+            } else {
+                err
+            }
+        })?;
         let mut head = HttpResponse {
             status: response.status().as_u16(),
             final_url: response.url().to_string(),

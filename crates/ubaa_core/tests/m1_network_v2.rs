@@ -853,3 +853,58 @@ async fn scenario_12_cold_start_remember_username_persists_and_hydrates_business
 
     drop(root);
 }
+
+#[tokio::test]
+async fn scenario_13_readonly_fork_rejects_writes_and_legacy_publish_bumps_mutation_seq() {
+    let root = test_root("s13_readonly_and_seq");
+    let state = V2MockState::default();
+    let (client, _probe, _store) = make_client(&root, state, NetworkState::Campus);
+    let _cache = open_bound_cache(&root, &client);
+    client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap();
+
+    // P0-4: readonly fork 必须直接拒绝任何写命令。
+    let fork = client.fork_parallel_readonly().unwrap();
+    let write_err = fork.bykc_select_course(12345).await.unwrap_err();
+    assert_eq!(
+        write_err.error.code,
+        ErrorCode::InvalidInput,
+        "readonly fork 不得执行写命令"
+    );
+
+    // P2-3: 传统 OfflineRepository::publish 也必须推进 control.mutation_seq。
+    let seq_root = test_root("s13_legacy_seq");
+    let mut repo = OfflineRepository::open(
+        &seq_root,
+        CACHE_ACCOUNT,
+        CacheKey::new([7; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap();
+    let before = repo.mutation_seq().unwrap();
+    let scope = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::CampusProfile,
+    };
+    let ticket = repo.begin_read(scope).unwrap();
+    repo.publish(
+        &ticket,
+        CachePayload::CampusProfile(ubaa_core::facade::PortalProfile {
+            identity: "本科生".into(),
+            department: "计算机学院".into(),
+            fetched_at: 1_700_000_000,
+        }),
+        1_700_000_000,
+        CacheCompleteness::Complete,
+    )
+    .unwrap();
+    let after = repo.mutation_seq().unwrap();
+    assert!(
+        after > before,
+        "legacy OfflineRepository::publish 必须推进 control.mutation_seq"
+    );
+
+    drop(root);
+}

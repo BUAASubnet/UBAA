@@ -1,10 +1,9 @@
 //! 杭州校区空间预约（hzsm）读取时段、滑块验证码与写入入口（`&self` + `CommandExecutor`）。
 
-use crate::cache::CacheInvalidation;
 use crate::domain::{
     CgyyDayInfo, ConnectionMode, HangzhouCgyyCancelPreflight, HangzhouCgyyCancelRequest,
     HangzhouCgyyCancelResult, HangzhouCgyyCaptchaChallenge, HangzhouCgyyReservationReceipt,
-    HangzhouCgyyReservationRequest, ReadonlyFeature,
+    HangzhouCgyyReservationRequest,
 };
 use crate::routing::domains::RouteTarget;
 
@@ -69,20 +68,26 @@ impl UbaaClient {
         &self,
         request: HangzhouCgyyReservationRequest,
     ) -> RoutedResult<HangzhouCgyyReservationReceipt> {
+        self.hangzhou_cgyy_submit_reservation_inner(request, None)
+            .await
+    }
+
+    async fn hangzhou_cgyy_submit_reservation_inner(
+        &self,
+        request: HangzhouCgyyReservationRequest,
+        expected_route: Option<ConnectionMode>,
+    ) -> RoutedResult<HangzhouCgyyReservationReceipt> {
         let req = request.clone();
-        self.execute_command_write(
+        self.execute_command_write_opt_route(
             WriteCommandSpec {
                 target: RouteTarget::HangzhouCgyy,
                 subsystem: Some(crate::auth::tree::SubsystemKind::HzCgyy),
-                impacts: vec![CacheInvalidation::Cgyy {
-                    site_id: None,
-                    date: None,
-                    order_id: None,
-                }],
+                impacts: Vec::new(),
                 extra_queries: Vec::new(),
                 singleflight_domains: &["hangzhou_cgyy"],
                 resource_name: "hangzhou_cgyy",
             },
+            expected_route,
             move |rt| {
                 let req = req.clone();
                 Box::pin(async move {
@@ -103,10 +108,8 @@ impl UbaaClient {
         request: HangzhouCgyyReservationRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<HangzhouCgyyReservationReceipt> {
-        let _resolution = self
-            .resolve_write_route(ReadonlyFeature::Cgyy, Some(expected_route))
-            .await?;
-        self.hangzhou_cgyy_submit_reservation(request).await
+        self.hangzhou_cgyy_submit_reservation_inner(request, Some(expected_route))
+            .await
     }
 
     /// 读取取消提醒并校验订单号与原因，不发送取消。
@@ -140,20 +143,25 @@ impl UbaaClient {
         &self,
         request: HangzhouCgyyCancelRequest,
     ) -> RoutedResult<HangzhouCgyyCancelResult> {
+        self.hangzhou_cgyy_cancel_order_inner(request, None).await
+    }
+
+    async fn hangzhou_cgyy_cancel_order_inner(
+        &self,
+        request: HangzhouCgyyCancelRequest,
+        expected_route: Option<ConnectionMode>,
+    ) -> RoutedResult<HangzhouCgyyCancelResult> {
         let req = request.clone();
-        self.execute_command_write(
+        self.execute_command_write_opt_route(
             WriteCommandSpec {
                 target: RouteTarget::HangzhouCgyy,
                 subsystem: Some(crate::auth::tree::SubsystemKind::HzCgyy),
-                impacts: vec![CacheInvalidation::Cgyy {
-                    site_id: None,
-                    date: None,
-                    order_id: None,
-                }],
+                impacts: Vec::new(),
                 extra_queries: Vec::new(),
                 singleflight_domains: &["hangzhou_cgyy"],
                 resource_name: "hangzhou_cgyy",
             },
+            expected_route,
             move |rt| {
                 let req = req.clone();
                 Box::pin(async move {
@@ -174,9 +182,7 @@ impl UbaaClient {
         request: HangzhouCgyyCancelRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<HangzhouCgyyCancelResult> {
-        let _resolution = self
-            .resolve_write_route(ReadonlyFeature::Cgyy, Some(expected_route))
-            .await?;
-        self.hangzhou_cgyy_cancel_order(request).await
+        self.hangzhou_cgyy_cancel_order_inner(request, Some(expected_route))
+            .await
     }
 }

@@ -11,7 +11,7 @@ use crate::routing::domains::RouteTarget;
 
 use super::super::client::UbaaClient;
 use super::super::command_executor::WriteCommandSpec;
-use super::super::routing::{invalid_input, routed_error};
+use super::super::routing::invalid_input;
 use super::super::types::{Operation, RoutedError, RoutedResult};
 
 impl UbaaClient {
@@ -79,16 +79,29 @@ impl UbaaClient {
         expected_route: ConnectionMode,
     ) -> RoutedResult<CgyyCancelOrderResult> {
         validate_cgyy_cancel_order_id(request.order_id)?;
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
-            .await?;
-        if resolution.mode != expected_route {
-            return Err(routed_error(
-                invalid_input("研讨室订单取消路线已变化，请重新确认"),
-                resolution,
-            ));
-        }
-        self.cgyy_cancel_order(request).await
+        let req = request;
+        self.execute_command_write_if_route_matches(
+            WriteCommandSpec {
+                target: RouteTarget::Feature(ReadonlyFeature::Cgyy),
+                subsystem: Some(crate::auth::tree::SubsystemKind::Cgyy),
+                impacts: vec![CacheInvalidation::Cgyy {
+                    site_id: None,
+                    date: None,
+                    order_id: Some(request.order_id),
+                }],
+                extra_queries: Vec::new(),
+                singleflight_domains: &["cgyy"],
+                resource_name: "cgyy",
+            },
+            expected_route,
+            move |rt| {
+                Box::pin(async move {
+                    rt.begin_non_idempotent_operation();
+                    crate::features::cgyy::cancel_order(rt, req).await
+                })
+            },
+        )
+        .await
     }
 
     /// 只读复核研讨室预约的当前日期和唯一 typed 槽位目标。
@@ -117,7 +130,7 @@ impl UbaaClient {
         &self,
         request: CgyyReservationSubmitRequest,
     ) -> RoutedResult<CgyyReservationResult> {
-        let req = request.clone();
+        let req = request;
         self.execute_command_write(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Cgyy),
@@ -151,10 +164,30 @@ impl UbaaClient {
         request: CgyyReservationSubmitRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<CgyyReservationResult> {
-        let _resolution = self
-            .resolve_write_route(ReadonlyFeature::Cgyy, Some(expected_route))
-            .await?;
-        self.cgyy_submit_reservation(request).await
+        let req = request;
+        self.execute_command_write_if_route_matches(
+            WriteCommandSpec {
+                target: RouteTarget::Feature(ReadonlyFeature::Cgyy),
+                subsystem: Some(crate::auth::tree::SubsystemKind::Cgyy),
+                impacts: vec![CacheInvalidation::Cgyy {
+                    site_id: None,
+                    date: None,
+                    order_id: None,
+                }],
+                extra_queries: Vec::new(),
+                singleflight_domains: &["cgyy"],
+                resource_name: "cgyy",
+            },
+            expected_route,
+            move |rt| {
+                let req = req.clone();
+                Box::pin(async move {
+                    rt.begin_non_idempotent_operation();
+                    crate::features::cgyy::submit_reservation(rt, req).await
+                })
+            },
+        )
+        .await
     }
 
     /// 只读复核图书馆预约的当前日期、时段和唯一座位资格。
@@ -182,7 +215,7 @@ impl UbaaClient {
         &self,
         request: LibBookReserveRequest,
     ) -> RoutedResult<LibBookReserveResult> {
-        let req = request.clone();
+        let req = request;
         self.execute_command_write(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::LibBook),
@@ -215,10 +248,29 @@ impl UbaaClient {
         request: LibBookReserveRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<LibBookReserveResult> {
-        let _resolution = self
-            .resolve_write_route(ReadonlyFeature::LibBook, Some(expected_route))
-            .await?;
-        self.libbook_reserve(request).await
+        let req = request;
+        self.execute_command_write_if_route_matches(
+            WriteCommandSpec {
+                target: RouteTarget::Feature(ReadonlyFeature::LibBook),
+                subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
+                impacts: vec![CacheInvalidation::LibBook {
+                    day: None,
+                    area_id: None,
+                }],
+                extra_queries: Vec::new(),
+                singleflight_domains: &["libbook"],
+                resource_name: "libbook",
+            },
+            expected_route,
+            move |rt| {
+                let req = req.clone();
+                Box::pin(async move {
+                    rt.begin_non_idempotent_operation();
+                    crate::features::libbook::reserve(rt, req).await
+                })
+            },
+        )
+        .await
     }
 
     /// 只读复核 action 所属分页内唯一 active 的图书馆预约。
@@ -246,7 +298,7 @@ impl UbaaClient {
         &self,
         request: LibBookCancelRequest,
     ) -> RoutedResult<LibBookCancelResult> {
-        let req = request.clone();
+        let req = request;
         self.execute_command_write(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::LibBook),
@@ -279,10 +331,29 @@ impl UbaaClient {
         request: LibBookCancelRequest,
         expected_route: ConnectionMode,
     ) -> RoutedResult<LibBookCancelResult> {
-        let _resolution = self
-            .resolve_write_route(ReadonlyFeature::LibBook, Some(expected_route))
-            .await?;
-        self.libbook_cancel_booking(request).await
+        let req = request;
+        self.execute_command_write_if_route_matches(
+            WriteCommandSpec {
+                target: RouteTarget::Feature(ReadonlyFeature::LibBook),
+                subsystem: Some(crate::auth::tree::SubsystemKind::Libbook),
+                impacts: vec![CacheInvalidation::LibBook {
+                    day: None,
+                    area_id: None,
+                }],
+                extra_queries: Vec::new(),
+                singleflight_domains: &["libbook"],
+                resource_name: "libbook",
+            },
+            expected_route,
+            move |rt| {
+                let req = req.clone();
+                Box::pin(async move {
+                    rt.begin_non_idempotent_operation();
+                    crate::features::libbook::cancel_booking(rt, req).await
+                })
+            },
+        )
+        .await
     }
 }
 

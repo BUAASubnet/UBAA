@@ -147,6 +147,8 @@ impl BridgeClient {
             .map_err(|_| super::client::panic_error())?
             .map_err(|error| BridgeError::from_core(error, None))?;
         self.end_local_session();
+        self.cancel_bhpan_transfers();
+        self.cancel_interactive_login();
         let client = self.current_client()?;
         // 等待期间，共享归属可能已换到另一个账号。
         let guard_for_logout = scope.guard.clone();
@@ -164,6 +166,15 @@ impl BridgeClient {
         let result = std::panic::AssertUnwindSafe(restore.client.logout())
             .catch_unwind()
             .await;
+        client.unbind_repository();
+        if let Some(cache) = self
+            .local_cache
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .take()
+        {
+            let _ = cache.close();
+        }
         match result {
             Ok(Ok(())) => {
                 let guard_after = scope.guard.clone();

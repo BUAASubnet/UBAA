@@ -228,6 +228,24 @@ impl AuthTree {
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
+    /// 换网或重置路由后清除瞬时/超时/网络引发的 L0 冷却；明确密码错误等需人工介入的原因保持冷却。
+    pub(crate) fn clear_transient_l0_cooldown(&self) {
+        if !self.is_l0_cooled_down() {
+            return;
+        }
+        let reason = self
+            .l0_cooldown_reason
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if !matches!(
+            reason.as_deref(),
+            Some("l0b_invalid_credentials" | "l0b_captcha_required" | "l0b_declined")
+        ) {
+            self.clear_l0_cooldown();
+        }
+    }
+
     /// 宿主响应 `CoreEvent::RequestL0bCredential` 时调用；密码在 SSO POST 后立即清零。
     pub(crate) fn supply_l0b_credential(
         &self,
@@ -292,6 +310,10 @@ impl AuthTree {
             .l0_cooldown_reason
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        *self
+            .known_username
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
     }
 
     /// 在目标路线上执行 L1 单飞重认证；若主会话不可复用则升级至 L0（先 L0a 后 L0b）。
@@ -313,6 +335,7 @@ impl AuthTree {
         runtime: &mut ClientRuntime,
         workflow_lock: &AsyncMutex<AuthWorkflow>,
     ) -> Result<()> {
+        let preserved_username = runtime.account_name().or_else(|| self.known_username());
         let mut workflow = workflow_lock.lock().await;
         if runtime.has_local_session() {
             let mut clear = || workflow.clear();
@@ -322,6 +345,11 @@ impl AuthTree {
             {
                 return Ok(());
             }
+        }
+        if let Some(ref name) = preserved_username
+            && self.known_username().is_none()
+        {
+            self.remember_username(Some(name));
         }
         // 主会话失效：进入 L0（先 L0a，再 L0b）。
         let _l0_guard = self.l0_lock.lock().await;
@@ -427,6 +455,11 @@ impl AuthTree {
                 Ok(())
             }
             Err(error) => {
+                if error.retryable
+                    || matches!(error.code, ErrorCode::NetworkError | ErrorCode::Timeout)
+                {
+                    return Err(error);
+                }
                 let reason = if error.is_captcha_required() {
                     "l0b_captcha_required"
                 } else if error.code == ErrorCode::InvalidCredentials {

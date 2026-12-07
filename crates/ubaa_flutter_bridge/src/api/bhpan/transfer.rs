@@ -11,7 +11,7 @@ impl BridgeClient {
         overwrite: bool,
         transfer: &BridgeBhpanTransfer,
     ) -> Result<BridgeBhpanDownloadReceipt, BridgeError> {
-        self.register_bhpan_transfer(transfer.control.clone())?;
+        let _guard = self.register_bhpan_transfer(transfer.control.clone())?;
         let client = self.current_client()?;
         catch_panic(async move {
             let receipt = tokio::select! {

@@ -63,9 +63,23 @@ pub(crate) async fn run_spoc_scan(
     let mut seen_ids = HashSet::new();
     let mut collected = Vec::new();
     let mut deduplicated_count = 0usize;
+    let mut all_pages_complete = true;
+    let mut reached_end = false;
 
-    for page_num in 1..=50 {
+    let persist_ctx = SpocPersistCtx {
+        repo,
+        fence,
+        route,
+        update_selection: term_override.is_none(),
+        term_code: &term_code,
+        now_secs,
+    };
+
+    for page_num in 1..=200 {
         let page = spoc_scan::page(runtime, &initial_assignments, page_num, &courses).await?;
+        if !page.complete {
+            all_pages_complete = false;
+        }
         for item in page.data.assignments {
             if seen_ids.insert(item.assignment_id.clone()) {
                 collected.push(item);
@@ -73,10 +87,21 @@ pub(crate) async fn run_spoc_scan(
                 deduplicated_count += 1;
             }
         }
-        if let Ok(seq) = repo.current_mutation_seq() {
-            emitter.on_batch_progress(Instant::now(), seq);
+        let now = Instant::now();
+        if emitter.should_emit_progress(now) && !collected.is_empty() {
+            let mut partial = SpocAssignments {
+                term_code: term_code.clone(),
+                term_name: term_name.clone(),
+                assignments: collected.clone(),
+            };
+            spoc_scan::sort(&mut partial);
+            persist_ctx.persist(partial, CacheCompleteness::Partial);
+            if let Ok(seq) = repo.current_mutation_seq() {
+                emitter.on_batch_progress(now, seq);
+            }
         }
         if page.has_next != Some(true) {
+            reached_end = true;
             break;
         }
     }
@@ -97,41 +122,64 @@ pub(crate) async fn run_spoc_scan(
     };
     spoc_scan::sort(&mut data);
 
-    let _ = repo.publish_or_commit(
-        fence,
-        &sel_scope,
-        CachePayload::SpocSelection {
-            term: term_code.clone(),
-        },
-        CacheObservation {
-            source_at: now_secs,
-            attempted_at: now_secs,
-        },
-        CacheCompleteness::Complete,
-        Vec::new(),
-    );
-
-    let term_scope = CacheScope {
-        route,
-        query: CacheQuery::SpocTerm {
-            term: term_code.clone(),
-        },
+    let completeness = if all_pages_complete && reached_end {
+        CacheCompleteness::Complete
+    } else {
+        CacheCompleteness::Partial
     };
-    let _ = repo.publish_or_commit(
-        fence,
-        &term_scope,
-        CachePayload::SpocAssignments(data.clone()),
-        CacheObservation {
-            source_at: now_secs,
-            attempted_at: now_secs,
-        },
-        CacheCompleteness::Complete,
-        Vec::new(),
-    );
+
+    persist_ctx.persist(data.clone(), completeness);
 
     let mutation_seq = repo.current_mutation_seq().unwrap_or(0);
-    let _ = deduplicated_count;
     emitter.finish(mutation_seq);
 
     Ok(SpocScanOutcome { data })
+}
+
+struct SpocPersistCtx<'a> {
+    repo: &'a Repository,
+    fence: Option<&'a ReadFence>,
+    route: crate::domain::ConnectionMode,
+    update_selection: bool,
+    term_code: &'a str,
+    now_secs: i64,
+}
+
+impl SpocPersistCtx<'_> {
+    fn persist(&self, data: SpocAssignments, completeness: CacheCompleteness) {
+        let obs = CacheObservation {
+            source_at: self.now_secs,
+            attempted_at: self.now_secs,
+        };
+        if self.update_selection {
+            let sel_scope = CacheScope {
+                route: self.route,
+                query: CacheQuery::SpocSelection,
+            };
+            let _ = self.repo.publish_or_commit(
+                self.fence,
+                &sel_scope,
+                CachePayload::SpocSelection {
+                    term: self.term_code.to_owned(),
+                },
+                obs,
+                CacheCompleteness::Complete,
+                Vec::new(),
+            );
+        }
+        let term_scope = CacheScope {
+            route: self.route,
+            query: CacheQuery::SpocTerm {
+                term: self.term_code.to_owned(),
+            },
+        };
+        let _ = self.repo.publish_or_commit(
+            self.fence,
+            &term_scope,
+            CachePayload::SpocAssignments(data),
+            obs,
+            completeness,
+            Vec::new(),
+        );
+    }
 }

@@ -65,6 +65,9 @@ impl UbaaClient {
             .verified_login
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        if self.is_readonly_fork {
+            return Err(UbaaError::invalid_input("只读派生实例不能发起交互登录"));
+        }
         self.check_school_requests()?;
         login.claim_preparation()?;
         let diagnostic_generation = self
@@ -121,6 +124,9 @@ impl UbaaClient {
         answers: Vec<CaptchaAnswer>,
     ) -> Result<InteractiveLoginOutcome> {
         self.ensure_interactive(login).await?;
+        if self.is_readonly_fork {
+            return Err(UbaaError::invalid_input("只读派生实例不能发起交互登录"));
+        }
         self.check_school_requests()?;
         if input.username.trim() != login.username() || input.password.expose_secret().is_empty() {
             return Err(invalid_interaction());
@@ -307,6 +313,9 @@ impl UbaaClient {
         route: ConnectionMode,
     ) -> Result<InteractiveLoginOutcome> {
         self.ensure_interactive(login).await?;
+        if self.is_readonly_fork {
+            return Err(UbaaError::invalid_input("只读派生实例不能发起交互登录"));
+        }
         self.check_school_requests()?;
         let index = route_index(route);
         let mut context = {

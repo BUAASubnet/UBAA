@@ -118,6 +118,11 @@ impl Repository {
         f(repo)
     }
 
+    /// 登出前先持久化失活 SQLite 账号栅栏（递增 `epoch` 与 `mutation_seq` 并置 `active = false`）。
+    pub(crate) fn deactivate_sqlite(&self) {
+        let _ = self.with_sqlite(OfflineRepository::deactivate);
+    }
+
     pub(crate) fn begin_fence(&self) -> CacheResult<Option<ReadFence>> {
         let slot = self
             .sqlite
@@ -150,12 +155,16 @@ impl Repository {
         completeness: CacheCompleteness,
         failed_subscopes: Vec<SubscopeFailure>,
     ) -> CacheResult<CachePublication> {
-        let Some(fence) = fence else {
-            return Ok(CachePublication::Stored);
-        };
         self.with_sqlite(|repo| {
+            let owned_fence;
+            let active_fence = if let Some(existing) = fence {
+                existing
+            } else {
+                owned_fence = repo.begin_fence()?;
+                &owned_fence
+            };
             repo.commit_with_fence(
-                fence,
+                active_fence,
                 scope,
                 payload,
                 observation,
@@ -191,7 +200,11 @@ impl Repository {
                 let _ = repo.invalidate(route, impact)?;
             }
             if extra_queries.is_empty() {
-                seq = repo.mutation_seq()?;
+                if impacts.is_empty() {
+                    seq = repo.bump_mutation_seq()?;
+                } else {
+                    seq = repo.mutation_seq()?;
+                }
             } else {
                 seq = repo.invalidate_queries(extra_queries)?;
             }

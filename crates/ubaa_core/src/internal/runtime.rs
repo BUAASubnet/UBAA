@@ -68,6 +68,21 @@ pub(crate) struct ClientRuntime {
 
 impl ClientRuntime {
     pub(crate) fn from_route_state(shared: Arc<RouteSessionState>, ctx: RequestContext) -> Self {
+        Self::from_route_state_inner(shared, ctx, false)
+    }
+
+    pub(crate) fn from_route_state_readonly(
+        shared: Arc<RouteSessionState>,
+        ctx: RequestContext,
+    ) -> Self {
+        Self::from_route_state_inner(shared, ctx, true)
+    }
+
+    fn from_route_state_inner(
+        shared: Arc<RouteSessionState>,
+        ctx: RequestContext,
+        readonly: bool,
+    ) -> Self {
         let (authentication_generation, authentication_revoked) = {
             let meta = shared
                 .meta
@@ -78,16 +93,18 @@ impl ClientRuntime {
                 Arc::clone(&meta.authentication_revoked),
             )
         };
+        let readonly_generation = readonly.then(|| ReadonlyOwner::for_shared(&shared));
+        let isolated_feature_state = readonly.then(|| Arc::new(RouteFeatureState::default()));
         Self {
             shared,
             ctx,
             authentication_generation,
             authentication_revoked,
             isolated_jar: None,
-            isolated_feature_state: None,
+            isolated_feature_state,
             interactive_login_scope: None,
             required_recovery_scope: None,
-            readonly_generation: None,
+            readonly_generation,
             is_primary_lane: false,
             lifecycle_owner: None,
         }
@@ -632,6 +649,7 @@ impl ClientRuntime {
         let request_url = request.url.clone();
         let permit = self.ensure_session_revision_with_permit()?;
         self.check_school_requests_async().await?;
+        let prev_crossed = self.ctx.non_idempotent_boundary_crossed;
         self.ctx.non_idempotent_boundary_crossed = true;
         if let Some(observer) = self
             .shared
@@ -650,7 +668,7 @@ impl ClientRuntime {
             Ok(response) => response,
             Err(mut error) => {
                 if error.is_zero_byte_connect_failure() {
-                    self.ctx.non_idempotent_boundary_crossed = false;
+                    self.ctx.non_idempotent_boundary_crossed = prev_crossed;
                 }
                 error.retryable = false;
                 return Err(error);
@@ -660,7 +678,7 @@ impl ClientRuntime {
         if self.mode() == ConnectionMode::Direct
             && crate::routing::is_campus_network_page(response.status, &response.body)
         {
-            self.ctx.non_idempotent_boundary_crossed = false;
+            self.ctx.non_idempotent_boundary_crossed = prev_crossed;
             return Err(UbaaError::campus_network_required(response.status));
         }
         self.check_consumer()?;

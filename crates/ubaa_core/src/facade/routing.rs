@@ -97,7 +97,8 @@ macro_rules! read_with_fallback {
                         error.code == crate::error::ErrorCode::AuthenticationRequired
                             && !error.is_business_authentication()
                             && !error.is_ibuaa_native_session_unavailable()
-                    }) && $client.forked_direct_auth_gen.is_none()
+                    }) && !$client.is_readonly_fork
+                        && $client.forked_direct_auth_gen.is_none()
                         && $client.guard_latest_session_ownership().is_ok()
                         && $client
                             .try_l1_reauth_for_read($resolution.mode, vpn_gen)
@@ -283,7 +284,7 @@ impl UbaaClient {
             guard.require_webvpn(domain.to_owned());
         }
         self.routing.record_webvpn_fallback(Some(domain));
-        if !self.webvpn_state.has_local_session() {
+        if !self.webvpn_state.has_local_session() && !self.is_readonly_fork {
             let mut rt = self.open_call(ConnectionMode::WebVpn, false);
             let observed = self.auth_tree.l1_gate(ConnectionMode::WebVpn).current_gen();
             let _ = self.auth_tree.ensure_l1_reauth(&mut rt, observed).await;

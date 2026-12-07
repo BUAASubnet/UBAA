@@ -87,10 +87,14 @@ impl ReqwestTransport {
             builder = builder.body(request.body);
         }
         let started = Instant::now();
-        let mut response = builder
-            .send()
-            .await
-            .map_err(|error| transport_error(&error))?;
+        let mut response = builder.send().await.map_err(|error| {
+            let mapped = transport_error(&error);
+            if error.is_connect() {
+                mapped.with_zero_byte_connect_failure()
+            } else {
+                mapped
+            }
+        })?;
         let mut result = metadata(&response);
         result.body =
             collect_response_body(&mut response, started, super::MAX_RESPONSE_BODY_BYTES).await?;
@@ -111,10 +115,14 @@ impl ReqwestTransport {
         for (name, value) in request.headers {
             builder = builder.header(name, value);
         }
-        let mut response = builder
-            .send()
-            .await
-            .map_err(|error| transport_error(&error))?;
+        let mut response = builder.send().await.map_err(|error| {
+            let mapped = transport_error(&error);
+            if error.is_connect() {
+                mapped.with_zero_byte_connect_failure()
+            } else {
+                mapped
+            }
+        })?;
         let result = metadata(&response);
         if result.status != 200 || !crate::ports::same_url(&result.final_url, &request.url) {
             return Err(rejected());

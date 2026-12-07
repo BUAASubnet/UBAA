@@ -58,6 +58,20 @@ impl UbaaClient {
             .await
     }
 
+    /// 命令级统一写执行引擎（`&self`），按可选 `expected_route` 决定是否要求路线匹配。
+    pub(crate) async fn execute_command_write_opt_route<T, F>(
+        &self,
+        spec: WriteCommandSpec<'_>,
+        expected_route: Option<ConnectionMode>,
+        op: F,
+    ) -> RoutedResult<T>
+    where
+        F: for<'a> Fn(&'a mut ClientRuntime) -> BoxFuture<'a, Result<T>> + Send + Sync,
+    {
+        self.execute_command_write_inner(spec, expected_route, move |_client, rt| op(rt))
+            .await
+    }
+
     /// 带 `&UbaaClient` 引用的命令级统一写执行引擎（`&self`）。
     pub(crate) async fn execute_command_write_with_client<T, F>(
         &self,
@@ -83,6 +97,12 @@ impl UbaaClient {
             + Send
             + Sync,
     {
+        if self.is_readonly_fork {
+            return Err(RoutedError {
+                error: crate::error::UbaaError::invalid_input("只读派生实例不能执行写入操作"),
+                resolution: None,
+            });
+        }
         if let Err(err) = self.guard_latest_session_ownership() {
             return Err(RoutedError {
                 error: err.for_facade(),
@@ -112,11 +132,12 @@ impl UbaaClient {
         let final_res = match first_res {
             Ok(value) => Ok(value),
             Err(error)
-                if !first_sent
+                if expected_route.is_none()
+                    && !first_sent
                     && resolution.mode == ConnectionMode::Direct
                     && should_fallback_to_webvpn(&error, direct_only, resolution.policy) =>
             {
-                if let Some(domain) = domains_for(spec.target).first() {
+                for domain in domains_for(spec.target) {
                     self.routing.record_webvpn_fallback(Some(domain));
                     if let Ok(mut guard) = self.domain_routes.lock() {
                         guard.remember(domain);

@@ -70,12 +70,21 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::bykc::get_profile(&mut self.runtime_for(resolution.mode)).await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::BykcProfile,
+            CachePayload::BykcProfile(routed.data.clone()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 查询博雅课程分页。
@@ -98,6 +107,7 @@ impl UbaaClient {
                 resolution,
             ));
         }
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -109,7 +119,15 @@ impl UbaaClient {
             )
             .await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::BykcCourses { page, size, all },
+            CachePayload::BykcCourses(routed.data.clone().into()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 查询博雅课程详情。
@@ -127,13 +145,22 @@ impl UbaaClient {
                 resolution,
             ));
         }
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::bykc::get_course_detail(&mut self.runtime_for(resolution.mode), id)
                 .await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::BykcDetail { course_id: id },
+            CachePayload::BykcDetail(routed.data.clone().into()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 查询博雅已选课程。
@@ -184,12 +211,21 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Bykc))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::bykc::get_statistics(&mut self.runtime_for(resolution.mode)).await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::BykcStatistics,
+            CachePayload::BykcStatistics(routed.data.clone()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 查询研讨室站点。
@@ -603,6 +639,7 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::LibBook))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -613,7 +650,15 @@ impl UbaaClient {
             )
             .await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::LibBookBookings { page, limit },
+            CachePayload::LibBookBookings(routed.data.clone().into()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 查询阳光打卡概览。

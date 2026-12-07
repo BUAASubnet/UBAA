@@ -523,6 +523,7 @@ impl UbaaClient {
         self.webvpn_state.set_session_revision(revisions.webvpn);
         self.reset_campus_preference();
         self.auth_tree.clear_all();
+        self.repository.deactivate_sqlite();
         self.repository.unbind_sqlite();
         self.events.emit(CoreEvent::SessionChanged {
             route: None,

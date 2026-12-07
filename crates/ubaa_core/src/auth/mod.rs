@@ -433,7 +433,7 @@ fn classify_login_page(status: u16, body: String) -> Result<LoginResponseOutcome
             "用户名或密码错误",
         ));
     }
-    if has_execution {
+    if has_execution || has_challenge_config {
         return Err(upstream_changed("登录状态未完成，请重试")
             .with_auth_reason(crate::error::AuthReason::VerificationIncomplete));
     }

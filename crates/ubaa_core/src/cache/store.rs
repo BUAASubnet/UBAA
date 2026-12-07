@@ -398,16 +398,15 @@ impl OfflineRepository {
                 Ok(Some(record))
             }
             Err(error) => {
-                let write_tx = self
-                    .db
-                    .transaction_with_behavior(TransactionBehavior::Immediate)
-                    .map_err(CacheError::from)?;
-                let table = if user_state { "user_state" } else { "entries" };
-                write_tx
-                    .execute(&format!("DELETE FROM {table} WHERE key=?1"), [&key])
-                    .map_err(CacheError::from)?;
-                write_tx.commit().map_err(CacheError::from)?;
                 if !user_state {
+                    let write_tx = self
+                        .db
+                        .transaction_with_behavior(TransactionBehavior::Immediate)
+                        .map_err(CacheError::from)?;
+                    write_tx
+                        .execute("DELETE FROM entries WHERE key=?1", [&key])
+                        .map_err(CacheError::from)?;
+                    write_tx.commit().map_err(CacheError::from)?;
                     self.pending_accessed.remove(&key);
                 }
                 Err(error)
@@ -730,6 +729,14 @@ impl OfflineRepository {
         )?;
         self.pending_accessed.remove(&key);
         flush_pending_accessed_in_tx(&tx, &mut self.pending_accessed)?;
+        let mut control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
+        control.mutation_seq = control
+            .mutation_seq
+            .checked_add(1)
+            .ok_or(CacheError::Capacity)?;
+        let sealed_control = self.crypto.seal(&control, &control_aad(&self.account))?;
+        tx.execute("UPDATE control SET body=?1 WHERE id=1", [sealed_control])
+            .map_err(CacheError::from)?;
         tx.commit().map_err(CacheError::from)?;
         self.shared_reads.mark_consumed(ticket.revision);
         Ok(outcome)
@@ -806,6 +813,28 @@ impl OfflineRepository {
         tx.commit().map_err(CacheError::from)?;
         self.shared_reads.mark_consumed(ticket.revision);
         Ok(())
+    }
+
+    /// 显式推进一次持久化 `mutation_seq`（用于无本地条目失效域的云盘/云打印写后跨进程通知）。
+    ///
+    /// # Errors
+    /// 账号失活或事务提交失败时返回错误。
+    pub fn bump_mutation_seq(&mut self) -> CacheResult<u64> {
+        let tx = self
+            .db
+            .transaction_with_behavior(TransactionBehavior::Immediate)
+            .map_err(CacheError::from)?;
+        let mut control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
+        require_active(&control)?;
+        control.mutation_seq = control
+            .mutation_seq
+            .checked_add(1)
+            .ok_or(CacheError::Capacity)?;
+        let body = self.crypto.seal(&control, &control_aad(&self.account))?;
+        tx.execute("UPDATE control SET body=?1 WHERE id=1", [body])
+            .map_err(CacheError::from)?;
+        tx.commit().map_err(CacheError::from)?;
+        Ok(control.mutation_seq)
     }
 
     /// 主动退出先调用此持久栅栏，再执行网络注销。

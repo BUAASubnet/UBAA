@@ -1,7 +1,6 @@
 //! 20 周课表导入自驱扫描器：将全部教学周持久化到不可淘汰 `user_state`。
 
 use std::collections::BTreeMap;
-use std::time::Instant;
 
 use crate::auth::tree::{AuthTree, SubsystemKind};
 use crate::cache::{
@@ -44,15 +43,11 @@ pub(crate) async fn run_schedule_import_scan(
     let mut emitter = BatchEmitter::new(repo.events(), "schedule_import", had_local_cache);
 
     let terms = schedule::get_terms(runtime).await?;
-    let weeks = schedule::get_weeks_for_import(runtime, term).await?;
-    let selected_weeks: Vec<_> = weeks.into_iter().take(20).collect();
+    let selected_weeks = schedule::get_weeks_for_import(runtime, term).await?;
     let mut schedules = BTreeMap::new();
     for week in &selected_weeks {
         let weekly = schedule::get_week_for_import(runtime, term, week.serial_number).await?;
         schedules.insert(week.serial_number, weekly);
-        if let Ok(seq) = repo.current_mutation_seq() {
-            emitter.on_batch_progress(Instant::now(), seq);
-        }
     }
 
     let semester =

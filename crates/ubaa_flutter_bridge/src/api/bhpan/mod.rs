@@ -49,7 +49,7 @@ impl BridgeClient {
             .bhpan_transfers
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        for control in controls.drain(..) {
+        for (_, control) in controls.drain(..) {
             control.cancel();
         }
     }
@@ -57,26 +57,13 @@ impl BridgeClient {
     pub(crate) fn register_bhpan_transfer(
         &self,
         control: c::bhpan::BhpanTransfer,
-    ) -> Result<(), BridgeError> {
-        let mut controls = self
-            .bhpan_transfers
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if self.is_disposed.load(std::sync::atomic::Ordering::Acquire) {
-            return Err(disposed_error());
-        }
-        controls.retain(|c| {
-            !matches!(
-                c.progress().phase,
-                c::BhpanTransferPhase::Completed
-                    | c::BhpanTransferPhase::Cancelled
-                    | c::BhpanTransferPhase::Failed
-                    | c::BhpanTransferPhase::OutcomeUnknown
-                    | c::BhpanTransferPhase::Blocked
-            )
-        });
-        controls.push(control);
-        Ok(())
+    ) -> Result<crate::bhpan_transfers::BhpanTransferRegistration, BridgeError> {
+        crate::bhpan_transfers::BhpanTransferRegistration::register(
+            &self.bhpan_transfers,
+            &self.is_disposed,
+            control,
+        )
+        .ok_or_else(disposed_error)
     }
 
     pub async fn bhpan_download_preparation(
@@ -284,7 +271,7 @@ impl BridgeClient {
         name: String,
         transfer: &BridgeBhpanTransfer,
     ) -> Result<BridgeBhpanReceipt, BridgeError> {
-        self.register_bhpan_transfer(transfer.control.clone())?;
+        let _guard = self.register_bhpan_transfer(transfer.control.clone())?;
         let client = self.current_client()?;
         catch_panic(async move {
             let r = tokio::select! {

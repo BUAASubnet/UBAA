@@ -365,7 +365,7 @@ pub(super) fn initialize_database(
     if current_version == 8 {
         let generation = migration::migrate_v8_to_v9_in_tx(&tx, crypto, account)?;
         tx.commit().map_err(CacheError::from)?;
-        migration::post_migration_vacuum(db)?;
+        migration::post_migration_vacuum(db);
         return Ok(generation);
     }
     tx.execute_batch(

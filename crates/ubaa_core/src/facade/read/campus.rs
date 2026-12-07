@@ -119,9 +119,14 @@ impl UbaaClient {
     /// # Errors
     /// 路线、会话、业务登录、网络或 HTML 结构错误时返回安全错误。
     pub async fn network_usage(&self) -> RoutedResult<NetworkUsage> {
-        let route = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Network))
-            .await?;
+        let is_hangzhou =
+            self.account_scope().effective_campus() == crate::domain::CampusArea::Hangzhou;
+        let operation = if is_hangzhou {
+            Operation::HangzhouCgyy
+        } else {
+            Operation::Feature(ReadonlyFeature::Network)
+        };
+        let route = self.resolve_operation(operation).await?;
         let fence = self.repository.begin_fence().ok().flatten();
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
@@ -149,15 +154,11 @@ impl UbaaClient {
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Library))
             .await?;
-        let mut rt = self.runtime_for(route.mode);
-        let result = self
-            .network_control()
-            .run_read(
-                route.mode,
-                false,
-                Box::pin(async move { crate::features::campus::current_loans(&mut rt).await }),
-            )
-            .await;
+        let (route, result) = crate::facade::routing::read_with_fallback!(
+            self,
+            route,
+            crate::features::campus::current_loans(&mut self.runtime_for(route.mode)).await
+        );
         self.finish_routed(route, result)
     }
 
