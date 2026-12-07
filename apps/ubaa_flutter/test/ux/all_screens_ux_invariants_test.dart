@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../support/inspection/backend.dart';
 import 'ux_invariants.dart';
