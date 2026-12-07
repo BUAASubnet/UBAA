@@ -10,7 +10,12 @@ import '../../shared/feedback.dart';
 /// [confirmed] 为 true 表示用户已在发起界面明确确认（例如输入名称后点「新建」，
 /// 或批量操作开头的统一确认），此时直接提交。
 class BhpanWriteStyle {
-  const BhpanWriteStyle({this.confirmed = false, this.note, this.summary});
+  const BhpanWriteStyle({
+    this.confirmed = false,
+    this.note,
+    this.summary,
+    this.onConfirmed,
+  });
   final bool confirmed;
 
   /// 显示在确认内容最前面的补充说明，例如「云端没有相同文件，将完整上传」。
@@ -18,6 +23,9 @@ class BhpanWriteStyle {
 
   /// 确认摘要（默认由 [request] 推导）。
   final String? summary;
+
+  /// 用户确认写入（或 `confirmed == true` 直接执行）前调用，用于启动传输进度卡片。
+  final VoidCallback? onConfirmed;
 }
 
 typedef BhpanWriteRunner =
@@ -124,6 +132,7 @@ Future<ActionResult?> runBhpanWriteFlow({
         true;
     if (!accepted || !isCurrent()) return null;
   }
+  style.onConfirmed?.call();
   return await execute(request);
 }
 

@@ -22,6 +22,7 @@ class FeatureReadNavigator extends StatefulWidget {
     required this.pageBuilder,
     required this.onVisibleSnapshot,
     this.onQuery,
+    this.onReturnToLanding,
     this.onDepthChanged,
     this.initialHomeTarget,
     super.key,
@@ -36,6 +37,7 @@ class FeatureReadNavigator extends StatefulWidget {
   final VoidCallback onExit;
   final Future<void> Function() onRetry;
   final Future<void> Function(FeatureQuery)? onQuery;
+  final void Function(bool reload)? onReturnToLanding;
 
   /// 页面层数变化（进入下一层或返回）时同步通知，外壳据此播放页面过渡。
   final ValueChanged<int>? onDepthChanged;
@@ -66,6 +68,7 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
 
   int? _externalAfterRevision;
   bool _reloadScheduled = false;
+  bool _landingNeedsReload = false;
 
   /// 从首页直接打开的详情返回时回到首页，而不是功能列表。
   bool _returnToHome = false;
@@ -286,8 +289,12 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
           details: readonlyFeatureDetails(frame.snapshot.details),
           overview: readonlyFeatureOverview(frame.snapshot.overview),
         );
-        // 当前查询由 App 接续；返回旧父页（含一级列表）时重新核对并切回对应槽位，保留导航和已显示内容。
-        if (!identical(frame, _current) || !_tickerEnabled) {
+        // 当前查询由 App 接续；返回非首页父页时重新核对，返回一级着陆页时通知宿主切回主槽位而不推入新帧。
+        if (frame.isLanding) {
+          if (!identical(frame, _current) || !_tickerEnabled) {
+            _landingNeedsReload = true;
+          }
+        } else if (!identical(frame, _current) || !_tickerEnabled) {
           frame.needsReload = true;
         }
       }
@@ -477,7 +484,12 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
       widget.onExit();
     } else {
       setState(() => _frames.removeLast());
-      if (_current.needsReload && widget.onQuery != null) {
+      if (_current.isLanding) {
+        final reload = _landingNeedsReload || _current.needsReload;
+        _landingNeedsReload = false;
+        _current.needsReload = false;
+        widget.onReturnToLanding?.call(reload);
+      } else if (_current.needsReload && widget.onQuery != null) {
         _current.needsReload = false;
         unawaited(_query(_current, _current.query ?? const FeatureQuery()));
       } else if (_isAssignmentFeature &&

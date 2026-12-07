@@ -298,7 +298,8 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
               day == null &&
                   (_busy || (_site == null && _visibleSites.isNotEmpty))
               ? const LoadingPlaceholder()
-              : snapshot.status == FeatureLoadStatus.failure
+              : snapshot.status == FeatureLoadStatus.failure ||
+                    (day == null && snapshot.error != null)
               ? widget.fallback
               // 没有可读日表的有效场地时退回通用列表，不显示空白页。
               : day == null && _site == null

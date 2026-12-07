@@ -76,7 +76,6 @@ extension _BhpanTransfers on _BhpanViewState {
       if (_tryFastUpload) {
         final fast = service.createTransfer();
         task = fast;
-        refresh = _track(fast, label: source.name, upload: true);
         try {
           final result = await _mutate(
             BhpanMutation(
@@ -85,16 +84,19 @@ extension _BhpanTransfers on _BhpanViewState {
               source: source,
               transfer: fast,
             ),
-            const BhpanWriteStyle(),
+            BhpanWriteStyle(
+              onConfirmed: () =>
+                  refresh = _track(fast, label: source.name, upload: true),
+            ),
             true,
           );
-          await refresh();
+          await refresh?.call();
           // 用户在秒传确认框取消，或秒传已有结果，都不再继续。
           if (result != null ||
               (await fast.progress()).phase != BhpanTransferPhase.blocked)
             return;
         } on Object catch (error) {
-          await refresh();
+          await refresh?.call();
           final phase = (await fast.progress()).phase;
           if (phase != BhpanTransferPhase.blocked) {
             if (_current(generation)) _notifyError(error);
@@ -102,14 +104,14 @@ extension _BhpanTransfers on _BhpanViewState {
           }
         } finally {
           fast.cancel();
+          if (!identical(task, fast)) fast.dispose();
         }
         if (!_current(generation)) return;
         note = '云端没有相同的文件，需要完整上传文件内容到「${parent.name}」。';
       }
       final transfer = service.createTransfer();
       task = transfer;
-      // 同一个控制柄贯穿准备、确认和提交。
-      refresh = _track(transfer, label: source.name, upload: true);
+      // 同一个控制柄贯穿准备、确认和提交；仅在用户确认后才展示进度卡片与轮询。
       await _mutate(
         BhpanMutation(
           BhpanMutationKind.upload,
@@ -117,9 +119,13 @@ extension _BhpanTransfers on _BhpanViewState {
           source: source,
           transfer: transfer,
         ),
-        BhpanWriteStyle(note: note),
+        BhpanWriteStyle(
+          note: note,
+          onConfirmed: () =>
+              refresh = _track(transfer, label: source.name, upload: true),
+        ),
       );
-      await refresh();
+      await refresh?.call();
     } on Object catch (error) {
       if (mounted && identical(service, _service)) _notifyError(error);
     } finally {
@@ -134,6 +140,7 @@ extension _BhpanTransfers on _BhpanViewState {
           _progress?.phase == BhpanTransferPhase.awaitingConfirmation)
         _update(() => _progress = null);
       _finishTrack(task);
+      task?.dispose();
     }
   }
 
@@ -221,6 +228,7 @@ extension _BhpanTransfers on _BhpanViewState {
           _progress?.phase != BhpanTransferPhase.completed)
         await refresh?.call();
       _finishTrack(task);
+      task?.dispose();
       try {
         await destination?.discard();
       } on Object catch (error) {

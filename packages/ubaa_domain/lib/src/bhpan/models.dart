@@ -181,6 +181,7 @@ final class BhpanTransferProgress {
 abstract interface class BhpanTransferTask {
   Future<BhpanTransferProgress> progress();
   void cancel();
+  void dispose();
 }
 
 final class BhpanReceipt {

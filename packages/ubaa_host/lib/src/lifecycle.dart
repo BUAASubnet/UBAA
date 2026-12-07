@@ -159,6 +159,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   bool _wasBackgrounded = false;
   ({bool privacyAccepted})? _pendingStartupBootstrap;
   DartCrashHandlers? _crashHandlers;
+  LocalNetworkMonitor? _networkMonitor;
   Stream<bool>? _networkChanges;
   StreamSubscription<bool>? _networkSubscription;
   bool get _mobile =>
@@ -245,9 +246,16 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     AppBootstrapBackend? appService,
   }) {
     _installPreferenceStores();
-    _networkChanges =
-        widget.networkChanges ??
-        (_usesSyntheticBackend ? null : LocalNetworkMonitor().changes);
+    if (widget.networkChanges case final injected?) {
+      _networkChanges = injected;
+    } else if (!_usesSyntheticBackend) {
+      _networkMonitor?.dispose();
+      final monitor = LocalNetworkMonitor();
+      _networkMonitor = monitor;
+      _networkChanges = monitor.changes;
+    } else {
+      _networkChanges = null;
+    }
     _gradeScoreStore = widget.gradeScoreStore ?? MemoryGradeScoreStore();
     _readySession = createSession != null
         ? createSession()
@@ -275,7 +283,20 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _installCoordinators(appService: appService);
     if (!_wasBackgrounded) _listenNetworkChanges();
     if (!_usesSyntheticBackend) {
-      _crashHandlers = DartCrashHandlers.install((_, _) async {});
+      _crashHandlers = DartCrashHandlers.install((error, trace) async {
+        if (appService == null || _disposed) return;
+        try {
+          await appService.recordAppService(
+            TelemetryRecord(
+              name: 'dart_unhandled_error',
+              properties: <String, Object?>{
+                'error_type': error.runtimeType.toString(),
+                'has_stack': trace != null,
+              },
+            ),
+          );
+        } on Object {}
+      });
     }
     if (appService != null) {
       _appSync!.startPeriodic();
@@ -340,6 +361,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       messengerKey: _messengerKey,
       navigatorKey: _navigatorKey,
       isDisposed: () => _disposed,
+      suppressErrorToast: () => _login?.isInPlaceOpen ?? false,
       onUpdateRequired: () => unawaited(
         _popups?.showUpdateRequiredPrompt() ?? Future<void>.value(),
       ),
@@ -422,6 +444,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _feedback?.dispose();
     _crashHandlers?.dispose();
     _stopNetworkChanges();
+    _networkMonitor?.dispose();
+    _networkMonitor = null;
     WidgetsBinding.instance.removeObserver(this);
     _accountScopeControls.dispose();
     if (_readySession == null) {

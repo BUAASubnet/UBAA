@@ -205,12 +205,30 @@ final class LiveBhpanTransferTask implements BhpanTransferTask {
 
   final BridgeClient client;
   final BridgeBhpanTransfer control;
+  bool _disposed = false;
 
   @override
-  void cancel() => control.cancel();
+  void cancel() {
+    if (_disposed) return;
+    control.cancel();
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    control.dispose();
+  }
 
   @override
   Future<BhpanTransferProgress> progress() async {
+    if (_disposed) {
+      return const BhpanTransferProgress(
+        phase: BhpanTransferPhase.cancelled,
+        bytes: 0,
+        total: 0,
+      );
+    }
     final p = control.progress();
     return BhpanTransferProgress(
       phase: switch (p.phase) {

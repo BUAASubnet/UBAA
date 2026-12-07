@@ -52,6 +52,8 @@ final class ShellReadInputs {
     required this.onRefresh,
     required this.onRetryFeature,
     this.onFeatureQuery,
+    this.onFeatureReturnToLanding,
+    this.onFeatureExit,
     this.agendaEpoch = 0,
   });
 
@@ -61,6 +63,9 @@ final class ShellReadInputs {
   final Future<void> Function(FeatureId feature) onRetryFeature;
   final Future<void> Function(FeatureId feature, FeatureQuery query)?
   onFeatureQuery;
+  final void Function(FeatureId feature, {required bool reload})?
+  onFeatureReturnToLanding;
+  final void Function(FeatureId feature)? onFeatureExit;
   final int agendaEpoch;
 }
 

@@ -249,6 +249,8 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
 
   final Map<CoreSlotId, Object?> localCoreData = <CoreSlotId, Object?>{};
   final Map<CoreSlotId, Object?> remoteCoreData = <CoreSlotId, Object?>{};
+  final Map<DynamicResourceKey, Object?> localDynamicData =
+      <DynamicResourceKey, Object?>{};
   final Map<DynamicResourceKey, Object?> remoteDynamicData =
       <DynamicResourceKey, Object?>{};
 
@@ -433,7 +435,8 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   }
 
   @override
-  Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) async => null;
+  Future<Object?> readLocalDynamicSlot(DynamicResourceKey key) async =>
+      localDynamicData[key];
 
   @override
   Future<Object?> fetchDynamicSlot(

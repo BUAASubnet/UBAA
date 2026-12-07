@@ -93,6 +93,9 @@ class Transfer implements BhpanTransferTask {
   }
 
   @override
+  void dispose() {}
+
+  @override
   Future<BhpanTransferProgress> progress() async {
     reads++;
     return BhpanTransferProgress(

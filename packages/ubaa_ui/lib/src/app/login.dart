@@ -120,7 +120,7 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
     String oldValue,
     String newValue,
   ) {
-    if (oldValue == newValue || controller.text == newValue) return;
+    if (controller.text == newValue) return;
     controller.value = controller.value.copyWith(
       text: newValue,
       selection: TextSelection.collapsed(offset: newValue.length),

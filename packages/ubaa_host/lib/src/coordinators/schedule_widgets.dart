@@ -157,7 +157,10 @@ final class ScheduleWidgetCoordinator {
           ? null
           : (weeks, route, day, at) async {
               try {
-                final endDay = day.add(const Duration(days: 7));
+                final endDay = day.add(const Duration(days: 28));
+                final ygdkEnabled = featureAudience(
+                  FeatureId.ygdk,
+                ).matches(_session.accountScope.value);
                 final query = AgendaQuery(
                   route: route ?? ConnectionMode.direct,
                   term: agendaTerm,
@@ -165,15 +168,10 @@ final class ScheduleWidgetCoordinator {
                   to: homeDateKey(endDay),
                   now: agendaTime(campusDate(at)),
                   includeHidden: false,
-                  ygdkEnabled: false,
+                  ygdkEnabled: ygdkEnabled,
                   ygdkWeekDone: false,
                   ygdkTermDone: false,
                 );
-                if (agenda is AgendaLocalQueryBackend) {
-                  return await (agenda as AgendaLocalQueryBackend).queryLocal(
-                    query,
-                  );
-                }
                 return await agenda.query(query);
               } on Object {
                 return null;

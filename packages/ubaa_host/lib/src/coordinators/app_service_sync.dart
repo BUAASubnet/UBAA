@@ -83,13 +83,17 @@ final class HostAppServiceSync {
     }
     if (_isDisposed()) return;
     if (accepted == version) {
-      await _syncAppServiceConsentIfUndecided();
+      final consentReady = await _syncAppServiceConsentIfUndecided();
       if (_isDisposed()) return;
-      _allowPrivacy();
-      unawaited(attempt(force: true));
-      unawaited(_onRefreshBootstrap?.call(force: true) ?? Future<void>.value());
-      await onReady(privacyAccepted: true);
-      return;
+      if (consentReady) {
+        _allowPrivacy();
+        unawaited(attempt(force: true));
+        unawaited(
+          _onRefreshBootstrap?.call(force: true) ?? Future<void>.value(),
+        );
+        await onReady(privacyAccepted: true);
+        return;
+      }
     }
     if (!await shouldPromptAtStartup()) {
       if (!_isDisposed()) await onReady(privacyAccepted: false);
@@ -120,14 +124,19 @@ final class HostAppServiceSync {
     _onChanged();
   }
 
-  Future<void> _syncAppServiceConsentIfUndecided() async {
+  /// 仅当服务处于 `unasked` 时静默对齐既有本地同意；若服务要求重新同意
+  /// (`reconsentRequired`)，返回 `false` 以强制弹窗征求用户再次确认。
+  Future<bool> _syncAppServiceConsentIfUndecided() async {
     final service = _appService;
-    if (service == null || _isDisposed()) return;
+    if (service == null || _isDisposed()) return true;
     try {
       final current = await service.appServiceState();
-      if (_isDisposed() || !current.available) return;
-      if (current.consent == AppServiceConsent.unasked ||
-          current.consent == AppServiceConsent.reconsentRequired) {
+      if (_isDisposed() || !current.available) return true;
+      if (current.consent == AppServiceConsent.reconsentRequired) {
+        _onViewUpdated?.call(current);
+        return false;
+      }
+      if (current.consent == AppServiceConsent.unasked) {
         final agreed = await service.agreeAppService();
         if (!_isDisposed()) _onViewUpdated?.call(agreed);
       } else {
@@ -136,6 +145,7 @@ final class HostAppServiceSync {
     } on Object {
       // 应用服务存储暂不可用时不阻塞宿主启动。
     }
+    return true;
   }
 
   Future<void> acceptPrivacy() async {

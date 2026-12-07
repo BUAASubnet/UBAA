@@ -6,64 +6,20 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 import 'session_bindings_campus.dart';
 
-/// 将 [SlotState<FeatureResult>] 投影为 UI 消费的 [FeatureSnapshot]。
-FeatureSnapshot slotToFeatureSnapshot(
-  FeatureId feature,
-  SlotState<FeatureResult> slot, {
-  FeatureQuery? query,
-  int requestRevision = 0,
-}) {
-  final res = slot.data;
-  final FeatureLoadStatus status;
-  if (slot.isBusy && res == null) {
-    status = FeatureLoadStatus.loading;
-  } else if (slot.issue != null && res == null) {
-    status = FeatureLoadStatus.failure;
-  } else if (res == null) {
-    status = slot.activity == SyncActivity.idle
-        ? FeatureLoadStatus.idle
-        : FeatureLoadStatus.loading;
-  } else if (slot.isBusy) {
-    status = FeatureLoadStatus.loading;
-  } else if (slot.stale) {
-    status = FeatureLoadStatus.stale;
-  } else if (res.error != null) {
-    status = res.details.isEmpty && res.overview == null
-        ? FeatureLoadStatus.failure
-        : FeatureLoadStatus.stale;
-  } else if (res.isEmpty || (res.details.isEmpty && res.overview == null)) {
-    status = FeatureLoadStatus.empty;
-  } else {
-    status = FeatureLoadStatus.success;
-  }
-  return FeatureSnapshot(
-    feature: feature,
-    status: status,
-    summary: res?.summary,
-    overview: res?.overview,
-    details: res?.details ?? const <FeatureDetail>[],
-    error: slot.issue ?? res?.error,
-    resolvedRoute: res?.resolvedRoute,
-    pagination: res?.pagination,
-    updatedAt: slot.updatedAt ?? res?.evidence?.fetchedAt,
-    evidence: res?.evidence,
-    readContext: FeatureReadContext(
-      query: query,
-      requestRevision: requestRevision,
-    ),
-    refining: slot.activity == SyncActivity.silentRevalidating && res != null,
-  );
-}
+export 'session_bindings_campus.dart' show slotToFeatureSnapshot;
 
 final class _FeatureBinding {
   _FeatureBinding(
     this.feature,
-    this.activeSlot,
-    this.activeCoreId,
+    this.landingSlot,
+    this.landingCoreId,
     this.notifier,
-  );
+  ) : activeSlot = landingSlot,
+      activeCoreId = landingCoreId;
 
   final FeatureId feature;
+  final ResourceSlot<FeatureResult> landingSlot;
+  final CoreSlotId? landingCoreId;
   final ValueNotifier<FeatureSnapshot> notifier;
   ResourceSlot<FeatureResult> activeSlot;
   CoreSlotId? activeCoreId;
@@ -697,6 +653,60 @@ final class HostSessionBindings {
   Future<void> onFeatureQuery(FeatureId feature, FeatureQuery query) =>
       _runFeatureQuery(feature, query, recordQuery: true);
 
+  /// 从二级/动态子页返回一级着陆页时，切回主槽位并释放动态槽监听（触发 60s 回收）。
+  void returnFeatureToLanding(FeatureId feature, {required bool reload}) {
+    if (_disposed) return;
+    final binding = _features[feature];
+    if (binding == null) return;
+    if (!identical(binding.activeSlot, binding.landingSlot)) {
+      binding.activeSlot.removeListener(binding.listener!);
+      binding.activeSlot = binding.landingSlot;
+      binding.landingSlot.addListener(binding.listener!);
+    }
+    if (binding.ygdkOverviewListener case final overviewListener?) {
+      _store.ygdk.removeListener(overviewListener);
+      binding.ygdkOverviewListener = null;
+    }
+    if (binding.landingCoreId == null) {
+      return;
+    }
+    binding.activeCoreId = binding.landingCoreId;
+    binding.activeDynamicKey = null;
+    binding.activeQuery = null;
+    binding.requestRevision++;
+    binding.notifier.value = _projectBindingSnapshot(feature, binding);
+    if (reload) {
+      unawaited(
+        _store.refreshCoreSlot(
+          binding.landingCoreId!,
+          userInitiated: false,
+          forceRefresh: true,
+        ),
+      );
+    }
+  }
+
+  /// 退出功能页时对非在途动态槽位解绑监听器（启动 60s 回收），同时保留既有快照与在途请求供返回重进衔接。
+  void onExitFeature(FeatureId feature) {
+    if (_disposed) return;
+    final binding = _features[feature];
+    if (binding == null ||
+        binding.activeDynamicKey == null ||
+        binding.activeSlot.hasInFlight) {
+      return;
+    }
+    if (!identical(binding.activeSlot, binding.landingSlot) &&
+        binding.listener != null) {
+      binding.activeSlot.removeListener(binding.listener!);
+      binding.activeSlot = binding.landingSlot;
+      binding.landingSlot.addListener(binding.listener!);
+    }
+    if (binding.ygdkOverviewListener case final overviewListener?) {
+      _store.ygdk.removeListener(overviewListener);
+      binding.ygdkOverviewListener = null;
+    }
+  }
+
   Future<void> _runFeatureQuery(
     FeatureId feature,
     FeatureQuery query, {
@@ -967,6 +977,9 @@ final class HostSessionBindings {
       }
       if (binding.ygdkOverviewListener case final overviewListener?) {
         _store.ygdk.removeListener(overviewListener);
+      }
+      if (binding.landingCoreId == null && !binding.landingSlot.isDisposed) {
+        binding.landingSlot.dispose();
       }
       binding.notifier.dispose();
     }

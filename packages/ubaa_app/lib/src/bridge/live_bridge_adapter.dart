@@ -106,11 +106,15 @@ final class LiveBridgeSessionClient
   String? _importedScheduleTerm;
   BridgeSharedAccount? _sharedAccount;
   LiveAgendaBackend? _agendaBackend;
+  bool _disposed = false;
   late final ClassroomService _classroom = BridgeClassroomService(_client);
   late final SpocFilesService _spocFiles = BridgeSpocFilesService(_client);
   late final IhomeService _ihome = LiveIhomeService(_client);
   late final BhpanService _bhpan = LiveBhpanService(_client);
-  late final CloudPrintService _cloudPrint = LiveCloudPrintService(_client);
+  late final CloudPrintService _cloudPrint = LiveCloudPrintService(
+    _client,
+    isCurrent: () => !_disposed,
+  );
 
   @override
   int get contractVersion => _client.contractVersion();
@@ -208,6 +212,7 @@ final class LiveBridgeSessionClient
 
   @override
   Future<void> dispose() async {
+    _disposed = true;
     await _agendaBackend?.deactivate();
     await _client.dispose();
     final shared = _sharedAccount;

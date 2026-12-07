@@ -3,6 +3,55 @@ import 'dart:async';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+/// 将 [SlotState<FeatureResult>] 投影为 UI 消费的 [FeatureSnapshot]。
+FeatureSnapshot slotToFeatureSnapshot(
+  FeatureId feature,
+  SlotState<FeatureResult> slot, {
+  FeatureQuery? query,
+  int requestRevision = 0,
+}) {
+  final res = slot.data;
+  final FeatureLoadStatus status;
+  if (slot.isBusy && res == null) {
+    status = FeatureLoadStatus.loading;
+  } else if (slot.issue != null && res == null) {
+    status = FeatureLoadStatus.failure;
+  } else if (res == null) {
+    status = slot.activity == SyncActivity.idle
+        ? FeatureLoadStatus.idle
+        : FeatureLoadStatus.loading;
+  } else if (slot.isBusy) {
+    status = FeatureLoadStatus.loading;
+  } else if (slot.stale) {
+    status = FeatureLoadStatus.stale;
+  } else if (res.error != null) {
+    status = res.details.isEmpty && res.overview == null
+        ? FeatureLoadStatus.failure
+        : FeatureLoadStatus.stale;
+  } else if (res.isEmpty || (res.details.isEmpty && res.overview == null)) {
+    status = FeatureLoadStatus.empty;
+  } else {
+    status = FeatureLoadStatus.success;
+  }
+  return FeatureSnapshot(
+    feature: feature,
+    status: status,
+    summary: res?.summary,
+    overview: res?.overview,
+    details: res?.details ?? const <FeatureDetail>[],
+    error: slot.issue ?? res?.error,
+    resolvedRoute: res?.resolvedRoute,
+    pagination: res?.pagination,
+    updatedAt: slot.updatedAt ?? res?.evidence?.fetchedAt,
+    evidence: res?.evidence,
+    readContext: FeatureReadContext(
+      query: query,
+      requestRevision: requestRevision,
+    ),
+    refining: slot.activity == SyncActivity.silentRevalidating && res != null,
+  );
+}
+
 FeatureSnapshot applyFeatureViewFilter(
   FeatureSnapshot base,
   FeatureQuery? query,

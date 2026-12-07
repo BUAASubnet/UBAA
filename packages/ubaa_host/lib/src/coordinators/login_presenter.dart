@@ -56,6 +56,8 @@ final class HostLoginPresenter {
   bool _captchaDialogOpen = false;
   VoidCallback? _pendingInPlaceClose;
 
+  bool get isInPlaceOpen => _pendingInPlaceClose != null;
+
   void _bumpForm() => _formRevision.value++;
 
   Future<void> restoreSavedCredential() async {
@@ -209,7 +211,10 @@ final class HostLoginPresenter {
           : _session.phase.value == AppPhase.loggingIn,
       credentialPersistenceAvailable: _credentialPersistenceAvailable,
       onUsernameChanged: (value) {
-        if (inPlace) return;
+        if (inPlace) {
+          _bumpForm();
+          return;
+        }
         _username = value;
         _bumpForm();
       },

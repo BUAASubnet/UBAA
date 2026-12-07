@@ -19,7 +19,12 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
       snapshot: snapshot,
       cacheEpoch: widget.cache.readCacheEpoch,
       businessCacheEpoch: _contentEpoch,
-      onExit: () => _changeNavigation(() => _openedFeature = null),
+      onExit: () {
+        widget.reads.onFeatureExit?.call(feature);
+        _changeNavigation(() => _openedFeature = null);
+      },
+      onReturnToLanding: (reload) =>
+          widget.reads.onFeatureReturnToLanding?.call(feature, reload: reload),
       onDepthChanged: (depth) {
         _readDepths[feature] = depth;
         _depthRevision.value++;

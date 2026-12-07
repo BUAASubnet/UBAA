@@ -887,6 +887,8 @@ final class HostFeatureAccess {
     onRefresh: _bindings.refreshHome,
     onRetryFeature: _bindings.onRetryFeature,
     onFeatureQuery: _cache.resolveFeatureQuery(_bindings.onFeatureQuery),
+    onFeatureReturnToLanding: _bindings.returnFeatureToLanding,
+    onFeatureExit: _bindings.onExitFeature,
   );
 
   ShellDetailInputs shellDetails(LocalDataOwnerScope owner) =>
