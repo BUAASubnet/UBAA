@@ -42,7 +42,9 @@ final class _LocalOnlyAdapter implements BridgeAdapter {
   Future<BridgeSessionClient> open({
     required String configDir,
     BridgeAppService? appService,
-  }) => throw StateError('本机退出用例不得触发未登录客户端');
+  }) async => _LocalOnlyLogoutClient(
+    await _inner.open(configDir: configDir, appService: appService),
+  );
 
   @override
   ({BridgeSessionClient client, BootstrapData snapshot}) openAccount({

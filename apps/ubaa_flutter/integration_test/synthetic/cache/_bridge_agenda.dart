@@ -88,14 +88,21 @@ final class BridgeAgendaBackend
   });
 
   @override
-  Future<void> deactivate() => _guard(() async {
+  Future<void> deactivate() async {
     final store = _store;
-    if (store != null) {
+    if (store == null) return;
+    _store = null;
+    try {
       await store.deactivate();
+    } on BridgeAgendaError catch (error) {
+      if (error.failure != BridgeAgendaFailure.superseded &&
+          error.failure != BridgeAgendaFailure.inactive) {
+        throw AgendaException(AgendaFailure.values.byName(error.failure.name));
+      }
+    } finally {
       store.dispose();
-      _store = null;
     }
-  });
+  }
 
   @override
   Future<AgendaQueryResult> query(AgendaQuery query) => _guard(() async {

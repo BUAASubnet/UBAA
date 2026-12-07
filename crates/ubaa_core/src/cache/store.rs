@@ -54,10 +54,15 @@ pub struct OfflineRepository {
     generation: Generation,
     shared_reads: shared_read::LocalReaders,
     pub(super) pending_accessed: HashMap<Vec<u8>, i64>,
-    memory_entries: HashMap<Vec<u8>, (CacheRecord, u64)>,
+    memory_entries: MemoryEntries,
 }
 
 const MAX_PENDING_ACCESSED: usize = 256;
+
+mod memory;
+#[cfg(test)]
+use memory::MAX_MEMORY_ENTRIES;
+use memory::MemoryEntries;
 
 impl Drop for OfflineRepository {
     fn drop(&mut self) {
@@ -73,7 +78,7 @@ pub(crate) struct ReadBatch<'a> {
     account: &'a str,
     hits: Vec<(Vec<u8>, i64)>,
     corrupt_keys: Vec<Vec<u8>>,
-    memory_entries: &'a mut HashMap<Vec<u8>, (CacheRecord, u64)>,
+    memory_entries: &'a mut MemoryEntries,
 }
 
 impl ReadBatch<'_> {
@@ -87,7 +92,7 @@ impl ReadBatch<'_> {
         if crate::repository::BackingMode::for_cache_query(&scope.query)
             == crate::repository::BackingMode::MemoryOnly
         {
-            let Some((record, written_seq)) = self.memory_entries.get(&key).cloned() else {
+            let Some((record, written_seq)) = self.memory_entries.get_for_read(&key, now) else {
                 return Ok(None);
             };
             if check_watermarks(
@@ -171,7 +176,7 @@ impl OfflineRepository {
             generation,
             shared_reads: shared_read::LocalReaders::default(),
             pending_accessed: HashMap::new(),
-            memory_entries: HashMap::new(),
+            memory_entries: MemoryEntries::default(),
         })
     }
 
@@ -361,7 +366,7 @@ impl OfflineRepository {
         if crate::repository::BackingMode::for_cache_query(&scope.query)
             == crate::repository::BackingMode::MemoryOnly
         {
-            let Some((record, written_seq)) = self.memory_entries.get(&key).cloned() else {
+            let Some((record, written_seq)) = self.memory_entries.get_for_read(&key, now) else {
                 return Ok(None);
             };
             if check_watermarks(
@@ -526,10 +531,7 @@ impl OfflineRepository {
         if crate::repository::BackingMode::for_cache_query(&scope.query)
             == crate::repository::BackingMode::MemoryOnly
         {
-            let previous = self
-                .memory_entries
-                .get(&key)
-                .map(|(record, _)| record.clone());
+            let previous = self.memory_entries.peek_record(&key, now);
             control.revision = control
                 .revision
                 .checked_add(1)
@@ -546,7 +548,7 @@ impl OfflineRepository {
             )?;
             tx.commit().map_err(CacheError::from)?;
             self.memory_entries
-                .insert(key, (record, control.mutation_seq));
+                .insert(key, record, control.mutation_seq, now);
             return Ok(outcome);
         }
 
@@ -679,10 +681,7 @@ impl OfflineRepository {
             == crate::repository::BackingMode::MemoryOnly
         {
             let control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
-            let previous = self
-                .memory_entries
-                .get(&key)
-                .map(|(record, _)| record.clone());
+            let previous = self.memory_entries.peek_record(&key, now);
             let (mut record, outcome) = build_merged_record(
                 &ticket.scope,
                 payload,
@@ -695,7 +694,7 @@ impl OfflineRepository {
             record.revision = ticket.revision;
             tx.commit().map_err(CacheError::from)?;
             self.memory_entries
-                .insert(key, (record, control.mutation_seq));
+                .insert(key, record, control.mutation_seq, now);
             self.shared_reads.mark_consumed(ticket.revision);
             return Ok(outcome);
         }
@@ -777,11 +776,8 @@ impl OfflineRepository {
         if crate::repository::BackingMode::for_cache_query(&ticket.scope.query)
             == crate::repository::BackingMode::MemoryOnly
         {
-            if let Some((record, _)) = self.memory_entries.get_mut(&key) {
-                record.last_attempt_at = now;
-                record.last_attempt_succeeded = false;
-            }
             tx.commit().map_err(CacheError::from)?;
+            self.memory_entries.mark_failed(&key, now);
             self.shared_reads.mark_consumed(ticket.revision);
             return Ok(());
         }

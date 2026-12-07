@@ -1,12 +1,12 @@
 use rusqlite::{Connection, params};
 use ubaa_core::facade::{
     CacheCompleteness, CacheKey, CacheLimits, CacheObservation, CachePayload, CacheQuery,
-    CacheScope, CachedCgyyDayInfo, CachedGradeScoreBaseline, CachedGradeScoreEntry,
-    CachedSemesterSchedule, ConnectionMode, OfflineRepository,
+    CacheScope, CachedBykcCoursePage, CachedCgyyDayInfo, CachedGradeScoreBaseline,
+    CachedGradeScoreEntry, CachedSemesterSchedule, ConnectionMode, NetworkState, OfflineRepository,
 };
 
 use super::helpers::test_root;
-use super::support::CACHE_ACCOUNT;
+use super::support::{CACHE_ACCOUNT, V2MockState, make_client};
 
 fn seed_user_state_entries(seed_repo: &mut OfflineRepository) {
     let imported: CachedSemesterSchedule = serde_json::from_value(serde_json::json!({
@@ -329,5 +329,95 @@ fn probe_f1_memory_only_never_writes_to_sqlite_entries() {
     )
     .unwrap();
     assert!(reopened.read(&scope, 110).unwrap().is_none());
+    drop(root);
+}
+
+#[test]
+fn probe_d1_read_cached_query_reads_memory_only_bykc_and_cgyy_without_sqlite_persistence() {
+    let root = test_root("d1_read_cached_query");
+    let (client, _probe, _store) = make_client(&root, V2MockState::default(), NetworkState::Campus);
+    let mut repo = OfflineRepository::open(
+        &root,
+        CACHE_ACCOUNT,
+        CacheKey::new([7; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap();
+    let now = chrono::Utc::now().timestamp();
+    let bykc_query = CacheQuery::BykcCourses {
+        page: 1,
+        size: 10,
+        all: false,
+    };
+    let bykc_ticket = repo
+        .begin_read(CacheScope {
+            route: ConnectionMode::Direct,
+            query: bykc_query.clone(),
+        })
+        .unwrap();
+    repo.publish(
+        &bykc_ticket,
+        CachePayload::BykcCourses(CachedBykcCoursePage {
+            content: vec![],
+            total_elements: 0,
+            total_pages: 0,
+            size: 10,
+            number: 1,
+        }),
+        now,
+        CacheCompleteness::Complete,
+    )
+    .unwrap();
+
+    let cgyy_query = CacheQuery::CgyyDay {
+        site_id: 4,
+        date: "2099-05-02".into(),
+    };
+    let cgyy_ticket = repo
+        .begin_read(CacheScope {
+            route: ConnectionMode::Direct,
+            query: cgyy_query.clone(),
+        })
+        .unwrap();
+    repo.publish(
+        &cgyy_ticket,
+        CachePayload::CgyyDay(CachedCgyyDayInfo {
+            venue_site_id: 4,
+            reservation_date: "2099-05-02".into(),
+            available_dates: vec!["2099-05-02".into()],
+            time_slots: vec![],
+            spaces: vec![],
+            reservation_total_num: Some(0),
+        }),
+        now,
+        CacheCompleteness::Complete,
+    )
+    .unwrap();
+
+    client.bind_sqlite_repository(repo);
+    assert!(
+        client
+            .read_cached_query(bykc_query.clone())
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        client
+            .read_cached_query(cgyy_query.clone())
+            .unwrap()
+            .is_some()
+    );
+    client.unbind_repository();
+
+    let reopened = OfflineRepository::open(
+        &root,
+        CACHE_ACCOUNT,
+        CacheKey::new([7; 32]),
+        CacheLimits::default(),
+    )
+    .unwrap();
+    client.bind_sqlite_repository(reopened);
+    assert!(client.read_cached_query(bykc_query).unwrap().is_none());
+    assert!(client.read_cached_query(cgyy_query).unwrap().is_none());
     drop(root);
 }

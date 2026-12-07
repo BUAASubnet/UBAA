@@ -45,6 +45,7 @@ fn 学业缓存按精确参数保存完整结果且磁盘重开不发送网络()
         CacheLimits::default(),
     )
     .unwrap();
+    client.bind_offline_cache(&cache).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -84,18 +85,42 @@ fn 学业缓存按精确参数保存完整结果且磁盘重开不发送网络()
             .unwrap()
             .unwrap();
         assert_eq!(record.payload, result.data);
+        if matches!(
+            result.scope.query,
+            ubaa_core::facade::CacheQuery::Classrooms { .. }
+        ) {
+            let via_client = client
+                .read_cached_query(result.scope.query.clone())
+                .unwrap()
+                .expect(
+                    "UbaaClient::read_cached_query must return MemoryOnly Classrooms before reopen",
+                );
+            assert_eq!(via_client.payload, result.data);
+        }
     }
     assert_academic_parameters(&requests.lock().unwrap());
     drop(cache);
     let before = requests.lock().unwrap().len();
+    verify_reopened_academic_cache(&root, &client, results);
+    assert_eq!(before, requests.lock().unwrap().len());
+    drop(client);
+    let _ = std::fs::remove_dir_all(root);
+}
+
+fn verify_reopened_academic_cache(
+    root: &std::path::Path,
+    client: &UbaaClient,
+    results: Vec<ubaa_core::facade::OfflineRefresh<CachePayload>>,
+) {
     let reopened = OfflineCache::open(
-        &root,
+        root,
         "0123456789abcdef0123456789abcdef",
         "fixture-user",
         CacheKey::new([9; 32]),
         CacheLimits::default(),
     )
     .unwrap();
+    client.bind_offline_cache(&reopened).unwrap();
     for result in results {
         let mut other = result.scope.clone();
         other.route = ConnectionMode::WebVpn;
@@ -110,6 +135,12 @@ fn 学业缓存按精确参数保存完整结果且磁盘重开不发送网络()
                     .is_none()
             );
             assert!(reopened.read(&other, result.fetched_at).unwrap().is_none());
+            assert!(
+                client
+                    .read_cached_query(result.scope.query)
+                    .unwrap()
+                    .is_none()
+            );
             continue;
         }
         let record = reopened
@@ -126,9 +157,7 @@ fn 学业缓存按精确参数保存完整结果且磁盘重开不发送网络()
             result.data
         );
     }
-    assert_eq!(before, requests.lock().unwrap().len());
     drop(reopened);
-    let _ = std::fs::remove_dir_all(root);
 }
 
 #[test]
@@ -144,6 +173,7 @@ fn online_today_is_saved_under_the_exact_sent_campus_date_and_reads_without_http
         CacheLimits::default(),
     )
     .unwrap();
+    client.bind_offline_cache(&cache).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -226,6 +256,7 @@ fn judge_summary_cache_keeps_expired_scope_and_persists_across_reopen() {
         CacheLimits::default(),
     )
     .unwrap();
+    client.bind_offline_cache(&cache).unwrap();
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -250,6 +281,7 @@ fn judge_summary_cache_keeps_expired_scope_and_persists_across_reopen() {
         CacheLimits::default(),
     )
     .unwrap();
+    client.bind_offline_cache(&cache).unwrap();
     assert_eq!(
         cache
             .read(&result.scope, result.fetched_at)

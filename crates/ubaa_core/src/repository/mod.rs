@@ -138,9 +138,6 @@ impl Repository {
         scope: &CacheScope,
         now_secs: i64,
     ) -> CacheResult<Option<CacheRecord>> {
-        if BackingMode::for_cache_query(&scope.query) == BackingMode::MemoryOnly {
-            return Ok(None);
-        }
         self.with_sqlite(|repo| repo.read(scope, now_secs))
     }
 
@@ -156,9 +153,6 @@ impl Repository {
         let Some(fence) = fence else {
             return Ok(CachePublication::Stored);
         };
-        if BackingMode::for_cache_query(&scope.query) == BackingMode::MemoryOnly {
-            return Ok(CachePublication::Stored);
-        }
         self.with_sqlite(|repo| {
             repo.commit_with_fence(
                 fence,

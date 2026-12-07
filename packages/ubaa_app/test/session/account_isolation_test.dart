@@ -171,6 +171,33 @@ void main() {
       expect(eventsB, containsAllInOrder(['client.dispose', 'sink.cancel']));
     },
   );
+
+  test('已退出状态下外部 retain 新账号后再次调用 logout() 不得撤销外部账号许可', () async {
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(id: 'id-ext', username: 'ext-user'),
+    );
+    final adapter = FakeBridgeAdapter();
+    final session = AppSession(
+      configDir: '/tmp/ubaa-already-logged-out',
+      bridge: adapter,
+      localAccountStore: accounts,
+    );
+    addTearDown(session.dispose);
+
+    await session.bootstrap(triggerStartupRevalidation: false);
+    expect(session.phase.value, AppPhase.home);
+
+    await session.logout();
+    expect(session.phase.value, AppPhase.login);
+    expect((await accounts.read())?.canRestore, isFalse);
+
+    final retained = await accounts.retain('ext-user', retainSession: true);
+    await session.logout();
+
+    final current = await accounts.read();
+    expect(current?.generation, retained.generation);
+    expect(current?.canRestore, isTrue);
+  });
 }
 
 final class _FrbSinkOrderClient implements BridgeSessionClient {

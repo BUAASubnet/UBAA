@@ -319,12 +319,12 @@ final class AppSession {
           await _localAccountStore.removeAccount(scope.account.id);
         } on Object {}
       }
-      if (_credentialVault != null) {
+      if (_credentialVault != null && scope != null) {
         try {
           await _credentialVault.clear();
         } on Object {}
       }
-    } else if (_localAccountStore != null) {
+    } else if (_localAccountStore != null && scope != null) {
       try {
         await _localAccountStore.signOut();
       } on Object {}

@@ -491,3 +491,144 @@ fn impact_cases() -> Vec<(CacheInvalidation, CacheQuery, CacheQuery)> {
         ),
     ]
 }
+
+#[test]
+fn memory_entries_bounded_to_256_with_lru_and_ttl_eviction() {
+    use crate::cache::{CacheObservation, CachedCgyyDayInfo};
+
+    let (root, mut repo) = fixture();
+    let day_scope = |site_id: i32| CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::CgyyDay {
+            site_id,
+            date: "2099-05-01".into(),
+        },
+    };
+    let day_payload = |site_id: i32| {
+        CachePayload::CgyyDay(CachedCgyyDayInfo {
+            venue_site_id: site_id,
+            reservation_date: "2099-05-01".into(),
+            available_dates: vec!["2099-05-01".into()],
+            time_slots: vec![],
+            spaces: vec![],
+            reservation_total_num: Some(0),
+        })
+    };
+
+    let fence = repo.begin_fence().unwrap();
+    for id in 1..=256 {
+        repo.commit_with_fence(
+            &fence,
+            &day_scope(id),
+            day_payload(id),
+            CacheObservation {
+                source_at: 1000,
+                attempted_at: 1000,
+            },
+            CacheCompleteness::Complete,
+            vec![],
+        )
+        .unwrap();
+    }
+    assert_eq!(repo.memory_entries.len(), super::super::MAX_MEMORY_ENTRIES);
+
+    // Touch site 1 so site 2 becomes the least-recently-used entry.
+    assert!(repo.read(&day_scope(1), 1010).unwrap().is_some());
+
+    // Inserting 257th entry evicts site 2 (LRU) while retaining site 1 and capping len at 256.
+    repo.commit_with_fence(
+        &fence,
+        &day_scope(257),
+        day_payload(257),
+        CacheObservation {
+            source_at: 1020,
+            attempted_at: 1020,
+        },
+        CacheCompleteness::Complete,
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(repo.memory_entries.len(), super::super::MAX_MEMORY_ENTRIES);
+    assert!(repo.read(&day_scope(2), 1025).unwrap().is_none());
+    assert!(repo.read(&day_scope(1), 1025).unwrap().is_some());
+    assert!(repo.read(&day_scope(257), 1025).unwrap().is_some());
+
+    // Advancing past TTL (15m = 900s) and inserting 258th entry purges all expired entries.
+    repo.commit_with_fence(
+        &fence,
+        &day_scope(258),
+        day_payload(258),
+        CacheObservation {
+            source_at: 2000,
+            attempted_at: 2000,
+        },
+        CacheCompleteness::Complete,
+        vec![],
+    )
+    .unwrap();
+    assert_eq!(repo.memory_entries.len(), 1);
+    assert!(repo.read(&day_scope(258), 2001).unwrap().is_some());
+    drop(repo);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn invalidate_queries_rollback_preserves_memory_entries() {
+    use crate::cache::CachedCgyyDayInfo;
+
+    let (root, mut repo) = fixture();
+    let mem_query = CacheQuery::CgyyDay {
+        site_id: 4,
+        date: "2099-05-01".into(),
+    };
+    let mem_scope = CacheScope {
+        route: ConnectionMode::Direct,
+        query: mem_query.clone(),
+    };
+    let t1 = repo.begin_read(mem_scope.clone()).unwrap();
+    repo.publish(
+        &t1,
+        CachePayload::CgyyDay(CachedCgyyDayInfo {
+            venue_site_id: 4,
+            reservation_date: "2099-05-01".into(),
+            available_dates: vec!["2099-05-01".into()],
+            time_slots: vec![],
+            spaces: vec![],
+            reservation_total_num: Some(0),
+        }),
+        100,
+        CacheCompleteness::Complete,
+    )
+    .unwrap();
+
+    let sql_query = CacheQuery::CgyyDetail { order_id: 9 };
+    let t2 = repo
+        .begin_read(CacheScope {
+            route: ConnectionMode::Direct,
+            query: sql_query.clone(),
+        })
+        .unwrap();
+    repo.publish(
+        &t2,
+        CachePayload::CgyyDetail(CachedCgyyOrder {
+            id: 9,
+            ..Default::default()
+        }),
+        100,
+        CacheCompleteness::Complete,
+    )
+    .unwrap();
+
+    repo.db
+        .execute_batch(
+            "CREATE TRIGGER synthetic_invalidate_queries_fail BEFORE DELETE ON entries BEGIN SELECT RAISE(FAIL,'synthetic'); END;",
+        )
+        .unwrap();
+    assert!(repo.invalidate_queries(&[mem_query, sql_query]).is_err());
+    assert!(
+        repo.read(&mem_scope, 105).unwrap().is_some(),
+        "rolled-back invalidate_queries must preserve MemoryOnly entries"
+    );
+    drop(repo);
+    std::fs::remove_dir_all(root).unwrap();
+}

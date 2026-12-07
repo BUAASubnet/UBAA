@@ -113,6 +113,7 @@ impl HttpTransport for CacheTransport {
 async fn 同账号研讨室场馆订单和页号独立且失效不删另一场馆和订单() {
     let root = test_root("cgyy-cache-query-source");
     let (client, cache, _) = setup(&root);
+    client.bind_offline_cache(&cache).unwrap();
     let day = |site_id| CgyyCacheQuery::Day {
         site_id,
         date: "2026-03-29".into(),
@@ -149,6 +150,16 @@ async fn 同账号研讨室场馆订单和页号独立且失效不删另一场�
             panic!("应读取请求场馆的日表");
         };
         assert_eq!(saved.venue_site_id, site);
+        let via_client = client
+            .read_cached_query(ubaa_core::facade::CacheQuery::CgyyDay {
+                site_id: site,
+                date: "2026-03-29".into(),
+            })
+            .unwrap()
+            .expect("UbaaClient::read_cached_query must return MemoryOnly CgyyDay");
+        assert!(
+            matches!(via_client.payload, CachePayload::CgyyDay(ref d) if d.venue_site_id == site)
+        );
     }
     for (page, order) in [(0, 9), (1, 10)] {
         let CachePayload::CgyyOrders(saved) = read(orders(page)).unwrap().payload else {
@@ -174,6 +185,15 @@ async fn 同账号研讨室场馆订单和页号独立且失效不删另一场�
         )
         .unwrap();
     assert!(read(day(4)).is_none());
+    assert!(
+        client
+            .read_cached_query(ubaa_core::facade::CacheQuery::CgyyDay {
+                site_id: 4,
+                date: "2026-03-29".into(),
+            })
+            .unwrap()
+            .is_none()
+    );
     assert!(read(detail(9)).is_none());
     assert_eq!(read(day(5)).unwrap().payload, other_day);
     assert_eq!(read(detail(10)).unwrap().payload, other_order);

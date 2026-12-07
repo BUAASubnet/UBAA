@@ -301,14 +301,9 @@ impl OfflineRepository {
             upsert_watermark(&tx, &tag_key, seq)?;
         }
         tx.commit().map_err(CacheError::from)?;
-        self.memory_entries.retain(|_, (record, _)| {
-            if impact.affects(&record.scope.query) {
-                report.removed_entries += 1;
-                false
-            } else {
-                true
-            }
-        });
+        report.removed_entries += self
+            .memory_entries
+            .retain_matching(|record| !impact.affects(&record.scope.query));
         Ok(report)
     }
 
@@ -329,19 +324,23 @@ impl OfflineRepository {
             .ok_or(CacheError::Capacity)?;
         super::save_control(&tx, &self.crypto, &self.account, &control)?;
         let seq = i64::try_from(control.mutation_seq).map_err(|_| CacheError::Capacity)?;
+        let mut invalidated_keys = Vec::with_capacity(queries.len());
         for query in queries {
             let key = self.crypto.index(&(&self.account, query))?;
-            self.memory_entries.remove(&key);
             tx.execute("DELETE FROM entries WHERE key=?1", [&key])
                 .map_err(CacheError::from)?;
-            self.pending_accessed.remove(&key);
             upsert_watermark(&tx, &key, seq)?;
             for tag in query.watermark_tags() {
                 let tag_key = self.crypto.index(&(&self.account, tag.as_str()))?;
                 upsert_watermark(&tx, &tag_key, seq)?;
             }
+            invalidated_keys.push(key);
         }
         tx.commit().map_err(CacheError::from)?;
+        for key in &invalidated_keys {
+            self.pending_accessed.remove(key);
+            self.memory_entries.remove(key);
+        }
         Ok(control.mutation_seq)
     }
 }
