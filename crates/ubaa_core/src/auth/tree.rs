@@ -22,7 +22,7 @@ use super::ibuaa::IbuaaCoordinator;
 /// L0b 向宿主请求安全存储密码的最大等待期限。
 pub(crate) const L0B_CREDENTIAL_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// 14 个有状态业务子系统；L2 锁按子系统完全隔离，互不阻塞。
+/// 15 个有状态业务子系统；L2 锁按子系统完全隔离，互不阻塞。
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) enum SubsystemKind {
     Byxt = 0,
@@ -39,10 +39,11 @@ pub(crate) enum SubsystemKind {
     Finance = 11,
     HealthCloud = 12,
     CloudPrint = 13,
+    Evaluation = 14,
 }
 
 impl SubsystemKind {
-    pub(crate) const COUNT: usize = 14;
+    pub(crate) const COUNT: usize = 15;
 }
 
 /// 单个有状态业务子系统的 L2 独立单飞锁与版本号。

@@ -43,6 +43,7 @@ macro_rules! read_with_fallback {
         let result = if first_result.as_ref().is_err_and(|error| {
             error.code == crate::error::ErrorCode::AuthenticationRequired
                 && !error.is_business_authentication()
+                && !error.is_ibuaa_native_session_unavailable()
         }) && !$client.is_readonly_fork
             && $client.forked_direct_auth_gen.is_none()
             && $client.guard_latest_session_ownership().is_ok()
@@ -95,6 +96,7 @@ macro_rules! read_with_fallback {
                     let fallback_result = if vpn_first.as_ref().is_err_and(|error| {
                         error.code == crate::error::ErrorCode::AuthenticationRequired
                             && !error.is_business_authentication()
+                            && !error.is_ibuaa_native_session_unavailable()
                     }) && $client.forked_direct_auth_gen.is_none()
                         && $client.guard_latest_session_ownership().is_ok()
                         && $client

@@ -283,7 +283,10 @@ impl ClientRuntime {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let (Some(cache), Some(owner)) = (cache, &self.readonly_generation) else {
+        let (Some(cache), Some(owner)) = (cache.clone(), &self.readonly_generation) else {
+            if let Some(cache) = cache {
+                self.persist_primary_business_session(&cache, shared_account.as_ref());
+            }
             return;
         };
         let (Some(account), Some(stamp), Some(parent)) = (
@@ -351,14 +354,79 @@ impl ClientRuntime {
         }
     }
 
+    fn persist_primary_business_session(
+        &self,
+        cache: &crate::session::business_cache::BusinessSessionCache,
+        shared_account: Option<&crate::facade::SharedAccountGuard>,
+    ) {
+        if !self.has_local_session()
+            || self.check_operation_controls().is_err()
+            || shared_account.is_some_and(|scope| scope.check().is_err())
+        {
+            return;
+        }
+        let Some(account) = self.account_name() else {
+            return;
+        };
+        let Ok(saved_at) = super::now_seconds_at(self.now()) else {
+            tracing::warn!("业务会话缓存写回失败");
+            return;
+        };
+        let mode = self.mode();
+        let feature_state = self.feature_state();
+        let (stamp, existing) = cache.seeds(&account, mode, saved_at);
+        let changes: Vec<_> = self.with_jar_read(|jar| {
+            BusinessScope::ALL
+                .into_iter()
+                .filter_map(|scope| {
+                    let material = business_material(jar, &feature_state, mode, scope);
+                    (material.is_some()
+                        && !same_material(
+                            material.as_ref(),
+                            existing[scope as usize].material.as_ref(),
+                        ))
+                    .then_some((scope, material))
+                })
+                .collect()
+        });
+        if changes.is_empty() {
+            return;
+        }
+        let store = Arc::clone(&self.shared.store);
+        let revision = self.current_session_revision();
+        let lifecycle_generation = feature_state.lifecycle_generation();
+        let parent = Arc::clone(&feature_state);
+        let source = SeedSource {
+            state: Arc::downgrade(&feature_state),
+            lifecycle_generation,
+            ygdk_login_revision: None,
+        };
+        let revision_current = move || store.revision_matches_for_cache(revision).unwrap_or(false);
+        let lifecycle_current = move || parent.lifecycle_generation() == lifecycle_generation;
+        let _ = cache.write_after_revision_check(
+            &account,
+            stamp,
+            mode,
+            changes,
+            saved_at,
+            (
+                self.retains_business_session(),
+                revision_current,
+                lifecycle_current,
+                Some(source),
+            ),
+        );
+    }
+
     pub(crate) fn business_cookies_for_rejection(
         &self,
         scope: BusinessScope,
     ) -> Option<Vec<StoredCookie>> {
-        self.readonly_generation
-            .as_ref()?
-            .business_cache_account
-            .as_ref()?;
+        if let Some(owner) = self.readonly_generation.as_ref() {
+            owner.business_cache_account.as_ref()?;
+        } else {
+            self.account_name()?;
+        }
         Some(self.with_jar_read(|jar| scope_cookies(jar, self.mode(), scope)))
     }
 
@@ -384,7 +452,19 @@ impl ClientRuntime {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let (Some(cache), Some(owner)) = (cache, &self.readonly_generation) else {
+        let (Some(cache), Some(owner)) = (cache.clone(), &self.readonly_generation) else {
+            if let Some(cache) = cache
+                && let Some(account) = self.account_name()
+                && let Ok(now) = super::now_seconds_at(self.now())
+            {
+                let (stamp, _) = cache.seeds(&account, mode, now);
+                if !matches!(&rejected, BusinessMaterial::Cookies(cookies) if cookies.is_empty()) {
+                    cache.reject(&account, stamp, mode, scope, rejected, persist);
+                }
+            }
+            if matches!(scope, BusinessScope::Byxt | BusinessScope::Portal) {
+                self.with_jar_write(|jar| jar.retain(|cookie| !scope.owns(mode, cookie)));
+            }
             return;
         };
         let Some(account) = owner.business_cache_account.as_deref() else {
@@ -432,7 +512,7 @@ impl ClientRuntime {
     }
 }
 
-fn business_material(
+pub(crate) fn business_material(
     jar: &CookieJar,
     state: &RouteFeatureState,
     mode: crate::domain::ConnectionMode,
@@ -456,8 +536,7 @@ fn business_material(
     }
 }
 
-#[cfg(test)]
-fn apply_business_seed(
+pub(crate) fn apply_business_seed(
     jar: &mut CookieJar,
     state: &RouteFeatureState,
     mode: crate::domain::ConnectionMode,
@@ -514,7 +593,6 @@ fn scope_cookies(
         .collect()
 }
 
-#[cfg(test)]
 fn apply_cookie_seed(jar: &mut CookieJar, seed: &[StoredCookie]) {
     let mut cookies = jar.cookies().to_vec();
     for incoming in seed {

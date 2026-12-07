@@ -27,6 +27,7 @@ pub(crate) struct RouteFeatureState {
     lifecycle_generation: std::sync::Mutex<u64>,
     pub(crate) academic_identity: std::sync::Mutex<Option<(u64, StudentKind)>>,
     pub(crate) academic_identity_read: tokio::sync::Mutex<()>,
+    pub(crate) byxt_gate: tokio::sync::Mutex<()>,
     pub(crate) detected_campus: std::sync::Mutex<Option<(u64, CampusArea)>>,
     pub(crate) bykc: BykcState,
     pub(crate) cgyy: CgyyState,

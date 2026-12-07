@@ -433,6 +433,11 @@ impl UbaaError {
         self.cause == Some(ErrorCause::BusinessAuthentication)
     }
 
+    pub(crate) fn is_ibuaa_native_session_unavailable(&self) -> bool {
+        self.diagnostic.stage.as_deref() == Some("ibuaa_native")
+            && self.diagnostic.reason.as_deref() == Some("native_session_unavailable")
+    }
+
     pub(crate) fn captcha_required() -> Self {
         Self {
             cause: Some(ErrorCause::CaptchaRequired),

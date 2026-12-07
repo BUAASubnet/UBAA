@@ -105,12 +105,41 @@ impl UbaaClient {
         &self,
         lease: &CgyyLockDisplayLease,
     ) -> Result<CgyyLockDisplay> {
+        if !self.state_for(lease.route).has_local_session()
+            && self.guard_latest_session_ownership().is_ok()
+        {
+            let observed_gen = self.auth_tree.l1_gate(lease.route).current_gen();
+            let _ = tokio::select! {
+                biased;
+                error = lease.interrupted() => return Err(error),
+                ok = Box::pin(self.try_l1_reauth_for_read(lease.route, observed_gen)) => ok,
+            };
+        }
         self.validate_lock_display(lease)?;
+        let observed_gen = self.auth_tree.l1_gate(lease.route).current_gen();
         let mut rt = self.runtime_for(lease.route);
-        let result = tokio::select! {
+        let first = tokio::select! {
             biased;
             error = lease.interrupted() => return Err(error),
             result = crate::features::cgyy::lock_display::read(&mut rt) => result,
+        };
+        let result = if first.as_ref().is_err_and(|error| {
+            error.code == crate::error::ErrorCode::AuthenticationRequired
+                && !error.is_business_authentication()
+        }) && self.guard_latest_session_ownership().is_ok()
+            && tokio::select! {
+                biased;
+                error = lease.interrupted() => return Err(error),
+                ok = Box::pin(self.try_l1_reauth_for_read(lease.route, observed_gen)) => ok,
+            } {
+            let mut retry_rt = self.runtime_for(lease.route);
+            tokio::select! {
+                biased;
+                error = lease.interrupted() => return Err(error),
+                result = crate::features::cgyy::lock_display::read(&mut retry_rt) => result,
+            }
+        } else {
+            first
         };
         self.validate_lock_display(lease)?;
         self.finish_caller_pinned(lease.route, result)

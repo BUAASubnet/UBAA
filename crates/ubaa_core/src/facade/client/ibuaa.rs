@@ -62,9 +62,21 @@ impl UbaaClient {
             self.webvpn_state.account_name(),
         ) {
             (None, None) => {
-                return Err(crate::error::UbaaError::authentication_required(
-                    "当前未登录，请先登录后重试",
-                ));
+                let fallback_route = if self.direct_state.has_local_session() {
+                    Some(crate::domain::ConnectionMode::Direct)
+                } else if self.webvpn_state.has_local_session() {
+                    Some(crate::domain::ConnectionMode::WebVpn)
+                } else {
+                    None
+                };
+                match (fallback_route, self.auth_tree.known_username()) {
+                    (Some(route), Some(account)) => (route, account),
+                    _ => {
+                        return Err(crate::error::UbaaError::authentication_required(
+                            "当前未登录，请先登录后重试",
+                        ));
+                    }
+                }
             }
             (Some(direct), Some(webvpn)) if !direct.eq_ignore_ascii_case(&webvpn) => {
                 return Err(crate::error::UbaaError::authentication_required(

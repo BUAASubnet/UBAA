@@ -819,3 +819,37 @@ async fn scenario_11_online_user_info_persists_profile_to_sqlite_and_bootstrap_s
 
     drop(root);
 }
+
+#[tokio::test]
+async fn scenario_12_cold_start_remember_username_persists_and_hydrates_business_session() {
+    let root = test_root("s12_cold_start_business_session");
+    let state = V2MockState::default();
+    let (client_one, _probe_one, _store_one) =
+        make_client(&root, state.clone(), NetworkState::Campus);
+    client_one
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap();
+
+    let _profile = client_one.get_user_info().await.unwrap();
+    client_one.persist_business_session(ConnectionMode::Direct);
+    assert_eq!(
+        client_one.known_account_username().as_deref(),
+        Some(ACCOUNT)
+    );
+
+    // 冷启动新客户端：仅调用 remember_account_username 即可恢复账号身份，
+    // 使得 reauthenticate_ibuaa 不再因 account_name 为空而拒绝执行。
+    let (client_two, _probe_two, _store_two) = make_client(&root, state, NetworkState::Campus);
+    client_two.remember_account_username(ACCOUNT);
+    let err = client_two
+        .reauthenticate_ibuaa(login_input())
+        .await
+        .unwrap_err();
+    assert_ne!(
+        err.message, "当前未登录，请先登录后重试",
+        "冷启动 remember_account_username 后不得因路线 account_name 缺失误判未登录"
+    );
+
+    drop(root);
+}

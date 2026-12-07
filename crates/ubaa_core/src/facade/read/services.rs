@@ -420,13 +420,22 @@ impl UbaaClient {
                 resolution,
             ));
         }
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::cgyy::get_order_detail(&mut self.runtime_for(resolution.mode), id)
                 .await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::CgyyDetail { order_id: id },
+            CachePayload::CgyyDetail(routed.data.clone().into()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 在调用方显式固定的已认证路线查询研讨室订单详情，不执行策略解析或 Auto 回退。

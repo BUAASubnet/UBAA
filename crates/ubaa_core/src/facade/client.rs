@@ -197,7 +197,7 @@ impl UbaaClient {
             }
         }
         self.raw_diagnostics
-            .bind_shared_account(guard.clone(), username);
+            .bind_shared_account(guard.clone(), username.clone());
         self.direct_state
             .shared_account
             .write()
@@ -208,6 +208,9 @@ impl UbaaClient {
             .shared_account
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = guard;
+        if let Some(name) = username {
+            self.remember_account_username(&name);
+        }
     }
 
     /// 绑定离线缓存仓库，用于同步 `BootstrapSnapshot`、`mutation_seq` 与自驱扫描器写回。
@@ -229,9 +232,13 @@ impl UbaaClient {
         self.repository.unbind_sqlite();
     }
 
-    /// 记录当前绑定账号的用户名，供冷启动 L0b 重认证使用。
+    /// 记录当前绑定账号的用户名，供冷启动 L0b 重认证、原生会话校验与业务会话缓存恢复使用。
     pub fn remember_account_username(&self, username: &str) {
         self.auth_tree.remember_username(Some(username));
+        self.direct_state.seed_account_name_if_missing(username);
+        self.webvpn_state.seed_account_name_if_missing(username);
+        self.direct_state.hydrate_business_sessions(username);
+        self.webvpn_state.hydrate_business_sessions(username);
     }
 
     /// 读取当前内存认证树记录的账号用户名（供测试与诊断核对）。

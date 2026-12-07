@@ -20,7 +20,7 @@ pub(crate) async fn run_evaluation_scan(
     fence: Option<&ReadFence>,
     now_secs: i64,
 ) -> Result<EvaluationCoursesResponse> {
-    let _l2_guard = auth.subsystem_gate(SubsystemKind::Spoc).lock().await;
+    let _l2_guard = auth.subsystem_gate(SubsystemKind::Evaluation).lock().await;
 
     let scope = CacheScope {
         route: runtime.mode(),

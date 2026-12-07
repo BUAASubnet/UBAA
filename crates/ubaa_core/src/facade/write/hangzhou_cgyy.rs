@@ -6,7 +6,6 @@ use crate::domain::{
     HangzhouCgyyCancelResult, HangzhouCgyyCaptchaChallenge, HangzhouCgyyReservationReceipt,
     HangzhouCgyyReservationRequest, ReadonlyFeature,
 };
-use crate::error::UbaaError;
 use crate::routing::domains::RouteTarget;
 
 use super::super::client::UbaaClient;
@@ -28,14 +27,23 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
             .await?;
         Self::log_cgyy_route(resolution, "hangzhou.day.info");
-        let mut runtime = self.runtime_for(resolution.mode);
-        let result = if venue_site_id <= 0 || date.trim().is_empty() {
-            Err(invalid_input("场地和日期不能为空"))
-        } else {
-            crate::features::cgyy::get_hangzhou_day_info(&mut runtime, venue_site_id, date.trim())
-                .await
-                .map_err(UbaaError::for_facade)
-        };
+        if venue_site_id <= 0 || date.trim().is_empty() {
+            return Err(super::super::routing::routed_error(
+                invalid_input("场地和日期不能为空"),
+                resolution,
+            ));
+        }
+        let trimmed_date = date.trim().to_owned();
+        let (resolution, result) = crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            crate::features::cgyy::get_hangzhou_day_info(
+                &mut self.runtime_for(resolution.mode),
+                venue_site_id,
+                &trimmed_date,
+            )
+            .await
+        );
         self.finish_routed(resolution, result)
     }
 
@@ -49,10 +57,11 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
             .await?;
         Self::log_cgyy_route(resolution, "hangzhou.captcha");
-        let mut runtime = self.runtime_for(resolution.mode);
-        let result = crate::features::cgyy::hangzhou_captcha(&mut runtime)
-            .await
-            .map_err(UbaaError::for_facade);
+        let (resolution, result) = crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            crate::features::cgyy::hangzhou_captcha(&mut self.runtime_for(resolution.mode)).await
+        );
         self.finish_routed(resolution, result)
     }
 
@@ -117,8 +126,15 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
             .await?;
         Self::log_cgyy_route(resolution, "hangzhou.orders.cancel.preflight");
-        let mut runtime = self.runtime_for(resolution.mode);
-        let result = crate::features::cgyy::hangzhou_preflight_cancel(&mut runtime, request).await;
+        let (resolution, result) = crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            crate::features::cgyy::hangzhou_preflight_cancel(
+                &mut self.runtime_for(resolution.mode),
+                request,
+            )
+            .await
+        );
         self.finish_routed(resolution, result)
     }
 

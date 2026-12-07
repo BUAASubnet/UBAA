@@ -1,6 +1,7 @@
 //! 单次扫码准备材料（协议必需柄之一），仅在 Core 内存中保留；全部 `&self` 并发不阻塞全局读取。
 use std::sync::atomic::Ordering;
 
+use super::super::types::Operation;
 use super::super::{
     RouteResolution, Routed, RoutedError, RoutedResult, SharedAccountGuard, UbaaClient,
 };
@@ -29,12 +30,15 @@ impl UbaaClient {
     /// 路线不可用、未认证或原生签名材料获取失败时返回错误。
     pub async fn prepare_signin_scan(&self) -> RoutedResult<PreparedSigninScan> {
         let resolution = self
-            .resolve_write_route(ReadonlyFeature::Signin, None)
+            .resolve_operation(Operation::Feature(ReadonlyFeature::Signin))
             .await?;
         let ibuaa = std::sync::Arc::clone(&self.auth_tree.ibuaa);
-        let mut runtime = self.runtime_for(resolution.mode);
-        let result = signin::prepare_scan_signin(&mut runtime, &ibuaa).await;
-        let authentication_generation = runtime.authentication_generation();
+        let (resolution, result) = crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            signin::prepare_scan_signin(&mut self.runtime_for(resolution.mode), &ibuaa).await
+        );
+        let authentication_generation = self.state_for(resolution.mode).authentication_generation();
         let material = self.finish_routed(resolution, result)?.data;
         let prepared = PreparedSigninScan {
             material,

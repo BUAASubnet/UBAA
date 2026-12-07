@@ -147,6 +147,13 @@ impl UbaaClient {
     }
     pub(super) async fn bhpan_ready_unlocked(&self) -> Result<SecretValue> {
         self.bhpan_scope().map_err(UbaaError::for_facade)?;
+        if !self.state_for(ConnectionMode::Direct).has_local_session()
+            && self.guard_latest_session_ownership().is_ok()
+        {
+            let observed_gen = self.auth_tree.l1_gate(ConnectionMode::Direct).current_gen();
+            let _ =
+                Box::pin(self.try_l1_reauth_for_read(ConnectionMode::Direct, observed_gen)).await;
+        }
         crate::features::require_session(&self.runtime_for(ConnectionMode::Direct))
             .map_err(UbaaError::for_facade)?;
         if let Some(token) = self.lock_bhpan().token.clone() {
@@ -157,8 +164,22 @@ impl UbaaClient {
             self.lock_bhpan().token = Some(token.clone());
             return Ok(token);
         }
+        let observed_gen = self.auth_tree.l1_gate(ConnectionMode::Direct).current_gen();
         let mut rt = self.runtime_for(ConnectionMode::Direct);
-        let token = auth::login(&mut rt).await.map_err(UbaaError::for_facade)?;
+        let first = Box::pin(auth::login(&mut rt)).await;
+        let token = if first.as_ref().is_err_and(|error| {
+            error.code == crate::error::ErrorCode::AuthenticationRequired
+                && !error.is_business_authentication()
+        }) && self.guard_latest_session_ownership().is_ok()
+            && Box::pin(self.try_l1_reauth_for_read(ConnectionMode::Direct, observed_gen)).await
+        {
+            let mut retry_rt = self.runtime_for(ConnectionMode::Direct);
+            Box::pin(auth::login(&mut retry_rt))
+                .await
+                .map_err(UbaaError::for_facade)?
+        } else {
+            first.map_err(UbaaError::for_facade)?
+        };
         self.lock_bhpan().token = Some(token.clone());
         self.bhpan_token.set(binding, token.clone());
         Ok(token)

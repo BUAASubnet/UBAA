@@ -290,6 +290,8 @@ pub(crate) async fn get_exam(
 async fn ensure_undergraduate_portal(runtime: &mut crate::runtime::ClientRuntime) -> Result<()> {
     use crate::session::business_cache::BusinessScope;
 
+    let owner = runtime.feature_state();
+    let _byxt_guard = owner.byxt_gate.lock().await;
     let scope = BusinessScope::Byxt;
     let before = runtime.business_cookies_for_rejection(scope);
     let mut response = probe_undergraduate_portal(runtime).await?;

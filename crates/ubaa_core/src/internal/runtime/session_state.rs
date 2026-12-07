@@ -138,6 +138,61 @@ impl RouteSessionState {
             .clone()
     }
 
+    pub(crate) fn seed_account_name_if_missing(&self, username: &str) {
+        let trimmed = username.trim();
+        if trimmed.is_empty() {
+            return;
+        }
+        let mut meta = self
+            .meta
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if meta.authenticated_at.is_some() && meta.account_name.is_none() {
+            meta.account_name = Some(trimmed.to_owned());
+        }
+    }
+
+    pub(crate) fn hydrate_business_sessions(&self, account: &str) {
+        let trimmed = account.trim();
+        if trimmed.is_empty() || !self.has_local_session() {
+            return;
+        }
+        let cache = self
+            .business_sessions
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let Some(cache) = cache else {
+            return;
+        };
+        let Ok(now) = super::now_seconds_at(self.now()) else {
+            return;
+        };
+        let (_, seeds) = cache.seeds(trimmed, self.mode, now);
+        let mut jar = self
+            .transport_hub
+            .jar_for(self.mode)
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (scope, seed) in crate::session::business_cache::BusinessScope::ALL
+            .into_iter()
+            .zip(seeds)
+        {
+            if let Some(material) = seed.material.as_ref()
+                && super::readonly::business_material(&jar, &self.feature_state, self.mode, scope)
+                    .is_none()
+            {
+                let _ = super::readonly::apply_business_seed(
+                    &mut jar,
+                    &self.feature_state,
+                    self.mode,
+                    scope,
+                    Some(material),
+                );
+            }
+        }
+    }
+
     #[must_use]
     pub(crate) fn current_session_revision(&self) -> u64 {
         self.session_revision.load(Ordering::Acquire)
