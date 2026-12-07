@@ -102,8 +102,13 @@ extension _BhpanContent on _BhpanViewState {
         onRefresh: _refresh,
         child: RefreshViewport(child: _errorPanel(error)),
       );
-    // 首次进入目录只留空白，进度显示在标题栏右上角。
-    if (_page == null) return const LoadingPlaceholder();
+    // 外层已按宽屏补齐 (pagePadding - 16)，这里只留 16 水平边距以对齐全站页面边线。
+    if (_page == null) {
+      return const Padding(
+        padding: EdgeInsets.fromLTRB(16, 8, 16, 16),
+        child: LoadingPlaceholder(compact: true),
+      );
+    }
     if (items.isEmpty)
       return PullToRefresh(
         onRefresh: _refresh,

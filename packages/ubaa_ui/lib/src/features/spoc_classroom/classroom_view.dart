@@ -3,6 +3,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../common/state_panel.dart' show UiStatePanel;
 import '../../common/tag.dart' show UiTag, UiTagTone;
+import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../theme.dart' show UbaaTheme;
 import '../coursework/spoc_classroom_access.dart' show SpocClassroomAccess;
@@ -90,7 +91,7 @@ class _ClassroomViewState extends State<ClassroomView> {
   Widget _body(ThemeData theme) {
     final catalog = _catalog;
     if (_loading && catalog == null) {
-      return const Center(child: CircularProgressIndicator());
+      return const LoadingPlaceholder();
     }
     if (_error != null && catalog == null) {
       final error = _error is UiError ? _error as UiError : null;

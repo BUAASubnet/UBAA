@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../common/state_panel.dart' show UiInlineRetry, UiStatePanel;
+import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../theme.dart' show UbaaTheme;
 import '../coursework/course_files_view.dart' show CourseFilesView;
@@ -79,7 +80,7 @@ class _CourseFilesTabState extends State<CourseFilesTab>
   Widget build(BuildContext context) {
     super.build(context);
     final roots = _roots;
-    if (roots == null) return const Center(child: CircularProgressIndicator());
+    if (roots == null) return const LoadingPlaceholder();
     bool unavailable(Object? e) =>
         e is UiError && e.code == UbaaErrorCode.businessUnavailable;
     // 只有一个课程时不预读（items 与 error 都为空），交给课件页自己加载。

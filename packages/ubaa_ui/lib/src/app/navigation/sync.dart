@@ -30,9 +30,8 @@ SyncActivity _snapshotActivity(FeatureSnapshot? snapshot, bool pulling) {
       snapshot?.overview != null ||
       snapshot?.updatedAt != null ||
       snapshot?.evidence != null;
-  return hasData
-      ? SyncActivity.silentRevalidating
-      : SyncActivity.initialLoading;
+  // 首次无缓存加载时正文已展示线性加载条，标题栏不再重复转圈。
+  return hasData ? SyncActivity.silentRevalidating : SyncActivity.idle;
 }
 
 SyncActivity _homeEffectiveActivity(
@@ -41,11 +40,13 @@ SyncActivity _homeEffectiveActivity(
   bool pulling,
 ) {
   if (pulling || (home?.offline ?? false)) return SyncActivity.idle;
-  if (rawActivity != null) return rawActivity;
+  if (rawActivity != null) {
+    return rawActivity == SyncActivity.initialLoading
+        ? SyncActivity.idle
+        : rawActivity;
+  }
   if (home == null || !home.busy) return SyncActivity.idle;
-  return home.projected
-      ? SyncActivity.silentRevalidating
-      : SyncActivity.initialLoading;
+  return home.projected ? SyncActivity.silentRevalidating : SyncActivity.idle;
 }
 
 Widget shellSyncStatus(

@@ -225,12 +225,12 @@ class _HangzhouSliderCaptchaState extends State<_HangzhouSliderCaptcha> {
         );
         _loading = false;
       });
-    } on Object {
+    } on Object catch (error) {
       if (!mounted || generation != _generation) return;
       setState(() {
         _loaded = null;
         _loading = false;
-        _error = '验证码加载失败';
+        _error = error is UiError ? error.message : '验证码加载失败';
       });
     }
   }

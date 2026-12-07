@@ -308,26 +308,19 @@ class CgyyReservationFlowState extends State<CgyyReservationFlow> {
                   icon: Icons.meeting_room_outlined,
                   title: widget.hangzhouVenue ? '当前暂无可预约时段' : '当前暂无研讨室时段',
                 )
+              : !_readyAfterTransition &&
+                    UiSecondaryRouteLayer.isRouteEnteringOf(context)
+              ? const LoadingPlaceholder()
               : Padding(
                   padding: UbaaTheme.pageInsets(context, top: 0, bottom: 0),
-                  child:
-                      !_readyAfterTransition &&
-                          UiSecondaryRouteLayer.isRouteEnteringOf(context)
-                      ? const LoadingPlaceholder()
-                      : Builder(
-                          builder: (context) {
-                            _readyAfterTransition = true;
-                            return RepaintBoundary(
-                              child: _table(
-                                context,
-                                view,
-                                day,
-                                dayIndex!,
-                                actions,
-                              ),
-                            );
-                          },
-                        ),
+                  child: Builder(
+                    builder: (context) {
+                      _readyAfterTransition = true;
+                      return RepaintBoundary(
+                        child: _table(context, view, day, dayIndex!, actions),
+                      );
+                    },
+                  ),
                 ),
         ),
         if (_selected.isNotEmpty) _selectionBar(context, actions),

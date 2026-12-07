@@ -4,10 +4,14 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
+import '../../common/chip_strip.dart' show UiChipStrip;
+import '../../common/error_card.dart' show uiErrorDetailsAction;
+import '../../shared/refresh.dart' show PullToRefresh, RefreshViewport;
+import '../../common/state_panel.dart' show UiStatePanel;
 import '../../shared/create_button.dart';
 import '../../shared/feedback.dart';
-import '../../common/error_card.dart' show uiErrorDetailsAction;
 import '../../shared/loading.dart' show LoadingPlaceholder;
+import '../../shared/sync_status.dart' show uiIsTouchPlatform;
 import '../../shared/file_list/file_action_sheet.dart';
 import '../../shared/file_list/file_tile.dart';
 import '../../shared/file_list/selection_bar.dart';
@@ -63,13 +67,15 @@ class _CloudPrintViewState extends State<CloudPrintView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: UbaaTheme.pageInsets(context, top: 8, bottom: 8),
+          padding: UbaaTheme.pageInsets(context, top: 8, bottom: 4),
           child: Wrap(
-            spacing: 8,
+            spacing: 6,
             runSpacing: 4,
             children: [
               for (final section in _Section.values)
                 ChoiceChip(
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   label: Text(section.label),
                   selected: _section == section,
                   onSelected: _busy
@@ -149,6 +155,11 @@ class _Load<T> extends StatelessWidget {
       }
       return AnimatedSwitcher(
         duration: const Duration(milliseconds: 200),
+        layoutBuilder: (currentChild, previousChildren) => Stack(
+          alignment: Alignment.topCenter,
+          fit: StackFit.passthrough,
+          children: [...previousChildren, ?currentChild],
+        ),
         child: child,
       );
     },

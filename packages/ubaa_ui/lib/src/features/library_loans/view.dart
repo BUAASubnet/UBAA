@@ -7,6 +7,7 @@ import 'package:ubaa_ui/src/common/tag.dart';
 import 'package:ubaa_ui/src/shared/feedback.dart';
 import 'package:ubaa_ui/src/shared/loading.dart';
 import 'package:ubaa_ui/src/shared/refresh.dart';
+import 'package:ubaa_ui/src/shared/sync_status.dart' show uiIsTouchPlatform;
 import 'package:ubaa_ui/src/shared/text.dart' show uiNonBlank;
 import 'package:ubaa_ui/src/shared/when.dart' show uiShortDateTime;
 import 'package:ubaa_ui/src/theme.dart';
@@ -227,11 +228,12 @@ class _Header extends StatelessWidget {
               ),
             ),
           ),
-          IconButton(
-            tooltip: '刷新',
-            onPressed: loading ? null : onRefresh,
-            icon: loading ? const LoadingGlyph() : const Icon(Icons.refresh),
-          ),
+          if (!uiIsTouchPlatform(context))
+            IconButton(
+              tooltip: '刷新',
+              onPressed: loading ? null : onRefresh,
+              icon: loading ? const LoadingGlyph() : const Icon(Icons.refresh),
+            ),
         ],
       ),
     );

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../../common/state_panel.dart' show UiInlineRetry, UiStatePanel;
+import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../shared/text.dart' show uiNonBlank;
 import '../../theme.dart' show UbaaTheme;
 import '../coursework/spoc_classroom_access.dart' show SpocClassroomAccess;
@@ -72,7 +73,7 @@ class _CourseClassroomTabState extends State<CourseClassroomTab>
   Widget build(BuildContext context) {
     super.build(context);
     final reads = _reads;
-    if (reads == null) return const Center(child: CircularProgressIndicator());
+    if (reads == null) return const LoadingPlaceholder();
     // 两个 SPOC 课程可能签到同一个智学北航课堂，按课堂去重。
     final seen = <String>{};
     final ok = [

@@ -4,6 +4,7 @@ import 'package:ubaa_ui/src/theme.dart';
 import '../../common/state_panel.dart' show UiStatePanel;
 import '../../shared/dialogs/sheet.dart' show showUiSheet, UiSheetBody;
 import '../../shared/feedback.dart' show UbaaFeedback, UbaaFeedbackKind;
+import '../../shared/loading.dart' show LoadingPlaceholder;
 import '../../shared/text.dart' show uiNonBlank;
 import 'spoc_files_access.dart';
 
@@ -40,6 +41,7 @@ class _CourseFilesViewState extends State<CourseFilesView> {
   List<SpocCourseFile>? _items;
   Object? _error;
   var _loading = false;
+  var _pulling = false;
   var _coursesLoading = false;
   String? _downloadingId;
   int _generation = 0;
@@ -201,7 +203,7 @@ class _CourseFilesViewState extends State<CourseFilesView> {
     final items = _items ?? const <SpocCourseFile>[];
     final showFiles =
         !_coursesLoading &&
-        !_loading &&
+        (!_loading || _pulling) &&
         _error == null &&
         _courseId != null &&
         items.isNotEmpty;
@@ -220,7 +222,17 @@ class _CourseFilesViewState extends State<CourseFilesView> {
             physics: physics,
           );
     if (widget.embedded) {
-      return RefreshIndicator(onRefresh: _loadFiles, child: list);
+      return RefreshIndicator(
+        onRefresh: () async {
+          _pulling = true;
+          try {
+            await _loadFiles();
+          } finally {
+            _pulling = false;
+          }
+        },
+        child: list,
+      );
     }
     return Scaffold(
       appBar: AppBar(
@@ -365,10 +377,7 @@ class _CourseFilesViewState extends State<CourseFilesView> {
     children: [
       if (hasHeader) _topSection(theme, colors),
       if (_coursesLoading || _loading)
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: 48),
-          child: Center(child: CircularProgressIndicator()),
-        )
+        const LoadingPlaceholder(compact: true)
       else if (_error != null)
         _errorPanel()
       else if (_courseId == null)
