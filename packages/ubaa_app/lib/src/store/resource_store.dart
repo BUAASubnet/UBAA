@@ -171,12 +171,20 @@ final class ResourceStore {
   ResourceSlot<dynamic> _createCoreSlot(CoreSlotId id) =>
       createCoreResourceSlot(id);
 
-  /// 获取或创建引用计数动态槽位；若处于 60s 回收倒计时则立即取消回收。
+  /// 获取或创建引用计数动态槽位；无监听器访问也会挂上 60s 回收计时器，避免内存泄漏。
   ResourceSlot<T> dynamicSlot<T>(DynamicResourceKey key) {
     final existing = _dynamicSlots[key];
     if (existing != null) {
-      existing.evictionTimer?.cancel();
-      existing.evictionTimer = null;
+      if (existing.slot.listenerCount > 0) {
+        existing.evictionTimer?.cancel();
+        existing.evictionTimer = null;
+      } else {
+        existing.evictionTimer?.cancel();
+        existing.evictionTimer = Timer(
+          _dynamicEvictionDuration,
+          () => _evictDynamicSlot(key),
+        );
+      }
       return existing.slot as ResourceSlot<T>;
     }
     late final _DynamicSlotEntry entry;
@@ -198,6 +206,10 @@ final class ResourceStore {
       },
     );
     entry = _DynamicSlotEntry(slot);
+    entry.evictionTimer = Timer(
+      _dynamicEvictionDuration,
+      () => _evictDynamicSlot(key),
+    );
     _dynamicSlots[key] = entry;
     return slot;
   }
@@ -229,16 +241,33 @@ final class ResourceStore {
     final at = snapshot.fetchedAt ?? _now();
     _lastSeenMutationSeq = snapshot.mutationSeq;
     _accountEpoch = snapshot.accountEpoch;
-    scheduleToday.seed(snapshot.todaySchedule, updatedAt: at, stale: true);
+    if (snapshot.todaySchedule case final today?) {
+      scheduleToday.seed(
+        today,
+        updatedAt: at,
+        stale: true,
+        preserveNewer: true,
+      );
+    }
     if (snapshot.weekSchedule case final week?) {
-      scheduleWeek.seed(week, updatedAt: at, stale: true);
+      scheduleWeek.seed(week, updatedAt: at, stale: true, preserveNewer: true);
     }
     homeTodos.seed(snapshot.homeTodos, updatedAt: _now(), stale: false);
     if (snapshot.effectiveProfile case final profile?) {
-      campusProfile.seed(profile, updatedAt: at, stale: true);
+      campusProfile.seed(
+        profile,
+        updatedAt: at,
+        stale: true,
+        preserveNewer: true,
+      );
     }
     if (snapshot.campusProfile case final identity?) {
-      portalIdentity.seed(identity, updatedAt: identity.fetchedAt, stale: true);
+      portalIdentity.seed(
+        identity,
+        updatedAt: identity.fetchedAt,
+        stale: true,
+        preserveNewer: true,
+      );
     }
   }
 
@@ -249,9 +278,17 @@ final class ResourceStore {
     final epoch = _sessionGeneration;
     await reloadSqliteBackedFromLocalCache(_homeLocalHydrationSlots, true);
     if (_disposed || epoch != _sessionGeneration) return;
+    final preferSilentDaily = _lastSeenMutationSeq > 0;
     await Future.wait<void>([
-      for (final id in _homeStartupSlots)
-        refreshCoreSlot(id, userInitiated: false, forceRefresh: false),
+      for (final id in _scopedHomeStartupSlots())
+        refreshCoreSlot(
+          id,
+          userInitiated: false,
+          forceRefresh: false,
+          preferSilentWhenEmpty:
+              preferSilentDaily &&
+              (id == CoreSlotId.signinToday || id == CoreSlotId.ygdk),
+        ),
     ]);
     if (_disposed || epoch != _sessionGeneration) return;
     await _recomputeHomeTodos(client, epoch, forceMarkFresh: true);
@@ -388,10 +425,10 @@ final class ResourceStore {
     final affected = _coreSlotsForResource(resource);
     await reloadSqliteBackedFromLocalCache(affected);
     if (_disposed || epoch != _sessionGeneration) return;
-    // 若关联动态槽位当前有活跃订阅者，也标记过期并静默重验。
+    // 关联动态槽位：活跃订阅者立即静默重验，60s 保活中的非活跃槽位标脏以防切回命中旧缓存。
     for (final entry in _dynamicSlots.entries.toList()) {
-      if (_matchesDynamicResource(entry.key, resource) &&
-          entry.value.slot.isVisible) {
+      if (!_matchesDynamicResource(entry.key, resource)) continue;
+      if (entry.value.slot.isVisible) {
         unawaited(
           _loadDynamicEntry(
             entry.key,
@@ -400,14 +437,29 @@ final class ResourceStore {
             forceRefresh: true,
           ),
         );
+      } else {
+        entry.value.slot.markStale();
       }
     }
+  }
+
+  List<CoreSlotId> _scopedHomeStartupSlots() {
+    final isGraduate = _accountScope.academic == StudentKind.graduate;
+    final isHangzhou = _accountScope.effectiveCampus == CampusArea.hangzhou;
+    return <CoreSlotId>[
+      for (final id in _homeStartupSlots)
+        if (!((isGraduate &&
+                (id == CoreSlotId.ygdk || id == CoreSlotId.bykcChosen)) ||
+            (isHangzhou && id == CoreSlotId.cgyyOrders)))
+          id,
+    ];
   }
 
   Future<void> refreshCoreSlot(
     CoreSlotId id, {
     bool userInitiated = true,
     bool forceRefresh = true,
+    bool preferSilentWhenEmpty = false,
   }) async {
     final client = _client;
     if (_disposed || client == null) return;
@@ -433,6 +485,7 @@ final class ResourceStore {
       client,
       userInitiated: userInitiated,
       forceRefresh: forceRefresh,
+      preferSilentWhenEmpty: preferSilentWhenEmpty,
     );
     if (_disposed || epoch != _sessionGeneration) return;
     if (_homeTodoSourceSlots.contains(id) &&
@@ -475,6 +528,7 @@ final class ResourceStore {
     BridgeSessionClient client, {
     required bool userInitiated,
     required bool forceRefresh,
+    bool preferSilentWhenEmpty = false,
   }) async {
     Future<void> loadTyped<T>() => (slot as ResourceSlot<T>).load(
       fetcher: (cancel) async =>
@@ -487,6 +541,7 @@ final class ResourceStore {
       userInitiated: userInitiated,
       now: _now,
       forceRefresh: forceRefresh,
+      preferSilentWhenEmpty: preferSilentWhenEmpty,
     );
 
     if (slot is ResourceSlot<FeatureResult>) {
@@ -613,15 +668,20 @@ final class ResourceStore {
   void _seedDynamicSlot(ResourceSlot<dynamic> slot, Object data) {
     final at = _now();
     if (slot is ResourceSlot<FeatureResult> && data is FeatureResult) {
-      slot.seed(data, updatedAt: data.evidence?.fetchedAt ?? at, stale: true);
+      slot.seed(
+        data,
+        updatedAt: data.evidence?.fetchedAt ?? at,
+        stale: true,
+        preserveNewer: true,
+      );
     } else if (slot is ResourceSlot<BhpanPage> && data is BhpanPage) {
-      slot.seed(data, updatedAt: at, stale: true);
+      slot.seed(data, updatedAt: at, stale: true, preserveNewer: true);
     } else if (slot is ResourceSlot<List<LibraryLoan>> &&
         data is List<LibraryLoan>) {
-      slot.seed(data, updatedAt: at, stale: true);
+      slot.seed(data, updatedAt: at, stale: true, preserveNewer: true);
     } else if (slot is ResourceSlot<List<PrintDocument>> &&
         data is List<PrintDocument>) {
-      slot.seed(data, updatedAt: at, stale: true);
+      slot.seed(data, updatedAt: at, stale: true, preserveNewer: true);
     }
   }
 
@@ -632,12 +692,12 @@ final class ResourceStore {
     await _recomputeHomeTodos(client, _sessionGeneration);
   }
 
-  /// 写操作完成后按资源域就地重刷活跃的动态槽位（如 CGYY / 杭州研讨室）。
+  /// 写操作完成后按资源域就地重刷活跃的动态槽位，并将保活中的非活跃槽位标脏。
   void invalidateDynamicMatching(String resource) {
     if (_disposed) return;
     for (final entry in _dynamicSlots.entries.toList()) {
-      if (_matchesDynamicResource(entry.key, resource) &&
-          entry.value.slot.isVisible) {
+      if (!_matchesDynamicResource(entry.key, resource)) continue;
+      if (entry.value.slot.isVisible) {
         unawaited(
           _loadDynamicEntry(
             entry.key,
@@ -646,6 +706,8 @@ final class ResourceStore {
             forceRefresh: true,
           ),
         );
+      } else {
+        entry.value.slot.markStale();
       }
     }
   }

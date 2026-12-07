@@ -51,6 +51,7 @@ class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
     final pick = widget.pickFile;
     final start = widget.onSubmit;
     if (action == null || pick == null || start == null || _busy) return;
+    setState(() => _busy = true);
     SpocSubmitFile? file;
     try {
       try {
@@ -69,13 +70,10 @@ class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
         action: '确认提交',
       );
       if (!confirmed || !mounted) return;
-      setState(() => _busy = true);
       try {
         await start(SpocSubmitInput(action: action, file: file));
       } on Object catch (error) {
         if (mounted) _fail(error);
-      } finally {
-        if (mounted) setState(() => _busy = false);
       }
     } finally {
       final release = file?.release;
@@ -84,6 +82,7 @@ class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
           await release();
         } on Object {}
       }
+      if (mounted) setState(() => _busy = false);
     }
   }
 
@@ -99,14 +98,12 @@ class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
   }
 
   void _fail(Object error) {
-    // 写入流程本身会展示结果与失败提示；这里只保证界面不残留进行中状态。
+    // 写入流程本身会展示结果与失败提示；这里保证界面不残留进行中状态，并兜底非 UiError 异常。
     setState(() => _busy = false);
-    if (error is UiError) {
-      // 选择文件失败没有进入写入流程，需要就地提示。
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text(error.message)));
-    }
+    final message = error is UiError ? error.message : '提交失败，请稍后重试';
+    ScaffoldMessenger.maybeOf(
+      context,
+    )?.showSnackBar(SnackBar(content: Text(message)));
   }
 
   @override

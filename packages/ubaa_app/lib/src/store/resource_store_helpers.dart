@@ -90,48 +90,56 @@ void applyTypedCoreSlotData(
         data as List<HomeTodo>,
         updatedAt: at,
         stale: stale,
+        preserveNewer: true,
       );
     case CoreSlotId.courseHub:
       (slot as ResourceSlot<CourseHubSnapshot>).seed(
         data as CourseHubSnapshot,
         updatedAt: at,
         stale: stale,
+        preserveNewer: true,
       );
     case CoreSlotId.campusProfile:
       (slot as ResourceSlot<UserSummary>).seed(
         data as UserSummary,
         updatedAt: at,
         stale: stale,
+        preserveNewer: true,
       );
     case CoreSlotId.portalIdentity:
       (slot as ResourceSlot<PortalIdentity>).seed(
         data as PortalIdentity,
         updatedAt: at,
         stale: stale,
+        preserveNewer: true,
       );
     case CoreSlotId.campusMetrics:
       (slot as ResourceSlot<CampusMetrics>).seed(
         data as CampusMetrics,
         updatedAt: at,
         stale: stale,
+        preserveNewer: true,
       );
     case CoreSlotId.networkUsage:
       (slot as ResourceSlot<NetworkUsage>).seed(
         data as NetworkUsage,
         updatedAt: at,
         stale: stale,
+        preserveNewer: true,
       );
     case CoreSlotId.spocCourses:
       (slot as ResourceSlot<List<SpocCourse>>).seed(
         data as List<SpocCourse>,
         updatedAt: at,
         stale: stale,
+        preserveNewer: true,
       );
     case CoreSlotId.importedSchedule:
       (slot as ResourceSlot<List<CourseHubWeek>>).seed(
         data as List<CourseHubWeek>,
         updatedAt: at,
         stale: stale,
+        preserveNewer: true,
       );
     case CoreSlotId.scheduleToday:
     case CoreSlotId.scheduleWeek:
@@ -151,6 +159,7 @@ void applyTypedCoreSlotData(
         data as FeatureResult,
         updatedAt: at,
         stale: stale,
+        preserveNewer: true,
       );
   }
 }

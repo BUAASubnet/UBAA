@@ -17,6 +17,7 @@ import 'support/mapping.dart';
 Future<Object?> fetchLiveDynamicSlot(
   BridgeClient client,
   DynamicResourceKey key, {
+  bool forceRefresh = false,
   RequestCancellation? cancellation,
 }) {
   switch (key) {
@@ -50,7 +51,7 @@ Future<Object?> fetchLiveDynamicSlot(
     case JudgeSummariesKey():
     case JudgeDetailKey():
     case YgdkRecordsKey():
-      return _fetchDynamicStudy(client, key);
+      return _fetchDynamicStudy(client, key, forceRefresh: forceRefresh);
   }
 }
 
@@ -398,8 +399,9 @@ Future<FeatureResult> _fetchDynamicClassrooms(
 
 Future<Object?> _fetchDynamicStudy(
   BridgeClient client,
-  DynamicResourceKey key,
-) async {
+  DynamicResourceKey key, {
+  bool forceRefresh = false,
+}) async {
   switch (key) {
     case ClassroomsKey():
       return _fetchDynamicClassrooms(client, key);
@@ -447,7 +449,7 @@ Future<Object?> _fetchDynamicStudy(
     case JudgeSummariesKey():
       final r = await client.scanJudge(
         includeExpired: key.includeExpired,
-        forceRefresh: false,
+        forceRefresh: forceRefresh,
       );
       final details = bridgeJudgeSummaryDetails(
         r.data,

@@ -837,6 +837,18 @@ final class HostFeatureAccess {
     enabled: true,
     onBhpanWrite: (mutation) =>
         _guardWrite(() => _session.bhpanWrite(mutation)),
+    onWriteCompleted: (operation, query) async {
+      final feature = operation.feature;
+      if (feature == null) return;
+      if (query != null) {
+        await _bindings.onFeatureQuery(
+          feature,
+          query.copyWith(fullRefresh: true),
+        );
+      } else {
+        await _bindings.onRetryFeature(feature);
+      }
+    },
   );
 
   ShellFileInputs get shellFiles {

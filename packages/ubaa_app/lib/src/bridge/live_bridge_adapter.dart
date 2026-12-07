@@ -17,6 +17,7 @@ import 'features/spoc/files.dart';
 import 'home/agenda_projection.dart';
 import 'live_bridge_dynamic_local.dart';
 import 'live_bridge_dynamic_reads.dart';
+import 'live_bridge_interactive_login.dart';
 import 'live_bridge_mappers.dart';
 import 'live_bridge_reads.dart';
 import 'live_bridge_writes.dart';
@@ -91,7 +92,8 @@ final class LiveBridgeAdapter implements BridgeAdapter {
   }
 }
 
-final class LiveBridgeSessionClient implements BridgeSessionClient {
+final class LiveBridgeSessionClient
+    implements BridgeSessionClient, InteractiveLoginSessionClient {
   LiveBridgeSessionClient(
     this._client, {
     required this.configDir,
@@ -357,6 +359,41 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
   }
 
   @override
+  Future<InteractiveLoginAttempt> startInteractiveLogin(
+    String username,
+    String password,
+  ) => startLiveInteractiveLogin(_client, username, password);
+
+  @override
+  Future<InteractiveLoginAttempt> submitInteractiveCaptcha(
+    InteractiveLoginAttempt current, {
+    required String username,
+    required String password,
+    required Map<ConnectionMode, String> answers,
+  }) => submitLiveInteractiveCaptcha(
+    _client,
+    current,
+    username: username,
+    password: password,
+    answers: answers,
+  );
+
+  @override
+  Future<InteractiveLoginAttempt> refreshInteractiveCaptcha(
+    InteractiveLoginAttempt current,
+    ConnectionMode route,
+  ) => refreshLiveInteractiveCaptcha(_client, current, route);
+
+  @override
+  Future<BridgeLoginOutcome> completeInteractiveLogin(
+    InteractiveLoginAttempt current,
+  ) => completeLiveInteractiveLogin(_client, current);
+
+  @override
+  void cancelInteractiveLogin(InteractiveLoginAttempt? current) =>
+      cancelLiveInteractiveLogin(_client, current);
+
+  @override
   Future<Object?> fetchDynamicSlot(
     DynamicResourceKey key, {
     bool forceRefresh = false,
@@ -366,6 +403,7 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
       return await fetchLiveDynamicSlot(
         _client,
         key,
+        forceRefresh: forceRefresh,
         cancellation: cancellation,
       );
     } on Object catch (error, stack) {
@@ -650,7 +688,12 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
         throw BackendException(UbaaErrorCode.invalidInput);
       }
       final name = bridgeNonBlank(request.name) ?? source.name;
-      return bhpanUpload(parent: request.target, path: source.path, name: name);
+      return bhpanUpload(
+        parent: request.target,
+        path: source.path,
+        name: name,
+        transfer: request.transfer,
+      );
     }
     try {
       final receipt = await _client.bhpanWrite(request: mapBhpanWrite(request));
@@ -665,20 +708,27 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
     required String parent,
     required String path,
     required String name,
+    BhpanTransferTask? transfer,
   }) async {
-    final transfer = BridgeBhpanTransfer();
+    final existing =
+        transfer is LiveBhpanTransferTask && identical(transfer.client, _client)
+        ? transfer.control
+        : null;
+    final owned = existing ?? BridgeBhpanTransfer();
     try {
       final receipt = await _client.bhpanUpload(
         parent: parent,
         path: path,
         name: name,
-        transfer: transfer,
+        transfer: owned,
       );
       return mapBhpanReceiptResult(receipt);
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     } finally {
-      transfer.dispose();
+      if (existing == null) {
+        owned.dispose();
+      }
     }
   }
 

@@ -37,16 +37,18 @@ BootstrapData mapBootstrapSnapshot(
   final todayDetails = <FeatureDetail>[
     for (final item in snapshot.todaySchedule) bridgeTodayDetail(item),
   ];
-  final todayResult = todayDetails.isEmpty
-      ? FeatureResult.empty(
-          evidence: DataEvidence(
-            origin: DataOrigin.persisted,
-            fetchedAt: now,
-            complete: true,
-            savedForOffline: true,
-            accountId: accountId,
-          ),
-        )
+  final FeatureResult? todayResult = todayDetails.isEmpty
+      ? (snapshot.mutationSeq.toInt() == 0
+            ? null
+            : FeatureResult.empty(
+                evidence: DataEvidence(
+                  origin: DataOrigin.persisted,
+                  fetchedAt: now,
+                  complete: true,
+                  savedForOffline: true,
+                  accountId: accountId,
+                ),
+              ))
       : FeatureResult.success(
           summary: '${todayDetails.length}门今日课程',
           details: todayDetails,

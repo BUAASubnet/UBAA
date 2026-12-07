@@ -20,8 +20,8 @@ final class AccountSessionScope {
   final LocalAccount account;
   final BridgeSessionClient client;
   final ResourceStore store;
-  final bool autoLoginAllowed;
-  final LocalAccountSnapshot? sharedSnapshot;
+  bool autoLoginAllowed;
+  LocalAccountSnapshot? sharedSnapshot;
 
   StreamSubscription<AppBridgeEvent>? eventSubscription;
   bool _disposed = false;

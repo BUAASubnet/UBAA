@@ -89,9 +89,14 @@ final class LiveAgendaBackend
     _syncHandle?.dispose();
     _syncHandle = null;
     final handle = _handle;
-    handle?.dispose();
     _handle = null;
     _account = null;
+    if (handle != null) {
+      try {
+        await handle.deactivate();
+      } on Object {}
+      handle.dispose();
+    }
   }
 
   @override
@@ -164,6 +169,7 @@ final class LiveAgendaBackend
       } finally {
         polling = false;
         pollTimer?.cancel();
+        scope?.dispose();
       }
     });
   }

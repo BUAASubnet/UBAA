@@ -10,6 +10,7 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 final class HostLoginPresenter {
   HostLoginPresenter({
     required AppSession session,
+    required GlobalKey<NavigatorState> navigatorKey,
     required bool credentialPersistenceAvailable,
     CredentialVault? credentialVault,
     required bool Function() isDisposed,
@@ -19,6 +20,7 @@ final class HostLoginPresenter {
     required bool Function() appServiceAvailable,
     required String Function() readDiagnostics,
   }) : _session = session,
+       _navigatorKey = navigatorKey,
        _credentialPersistenceAvailable = credentialPersistenceAvailable,
        _credentialVault = credentialVault,
        _isDisposed = isDisposed,
@@ -29,9 +31,11 @@ final class HostLoginPresenter {
        _readDiagnostics = readDiagnostics,
        _lastPhase = session.phase.value {
     _session.phase.addListener(_handlePhaseChange);
+    _session.loginVerification.addListener(_syncCaptchaDialog);
   }
 
   final AppSession _session;
+  final GlobalKey<NavigatorState> _navigatorKey;
   final bool _credentialPersistenceAvailable;
   final CredentialVault? _credentialVault;
   final bool Function() _isDisposed;
@@ -48,6 +52,9 @@ final class HostLoginPresenter {
   String _captcha = '';
   bool _rememberPassword = false;
   bool _autoLogin = false;
+  bool _inPlaceLoading = false;
+  bool _captchaDialogOpen = false;
+  VoidCallback? _pendingInPlaceClose;
 
   void _bumpForm() => _formRevision.value++;
 
@@ -107,11 +114,85 @@ final class HostLoginPresenter {
     _bumpForm();
   }
 
-  Widget buildLoginView({VoidCallback? onAuthenticated}) => ListenableBuilder(
+  void _syncCaptchaDialog() {
+    if (_isDisposed() || _captchaDialogOpen) return;
+    final verification = _session.loginVerification.value;
+    if (verification == null || !verification.hasCaptcha) return;
+    final context = _navigatorKey.currentContext;
+    if (context == null || !context.mounted) return;
+    _captchaDialogOpen = true;
+    unawaited(
+      showDialog<void>(
+        context: context,
+        barrierDismissible: false,
+        builder: (dialogContext) => ListenableBuilder(
+          listenable: Listenable.merge([
+            _session.loginVerification,
+            _session.phase,
+            _formRevision,
+          ]),
+          builder: (_, _) {
+            final current = _session.loginVerification.value;
+            final route = current?.routes
+                .where(
+                  (r) =>
+                      r.status == LoginRouteVerificationStatus.captchaRequired,
+                )
+                .firstOrNull;
+            if (route == null) {
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                if (dialogContext.mounted) {
+                  Navigator.of(dialogContext).pop();
+                }
+              });
+              return const SizedBox.shrink();
+            }
+            return UbaaCaptchaDialog(
+              verification: route,
+              isLoading:
+                  _inPlaceLoading || _session.phase.value == AppPhase.loggingIn,
+              onAnswerChanged: (value) =>
+                  _session.setLoginCaptchaAnswer(route.route, value),
+              onRefresh: () =>
+                  unawaited(_session.refreshLoginCaptcha(route.route)),
+              onSubmit: () => unawaited(() async {
+                try {
+                  await _session.submitLoginCaptcha();
+                  if (!_isDisposed() &&
+                      _session.loginVerification.value == null &&
+                      _session.error.value == null &&
+                      _session.phase.value == AppPhase.home) {
+                    _pendingInPlaceClose?.call();
+                  }
+                } on Object {
+                  // 错误已记录于 session.error 或验证码路由状态中。
+                }
+              }()),
+              onCancel: () {
+                _session.cancelLoginCaptcha();
+                if (dialogContext.mounted) Navigator.of(dialogContext).pop();
+              },
+            );
+          },
+        ),
+      ).whenComplete(() {
+        _captchaDialogOpen = false;
+        if (!_isDisposed() && _session.loginVerification.value != null) {
+          _session.cancelLoginCaptcha();
+        }
+      }),
+    );
+  }
+
+  Widget buildLoginView({
+    bool inPlace = false,
+    VoidCallback? onAuthenticated,
+  }) => ListenableBuilder(
     listenable: Listenable.merge([
       _formRevision,
       _session.phase,
       _session.error,
+      _session.loginVerification,
     ]),
     builder: (context, _) => UbaaLoginView(
       username: _username,
@@ -120,11 +201,15 @@ final class HostLoginPresenter {
       rememberPassword: _rememberPassword,
       autoLogin: _autoLogin,
       error: _session.error.value,
+      verification: _session.loginVerification.value,
       onOpenAppLink: _openAppLink,
       onReadDiagnostics: _readDiagnostics,
-      isLoading: _session.phase.value == AppPhase.loggingIn,
+      isLoading: inPlace
+          ? _inPlaceLoading
+          : _session.phase.value == AppPhase.loggingIn,
       credentialPersistenceAvailable: _credentialPersistenceAvailable,
       onUsernameChanged: (value) {
+        if (inPlace) return;
         _username = value;
         _bumpForm();
       },
@@ -150,16 +235,37 @@ final class HostLoginPresenter {
       onAcceptPrivacy: _acceptPrivacy,
       appServiceAvailable: _appServiceAvailable(),
       onSubmit: () => unawaited(() async {
+        final input = LoginInput(
+          username: _username,
+          password: _password,
+          rememberPassword: _rememberPassword,
+          autoLogin: _autoLogin,
+        );
+        if (inPlace) {
+          _inPlaceLoading = true;
+          _bumpForm();
+          try {
+            await _session.reauthenticateInPlace(input);
+            if (!_isDisposed() &&
+                _session.loginVerification.value == null &&
+                _session.error.value == null) {
+              onAuthenticated?.call();
+            }
+          } on Object {
+            // 原地重认证失败留在表单，绝不踢回登录页或清空缓存。
+          } finally {
+            if (!_isDisposed()) {
+              _inPlaceLoading = false;
+              _bumpForm();
+            }
+          }
+          return;
+        }
         try {
-          await _session.login(
-            LoginInput(
-              username: _username,
-              password: _password,
-              rememberPassword: _rememberPassword,
-              autoLogin: _autoLogin,
-            ),
-          );
-          if (!_isDisposed() && _session.phase.value == AppPhase.home) {
+          await _session.login(input);
+          if (!_isDisposed() &&
+              _session.phase.value == AppPhase.home &&
+              _session.loginVerification.value == null) {
             onAuthenticated?.call();
           }
         } on Object {
@@ -170,26 +276,40 @@ final class HostLoginPresenter {
   );
 
   void showInPlaceLogin(BuildContext context) {
+    final currentUser = _session.user.value?.username;
+    if (currentUser != null && currentUser.isNotEmpty) {
+      _username = currentUser;
+      _bumpForm();
+    }
     unawaited(
       showModalBottomSheet<void>(
         context: context,
         isScrollControlled: true,
         useSafeArea: true,
         showDragHandle: true,
-        builder: (sheetContext) => FractionallySizedBox(
-          heightFactor: 0.95,
-          child: buildLoginView(
-            onAuthenticated: () {
-              if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-            },
-          ),
-        ),
-      ),
+        builder: (sheetContext) {
+          void closeSheet() {
+            if (sheetContext.mounted) Navigator.of(sheetContext).pop();
+          }
+
+          _pendingInPlaceClose = closeSheet;
+          return FractionallySizedBox(
+            heightFactor: 0.95,
+            child: buildLoginView(inPlace: true, onAuthenticated: closeSheet),
+          );
+        },
+      ).whenComplete(() {
+        _pendingInPlaceClose = null;
+        if (!_isDisposed() && _session.loginVerification.value != null) {
+          _session.cancelLoginCaptcha();
+        }
+      }),
     );
   }
 
   void dispose() {
     _session.phase.removeListener(_handlePhaseChange);
+    _session.loginVerification.removeListener(_syncCaptchaDialog);
     _formRevision.dispose();
   }
 }

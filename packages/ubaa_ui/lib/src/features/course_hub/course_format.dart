@@ -228,18 +228,23 @@ bool courseHubHasIncompleteSources(
   return state != null && state != CourseHubSourceState.ready;
 });
 
-/// 把作业来源分成「正在更新」和真实失败两组；notLoaded/loading/stale/partial 等不弹「未加载完整」报错条。
+/// 把作业来源分成「正在更新」和真实失败两组；notLoaded/loading/stale/partial 等不弹报错条，
+/// 但明确失败（`CourseHubSourceState.failed`）必须如实提示并提供重试入口。
 ({List<String> loading, List<String> incomplete}) courseHubAssignmentNotices(
   CourseHubSnapshot hub,
   List<(CourseHubSource, String)> tracked,
 ) {
   final loading = <String>[];
+  final incomplete = <String>[];
   for (final (source, label) in tracked) {
-    if (hub.sources[source]?.state == CourseHubSourceState.loading) {
+    final state = hub.sources[source]?.state;
+    if (state == CourseHubSourceState.loading) {
       loading.add(label);
+    } else if (state == CourseHubSourceState.failed) {
+      incomplete.add(label);
     }
   }
-  return (loading: loading, incomplete: const []);
+  return (loading: loading, incomplete: incomplete);
 }
 
 /// 作业来源仍在后台更新时的轻量提示，与错误重试条区分。
@@ -270,7 +275,7 @@ class CourseHubLoadingNotice extends StatelessWidget {
   }
 }
 
-/// 生成作业列表顶部的轻量状态提示；不再展示永久「未加载完整」重试横幅。
+/// 生成作业列表顶部的轻量状态提示；仅对真实失败来源展示错误与重试按钮。
 List<WidgetBuilder> courseHubNoticeRows(
   ({List<String> loading, List<String> incomplete}) notices, {
   Future<void> Function()? onRetry,
@@ -280,6 +285,30 @@ List<WidgetBuilder> courseHubNoticeRows(
       padding: const EdgeInsets.only(bottom: 12),
       child: CourseHubLoadingNotice(
         message: '正在更新${notices.loading.join('、')}',
+      ),
+    ),
+  if (notices.incomplete.isNotEmpty)
+    (context) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          Icon(
+            Icons.error_outline,
+            size: 18,
+            color: Theme.of(context).colorScheme.error,
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              '${notices.incomplete.join('、')}加载失败，可能遗漏待交作业',
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ),
+          if (onRetry != null)
+            TextButton(onPressed: onRetry, child: const Text('重试')),
+        ],
       ),
     ),
 ];

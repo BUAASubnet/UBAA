@@ -1,0 +1,323 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../bridge/bridge_adapter.dart';
+import '../bridge/bridge_exceptions.dart';
+import '../store/course_hub_store.dart';
+import '../store/resource_keys.dart';
+import '../store/resource_store.dart';
+import '../write/cgyy_validation.dart';
+import '../write/ygdk_validation.dart';
+
+/// 领域直接写入能力（无两阶段 WriteIntent / OutcomeUnknown）。
+mixin AppSessionWrites {
+  @protected
+  BridgeSessionClient requireActiveWriteClient();
+
+  @protected
+  ResourceStore get writeStore;
+
+  @protected
+  void markMutationCommitted();
+
+  Future<ActionResult> bykcSelectCourse(BykcSelectAction action) async {
+    final client = requireActiveWriteClient();
+    final res = await client.bykcSelectCourse(action.courseId);
+    if (res.success) {
+      markMutationCommitted();
+      unawaited(
+        writeStore.refreshCoreSlot(CoreSlotId.bykcChosen, userInitiated: false),
+      );
+      writeStore.invalidateDynamicMatching('bykc');
+    }
+    return res;
+  }
+
+  Future<ActionResult> bykcDeselectCourse(BykcDeselectAction action) async {
+    final client = requireActiveWriteClient();
+    final res = await client.bykcDeselectCourse(action.courseId);
+    if (res.success) {
+      markMutationCommitted();
+      unawaited(
+        writeStore.refreshCoreSlot(CoreSlotId.bykcChosen, userInitiated: false),
+      );
+      writeStore.invalidateDynamicMatching('bykc');
+    }
+    return res;
+  }
+
+  Future<ActionResult> bykcSignCourse(
+    BykcSignAction action, {
+    double? lat,
+    double? lng,
+  }) async {
+    final client = requireActiveWriteClient();
+    final res = await client.bykcSignCourse(
+      courseId: action.courseId,
+      kind: action.kind,
+      lat: lat,
+      lng: lng,
+    );
+    if (res.success) {
+      markMutationCommitted();
+      unawaited(
+        writeStore.refreshCoreSlot(CoreSlotId.bykcChosen, userInitiated: false),
+      );
+      writeStore.invalidateDynamicMatching('bykc');
+    }
+    return res;
+  }
+
+  ScannedSigninQr parseSigninScanQr(String raw) =>
+      requireActiveWriteClient().parseSigninScanQr(raw);
+
+  Future<ActionResult> libbookReserve(LibbookReserveAction action) async {
+    final res = await requireActiveWriteClient().libbookReserve(action);
+    if (res.success) {
+      markMutationCommitted();
+      writeStore.invalidateDynamicMatching('libbook');
+    }
+    return res;
+  }
+
+  Future<ActionResult> libbookCancelBooking(LibbookCancelAction action) async {
+    final res = await requireActiveWriteClient().libbookCancelBooking(action);
+    if (res.success) {
+      markMutationCommitted();
+      writeStore.invalidateDynamicMatching('libbook');
+    }
+    return res;
+  }
+
+  Future<ActionResult> libraryLoanRenew(String loanId) async {
+    final res = await requireActiveWriteClient().libraryLoanRenew(loanId);
+    if (res.success) {
+      markMutationCommitted();
+      unawaited(
+        writeStore.refreshCoreSlot(
+          CoreSlotId.campusMetrics,
+          userInitiated: false,
+        ),
+      );
+      writeStore.invalidateDynamicMatching('library_loans');
+    }
+    return res;
+  }
+
+  Future<String> fetchSigninQr(String courseId, Duration offset) =>
+      requireActiveWriteClient().signinQr(
+        courseId,
+        offsetMs: offset.inMilliseconds,
+      );
+
+  Future<bool> checkSigninSigned(String courseId) async {
+    await writeStore.refreshCoreSlot(
+      CoreSlotId.signinToday,
+      userInitiated: true,
+      forceRefresh: true,
+    );
+    final slot = writeStore.signinToday.value;
+    if (slot.issue != null) throw slot.issue!;
+    final details = slot.data?.details ?? const <FeatureDetail>[];
+    for (final detail in details) {
+      final p = detail.presentation;
+      if (p is SigninPresentation && p.courseId == courseId) {
+        return p.signStatus == 1;
+      }
+    }
+    return false;
+  }
+
+  Future<FeatureResult> fetchCgyyPurposes({bool forceRefresh = false}) =>
+      requireActiveWriteClient().cgyyPurposeTypes(forceRefresh: forceRefresh);
+
+  Future<CgyyLockDisplaySession> openCgyyLockDisplay() =>
+      requireActiveWriteClient().openCgyyLockDisplay();
+
+  Future<void> importScheduleTerm(String termCode) async {
+    final client = requireActiveWriteClient();
+    client.setImportedScheduleTerm(termCode);
+    try {
+      await writeStore.refreshCoreSlot(
+        CoreSlotId.importedSchedule,
+        userInitiated: true,
+        forceRefresh: true,
+      );
+      final slot = writeStore.importedSchedule.value;
+      if (slot.issue != null) throw slot.issue!;
+    } finally {
+      client.setImportedScheduleTerm(null);
+    }
+  }
+
+  Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) async {
+    final res = await requireActiveWriteClient().ygdkSubmit(
+      validateYgdkSubmitInput(input),
+    );
+    if (res.success) {
+      markMutationCommitted();
+      unawaited(
+        writeStore.refreshCoreSlot(CoreSlotId.ygdk, userInitiated: false),
+      );
+      writeStore.invalidateDynamicMatching('ygdk');
+    }
+    return res;
+  }
+
+  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) async {
+    final res = await requireActiveWriteClient().cgyySubmitReservation(
+      validateCgyySubmitInput(input),
+    );
+    if (res.success) {
+      markMutationCommitted();
+      unawaited(
+        writeStore.refreshCoreSlot(CoreSlotId.cgyyOrders, userInitiated: false),
+      );
+      writeStore.invalidateDynamicMatching('cgyy');
+    }
+    return res;
+  }
+
+  Future<ActionResult> cgyyCancelOrder(CgyyCancelAction action) async {
+    if (!action.hasCanonicalTarget) {
+      throw const BackendException(UbaaErrorCode.invalidInput);
+    }
+    final res = await requireActiveWriteClient().cgyyCancelOrder(
+      action.targetOrderId!,
+    );
+    if (res.success) {
+      markMutationCommitted();
+      unawaited(
+        writeStore.refreshCoreSlot(CoreSlotId.cgyyOrders, userInitiated: false),
+      );
+      writeStore.invalidateDynamicMatching('cgyy');
+    }
+    return res;
+  }
+
+  Future<HangzhouCgyyCaptcha> hangzhouCgyyCaptcha() =>
+      requireActiveWriteClient().hangzhouCgyyCaptcha();
+
+  Future<ActionResult> hangzhouCgyySubmitReservation(
+    HangzhouCgyySubmitInput input,
+  ) async {
+    final res = await requireActiveWriteClient().hangzhouCgyySubmitReservation(
+      validateHangzhouCgyySubmitInput(input),
+    );
+    if (res.success) {
+      markMutationCommitted();
+      writeStore.invalidateDynamicMatching('hangzhou_cgyy');
+    }
+    return res;
+  }
+
+  Future<ActionResult> hangzhouCgyyCancelOrder(
+    HangzhouCgyyCancelAction action, {
+    required String reason,
+  }) async {
+    if (!action.isUsable) {
+      throw const BackendException(UbaaErrorCode.invalidInput);
+    }
+    final res = await requireActiveWriteClient().hangzhouCgyyCancelOrder(
+      orderId: action.orderId,
+      reason: validateHangzhouCgyyCancelReason(reason),
+    );
+    if (res.success) {
+      markMutationCommitted();
+      writeStore.invalidateDynamicMatching('hangzhou_cgyy');
+    }
+    return res;
+  }
+
+  Future<ActionResult> evaluationSubmitCourses(
+    List<EvaluationSubmitTarget> targets,
+  ) async {
+    final res = await requireActiveWriteClient().evaluationSubmitCourses(
+      targets,
+    );
+    if (res.success) {
+      markMutationCommitted();
+      unawaited(
+        writeStore.refreshCoreSlot(CoreSlotId.evaluation, userInitiated: false),
+      );
+    }
+    return res;
+  }
+
+  Future<ActionResult> spocSubmitAssignment({
+    required SpocSubmitAction action,
+    required String path,
+    required String name,
+  }) async {
+    final res = await requireActiveWriteClient().spocSubmitAssignment(
+      action: action,
+      path: path,
+      name: name,
+    );
+    if (res.success) {
+      markMutationCommitted();
+      unawaited(
+        writeStore.refreshCoreSlot(
+          CoreSlotId.spocAssignments,
+          userInitiated: false,
+        ),
+      );
+      writeStore.invalidateDynamicMatching('spoc');
+    }
+    return res;
+  }
+
+  Future<void> ihomeSetReaction({
+    required int id,
+    required IhomeReaction reaction,
+    required bool enabled,
+  }) => requireActiveWriteClient().ihomeSetReaction(
+    id: id,
+    reaction: reaction,
+    enabled: enabled,
+  );
+
+  Future<List<UiError?>> cloudPrintUpload({
+    required List<PrintSource> files,
+    required PrintOptions options,
+  }) => requireActiveWriteClient().cloudPrintUpload(
+    files: files,
+    options: options,
+  );
+
+  Future<List<UiError?>> cloudPrintDelete({
+    required bool scans,
+    required List<String> ids,
+  }) => requireActiveWriteClient().cloudPrintDelete(scans: scans, ids: ids);
+
+  Future<ActionResult> bhpanWrite(BhpanMutation request) =>
+      requireActiveWriteClient().bhpanWrite(request);
+
+  Future<ActionResult> bhpanUpload({
+    required String parent,
+    required String path,
+    required String name,
+  }) => requireActiveWriteClient().bhpanUpload(
+    parent: parent,
+    path: path,
+    name: name,
+  );
+
+  Future<void> setCourseHubLink({
+    required String term,
+    required String courseId,
+    required bool linked,
+  }) async {
+    if ((writeStore.activeTermCode ?? '').trim() == term.trim()) {
+      await writeStore.setCourseHubJudgeLink('', courseId, linked);
+      return;
+    }
+    await requireActiveWriteClient().setCourseHubLink(
+      term: term,
+      courseId: courseId,
+      linked: linked,
+    );
+  }
+}

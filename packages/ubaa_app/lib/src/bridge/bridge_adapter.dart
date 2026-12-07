@@ -80,7 +80,7 @@ final class AccountInvalidatedEvent extends AppBridgeEvent {
 @immutable
 final class BootstrapData {
   const BootstrapData({
-    required this.todaySchedule,
+    this.todaySchedule,
     this.weekSchedule,
     required this.homeTodos,
     this.maskedProfile,
@@ -91,7 +91,7 @@ final class BootstrapData {
     this.fetchedAt,
   });
 
-  final FeatureResult todaySchedule;
+  final FeatureResult? todaySchedule;
   final FeatureResult? weekSchedule;
   final List<HomeTodo> homeTodos;
   final UserSummary? maskedProfile;
@@ -108,6 +108,49 @@ final class BootstrapData {
 abstract interface class SigninScanHandle {
   Future<ActionResult> commit(String qrContent);
   void cancel();
+}
+
+/// 一次带句柄的交互式验证码登录会话（仅保存在内存，退出登录页或取消时立刻释放）。
+final class InteractiveLoginAttempt {
+  InteractiveLoginAttempt({
+    required this.verification,
+    required this.readiness,
+    this.rawOutcome,
+  });
+
+  final LoginVerificationState verification;
+  final BridgeLoginReadiness readiness;
+  final Object? rawOutcome;
+
+  bool get needsCaptcha => verification.hasCaptcha;
+  bool get isReady =>
+      readiness != BridgeLoginReadiness.noneReady && !needsCaptcha;
+}
+
+/// 支持图片验证码交互登录的会话客户端能力（生产 `LiveBridgeSessionClient` 实现）。
+abstract interface class InteractiveLoginSessionClient {
+  Future<InteractiveLoginAttempt> startInteractiveLogin(
+    String username,
+    String password,
+  );
+
+  Future<InteractiveLoginAttempt> submitInteractiveCaptcha(
+    InteractiveLoginAttempt current, {
+    required String username,
+    required String password,
+    required Map<ConnectionMode, String> answers,
+  });
+
+  Future<InteractiveLoginAttempt> refreshInteractiveCaptcha(
+    InteractiveLoginAttempt current,
+    ConnectionMode route,
+  );
+
+  Future<BridgeLoginOutcome> completeInteractiveLogin(
+    InteractiveLoginAttempt current,
+  );
+
+  void cancelInteractiveLogin(InteractiveLoginAttempt? current);
 }
 
 /// 已打开的 Bridge 会话客户端抽象（生产实现直连 FRB v104 `BridgeClient`，测试使用 Fake）。

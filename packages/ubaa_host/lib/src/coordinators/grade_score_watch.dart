@@ -63,7 +63,6 @@ final class HostGradeScoreWatch {
     }
     final completer = Completer<void>();
     _pending = completer.future;
-    _checkedGeneration = sessionGeneration;
     final generation = ++_generation;
     unawaited(
       _perform(
@@ -117,6 +116,7 @@ final class HostGradeScoreWatch {
         legacy: legacy,
       );
       if (!_isCurrent(account, generation, sessionGeneration)) return;
+      _checkedGeneration = sessionGeneration;
       persisted = true;
       final nextNotice = latest.compareWith(previous, route);
       if (nextNotice != null) {

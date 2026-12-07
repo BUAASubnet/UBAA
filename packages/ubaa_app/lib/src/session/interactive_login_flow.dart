@@ -1,0 +1,167 @@
+import 'package:flutter/foundation.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../bridge/bridge_adapter.dart';
+import '../controller/error_mapper.dart';
+
+/// 交互式图片验证码登录状态机（仅存于内存，取消或完成时释放像素帧）。
+final class InteractiveLoginFlow {
+  final ValueNotifier<LoginVerificationState?> verification =
+      ValueNotifier<LoginVerificationState?>(null);
+
+  InteractiveLoginSessionClient? _client;
+  InteractiveLoginAttempt? _attempt;
+  LoginInput? _input;
+  bool _inPlace = false;
+  bool _triggerStartupRevalidation = true;
+  bool _disposed = false;
+
+  bool get hasPending => _attempt != null;
+  bool get isInPlace => _inPlace;
+  LoginInput? get pendingInput => _input;
+  bool get triggerStartupRevalidation => _triggerStartupRevalidation;
+
+  void attachPending({
+    required InteractiveLoginSessionClient client,
+    required InteractiveLoginAttempt attempt,
+    required LoginInput input,
+    required bool inPlace,
+    required bool triggerStartupRevalidation,
+  }) {
+    _replaceAttempt(attempt);
+    _client = client;
+    _input = input;
+    _inPlace = inPlace;
+    _triggerStartupRevalidation = triggerStartupRevalidation;
+  }
+
+  void setAnswer(ConnectionMode route, String answer) {
+    final current = verification.value;
+    if (_disposed || current == null) return;
+    verification.value = LoginVerificationState(
+      routes: [
+        for (final item in current.routes)
+          item.route == route ? item.withAnswer(answer) : item,
+      ],
+      profile: current.profile,
+      requiredRoute: current.requiredRoute,
+    );
+  }
+
+  Future<void> refresh(ConnectionMode route) async {
+    final client = _client;
+    final attempt = _attempt;
+    final current = verification.value;
+    if (_disposed || client == null || attempt == null || current == null) {
+      return;
+    }
+    verification.value = LoginVerificationState(
+      routes: [
+        for (final item in current.routes)
+          item.route == route ? item.cleared(refreshing: true) : item,
+      ],
+      profile: current.profile,
+      requiredRoute: current.requiredRoute,
+    );
+    try {
+      final next = await client.refreshInteractiveCaptcha(attempt, route);
+      if (_disposed || !identical(_attempt, attempt)) {
+        next.verification.releaseFrames();
+        return;
+      }
+      _replaceAttempt(next);
+    } on Object catch (error) {
+      if (_disposed || !identical(_attempt, attempt)) return;
+      final latest = verification.value;
+      if (latest == null) return;
+      verification.value = LoginVerificationState(
+        routes: [
+          for (final item in latest.routes)
+            item.route == route
+                ? item.cleared(error: UbaaErrorMapper.fromObject(error))
+                : item,
+        ],
+        profile: latest.profile,
+        requiredRoute: latest.requiredRoute,
+      );
+    }
+  }
+
+  Future<({BridgeLoginOutcome? outcome, InteractiveLoginAttempt? next})>
+  submit() async {
+    final client = _client;
+    final attempt = _attempt;
+    final input = _input;
+    final current = verification.value;
+    if (_disposed ||
+        client == null ||
+        attempt == null ||
+        input == null ||
+        current == null) {
+      return (outcome: null, next: null);
+    }
+    final answers = <ConnectionMode, String>{
+      for (final item in current.routes)
+        if (item.status == LoginRouteVerificationStatus.captchaRequired &&
+            item.answer.trim().isNotEmpty)
+          item.route: item.answer.trim(),
+    };
+    final next = await client.submitInteractiveCaptcha(
+      attempt,
+      username: input.username,
+      password: input.password,
+      answers: answers,
+    );
+    if (_disposed) {
+      next.verification.releaseFrames();
+      return (outcome: null, next: null);
+    }
+    if (next.needsCaptcha) {
+      _replaceAttempt(next);
+      return (outcome: null, next: next);
+    }
+    if (next.isReady) {
+      final outcome = await client.completeInteractiveLogin(next);
+      clear(cancelRemote: false);
+      return (outcome: outcome, next: null);
+    }
+    clear(cancelRemote: false);
+    return (outcome: null, next: next);
+  }
+
+  void clear({bool cancelRemote = true}) {
+    final client = _client;
+    final attempt = _attempt;
+    _client = null;
+    _attempt = null;
+    _input = null;
+    _inPlace = false;
+    final old = verification.value;
+    if (!_disposed) verification.value = null;
+    old?.releaseFrames();
+    if (cancelRemote && client != null) {
+      client.cancelInteractiveLogin(attempt);
+    } else {
+      attempt?.verification.releaseFrames();
+    }
+  }
+
+  void _replaceAttempt(InteractiveLoginAttempt next) {
+    final previous = verification.value;
+    _attempt = next;
+    if (!_disposed) {
+      verification.value = next.verification;
+    } else {
+      next.verification.releaseFrames();
+    }
+    previous?.releaseFrames();
+  }
+
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    clear(cancelRemote: true);
+    verification.dispose();
+  }
+}

@@ -140,8 +140,16 @@ final class HostSessionBindings {
   }
 
   HomeState _computeHomeState() {
-    final now = _now();
-    final today = homeDateKey(homeCampusTime(now));
+    final rawNow = _now();
+    // 按分钟对齐时间戳，避免毫秒跳变使 ComputedListenable 去重失效。
+    final now = DateTime(
+      rawNow.year,
+      rawNow.month,
+      rawNow.day,
+      rawNow.hour,
+      rawNow.minute,
+    );
+    final today = homeDateKey(homeCampusTime(rawNow));
     final scheduleSnap = slotToFeatureSnapshot(
       FeatureId.schedule,
       _store.scheduleToday.value,
@@ -231,6 +239,9 @@ final class HostSessionBindings {
       _store.bykcChosen.value.activity,
       _store.cgyyOrders.value.activity,
       _store.signinToday.value.activity,
+      for (final binding in _features.values)
+        if (binding.activeSlot.value.activity == SyncActivity.userRefreshing)
+          SyncActivity.userRefreshing,
     ];
     if (activities.contains(SyncActivity.userRefreshing)) {
       return SyncActivity.userRefreshing;
@@ -424,11 +435,19 @@ final class HostSessionBindings {
     FeatureId.libbook || FeatureId.classroom => null,
   };
 
+  static String _formatExplicitDate(DateTime date) =>
+      '${date.year.toString().padLeft(4, '0')}-'
+      '${date.month.toString().padLeft(2, '0')}-'
+      '${date.day.toString().padLeft(2, '0')}';
+
   (CoreSlotId?, DynamicResourceKey?) _resolveQueryTarget(
     FeatureId feature,
     FeatureQuery query,
   ) {
-    final today = homeDateKey(homeCampusTime(query.date ?? _now()));
+    // 显式日历选日直接使用选中的年月日，避免 UTC+9..+14 换算至东八区时出现 -1 天偏移。
+    final today = query.date != null
+        ? _formatExplicitDate(query.date!)
+        : homeDateKey(homeCampusTime(_now()));
     return switch (feature) {
       FeatureId.schedule => _resolveScheduleTarget(query),
       FeatureId.exam => _resolveExamTarget(query),
@@ -708,11 +727,28 @@ final class HostSessionBindings {
       if (isBykcKey) {
         _bykcFetchedGenerations[dynamicKey] = _bykcWriteGeneration;
       }
-      await _store.refreshDynamicSlot<FeatureResult>(
-        dynamicKey,
-        userInitiated: query.fullRefresh,
-        forceRefresh: query.fullRefresh || staleAfterWrite,
-      );
+      if (feature == FeatureId.ygdk &&
+          dynamicKey is YgdkRecordsKey &&
+          (_store.ygdk.value.data == null || query.fullRefresh)) {
+        await Future.wait<void>([
+          _store.refreshCoreSlot(
+            CoreSlotId.ygdk,
+            userInitiated: query.fullRefresh,
+            forceRefresh: query.fullRefresh,
+          ),
+          _store.refreshDynamicSlot<FeatureResult>(
+            dynamicKey,
+            userInitiated: query.fullRefresh,
+            forceRefresh: query.fullRefresh || staleAfterWrite,
+          ),
+        ]);
+      } else {
+        await _store.refreshDynamicSlot<FeatureResult>(
+          dynamicKey,
+          userInitiated: query.fullRefresh,
+          forceRefresh: query.fullRefresh || staleAfterWrite,
+        );
+      }
     } else if (coreId != null) {
       final staleAfterWrite =
           coreId == CoreSlotId.bykcChosen &&
@@ -747,6 +783,21 @@ final class HostSessionBindings {
     final binding = _features[feature];
     if (binding == null) return;
     if (binding.activeDynamicKey case final key?) {
+      if (feature == FeatureId.ygdk && key is YgdkRecordsKey) {
+        await Future.wait<void>([
+          _store.refreshCoreSlot(
+            CoreSlotId.ygdk,
+            userInitiated: true,
+            forceRefresh: true,
+          ),
+          _store.refreshDynamicSlot<FeatureResult>(
+            key,
+            userInitiated: true,
+            forceRefresh: true,
+          ),
+        ]);
+        return;
+      }
       await _store.refreshDynamicSlot<FeatureResult>(
         key,
         userInitiated: true,

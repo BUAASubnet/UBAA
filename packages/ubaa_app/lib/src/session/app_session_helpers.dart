@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:ubaa_bindings/ubaa_bindings.dart';
@@ -205,6 +206,7 @@ Future<SigninScanHandle> prepareSigninScanWithRecovery({
     }
     final saved = await vault.read();
     if (saved == null ||
+        !saved.autoLogin ||
         saved.password.isEmpty ||
         saved.username.trim().toLowerCase() !=
             expectedUsername.trim().toLowerCase()) {
@@ -212,6 +214,28 @@ Future<SigninScanHandle> prepareSigninScanWithRecovery({
     }
     await client.reauthenticateIbuaa(saved.username, saved.password);
     return client.prepareSigninScan();
+  }
+}
+
+/// 退出并清除本地数据时删除对应账号的加密业务缓存库与日程库文件（含 journal/wal/shm）。
+Future<void> deleteAccountSqliteFiles(
+  String configDir,
+  String accountId,
+) async {
+  final normalized = accountId.trim().toLowerCase();
+  if (configDir.trim().isEmpty ||
+      !RegExp(r'^[0-9a-f]{32}$').hasMatch(normalized)) {
+    return;
+  }
+  for (final folder in const <String>['business-cache', 'agenda']) {
+    for (final suffix in const <String>['', '-journal', '-wal', '-shm']) {
+      final file = File('$configDir/$folder/$normalized.sqlite$suffix');
+      try {
+        if (file.existsSync()) {
+          await file.delete();
+        }
+      } on Object {}
+    }
   }
 }
 

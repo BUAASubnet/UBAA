@@ -44,8 +44,29 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     return now.difference(current.updatedAt!) > staleTime;
   }
 
-  void seed(T data, {required DateTime updatedAt, bool stale = false}) {
+  void markStale() {
     if (_disposed) return;
+    if (!value.stale) {
+      value = value.copyWith(stale: true);
+    }
+  }
+
+  void seed(
+    T data, {
+    required DateTime updatedAt,
+    bool stale = false,
+    bool preserveNewer = false,
+  }) {
+    if (_disposed) return;
+    if (preserveNewer) {
+      if (_inFlight != null) return;
+      final current = value;
+      if (current.hasData &&
+          current.updatedAt != null &&
+          updatedAt.isBefore(current.updatedAt!)) {
+        return;
+      }
+    }
     value = SlotState<T>(
       data: data,
       activity: SyncActivity.idle,
@@ -59,6 +80,7 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     required bool userInitiated,
     required DateTime Function() now,
     bool forceRefresh = false,
+    bool preferSilentWhenEmpty = false,
   }) {
     if (_disposed) return Future<void>.value();
     final existing = _inFlight;
@@ -80,7 +102,9 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
       return Future<void>.value();
     }
     final activity = !value.hasData
-        ? SyncActivity.initialLoading
+        ? (preferSilentWhenEmpty
+              ? SyncActivity.silentRevalidating
+              : SyncActivity.initialLoading)
         : (userInitiated
               ? SyncActivity.userRefreshing
               : SyncActivity.silentRevalidating);

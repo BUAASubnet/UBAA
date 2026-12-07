@@ -369,6 +369,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     );
     _login = HostLoginPresenter(
       session: _session,
+      navigatorKey: _navigatorKey,
       credentialPersistenceAvailable: widget.credentialVault != null,
       credentialVault: widget.credentialVault,
       isDisposed: () => _disposed,

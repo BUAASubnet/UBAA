@@ -39,7 +39,7 @@ typedef BhpanWriteRunner =
       BhpanMutationKind.createShare => ('创建分享链接', '创建', false),
       BhpanMutationKind.updateShare => ('保存分享设置', '保存', false),
       BhpanMutationKind.cancelShare => ('取消分享？', '取消分享', true),
-      BhpanMutationKind.uploadFast => ('秒传文件', '秒传', false),
+      BhpanMutationKind.uploadFast => ('上传文件', '确认上传', false),
       BhpanMutationKind.upload => ('上传文件', '上传', false),
     };
 
@@ -77,7 +77,7 @@ void bhpanShowOutcome(
 String? _consequence(BhpanMutationKind kind) => switch (kind) {
   BhpanMutationKind.deleteForever => '永久删除后无法找回。',
   BhpanMutationKind.cancelShare => '取消后，已发出的链接会立即失效。',
-  BhpanMutationKind.uploadFast => '云端已有相同文件，不需要上传文件内容。',
+  BhpanMutationKind.uploadFast => '优先尝试云端秒传，若未命中则完整上传文件内容。',
   _ => null,
 };
 
@@ -92,8 +92,10 @@ String _defaultSummary(BhpanMutation request) => switch (request.kind) {
   BhpanMutationKind.createShare => '创建分享链接',
   BhpanMutationKind.updateShare => '保存分享设置',
   BhpanMutationKind.cancelShare => '取消当前分享链接',
-  BhpanMutationKind.uploadFast => '秒传「${request.name ?? ''}」',
-  BhpanMutationKind.upload => '上传「${request.name ?? ''}」',
+  BhpanMutationKind.uploadFast =>
+    '上传「${request.name ?? request.source?.name ?? ''}」',
+  BhpanMutationKind.upload =>
+    '上传「${request.name ?? request.source?.name ?? ''}」',
 };
 
 /// 前端确认并直接执行网盘写入，不再使用两段式意图协商。

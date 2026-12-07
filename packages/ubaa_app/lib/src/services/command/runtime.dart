@@ -322,6 +322,7 @@ final class CommandRuntime {
           configDir: environment.directory,
         ),
       );
+      backend.confirmAppServiceAccount();
       return await _deliver(result);
     }
 

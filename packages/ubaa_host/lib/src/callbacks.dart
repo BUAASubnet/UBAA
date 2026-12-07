@@ -57,7 +57,6 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         connecting: false,
         connectionStatus: _features.connectionStatus,
         onReconnect: _callbackCache.resolveReconnect(() {
-          _session.onNetworkChanged(true);
           unawaited(_session.onForegroundResumed());
         }),
         onCompleteLogin: _session.needsInteraction.value != null
@@ -71,7 +70,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       reads: _features.shellReads,
       write: _features.shellWrite,
       cache: ShellCacheInputs(
-        readCacheEpoch: _session.accountGeneration,
+        readCacheEpoch: _session.accountGeneration + _session.mutationEpoch,
         businessCacheEpoch:
             _session.accountGeneration + _bindings.businessCacheEpoch,
         localPreferencesRevision: _preferenceRevision,
