@@ -49,6 +49,9 @@ final class HostAppServiceSync {
     _timer ??= Timer.periodic(_interval, (_) {
       if (_isBackgrounded()) return;
       unawaited(attempt(force: false));
+      unawaited(
+        _onRefreshBootstrap?.call(force: false) ?? Future<void>.value(),
+      );
     });
   }
 
@@ -77,6 +80,8 @@ final class HostAppServiceSync {
     }
     if (_isDisposed()) return;
     if (accepted == version) {
+      await _syncAppServiceConsentIfUndecided();
+      if (_isDisposed()) return;
       _allowPrivacy();
       unawaited(attempt(force: true));
       unawaited(_onRefreshBootstrap?.call(force: true) ?? Future<void>.value());
@@ -112,6 +117,21 @@ final class HostAppServiceSync {
     _onChanged();
   }
 
+  Future<void> _syncAppServiceConsentIfUndecided() async {
+    final service = _appService;
+    if (service == null || _isDisposed()) return;
+    try {
+      final current = await service.appServiceState();
+      if (_isDisposed() || !current.available) return;
+      if (current.consent == AppServiceConsent.unasked ||
+          current.consent == AppServiceConsent.reconsentRequired) {
+        await service.agreeAppService();
+      }
+    } on Object {
+      // 应用服务存储暂不可用时不阻塞宿主启动。
+    }
+  }
+
   Future<void> acceptPrivacy() async {
     if (_privacyAccepted) return;
     await _preferences.write(
@@ -119,11 +139,27 @@ final class HostAppServiceSync {
       bundledPrivacyPolicy.version.toString(),
     );
     if (_isDisposed()) return;
+    var basicMode = false;
     try {
-      await _appService?.agreeAppService();
+      final service = _appService;
+      if (service != null) {
+        final current = await service.appServiceState();
+        if (_isDisposed()) return;
+        basicMode = current.consent == AppServiceConsent.basic;
+        if (current.available && !basicMode) {
+          final agreed = await service.agreeAppService();
+          if (_isDisposed()) return;
+          if (agreed.consent == AppServiceConsent.agreed &&
+              agreed.telemetryAllowed &&
+              !agreed.telemetryEnabled) {
+            await service.setAppServiceTelemetry(true);
+          }
+        }
+      }
     } on Object {}
     if (_isDisposed()) return;
     _allowPrivacy();
+    if (basicMode) return;
     unawaited(attempt(force: true));
     unawaited(_onRefreshBootstrap?.call(force: true) ?? Future<void>.value());
   }

@@ -464,6 +464,11 @@ impl ClientRuntime {
             None
         };
         self.ensure_readonly_generation()?;
+        let _store_guard = self
+            .shared
+            .session_store_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !self
             .shared
             .store

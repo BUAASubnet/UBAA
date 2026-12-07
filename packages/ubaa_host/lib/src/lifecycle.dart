@@ -199,7 +199,24 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       );
     }
     if (widget.backend case final backend?) {
-      _installBridge(backend);
+      if (backend is LiveBridgeAdapter) {
+        final appService = backend.appServiceOverride;
+        _installBridge(
+          backend,
+          createSession: () => AppSession(
+            configDir: backend.configDirOverride ?? defaultConfigDirectory(),
+            bridge: backend,
+            localAccountStore: widget.localAccountStore,
+            credentialVault: widget.credentialVault,
+            appService: appService,
+          ),
+          appService: appService == null
+              ? null
+              : BridgeAppServiceBackend(appService),
+        );
+      } else {
+        _installBridge(backend);
+      }
     } else {
       unawaited(_openBackend());
     }
@@ -323,6 +340,9 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       messengerKey: _messengerKey,
       navigatorKey: _navigatorKey,
       isDisposed: () => _disposed,
+      onUpdateRequired: () => unawaited(
+        _popups?.showUpdateRequiredPrompt() ?? Future<void>.value(),
+      ),
     );
     _popups = HostAppServicePopups(
       preferences: _preferences,

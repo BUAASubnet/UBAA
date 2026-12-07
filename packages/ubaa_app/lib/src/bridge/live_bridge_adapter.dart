@@ -24,7 +24,13 @@ import 'support/mapping.dart';
 
 /// 生产环境 FRB v104 `BridgeClient` 适配器。
 final class LiveBridgeAdapter implements BridgeAdapter {
-  const LiveBridgeAdapter();
+  const LiveBridgeAdapter({this.configDirOverride, this.appServiceOverride});
+
+  /// 测试/仿真环境可选覆盖配置目录（生产默认使用平台配置目录）。
+  final String? configDirOverride;
+
+  /// 测试/仿真环境可选注入已打开的原生 `BridgeAppService`。
+  final BridgeAppService? appServiceOverride;
 
   @override
   Future<BridgeSessionClient> open({

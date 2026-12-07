@@ -107,6 +107,40 @@ void main() {
     expect(syncWidget.activity, SyncActivity.idle);
     expect(find.text('更新中'), findsNothing);
   });
+
+  testWidgets('LoadingPlaceholder 无论是否 compact 在 Expanded 紧约束下都保持 4px 顶对齐', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    for (final compact in const <bool>[false, true]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            appBar: AppBar(title: const Text('云盘')),
+            body: Column(
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                    child: LoadingPlaceholder(compact: compact),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final rect = tester.getRect(find.byType(LinearProgressIndicator));
+      expect(rect.height, closeTo(4.0, 0.5));
+      expect(rect.top, lessThan(140));
+    }
+  });
 }
 
 final class _PendingPrintService implements CloudPrintService {

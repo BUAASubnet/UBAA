@@ -25,29 +25,29 @@ class LoadingPlaceholder extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
-    final bar = LinearProgressIndicator(
-      minHeight: 4,
-      borderRadius: BorderRadius.circular(999),
-      backgroundColor: colors.surfaceContainerHighest,
+    final bar = SizedBox(
+      height: 4,
+      width: double.infinity,
+      child: LinearProgressIndicator(
+        minHeight: 4,
+        borderRadius: BorderRadius.circular(999),
+        backgroundColor: colors.surfaceContainerHighest,
+      ),
     );
-    final content = Semantics(
+    return Semantics(
       label: '正在加载',
       excludeSemantics: true,
-      child: compact
-          ? Padding(
-              padding: const EdgeInsets.symmetric(vertical: 12),
-              child: bar,
-            )
-          : Padding(
-              padding: UbaaTheme.pageInsets(context, top: 8, bottom: 16),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [bar],
-              ),
-            ),
+      child: Align(
+        alignment: Alignment.topCenter,
+        heightFactor: 1,
+        child: Padding(
+          padding: compact
+              ? const EdgeInsets.symmetric(vertical: 12)
+              : UbaaTheme.pageInsets(context, top: 8, bottom: 16),
+          child: bar,
+        ),
+      ),
     );
-    return content;
   }
 }
 

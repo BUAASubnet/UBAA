@@ -148,15 +148,26 @@ impl ClientRuntime {
             .as_ref()
             .map(crate::facade::SharedAccountGuard::acquire)
             .transpose()?;
-        let revision = self.current_session_revision();
-        let mutation = match &self.shared.coordinated_store {
-            Some(store) => {
-                store.compare_exchange_with_revocation(revision, Some(&snapshot), revocation)
-            }
-            None => self
+        let mutation = {
+            let _store_guard = self
                 .shared
-                .store
-                .compare_exchange(revision, Some(&snapshot)),
+                .session_store_lock
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let revision = self.current_session_revision();
+            let result = match &self.shared.coordinated_store {
+                Some(store) => {
+                    store.compare_exchange_with_revocation(revision, Some(&snapshot), revocation)
+                }
+                None => self
+                    .shared
+                    .store
+                    .compare_exchange(revision, Some(&snapshot)),
+            };
+            if let Ok(SessionMutation::Applied { revision: next }) = &result {
+                self.shared.set_session_revision(*next);
+            }
+            result
         };
         let mutation = match mutation {
             Ok(mutation) => mutation,
@@ -167,8 +178,7 @@ impl ClientRuntime {
             }
         };
         match mutation {
-            SessionMutation::Applied { revision } => {
-                self.set_session_revision(revision);
+            SessionMutation::Applied { .. } => {
                 let mut meta = self
                     .shared
                     .meta
@@ -210,6 +220,11 @@ impl ClientRuntime {
             .as_ref()
             .map(crate::facade::SharedAccountGuard::acquire)
             .transpose()?;
+        let _store_guard = self
+            .shared
+            .session_store_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         if store
             .revoke_business_for_login(self.current_session_revision(), event)?
             .is_err()
@@ -260,13 +275,18 @@ impl ClientRuntime {
             .as_ref()
             .map(crate::facade::SharedAccountGuard::acquire)
             .transpose()?;
+        let _store_guard = self
+            .shared
+            .session_store_lock
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         match self
             .shared
             .store
             .compare_exchange(self.current_session_revision(), None)?
         {
             SessionMutation::Applied { revision } => {
-                self.set_session_revision(revision);
+                self.shared.set_session_revision(revision);
                 Ok(())
             }
             SessionMutation::Conflict => Err(session_conflict()),
