@@ -95,6 +95,7 @@ class HomeViewState extends State<HomeView> {
   bool _wasTodosSkeleton = false;
   bool _hadTodosResolved = false;
   bool _todosFadedIn = false;
+  bool _todosExpanded = false;
   List<HomeTodo> _lastTasks = const [];
   List<(HomeTodo, int)> _lastPreview = const [];
 
@@ -388,15 +389,17 @@ class HomeViewState extends State<HomeView> {
         UiSectionHeader(
           title: '待办',
           subtitle: tasks.isEmpty ? '近期截止与提醒' : null,
-          trailing: tasks.length > limit || preview.length < tasks.length
-              ? TextButton(
-                  key: const ValueKey('home-todos-toggle'),
+          trailing: widget.onViewAllTodos != null && tasks.isNotEmpty
+              ? TextButton.icon(
+                  key: const ValueKey('home-todos-agenda'),
                   style: TextButton.styleFrom(
                     padding: const EdgeInsets.symmetric(horizontal: 8),
                     minimumSize: const Size(0, 36),
                   ),
                   onPressed: widget.onViewAllTodos,
-                  child: Text('查看全部（${tasks.length}）'),
+                  iconAlignment: IconAlignment.end,
+                  icon: const Icon(Icons.chevron_right, size: 18),
+                  label: const Text('去日程'),
                 )
               : null,
         ),
@@ -450,7 +453,7 @@ class HomeViewState extends State<HomeView> {
       return _fadeTodosOnce(
         KeyedSubtree(
           key: const ValueKey('home-todos-ready'),
-          child: _buildTodoGrid(preview, limit, campusNow),
+          child: _buildTodoList(tasks, preview, limit, campusNow),
         ),
       );
     }
@@ -462,7 +465,7 @@ class HomeViewState extends State<HomeView> {
         (!widget.state.projected || anyLoading)) {
       return KeyedSubtree(
         key: const ValueKey('home-todos-ready'),
-        child: _buildTodoGrid(_lastPreview, limit, campusNow),
+        child: _buildTodoList(_lastTasks, _lastPreview, limit, campusNow),
       );
     }
     if (!widget.state.projected) {
@@ -508,33 +511,56 @@ class HomeViewState extends State<HomeView> {
     );
   }
 
-  Widget _buildTodoGrid(
+  Widget _buildTodoList(
+    List<HomeTodo> tasks,
     List<(HomeTodo, int)> preview,
     int limit,
     DateTime campusNow,
-  ) => HomeTodoGrid(
-    key: const ValueKey('home-todos'),
-    children: [
-      for (final (task, more) in preview.take(limit))
-        HomeTodoCard(
-          key: ValueKey(task.id),
-          item: task,
-          moreCount: more,
-          now: campusNow,
-          onTap: () => widget.onTodoTap(task),
-          refreshingSignin: _refreshingSignin == task.id,
-          onOpenSigninQr: widget.signinAccess.fetchQr != null
-              ? () => _openSigninQr(task)
-              : null,
-          onScanSignin: widget.signinAccess.scan == null
-              ? null
-              : (confirmMismatch) => _scanSignin(task, confirmMismatch),
-          onRefreshSignin: _refreshingSignin == null
-              ? () => _refreshSignin(task)
-              : null,
+  ) {
+    final visiblePreview = preview.take(limit).toList(growable: false);
+    final hiddenCount = tasks.length - visiblePreview.length;
+    final expanded = _todosExpanded && hiddenCount > 0;
+    final shown = expanded
+        ? [for (final task in tasks) (task, 0)]
+        : visiblePreview;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        HomeTodoGrid(
+          key: const ValueKey('home-todos'),
+          children: [
+            for (final (task, more) in shown)
+              HomeTodoCard(
+                key: ValueKey(task.id),
+                item: task,
+                moreCount: more,
+                now: campusNow,
+                onTap: () => widget.onTodoTap(task),
+                refreshingSignin: _refreshingSignin == task.id,
+                onOpenSigninQr: widget.signinAccess.fetchQr != null
+                    ? () => _openSigninQr(task)
+                    : null,
+                onScanSignin: widget.signinAccess.scan == null
+                    ? null
+                    : (confirmMismatch) => _scanSignin(task, confirmMismatch),
+                onRefreshSignin: _refreshingSignin == null
+                    ? () => _refreshSignin(task)
+                    : null,
+              ),
+          ],
         ),
-    ],
-  );
+        if (hiddenCount > 0) ...[
+          const SizedBox(height: 8),
+          HomeTodoExpandButton(
+            key: const ValueKey('home-todos-toggle'),
+            expanded: expanded,
+            hiddenCount: hiddenCount,
+            onPressed: () => setState(() => _todosExpanded = !expanded),
+          ),
+        ],
+      ],
+    );
+  }
 }
 
 /// 提示存储空间不足或刷新已被替代，其他保存失败不影响已显示内容。
