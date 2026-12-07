@@ -273,37 +273,58 @@ mixin AppSessionWrites {
     required int id,
     required IhomeReaction reaction,
     required bool enabled,
-  }) => requireActiveWriteClient().ihomeSetReaction(
-    id: id,
-    reaction: reaction,
-    enabled: enabled,
-  );
+  }) async {
+    await requireActiveWriteClient().ihomeSetReaction(
+      id: id,
+      reaction: reaction,
+      enabled: enabled,
+    );
+    markMutationCommitted();
+  }
 
   Future<List<UiError?>> cloudPrintUpload({
     required List<PrintSource> files,
     required PrintOptions options,
-  }) => requireActiveWriteClient().cloudPrintUpload(
-    files: files,
-    options: options,
-  );
+  }) async {
+    final res = await requireActiveWriteClient().cloudPrintUpload(
+      files: files,
+      options: options,
+    );
+    if (res.any((e) => e == null)) markMutationCommitted();
+    return res;
+  }
 
   Future<List<UiError?>> cloudPrintDelete({
     required bool scans,
     required List<String> ids,
-  }) => requireActiveWriteClient().cloudPrintDelete(scans: scans, ids: ids);
+  }) async {
+    final res = await requireActiveWriteClient().cloudPrintDelete(
+      scans: scans,
+      ids: ids,
+    );
+    if (res.any((e) => e == null)) markMutationCommitted();
+    return res;
+  }
 
-  Future<ActionResult> bhpanWrite(BhpanMutation request) =>
-      requireActiveWriteClient().bhpanWrite(request);
+  Future<ActionResult> bhpanWrite(BhpanMutation request) async {
+    final res = await requireActiveWriteClient().bhpanWrite(request);
+    if (res.success) markMutationCommitted();
+    return res;
+  }
 
   Future<ActionResult> bhpanUpload({
     required String parent,
     required String path,
     required String name,
-  }) => requireActiveWriteClient().bhpanUpload(
-    parent: parent,
-    path: path,
-    name: name,
-  );
+  }) async {
+    final res = await requireActiveWriteClient().bhpanUpload(
+      parent: parent,
+      path: path,
+      name: name,
+    );
+    if (res.success) markMutationCommitted();
+    return res;
+  }
 
   Future<void> setCourseHubLink({
     required String term,

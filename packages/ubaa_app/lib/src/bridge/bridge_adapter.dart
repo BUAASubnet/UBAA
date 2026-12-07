@@ -122,7 +122,21 @@ final class InteractiveLoginAttempt {
   final BridgeLoginReadiness readiness;
   final Object? rawOutcome;
 
-  bool get needsCaptcha => verification.hasCaptcha;
+  bool get needsCaptcha {
+    final requiredRoute = verification.requiredRoute;
+    if (requiredRoute == null) {
+      if (readiness != BridgeLoginReadiness.noneReady) {
+        return false;
+      }
+      return verification.hasCaptcha;
+    }
+    return verification.routes.any(
+      (item) =>
+          item.route == requiredRoute &&
+          item.status == LoginRouteVerificationStatus.captchaRequired,
+    );
+  }
+
   bool get isReady =>
       readiness != BridgeLoginReadiness.noneReady && !needsCaptcha;
 }

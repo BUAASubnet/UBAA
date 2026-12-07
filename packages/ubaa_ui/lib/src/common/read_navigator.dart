@@ -286,10 +286,10 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
           details: readonlyFeatureDetails(frame.snapshot.details),
           overview: readonlyFeatureOverview(frame.snapshot.overview),
         );
-        // 当前查询由 App 接续；返回旧父页时重新核对，保留导航和已显示内容。
-        if (!frame.isLanding &&
-            (!identical(frame, _current) || !_tickerEnabled))
+        // 当前查询由 App 接续；返回旧父页（含一级列表）时重新核对并切回对应槽位，保留导航和已显示内容。
+        if (!identical(frame, _current) || !_tickerEnabled) {
           frame.needsReload = true;
+        }
       }
       _externalAfterRevision =
           oldWidget.snapshot.readContext?.requestRevision ?? -1;
@@ -477,7 +477,10 @@ class FeatureReadNavigatorState extends State<FeatureReadNavigator> {
       widget.onExit();
     } else {
       setState(() => _frames.removeLast());
-      if (_isAssignmentFeature &&
+      if (_current.needsReload && widget.onQuery != null) {
+        _current.needsReload = false;
+        unawaited(_query(_current, _current.query ?? const FeatureQuery()));
+      } else if (_isAssignmentFeature &&
           _current.snapshot.status == FeatureLoadStatus.idle &&
           widget.onQuery != null) {
         unawaited(_query(_current, _current.query ?? const FeatureQuery()));

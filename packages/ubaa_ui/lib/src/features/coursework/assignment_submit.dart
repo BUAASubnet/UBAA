@@ -38,6 +38,7 @@ class SpocSubmitBlock extends StatefulWidget {
 }
 
 class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
+  var _picking = false;
   var _busy = false;
 
   bool get _canSubmit =>
@@ -50,8 +51,10 @@ class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
     final action = widget.action;
     final pick = widget.pickFile;
     final start = widget.onSubmit;
-    if (action == null || pick == null || start == null || _busy) return;
-    setState(() => _busy = true);
+    if (action == null || pick == null || start == null || _picking || _busy) {
+      return;
+    }
+    setState(() => _picking = true);
     SpocSubmitFile? file;
     try {
       try {
@@ -70,6 +73,7 @@ class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
         action: '确认提交',
       );
       if (!confirmed || !mounted) return;
+      setState(() => _busy = true);
       try {
         await start(SpocSubmitInput(action: action, file: file));
       } on Object catch (error) {
@@ -82,7 +86,12 @@ class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
           await release();
         } on Object {}
       }
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _picking = false;
+          _busy = false;
+        });
+      }
     }
   }
 
@@ -136,7 +145,7 @@ class _SpocSubmitBlockState extends State<SpocSubmitBlock> {
             ),
             const SizedBox(width: 12),
             FilledButton.icon(
-              onPressed: _canSubmit && !_busy ? _submit : null,
+              onPressed: _canSubmit && !_picking && !_busy ? _submit : null,
               icon: _busy
                   ? const SizedBox(
                       width: 16,

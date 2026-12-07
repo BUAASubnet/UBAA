@@ -74,7 +74,11 @@ void main() {
         feature,
         settleAfterReturn: false,
         check: (name) {
-          expectSingleActiveLoader(tester, screen: '首屏慢网-$name');
+          expectSingleActiveLoader(
+            tester,
+            screen: '首屏慢网-$name',
+            requireOne: true,
+          );
           expectNoBodyCenteredSpinner(tester, screen: '首屏慢网-$name');
           expectNoFrameworkException(tester, screen: '首屏慢网-$name');
           expectNoRawErrorLeak(tester, screen: '首屏慢网-$name');
@@ -91,9 +95,7 @@ void main() {
     expectCleanSettledExperience(tester, screen: '首页稳态');
   });
 
-  testWidgets('全应用体验不变量（手机竖屏）：全部主导航 + 学习/校园全部功能页 + 云打印五子页 + 健康云巡检', (
-    tester,
-  ) async {
+  testWidgets('全应用体验不变量（手机竖屏）：全部主导航 + 学习/校园全部功能页 + 健康云巡检', (tester) async {
     await _pumpViewport(tester, createInspectionApp(state: 'normal'));
     await tester.pumpAndSettle();
     expectCleanSettledExperience(tester, screen: '首页');

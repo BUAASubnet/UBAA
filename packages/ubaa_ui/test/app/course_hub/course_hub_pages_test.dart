@@ -549,8 +549,9 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('正在更新希冀作业'), findsOneWidget);
-    expect(find.text('SPOC 作业未加载完整'), findsNothing);
-    expect(find.text('重试'), findsNothing);
+    expect(find.textContaining('SPOC 作业加载失败'), findsOneWidget);
+    expect(find.textContaining('希冀作业加载失败'), findsNothing);
+    expect(find.text('重试'), findsOneWidget);
     expect(find.text('没有待交作业'), findsNothing);
     expect(find.text('已加载的作业里没有待交项'), findsOneWidget);
   });

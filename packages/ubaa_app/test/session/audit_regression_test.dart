@@ -254,4 +254,74 @@ void main() {
     );
     expect(slot.value.data, 'fresh');
   });
+
+  test('New-P1-1: 无必选路线且单路已就绪（partial）时不被另一路验证码阻塞', () {
+    final attempt = InteractiveLoginAttempt(
+      verification: LoginVerificationState(
+        routes: <LoginRouteVerification>[
+          LoginRouteVerification(
+            route: ConnectionMode.direct,
+            status: LoginRouteVerificationStatus.ready,
+            revision: 1,
+            validFor: const Duration(minutes: 2),
+          ),
+          LoginRouteVerification(
+            route: ConnectionMode.webvpn,
+            status: LoginRouteVerificationStatus.captchaRequired,
+            revision: 1,
+            validFor: const Duration(minutes: 2),
+          ),
+        ],
+      ),
+      readiness: BridgeLoginReadiness.partial,
+    );
+    expect(attempt.needsCaptcha, isFalse);
+    expect(attempt.isReady, isTrue);
+
+    final requiredBlocked = InteractiveLoginAttempt(
+      verification: LoginVerificationState(
+        requiredRoute: ConnectionMode.webvpn,
+        routes: <LoginRouteVerification>[
+          LoginRouteVerification(
+            route: ConnectionMode.direct,
+            status: LoginRouteVerificationStatus.ready,
+            revision: 1,
+            validFor: const Duration(minutes: 2),
+          ),
+          LoginRouteVerification(
+            route: ConnectionMode.webvpn,
+            status: LoginRouteVerificationStatus.captchaRequired,
+            revision: 1,
+            validFor: const Duration(minutes: 2),
+          ),
+        ],
+      ),
+      readiness: BridgeLoginReadiness.partial,
+    );
+    expect(requiredBlocked.needsCaptcha, isTrue);
+    expect(requiredBlocked.isReady, isFalse);
+  });
+
+  test('Rem-P1-4: 首登空库（mutationSeq == 0）不预灌空 homeTodos，防止首页闪现假空态', () {
+    final store = ResourceStore(now: () => DateTime.utc(2026, 9, 21, 9));
+    addTearDown(store.dispose);
+
+    store.seedFromBootstrap(
+      const BootstrapData(
+        homeTodos: <HomeTodo>[],
+        mutationSeq: 0,
+        accountEpoch: 1,
+      ),
+    );
+    expect(store.homeTodos.value.hasData, isFalse);
+
+    store.seedFromBootstrap(
+      const BootstrapData(
+        homeTodos: <HomeTodo>[],
+        mutationSeq: 1,
+        accountEpoch: 1,
+      ),
+    );
+    expect(store.homeTodos.value.hasData, isTrue);
+  });
 }

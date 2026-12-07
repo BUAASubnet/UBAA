@@ -547,6 +547,14 @@ class RustManifestTierTest(unittest.TestCase):
         self.assertTrue(plan['full'])
         self.assertIn(['just', 'check-strict'], gates.commands(plan))
 
+    def test_ux_e2e_tests_trigger_just_ux_e2e(self):
+        for path in ('apps/ubaa_flutter/test_ux/full_campus_and_study_e2e_test.dart',
+                     'apps/ubaa_flutter/test/ux/all_screens_ux_invariants_test.dart'):
+            with self.subTest(path=path):
+                plan = gates.select_checks(ROOT, [path])
+                self.assertIn('ubaa_flutter', plan['packages'])
+                self.assertIn(['just', 'ux-e2e'], gates.commands(plan))
+
 
 if __name__ == '__main__':
     unittest.main()

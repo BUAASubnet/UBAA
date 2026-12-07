@@ -227,11 +227,27 @@ final class AppSession with AppSessionWrites {
       (event) => unawaited(_handleBridgeEvent(scope, event)),
       onError: (Object _) {},
     );
-    unawaited(refreshAccountScope());
     _phase.value = AppPhase.home;
-    if (triggerStartupRevalidation) {
-      unawaited(_store.revalidateHomeOnStartup());
+    unawaited(
+      _refreshScopeThenRevalidate(
+        scope,
+        triggerStartupRevalidation: triggerStartupRevalidation,
+      ),
+    );
+  }
+
+  Future<void> _refreshScopeThenRevalidate(
+    AccountSessionScope scope, {
+    required bool triggerStartupRevalidation,
+  }) async {
+    await refreshAccountScope();
+    if (_disposed ||
+        scope.isDisposed ||
+        !identical(_activeScope, scope) ||
+        !triggerStartupRevalidation) {
+      return;
     }
+    await _store.revalidateHomeOnStartup();
   }
 
   Future<void> refreshAccountScope() async {

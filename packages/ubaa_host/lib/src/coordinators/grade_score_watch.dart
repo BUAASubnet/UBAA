@@ -126,11 +126,13 @@ final class HostGradeScoreWatch {
     } on Object {
       // 首页按需检查失败不阻断首页展示。
     } finally {
+      if (_generation == generation) {
+        _pending = null;
+      }
       if (_isCurrent(account, generation, sessionGeneration)) {
         try {
           _onCheckComplete?.call(persisted);
         } on Object {}
-        _pending = null;
       }
     }
   }

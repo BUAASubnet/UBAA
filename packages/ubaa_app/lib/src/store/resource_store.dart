@@ -252,7 +252,9 @@ final class ResourceStore {
     if (snapshot.weekSchedule case final week?) {
       scheduleWeek.seed(week, updatedAt: at, stale: true, preserveNewer: true);
     }
-    homeTodos.seed(snapshot.homeTodos, updatedAt: _now(), stale: false);
+    if (snapshot.mutationSeq > 0 || snapshot.homeTodos.isNotEmpty) {
+      homeTodos.seed(snapshot.homeTodos, updatedAt: _now(), stale: false);
+    }
     if (snapshot.effectiveProfile case final profile?) {
       campusProfile.seed(
         profile,

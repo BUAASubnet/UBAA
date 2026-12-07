@@ -165,10 +165,13 @@ final class LiveBhpanService implements BhpanService {
           ? transfer.control
           : BridgeBhpanTransfer();
       try {
+        final uploadName = request.name?.trim().isNotEmpty == true
+            ? request.name!.trim()
+            : source.name;
         final receipt = await _client.bhpanUpload(
           parent: request.target,
           path: source.path,
-          name: source.name,
+          name: uploadName,
           transfer: owned,
         );
         return _mapReceipt(receipt);

@@ -453,6 +453,7 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
     maintenance = any(maintenance_input(path) for path in active_paths)
     full = mode == 'full'
     codegen = False
+    ux_e2e = False
     protocol = any(feature_protocol_input(path) or path.startswith(PROTOCOL) for path in active_paths)
     host_platform = {'darwin': 'macos', 'win32': 'windows'}.get(sys.platform, 'linux')
     notes = set()
@@ -479,6 +480,8 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
             relative = path[len(PACKAGES[owner]) + 1:]
             if relative.startswith(('test/', 'integration_test/', 'test_ux/')):
                 selected.add(owner)
+                if relative.startswith('test_ux/') or relative == 'test/ux/all_screens_ux_invariants_test.dart':
+                    ux_e2e = True
                 if relative.startswith('integration_test/'):
                     native_checks.add(('ci', host_platform))
                     risk_paths.add(path)
@@ -548,7 +551,9 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
             'app_service': checks['app_service'] or full,
             'app_service_content': checks['app_service_content'] or full,
             'packages': [name for name in PACKAGES if name in selected],
-            'extra': ([CODEGEN] if codegen or full else []) + ([['npm', 'run', 'docs:build']] if site else []),
+            'extra': ([CODEGEN] if codegen or full else [])
+                     + ([['just', 'ux-e2e']] if ux_e2e else [])
+                     + ([['npm', 'run', 'docs:build']] if site else []),
             'notes': sorted(notes)}
 
 

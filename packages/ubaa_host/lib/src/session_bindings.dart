@@ -128,6 +128,7 @@ final class HostSessionBindings {
       _store.signinToday,
       _store.exams,
       _session.offline,
+      _session.accountScope,
     ];
     homeState = ComputedListenable<HomeState>(
       dependencies: deps,
@@ -154,6 +155,10 @@ final class HostSessionBindings {
       FeatureId.schedule,
       _store.scheduleToday.value,
     );
+    final scope = _session.accountScope.value;
+    final allowYgdk = featureAudience(FeatureId.ygdk).matches(scope);
+    final allowBykc = featureAudience(FeatureId.bykc).matches(scope);
+    final allowCgyy = featureAudience(FeatureId.cgyy).matches(scope);
     final rawSources = <FeatureId, FeatureSnapshot>{
       FeatureId.spoc: slotToFeatureSnapshot(
         FeatureId.spoc,
@@ -163,15 +168,21 @@ final class HostSessionBindings {
         FeatureId.judge,
         _store.judgeSummaries.value,
       ),
-      FeatureId.ygdk: slotToFeatureSnapshot(FeatureId.ygdk, _store.ygdk.value),
-      FeatureId.bykc: slotToFeatureSnapshot(
-        FeatureId.bykc,
-        _store.bykcChosen.value,
-      ),
-      FeatureId.cgyy: slotToFeatureSnapshot(
-        FeatureId.cgyy,
-        _store.cgyyOrders.value,
-      ),
+      if (allowYgdk)
+        FeatureId.ygdk: slotToFeatureSnapshot(
+          FeatureId.ygdk,
+          _store.ygdk.value,
+        ),
+      if (allowBykc)
+        FeatureId.bykc: slotToFeatureSnapshot(
+          FeatureId.bykc,
+          _store.bykcChosen.value,
+        ),
+      if (allowCgyy)
+        FeatureId.cgyy: slotToFeatureSnapshot(
+          FeatureId.cgyy,
+          _store.cgyyOrders.value,
+        ),
       FeatureId.signin: slotToFeatureSnapshot(
         FeatureId.signin,
         _store.signinToday.value,
@@ -187,20 +198,21 @@ final class HostSessionBindings {
                   : entry.value,
           }
         : rawSources;
-    final projected =
-        todosSlot.hasData ||
-        todosSlot.issue != null ||
-        todosSlot.activity == SyncActivity.idle;
     final slots = [
       _store.scheduleToday.value,
       _store.homeTodos.value,
       _store.spocAssignments.value,
       _store.judgeSummaries.value,
-      _store.ygdk.value,
-      _store.bykcChosen.value,
-      _store.cgyyOrders.value,
+      if (allowYgdk) _store.ygdk.value,
+      if (allowBykc) _store.bykcChosen.value,
+      if (allowCgyy) _store.cgyyOrders.value,
       _store.signinToday.value,
     ];
+    final projected =
+        todosSlot.hasData ||
+        todosSlot.issue != null ||
+        (!slots.any((s) => s.isBusy) &&
+            todosSlot.activity == SyncActivity.idle);
     DateTime? latest;
     for (final slot in [
       ...slots,
@@ -230,14 +242,18 @@ final class HostSessionBindings {
   }
 
   SyncActivity _computeHomeActivity() {
+    final scope = _session.accountScope.value;
     final activities = [
       _store.scheduleToday.value.activity,
       _store.homeTodos.value.activity,
       _store.spocAssignments.value.activity,
       _store.judgeSummaries.value.activity,
-      _store.ygdk.value.activity,
-      _store.bykcChosen.value.activity,
-      _store.cgyyOrders.value.activity,
+      if (featureAudience(FeatureId.ygdk).matches(scope))
+        _store.ygdk.value.activity,
+      if (featureAudience(FeatureId.bykc).matches(scope))
+        _store.bykcChosen.value.activity,
+      if (featureAudience(FeatureId.cgyy).matches(scope))
+        _store.cgyyOrders.value.activity,
       _store.signinToday.value.activity,
       for (final binding in _features.values)
         if (binding.activeSlot.value.activity == SyncActivity.userRefreshing)
