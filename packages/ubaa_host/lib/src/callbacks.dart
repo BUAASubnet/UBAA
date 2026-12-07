@@ -75,17 +75,16 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
             : localOwner.accountKey,
         canClearBusinessCache: true,
         onReadCacheUsage: _callbackCache.resolveReadCacheUsage(
-          (id) async => CacheUsageSummary(
-            accountId: id,
-            entryCount: 0,
-            contentBytes: 0,
-            databaseBytes: 0,
-            reusableBytes: 0,
-            softLimitBytes: 0,
-            hardLimitBytes: 0,
-          ),
+          (_) => _session.cacheUsage(),
         ),
-        onClearBusinessCache: _bindings.clearBusinessCache,
+        onClearBusinessCache: (id) async {
+          final result = _bindings.clearBusinessCache(id);
+          final values = await Future.wait<Object?>([
+            result,
+            _widgets?.revoke() ?? Future<void>.value(),
+          ]);
+          return values.first! as CacheClearOutcome;
+        },
       ),
       home: ShellHomeInputs(
         homeState: _bindings.homeState.value,
@@ -101,6 +100,8 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       loans: _features.shellLoans,
       hub: ShellCourseHubInputs(
         courseHub: _bindings.courseHub,
+        onNeedCourseHub: _bindings.onNeedCourseHub,
+        onLeaveCourseHub: _bindings.onLeaveCourseHub,
         onRefreshCourseHub: _bindings.refreshCourseHub,
         onSetJudgeLink: (term, courseId, linked) => _session.setCourseHubLink(
           term: term,

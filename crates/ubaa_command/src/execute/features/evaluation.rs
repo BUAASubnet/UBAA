@@ -55,7 +55,7 @@ pub(in crate::execute) async fn run_routed_evaluation<B: RoutedCliBackend + Send
             let route = batch.resolution.mode;
             Ok(Routed {
                 data: CommandOutput::EvaluationBatch {
-                    data: batch.data,
+                    data: batch.data.into(),
                     route,
                 },
                 resolution: batch.resolution,

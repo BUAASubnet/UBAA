@@ -55,11 +55,17 @@ async fn shares(
     Ok(BhpanOutput::Shares { shares: result })
 }
 async fn commit(client: &UbaaClient, intent: BhpanWriteIntent) -> Result<BhpanOutput> {
-    let prepared = client.bhpan_prepare_write(intent).await?;
-    receipt(client, &prepared.handle).await
+    let value = client.bhpan_execute_write(intent).await?;
+    format_receipt(client, value).await
 }
 async fn receipt(client: &UbaaClient, handle: &str) -> Result<BhpanOutput> {
-    let receipt = client.bhpan_commit_write(handle).await?;
+    let value = client.bhpan_commit_write(handle).await?;
+    format_receipt(client, value).await
+}
+async fn format_receipt(
+    client: &UbaaClient,
+    receipt: ubaa_core::facade::BhpanWriteReceipt,
+) -> Result<BhpanOutput> {
     let item = receipt
         .item
         .map(|item| BhpanEntry::from_item(client, item))
@@ -203,10 +209,10 @@ async fn execute(
                 Some(link) => n::shared_path(client, link, parent, input.password.clone()).await?,
                 None => n::personal_path(client, args, parent).await?,
             };
-            let prepared = client
-                .bhpan_prepare_upload(&parent.handle, source, name, task.0.clone())
+            let value = client
+                .bhpan_upload_file(&parent.handle, source, name, task.0.clone())
                 .await?;
-            return receipt(client, &prepared.handle).await;
+            return format_receipt(client, value).await;
         }
         C::Download {
             paths,

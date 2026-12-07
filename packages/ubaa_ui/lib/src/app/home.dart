@@ -482,12 +482,10 @@ class HomeViewState extends State<HomeView> {
     // 已显示过真实数据时绝不退回骨架屏。
     final showSkeleton =
         !_hadTodosResolved &&
-        ((loading.isNotEmpty &&
-                loading.every(
-                  (f) =>
-                      sources[f]?.updatedAt == null &&
-                      sources[f]?.evidence == null,
-                )) ||
+        (loading.any(
+              (f) =>
+                  sources[f]?.updatedAt == null && sources[f]?.evidence == null,
+            ) ||
             hasIdle);
     if (showSkeleton) {
       _wasTodosSkeleton = true;

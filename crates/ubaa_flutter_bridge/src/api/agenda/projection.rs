@@ -216,7 +216,7 @@ impl From<core::SchoolAgendaItem> for BridgeSchoolAgendaItem {
 pub(super) fn result(
     v: core::AgendaQueryResult,
     now: core::AgendaTime,
-    school_cache_failure: Option<crate::api::offline::BridgeCacheFailure>,
+    school_cache_failure: Option<crate::api::cache::BridgeCacheFailure>,
 ) -> BridgeAgendaQueryResult {
     BridgeAgendaQueryResult {
         entries: v.entries.into_iter().map(|e| entry(e, now)).collect(),

@@ -100,6 +100,11 @@ path = "tests/libbook.rs"
 required-features = ["test-contract"]
 
 [[test]]
+name = "m1_challenger_probes"
+path = "tests/m1_challenger_probes.rs"
+required-features = ["test-contract"]
+
+[[test]]
 name = "m1_network_v2"
 path = "tests/m1_network_v2.rs"
 required-features = ["test-contract"]

@@ -37,12 +37,22 @@ class HostCallbackCache {
   ({Object key, AssignmentDetailAccess value})? assignment;
   ExamDetailAccess? exam;
   ({
+    AgendaService? service,
+    AgendaFailure? failure,
+    String term,
+    bool hasEnsure,
+    AgendaFileSaver saver,
+    AgendaAccess value,
+  })?
+  agenda;
+  ({CloudPrintService service, CloudPrintAccess value})? cloudPrint;
+  ({
     Map<String, ScheduleImportState> imports,
     bool canSave,
     ScheduleDetailAccess value,
   })?
   schedule;
-  GradesDetailAccess? grades;
+  ({GradeScoreNotice? notice, GradesDetailAccess value})? grades;
   ({ThemeMode mode, UbaaAccent accent, UiAppearanceSettings value})? appearance;
   LibbookDetailAccess? libbook;
   EvaluationDetailAccess? evaluation;
@@ -68,6 +78,8 @@ class HostCallbackCache {
     exam = null;
     schedule = null;
     grades = null;
+    agenda = null;
+    cloudPrint = null;
     appearance = null;
     libbook = null;
     evaluation = null;
@@ -125,6 +137,53 @@ class HostCallbackCache {
     return value;
   }
 
+  AgendaAccess resolveAgendaAccess({
+    required AgendaService? service,
+    required AgendaFailure? failure,
+    required String term,
+    required VoidCallback onChanged,
+    required AgendaSyncPrepare prepareSync,
+    required Future<void> Function()? ensureSchedule,
+    required AgendaFileSaver saver,
+  }) {
+    final hasEnsure = ensureSchedule != null;
+    final cached = agenda;
+    if (cached != null &&
+        identical(cached.service, service) &&
+        cached.failure == failure &&
+        cached.term == term &&
+        cached.hasEnsure == hasEnsure &&
+        identical(cached.saver, saver)) {
+      return cached.value;
+    }
+    final value = AgendaAccess(
+      service: service,
+      failure: failure,
+      term: term,
+      onChanged: onChanged,
+      prepareSync: prepareSync,
+      ensureSchedule: ensureSchedule,
+      saveFile: (result, name, current) async {
+        final saved = await saver.save(result.ics, name, current);
+        return switch (saved) {
+          AgendaFileResult.saved => '日历文件已保存',
+          AgendaFileResult.cancelled => '已取消保存',
+          AgendaFileResult.superseded => null,
+          AgendaFileResult.savedBeforeScopeChange => null,
+        };
+      },
+    );
+    agenda = (
+      service: service,
+      failure: failure,
+      term: term,
+      hasEnsure: hasEnsure,
+      saver: saver,
+      value: value,
+    );
+    return value;
+  }
+
   ExamDetailAccess resolveExamAccess(
     Future<FeatureResult> Function({FeatureId feature, bool forceRefresh})
     loadTerms,
@@ -174,10 +233,22 @@ class HostCallbackCache {
       void Function(GradesAggregate)? onProgress,
     })
     loadAllGrades,
-  }) => grades ??= GradesDetailAccess(
-    loadAllGrades: (forceRefresh, onProgress) =>
-        loadAllGrades(forceRefresh: forceRefresh, onProgress: onProgress),
-  );
+    GradeScoreNotice? scoreNotice,
+    VoidCallback? consumeNotice,
+  }) {
+    final cached = grades;
+    if (cached != null && cached.notice == scoreNotice) {
+      return cached.value;
+    }
+    final value = GradesDetailAccess(
+      loadAllGrades: (forceRefresh, onProgress) =>
+          loadAllGrades(forceRefresh: forceRefresh, onProgress: onProgress),
+      scoreNotice: scoreNotice,
+      consumeNotice: consumeNotice,
+    );
+    grades = (notice: scoreNotice, value: value);
+    return value;
+  }
 
   UiAppearanceSettings resolveAppearance({
     required ThemeMode themeMode,

@@ -61,6 +61,9 @@ impl ClientRuntime {
         drop(permit);
         let response = self.capture_transport(pending).await.map_err(|mut error| {
             if write {
+                if error.is_zero_byte_connect_failure() {
+                    self.ctx.non_idempotent_boundary_crossed = false;
+                }
                 error.retryable = false;
             }
             error

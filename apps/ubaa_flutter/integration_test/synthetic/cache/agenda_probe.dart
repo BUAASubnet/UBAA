@@ -24,7 +24,7 @@ Future<void> probeAgenda(String directory) async {
         ygdkWeekDone: false,
         ygdkTermDone: false,
       );
-  BridgeOfflineCache? cache;
+  BridgeClient? client;
   try {
     await agenda.openAccount(alias);
     final item = await agenda.create(
@@ -74,13 +74,14 @@ Future<void> probeAgenda(String directory) async {
       ),
     );
     final cacheKey = List<int>.filled(32, 9);
-    cache = await BridgeOfflineCache.open(
+    final opened = BridgeClient.openAccount(
       configDir: directory,
       accountId: alias,
       expectedIdentity: 'synthetic',
-      key: cacheKey,
+      cacheKey: cacheKey,
     );
-    backend.bindOfflineCache(cache);
+    client = opened.client;
+    backend.bindClient(client);
     for (final route in ConnectionMode.values) {
       final localQuery = query(route, term: '');
       expect(
@@ -91,21 +92,20 @@ Future<void> probeAgenda(String directory) async {
       expect(file.exportedCount, 1);
       expect(file.ics, contains('SUMMARY:合成全天事项'));
     }
-    await cache.clear();
+    await client.clearCache();
     expect((await agenda.get(item.id))!.content.title, '合成全天事项');
-    await cache.close();
-    cache.dispose();
-    cache = null;
-    backend.bindOfflineCache(null);
+    backend.bindClient(null);
+    await client.dispose();
+    client = null;
 
-    final rebuilt = await BridgeOfflineCache.clearOrRebuild(
+    final reopened = BridgeClient.openAccount(
       configDir: directory,
       accountId: alias,
       expectedIdentity: 'synthetic',
-      key: cacheKey,
+      cacheKey: cacheKey,
     );
-    cache = rebuilt.cache;
-    backend.bindOfflineCache(cache);
+    client = reopened.client;
+    backend.bindClient(client);
     expect(
       (await agenda.query(query(ConnectionMode.webvpn)))
           .entries
@@ -120,8 +120,8 @@ Future<void> probeAgenda(String directory) async {
     expect(await agenda.clearLocalData(), 2);
   } finally {
     await agenda.dispose();
-    await cache?.close();
-    cache?.dispose();
+    backend.bindClient(null);
+    await client?.dispose();
     await backend.dispose();
   }
 }

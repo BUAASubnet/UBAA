@@ -8,7 +8,7 @@ use ubaa_core::facade::{
     ActionEligibility, ConnectionMode, ErrorCode, ErrorKind, EvaluationBatchResult,
     EvaluationCourse, EvaluationCourseOutcome, EvaluationCourseResult, EvaluationCoursesResponse,
     EvaluationProgress, EvaluationSubmitCoursesRequest, EvaluationSubmitTarget,
-    NetworkState, Result, RouteDiagnostic, RoutePolicy, RouteResolution, Routed,
+    NetworkState, RouteDiagnostic, RoutePolicy, RouteResolution, Routed,
     RoutedResult, UbaaError, UserProfile,
 };
 
@@ -19,7 +19,6 @@ enum BatchFixture {
     #[default]
     Success,
     Partial,
-    OutcomeUnknown,
     UpdateRequired,
 }
 
@@ -234,19 +233,6 @@ impl RoutedCliBackend for EvaluationBackend {
         _request: YgdkClockinSubmitRequest,
     ) -> RoutedResult<YgdkClockinSubmitResult> {
         Err(crate::common::test_routed_unavailable())
-    }
-
-    async fn ygdk_overview_on_route(&mut self, _route: ConnectionMode) -> Result<YgdkOverview> {
-        Err(crate::common::test_unavailable())
-    }
-
-    async fn ygdk_records_on_route(
-        &mut self,
-        _route: ConnectionMode,
-        _page: i32,
-        _size: i32,
-    ) -> Result<YgdkRecordsPage> {
-        Err(crate::common::test_unavailable())
     }
 
     async fn get_user_info(&mut self) -> RoutedResult<UserProfile> {

@@ -5,13 +5,18 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../store/resource_keys.dart';
+import 'agenda/live_agenda_backend.dart';
 import 'bridge_adapter.dart';
+import 'features/bhpan_cloud_print.dart';
+import 'features/campus_ihome_finance.dart';
 import 'features/spoc/classroom.dart';
 import 'features/spoc/files.dart';
+import 'home/agenda_projection.dart';
 import 'live_bridge_dynamic_reads.dart';
 import 'live_bridge_mappers.dart';
 import 'live_bridge_reads.dart';
 import 'live_bridge_writes.dart';
+import 'support/mapping.dart';
 
 /// 生产环境 FRB v104 `BridgeClient` 适配器。
 final class LiveBridgeAdapter implements BridgeAdapter {
@@ -63,7 +68,6 @@ final class LiveBridgeAdapter implements BridgeAdapter {
         res.client,
         configDir: configDir,
         accountId: accountId,
-        expectedIdentity: expectedIdentity,
       );
       return (
         client: sessionClient,
@@ -82,28 +86,13 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
     this._client, {
     required this.configDir,
     this.accountId,
-    this.expectedIdentity,
   });
 
   final BridgeClient _client;
   final String configDir;
   String? accountId;
-  String? expectedIdentity;
-  BridgeOfflineCache? _cache;
-
-  Future<BridgeOfflineCache?> _ensureCache(List<int>? key) async {
-    if (_cache != null) return _cache;
-    if (accountId == null || expectedIdentity == null || key == null) {
-      return null;
-    }
-    _cache = await BridgeOfflineCache.open(
-      configDir: configDir,
-      accountId: accountId!,
-      expectedIdentity: expectedIdentity!,
-      key: key,
-    );
-    return _cache;
-  }
+  BridgeSharedAccount? _sharedAccount;
+  LiveAgendaBackend? _agendaBackend;
 
   @override
   int get contractVersion => _client.contractVersion();
@@ -113,6 +102,22 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
 
   @override
   SpocFilesService get spocFiles => BridgeSpocFilesService(_client);
+
+  @override
+  IhomeService get ihome => LiveIhomeService(_client);
+
+  @override
+  BhpanService get bhpan => LiveBhpanService(_client);
+
+  @override
+  CloudPrintService get cloudPrint => LiveCloudPrintService(_client);
+
+  @override
+  AgendaBackend get agendaBackend => _agendaBackend ??= LiveAgendaBackend(
+    configDir: configDir,
+    client: () => _client,
+    nativeAccount: () => _sharedAccount,
+  );
 
   @override
   Stream<AppBridgeEvent> subscribeEvents() =>
@@ -154,28 +159,25 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
     required List<int> cacheKey,
   }) async {
     final keyForBridge = Uint8List.fromList(cacheKey);
-    final keyForCache = Uint8List.fromList(cacheKey);
     try {
       this.accountId = accountId;
-      this.expectedIdentity = expectedIdentity;
       final snapshot = await _client.activateAccount(
         accountId: accountId,
         expectedIdentity: expectedIdentity,
         cacheKey: keyForBridge,
       );
-      await _ensureCache(keyForCache);
-      return mapBootstrapSnapshot(snapshot);
+      return mapBootstrapSnapshot(snapshot, accountId: accountId);
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     } finally {
       keyForBridge.fillRange(0, keyForBridge.length, 0);
-      keyForCache.fillRange(0, keyForCache.length, 0);
     }
   }
 
   @override
   Future<void> logout({BridgeSharedAccount? sharedScope}) async {
     try {
+      await _agendaBackend?.deactivate();
       if (sharedScope != null) {
         await _client.logoutWithSharedAccount(scope: sharedScope);
       } else {
@@ -183,26 +185,12 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
       }
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
-    } finally {
-      final cache = _cache;
-      _cache = null;
-      if (cache != null) {
-        try {
-          await cache.close();
-        } on Object {}
-      }
     }
   }
 
   @override
   Future<void> dispose() async {
-    final cache = _cache;
-    _cache = null;
-    if (cache != null) {
-      try {
-        await cache.close();
-      } on Object {}
-    }
+    await _agendaBackend?.deactivate();
     await _client.dispose();
   }
 
@@ -232,16 +220,16 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
   }
 
   @override
-  void cancelNetworkReads() => _client.cancelNetworkReads();
-
-  @override
   Future<void> bindSharedAccount(
     BridgeSharedAccount scope, {
     String? expectedUsername,
-  }) => _client.bindSharedAccount(
-    scope: scope,
-    expectedDiagnosticsUsername: expectedUsername,
-  );
+  }) {
+    _sharedAccount = scope;
+    return _client.bindSharedAccount(
+      scope: scope,
+      expectedDiagnosticsUsername: expectedUsername,
+    );
+  }
 
   @override
   Future<void> bindIbuaaTicketKey({String? accountId, Uint8List? key}) =>
@@ -285,10 +273,13 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
 
   @override
   Future<Object?> readLocalCoreSlot(CoreSlotId id) async {
-    final cache = _cache;
-    if (cache == null) return null;
     try {
-      return await readLiveLocalCoreSlot(cache, id, accountId: accountId ?? '');
+      return await readLiveLocalCoreSlot(
+        _client,
+        id,
+        accountId: accountId ?? '',
+        agendaStore: _agendaBackend?.openStore,
+      );
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
@@ -303,11 +294,11 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
     try {
       return await fetchLiveCoreSlot(
         _client,
-        _cache,
         id,
         forceRefresh: forceRefresh,
         cancellation: cancellation,
         accountId: accountId ?? '',
+        agendaStore: _agendaBackend?.openStore,
       );
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
@@ -633,12 +624,153 @@ final class LiveBridgeSessionClient implements BridgeSessionClient {
     required String courseId,
     required bool linked,
   }) async {
-    final cache = _cache;
-    if (cache == null) return;
     try {
-      await cache.setJudgeLink(term: term, courseId: courseId, linked: linked);
+      await _client.setJudgeLink(
+        term: term,
+        courseId: courseId,
+        linked: linked,
+      );
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
     }
   }
+
+  @override
+  Future<CacheUsageSummary> cacheUsage() async {
+    try {
+      return bridgeCacheUsageSummary(
+        await _client.cacheUsage(),
+        accountId ?? '',
+      );
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
+
+  @override
+  Future<CacheClearOutcome> clearBusinessCache() async {
+    try {
+      await _client.clearCache();
+      _client.clearBusinessSessionCache();
+      final usage = await _client.cacheUsage();
+      return CacheClearOutcome(
+        usage: bridgeCacheUsageSummary(usage, accountId ?? ''),
+        compacted: true,
+      );
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
+
+  @override
+  Future<List<String>> readJudgeOverrides({required String term}) async {
+    try {
+      return await _client.readJudgeOverrides(term: term);
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
+
+  @override
+  Future<GradeScoreBaseline?> readGradeScoreBaseline({
+    required String term,
+  }) async {
+    try {
+      final raw = await _client.readGradeScoreBaseline(term: term);
+      return raw == null ? null : _mapBaselineFromBridge(raw);
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
+
+  @override
+  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
+    required GradeScoreBaseline latest,
+    GradeScoreBaseline? legacy,
+  }) async {
+    try {
+      final raw = await _client.updateGradeScoreBaseline(
+        latest: _mapBaselineToBridge(latest),
+        legacy: legacy == null ? null : _mapBaselineToBridge(legacy),
+      );
+      return raw == null ? null : _mapBaselineFromBridge(raw);
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
+
+  @override
+  Future<CampusAccountSnapshot> readCachedCampusAccount() =>
+      bridgeReadCachedCampusAccount(_client);
+
+  @override
+  Future<PortalIdentity> fetchPortalIdentity() async {
+    try {
+      return mapBridgePortalIdentity((await _client.portalProfile()).data);
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
+
+  @override
+  Future<NetworkUsage> fetchNetworkUsage() async {
+    try {
+      return mapBridgeNetworkUsage((await _client.networkUsage()).data);
+    } on Object catch (error, stack) {
+      throwMappedBridgeError(error, stack);
+    }
+  }
+
+  @override
+  Future<FinanceSnapshot?> readCachedFinance() =>
+      bridgeReadCachedFinance(_client);
+
+  @override
+  Future<FinanceSnapshot> fetchFinanceIncomes() =>
+      bridgeFetchFinanceIncomes(_client);
+
+  @override
+  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
+      bridgeFetchHealthCloudPage(_client, year: year);
+
+  @override
+  Future<List<HomeTodo>?> projectHomeTodos({
+    required HomeTodoRequest request,
+  }) async {
+    final projection = await projectLiveHomeTodos(
+      request,
+      agendaStore: _agendaBackend?.openStore,
+    );
+    return projection.todos;
+  }
 }
+
+BridgeGradeScoreBaseline _mapBaselineToBridge(GradeScoreBaseline v) =>
+    BridgeGradeScoreBaseline(
+      termCode: v.termCode,
+      termName: v.termName,
+      scores: [
+        for (final s in v.scores)
+          BridgeGradeScoreEntry(
+            key: s.key,
+            courseName: s.courseName,
+            courseCode: s.courseCode,
+            score: s.score,
+          ),
+      ],
+    );
+
+GradeScoreBaseline _mapBaselineFromBridge(BridgeGradeScoreBaseline v) =>
+    GradeScoreBaseline(
+      termCode: v.termCode,
+      termName: v.termName,
+      scores: List.unmodifiable([
+        for (final s in v.scores)
+          GradeScoreEntry(
+            key: s.key,
+            courseName: s.courseName,
+            courseCode: s.courseCode,
+            score: s.score,
+          ),
+      ]),
+    );

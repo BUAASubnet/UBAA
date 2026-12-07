@@ -9,9 +9,6 @@ use ubaa_core::facade::{
 use crate::backend::RoutedCliBackend;
 use crate::command::{CgyyArgs, CgyyCommand};
 use crate::execute::routed_readonly;
-use crate::io::error::{
-    CGYY_CANCEL_OUTCOME_UNKNOWN_MESSAGE, CGYY_RESERVATION_OUTCOME_UNKNOWN_MESSAGE,
-};
 use crate::io::human::safe_lock_code_value;
 use crate::io::input::{invalid_input, read_cgyy_request_stdin};
 use crate::io::schema::CommandOutput;
@@ -91,10 +88,7 @@ pub(in crate::execute) async fn run_routed_cgyy<B: RoutedCliBackend + Send>(
                 error,
                 resolution: None,
             })?;
-            let result = backend
-                .cgyy_submit_reservation(request)
-                .await
-                .map_err(sanitize_routed_reservation_error);
+            let result = backend.cgyy_submit_reservation(request).await;
             routed_readonly(result, CliFeature::Cgyy)
         }
     }
@@ -130,12 +124,6 @@ fn sanitize_cancel_error(error: UbaaError) -> UbaaError {
             false,
             "研讨室订单取消资格核对响应无效",
         ),
-        ErrorCode::OutcomeUnknown => UbaaError::new(
-            ErrorCode::OutcomeUnknown,
-            ErrorKind::Upstream,
-            false,
-            CGYY_CANCEL_OUTCOME_UNKNOWN_MESSAGE,
-        ),
         _ => error,
     }
 }
@@ -145,28 +133,11 @@ fn sanitize_routed_cancel_error(mut error: RoutedError) -> RoutedError {
     error
 }
 
-fn sanitize_reservation_error(error: UbaaError) -> UbaaError {
-    if error.code == ErrorCode::OutcomeUnknown {
-        return UbaaError::new(
-            ErrorCode::OutcomeUnknown,
-            ErrorKind::Upstream,
-            false,
-            CGYY_RESERVATION_OUTCOME_UNKNOWN_MESSAGE,
-        );
-    }
-    error
-}
-
-fn sanitize_routed_reservation_error(mut error: RoutedError) -> RoutedError {
-    error.error = sanitize_reservation_error(error.error);
-    error
-}
-
 #[cfg(test)]
 mod tests {
     use serde_json::Value;
 
-    use super::{sanitize_cancel_error, sanitize_reservation_error};
+    use super::sanitize_cancel_error;
     use crate::io::render::render_routed_result;
     use crate::io::schema::CliFeature;
     use crate::routing::ReadonlyRouteContext;
@@ -189,38 +160,22 @@ mod tests {
             &mut stderr,
         );
 
-        assert_eq!(exit, 5);
+        assert_eq!(exit, 6);
         assert_eq!(stderr.len(), 0);
         serde_json::from_slice(&stdout).expect("解析场馆写入错误 JSON")
     }
 
     #[test]
-    fn 场馆未知结果由typed命令分支投影且最终渲染不猜消息() {
+    fn 场馆取消资格变更错误脱敏且不包含原始异常正文() {
         let cancel = render_error(sanitize_cancel_error(UbaaError::new(
-            ErrorCode::OutcomeUnknown,
+            ErrorCode::UpstreamChanged,
             ErrorKind::Upstream,
             false,
             "RAW-CANCEL token=PRIVATE",
         )));
-        let reservation = render_error(sanitize_reservation_error(UbaaError::new(
-            ErrorCode::OutcomeUnknown,
-            ErrorKind::Upstream,
-            false,
-            "研讨室订单取消结果未知，请刷新订单列表与详情核对后再操作",
-        )));
 
-        assert_eq!(
-            cancel["error"]["message"],
-            "研讨室订单取消结果未知，请刷新订单列表与详情核对后再操作"
-        );
-        assert_eq!(
-            reservation["error"]["message"],
-            "研讨室写入结果未知，请稍后查询预约记录确认"
-        );
+        assert_eq!(cancel["error"]["message"], "研讨室订单取消资格核对响应无效");
         assert!(!cancel.to_string().contains("RAW-CANCEL"));
         assert!(!cancel.to_string().contains("PRIVATE"));
-
-        let renderer = include_str!("../../io/render.rs");
-        assert!(!renderer.contains("CGYY_CANCEL_OUTCOME_UNKNOWN_MESSAGE"));
     }
 }

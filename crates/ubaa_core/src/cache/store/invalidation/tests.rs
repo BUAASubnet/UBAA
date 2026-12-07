@@ -1,7 +1,7 @@
 use super::*;
 use crate::cache::{
     CacheCompleteness, CacheError, CacheKey, CacheLimits, CachePayload, CacheQuery, CacheScope,
-    CachedBykcCourse, OfflineRepository,
+    CachedBykcCourse, CachedCgyyOrder, OfflineRepository,
 };
 use crate::domain::ConnectionMode;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -164,21 +164,38 @@ fn 写后精确失效阻止两路线迟到结果并保留其他目标和账号()
 #[test]
 fn 持久失效事务失败保留条目和未发送读取资格() {
     let (root, mut repo) = fixture();
-    seed(&mut repo, ConnectionMode::Direct, 1);
-    let ticket = repo.begin_read(scope(ConnectionMode::Direct, 1)).unwrap();
+    let cgyy_scope = |id: i32| CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::CgyyDetail { order_id: id },
+    };
+    let cgyy_payload = |id: i32| {
+        CachePayload::CgyyDetail(CachedCgyyOrder {
+            id,
+            ..Default::default()
+        })
+    };
+    let seed_ticket = repo.begin_read(cgyy_scope(1)).unwrap();
+    repo.publish(
+        &seed_ticket,
+        cgyy_payload(1),
+        100,
+        CacheCompleteness::Complete,
+    )
+    .unwrap();
+    let ticket = repo.begin_read(cgyy_scope(1)).unwrap();
     repo.db.execute_batch("CREATE TRIGGER synthetic_failure BEFORE DELETE ON entries BEGIN SELECT RAISE(FAIL,'synthetic'); END;").unwrap();
     assert!(
         repo.invalidate(
             ConnectionMode::Direct,
-            &CacheInvalidation::Bykc { course_id: 1 }
+            &CacheInvalidation::Cgyy {
+                site_id: None,
+                date: None,
+                order_id: Some(1),
+            }
         )
         .is_err()
     );
-    assert!(
-        repo.read(&scope(ConnectionMode::Direct, 1), 200)
-            .unwrap()
-            .is_some()
-    );
+    assert!(repo.read(&cgyy_scope(1), 200).unwrap().is_some());
     repo.validate_read(&ticket).unwrap();
     drop(repo);
     std::fs::remove_dir_all(root).unwrap();
@@ -364,11 +381,24 @@ fn 损坏水位记录不得续租或发布_不靠失效操作才发现() {
 #[test]
 fn 无关损坏条目不阻断可识别目标失效_坏条目仍由原单条读取隔离() {
     let (root, mut repo) = fixture();
-    seed(&mut repo, ConnectionMode::Direct, 1);
-    seed(&mut repo, ConnectionMode::Direct, 2);
+    let cgyy_scope = |id: i32| CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::CgyyDetail { order_id: id },
+    };
+    let cgyy_payload = |id: i32| {
+        CachePayload::CgyyDetail(CachedCgyyOrder {
+            id,
+            ..Default::default()
+        })
+    };
+    for id in [1_i32, 2_i32] {
+        let t = repo.begin_read(cgyy_scope(id)).unwrap();
+        repo.publish(&t, cgyy_payload(id), 100, CacheCompleteness::Complete)
+            .unwrap();
+    }
     let key = repo
         .crypto
-        .index(&(&repo.account, &scope(ConnectionMode::Direct, 2).query))
+        .index(&(&repo.account, &cgyy_scope(2).query))
         .unwrap();
     repo.db
         .execute(
@@ -378,16 +408,16 @@ fn 无关损坏条目不阻断可识别目标失效_坏条目仍由原单条读�
         .unwrap();
     repo.invalidate(
         ConnectionMode::Direct,
-        &CacheInvalidation::Bykc { course_id: 1 },
+        &CacheInvalidation::Cgyy {
+            site_id: None,
+            date: None,
+            order_id: Some(1),
+        },
     )
     .unwrap();
-    assert!(
-        repo.read(&scope(ConnectionMode::Direct, 1), 200)
-            .unwrap()
-            .is_none()
-    );
+    assert!(repo.read(&cgyy_scope(1), 200).unwrap().is_none());
     assert!(matches!(
-        repo.read(&scope(ConnectionMode::Direct, 2), 200),
+        repo.read(&cgyy_scope(2), 200),
         Err(CacheError::Corrupt)
     ));
     drop(repo);

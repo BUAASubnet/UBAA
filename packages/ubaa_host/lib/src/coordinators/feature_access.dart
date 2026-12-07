@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -8,6 +10,7 @@ import '../host_config.dart';
 import '../local_data.dart';
 import '../session_bindings.dart';
 import '../spoc_files.dart';
+import 'grade_score_watch.dart';
 import 'host_stores.dart';
 
 /// 宿主当前 widget 提供的外部能力与配置快照。
@@ -44,13 +47,15 @@ final class HostFeatureAccess {
     required HostStores Function() stores,
     required Future<void> Function(LocalDataOwnerScope, String, String)
     savePlace,
+    HostGradeScoreWatch? Function()? gradeWatch,
   }) : _session = session,
        _bindings = bindings,
        _cache = cache,
        _inputs = inputs,
        _localData = localData,
        _stores = stores,
-       _savePlace = savePlace;
+       _savePlace = savePlace,
+       _gradeWatch = gradeWatch ?? (() => null);
 
   final AppSession _session;
   final HostSessionBindings _bindings;
@@ -59,6 +64,24 @@ final class HostFeatureAccess {
   final HostLocalData Function() _localData;
   final HostStores Function() _stores;
   final Future<void> Function(LocalDataOwnerScope, String, String) _savePlace;
+  final HostGradeScoreWatch? Function() _gradeWatch;
+
+  ({
+    AgendaBackend backend,
+    String accountKey,
+    int generation,
+    AgendaService service,
+  })?
+  _agendaCache;
+  AgendaFailure? _agendaFailure;
+  bool _disposed = false;
+
+  void dispose() {
+    _disposed = true;
+    final cached = _agendaCache;
+    _agendaCache = null;
+    if (cached != null) unawaited(cached.service.dispose());
+  }
 
   PermissionedPhotoPicker? get photoPicker {
     final media = _inputs().media;
@@ -419,32 +442,257 @@ final class HostFeatureAccess {
     onCancelImport: (_) {},
   );
 
-  GradesDetailAccess get gradesAccess => _cache.resolveGradesAccess(
-    loadAllGrades: ({bool forceRefresh = false, onProgress}) async {
-      await _session.store.refreshCoreSlot(
-        CoreSlotId.grades,
-        userInitiated: forceRefresh,
-        forceRefresh: forceRefresh,
-      );
-      final slot = _session.store.grades.value;
-      if (slot.issue != null) throw slot.issue!;
-      final res = slot.data;
-      if (res?.overview is GraduateGradesOverview) {
-        return projectGraduateAggregate(
-          res!.overview! as GraduateGradesOverview,
-          res.resolvedRoute,
-          evidence: res.evidence,
+  CloudPrintAccess? get cloudPrintAccess {
+    final service = _session.cloudPrint;
+    if (service == null) return null;
+    final cached = _cache.cloudPrint;
+    if (cached != null && identical(cached.service, service)) {
+      return cached.value;
+    }
+    const files = SystemCloudPrintFiles();
+    final value = CloudPrintAccess(
+      service: service,
+      pickFiles: files.pick,
+      pickFolder: files.pickFolder,
+      renderPdf: files.canRenderPdf ? files.renderPdf : null,
+      previewPdf: files.canPreviewPdf ? files.previewPdf : null,
+    );
+    _cache.cloudPrint = (service: service, value: value);
+    return value;
+  }
+
+  UiError _recordBhpanDeliveryFailure(
+    BhpanService service,
+    Object error,
+    StackTrace stack,
+  ) => UbaaErrorMapper.fromObject(error);
+
+  Future<HealthCloudPage> _readHealthCloud(String? year) async {
+    try {
+      return await _session.fetchHealthCloudPage(year: year);
+    } on BackendException catch (error) {
+      throw UbaaErrorMapper.fromException(error);
+    } on UiError {
+      rethrow;
+    } on Object {
+      throw UbaaErrorMapper.fromCode(UbaaErrorCode.internalError);
+    }
+  }
+
+  String _currentAgendaTerm() {
+    final weeks = _session.store.scheduleWeeks.value.data?.details;
+    if (weeks != null) {
+      for (final detail in weeks) {
+        final p = detail.presentation;
+        if (p is WeekPresentation && p.responseTerm.trim().isNotEmpty) {
+          return p.responseTerm.trim();
+        }
+        if (p is WeekPresentation && p.requestTerm.trim().isNotEmpty) {
+          return p.requestTerm.trim();
+        }
+      }
+    }
+    final terms = _session.store.scheduleTerms.value.data?.details;
+    if (terms != null) {
+      for (final detail in terms) {
+        final p = detail.presentation;
+        if (p is TermPresentation && p.selected && p.code.trim().isNotEmpty) {
+          return p.code.trim();
+        }
+      }
+    }
+    return '';
+  }
+
+  AgendaService? _resolveAgendaService(LocalDataOwnerScope owner) {
+    final backend = _session.agendaBackend;
+    final generation = _session.accountGeneration;
+    if (_disposed || backend == null || owner.accountKey.isEmpty) {
+      final old = _agendaCache;
+      _agendaCache = null;
+      _agendaFailure = null;
+      if (old != null) unawaited(old.service.dispose());
+      return null;
+    }
+    final cached = _agendaCache;
+    if (cached != null &&
+        identical(cached.backend, backend) &&
+        cached.accountKey == owner.accountKey &&
+        cached.generation == generation) {
+      return cached.service;
+    }
+    if (cached != null) unawaited(cached.service.dispose());
+    _agendaFailure = null;
+    final service = AgendaService(backend);
+    service.onFailure = (_, _) {};
+    _agendaCache = (
+      backend: backend,
+      accountKey: owner.accountKey,
+      generation: generation,
+      service: service,
+    );
+    unawaited(_openAgendaService(service, owner.accountKey, generation));
+    return service;
+  }
+
+  Future<void> _openAgendaService(
+    AgendaService service,
+    String accountKey,
+    int generation,
+  ) async {
+    try {
+      await service.openAccount(accountKey);
+    } on Object catch (error) {
+      if (!_disposed &&
+          _agendaCache?.service == service &&
+          _session.accountGeneration == generation) {
+        _agendaFailure = error is AgendaException
+            ? error.failure
+            : AgendaFailure.unavailable;
+      }
+    }
+  }
+
+  AgendaAccess _agendaAccess(LocalDataOwnerScope owner) {
+    final service = _resolveAgendaService(owner);
+    return _cache.resolveAgendaAccess(
+      service: service,
+      failure: _agendaFailure,
+      term: _currentAgendaTerm(),
+      onChanged: _bindings.notifyAgendaChanged,
+      prepareSync: (action, now) {
+        if (service == null)
+          throw const AgendaException(AgendaFailure.inactive);
+        return service.prepareSync(action, now);
+      },
+      ensureSchedule: () => _session.store.refreshCoreSlot(
+        CoreSlotId.scheduleWeeks,
+        userInitiated: false,
+      ),
+      saver: _inputs().agendaFileSaver,
+    );
+  }
+
+  Future<GradesAggregate> _loadAllGrades({
+    bool forceRefresh = false,
+    void Function(GradesAggregate)? onProgress,
+  }) async {
+    await _session.store.refreshCoreSlot(
+      CoreSlotId.scheduleTerms,
+      userInitiated: forceRefresh,
+      forceRefresh: forceRefresh,
+    );
+    final termsSlot = _session.store.scheduleTerms.value;
+    final termsResult = termsSlot.data;
+    final termEntries = <(String code, String name)>[
+      if (termsResult != null && termsResult.error == null)
+        for (final detail in termsResult.details)
+          if (detail.presentation case TermPresentation(
+            :final code,
+          ) when code.trim().isNotEmpty)
+            (code.trim(), detail.title),
+    ];
+    if (termEntries.isEmpty) {
+      return _loadFallbackGrades(forceRefresh: forceRefresh);
+    }
+    final currentTermCode = gradeCurrentTermCode(termsResult!.details);
+    final reads = List<GradeTermRead?>.filled(termEntries.length, null);
+    for (var i = 0; i < termEntries.length; i++) {
+      final cached = _session.store
+          .dynamicSlot<FeatureResult>(GradesTermKey(termEntries[i].$1))
+          .value
+          .data;
+      if (cached != null) {
+        reads[i] = GradeTermRead(
+          code: termEntries[i].$1,
+          name: termEntries[i].$2,
+          result: cached,
         );
       }
-      return GradesAggregate(
-        currentTermCode: null,
-        termsEvidence: res?.evidence,
-        terms: [
-          if (res != null) GradeTermRead(code: '', name: '当前学期', result: res),
-        ],
+    }
+    GradesAggregate buildAggregate({UiError? error}) => GradesAggregate(
+      currentTermCode: currentTermCode,
+      termsEvidence: termsResult.evidence,
+      error: error,
+      terms: [
+        for (var i = 0; i < termEntries.length; i++)
+          reads[i] ??
+              GradeTermRead(
+                code: termEntries[i].$1,
+                name: termEntries[i].$2,
+                result: const FeatureResult.empty(),
+              ),
+      ],
+    );
+    if (!forceRefresh && reads.every((r) => r != null)) {
+      final ready = buildAggregate();
+      onProgress?.call(ready);
+      return ready;
+    }
+    if (reads.any((r) => r != null)) onProgress?.call(buildAggregate());
+    UiError? firstError;
+    await Future.wait([
+      for (var i = 0; i < termEntries.length; i++)
+        () async {
+          final key = GradesTermKey(termEntries[i].$1);
+          await _session.store.refreshDynamicSlot<FeatureResult>(
+            key,
+            userInitiated: true,
+            forceRefresh: forceRefresh,
+          );
+          final slot = _session.store.dynamicSlot<FeatureResult>(key).value;
+          firstError ??= slot.issue ?? slot.data?.error;
+          final res =
+              slot.data ??
+              (slot.issue != null
+                  ? FeatureResult.failure(slot.issue!)
+                  : const FeatureResult.empty());
+          reads[i] = GradeTermRead(
+            code: termEntries[i].$1,
+            name: termEntries[i].$2,
+            result: res,
+          );
+          onProgress?.call(buildAggregate());
+        }(),
+    ]);
+    return buildAggregate(error: firstError);
+  }
+
+  Future<GradesAggregate> _loadFallbackGrades({
+    required bool forceRefresh,
+  }) async {
+    await _session.store.refreshCoreSlot(
+      CoreSlotId.grades,
+      userInitiated: forceRefresh,
+      forceRefresh: forceRefresh,
+    );
+    final slot = _session.store.grades.value;
+    if (slot.issue != null) throw slot.issue!;
+    final res = slot.data;
+    if (res?.overview is GraduateGradesOverview) {
+      return projectGraduateAggregate(
+        res!.overview! as GraduateGradesOverview,
+        res.resolvedRoute,
+        evidence: res.evidence,
       );
-    },
-  );
+    }
+    return GradesAggregate(
+      currentTermCode: null,
+      termsEvidence: res?.evidence,
+      terms: [
+        if (res != null) GradeTermRead(code: '', name: '当前学期', result: res),
+      ],
+    );
+  }
+
+  GradesDetailAccess get gradesAccess {
+    final watch = _gradeWatch();
+    return _cache.resolveGradesAccess(
+      loadAllGrades: _loadAllGrades,
+      scoreNotice: watch?.notice,
+      consumeNotice: watch?.consumeNotice,
+    );
+  }
 
   LibbookDetailAccess get libbookAccess => _cache.resolveLibbookAccess(
     reserve: (action) => _guardWrite(() => _session.libbookReserve(action)),
@@ -466,17 +714,23 @@ final class HostFeatureAccess {
   ShellFileInputs get shellFiles {
     final currentInputs = _inputs();
     return ShellFileInputs(
+      bhpanService: _session.bhpan,
       onPickBhpanFile: currentInputs.bhpanFilePicker.pick,
       onPickBhpanDownload: currentInputs.bhpanFileSaver.select,
       onPreviewBhpanFile: currentInputs.bhpanFilePreviewer.isAvailable
           ? currentInputs.bhpanFilePreviewer.select
           : null,
+      onBhpanDeliveryFailure: _recordBhpanDeliveryFailure,
+      cloudPrintService: cloudPrintAccess,
     );
   }
 
   ShellCampusInputs get shellCampus => ShellCampusInputs(
     campusAccountService: _bindings.campusAccountService,
     campusOverview: _bindings.campusOverview,
+    ihomeService: _session.ihome,
+    healthCloudRead: _readHealthCloud,
+    financeService: _SessionFinanceService(_session),
   );
 
   ShellLibraryInputs get shellLoans => ShellLibraryInputs(
@@ -496,7 +750,7 @@ final class HostFeatureAccess {
 
   ShellDetailInputs shellDetails(LocalDataOwnerScope owner) =>
       ShellDetailInputs(
-        agenda: AgendaAccess(term: ''),
+        agenda: _agendaAccess(owner),
         examAccess: examAccess,
         scheduleAccess: scheduleAccess,
         gradesAccess: gradesAccess,
@@ -540,4 +794,31 @@ final class HostFeatureAccess {
           }),
         ),
       );
+}
+
+final class _SessionFinanceService implements FinanceService {
+  const _SessionFinanceService(this._session);
+  final AppSession _session;
+
+  @override
+  Future<FinanceSnapshot?> cached() async {
+    try {
+      return await _session.readCachedFinance();
+    } on BackendException catch (error) {
+      throw UbaaErrorMapper.fromException(error);
+    }
+  }
+
+  @override
+  Future<FinanceSnapshot> refresh() async {
+    try {
+      return await _session.fetchFinanceIncomes();
+    } on BackendException catch (error) {
+      throw UbaaErrorMapper.fromException(error);
+    } on UiError {
+      rethrow;
+    } on Object {
+      throw UbaaErrorMapper.fromCode(UbaaErrorCode.internalError);
+    }
+  }
 }

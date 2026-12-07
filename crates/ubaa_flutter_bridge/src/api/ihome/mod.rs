@@ -368,12 +368,8 @@ impl BridgeClient {
     ) -> Result<BridgeIhomeReactionResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
-            let expected_route = client
-                .resolve_route_for_feature(domain::ReadonlyFeature::Ihome)
-                .await
-                .mode;
             let value = client
-                .ihome_set_reaction(id, reaction.into(), enabled, expected_route)
+                .ihome_set_reaction_auto(id, reaction.into(), enabled)
                 .await
                 .map_err(BridgeError::from_routed)?;
             Ok(BridgeIhomeReactionResult {

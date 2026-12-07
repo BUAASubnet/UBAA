@@ -138,7 +138,7 @@ class AgendaSyncStatusCard extends StatelessWidget {
           : state.error != null
           ? _failureHint(state.error!)
           : status == AgendaSyncStatus.unverified
-          ? '当前连接方式不支持云盘同步，请切换为直连后刷新'
+          ? '请连接校园网环境后刷新以继续云盘同步'
           : status == AgendaSyncStatus.locationUnknown
           ? '刷新以确认云端目录，本机修改仍然保留'
           : status == AgendaSyncStatus.outcomeUnknown

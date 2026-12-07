@@ -786,15 +786,13 @@ fn ambiguous_keys_are_reported_and_do_not_apply_an_overlay_to_a_different_item()
             .iter()
             .any(|e| matches!(&e.item, AgendaEntryItem::School(v) if v.key.source=="spoc"))
     );
-    assert_eq!(
-        result
-            .sources
-            .iter()
-            .find(|s| s.feature == ReadonlyFeature::Spoc)
-            .unwrap()
-            .unprojectable_count,
-        2
-    );
+    let spoc_source = result
+        .sources
+        .iter()
+        .find(|s| s.feature == ReadonlyFeature::Spoc)
+        .unwrap();
+    assert_eq!(spoc_source.unprojectable_count, 2);
+    assert_eq!(spoc_source.state, AgendaSourceState::Degraded);
 }
 
 #[test]

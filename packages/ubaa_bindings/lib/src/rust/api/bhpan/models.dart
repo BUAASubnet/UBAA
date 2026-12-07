@@ -7,7 +7,7 @@ import '../../frb_generated.dart';
 import '../client.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 class BridgeBhpanCapabilities {
   final BridgeBhpanCapability directMetadata;
@@ -197,30 +197,6 @@ class BridgeBhpanPage {
 
 enum BridgeBhpanPermission { create, modify, download, preview, display }
 
-class BridgeBhpanPrepared {
-  final String handle;
-  final String description;
-  final BridgeConnectionMode route;
-
-  const BridgeBhpanPrepared({
-    required this.handle,
-    required this.description,
-    required this.route,
-  });
-
-  @override
-  int get hashCode => handle.hashCode ^ description.hashCode ^ route.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeBhpanPrepared &&
-          runtimeType == other.runtimeType &&
-          handle == other.handle &&
-          description == other.description &&
-          route == other.route;
-}
-
 class BridgeBhpanQuery {
   final BridgeBhpanReadView view;
   final BridgeBhpanRootKind? root;
@@ -396,7 +372,6 @@ enum BridgeBhpanTransferPhase {
   completed,
   cancelled,
   failed,
-  outcomeUnknown,
   blocked,
   uploading,
   downloading,

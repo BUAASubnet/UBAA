@@ -115,16 +115,16 @@ void _registerYgdkWriteResultTests() {
     }
   });
 
-  testWidgets('阳光打卡真实抛出 OutcomeUnknown 时提示核对且不触发完成回调', (tester) async {
+  testWidgets('阳光打卡直写超时失败时直接提示错误且不触发完成回调', (tester) async {
     var completedCalls = 0;
     await fixturePumpYgdkShell(
       tester,
-      key: const ValueKey<String>('thrown-outcome-unknown'),
+      key: const ValueKey<String>('thrown-direct-timeout'),
       picker: fixtureValidYgdkPhoto,
       submit: (_) async => throw const UiError(
-        code: UbaaErrorCode.outcomeUnknown,
-        title: '提交结果不确定',
-        message: '结果未确认，请刷新后查看，勿重复提交',
+        code: UbaaErrorCode.timeout,
+        title: '提交超时',
+        message: '请求超时，请刷新确认后再试',
         retryable: false,
       ),
       onWriteCompleted: (_, __) async => completedCalls++,
@@ -135,7 +135,7 @@ void _registerYgdkWriteResultTests() {
     await tester.pumpAndSettle();
 
     expect(completedCalls, 0);
-    expect(find.text('结果未确认，请刷新后查看，勿重复提交'), findsOneWidget);
+    expect(find.text('请求超时，请刷新确认后再试'), findsOneWidget);
     expect(find.textContaining('已核对'), findsNothing);
   });
 

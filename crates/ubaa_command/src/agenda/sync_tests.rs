@@ -36,7 +36,6 @@ fn 未验证及未知结果输出失败和待同步数量且匹配合同() {
         (AgendaSyncStatus::UpToDate, 0),
         (AgendaSyncStatus::Pending, 0),
         (AgendaSyncStatus::Unverified, 6),
-        (AgendaSyncStatus::OutcomeUnknown, 5),
         (AgendaSyncStatus::NeedsCreation, 2),
         (AgendaSyncStatus::Conflict, 6),
     ] {
@@ -73,19 +72,29 @@ fn 未验证及未知结果输出失败和待同步数量且匹配合同() {
 }
 #[test]
 fn 网络认证与已发送未知保留机器码及退出码() {
-    for (error, exit) in [
+    for (error, expected_code, exit) in [
         (
             UbaaError::new(ErrorCode::Timeout, ErrorKind::Network, true, "合成超时"),
+            "timeout",
             5,
         ),
-        (UbaaError::authentication_required("合成认证要求"), 3),
-        (UbaaError::outcome_unknown("合成已发送结果未知"), 5),
+        (
+            UbaaError::authentication_required("合成认证要求"),
+            "authentication_required",
+            3,
+        ),
+        (
+            UbaaError::new(
+                ErrorCode::UpstreamUnavailable,
+                ErrorKind::Upstream,
+                false,
+                "合成上游不可用",
+            ),
+            "upstream_unavailable",
+            5,
+        ),
     ] {
-        let code = error.code;
         let control = crate::CommandControl::default();
-        if code == ErrorCode::OutcomeUnknown {
-            control.cancel();
-        }
         let (mut out, mut err) = (vec![], vec![]);
         assert_eq!(
             AgendaSyncCommandResult(Err(AgendaSyncError::Remote(error)))
@@ -93,7 +102,7 @@ fn 网络认证与已发送未知保留机器码及退出码() {
             exit
         );
         let value: serde_json::Value = serde_json::from_slice(&out).unwrap();
-        assert_eq!(value["error"]["code"], serde_json::to_value(code).unwrap());
+        assert_eq!(value["error"]["code"], expected_code);
     }
 }
 

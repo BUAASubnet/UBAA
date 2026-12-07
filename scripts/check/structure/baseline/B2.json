@@ -5,7 +5,7 @@
   "ubaa_domain:packages/ubaa_domain/lib/src/feature/presentation/bykc.dart:BykcCoursePresentation.<new>": 19,
   "ubaa_domain:packages/ubaa_domain/lib/src/feature/presentation/cgyy.dart:CgyyOrderPresentation.<new>": 17,
   "ubaa_domain:packages/ubaa_domain/lib/src/feature/query.dart:FeatureQuery.<new>": 24,
-  "ubaa_host:packages/ubaa_host/lib/src/ubaa_app_host.dart:UbaaAppHost.<new>": 32,
+  "ubaa_host:packages/ubaa_host/lib/src/ubaa_app_host.dart:UbaaAppHost.<new>": 31,
   "ubaa_platform:packages/ubaa_platform/lib/src/diagnostics.dart:DiagnosticRecord._": 22,
   "ubaa_ui:packages/ubaa_ui/lib/src/app/home.dart:HomeView.<new>": 19,
   "ubaa_ui:packages/ubaa_ui/lib/src/app/login.dart:UbaaLoginView.<new>": 21,

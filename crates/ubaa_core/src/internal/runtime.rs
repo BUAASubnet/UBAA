@@ -641,14 +641,21 @@ impl ClientRuntime {
         let transport = self.transport();
         let pending = transport.execute_write(request);
         drop(permit);
-        let response = self.capture_transport(pending).await.map_err(|mut error| {
-            error.retryable = false;
-            error
-        })?;
+        let response = match self.capture_transport(pending).await {
+            Ok(response) => response,
+            Err(mut error) => {
+                if error.is_zero_byte_connect_failure() {
+                    self.ctx.non_idempotent_boundary_crossed = false;
+                }
+                error.retryable = false;
+                return Err(error);
+            }
+        };
         self.observe_campus_network_page(&response, &request_url);
         if self.mode() == ConnectionMode::Direct
             && crate::routing::is_campus_network_page(response.status, &response.body)
         {
+            self.ctx.non_idempotent_boundary_crossed = false;
             return Err(UbaaError::campus_network_required(response.status));
         }
         self.check_consumer()?;

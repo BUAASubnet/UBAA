@@ -455,9 +455,9 @@ async fn 固定路线读与云盘登录的提示不可重试() {
 
 #[tokio::test]
 async fn 写请求发送后收到提示保持不可重试网络错误且只发送一次() {
-    let case = Case::new(RoutePolicy::Auto, Some((BYKC_WRITE, Reply::Page)), None);
-    let error = case.client.bykc_select_course(42).await.unwrap_err();
-    assert_eq!(case.modes_for(BYKC_WRITE), [ConnectionMode::Direct]);
+    let direct_case = Case::new(RoutePolicy::Direct, Some((BYKC_WRITE, Reply::Page)), None);
+    let error = direct_case.client.bykc_select_course(42).await.unwrap_err();
+    assert_eq!(direct_case.modes_for(BYKC_WRITE), [ConnectionMode::Direct]);
     assert!(!error.resolution.unwrap().diagnostic.used_fallback);
     assert_eq!(error.error.code, ErrorCode::NetworkError);
     assert!(!error.error.retryable);
@@ -465,6 +465,14 @@ async fn 写请求发送后收到提示保持不可重试网络错误且只发�
         error.error.diagnostic().reason.as_deref(),
         Some("campus_network_required")
     );
+
+    let auto_case = Case::new(RoutePolicy::Auto, Some((BYKC_WRITE, Reply::Page)), None);
+    let vpn_err = auto_case.client.bykc_select_course(42).await.unwrap_err();
+    assert_eq!(
+        auto_case.modes_for(BYKC_WRITE),
+        [ConnectionMode::Direct, ConnectionMode::WebVpn]
+    );
+    assert!(vpn_err.resolution.unwrap().diagnostic.used_fallback);
 }
 
 #[tokio::test]

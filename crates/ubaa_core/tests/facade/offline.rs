@@ -78,6 +78,13 @@ fn 学业缓存按精确参数保存完整结果且磁盘重开不发送网络()
         assert!(result.save_error.is_none());
         results.push(result);
     }
+    for result in &results {
+        let record = cache
+            .read(&result.scope, result.fetched_at)
+            .unwrap()
+            .unwrap();
+        assert_eq!(record.payload, result.data);
+    }
     assert_academic_parameters(&requests.lock().unwrap());
     drop(cache);
     let before = requests.lock().unwrap().len();
@@ -90,13 +97,26 @@ fn 学业缓存按精确参数保存完整结果且磁盘重开不发送网络()
     )
     .unwrap();
     for result in results {
+        let mut other = result.scope.clone();
+        other.route = ConnectionMode::WebVpn;
+        if matches!(
+            result.scope.query,
+            ubaa_core::facade::CacheQuery::Classrooms { .. }
+        ) {
+            assert!(
+                reopened
+                    .read(&result.scope, result.fetched_at)
+                    .unwrap()
+                    .is_none()
+            );
+            assert!(reopened.read(&other, result.fetched_at).unwrap().is_none());
+            continue;
+        }
         let record = reopened
             .read(&result.scope, result.fetched_at)
             .unwrap()
             .unwrap();
         assert_eq!(record.payload, result.data);
-        let mut other = result.scope.clone();
-        other.route = ConnectionMode::WebVpn;
         assert_eq!(
             reopened
                 .read(&other, result.fetched_at)

@@ -149,10 +149,60 @@ HomeTodo _mapHomeTodoPreview(BridgeHomeTodoPreviewItem item, DateTime now) {
         : (item.source == BridgeHomeTodoSource.user ? '待办' : ''),
     timeLabel: timeLabel,
     sortTime: dueTime ?? DateTime.utc(9999),
+    navigation: _homeTodoPreviewNavigation(item),
     deadline: dueTime,
     localKind: item.source == BridgeHomeTodoSource.user
         ? AgendaKind.task
         : null,
+  );
+}
+
+FeatureReadNavigation? _homeTodoPreviewNavigation(
+  BridgeHomeTodoPreviewItem item,
+) => switch (item.source) {
+  BridgeHomeTodoSource.user => null,
+  BridgeHomeTodoSource.spoc => _spocPreviewNav(item.id),
+  BridgeHomeTodoSource.judge => _judgePreviewNav(item.id),
+  BridgeHomeTodoSource.evaluation => const FeatureReadNavigation(
+    feature: FeatureId.evaluation,
+    query: FeatureQuery(view: FeatureQueryView.evaluationPending),
+  ),
+};
+
+FeatureReadNavigation _spocPreviewNav(String rawId) {
+  final id = rawId.startsWith('spoc:') ? rawId.substring(5).trim() : '';
+  return FeatureReadNavigation(
+    feature: FeatureId.spoc,
+    query: id.isEmpty
+        ? const FeatureQuery()
+        : FeatureQuery(view: FeatureQueryView.spocDetail, assignmentId: id),
+  );
+}
+
+FeatureReadNavigation _judgePreviewNav(String rawId) {
+  final rest = rawId.startsWith('judge:') ? rawId.substring(6) : '';
+  final split = rest.indexOf(':');
+  if (split <= 0 || split >= rest.length - 1) {
+    return const FeatureReadNavigation(
+      feature: FeatureId.judge,
+      query: FeatureQuery(),
+    );
+  }
+  final courseId = rest.substring(0, split).trim();
+  final assignmentId = rest.substring(split + 1).trim();
+  if (courseId.isEmpty || assignmentId.isEmpty) {
+    return const FeatureReadNavigation(
+      feature: FeatureId.judge,
+      query: FeatureQuery(),
+    );
+  }
+  return FeatureReadNavigation(
+    feature: FeatureId.judge,
+    query: FeatureQuery(
+      view: FeatureQueryView.judgeDetail,
+      courseId: courseId,
+      assignmentId: assignmentId,
+    ),
   );
 }
 
@@ -200,7 +250,7 @@ ActionResult mapBridgeActionResult(
 EvaluationBatchResult _mapEvaluationBatch(BridgeEvaluationBatchResult raw) =>
     EvaluationBatchResult(
       success: raw.success,
-      outcomeUnknown: raw.outcomeUnknown,
+      outcomeUnknown: false,
       items: List<EvaluationCourseResult>.unmodifiable(
         raw.items.map(
           (item) => EvaluationCourseResult(
@@ -216,8 +266,6 @@ EvaluationBatchResult _mapEvaluationBatch(BridgeEvaluationBatchResult raw) =>
                 EvaluationCourseOutcome.success,
               BridgeEvaluationCourseOutcome.failure =>
                 EvaluationCourseOutcome.failure,
-              BridgeEvaluationCourseOutcome.outcomeUnknown =>
-                EvaluationCourseOutcome.outcomeUnknown,
               BridgeEvaluationCourseOutcome.unattempted =>
                 EvaluationCourseOutcome.unattempted,
             },

@@ -11,7 +11,8 @@ pub mod sync;
 mod sync_preference;
 #[cfg(test)]
 mod tests;
-use crate::api::offline::BridgeOfflineCache;
+use crate::api::cache::{BridgeCacheFailure, cache_error};
+use crate::api::client::BridgeClient;
 use convert::{date, error, id, invalid, time};
 use models::{
     BridgeAgendaContent, BridgeAgendaDraft, BridgeAgendaEditScope, BridgeAgendaError,
@@ -314,15 +315,24 @@ impl BridgeAgendaStore {
     ///
     /// # Errors
     /// 输入非法、账号已关闭或本地存储不可用时返回稳定日程错误。
-    pub async fn query_with_cache(
+    pub async fn query_with_client(
         &self,
-        cache: &BridgeOfflineCache,
+        client: &BridgeClient,
         query: BridgeAgendaQuery,
     ) -> Result<BridgeAgendaQueryResult, BridgeAgendaError> {
         let store = self.store.clone();
-        let cache = cache.cache.clone();
+        let cache = client
+            .local_cache()
+            .map_err(|_| error(core::CacheError::Inactive))?;
         task(move || {
             let q: core::AgendaQuery = query.try_into()?;
+            let Some(cache) = cache else {
+                return Ok(projection::result(
+                    store.query_local_agenda(&q).map_err(error)?,
+                    q.now,
+                    Some(BridgeCacheFailure::Unavailable),
+                ));
+            };
             if !cache.matches_agenda_account(&store) {
                 return Err(invalid());
             }
@@ -334,9 +344,9 @@ impl BridgeAgendaStore {
                     store.query_local_agenda(&q).map_err(error)?,
                     q.now,
                     Some(
-                        crate::api::offline::cache_error(e)
+                        cache_error(e)
                             .cache_failure
-                            .unwrap_or(crate::api::offline::BridgeCacheFailure::Unavailable),
+                            .unwrap_or(BridgeCacheFailure::Unavailable),
                     ),
                 )),
             }

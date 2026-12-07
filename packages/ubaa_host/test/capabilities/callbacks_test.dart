@@ -258,6 +258,41 @@ void _registerCallbackTests() {
     current = false;
     expect(previewer.current!(), false);
   });
+
+  testWidgets('生产宿主恢复云盘、云打印、校园服务、课程中心按需加载与日程接入', (tester) async {
+    final accounts = await widgetAccounts(tester);
+    final client = FakeBridgeSessionClient(accountId: 'fixture')
+      ..savedSession = true;
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+        ),
+        localAccountStore: accounts,
+      ),
+    );
+    await accounts.settle(tester);
+    await tester.pumpAndSettle();
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    expect(shell.files.bhpanService, same(client.bhpan));
+    expect(shell.files.onBhpanDeliveryFailure, isNotNull);
+    expect(shell.files.cloudPrintService?.service, same(client.cloudPrint));
+    expect(shell.campus.ihomeService, same(client.ihome));
+    expect(shell.campus.healthCloudRead, isNotNull);
+    expect((await shell.campus.healthCloudRead!('2026')).selectedYear, '2026');
+    expect(shell.campus.financeService, isNotNull);
+    expect((await shell.campus.financeService!.refresh()).total, 0);
+    expect(
+      (await shell.campus.campusAccountService!.networkUsage()).products,
+      isEmpty,
+    );
+    expect(shell.hub.onNeedCourseHub, isNotNull);
+    expect(shell.hub.onLeaveCourseHub, isNotNull);
+    expect(shell.details.agenda.prepareSync, isNotNull);
+    expect(shell.details.agenda.ensureSchedule, isNotNull);
+    expect(shell.details.agenda.saveFile, isNotNull);
+  });
 }
 
 void main() {

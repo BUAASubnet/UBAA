@@ -3,29 +3,23 @@ use super::{
     BykcActionResult, BykcChosenCourse, BykcCourse, BykcCoursePage, BykcSignRequest,
     BykcStatistics, BykcUserProfile, CampusMetrics, CgyyCancelOrderRequest, CgyyCancelOrderResult,
     CgyyDayInfo, CgyyLockCode, CgyyOrder, CgyyOrdersPage, CgyyPurposeType, CgyyReservationResult,
-    CgyyReservationSubmitRequest, CgyyVenueSite, ClassroomQuery, CommandBackend, ConnectionMode,
+    CgyyReservationSubmitRequest, CgyyVenueSite, ClassroomQuery, CommandBackend,
     EvaluationBatchResult, EvaluationCoursesResponse, EvaluationSubmitCoursesRequest,
     ExamArrangement, GradeData, IhomeAppeal, IhomeConfig, IhomeNotice, IhomePage, IhomeQuery,
     JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary, JudgeAssignmentsDiagnostics,
     LibBookArea, LibBookAreaDetail, LibBookBookingsPage, LibBookCancelRequest, LibBookCancelResult,
     LibBookLibrary, LibBookReserveRequest, LibBookReserveResult, LibBookSeat, NetworkUsage,
-    PortalProfile, Result, RoutedCliBackend, RoutedResult, SigninActionResult, SigninClass,
+    PortalProfile, RoutedCliBackend, RoutedResult, SigninActionResult, SigninClass,
     SpocAssignmentDetail, SpocAssignments, SpocAssignmentsDiagnostics, Term, TodayClass,
     UbaaClient, UserProfile, Week, WeeklySchedule, YgdkClockinSubmitRequest,
-    YgdkClockinSubmitResult, YgdkOverview, YgdkRecordsPage, async_trait, core, internal_error,
-    project, routed_bridge_error,
+    YgdkClockinSubmitResult, YgdkOverview, YgdkRecordsPage, async_trait, core, project,
+    routed_bridge_error,
 };
 
-// 读取与直连写入均直接借用当前 Core；固定路线回读沿用其原错误类型。
+// 读取与直连写入均直接借用当前 Core。
 macro_rules! current_core {
     ($this:expr, $client:ident) => {
         let $client = $this.client.current_client().map_err(routed_bridge_error)?;
-    };
-    ($this:expr, $client:ident, plain) => {
-        let $client = $this
-            .client
-            .current_client()
-            .map_err(|e| routed_bridge_error(e).error)?;
     };
 }
 #[async_trait]
@@ -40,7 +34,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
 
     async fn portal_profile(&mut self) -> RoutedResult<PortalProfile> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_campus(cache, core::CampusCacheQuery::Profile)
@@ -54,7 +48,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn campus_metrics(&mut self) -> RoutedResult<CampusMetrics> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_campus(cache, core::CampusCacheQuery::Metrics)
@@ -68,7 +62,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn finance_incomes(&mut self) -> RoutedResult<ubaa_core::facade::FinanceIncomes> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client.refresh_cached_finance(cache).await.map(|v| v.result),
                 Some,
@@ -79,7 +73,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
 
     async fn network_usage(&mut self) -> RoutedResult<NetworkUsage> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_campus(cache, core::CampusCacheQuery::NetworkUsage)
@@ -123,7 +117,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
 
     async fn evaluation_all(&mut self) -> RoutedResult<EvaluationCoursesResponse> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_evaluation(cache)
@@ -144,7 +138,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn signin_today(&mut self) -> RoutedResult<Vec<SigninClass>> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_home(cache, core::HomeQuery::SigninToday)
@@ -162,7 +156,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn libbook_libraries(&mut self, day: &str) -> RoutedResult<Vec<LibBookLibrary>> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return cache::project_libbook_list(
                 client
                     .refresh_cached_libbook(
@@ -183,7 +177,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
         day: &str,
     ) -> RoutedResult<Vec<LibBookArea>> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return cache::project_libbook_list(
                 client
                     .refresh_cached_libbook(
@@ -203,7 +197,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn libbook_area_detail(&mut self, area_id: &str) -> RoutedResult<LibBookAreaDetail> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_libbook(
@@ -228,7 +222,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
         end_time: &str,
     ) -> RoutedResult<Vec<LibBookSeat>> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return cache::project_libbook_list(
                 client
                     .refresh_cached_libbook(
@@ -253,7 +247,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
         limit: i32,
     ) -> RoutedResult<LibBookBookingsPage> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_libbook(
@@ -284,7 +278,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn cgyy_sites(&mut self) -> RoutedResult<Vec<CgyyVenueSite>> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_cgyy(cache, core::CgyyCacheQuery::Sites)
@@ -303,7 +297,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn cgyy_purposes(&mut self) -> RoutedResult<Vec<CgyyPurposeType>> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_cgyy(cache, core::CgyyCacheQuery::Purposes)
@@ -317,7 +311,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn cgyy_day(&mut self, site_id: i32, date: &str) -> RoutedResult<CgyyDayInfo> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_cgyy(
@@ -337,7 +331,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn cgyy_orders(&mut self, page: i32, size: i32) -> RoutedResult<CgyyOrdersPage> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_cgyy(cache, core::CgyyCacheQuery::Orders { page, size })
@@ -351,7 +345,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn cgyy_order_detail(&mut self, id: i32) -> RoutedResult<CgyyOrder> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_cgyy(cache, core::CgyyCacheQuery::Detail { order_id: id })
@@ -379,7 +373,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn bykc_profile(&mut self) -> RoutedResult<BykcUserProfile> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_bykc(cache, core::BykcCacheQuery::Profile)
@@ -397,7 +391,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
         all: bool,
     ) -> RoutedResult<BykcCoursePage> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_bykc(cache, core::BykcCacheQuery::Courses { page, size, all })
@@ -410,7 +404,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn bykc_course_detail(&mut self, id: i64) -> RoutedResult<BykcCourse> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_bykc(cache, core::BykcCacheQuery::Detail { course_id: id })
@@ -423,7 +417,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn bykc_chosen_courses(&mut self) -> RoutedResult<Vec<BykcChosenCourse>> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_bykc(cache, core::BykcCacheQuery::Chosen)
@@ -436,7 +430,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn bykc_statistics(&mut self) -> RoutedResult<BykcStatistics> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_bykc(cache, core::BykcCacheQuery::Statistics)
@@ -464,7 +458,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn ygdk_overview(&mut self) -> RoutedResult<YgdkOverview> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_home(cache, core::HomeQuery::YgdkOverview)
@@ -478,7 +472,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn ygdk_records(&mut self, page: i32, size: i32) -> RoutedResult<YgdkRecordsPage> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_ygdk_records(cache, page, size)
@@ -497,32 +491,9 @@ impl RoutedCliBackend for CommandBackend<'_> {
         current_core!(self, client);
         UbaaClient::ygdk_submit(&client, request).await
     }
-    async fn ygdk_overview_on_route(&mut self, route: ConnectionMode) -> Result<YgdkOverview> {
-        current_core!(self, client, plain);
-
-        let result = UbaaClient::ygdk_overview_on_route(&client, route).await?;
-        if result.pinned_route != route {
-            return Err(internal_error("阳光打卡概览回读偏离固定路线"));
-        }
-        Ok(result.data)
-    }
-    async fn ygdk_records_on_route(
-        &mut self,
-        route: ConnectionMode,
-        page: i32,
-        size: i32,
-    ) -> Result<YgdkRecordsPage> {
-        current_core!(self, client, plain);
-
-        let result = UbaaClient::ygdk_records_on_route(&client, route, page, size).await?;
-        if result.pinned_route != route {
-            return Err(internal_error("阳光打卡记录回读偏离固定路线"));
-        }
-        Ok(result.data)
-    }
     async fn get_user_info(&mut self) -> RoutedResult<UserProfile> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(client.refresh_cached_profile(cache).await, Some);
         }
 
@@ -539,7 +510,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
     }
     async fn schedule_terms(&mut self) -> RoutedResult<Vec<Term>> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_academic(cache, core::AcademicQuery::Terms)
@@ -553,7 +524,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
 
     async fn schedule_weeks(&mut self, term: &str) -> RoutedResult<Vec<Week>> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_academic(
@@ -570,7 +541,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
 
     async fn schedule_week(&mut self, term: &str, week: i32) -> RoutedResult<WeeklySchedule> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_academic(
@@ -590,7 +561,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
 
     async fn schedule_today(&mut self) -> RoutedResult<Vec<TodayClass>> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(client.refresh_cached_today(cache).await, Some);
         }
 
@@ -599,7 +570,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
 
     async fn exam_arrangement(&mut self, term: &str) -> RoutedResult<ExamArrangement> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_academic(
@@ -616,7 +587,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
 
     async fn grades(&mut self, term: &str) -> RoutedResult<GradeData> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_academic(
@@ -633,7 +604,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
 
     async fn classroom_search(&mut self, campus: i32, date: &str) -> RoutedResult<ClassroomQuery> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_academic(
@@ -653,7 +624,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
 
     async fn spoc_assignments(&mut self) -> RoutedResult<SpocAssignments> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_home(cache, core::HomeQuery::SpocAssignments)
@@ -673,7 +644,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
 
     async fn spoc_assignment(&mut self, id: &str) -> RoutedResult<SpocAssignmentDetail> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client
                     .refresh_cached_home(
@@ -696,7 +667,7 @@ impl RoutedCliBackend for CommandBackend<'_> {
         include_expired: bool,
     ) -> RoutedResult<Vec<JudgeAssignmentSummary>> {
         current_core!(self, client);
-        if let Some(cache) = self.cache {
+        if let Some(cache) = &self.cache {
             return project(
                 client.refresh_cached_judge(cache, include_expired).await,
                 Some,

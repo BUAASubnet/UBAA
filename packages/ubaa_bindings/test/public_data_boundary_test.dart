@@ -61,10 +61,8 @@ void main() {
     expect(write, isNot(contains('BridgeWriteReadbackHint')));
   });
 
-  test('缓存用量只公开数值且清理结果交付新句柄', () {
-    final source = File(
-      'lib/src/rust/api/cache_management.dart',
-    ).readAsStringSync();
+  test('缓存用量只公开数值且不包含原始路径字符串', () {
+    final source = File('lib/src/rust/api/cache.dart').readAsStringSync();
     final body = RegExp(
       r'class BridgeCacheUsage \{(?<body>.*?)\n\}',
       dotAll: true,
@@ -80,14 +78,15 @@ void main() {
     ]) {
       expect(body, contains(field));
     }
-    expect(source, contains('final BridgeOfflineCache cache;'));
-    expect(source, contains('maintenanceError'));
+    final client = File('lib/src/rust/api/client.dart').readAsStringSync();
+    expect(client, contains('Future<BridgeCacheUsage> cacheUsage()'));
+    expect(client, contains('Future<void> clearCache()'));
+    expect(File('lib/src/rust/api/offline.dart').existsSync(), isFalse);
+    expect(client, isNot(contains('class BridgeOfflineCache')));
   });
 
   test('离线资料沿用展示白名单，不公开证件号码和认证材料', () {
-    final cached = File(
-      'lib/src/rust/api/offline_profile.dart',
-    ).readAsStringSync();
+    final cached = File('lib/src/rust/api/read/cached.dart').readAsStringSync();
     expect(cached, contains('final BridgeUserProfile data;'));
     final source = File('lib/src/rust/api/client.dart').readAsStringSync();
     final body = RegExp(
@@ -100,9 +99,7 @@ void main() {
   });
 
   test('阳光记录页使用独立时间且分类索引不冒充数据新鲜度', () {
-    final source = File(
-      'lib/src/rust/api/offline_ygdk.dart',
-    ).readAsStringSync();
+    final source = File('lib/src/rust/api/read/cached.dart').readAsStringSync();
     final selector = RegExp(
       r'class BridgeCachedYgdkSelection \{(?<body>.*?)\n\}',
       dotAll: true,
@@ -122,9 +119,7 @@ void main() {
   });
 
   test('评教缓存类型仅展示课程而不公开提交材料', () {
-    final source = File(
-      'lib/src/rust/api/offline_evaluation.dart',
-    ).readAsStringSync();
+    final source = File('lib/src/rust/api/read/cached.dart').readAsStringSync();
     final type = RegExp(
       r'class BridgeCachedEvaluationCourse \{(?<body>.*?)\n\}',
       dotAll: true,
@@ -145,7 +140,7 @@ void main() {
 
   test('图书馆缓存公开类型不含预约取消资格', () {
     final source = File(
-      'lib/src/rust/api/offline_libbook.dart',
+      'lib/src/rust/api/read/cached_services.dart',
     ).readAsStringSync();
     for (final name in [
       'BridgeCachedLibBookSeat',
@@ -164,7 +159,7 @@ void main() {
 
   test('研讨室缓存 DTO 不跨公开边界传递资格和内部材料', () {
     final source = File(
-      'lib/src/rust/api/offline_cgyy.dart',
+      'lib/src/rust/api/read/cached_services.dart',
     ).readAsStringSync();
     for (final name in [
       'BridgeCachedCgyyOrder',
@@ -194,7 +189,7 @@ void main() {
 
   test('博雅持久只读 DTO 同样遵守内部材料禁曝边界', () {
     final cached = File(
-      'lib/src/rust/api/offline_bykc.dart',
+      'lib/src/rust/api/read/cached_services.dart',
     ).readAsStringSync();
     final matched = RegExp(
       r'class BridgeCachedBykcChosenCourse \{(?<body>.*?)\n\}',

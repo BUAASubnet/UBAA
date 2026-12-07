@@ -210,8 +210,19 @@ final class FakeBridgeSessionClient implements BridgeSessionClient {
   final String accountId;
   @override
   final int contractVersion;
+  @override
   final ClassroomService classroom;
+  @override
   final SpocFilesService spocFiles;
+
+  @override
+  IhomeService? get ihome => null;
+  @override
+  BhpanService? get bhpan => null;
+  @override
+  CloudPrintService? get cloudPrint => null;
+  @override
+  AgendaBackend? get agendaBackend => null;
 
   final StreamController<AppBridgeEvent> _events =
       StreamController<AppBridgeEvent>.broadcast(sync: true);
@@ -222,7 +233,7 @@ final class FakeBridgeSessionClient implements BridgeSessionClient {
   int logoutCalls = 0;
   int resetNetworkRoutingCalls = 0;
   int checkMutationSeqCalls = 0;
-  int cancelNetworkReadsCalls = 0;
+  int clearBusinessCacheCalls = 0;
 
   final List<bool> networkChangedCalls = <bool>[];
   final List<({String requestId, String password})> suppliedL0bCredentials =
@@ -259,6 +270,14 @@ final class FakeBridgeSessionClient implements BridgeSessionClient {
   )?
   onFetchDynamicSlot;
   Future<ActionResult> Function(WriteOperation op)? onWrite;
+  Future<List<HomeTodo>?> Function(HomeTodoRequest request)? onProjectHomeTodos;
+  final Map<String, List<String>> judgeOverridesByTerm =
+      <String, List<String>>{};
+  final Map<String, GradeScoreBaseline> gradeScoreBaselines =
+      <String, GradeScoreBaseline>{};
+  CacheUsageSummary? fakeCacheUsage;
+  CampusAccountSnapshot cachedCampusAccount = const CampusAccountSnapshot();
+  FinanceSnapshot? cachedFinance;
 
   AccountScope _scope = AccountScope.initial;
 
@@ -339,11 +358,6 @@ final class FakeBridgeSessionClient implements BridgeSessionClient {
   Future<int> checkMutationSeq() async {
     checkMutationSeqCalls++;
     return mutationSeq;
-  }
-
-  @override
-  void cancelNetworkReads() {
-    cancelNetworkReadsCalls++;
   }
 
   @override
@@ -563,5 +577,100 @@ final class FakeBridgeSessionClient implements BridgeSessionClient {
     required String term,
     required String courseId,
     required bool linked,
-  }) async {}
+  }) async {
+    final set = judgeOverridesByTerm.putIfAbsent(term, () => <String>[]);
+    if (linked) {
+      set.remove(courseId);
+    } else if (!set.contains(courseId)) {
+      set.add(courseId);
+    }
+  }
+
+  @override
+  Future<CacheUsageSummary> cacheUsage() async =>
+      fakeCacheUsage ??
+      CacheUsageSummary(
+        accountId: accountId,
+        entryCount: 0,
+        contentBytes: 0,
+        databaseBytes: 0,
+        reusableBytes: 0,
+        softLimitBytes: 0,
+        hardLimitBytes: 0,
+      );
+
+  @override
+  Future<CacheClearOutcome> clearBusinessCache() async {
+    clearBusinessCacheCalls++;
+    return CacheClearOutcome(usage: await cacheUsage(), compacted: true);
+  }
+
+  @override
+  Future<List<String>> readJudgeOverrides({required String term}) async =>
+      List<String>.unmodifiable(judgeOverridesByTerm[term] ?? const <String>[]);
+
+  @override
+  Future<GradeScoreBaseline?> readGradeScoreBaseline({
+    required String term,
+  }) async => gradeScoreBaselines[term];
+
+  @override
+  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
+    required GradeScoreBaseline latest,
+    GradeScoreBaseline? legacy,
+  }) async {
+    final prev = gradeScoreBaselines[latest.termCode] ?? legacy;
+    gradeScoreBaselines[latest.termCode] = latest;
+    return prev;
+  }
+
+  @override
+  Future<CampusAccountSnapshot> readCachedCampusAccount() async =>
+      cachedCampusAccount;
+
+  @override
+  Future<PortalIdentity> fetchPortalIdentity() async =>
+      cachedCampusAccount.identity ??
+      PortalIdentity(
+        identity: '本科生',
+        department: '计算机学院',
+        fetchedAt: DateTime.now(),
+      );
+
+  @override
+  Future<NetworkUsage> fetchNetworkUsage() async =>
+      cachedCampusAccount.network ??
+      NetworkUsage(products: const [], fetchedAt: DateTime.now());
+
+  @override
+  Future<FinanceSnapshot?> readCachedFinance() async => cachedFinance;
+
+  @override
+  Future<FinanceSnapshot> fetchFinanceIncomes() async =>
+      cachedFinance ??
+      FinanceSnapshot(
+        entries: const [],
+        total: 0,
+        route: ConnectionMode.direct,
+        fetchedAt: DateTime.now(),
+        fromCache: false,
+        savedForOffline: true,
+      );
+
+  @override
+  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) async =>
+      HealthCloudPage(
+        years: const [],
+        selectedYear: year,
+        report: null,
+        route: ConnectionMode.direct,
+      );
+
+  @override
+  Future<List<HomeTodo>?> projectHomeTodos({required HomeTodoRequest request}) {
+    if (onProjectHomeTodos != null) {
+      return onProjectHomeTodos!(request);
+    }
+    return Future<List<HomeTodo>?>.value();
+  }
 }

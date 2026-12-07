@@ -142,8 +142,6 @@ abstract interface class BridgeSessionClient {
 
   Future<int> checkMutationSeq();
 
-  void cancelNetworkReads();
-
   Future<void> bindSharedAccount(
     BridgeSharedAccount scope, {
     String? expectedUsername,
@@ -170,6 +168,41 @@ abstract interface class BridgeSessionClient {
   ClassroomService? get classroom;
 
   SpocFilesService? get spocFiles;
+
+  IhomeService? get ihome;
+
+  BhpanService? get bhpan;
+
+  CloudPrintService? get cloudPrint;
+
+  AgendaBackend? get agendaBackend;
+
+  Future<CacheUsageSummary> cacheUsage();
+
+  Future<CacheClearOutcome> clearBusinessCache();
+
+  Future<List<String>> readJudgeOverrides({required String term});
+
+  Future<GradeScoreBaseline?> readGradeScoreBaseline({required String term});
+
+  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
+    required GradeScoreBaseline latest,
+    GradeScoreBaseline? legacy,
+  });
+
+  Future<CampusAccountSnapshot> readCachedCampusAccount();
+
+  Future<PortalIdentity> fetchPortalIdentity();
+
+  Future<NetworkUsage> fetchNetworkUsage();
+
+  Future<FinanceSnapshot?> readCachedFinance();
+
+  Future<FinanceSnapshot> fetchFinanceIncomes();
+
+  Future<HealthCloudPage> fetchHealthCloudPage({String? year});
+
+  Future<List<HomeTodo>?> projectHomeTodos({required HomeTodoRequest request});
 
   /// 本地只读加载 `SqliteBacked` 槽位（用于 `mutation_seq` 同步或 `ResourceUpdated` 重载）。
   Future<Object?> readLocalCoreSlot(CoreSlotId id);

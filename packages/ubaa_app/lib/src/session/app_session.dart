@@ -157,7 +157,7 @@ final class AppSession {
     }
     await _disposeUnauthenticatedClient();
     final gen = ++_accountGeneration;
-    _store.attachClient(client);
+    _store.attachClient(client, accountId: account.id);
     _store.seedFromBootstrap(snapshot);
     final scope = AccountSessionScope(
       generation: gen,
@@ -304,13 +304,10 @@ final class AppSession {
     _activeScope = null;
 
     if (scope != null) {
-      await scope.dispose(disposeClient: false);
-      try {
-        await scope.client.logout();
-      } on Object {}
-      try {
-        await scope.client.dispose();
-      } on Object {}
+      await scope.dispose(
+        disposeClient: true,
+        beforeDisposeClient: scope.client.logout,
+      );
     } else {
       _store.resetAll();
       _store.attachClient(null);
@@ -675,6 +672,68 @@ final class AppSession {
     courseId: courseId,
     linked: linked,
   );
+
+  Future<CacheUsageSummary> cacheUsage() {
+    final client = activeClient;
+    if (_disposed || client == null) {
+      return Future<CacheUsageSummary>.value(
+        const CacheUsageSummary(
+          accountId: '',
+          entryCount: 0,
+          contentBytes: 0,
+          databaseBytes: 0,
+          reusableBytes: 0,
+          softLimitBytes: 0,
+          hardLimitBytes: 0,
+        ),
+      );
+    }
+    return client.cacheUsage();
+  }
+
+  Future<CacheClearOutcome> clearBusinessCache() async {
+    final client = _requireActiveClient();
+    final outcome = await client.clearBusinessCache();
+    _store.clearBusinessSlots();
+    return outcome;
+  }
+
+  Future<List<String>> readJudgeOverrides({required String term}) =>
+      _requireActiveClient().readJudgeOverrides(term: term);
+
+  Future<GradeScoreBaseline?> readGradeScoreBaseline({required String term}) =>
+      _requireActiveClient().readGradeScoreBaseline(term: term);
+
+  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
+    required GradeScoreBaseline latest,
+    GradeScoreBaseline? legacy,
+  }) => _requireActiveClient().updateGradeScoreBaseline(
+    latest: latest,
+    legacy: legacy,
+  );
+
+  Future<CampusAccountSnapshot> readCachedCampusAccount() =>
+      _requireActiveClient().readCachedCampusAccount();
+
+  Future<PortalIdentity> fetchPortalIdentity() =>
+      _requireActiveClient().fetchPortalIdentity();
+
+  Future<NetworkUsage> fetchNetworkUsage() =>
+      _requireActiveClient().fetchNetworkUsage();
+
+  Future<FinanceSnapshot?> readCachedFinance() =>
+      _requireActiveClient().readCachedFinance();
+
+  Future<FinanceSnapshot> fetchFinanceIncomes() =>
+      _requireActiveClient().fetchFinanceIncomes();
+
+  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
+      _requireActiveClient().fetchHealthCloudPage(year: year);
+
+  IhomeService? get ihome => activeClient?.ihome;
+  BhpanService? get bhpan => activeClient?.bhpan;
+  CloudPrintService? get cloudPrint => activeClient?.cloudPrint;
+  AgendaBackend? get agendaBackend => _activeScope?.client.agendaBackend;
 
   BridgeSessionClient _requireActiveClient() {
     final scope = _activeScope;

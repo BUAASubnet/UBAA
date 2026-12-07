@@ -5,8 +5,8 @@
 
 import '../../frb_generated.dart';
 import '../agenda.dart';
+import '../cache.dart';
 import '../client.dart';
-import '../offline.dart';
 import 'models.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
@@ -93,5 +93,4 @@ enum BridgeAgendaSyncStatus {
   unverified,
   failed,
   conflict,
-  outcomeUnknown,
 }

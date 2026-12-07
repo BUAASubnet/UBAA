@@ -68,7 +68,5 @@
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/command/mod.rs:BridgeCommandResult::registration_failed:Body": 1,
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/command/mod.rs:BridgeCommandResult::registration_succeeded:Body": 1,
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/command/mod.rs:failure_error:BridgeCommandFailure": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/offline_home.rs:home_state:CacheQuery": 1,
-  "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/offline_profile.rs:BridgeOfflineCache::read_profile:CachePayload": 1,
   "ubaa_flutter_bridge:crates/ubaa_flutter_bridge/src/api/read/evaluation.rs:map_evaluation_course:BridgeActionEligibility": 1
 }

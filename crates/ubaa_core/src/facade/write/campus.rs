@@ -247,7 +247,9 @@ impl UbaaClient {
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Ygdk),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Ygdk),
-                impacts: Vec::new(),
+                impacts: vec![CacheInvalidation::Ygdk {
+                    classify_id: request.target.classify_id,
+                }],
                 extra_queries: Vec::new(),
                 singleflight_domains: &["ygdk"],
                 resource_name: "ygdk",

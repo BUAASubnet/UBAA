@@ -6,8 +6,8 @@ use serde::Serialize;
 
 use serde_json::Value;
 use ubaa_core::facade::{
-    ConnectionMode, EvaluationBatchResult, LoginOutcome, LoginReadiness, RouteLoginState,
-    SafeError, UserProfile,
+    ConnectionMode, EvaluationBatchResult, EvaluationCourseOutcome, EvaluationCourseResult,
+    EvaluationSubmitTarget, LoginOutcome, LoginReadiness, RouteLoginState, SafeError, UserProfile,
 };
 use ubaa_core::facade::{NetworkState, RouteResolution};
 use ubaa_core::facade::{Result as CoreResult, UbaaError};
@@ -428,6 +428,63 @@ fn validate_auth_outcome(outcome: &LoginOutcome, success: bool) -> Result<(), Ub
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum CliEvaluationCourseOutcome {
+    Success,
+    Failure,
+    #[default]
+    Unattempted,
+}
+
+impl From<EvaluationCourseOutcome> for CliEvaluationCourseOutcome {
+    fn from(value: EvaluationCourseOutcome) -> Self {
+        match value {
+            EvaluationCourseOutcome::Success => Self::Success,
+            EvaluationCourseOutcome::Failure | EvaluationCourseOutcome::OutcomeUnknown => {
+                Self::Failure
+            }
+            EvaluationCourseOutcome::Unattempted => Self::Unattempted,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CliEvaluationCourseResult {
+    pub(crate) target: EvaluationSubmitTarget,
+    pub(crate) course_name: String,
+    pub(crate) outcome: CliEvaluationCourseOutcome,
+    pub(crate) message: String,
+}
+
+impl From<EvaluationCourseResult> for CliEvaluationCourseResult {
+    fn from(value: EvaluationCourseResult) -> Self {
+        Self {
+            target: value.target,
+            course_name: value.course_name,
+            outcome: value.outcome.into(),
+            message: value.message,
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CliEvaluationBatchResult {
+    pub(crate) items: Vec<CliEvaluationCourseResult>,
+    pub(crate) success: bool,
+}
+
+impl From<EvaluationBatchResult> for CliEvaluationBatchResult {
+    fn from(value: EvaluationBatchResult) -> Self {
+        Self {
+            items: value.items.into_iter().map(Into::into).collect(),
+            success: value.success,
+        }
+    }
+}
+
 pub(crate) enum CommandOutput {
     Profile(UserProfile),
     Readonly {
@@ -436,7 +493,7 @@ pub(crate) enum CommandOutput {
         feature: CliFeature,
     },
     EvaluationBatch {
-        data: EvaluationBatchResult,
+        data: CliEvaluationBatchResult,
         route: ConnectionMode,
     },
 }

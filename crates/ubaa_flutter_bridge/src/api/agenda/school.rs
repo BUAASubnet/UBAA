@@ -1,6 +1,6 @@
 //! 学校投影只携带公开读取状态、跳转标识和缓存证据。
 use super::models::{BridgeAgendaOccurrence, BridgeAgendaTime, BridgeSchoolAgendaKey};
-use crate::api::{client::BridgeConnectionMode, offline::BridgeCacheFailure};
+use crate::api::{cache::BridgeCacheFailure, client::BridgeConnectionMode};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeAgendaFeature {
     Bykc,

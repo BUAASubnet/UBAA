@@ -63,26 +63,21 @@ class BridgeCaptchaFrame {
           rgba == other.rgba;
 }
 
-/// 继续成功时在同一 Core 锁内取得的身份与实际策略。
+/// 继续成功时在同一 Core 锁内取得的身份结果。
 class BridgeInteractiveLoginCompletion {
   final BridgeLoginOutcome outcome;
-  final BridgeRouteSettings settings;
 
-  const BridgeInteractiveLoginCompletion({
-    required this.outcome,
-    required this.settings,
-  });
+  const BridgeInteractiveLoginCompletion({required this.outcome});
 
   @override
-  int get hashCode => outcome.hashCode ^ settings.hashCode;
+  int get hashCode => outcome.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeInteractiveLoginCompletion &&
           runtimeType == other.runtimeType &&
-          outcome == other.outcome &&
-          settings == other.settings;
+          outcome == other.outcome;
 }
 
 class BridgeInteractiveLoginOutcome {

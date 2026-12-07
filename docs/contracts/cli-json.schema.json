@@ -47,8 +47,7 @@
                     "location_unknown",
                     "unverified",
                     "failed",
-                    "conflict",
-                    "outcome_unknown"
+                    "conflict"
                   ]
                 },
                 "pendingCount": {
@@ -765,7 +764,6 @@
         "business_unavailable",
         "business_rejected",
         "update_required",
-        "outcome_unknown",
         "upstream_changed",
         "parse_error", "unsupported",
         "internal_error"
@@ -1307,7 +1305,7 @@
       "additionalProperties": false
     },
     "evaluationCourseOutcome": {
-      "enum": ["success", "failure", "outcomeUnknown", "unattempted"]
+      "enum": ["success", "failure", "unattempted"]
     },
     "evaluationCourseResult": {
       "type": "object",
@@ -1322,38 +1320,17 @@
     },
     "evaluationBatchResult": {
       "type": "object",
-      "required": ["items", "success", "outcomeUnknown"],
+      "required": ["items", "success"],
       "properties": {
         "items": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/evaluationCourseResult" } },
-        "success": { "type": "boolean" },
-        "outcomeUnknown": { "type": "boolean" }
+        "success": { "type": "boolean" }
       },
       "allOf": [
         {
           "if": { "properties": { "success": { "const": true } }, "required": ["success"] },
           "then": {
             "properties": {
-              "outcomeUnknown": { "const": false },
               "items": { "items": { "properties": { "outcome": { "const": "success" } }, "required": ["outcome"] } }
-            }
-          }
-        },
-        {
-          "if": { "properties": { "outcomeUnknown": { "const": true } }, "required": ["outcomeUnknown"] },
-          "then": {
-            "properties": {
-              "success": { "const": false },
-              "items": { "contains": { "properties": { "outcome": { "const": "outcomeUnknown" } }, "required": ["outcome"] } }
-            }
-          },
-          "else": {
-            "properties": {
-              "items": {
-                "items": {
-                  "properties": { "outcome": { "enum": ["success", "failure", "unattempted"] } },
-                  "required": ["outcome"]
-                }
-              }
             }
           }
         }
@@ -1377,7 +1354,6 @@
         {
           "$ref": "#/$defs/evaluationBatchResult",
           "properties": {
-            "outcomeUnknown": { "const": false },
             "items": {
               "items": { "properties": { "outcome": { "enum": ["success", "failure"] } } }
             }
@@ -2143,33 +2119,20 @@
                     "properties": { "feature": { "const": "evaluation" } },
                     "required": ["feature"]
                   },
-                  "data": { "$ref": "#/$defs/evaluationBatchResult" }
-                },
-                "oneOf": [
-                  {
+                  "data": {
+                    "$ref": "#/$defs/evaluationBatchResult",
                     "properties": {
-                      "error": { "properties": { "code": { "const": "outcome_unknown" } } },
-                      "data": { "properties": { "outcomeUnknown": { "const": true } } }
-                    }
-                  },
-                  {
-                    "properties": {
-                      "error": {
-                        "properties": { "code": { "const": "update_required" }, "retryable": { "const": false } }
-                      },
-                      "data": {
-                        "properties": {
-                          "success": { "const": false },
-                          "outcomeUnknown": { "const": false },
-                          "items": {
-                            "prefixItems": [{ "properties": { "outcome": { "enum": ["success", "failure"] } } }],
-                            "contains": { "properties": { "outcome": { "const": "unattempted" } } }
-                          }
-                        }
+                      "success": { "const": false },
+                      "items": {
+                        "prefixItems": [{ "properties": { "outcome": { "enum": ["success", "failure"] } } }],
+                        "contains": { "properties": { "outcome": { "const": "unattempted" } } }
                       }
                     }
+                  },
+                  "error": {
+                    "properties": { "code": { "const": "update_required" }, "retryable": { "const": false } }
                   }
-                ]
+                }
               },
               {
                 "not": { "required": ["data"] },

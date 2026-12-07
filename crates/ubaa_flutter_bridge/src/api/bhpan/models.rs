@@ -111,12 +111,6 @@ pub struct BridgeBhpanWrite {
     pub settings: Option<BridgeBhpanShareSettings>,
 }
 #[derive(Clone, Debug)]
-pub struct BridgeBhpanPrepared {
-    pub handle: String,
-    pub description: String,
-    pub route: BridgeConnectionMode,
-}
-#[derive(Clone, Debug)]
 pub struct BridgeBhpanReceipt {
     pub item: Option<BridgeBhpanItem>,
     pub share: Option<BridgeBhpanShare>,
@@ -142,7 +136,6 @@ pub enum BridgeBhpanTransferPhase {
     Completed,
     Cancelled,
     Failed,
-    OutcomeUnknown,
     Blocked,
     Uploading,
     Downloading,

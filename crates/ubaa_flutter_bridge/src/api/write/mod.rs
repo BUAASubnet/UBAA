@@ -188,7 +188,6 @@ pub struct BridgeEvaluationSubmitCoursesRequest {
 pub enum BridgeEvaluationCourseOutcome {
     Success,
     Failure,
-    OutcomeUnknown,
     Unattempted,
 }
 
@@ -204,7 +203,6 @@ pub struct BridgeEvaluationCourseResult {
 pub struct BridgeEvaluationBatchResult {
     pub items: Vec<BridgeEvaluationCourseResult>,
     pub success: bool,
-    pub outcome_unknown: bool,
 }
 
 /// 统一直接写入结果；无两阶段意图或全局 `outcome_unknown` 语义。
@@ -491,8 +489,6 @@ impl BridgeClient {
             let batch = validation::map_evaluation_batch(res.data);
             let message = if batch.success {
                 "评教提交完成".to_owned()
-            } else if batch.outcome_unknown {
-                "部分评教提交结果待核对，请刷新评教列表后查看".to_owned()
             } else {
                 "部分或全部评教未提交成功".to_owned()
             };

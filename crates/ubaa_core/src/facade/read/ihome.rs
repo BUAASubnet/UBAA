@@ -134,4 +134,30 @@ impl UbaaClient {
         )
         .await
     }
+
+    /// 纯 `Auto` 路由模式下的 iHome 表态直写（无需调用方传 `expected_route`）。
+    pub async fn ihome_set_reaction_auto(
+        &self,
+        id: i64,
+        reaction: IhomeReaction,
+        enabled: bool,
+    ) -> RoutedResult<IhomeAppeal> {
+        self.execute_command_write(
+            WriteCommandSpec {
+                target: RouteTarget::Feature(ReadonlyFeature::Ihome),
+                subsystem: Some(SubsystemKind::Ihome),
+                impacts: Vec::new(),
+                extra_queries: Vec::new(),
+                singleflight_domains: &["ihome"],
+                resource_name: "ihome",
+            },
+            move |rt| {
+                Box::pin(async move {
+                    rt.begin_non_idempotent_operation();
+                    ihome::set_reaction(rt, id, reaction, enabled).await
+                })
+            },
+        )
+        .await
+    }
 }

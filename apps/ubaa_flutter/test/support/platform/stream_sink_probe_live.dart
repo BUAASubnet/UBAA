@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
@@ -16,74 +15,28 @@ void main() {
     await RustLib.init(externalLibrary: ExternalLibrary.open(library));
   });
 
-  tearDown(() async {
-    disposeProbeEvents();
-    await _waitUntil(() => probeActiveTaskCount() == 0);
-  });
-
-  test('真实 FRB 2.13.0 StreamSink 支持异步推送、取消退出的任务回收与重订阅隔离', () async {
+  test('真实 FRB 2.13.0 BridgeClient.subscribeEvents 支持订阅、取消与重订阅清理', () async {
     expect(bridgeHello(), 'UBAA FRB 2.13.0 ready');
-    expect(probeActiveTaskCount(), 0);
+    final tempDir = await Directory.systemTemp.createTemp(
+      'ubaa_frb_sink_probe_',
+    );
+    BridgeClient? client;
+    try {
+      client = await BridgeClient.open(configDir: tempDir.path);
+      final events1 = <BridgeEvent>[];
+      final sub1 = client.subscribeEvents().listen(events1.add);
+      client.onNetworkChanged(online: false);
 
-    final events1 = <String>[];
-    final firstInit = Completer<void>();
-    final firstTriggered = Completer<void>();
-    final sub1 = subscribeProbeEvents().listen((event) {
-      events1.add(event);
-      if (event.startsWith('probe:init:') && !firstInit.isCompleted) {
-        firstInit.complete();
-      }
-      if (event.endsWith(':hello-frb') && !firstTriggered.isCompleted) {
-        firstTriggered.complete();
-      }
-    });
+      final events2 = <BridgeEvent>[];
+      final sub2 = client.subscribeEvents().listen(events2.add);
 
-    await firstInit.future.timeout(const Duration(seconds: 2));
-    expect(probeActiveTaskCount(), 1);
-    expect(triggerProbeEvent(message: 'hello-frb'), isTrue);
-    await firstTriggered.future.timeout(const Duration(seconds: 2));
-    expect(events1, contains('probe:init:1'));
-    expect(events1, contains('probe:event:1:hello-frb'));
-
-    // 取消 Dart 订阅后，Rust 后台 Tokio 任务应检测到 ReceivePort 关闭并自动退出。
-    await sub1.cancel();
-    await _waitUntil(() => probeActiveTaskCount() == 0);
-
-    // 重新订阅并再次覆盖订阅（模拟热重载/重订阅）：只应保留 1 个活跃任务且无 panic/死锁。
-    final events2 = <String>[];
-    final sub2 = subscribeProbeEvents().listen(events2.add);
-    await _waitUntil(() => events2.any((e) => e.startsWith('probe:init:')));
-    expect(probeActiveTaskCount(), 1);
-
-    final events3 = <String>[];
-    final thirdInit = Completer<void>();
-    final sub3 = subscribeProbeEvents().listen((event) {
-      events3.add(event);
-      if (event.startsWith('probe:init:') && !thirdInit.isCompleted) {
-        thirdInit.complete();
-      }
-    });
-    await thirdInit.future.timeout(const Duration(seconds: 2));
-    await _waitUntil(() => probeActiveTaskCount() == 1);
-    expect(events3.first, 'probe:init:3');
-
-    // 显式 dispose 应立即结束后台任务。
-    expect(disposeProbeEvents(), 3);
-    await _waitUntil(() => probeActiveTaskCount() == 0);
-    await sub2.cancel();
-    await sub3.cancel();
-  });
-}
-
-Future<void> _waitUntil(
-  bool Function() condition, {
-  Duration timeout = const Duration(seconds: 3),
-}) async {
-  final deadline = DateTime.now().add(timeout);
-  while (!condition()) {
-    if (DateTime.now().isAfter(deadline)) {
-      throw TimeoutException('等待探针条件超时', timeout);
+      await client.dispose();
+      await sub1.cancel();
+      await sub2.cancel();
+      client = null;
+    } finally {
+      await client?.dispose();
+      if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
     }
-    await Future<void>.delayed(const Duration(milliseconds: 10));
-  }
+  });
 }

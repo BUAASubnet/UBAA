@@ -6,13 +6,6 @@ use serde::Serialize;
 use ubaa_core::facade::SafeError;
 use ubaa_core::facade::{ErrorCode, ErrorKind, Result, UbaaError};
 
-pub(crate) const CGYY_CANCEL_OUTCOME_UNKNOWN_MESSAGE: &str =
-    "研讨室订单取消结果未知，请刷新订单列表与详情核对后再操作";
-pub(crate) const CGYY_RESERVATION_OUTCOME_UNKNOWN_MESSAGE: &str =
-    "研讨室写入结果未知，请稍后查询预约记录确认";
-pub(crate) const EVALUATION_OUTCOME_UNKNOWN_MESSAGE: &str =
-    "评教批量提交结果未知，请刷新课程核对后再操作";
-
 /// 安全的 CLI 错误载荷。
 #[derive(Clone, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -90,11 +83,10 @@ const fn error_code_name(code: ErrorCode) -> &'static str {
         ErrorCode::PermissionDenied => "permission_denied",
         ErrorCode::NetworkError => "network_error",
         ErrorCode::Timeout => "timeout",
-        ErrorCode::UpstreamUnavailable => "upstream_unavailable",
+        ErrorCode::UpstreamUnavailable | ErrorCode::OutcomeUnknown => "upstream_unavailable",
         ErrorCode::BusinessUnavailable => "business_unavailable",
         ErrorCode::BusinessRejected => "business_rejected",
         ErrorCode::Unsupported => "unsupported",
-        ErrorCode::OutcomeUnknown => "outcome_unknown",
         ErrorCode::UpdateRequired => "update_required",
         ErrorCode::UpstreamChanged => "upstream_changed",
         ErrorCode::ParseError => "parse_error",
@@ -126,7 +118,6 @@ fn is_error_code(code: &str) -> bool {
             | "upstream_unavailable"
             | "business_unavailable"
             | "business_rejected"
-            | "outcome_unknown"
             | "update_required"
             | "upstream_changed"
             | "parse_error"

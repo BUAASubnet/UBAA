@@ -10,8 +10,8 @@ use ubaa_core::facade::{
 
 use super::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeLoginOutcome, BridgeLoginReadiness,
-    BridgeRouteSettings, BridgeSafeError, BridgeUserProfile, catch_panic, disposed_error,
-    map_login_outcome, map_profile, map_safe_error,
+    BridgeSafeError, BridgeUserProfile, catch_panic, disposed_error, map_login_outcome,
+    map_profile, map_safe_error,
 };
 
 /// Core 绑定到客户端和账号代次的 opaque 登录上下文。
@@ -109,10 +109,9 @@ impl fmt::Debug for BridgeInteractiveLoginOutcome {
     }
 }
 
-/// 继续成功时在同一 Core 锁内取得的身份与实际策略。
+/// 继续成功时在同一 Core 锁内取得的身份结果。
 pub struct BridgeInteractiveLoginCompletion {
     pub outcome: BridgeLoginOutcome,
-    pub settings: BridgeRouteSettings,
 }
 
 impl fmt::Debug for BridgeInteractiveLoginCompletion {
@@ -337,13 +336,7 @@ impl BridgeClient {
                 .map_err(|error| BridgeError::from_core(error, None));
             client.discard_cancelled_interactive_login();
             let outcome = map_login_outcome(result?);
-            Ok(BridgeInteractiveLoginCompletion {
-                outcome,
-                settings: BridgeRouteSettings {
-                    default_policy: client.default_route_policy().into(),
-                    active_routes: client.active_routes().into_iter().map(Into::into).collect(),
-                },
-            })
+            Ok(BridgeInteractiveLoginCompletion { outcome })
         })
         .await
     }

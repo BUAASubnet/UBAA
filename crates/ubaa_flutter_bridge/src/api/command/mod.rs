@@ -6,7 +6,6 @@ use super::client::{BridgeClient, BridgeError};
 pub use output::BridgeCommandDelivery;
 use std::{
     io::Cursor,
-    path::Path,
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, RwLock, RwLockReadGuard, RwLockWriteGuard,
         atomic::{AtomicUsize, Ordering},
@@ -442,43 +441,14 @@ impl BridgeCommand {
             .as_ref()
             .map(|transfer| ubaa_command::bhpan::progress_line(&transfer.progress()))
     }
-    /// 本机命令独立于学校客户端，使用同账号的现有日程与可选加密缓存。
+    /// 本机命令独立于学校客户端，使用同账号的现有日程与已绑定的账号缓存。
     /// # Errors
     /// 计划已消费、句柄不可用或执行任务失败时返回错误。
     pub async fn execute_agenda(
         &self,
         agenda: &super::agenda::BridgeAgendaStore,
         scope: &super::shared_account::BridgeSharedAccount,
-    ) -> Result<BridgeCommandResult, BridgeError> {
-        self.execute_agenda_scoped(agenda, None, scope).await
-    }
-    /// # Errors
-    /// 计划已消费、缓存密钥非法或日程句柄不可用时返回错误。
-    pub async fn execute_cached_agenda(
-        &self,
-        agenda: &super::agenda::BridgeAgendaStore,
-        scope: &super::shared_account::BridgeSharedAccount,
-        config_dir: String,
-        account_id: String,
-        expected_identity: String,
-        mut cache_key: Vec<u8>,
-    ) -> Result<BridgeCommandResult, BridgeError> {
-        let bytes = <[u8; 32]>::try_from(cache_key.as_slice());
-        cache_key.fill(0);
-        let bytes =
-            bytes.map_err(|_| super::offline::cache_error(core::CacheError::InvalidInput))?;
-        self.execute_agenda_scoped(
-            agenda,
-            Some((config_dir, account_id, expected_identity, bytes)),
-            scope,
-        )
-        .await
-    }
-    async fn execute_agenda_scoped(
-        &self,
-        agenda: &super::agenda::BridgeAgendaStore,
-        cache_args: Option<(String, String, String, [u8; 32])>,
-        scope: &super::shared_account::BridgeSharedAccount,
+        client: Option<BridgeClient>,
     ) -> Result<BridgeCommandResult, BridgeError> {
         if self.requirements().class != BridgeCommandClass::Local
             || self.attempts.fetch_add(1, Ordering::SeqCst) != 0
@@ -497,34 +467,22 @@ impl BridgeCommand {
         let delivery_scope = scope.guard.clone();
         let scope_for_task = delivery_scope.clone();
         let control = self.control.clone();
+        let cache = client
+            .as_ref()
+            .map(BridgeClient::local_cache)
+            .transpose()?
+            .flatten();
         let result = tokio::task::spawn_blocking(move || {
-            let cache = cache_args
-                .map(|(config_dir, account_id, expected_identity, bytes)| {
-                    core::OfflineCache::open_shared(
-                        Path::new(&config_dir),
-                        &account_id,
-                        &expected_identity,
-                        core::CacheKey::new(bytes),
-                        core::CacheLimits::default(),
-                        scope_for_task.clone(),
-                    )
-                    .map_err(super::offline::cache_error)
-                })
-                .transpose()?;
-            let result = command::agenda::execute_shared_agenda(
+            command::agenda::execute_shared_agenda(
                 &prepared,
                 &store,
                 cache.as_ref(),
                 scope_for_task,
                 &control,
-            );
-            if let Some(cache) = cache {
-                let _ = cache.close();
-            }
-            Ok::<_, BridgeError>(result)
+            )
         })
         .await
-        .map_err(|_| stopped())??;
+        .map_err(|_| stopped())?;
         let mut result = self.result(Body::Agenda { json, result });
         result.scope = Some(delivery_scope);
         Ok(result)
@@ -622,32 +580,8 @@ impl BridgeClient {
         command: &BridgeCommand,
         expected_identity: Option<String>,
     ) -> Result<BridgeCommandAttempt, BridgeError> {
-        self.execute_command_scoped(command, expected_identity, None, None)
+        self.execute_command_scoped(command, expected_identity, None)
             .await
-    }
-    /// 在提供本地 SQLite v9 密钥时打开离线仓库并绑定到当前 Core，写入后自动失效并推进 `mutation_seq`。
-    /// # Errors
-    /// 客户端、缓存密钥不可用、次数已用尽或命令已停止时返回错误。
-    pub async fn execute_cached_command(
-        &self,
-        command: &BridgeCommand,
-        expected_identity: String,
-        account_id: String,
-        config_dir: String,
-        mut cache_key: Vec<u8>,
-        require_cache: bool,
-    ) -> Result<BridgeCommandAttempt, BridgeError> {
-        let bytes = <[u8; 32]>::try_from(cache_key.as_slice());
-        cache_key.fill(0);
-        let bytes =
-            bytes.map_err(|_| super::offline::cache_error(core::CacheError::InvalidInput))?;
-        self.execute_command_scoped(
-            command,
-            Some(expected_identity),
-            None,
-            Some((account_id, config_dir, bytes, require_cache)),
-        )
-        .await
     }
     /// 条件撤销票据只供本次显式退出，结束后恢复原固定归属。
     /// # Errors
@@ -660,7 +594,7 @@ impl BridgeClient {
         if command.requirements().auth != Some(BridgeCommandAuth::Logout) {
             return Err(stopped());
         }
-        self.execute_command_scoped(command, None, Some(scope), None)
+        self.execute_command_scoped(command, None, Some(scope))
             .await
     }
     async fn execute_command_scoped(
@@ -668,7 +602,6 @@ impl BridgeClient {
         command: &BridgeCommand,
         expected_identity: Option<String>,
         logout: Option<&super::shared_account::BridgeSharedAccount>,
-        cache_args: Option<(String, String, [u8; 32], bool)>,
     ) -> Result<BridgeCommandAttempt, BridgeError> {
         let requirements = command.requirements();
         if command.attempts.fetch_add(1, Ordering::SeqCst) >= 1 {
@@ -718,20 +651,14 @@ impl BridgeClient {
                         command::execute_auth_attempt(prepared, &client, &command.control).await;
                     return Ok((outcome, scope));
                 }
-                let cache =
-                    open_command_offline_cache(&client, cache_args, expected_identity.as_deref())
-                        .await?;
+                let cache = self.local_cache()?;
                 let mut backend = backend::CommandBackend {
                     client: self,
-                    cache: cache.as_ref(),
+                    cache,
                     command: Some(command),
                 };
                 let outcome =
                     command::execute_attempt(prepared, &mut backend, &command.control).await;
-                if let Some(cache) = cache {
-                    client.unbind_repository();
-                    let _ = tokio::task::spawn_blocking(move || cache.close()).await;
-                }
                 Ok::<_, BridgeError>((outcome, scope))
             }))
             .await
@@ -740,41 +667,6 @@ impl BridgeClient {
         let mut result = command.result(Body::Result(result_handle));
         result.scope = scope;
         Ok(BridgeCommandAttempt { result })
-    }
-}
-async fn open_command_offline_cache(
-    client: &core::UbaaClient,
-    cache_args: Option<(String, String, [u8; 32], bool)>,
-    expected_identity: Option<&str>,
-) -> Result<Option<core::OfflineCache>, BridgeError> {
-    let Some((account_id, config_dir, bytes, require_cache)) = cache_args else {
-        return Ok(None);
-    };
-    let expected = expected_identity.unwrap_or_default().to_owned();
-    let opened = tokio::task::spawn_blocking(move || {
-        core::OfflineCache::open(
-            Path::new(&config_dir),
-            &account_id,
-            &expected,
-            core::CacheKey::new(bytes),
-            core::CacheLimits::default(),
-        )
-    })
-    .await
-    .map_err(|_| stopped())?;
-    match opened {
-        Ok(cache) => {
-            let _ = client.bind_offline_cache(&cache);
-            Ok(Some(cache))
-        }
-        Err(err @ (core::CacheError::Inactive | core::CacheError::Superseded)) => {
-            Err(super::offline::cache_error(err))
-        }
-        Err(err) if require_cache => Err(super::offline::cache_error(err)),
-        Err(err) => {
-            tracing::warn!(?err, "CLI 只读命令打开离线缓存失败，回退为无缓存执行");
-            Ok(None)
-        }
     }
 }
 

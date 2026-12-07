@@ -41,18 +41,18 @@ pub(crate) fn map_terms(values: Vec<domain::Term>) -> Vec<BridgeTerm> {
         })
         .collect()
 }
+pub(crate) fn map_week(v: domain::Week) -> BridgeWeek {
+    BridgeWeek {
+        start_date: v.start_date,
+        end_date: v.end_date,
+        term: v.term,
+        cur_week: v.cur_week,
+        serial_number: v.serial_number,
+        name: v.name,
+    }
+}
 pub(crate) fn map_weeks(values: Vec<domain::Week>) -> Vec<BridgeWeek> {
-    values
-        .into_iter()
-        .map(|v| BridgeWeek {
-            start_date: v.start_date,
-            end_date: v.end_date,
-            term: v.term,
-            cur_week: v.cur_week,
-            serial_number: v.serial_number,
-            name: v.name,
-        })
-        .collect()
+    values.into_iter().map(map_week).collect()
 }
 fn map_course(v: domain::CourseClass) -> BridgeCourseClass {
     BridgeCourseClass {

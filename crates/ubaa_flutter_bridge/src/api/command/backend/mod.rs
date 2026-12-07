@@ -7,19 +7,18 @@ use ubaa_core::facade::{
     BykcActionResult, BykcChosenCourse, BykcCourse, BykcCoursePage, BykcSignRequest,
     BykcStatistics, BykcUserProfile, CgyyCancelOrderRequest, CgyyCancelOrderResult, CgyyDayInfo,
     CgyyLockCode, CgyyOrder, CgyyOrdersPage, CgyyPurposeType, CgyyReservationResult,
-    CgyyReservationSubmitRequest, CgyyVenueSite, ClassroomQuery, ConnectionMode,
-    EvaluationBatchResult, EvaluationCoursesResponse, EvaluationSubmitCoursesRequest,
-    ExamArrangement, GradeData, JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary,
-    JudgeAssignmentsDiagnostics, LibBookArea, LibBookAreaDetail, LibBookBookingsPage,
-    LibBookCancelRequest, LibBookCancelResult, LibBookLibrary, LibBookReserveRequest,
-    LibBookReserveResult, LibBookSeat, SigninActionResult, SigninClass, SpocAssignmentDetail,
-    SpocAssignments, SpocAssignmentsDiagnostics, Term, TodayClass, UserProfile, Week,
-    WeeklySchedule, YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkOverview,
-    YgdkRecordsPage,
+    CgyyReservationSubmitRequest, CgyyVenueSite, ClassroomQuery, EvaluationBatchResult,
+    EvaluationCoursesResponse, EvaluationSubmitCoursesRequest, ExamArrangement, GradeData,
+    JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary, JudgeAssignmentsDiagnostics,
+    LibBookArea, LibBookAreaDetail, LibBookBookingsPage, LibBookCancelRequest, LibBookCancelResult,
+    LibBookLibrary, LibBookReserveRequest, LibBookReserveResult, LibBookSeat, SigninActionResult,
+    SigninClass, SpocAssignmentDetail, SpocAssignments, SpocAssignmentsDiagnostics, Term,
+    TodayClass, UserProfile, Week, WeeklySchedule, YgdkClockinSubmitRequest,
+    YgdkClockinSubmitResult, YgdkOverview, YgdkRecordsPage,
 };
 use ubaa_core::facade::{CampusMetrics, NetworkUsage, PortalProfile};
 use ubaa_core::facade::{IhomeAppeal, IhomeConfig, IhomeNotice, IhomePage, IhomeQuery};
-use ubaa_core::facade::{Result, RoutedError, RoutedResult, UbaaClient};
+use ubaa_core::facade::{RoutedError, RoutedResult, UbaaClient};
 
 use crate::api::client::{BridgeClient, BridgeError, BridgeErrorCode, BridgeErrorKind};
 use ubaa_command::RoutedCliBackend;
@@ -41,7 +40,6 @@ fn core_error_code(code: BridgeErrorCode) -> ubaa_core::facade::ErrorCode {
         B::BusinessRejected => C::BusinessRejected,
         B::UpstreamChanged => C::UpstreamChanged,
         B::ParseError => C::ParseError,
-        B::OutcomeUnknown => C::OutcomeUnknown,
         B::UpdateRequired => C::UpdateRequired,
         B::InternalError | B::OperationConflict | B::ClientDisposed => C::InternalError,
     }
@@ -60,6 +58,15 @@ fn core_error_kind(kind: BridgeErrorKind) -> ubaa_core::facade::ErrorKind {
     }
 }
 
+pub(super) fn internal_error(message: &'static str) -> core::UbaaError {
+    core::UbaaError::new(
+        core::ErrorCode::InternalError,
+        core::ErrorKind::Internal,
+        false,
+        message,
+    )
+}
+
 pub(crate) fn routed_bridge_error(error: BridgeError) -> RoutedError {
     RoutedError {
         error: ubaa_core::facade::UbaaError::new(
@@ -72,19 +79,10 @@ pub(crate) fn routed_bridge_error(error: BridgeError) -> RoutedError {
     }
 }
 
-pub(crate) fn internal_error(message: &str) -> ubaa_core::facade::UbaaError {
-    ubaa_core::facade::UbaaError::new(
-        ubaa_core::facade::ErrorCode::InternalError,
-        ubaa_core::facade::ErrorKind::Internal,
-        false,
-        message,
-    )
-}
-
 pub(crate) struct CommandBackend<'a> {
     pub(crate) command: Option<&'a super::BridgeCommand>,
     pub(crate) client: &'a BridgeClient,
-    pub(crate) cache: Option<&'a core::OfflineCache>,
+    pub(crate) cache: Option<core::OfflineCache>,
 }
 
 mod bhpan;

@@ -3,22 +3,21 @@
 use ubaa_core::facade::{CampusMetrics, NetworkUsage, PortalProfile};
 
 use async_trait::async_trait;
+use ubaa_core::facade::RoutedResult;
 use ubaa_core::facade::{
     BykcActionResult, BykcChosenCourse, BykcCourse, BykcCoursePage, BykcSignRequest,
     BykcStatistics, BykcUserProfile, CgyyCancelOrderRequest, CgyyCancelOrderResult, CgyyDayInfo,
     CgyyLockCode, CgyyOrder, CgyyOrdersPage, CgyyPurposeType, CgyyReservationResult,
-    CgyyReservationSubmitRequest, CgyyVenueSite, ClassroomQuery, ConnectionMode,
-    EvaluationBatchResult, EvaluationCoursesResponse, EvaluationSubmitCoursesRequest,
-    ExamArrangement, GradeData, JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary,
-    JudgeAssignmentsDiagnostics, LibBookArea, LibBookAreaDetail, LibBookBookingsPage,
-    LibBookCancelRequest, LibBookCancelResult, LibBookLibrary, LibBookReserveRequest,
-    LibBookReserveResult, LibBookSeat, SigninActionResult, SigninClass, SpocAssignmentDetail,
-    SpocAssignments, SpocAssignmentsDiagnostics, Term, TodayClass, UserProfile, Week,
-    WeeklySchedule, YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkOverview,
-    YgdkRecordsPage,
+    CgyyReservationSubmitRequest, CgyyVenueSite, ClassroomQuery, EvaluationBatchResult,
+    EvaluationCoursesResponse, EvaluationSubmitCoursesRequest, ExamArrangement, GradeData,
+    JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary, JudgeAssignmentsDiagnostics,
+    LibBookArea, LibBookAreaDetail, LibBookBookingsPage, LibBookCancelRequest, LibBookCancelResult,
+    LibBookLibrary, LibBookReserveRequest, LibBookReserveResult, LibBookSeat, SigninActionResult,
+    SigninClass, SpocAssignmentDetail, SpocAssignments, SpocAssignmentsDiagnostics, Term,
+    TodayClass, UserProfile, Week, WeeklySchedule, YgdkClockinSubmitRequest,
+    YgdkClockinSubmitResult, YgdkOverview, YgdkRecordsPage,
 };
 use ubaa_core::facade::{IhomeAppeal, IhomeConfig, IhomeNotice, IhomePage, IhomeQuery};
-use ubaa_core::facade::{Result, RoutedResult};
 
 use crate::io::input::internal_error;
 
@@ -144,15 +143,6 @@ pub trait RoutedCliBackend {
         &mut self,
         _request: YgdkClockinSubmitRequest,
     ) -> RoutedResult<YgdkClockinSubmitResult>;
-    /// 在调用方固定的已解析路线刷新阳光打卡概览。
-    async fn ygdk_overview_on_route(&mut self, _route: ConnectionMode) -> Result<YgdkOverview>;
-    /// 在调用方固定的已解析路线刷新阳光打卡记录。
-    async fn ygdk_records_on_route(
-        &mut self,
-        _route: ConnectionMode,
-        _page: i32,
-        _size: i32,
-    ) -> Result<YgdkRecordsPage>;
     /// 通过 Core 路由获取用户中心资料。
     async fn get_user_info(&mut self) -> RoutedResult<UserProfile>;
     /// 通过 Core 路由查询学期。

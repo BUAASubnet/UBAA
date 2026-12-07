@@ -6,15 +6,15 @@ use futures_util::FutureExt;
 use ubaa_core::facade::{
     BootstrapSnapshot, ConnectionMode, DualLoginPreparation, ErrorCode, ErrorKind,
     HomeTodoPreviewItem, LoginOutcome, NetworkState, RouteLoginResult, RouteLoginState,
-    RoutePolicy, RouteResolution, SafeError, UserProfile,
+    RouteResolution, SafeError, UserProfile,
 };
 
 use super::{
     BridgeBootstrapSnapshot, BridgeConnectionMode, BridgeError, BridgeErrorCode, BridgeErrorKind,
     BridgeEvent, BridgeEventKind, BridgeHomeTodoPreviewItem, BridgeHomeTodoSource,
     BridgeLoginOutcome, BridgeLoginPreparation, BridgeLoginReadiness, BridgeNetworkState,
-    BridgeRouteDecision, BridgeRouteLoginResult, BridgeRouteLoginState, BridgeRoutePolicy,
-    BridgeSafeError, BridgeUserProfile,
+    BridgeRouteDecision, BridgeRouteLoginResult, BridgeRouteLoginState, BridgeSafeError,
+    BridgeUserProfile,
 };
 
 impl fmt::Debug for BridgeError {
@@ -58,11 +58,10 @@ impl From<ErrorCode> for BridgeErrorCode {
             ErrorCode::PermissionDenied => Self::PermissionDenied,
             ErrorCode::NetworkError => Self::NetworkError,
             ErrorCode::Timeout => Self::Timeout,
-            ErrorCode::UpstreamUnavailable => Self::UpstreamUnavailable,
+            ErrorCode::UpstreamUnavailable | ErrorCode::OutcomeUnknown => Self::UpstreamUnavailable,
             ErrorCode::BusinessUnavailable => Self::BusinessUnavailable,
             ErrorCode::BusinessRejected => Self::BusinessRejected,
             ErrorCode::Unsupported => Self::Unsupported,
-            ErrorCode::OutcomeUnknown => Self::OutcomeUnknown,
             ErrorCode::UpdateRequired => Self::UpdateRequired,
             ErrorCode::UpstreamChanged => Self::UpstreamChanged,
             ErrorCode::ParseError => Self::ParseError,
@@ -236,7 +235,7 @@ pub(crate) fn map_safe_error(error: SafeError) -> BridgeSafeError {
     }
 }
 
-pub(super) fn map_bootstrap_snapshot(snapshot: BootstrapSnapshot) -> BridgeBootstrapSnapshot {
+pub(crate) fn map_bootstrap_snapshot(snapshot: BootstrapSnapshot) -> BridgeBootstrapSnapshot {
     let masked_profile = snapshot.masked_profile.map(|value| BridgeUserProfile {
         username: value.masked_username().map(str::to_owned),
         name: value.masked_name().map(str::to_owned),
@@ -296,7 +295,6 @@ pub(crate) fn map_profile(profile: UserProfile) -> BridgeUserProfile {
 
 pub(crate) fn map_route(resolution: RouteResolution) -> BridgeRouteDecision {
     BridgeRouteDecision {
-        policy: resolution.policy.into(),
         resolved_route: resolution.mode.into(),
         network: resolution.diagnostic.network.into(),
         initial_route: resolution.diagnostic.initial_route.into(),
@@ -318,26 +316,6 @@ impl From<BridgeConnectionMode> for ConnectionMode {
         match mode {
             BridgeConnectionMode::Direct => Self::Direct,
             BridgeConnectionMode::WebVpn => Self::WebVpn,
-        }
-    }
-}
-
-impl From<RoutePolicy> for BridgeRoutePolicy {
-    fn from(policy: RoutePolicy) -> Self {
-        match policy {
-            RoutePolicy::Auto => Self::Auto,
-            RoutePolicy::Direct => Self::Direct,
-            RoutePolicy::WebVpn => Self::WebVpn,
-        }
-    }
-}
-
-impl From<BridgeRoutePolicy> for RoutePolicy {
-    fn from(policy: BridgeRoutePolicy) -> Self {
-        match policy {
-            BridgeRoutePolicy::Auto => Self::Auto,
-            BridgeRoutePolicy::Direct => Self::Direct,
-            BridgeRoutePolicy::WebVpn => Self::WebVpn,
         }
     }
 }

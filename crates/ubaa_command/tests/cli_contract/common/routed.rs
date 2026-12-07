@@ -59,15 +59,6 @@ impl RoutedCliBackend for FakeRoutedBackend {
                 },
                 resolution: direct_resolution(),
             }),
-            YgdkSubmitFixtureResult::OutcomeUnknown => Err(RoutedError {
-                error: UbaaError::new(
-                    ErrorCode::OutcomeUnknown,
-                    ErrorKind::Upstream,
-                    false,
-                    "RAW-UPSTREAM photo=PRIVATE token=PRIVATE\nSet-Cookie=PRIVATE",
-                ),
-                resolution: Some(direct_resolution()),
-            }),
             YgdkSubmitFixtureResult::PreSendChanged => Err(RoutedError {
                 error: UbaaError::new(
                     ErrorCode::UpstreamChanged,
@@ -77,32 +68,6 @@ impl RoutedCliBackend for FakeRoutedBackend {
                 ),
                 resolution: Some(direct_resolution()),
             }),
-        }
-    }
-
-    async fn ygdk_overview_on_route(&mut self, route: ConnectionMode) -> Result<YgdkOverview> {
-        self.ygdk_readback_overview_calls += 1;
-        self.ygdk_readback_overview_routes.push(route);
-        if self.ygdk_readback_overview_fails {
-            Err(ygdk_readback_error())
-        } else {
-            Ok(YgdkOverview::default())
-        }
-    }
-
-    async fn ygdk_records_on_route(
-        &mut self,
-        route: ConnectionMode,
-        page: i32,
-        size: i32,
-    ) -> Result<YgdkRecordsPage> {
-        self.ygdk_readback_records_calls += 1;
-        self.ygdk_readback_records_requests
-            .push((route, page, size));
-        if self.ygdk_readback_records_fails {
-            Err(ygdk_readback_error())
-        } else {
-            Ok(YgdkRecordsPage::default())
         }
     }
 
@@ -138,15 +103,6 @@ impl RoutedCliBackend for FakeRoutedBackend {
                 },
                 resolution: direct_resolution(),
             }),
-            SigninFixtureResult::OutcomeUnknown => Err(RoutedError {
-                error: UbaaError::new(
-                    ErrorCode::OutcomeUnknown,
-                    ErrorKind::Upstream,
-                    false,
-                    "fixture outcome unknown",
-                ),
-                resolution: Some(direct_resolution()),
-            }),
             SigninFixtureResult::PreSendTimeout => Err(RoutedError {
                 error: UbaaError::new(
                     ErrorCode::Timeout,
@@ -181,15 +137,6 @@ impl RoutedCliBackend for FakeRoutedBackend {
                     booking: None,
                 },
                 resolution: direct_resolution(),
-            }),
-            LibBookFixtureResult::OutcomeUnknown => Err(RoutedError {
-                error: UbaaError::new(
-                    ErrorCode::OutcomeUnknown,
-                    ErrorKind::Upstream,
-                    false,
-                    "fixture outcome unknown",
-                ),
-                resolution: Some(direct_resolution()),
             }),
             LibBookFixtureResult::PreSendTimeout => Err(RoutedError {
                 error: UbaaError::new(
@@ -298,15 +245,6 @@ impl RoutedCliBackend for FakeRoutedBackend {
                     message: "RAW-UPSTREAM phone=PRIVATE token=PRIVATE".into(),
                 },
                 resolution: direct_resolution(),
-            }),
-            CgyyCancelFixtureResult::OutcomeUnknown => Err(RoutedError {
-                error: UbaaError::new(
-                    ErrorCode::OutcomeUnknown,
-                    ErrorKind::Upstream,
-                    false,
-                    "RAW-UPSTREAM phone=PRIVATE token=PRIVATE\nSet-Cookie=PRIVATE",
-                ),
-                resolution: Some(direct_resolution()),
             }),
             CgyyCancelFixtureResult::PreSendChanged => Err(RoutedError {
                 error: UbaaError::new(

@@ -188,7 +188,6 @@ impl OfflineCache {
                         unprojectable_count: 0,
                     };
                     agenda_source_in_batch(batch, query, &mut state, &mut records)?;
-                    state.state = resolve_source_state(&state);
                     sources.push(state);
                 }
                 Ok(())
@@ -208,6 +207,7 @@ impl OfflineCache {
         )?;
         for state in &mut sources {
             state.unprojectable_count += unavailable.get(&state.feature).copied().unwrap_or(0);
+            state.state = resolve_source_state(state);
         }
         Ok((school, sources))
     }

@@ -121,15 +121,72 @@ final class _LocalOnlyLogoutClient implements BridgeSessionClient {
       _delegate.onNetworkChanged(online: online);
 
   @override
-  void cancelNetworkReads() => _delegate.cancelNetworkReads();
-
-  @override
   Future<void> logout({BridgeSharedAccount? sharedScope}) async {
     logoutCalls++;
   }
 
   @override
   Future<void> dispose() => _delegate.dispose();
+
+  @override
+  IhomeService? get ihome => _delegate.ihome;
+
+  @override
+  BhpanService? get bhpan => _delegate.bhpan;
+
+  @override
+  CloudPrintService? get cloudPrint => _delegate.cloudPrint;
+
+  @override
+  AgendaBackend? get agendaBackend => _delegate.agendaBackend;
+
+  @override
+  Future<CacheUsageSummary> cacheUsage() => _delegate.cacheUsage();
+
+  @override
+  Future<CacheClearOutcome> clearBusinessCache() =>
+      _delegate.clearBusinessCache();
+
+  @override
+  Future<List<String>> readJudgeOverrides({required String term}) =>
+      _delegate.readJudgeOverrides(term: term);
+
+  @override
+  Future<GradeScoreBaseline?> readGradeScoreBaseline({required String term}) =>
+      _delegate.readGradeScoreBaseline(term: term);
+
+  @override
+  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
+    required GradeScoreBaseline latest,
+    GradeScoreBaseline? legacy,
+  }) => _delegate.updateGradeScoreBaseline(latest: latest, legacy: legacy);
+
+  @override
+  Future<CampusAccountSnapshot> readCachedCampusAccount() =>
+      _delegate.readCachedCampusAccount();
+
+  @override
+  Future<PortalIdentity> fetchPortalIdentity() =>
+      _delegate.fetchPortalIdentity();
+
+  @override
+  Future<NetworkUsage> fetchNetworkUsage() => _delegate.fetchNetworkUsage();
+
+  @override
+  Future<FinanceSnapshot?> readCachedFinance() => _delegate.readCachedFinance();
+
+  @override
+  Future<FinanceSnapshot> fetchFinanceIncomes() =>
+      _delegate.fetchFinanceIncomes();
+
+  @override
+  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
+      _delegate.fetchHealthCloudPage(year: year);
+
+  @override
+  Future<List<HomeTodo>?> projectHomeTodos({
+    required HomeTodoRequest request,
+  }) => _delegate.projectHomeTodos(request: request);
 
   @override
   dynamic noSuchMethod(Invocation invocation) =>
@@ -161,7 +218,7 @@ void main() {
     final agendaBackend = BridgeAgendaBackend(root.path);
     final agendaB = AgendaService(agendaBackend);
     BridgeSharedAccount? scopeB;
-    BridgeOfflineCache? cache;
+    BridgeClient? cacheClient;
     try {
       await sessionA.bootstrap(triggerStartupRevalidation: false);
       await sessionB.bootstrap(triggerStartupRevalidation: false);
@@ -175,19 +232,18 @@ void main() {
 
       final item = await agendaB.create(_draft('合成关闭后事项'), _now);
       expect((await agendaB.get(item.id))!.content.title, '合成关闭后事项');
-      cache = await BridgeOfflineCache.open(
+      cacheClient = BridgeClient.openAccount(
         configDir: root.path,
         accountId: before.account!.id,
         expectedIdentity: before.account!.username,
-        key: key,
-      );
-      expect((await cache.usage()).entryCount, BigInt.zero);
+        cacheKey: key,
+      ).client;
+      expect((await cacheClient.cacheUsage()).entryCount, BigInt.zero);
       expect((await accounts.read())!.generation, before.generation);
       expect((await accounts.read())!.canRestore, isTrue);
     } finally {
       key.fillRange(0, key.length, 0);
-      await cache?.close();
-      cache?.dispose();
+      await cacheClient?.dispose();
       await agendaB.dispose();
       scopeB?.dispose();
       await agendaBackend.dispose();
@@ -226,17 +282,16 @@ void main() {
       expect(() => client.prepareLogin(), throwsStateError);
       expect((await accounts.read())!.canRestore, isFalse);
 
-      final inspector = await BridgeOfflineCache.open(
+      final inspector = BridgeClient.openAccount(
         configDir: root.path,
         accountId: retained.account!.id,
         expectedIdentity: retained.account!.username,
-        key: key,
-      );
+        cacheKey: key,
+      ).client;
       try {
-        expect((await inspector.usage()).entryCount, BigInt.zero);
+        expect((await inspector.cacheUsage()).entryCount, BigInt.zero);
       } finally {
-        await inspector.close();
-        inspector.dispose();
+        await inspector.dispose();
       }
 
       final fresh = await accounts.retain(

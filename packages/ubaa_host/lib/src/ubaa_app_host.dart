@@ -17,6 +17,7 @@ import 'coordinators/app_service_popups.dart';
 import 'coordinators/app_service_sync.dart';
 import 'coordinators/appearance.dart';
 import 'coordinators/feature_access.dart';
+import 'coordinators/grade_score_watch.dart';
 import 'coordinators/home_feedback.dart';
 import 'coordinators/host_stores.dart';
 import 'coordinators/login_presenter.dart';
@@ -206,7 +207,6 @@ class UbaaAppHost extends StatefulWidget {
     this.appInformation,
     this.startupDiagnostics,
     this.materialRecovery,
-    this.onReadSchedulerTrace,
     this.onGradeCheckComplete,
     this.scheduleWidgetGateway,
     this.widgetLaunchChannel,
@@ -240,7 +240,6 @@ class UbaaAppHost extends StatefulWidget {
   final PlatformAppInformation? appInformation;
   final LocalDiagnostics? startupDiagnostics;
   final MaterialTransactionRecovery? materialRecovery;
-  final void Function(Object trace)? onReadSchedulerTrace;
   final void Function(bool persisted)? onGradeCheckComplete;
   final ScheduleWidgetGateway? scheduleWidgetGateway;
   final WidgetLaunchChannel? widgetLaunchChannel;

@@ -106,7 +106,7 @@ Set<String> _producedReasons(Map<String, String> sources) {
           '${_core}features/finance/parser.rs' ||
           '${_core}features/spoc/classroom.rs' ||
           '${_core}features/http.rs' ||
-          '${_bridge}api/offline.rs' => {'reason'},
+          '${_bridge}api/client/cache.rs' => {'reason'},
           '${_core}ports/reqwest_transport.rs' => {
             'diagnostic::classify(&error).as_str()',
           },
@@ -205,9 +205,9 @@ Set<String> _producedReasons(Map<String, String> sources) {
     ),
     ..._names(
       _section(
-        sources['${_bridge}api/offline.rs']!,
+        sources['${_bridge}api/client/cache.rs']!,
         'let (code, kind, reason)',
-        'let mut mapped =\n',
+        '\n    let mut mapped =',
       ),
     ),
   };

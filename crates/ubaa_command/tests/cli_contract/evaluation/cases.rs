@@ -128,7 +128,7 @@ async fn allowed_目标按原顺序固定路线提交并在确定结果后回读
     assert_eq!(value["schemaVersion"], CLI_JSON_SCHEMA_VERSION);
     assert_eq!(value["ok"], true);
     assert_eq!(value["data"]["success"], false);
-    assert_eq!(value["data"]["outcomeUnknown"], false);
+    assert!(value["data"].get("outcomeUnknown").is_none());
     assert_eq!(value["data"]["items"][0]["target"]["kcdm"], "first-kcdm");
     assert_eq!(value["data"]["items"][1]["outcome"], "failure");
     assert_eq!(backend.submit_calls, 1);
@@ -224,44 +224,6 @@ async fn direct_commit_错误同样回读一次且保持主错误() {
 }
 
 #[tokio::test]
-async fn outcome_unknown_使用带安全_batch_数据的失败信封并固定路线回读() {
-    let route = ConnectionMode::WebVpn;
-    let mut backend = EvaluationBackend {
-        courses: vec![
-            pending_course(
-                "first",
-                ActionEligibility::Allowed,
-                Some(target("first", None)),
-            ),
-            pending_course(
-                "second",
-                ActionEligibility::Allowed,
-                Some(target("second", None)),
-            ),
-        ],
-        batch: BatchFixture::OutcomeUnknown,
-        route: Some(route),
-        ..EvaluationBackend::default()
-    };
-
-    let (exit, value, stderr) = run_json(submit_pending_cli(), &mut backend).await;
-
-    assert_eq!(exit, 5);
-    assert_cli_schema(&value);
-    assert_eq!(value["schemaVersion"], CLI_JSON_SCHEMA_VERSION);
-    assert_eq!(value["ok"], false);
-    assert_eq!(value["error"]["code"], "outcome_unknown");
-    assert_eq!(value["data"]["outcomeUnknown"], true);
-    assert_eq!(value["data"]["items"][0]["outcome"], "outcomeUnknown");
-    assert_eq!(value["data"]["items"][1]["outcome"], "unattempted");
-    assert_eq!(backend.submit_calls, 1);
-    assert_eq!(stderr.len(), 0);
-    for forbidden in ["cookie", "token", "payload", "question", "answer"] {
-        assert!(!value.to_string().to_ascii_lowercase().contains(forbidden));
-    }
-}
-
-#[tokio::test]
 async fn 更新门控中止评教后续提交时保留已知结果并退出8() {
     fn assert_gated_batch(exit: i32, value: &serde_json::Value, stderr: &[u8]) {
         assert_eq!(exit, 8);
@@ -269,7 +231,7 @@ async fn 更新门控中止评教后续提交时保留已知结果并退出8() {
         assert_eq!(value["ok"], false);
         assert_eq!(value["error"]["code"], "update_required");
         assert_eq!(value["error"]["retryable"], false);
-        assert_eq!(value["data"]["outcomeUnknown"], false);
+        assert!(value["data"].get("outcomeUnknown").is_none());
         assert_eq!(value["data"]["success"], false);
         assert_eq!(value["data"]["items"][0]["outcome"], "success");
         assert_eq!(value["data"]["items"][1]["outcome"], "failure");
@@ -350,50 +312,37 @@ async fn 评教读取只输出安全课程投影且符合当前_schema() {
 }
 
 #[test]
-fn cli_评教失败仅在结果未知或更新门控中止批次时携带数据() {
+fn cli_评教失败仅在更新门控中止批次时携带数据() {
     let schema: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../../docs/contracts/cli-json.schema.json"
     ))
     .unwrap();
     let validator = jsonschema::validator_for(&schema).unwrap();
 
-    let unknown = unknown_envelope();
-    assert!(validator.is_valid(&unknown));
+    let gated = gated_envelope();
+    assert!(validator.is_valid(&gated));
 
-    let mut old = unknown.clone();
+    let mut old = gated.clone();
     old["schemaVersion"] = 9.into();
     assert!(!validator.is_valid(&old));
 
-    let mut wrong_feature = unknown.clone();
+    let mut wrong_feature = gated.clone();
     wrong_feature["meta"]["feature"] = "signin".into();
     assert!(!validator.is_valid(&wrong_feature));
 
-    let mut wrong_error = unknown.clone();
+    let mut wrong_error = gated.clone();
     wrong_error["error"]["code"] = "upstream_changed".into();
     assert!(!validator.is_valid(&wrong_error));
 
-    let mut known_batch = unknown;
-    known_batch["data"]["outcomeUnknown"] = false.into();
-    assert!(!validator.is_valid(&known_batch));
-
-    let mut gated_batch = known_batch;
-    gated_batch["error"]["code"] = "update_required".into();
-    let items = gated_batch["data"]["items"].as_array_mut().unwrap();
-    items[0]["outcome"] = "success".into();
-    let mut unattempted = items[0].clone();
-    unattempted["outcome"] = "unattempted".into();
-    items.push(unattempted);
-    assert!(validator.is_valid(&gated_batch));
-
-    let mut retryable = gated_batch.clone();
+    let mut retryable = gated.clone();
     retryable["error"]["retryable"] = true.into();
     assert!(!validator.is_valid(&retryable));
 
-    let mut no_remaining = gated_batch.clone();
+    let mut no_remaining = gated.clone();
     no_remaining["data"]["items"][1]["outcome"] = "failure".into();
     assert!(!validator.is_valid(&no_remaining));
 
-    let mut false_success = gated_batch;
+    let mut false_success = gated;
     false_success["ok"] = true.into();
     false_success.as_object_mut().unwrap().remove("error");
     assert!(!validator.is_valid(&false_success));
@@ -475,8 +424,7 @@ fn batch(fixture: BatchFixture, targets: &[EvaluationSubmitTarget]) -> Evaluatio
                     EvaluationCourseOutcome::Success
                 }
                 (BatchFixture::Partial, _) | (BatchFixture::UpdateRequired, 1) => EvaluationCourseOutcome::Failure,
-                (BatchFixture::OutcomeUnknown, 0) => EvaluationCourseOutcome::OutcomeUnknown,
-                (BatchFixture::OutcomeUnknown | BatchFixture::UpdateRequired, _) => EvaluationCourseOutcome::Unattempted,
+                (BatchFixture::UpdateRequired, _) => EvaluationCourseOutcome::Unattempted,
             };
             EvaluationCourseResult {
                 target: target.clone(),
@@ -484,14 +432,10 @@ fn batch(fixture: BatchFixture, targets: &[EvaluationSubmitTarget]) -> Evaluatio
                 outcome,
                 message: match outcome {
                     EvaluationCourseOutcome::Success => "评教已提交",
-                    EvaluationCourseOutcome::Failure => "评教未提交，请刷新课程后重试",
-                    EvaluationCourseOutcome::OutcomeUnknown => "评教提交结果未知，请刷新课程后核对",
-                    EvaluationCourseOutcome::Unattempted
-                        if matches!(fixture, BatchFixture::UpdateRequired) =>
-                    {
-                        "请先更新客户端，本课程未尝试"
+                    EvaluationCourseOutcome::Failure | EvaluationCourseOutcome::OutcomeUnknown => {
+                        "评教未提交，请刷新课程后重试"
                     }
-                    EvaluationCourseOutcome::Unattempted => "前序课程结果未知，本课程未尝试",
+                    EvaluationCourseOutcome::Unattempted => "请先更新客户端，本课程未尝试",
                 }
                 .into(),
             }
@@ -500,7 +444,7 @@ fn batch(fixture: BatchFixture, targets: &[EvaluationSubmitTarget]) -> Evaluatio
     EvaluationBatchResult {
         items,
         success: matches!(fixture, BatchFixture::Success),
-        outcome_unknown: matches!(fixture, BatchFixture::OutcomeUnknown),
+        outcome_unknown: false,
     }
 }
 
@@ -524,24 +468,31 @@ fn authentication_required() -> UbaaError {
     )
 }
 
-fn unknown_envelope() -> serde_json::Value {
+fn gated_envelope() -> serde_json::Value {
     serde_json::json!({
         "schemaVersion": CLI_JSON_SCHEMA_VERSION,
         "ok": false,
         "data": {
-            "items": [{
-                "target": {"rwid": "r", "wjid": "w", "kcdm": "k", "bpdm": null},
-                "courseName": "脱敏课程",
-                "outcome": "outcomeUnknown",
-                "message": "评教提交结果未知，请刷新课程后核对"
-            }],
-            "success": false,
-            "outcomeUnknown": true
+            "items": [
+                {
+                    "target": {"rwid": "r", "wjid": "w", "kcdm": "k", "bpdm": null},
+                    "courseName": "脱敏课程-1",
+                    "outcome": "success",
+                    "message": "评教已提交"
+                },
+                {
+                    "target": {"rwid": "r", "wjid": "w", "kcdm": "k2", "bpdm": null},
+                    "courseName": "脱敏课程-2",
+                    "outcome": "unattempted",
+                    "message": "请先更新客户端，本课程未尝试"
+                }
+            ],
+            "success": false
         },
         "error": {
-            "code": "outcome_unknown",
+            "code": "update_required",
             "kind": "upstream",
-            "message": "评教批量提交结果未知，请刷新课程核对后再操作",
+            "message": "请先更新客户端后重试",
             "retryable": false
         },
         "meta": {

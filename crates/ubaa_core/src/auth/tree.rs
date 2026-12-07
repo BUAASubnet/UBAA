@@ -121,6 +121,20 @@ impl SingleflightGate {
 
 type PendingL0bMap = BTreeMap<u64, oneshot::Sender<Option<Zeroizing<String>>>>;
 
+struct PendingL0bGuard<'a> {
+    pending_l0b: &'a Mutex<PendingL0bMap>,
+    request_id: u64,
+}
+
+impl Drop for PendingL0bGuard<'_> {
+    fn drop(&mut self) {
+        self.pending_l0b
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.request_id);
+    }
+}
+
 /// L0 -> L1 -> L2 三级单飞认证树。
 pub(crate) struct AuthTree {
     events: Arc<CoreEventBus>,
@@ -325,14 +339,15 @@ impl AuthTree {
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             pending.insert(request_id, tx);
         }
+        let pending_guard = PendingL0bGuard {
+            pending_l0b: &self.pending_l0b,
+            request_id,
+        };
         self.events
             .emit(CoreEvent::RequestL0bCredential { request_id });
 
         let wait_result = tokio::time::timeout(L0B_CREDENTIAL_TIMEOUT, rx).await;
-        self.pending_l0b
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .remove(&request_id);
+        drop(pending_guard);
 
         let password = match wait_result {
             Ok(Ok(Some(secret))) if !secret.is_empty() => secret,
@@ -389,5 +404,64 @@ impl AuthTree {
         self.events.emit(CoreEvent::AuthNeedsInteraction {
             reason: reason.to_owned(),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
+    use crate::session::FileSessionStore;
+
+    struct NoopTransport;
+
+    #[async_trait::async_trait]
+    impl HttpTransport for NoopTransport {
+        async fn execute(&self, _request: HttpRequest) -> Result<HttpResponse> {
+            unreachable!("AuthTree L0b cancel probe does not issue HTTP requests")
+        }
+    }
+
+    #[tokio::test]
+    async fn pending_l0b_entry_is_cleaned_up_when_awaiting_future_is_cancelled() {
+        let root = crate::test_tmp::test_temp_dir("ubaa_auth_tree_l0b_cancel").unwrap();
+        let events = Arc::new(CoreEventBus::new());
+        let ibuaa = Arc::new(IbuaaCoordinator::disabled());
+        let tree = Arc::new(AuthTree::new(Arc::clone(&events), ibuaa));
+        tree.remember_username(Some("24000001"));
+
+        let mut rx = events.subscribe();
+        let store = FileSessionStore::new(&root).unwrap();
+        let mut rt = ClientRuntime::new(ConnectionMode::Direct, NoopTransport, store).unwrap();
+
+        let tree_for_task = Arc::clone(&tree);
+        let handle = tokio::spawn(async move { tree_for_task.ensure_l1_reauth(&mut rt, 0).await });
+
+        let req_id = tokio::time::timeout(Duration::from_secs(2), async {
+            loop {
+                match rx.recv().await {
+                    Some(CoreEvent::RequestL0bCredential { request_id }) => break request_id,
+                    Some(_) => {}
+                    None => panic!("event bus closed"),
+                }
+            }
+        })
+        .await
+        .expect("must emit RequestL0bCredential");
+
+        assert_eq!(
+            tree.pending_l0b.lock().unwrap().len(),
+            1,
+            "pending_l0b should hold the active request before cancel"
+        );
+
+        // Cancel/abort the awaiting L0b reauth task before supply/decline or 5s timeout.
+        handle.abort();
+        let _ = handle.await;
+
+        assert!(
+            tree.pending_l0b.lock().unwrap().is_empty(),
+            "pending_l0b entry (request_id={req_id}) must be cleaned up when L0b future is cancelled"
+        );
     }
 }

@@ -353,7 +353,8 @@ async fn 带缓存的图书馆命令列表区分异常形状与显式空数组()
         })
         .unwrap();
     let transport = libbook_list_shape_transport();
-    let client = crate::api::client::BridgeClient::from_core(
+    let client = crate::api::client::BridgeClient::from_core_at(
+        root.to_path_buf(),
         core::UbaaClient::with_routing(
             transport.clone(),
             MockTransport::new([]),
@@ -363,18 +364,19 @@ async fn 带缓存的图书馆命令列表区分异常形状与显式空数组()
         )
         .unwrap(),
     );
-    let cache = core::OfflineCache::open(
-        &root,
-        "0123456789abcdef0123456789abcdef",
-        "fixture-user",
-        core::CacheKey::new([8; 32]),
-        core::CacheLimits::default(),
-    )
-    .unwrap();
+    client
+        .activate_account(
+            "0123456789abcdef0123456789abcdef".into(),
+            "fixture-user".into(),
+            vec![8; 32],
+        )
+        .await
+        .unwrap();
+    let cache = client.local_cache().unwrap();
     let mut backend = backend::CommandBackend {
         command: None,
         client: &client,
-        cache: Some(&cache),
+        cache,
     };
     for complete in [false, true] {
         let results = [
@@ -409,7 +411,7 @@ async fn 带缓存的图书馆命令列表区分异常形状与显式空数组()
         }
     }
     transport.assert_exhausted().unwrap();
-    cache.close().unwrap();
+    client.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
 

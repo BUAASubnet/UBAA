@@ -570,11 +570,6 @@ async fn 命令等待材料锁跨过绝对期限后不发送云盘写入() {
         .into_iter()
         .find(|item| item.name == "notes.txt")
         .unwrap();
-    let prepared = f
-        .client()
-        .bhpan_prepare_write(ubaa_core::facade::BhpanWriteIntent::Recycle { item: file.handle })
-        .await
-        .unwrap();
     let materials = f.root.join("materials");
     std::fs::create_dir_all(&materials).unwrap();
     for (name, value) in [
@@ -606,8 +601,10 @@ async fn 命令等待材料锁跨过绝对期限后不发送云盘写入() {
     });
     ready.recv().unwrap();
     // 锁释放前期限一定已到达，取消不能仅依赖异步定时器抢占本次轮询。
-    let result = control
-        .run(f.client().bhpan_commit_write(&prepared.handle))
+    let result =
+        Box::pin(control.run(f.client().bhpan_execute_write(
+            ubaa_core::facade::BhpanWriteIntent::Recycle { item: file.handle },
+        )))
         .await;
     worker.join().unwrap();
     assert!(result.is_err());

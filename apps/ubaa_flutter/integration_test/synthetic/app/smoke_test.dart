@@ -54,16 +54,16 @@ void main() {
         expect(shell.session.connectionStatus, '需要重新登录，当前页面会保留');
         expect(find.byTooltip('完成登录'), findsOneWidget);
 
-        final cache = await BridgeOfflineCache.open(
+        final opened = BridgeClient.openAccount(
           configDir: directory.path,
           accountId: account.id,
           expectedIdentity: account.username,
-          key: cacheKey,
+          cacheKey: cacheKey,
         );
         try {
-          expect((await cache.usage()).entryCount, BigInt.zero);
+          expect((await opened.client.cacheUsage()).entryCount, BigInt.zero);
         } finally {
-          await cache.close();
+          await opened.client.dispose();
         }
         expect(tester.takeException(), isNull);
       } finally {
@@ -243,9 +243,6 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
   Future<int> checkMutationSeq() => _inner.checkMutationSeq();
 
   @override
-  void cancelNetworkReads() => _inner.cancelNetworkReads();
-
-  @override
   Future<void> bindSharedAccount(
     BridgeSharedAccount scope, {
     String? expectedUsername,
@@ -393,4 +390,61 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
     required String courseId,
     required bool linked,
   }) => _inner.setCourseHubLink(term: term, courseId: courseId, linked: linked);
+
+  @override
+  IhomeService? get ihome => _inner.ihome;
+
+  @override
+  BhpanService? get bhpan => _inner.bhpan;
+
+  @override
+  CloudPrintService? get cloudPrint => _inner.cloudPrint;
+
+  @override
+  AgendaBackend? get agendaBackend => _inner.agendaBackend;
+
+  @override
+  Future<CacheUsageSummary> cacheUsage() => _inner.cacheUsage();
+
+  @override
+  Future<CacheClearOutcome> clearBusinessCache() => _inner.clearBusinessCache();
+
+  @override
+  Future<List<String>> readJudgeOverrides({required String term}) =>
+      _inner.readJudgeOverrides(term: term);
+
+  @override
+  Future<GradeScoreBaseline?> readGradeScoreBaseline({required String term}) =>
+      _inner.readGradeScoreBaseline(term: term);
+
+  @override
+  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
+    required GradeScoreBaseline latest,
+    GradeScoreBaseline? legacy,
+  }) => _inner.updateGradeScoreBaseline(latest: latest, legacy: legacy);
+
+  @override
+  Future<CampusAccountSnapshot> readCachedCampusAccount() =>
+      _inner.readCachedCampusAccount();
+
+  @override
+  Future<PortalIdentity> fetchPortalIdentity() => _inner.fetchPortalIdentity();
+
+  @override
+  Future<NetworkUsage> fetchNetworkUsage() => _inner.fetchNetworkUsage();
+
+  @override
+  Future<FinanceSnapshot?> readCachedFinance() => _inner.readCachedFinance();
+
+  @override
+  Future<FinanceSnapshot> fetchFinanceIncomes() => _inner.fetchFinanceIncomes();
+
+  @override
+  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
+      _inner.fetchHealthCloudPage(year: year);
+
+  @override
+  Future<List<HomeTodo>?> projectHomeTodos({
+    required HomeTodoRequest request,
+  }) => _inner.projectHomeTodos(request: request);
 }

@@ -85,7 +85,7 @@ pub fn progress_line(progress: &ubaa_core::facade::BhpanTransferProgress) -> Str
         P::Completed => "传输完成",
         P::Cancelled => "任务已取消",
         P::Failed => "传输失败",
-        P::OutcomeUnknown => "上传结果待核对",
+        P::OutcomeUnknown => "上传已中断",
         P::Blocked => "不支持秒传",
         P::Uploading => "正在上传",
         P::Downloading => "正在下载",

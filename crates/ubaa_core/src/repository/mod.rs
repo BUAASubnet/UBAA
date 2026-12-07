@@ -209,6 +209,12 @@ impl Repository {
         self.with_sqlite(OfflineRepository::mutation_seq)
     }
 
+    pub(crate) fn clear(&self) -> CacheResult<()> {
+        self.memory.clear();
+        self.singleflight.cancel_all();
+        self.with_sqlite(OfflineRepository::clear)
+    }
+
     pub(crate) fn load_bootstrap_snapshot(
         &self,
         agenda_db_path: Option<&Path>,

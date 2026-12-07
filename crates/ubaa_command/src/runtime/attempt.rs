@@ -60,12 +60,6 @@ impl ResultHandle {
     #[must_use]
     pub fn write_result_known(&self) -> bool {
         self.stop.is_none()
-            && match &self.result {
-                Err(error) => error.error.code != ErrorCode::OutcomeUnknown,
-                Ok(value) => {
-                    !matches!(&value.data,CommandOutput::EvaluationBatch{data,..} if data.items.iter().any(|v|v.outcome==ubaa_core::facade::EvaluationCourseOutcome::OutcomeUnknown))
-                }
-            }
     }
     #[must_use]
     pub fn registration_succeeded(mut self) -> Self {
@@ -131,18 +125,6 @@ impl ResultHandle {
         stderr: &mut impl Write,
     ) -> i32 {
         if let Some(reason) = stop {
-            if self.school_write
-                && let Err(error) = &self.result
-                && error.error.code == ErrorCode::OutcomeUnknown
-            {
-                return crate::render_operation_error(
-                    self.json,
-                    self.feature,
-                    error.clone(),
-                    stdout,
-                    stderr,
-                );
-            }
             if writeln!(stderr, "{}", reason.message()).is_err() {
                 return 7;
             }
@@ -454,7 +436,7 @@ impl<W: Write> Write for GuardedWriter<'_, W> {
 #[cfg(test)]
 mod delivery_tests {
     use super::*;
-    fn assert_unknown(control: &CommandControl) {
+    fn assert_write_stop(control: &CommandControl, expected_exit: i32, expected_code: &str) {
         let prepared = prepare_input(
             crate::parse([
                 "ubaa-cli",
@@ -474,10 +456,10 @@ mod delivery_tests {
             &prepared,
             RoutedError {
                 error: UbaaError::new(
-                    ErrorCode::OutcomeUnknown,
+                    ErrorCode::UpstreamUnavailable,
                     ErrorKind::Network,
                     false,
-                    "学校写入结果未知，请先只读核对",
+                    "上游暂不可用",
                 ),
                 resolution: Some(
                     ReadonlyRouteContext::explicit(ConnectionMode::WebVpn)
@@ -487,22 +469,27 @@ mod delivery_tests {
         )
         .into_result();
         let (mut out, mut err) = (vec![], vec![]);
-        assert_eq!(result.render(control, &mut out, &mut err), 5);
+        assert_eq!(result.render(control, &mut out, &mut err), expected_exit);
         let value: serde_json::Value = serde_json::from_slice(&out).unwrap();
-        assert_eq!(value["error"]["code"], "outcome_unknown");
-        assert_eq!(value["meta"]["resolvedRoute"], "webvpn");
+        assert_eq!(value["error"]["code"], expected_code);
+        assert!(
+            value["error"]["message"]
+                .as_str()
+                .is_some_and(|message| message.contains("禁止自动重试"))
+        );
     }
     #[test]
-    fn 未知写结果在交付前取消仍保留原错误与路线() {
+    fn 写操作交付前取消返回停止错误并提示禁止自动重试() {
         let control = CommandControl::default();
         control.cancel();
-        assert_unknown(&control);
+        assert_write_stop(&control, 7, "internal_error");
     }
     #[test]
-    fn 未知写结果在交付前到期仍保留原错误与路线() {
-        assert_unknown(&CommandControl::new(
-            std::time::Instant::now(),
-            std::time::Duration::ZERO,
-        ));
+    fn 写操作交付前到期返回超时并提示禁止自动重试() {
+        assert_write_stop(
+            &CommandControl::new(std::time::Instant::now(), std::time::Duration::ZERO),
+            5,
+            "timeout",
+        );
     }
 }

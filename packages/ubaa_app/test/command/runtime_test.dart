@@ -12,6 +12,7 @@ class _LocalCommand extends FakeCommand {
   @override
   Future<BridgeCommandResult> executeAgenda({
     required BridgeAgendaStore agenda,
+    BridgeClient? client,
     required BridgeSharedAccount scope,
   }) async => FakeCommandResult('local');
 }

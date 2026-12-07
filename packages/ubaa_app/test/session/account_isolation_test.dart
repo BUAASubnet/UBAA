@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -125,4 +128,137 @@ void main() {
     expect(session.store.scheduleToday.value.data, isNull);
     expect(client.disposeCalls, 1);
   });
+
+  test(
+    'FRB 2.13.0 StreamSink 销毁序：dispose 与 logout 均先调用 client.dispose() 再等待 subscription.cancel()',
+    () async {
+      final eventsA = <String>[];
+      final clientA = _FrbSinkOrderClient(eventsA, accountId: 'sink-a');
+      final eventsB = <String>[];
+      final clientB = _FrbSinkOrderClient(eventsB, accountId: 'sink-b');
+
+      final adapter = _SinkOrderAdapter(
+        openClient: clientB,
+        clientA: clientA,
+        clientB: clientB,
+      );
+      final accounts = MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id-sa', username: 'sink-a'),
+      );
+      final session = AppSession(
+        configDir: '/tmp/ubaa-frb-sink-order',
+        bridge: adapter,
+        localAccountStore: accounts,
+      );
+      addTearDown(session.dispose);
+
+      // 1) logout 路径：若先 await sub.cancel() 会死锁，先 client.dispose() 则立即解锁
+      await session.bootstrap(triggerStartupRevalidation: false);
+      await session
+          .logout(clearAccount: true)
+          .timeout(const Duration(seconds: 2));
+      expect(
+        eventsA,
+        containsAllInOrder(['logout', 'client.dispose', 'sink.cancel']),
+      );
+
+      // 2) AccountSessionScope.dispose / session.dispose 路径
+      await session.login(
+        const LoginInput(username: 'sink-b', password: 'pw'),
+        triggerStartupRevalidation: false,
+      );
+      await session.dispose().timeout(const Duration(seconds: 2));
+      expect(eventsB, containsAllInOrder(['client.dispose', 'sink.cancel']));
+    },
+  );
+}
+
+final class _FrbSinkOrderClient implements BridgeSessionClient {
+  _FrbSinkOrderClient(this.trace, {required String accountId})
+    : _inner = FakeBridgeSessionClient(accountId: accountId);
+
+  final FakeBridgeSessionClient _inner;
+  final List<String> trace;
+  bool _clientDisposed = false;
+  final Completer<void> _sinkClosed = Completer<void>();
+  late final StreamController<AppBridgeEvent> _controller =
+      StreamController<AppBridgeEvent>(
+        onCancel: () async {
+          if (!_clientDisposed) {
+            await _sinkClosed.future;
+          }
+          trace.add('sink.cancel');
+        },
+      );
+
+  @override
+  int get contractVersion => _inner.contractVersion;
+
+  @override
+  Stream<AppBridgeEvent> subscribeEvents() => _controller.stream;
+
+  @override
+  Future<BridgeLoginOutcome> login(String username, String password) =>
+      _inner.login(username, password);
+
+  @override
+  Future<BootstrapData> activateAccount({
+    required String accountId,
+    required String expectedIdentity,
+    required List<int> cacheKey,
+  }) => _inner.activateAccount(
+    accountId: accountId,
+    expectedIdentity: expectedIdentity,
+    cacheKey: cacheKey,
+  );
+
+  @override
+  Future<void> logout({BridgeSharedAccount? sharedScope}) async {
+    trace.add('logout');
+    await _inner.logout(sharedScope: sharedScope);
+  }
+
+  @override
+  Future<void> dispose() async {
+    _clientDisposed = true;
+    trace.add('client.dispose');
+    if (!_sinkClosed.isCompleted) {
+      _sinkClosed.complete();
+    }
+    await _controller.close();
+    await _inner.dispose();
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+final class _SinkOrderAdapter implements BridgeAdapter {
+  _SinkOrderAdapter({
+    required this.openClient,
+    required this.clientA,
+    required this.clientB,
+  });
+
+  final BridgeSessionClient openClient;
+  final BridgeSessionClient clientA;
+  final BridgeSessionClient clientB;
+
+  @override
+  Future<BridgeSessionClient> open({
+    required String configDir,
+    BridgeAppService? appService,
+  }) async => openClient;
+
+  @override
+  ({BridgeSessionClient client, BootstrapData snapshot}) openAccount({
+    required String configDir,
+    BridgeAppService? appService,
+    required String accountId,
+    required String expectedIdentity,
+    required List<int> cacheKey,
+  }) => (
+    client: expectedIdentity == 'sink-a' ? clientA : clientB,
+    snapshot: sampleBootstrapData(accountId: expectedIdentity),
+  );
 }

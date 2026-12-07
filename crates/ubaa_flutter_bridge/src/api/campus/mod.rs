@@ -1,11 +1,9 @@
 //! 账号作用域、门户资料、校园账户指标与网费流量的类型化绑定。
 #![allow(clippy::missing_errors_doc)]
+use super::cache::{BridgeCacheFailure, cache_error, local_task};
 use super::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeErrorCode, BridgeRouteDecision,
-    catch_panic, map_route,
-};
-use super::offline::{
-    BridgeCacheFailure, BridgeOfflineCache, cache_error, local_task, offline_read_error,
+    catch_panic, disposed_error, map_route,
 };
 use ubaa_core::facade as domain;
 
@@ -397,6 +395,7 @@ impl From<domain::CachedCampusMetrics> for BridgeCampusMetrics {
 }
 
 /// 仅在网络失败时显示上次成功值，保留认证与上游协议错误。
+#[cfg(test)]
 fn merged_metrics(
     online: domain::CampusMetrics,
     snapshot: domain::CachedCampusMetrics,
@@ -496,21 +495,43 @@ pub struct BridgeCampusRefresh {
     pub save_error: Option<BridgeCacheFailure>,
 }
 
-impl BridgeOfflineCache {
-    /// 读取本地快照，不等待网络锁；没有记录时返回 None。
-    ///
-    /// # Errors
-    /// 账号关闭或存储损坏返回稳定错误。
-    pub async fn read_campus(
+impl BridgeClient {
+    /// 读取统一 `UbaaClient` 仓储中的校园本地快照（无需独立 `BridgeOfflineCache` 句柄）。
+    pub async fn read_campus_cached(
         &self,
-        route: BridgeConnectionMode,
         query: BridgeCampusCacheQuery,
     ) -> Result<Option<BridgeCachedCampusSection>, BridgeError> {
-        let cache = self.cache.clone();
+        let cache = self.local_cache()?;
+        let client = if cache.is_some() {
+            None
+        } else {
+            Some(self.current_client()?)
+        };
         local_task(move || {
-            cache
-                .read_campus(route.into(), query.into())
-                .map_err(cache_error)?
+            let cache_query = match query {
+                BridgeCampusCacheQuery::Profile => domain::CacheQuery::CampusProfile,
+                BridgeCampusCacheQuery::Metrics => domain::CacheQuery::CampusMetrics,
+                BridgeCampusCacheQuery::NetworkUsage => domain::CacheQuery::NetworkUsage,
+            };
+            let record = if let Some(cache) = cache {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+                cache
+                    .read(
+                        &domain::CacheScope {
+                            route: domain::ConnectionMode::Direct,
+                            query: cache_query,
+                        },
+                        now,
+                    )
+                    .map_err(cache_error)?
+            } else if let Some(client) = client {
+                client.read_cached_query(cache_query).map_err(cache_error)?
+            } else {
+                return Err(disposed_error());
+            };
+            record
                 .map(|record| {
                     let data = match (query, record.payload) {
                         (
@@ -535,45 +556,6 @@ impl BridgeOfflineCache {
                 })
                 .transpose()
         })
-        .await
-    }
-}
-
-impl BridgeClient {
-    /// 在线读取并保存快照；保存失败只在结果中报告，不影响在线数据。
-    ///
-    /// # Errors
-    /// 原认证/业务与账号/退出屏障保持。
-    pub async fn campus_cached(
-        &self,
-        cache: &BridgeOfflineCache,
-        query: BridgeCampusCacheQuery,
-    ) -> Result<BridgeCampusRefresh, BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(Box::pin(async move {
-            let value = client
-                .refresh_cached_campus(&cache.cache, query.into())
-                .await
-                .map_err(offline_read_error)?;
-            client.persist_business_session(value.result.resolution.mode);
-            let data = match value.result.data {
-                domain::CampusReadData::Profile(v) => BridgeCampusSection::profile(v.into()),
-                domain::CampusReadData::Metrics(read) => {
-                    let read = *read;
-                    BridgeCampusSection::metrics(merged_metrics(read.online, read.snapshot))
-                }
-                domain::CampusReadData::NetworkUsage(v) => {
-                    BridgeCampusSection::network_usage(v.into())
-                }
-            };
-            Ok(BridgeCampusRefresh {
-                data,
-                route: map_route(value.result.resolution),
-                fetched_at: value.result.fetched_at,
-                saved_for_offline: value.result.save_error.is_none() && value.publication.is_some(),
-                save_error: value.result.save_error.map(Into::into),
-            })
-        }))
         .await
     }
 }
@@ -792,48 +774,38 @@ mod tests {
         )
         .unwrap();
         drop(repo);
-        let client = BridgeClient::open(root.to_string_lossy().into()).unwrap();
-        let cache = BridgeOfflineCache::open(
+        let opened = BridgeClient::open_account(
             root.to_string_lossy().into(),
             account.into(),
             "synthetic-user".into(),
             vec![9; 32],
         )
-        .await
         .unwrap();
+        let client = opened.client;
         let value = tokio::time::timeout(
             crate::TEST_HANG_TIMEOUT,
-            cache.read_campus(
-                BridgeConnectionMode::Direct,
-                BridgeCampusCacheQuery::Metrics,
-            ),
+            client.read_campus_cached(BridgeCampusCacheQuery::Metrics),
         )
         .await
         .unwrap()
         .unwrap()
         .expect("应读到指标快照");
-        client.dispose().await.unwrap();
         let metrics = value.data.metrics.expect("类型不符");
         // 有效零值保留；缺失项既无值也无失败。
         assert_eq!(metrics.unread_mail.value, Some(0));
         assert!(metrics.card_balance.value.is_none());
         assert!(metrics.card_balance.failure.is_none());
         assert_eq!(value.fetched_at, 100);
-        for (route, query) in [
-            (
-                BridgeConnectionMode::WebVpn,
-                BridgeCampusCacheQuery::Metrics,
-            ),
-            (
-                BridgeConnectionMode::Direct,
-                BridgeCampusCacheQuery::Profile,
-            ),
+        for query in [
+            BridgeCampusCacheQuery::Metrics,
+            BridgeCampusCacheQuery::Profile,
         ] {
             assert_eq!(
-                cache.read_campus(route, query).await.unwrap().is_some(),
+                client.read_campus_cached(query).await.unwrap().is_some(),
                 matches!(query, BridgeCampusCacheQuery::Metrics)
             );
         }
+        client.dispose().await.unwrap();
         let _ = std::fs::remove_dir_all(root);
     }
 }

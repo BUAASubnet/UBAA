@@ -145,6 +145,7 @@ impl OfflineRepository {
             .map_err(CacheError::from)?;
         // user_state（JudgeLinkOverrides / GradeScoreBaseline / ImportedSchedules）永久保留，不随业务缓存清理淘汰。
         tx.commit().map_err(CacheError::from)?;
+        self.memory_entries.clear();
         self.generation = control.handle_generation();
         let maintenance_error = compact(&self.db).err();
         let compacted = maintenance_error.is_none();

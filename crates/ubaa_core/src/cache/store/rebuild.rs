@@ -54,6 +54,7 @@ impl OfflineRepository {
                     generation,
                     shared_reads: super::shared_read::LocalReaders::default(),
                     pending_accessed: std::collections::HashMap::new(),
+                    memory_entries: std::collections::HashMap::new(),
                 };
                 let report = repo.clear_for_reopen()?;
                 let crypto = repo.crypto.clone();
@@ -112,6 +113,7 @@ impl OfflineRepository {
                 generation,
                 shared_reads: super::shared_read::LocalReaders::default(),
                 pending_accessed: std::collections::HashMap::new(),
+                memory_entries: std::collections::HashMap::new(),
             })
         })();
         match ready {

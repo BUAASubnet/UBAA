@@ -15,7 +15,7 @@ void main() {
       await materials.probe();
       final accounts = SecureLocalAccountStore(materials);
       final account = await accounts.retain('synthetic', retainSession: true);
-      final client = FakeBridgeSessionClient(accountId: 'synthetic')
+      final client = FakeBridgeSessionClient(accountId: account.account!.id)
         ..savedSession = true;
       final backend = FakeBridgeAdapter(
         openClientFactory: () => client,
@@ -50,6 +50,7 @@ void main() {
       shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
       expect(shell.user!.username, 'synthetic');
       expect((await accounts.read())!.canRestore, isTrue);
+      expect(client.clearBusinessCacheCalls, 1);
       expect(client.logoutCalls, 0);
       await tester.pumpWidget(const SizedBox());
     });

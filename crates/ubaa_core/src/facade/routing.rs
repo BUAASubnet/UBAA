@@ -89,7 +89,7 @@ macro_rules! read_with_fallback {
                     let vpn_gen = $client.auth_tree.l1_gate($resolution.mode).current_gen();
                     let (vpn_first, mut vpn_obs) =
                         $crate::transport::context::with_task_observation(Box::pin(
-                            network.run_read(initial_resolution.mode, false, async { $read }),
+                            network.run_read($resolution.mode, false, async { $read }),
                         ))
                         .await;
                     let fallback_result = if vpn_first.as_ref().is_err_and(|error| {
@@ -103,7 +103,7 @@ macro_rules! read_with_fallback {
                     {
                         let (replayed, replay_obs) =
                             $crate::transport::context::with_task_observation(Box::pin(
-                                network.run_read(initial_resolution.mode, false, async { $read }),
+                                network.run_read($resolution.mode, false, async { $read }),
                             ))
                             .await;
                         vpn_obs = replay_obs;

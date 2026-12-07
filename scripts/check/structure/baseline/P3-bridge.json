@@ -4,12 +4,12 @@
       "Future<BridgeTeachingWeekRule> agendaTeachingWeekRule ({required BridgeTeachingWeekInput input})": [],
       "abstract class BridgeAgendaStore implements RustOpaqueInterface": [
         "Future<BridgeAgendaExport> exportIcs ({required BridgeAgendaQuery query, required bool includeCompleted})",
-        "Future<BridgeAgendaExport> exportWithCache ({required BridgeOfflineCache cache, required BridgeAgendaQuery query, required bool includeCompleted})",
+        "Future<BridgeAgendaExport> exportWithClient ({required BridgeClient client, required BridgeAgendaQuery query, required bool includeCompleted})",
         "Future<BridgeAgendaItem> create ({required BridgeAgendaDraft draft, required BridgeAgendaTime now})",
         "Future<BridgeAgendaItem?> get_ ({required String itemId})",
         "Future<BridgeAgendaOverlay?> overlay ({required BridgeSchoolAgendaKey key})",
         "Future<BridgeAgendaQueryResult> queryLocal ({required BridgeAgendaQuery query})",
-        "Future<BridgeAgendaQueryResult> queryWithCache ({required BridgeOfflineCache cache, required BridgeAgendaQuery query})",
+        "Future<BridgeAgendaQueryResult> queryWithClient ({required BridgeClient client, required BridgeAgendaQuery query})",
         "Future<BridgeAgendaStore> withSharedAccount ({required BridgeSharedAccount scope})",
         "Future<List<BridgeAgendaEntry>> projectHome ({required BridgeHomeAgendaInput values, required BridgeHomeAgendaContext context})",
         "Future<String?> edit ({required String itemId, required BridgeAgendaEditScope scope, BridgeAgendaTime? at, required BridgeAgendaContent content, String? rrule, required BridgeAgendaTime now})",
@@ -452,8 +452,7 @@
         "locationUnknown",
         "unverified",
         "failed",
-        "conflict",
-        "outcomeUnknown"
+        "conflict"
       ]
     },
     "app_service.dart": {
@@ -666,12 +665,6 @@
         "final List<BridgeBhpanItem> items",
         "final PlatformInt64 fetchedAt"
       ],
-      "class BridgeBhpanPrepared": [
-        "const new ({required this.handle, required this.description, required this.route})",
-        "final BridgeConnectionMode route",
-        "final String description",
-        "final String handle"
-      ],
       "class BridgeBhpanQuery": [
         "const new ({required this.view, this.root, this.target, this.link, this.password})",
         "final BridgeBhpanReadView view",
@@ -785,30 +778,13 @@
         "completed",
         "cancelled",
         "failed",
-        "outcomeUnknown",
         "blocked",
         "uploading",
         "downloading",
         "finalizing"
       ]
     },
-    "cache_management.dart": {
-      "class BridgeCacheClearReport": [
-        "const new ({this.usage, required this.compacted, this.maintenanceError})",
-        "final BridgeCacheFailure? maintenanceError",
-        "final BridgeCacheUsage? usage",
-        "final bool compacted"
-      ],
-      "class BridgeCacheRecovery": [
-        "const new ({this.cache, required this.report})",
-        "final BridgeCacheClearReport report",
-        "final BridgeOfflineCache? cache"
-      ],
-      "class BridgeCacheReset": [
-        "const new ({required this.cache, required this.report})",
-        "final BridgeCacheClearReport report",
-        "final BridgeOfflineCache cache"
-      ],
+    "cache.dart": {
       "class BridgeCacheUsage": [
         "const new ({required this.entryCount, required this.contentBytes, required this.databaseBytes, required this.reusableBytes, required this.softLimitBytes, required this.hardLimitBytes})",
         "final BigInt contentBytes",
@@ -817,6 +793,29 @@
         "final BigInt hardLimitBytes",
         "final BigInt reusableBytes",
         "final BigInt softLimitBytes"
+      ],
+      "class BridgeGradeScoreBaseline": [
+        "const new ({required this.termCode, required this.termName, required this.scores})",
+        "final List<BridgeGradeScoreEntry> scores",
+        "final String termCode",
+        "final String termName"
+      ],
+      "class BridgeGradeScoreEntry": [
+        "const new ({required this.key, this.courseName, this.courseCode, this.score})",
+        "final String key",
+        "final String? courseCode",
+        "final String? courseName",
+        "final String? score"
+      ],
+      "enum BridgeCacheFailure": [
+        "unavailable",
+        "invalidInput",
+        "corrupt",
+        "unsupportedVersion",
+        "inactive",
+        "superseded",
+        "capacity",
+        "busy"
       ]
     },
     "campus.dart": {
@@ -867,14 +866,6 @@
         "const new ({required this.data, required this.route})",
         "final BridgeCampusMetrics data",
         "final BridgeRouteDecision route"
-      ],
-      "class BridgeCampusRefresh": [
-        "const new ({required this.data, required this.route, required this.fetchedAt, required this.savedForOffline, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeCampusSection data",
-        "final BridgeRouteDecision route",
-        "final PlatformInt64 fetchedAt",
-        "final bool savedForOffline"
       ],
       "class BridgeCampusSection": [
         "const new ({this.profile, this.metrics, this.networkUsage})",
@@ -962,16 +953,7 @@
       "abstract class BridgeClient implements RustOpaqueInterface": [
         "BridgeAgendaSyncScope captureAgendaSyncScope ()",
         "BridgeInteractiveLogin beginInteractiveLogin ({required String username})",
-        "BridgeNetworkChange beginNetworkChange ({required bool online, required int timeoutMillis})",
         "Future<BigInt> checkMutationSeq ()",
-        "Future<BridgeAcademicClassroomsRefresh> academicClassroomsCached ({required BridgeOfflineCache cache, required int campus, required String date})",
-        "Future<BridgeAcademicExamsRefresh> academicExamsCached ({required BridgeOfflineCache cache, required String term})",
-        "Future<BridgeAcademicGradesOverviewRefresh> academicGradesOverviewCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeAcademicGradesRefresh> academicGradesCached ({required BridgeOfflineCache cache, required String term})",
-        "Future<BridgeAcademicTermsRefresh> academicTermsCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeAcademicTermsRefresh> examTermsCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeAcademicWeekRefresh> academicWeekCached ({required BridgeOfflineCache cache, required String term, required int week})",
-        "Future<BridgeAcademicWeeksRefresh> academicWeeksCached ({required BridgeOfflineCache cache, required String term})",
         "Future<BridgeAccountScope> accountScope ()",
         "Future<BridgeAccountScope> setCampusPreference ({required BridgeCampusPreference preference})",
         "Future<BridgeActionResult> bykcDeselectCourse ({required BridgeBykcCourseRequest request})",
@@ -993,21 +975,36 @@
         "Future<BridgeBhpanDownloadPreparation> bhpanDownloadPreparation ({required List<String> handles, required String name})",
         "Future<BridgeBhpanDownloadReceipt> bhpanDownload ({required List<String> handles, required String name, required String path, required bool overwrite, required BridgeBhpanTransfer transfer})",
         "Future<BridgeBhpanPage> bhpanRead ({required BridgeBhpanQuery query})",
-        "Future<BridgeBhpanPrepared> bhpanPrepare ({required BridgeBhpanWrite request})",
-        "Future<BridgeBhpanPrepared> bhpanPrepareFastUpload ({required String parent, required String path, required String name, required BridgeBhpanTransfer transfer})",
-        "Future<BridgeBhpanPrepared> bhpanPrepareUpload ({required String parent, required String path, required String name, required BridgeBhpanTransfer transfer})",
-        "Future<BridgeBhpanReceipt> bhpanCommit ({required String handle})",
         "Future<BridgeBhpanReceipt> bhpanUpload ({required String parent, required String path, required String name, required BridgeBhpanTransfer transfer})",
         "Future<BridgeBhpanReceipt> bhpanWrite ({required BridgeBhpanWrite request})",
         "Future<BridgeBhpanSize> bhpanSize ({required String item})",
         "Future<BridgeBootstrapSnapshot> activateAccount ({required String accountId, required String expectedIdentity, required List<int> cacheKey})",
-        "Future<BridgeBykcCatalogRefresh> bykcCatalogCached ({required BridgeOfflineCache cache, required int page, required int size, required bool all})",
-        "Future<BridgeBykcChosenRefresh> bykcChosenCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeBykcCoursesRefresh> bykcCoursesCached ({required BridgeOfflineCache cache, required int page, required int size, required bool all})",
-        "Future<BridgeBykcDetailRefresh> bykcDetailCached ({required BridgeOfflineCache cache, required PlatformInt64 courseId})",
-        "Future<BridgeBykcFullDetailRefresh> bykcFullDetailCached ({required BridgeOfflineCache cache, required PlatformInt64 courseId})",
-        "Future<BridgeBykcProfileRefresh> bykcProfileCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeBykcStatisticsRefresh> bykcStatisticsCached ({required BridgeOfflineCache cache})",
+        "Future<BridgeCacheUsage> cacheUsage ()",
+        "Future<BridgeCachedAcademicExams?> readAcademicExamsCached ({required String term})",
+        "Future<BridgeCachedAcademicGrades?> readAcademicGradesCached ({required String term})",
+        "Future<BridgeCachedAcademicGradesOverview?> readAcademicGradesOverviewCached ()",
+        "Future<BridgeCachedAcademicTerms?> readAcademicTermsCached ()",
+        "Future<BridgeCachedAcademicTerms?> readExamTermsCached ()",
+        "Future<BridgeCachedAcademicWeek?> readAcademicWeekCached ({required String term, required int week})",
+        "Future<BridgeCachedAcademicWeeks?> readAcademicWeeksCached ({required String term})",
+        "Future<BridgeCachedBykcChosenRecord?> readBykcChosenCached ()",
+        "Future<BridgeCachedBykcCoursePage?> readBykcCoursesCached ({required int page, required int size, required bool all})",
+        "Future<BridgeCachedCampusSection?> readCampusCached ({required BridgeCampusCacheQuery query})",
+        "Future<BridgeCachedCgyyDayInfo?> readCgyyDayCached ({required int siteId, required String date})",
+        "Future<BridgeCachedCgyyOrdersRecord?> readCgyyOrdersCached ({required int page, required int size})",
+        "Future<BridgeCachedEvaluationRecord?> readEvaluationCached ()",
+        "Future<BridgeCachedFinance?> readFinanceCached ()",
+        "Future<BridgeCachedHomeSignin?> readHomeSigninCached ()",
+        "Future<BridgeCachedHomeSpoc?> readHomeSpocCached ()",
+        "Future<BridgeCachedHomeSpocDetail?> readHomeSpocDetailCached ({required String assignmentId})",
+        "Future<BridgeCachedHomeYgdk?> readHomeYgdkCached ()",
+        "Future<BridgeCachedJudge?> readJudgeCached ({required bool includeExpired})",
+        "Future<BridgeCachedJudgeDetail?> readJudgeDetailCached ({required BridgeJudgeAssignmentKey key})",
+        "Future<BridgeCachedLibBookBookingsRecord?> readLibbookBookingsCached ({required int page, required int limit})",
+        "Future<BridgeCachedProfile?> readProfileCached ()",
+        "Future<BridgeCachedToday?> readTodayCached ()",
+        "Future<BridgeCachedYgdkRecords?> readYgdkRecordsCached ({int? classifyId, required int page, required int size})",
+        "Future<BridgeCachedYgdkSelection?> readYgdkRecordsSelectionCached ()",
         "Future<BridgeCallerPinnedCgyyOrder> cgyyOrderDetailOnRoute ({required BridgeConnectionMode route, required int id})",
         "Future<BridgeCallerPinnedCgyyOrders> cgyyOrdersOnRoute ({required BridgeConnectionMode route, required int page, required int size})",
         "Future<BridgeCallerPinnedCgyyOrders> hangzhouCgyyOrdersOnRoute ({required BridgeConnectionMode route, required int page, required int size})",
@@ -1015,29 +1012,16 @@
         "Future<BridgeCallerPinnedYgdkOverview> ygdkOverviewOnRoute ({required BridgeConnectionMode route})",
         "Future<BridgeCallerPinnedYgdkRecords> ygdkRecordsOnRoute ({required BridgeConnectionMode route, required int page, required int size})",
         "Future<BridgeCampusMetricsResult> campusMetrics ()",
-        "Future<BridgeCampusRefresh> campusCached ({required BridgeOfflineCache cache, required BridgeCampusCacheQuery query})",
-        "Future<BridgeCgyyDayRefresh> cgyyDayCached ({required BridgeOfflineCache cache, required int siteId, required String date})",
-        "Future<BridgeCgyyDetailRefresh> cgyyDetailCached ({required BridgeOfflineCache cache, required int orderId})",
         "Future<BridgeCgyyLockDisplay> readCgyyLockDisplay ({required BridgeCgyyLockDisplayLease lease})",
         "Future<BridgeCgyyLockDisplayLease> openCgyyLockDisplay ()",
-        "Future<BridgeCgyyOrdersRefresh> cgyyOrdersCached ({required BridgeOfflineCache cache, required int page, required int size})",
-        "Future<BridgeCgyyPurposesRefresh> cgyyPurposesCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeCgyySitesRefresh> cgyySitesCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeCommandAttempt> executeCachedCommand ({required BridgeCommand command, required String expectedIdentity, required String accountId, required String configDir, required List<int> cacheKey, required bool requireCache})",
         "Future<BridgeCommandAttempt> executeCommand ({required BridgeCommand command, String? expectedIdentity})",
         "Future<BridgeCommandAttempt> executeCommandLogout ({required BridgeCommand command, required BridgeSharedAccount scope})",
         "Future<BridgeCommandLoginIdentity> takeCommandLoginIdentity ()",
-        "Future<BridgeEvaluationRefresh> evaluationCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeEvaluationScan> beginEvaluationOnline ({String? expectedIdentity})",
-        "Future<BridgeEvaluationScan> beginEvaluationScan ({required BridgeOfflineCache cache})",
-        "Future<BridgeEvaluationScanBatch> nextEvaluationScan ({required BridgeEvaluationScan task})",
-        "Future<BridgeFinanceRefresh> financeCached ({required BridgeOfflineCache cache})",
+        "Future<BridgeCourseHubScheduleResult> scanScheduleImport ({required String term})",
         "Future<BridgeFinanceResult> financeIncomes ()",
+        "Future<BridgeGradeScoreBaseline?> readGradeScoreBaseline ({required String term})",
+        "Future<BridgeGradeScoreBaseline?> updateGradeScoreBaseline ({required BridgeGradeScoreBaseline latest, BridgeGradeScoreBaseline? legacy})",
         "Future<BridgeHealthCloudPage> healthCloudPage ({String? year})",
-        "Future<BridgeHomeSigninRefresh> homeSigninCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeHomeSpocDetailRefresh> homeSpocDetailCached ({required BridgeOfflineCache cache, required String assignmentId})",
-        "Future<BridgeHomeSpocRefresh> homeSpocCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeHomeYgdkRefresh> homeYgdkCached ({required BridgeOfflineCache cache})",
         "Future<BridgeIhomeConfigResult> ihomeConfig ()",
         "Future<BridgeIhomeDetailResult> ihomeDetail ({required PlatformInt64 id, required bool mine})",
         "Future<BridgeIhomeNoticeResult> ihomeNotice ({required PlatformInt64 id})",
@@ -1050,20 +1034,6 @@
         "Future<BridgeInteractiveLoginOutcome> refreshInteractiveCaptcha ({required BridgeInteractiveLogin login, required BridgeConnectionMode route})",
         "Future<BridgeInteractiveLoginOutcome> resumeRequiredCaptcha ({required BridgeInteractiveLogin login, required BridgeConnectionMode route})",
         "Future<BridgeInteractiveLoginOutcome> submitInteractiveLogin ({required BridgeInteractiveLogin login, required String username, required String password, required List<BridgeCaptchaAnswer> answers})",
-        "Future<BridgeJudgeDetailsTask> beginJudgeDetails ({required BridgeOfflineCache cache, required List<BridgeJudgeAssignmentKey> keys})",
-        "Future<BridgeJudgeOnlineProgress> nextJudgeOnline ({required BridgeJudgeOnlineTask task})",
-        "Future<BridgeJudgeOnlineTask> beginJudgeOnline ({required BridgeJudgeOnlineOptions options})",
-        "Future<BridgeJudgeProgress> nextJudgeDetails ({required BridgeJudgeDetailsTask task})",
-        "Future<BridgeJudgeProgress> nextJudgeRefresh ({required BridgeJudgeRefreshTask task})",
-        "Future<BridgeJudgeRefresh> judgeAssignmentsCached ({required BridgeOfflineCache cache, required bool includeExpired})",
-        "Future<BridgeJudgeRefreshTask> beginJudgeRefresh ({required BridgeOfflineCache cache, required BridgeJudgeRefreshOptions options})",
-        "Future<BridgeJudgeScan> beginJudgeScan ({required BridgeOfflineCache cache, required bool includeExpired, String? preferredCourse})",
-        "Future<BridgeJudgeScanBatch> nextJudgeScan ({required BridgeJudgeScan scan})",
-        "Future<BridgeLibBookAreaDetailRefresh> libbookAreaDetailCached ({required BridgeOfflineCache cache, required String areaId})",
-        "Future<BridgeLibBookAreasRefresh> libbookAreasCached ({required BridgeOfflineCache cache, required String premisesId, String? storeyId, required String day})",
-        "Future<BridgeLibBookBookingsRefresh> libbookBookingsCached ({required BridgeOfflineCache cache, required int page, required int limit})",
-        "Future<BridgeLibBookLibrariesRefresh> libbookLibrariesCached ({required BridgeOfflineCache cache, required String day})",
-        "Future<BridgeLibBookSeatsRefresh> libbookSeatsCached ({required BridgeOfflineCache cache, required String areaId, required String day, required String startTime, required String endTime})",
         "Future<BridgeLibraryLoansResult> currentLibraryLoans ()",
         "Future<BridgeLoginOutcome> authStatus ()",
         "Future<BridgeLoginOutcome> login ({required String username, required String password})",
@@ -1071,7 +1041,6 @@
         "Future<BridgeNetworkUsageResult> networkUsage ()",
         "Future<BridgePortalProfileResult> portalProfile ()",
         "Future<BridgePrintRecords> cloudPrintRecords ({required String begin, required String end, required BridgePrintRecordKind kind, required int page})",
-        "Future<BridgeProfileRefresh> userInfoCached ({required BridgeOfflineCache cache})",
         "Future<BridgeRoutedBykcChosenCourses> bykcChosenCourses ()",
         "Future<BridgeRoutedBykcCourse> bykcCourseDetail ({required PlatformInt64 id})",
         "Future<BridgeRoutedBykcCourseCatalog> bykcCourseCatalog ({required int page, required int size, required bool all})",
@@ -1095,6 +1064,7 @@
         "Future<BridgeRoutedClassroomSummary> spocClassroomSummary ({required String subId, required String resourceGuid})",
         "Future<BridgeRoutedClassroomTranscript> spocClassroomTranscript ({required String subId, required String resourceGuid})",
         "Future<BridgeRoutedEvaluation> evaluationAll ()",
+        "Future<BridgeRoutedEvaluation> scanEvaluation ()",
         "Future<BridgeRoutedExamArrangement> examArrangement ({required String term})",
         "Future<BridgeRoutedGradeOverview> gradesOverview ()",
         "Future<BridgeRoutedGrades> grades ({required String term})",
@@ -1102,6 +1072,7 @@
         "Future<BridgeRoutedJudgeAssignmentDetail> judgeAssignment ({required String courseId, required String assignmentId})",
         "Future<BridgeRoutedJudgeAssignmentDetails> judgeAssignmentDetails ({required List<BridgeJudgeAssignmentKey> keys})",
         "Future<BridgeRoutedJudgeSummaries> judgeAssignments ({required bool includeExpired})",
+        "Future<BridgeRoutedJudgeSummaries> scanJudge ({required bool includeExpired, required bool forceRefresh})",
         "Future<BridgeRoutedLibBookAreaDetail> libbookAreaDetail ({required String areaId})",
         "Future<BridgeRoutedLibBookAreaSchedule> libbookAreaSchedule ({required String areaId})",
         "Future<BridgeRoutedLibBookAreas> libbookAreas ({required String premisesId, String? storeyId, required String day})",
@@ -1111,6 +1082,7 @@
         "Future<BridgeRoutedSigninClasses> signinToday ()",
         "Future<BridgeRoutedSigninQr> signinQr ({required String courseId, required int offsetMs})",
         "Future<BridgeRoutedSpocAssignmentDetail> spocAssignment ({required String assignmentId})",
+        "Future<BridgeRoutedSpocAssignments> scanSpoc ({String? termOverride})",
         "Future<BridgeRoutedSpocAssignments> spocAssignments ()",
         "Future<BridgeRoutedSpocCourseFiles> spocCourseFiles ({required String courseId, String? folderId})",
         "Future<BridgeRoutedSpocCourses> spocCourses ()",
@@ -1124,25 +1096,17 @@
         "Future<BridgeRoutedWeeks> scheduleWeeks ({required String term})",
         "Future<BridgeRoutedYgdkOverview> ygdkOverview ()",
         "Future<BridgeRoutedYgdkRecords> ygdkRecords ({required int page, required int size})",
-        "Future<BridgeScheduleImportProgress> nextScheduleImport ({required BridgeScheduleImportTask task})",
-        "Future<BridgeScheduleImportTask> beginScheduleImport ({required BridgeOfflineCache cache, required String term})",
         "Future<BridgeSigninActionResult> commitSigninScan ({required BridgeSigninScanPreparation preparation, required String qrContent})",
         "Future<BridgeSigninScanPreparation> prepareSigninScan ()",
-        "Future<BridgeSpocDetailScan> beginSpocDetailOnline ({String? expectedIdentity, required String assignmentId})",
-        "Future<BridgeSpocDetailScan> beginSpocDetailScan ({required BridgeOfflineCache cache, required String assignmentId})",
-        "Future<BridgeSpocDetailScanBatch> nextSpocDetailScan ({required BridgeSpocDetailScan task})",
-        "Future<BridgeSpocScan> beginSpocOnline ({String? expectedIdentity})",
-        "Future<BridgeSpocScan> beginSpocScan ({required BridgeOfflineCache cache})",
-        "Future<BridgeSpocScanBatch> nextSpocScan ({required BridgeSpocScan task})",
         "Future<BridgeSpocSubmitReceipt> spocSubmitAssignment ({required BridgeSpocSubmitAction action, required String path, required String name, required BridgeBhpanTransfer transfer})",
-        "Future<BridgeTodayRefresh> scheduleTodayCached ({required BridgeOfflineCache cache})",
-        "Future<BridgeYgdkRecordsRefresh> ygdkRecordsCached ({required BridgeOfflineCache cache, required int page, required int size})",
-        "Future<BridgeYgdkRecordsRefresh> ygdkRecordsForOverviewCached ({required BridgeOfflineCache cache, required BridgeConnectionMode route, required int classifyId, required int page, required int size})",
         "Future<List<BridgeBhpanShare>> bhpanShares ({String? item})",
+        "Future<List<BridgeCachedLibBookSeat>?> readLibbookSeatsCached ({required String areaId, required String day, required String startTime, required String endTime})",
+        "Future<List<BridgeCourseHubWeek>> readCourseHubScheduleCached ({required String term})",
         "Future<List<BridgeError?>> cloudPrintDelete ({required bool scans, required List<String> ids})",
         "Future<List<BridgeError?>> cloudPrintUpload ({required List<BridgePrintFile> files, required BridgePrintOptions options})",
         "Future<List<BridgePrintDocument>> cloudPrintDocuments ({required bool scans})",
         "Future<List<BridgePrintStation>> cloudPrintStations ()",
+        "Future<List<String>> readJudgeOverrides ({required String term})",
         "Future<String> bhpanShareLink ({required String share})",
         "Future<String> bhpanSuggestName ({required String parent, required String name})",
         "Future<String> commandLoginUsername ({required BridgeCommandLoginIdentity identity})",
@@ -1151,11 +1115,13 @@
         "Future<Uint8List> cloudPrintScan ({required String id})",
         "Future<Uint8List> cloudPrintScanPdf ({required List<String> ids})",
         "Future<bool> hasSavedSession ()",
-        "Future<void> bhpanDiscard ({required String handle})",
+        "Future<void> activateAccountShared ({required String accountId, required String expectedIdentity, required List<int> cacheKey, required BridgeSharedAccount scope})",
+        "Future<void> attachAccountCache ({required String accountId, required String expectedIdentity, required List<int> cacheKey})",
         "Future<void> bhpanLogin ()",
         "Future<void> bindIbuaaTicketKey ({String? accountId, Uint8List? key})",
         "Future<void> bindSharedAccount ({required BridgeSharedAccount scope, String? expectedDiagnosticsUsername})",
         "Future<void> clearBusinessSessionCache ()",
+        "Future<void> clearCache ()",
         "Future<void> clearIbuaaTicket ()",
         "Future<void> cloudPrintScanPdfToFile ({required List<String> ids, required String outputPath})",
         "Future<void> cloudPrintScanToFile ({required String id, required String outputPath})",
@@ -1168,6 +1134,7 @@
         "Future<void> releaseRevokedSharedAccountForLogin ({required BridgeSharedAccount scope})",
         "Future<void> releaseSharedAccountForLogin ()",
         "Future<void> resetNetworkRouting ()",
+        "Future<void> setJudgeLink ({required String term, required String courseId, required bool linked})",
         "Stream<BridgeEvent> subscribeEvents ()",
         "int contractVersion ()",
         "static BridgeOpenAccountResult openAccount ({required String configDir, required String accountId, required String expectedIdentity, required List<int> cacheKey})",
@@ -1181,7 +1148,6 @@
         "static Future<BridgeClient> openWithAppService ({required String configDir, required BridgeAppService appService})",
         "static Future<String> decodeQrImage ({required List<int> bytes})",
         "void cancelInteractiveLogin ()",
-        "void cancelNetworkReads ()",
         "void declineL0BCredential ({required String requestId})",
         "void endLocalSession ()",
         "void onNetworkChanged ({required bool online})",
@@ -1247,11 +1213,10 @@
         "final List<BridgeRouteLoginResult> routes"
       ],
       "class BridgeRouteDecision": [
-        "const new ({required this.policy, required this.resolvedRoute, required this.network, required this.initialRoute, required this.usedFallback})",
+        "const new ({required this.resolvedRoute, required this.network, required this.initialRoute, required this.usedFallback})",
         "final BridgeConnectionMode initialRoute",
         "final BridgeConnectionMode resolvedRoute",
         "final BridgeNetworkState network",
-        "final BridgeRoutePolicy policy",
         "final bool usedFallback"
       ],
       "class BridgeRouteLoginResult": [
@@ -1259,11 +1224,6 @@
         "final BridgeConnectionMode route",
         "final BridgeRouteLoginState state",
         "final BridgeSafeError? error"
-      ],
-      "class BridgeRouteSettings": [
-        "const new ({required this.defaultPolicy, required this.activeRoutes})",
-        "final BridgeRoutePolicy defaultPolicy",
-        "final List<BridgeConnectionMode> activeRoutes"
       ],
       "class BridgeRoutedUserProfile": [
         "const new ({required this.data, required this.route})",
@@ -1311,7 +1271,6 @@
         "internalError",
         "clientDisposed",
         "operationConflict",
-        "outcomeUnknown",
         "unsupported",
         "updateRequired"
       ],
@@ -1349,11 +1308,6 @@
       "enum BridgeRouteLoginState": [
         "ready",
         "failed"
-      ],
-      "enum BridgeRoutePolicy": [
-        "auto",
-        "direct",
-        "webVpn"
       ]
     },
     "cloud_print.dart": {
@@ -1426,9 +1380,8 @@
         "BridgeCommandRequirements requirements ()",
         "Future<BridgeCommandInput> inputRequest ({required List<int> input, required bool eof})",
         "Future<BridgeCommandResult> agendaOpenFailure ({required BridgeAgendaFailure failure})",
-        "Future<BridgeCommandResult> executeAgenda ({required BridgeAgendaStore agenda, required BridgeSharedAccount scope})",
+        "Future<BridgeCommandResult> executeAgenda ({required BridgeAgendaStore agenda, required BridgeSharedAccount scope, BridgeClient? client})",
         "Future<BridgeCommandResult> executeAgendaSync ({required BridgeClient client, required BridgeAgendaStore agenda, required BridgeSharedAccount scope, required String configDir})",
-        "Future<BridgeCommandResult> executeCachedAgenda ({required BridgeAgendaStore agenda, required BridgeSharedAccount scope, required String configDir, required String accountId, required String expectedIdentity, required List<int> cacheKey})",
         "Future<BridgeCommandResult> fail ({required bool authentication})",
         "Future<BridgeCommandResult> failure ({required BridgeCommandFailure failure})",
         "Future<BridgeCommandResult?> earlyResult ()",
@@ -1534,14 +1487,6 @@
         "const new ({required this.entries, required this.total})",
         "final List<BridgeFinanceIncome> entries",
         "final int total"
-      ],
-      "class BridgeFinanceRefresh": [
-        "const new ({required this.data, required this.route, required this.fetchedAt, required this.savedForOffline, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeFinanceIncomes data",
-        "final BridgeRouteDecision route",
-        "final PlatformInt64 fetchedAt",
-        "final bool savedForOffline"
       ],
       "class BridgeFinanceResult": [
         "const new ({required this.data, required this.route})",
@@ -1735,9 +1680,8 @@
         "final int width"
       ],
       "class BridgeInteractiveLoginCompletion": [
-        "const new ({required this.outcome, required this.settings})",
-        "final BridgeLoginOutcome outcome",
-        "final BridgeRouteSettings settings"
+        "const new ({required this.outcome})",
+        "final BridgeLoginOutcome outcome"
       ],
       "class BridgeInteractiveLoginOutcome": [
         "const new ({required this.login, required this.routes, required this.readiness, this.profile, this.requiredRoute})",
@@ -1762,919 +1706,6 @@
         "captchaRequired",
         "ready",
         "failed"
-      ]
-    },
-    "judge_refresh.dart": {
-      "abstract class BridgeJudgeRefreshTask implements RustOpaqueInterface": [
-        "void cancel ()"
-      ],
-      "class BridgeJudgeProgress": [
-        "const new ({required this.batch, required this.summaries, required this.summaryFetchedAt, required this.summaryHasCached, this.sourceFetchedAt, required this.reused, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeJudgeScanBatch batch",
-        "final List<BridgeJudgeAssignmentSummary> summaries",
-        "final PlatformInt64 summaryFetchedAt",
-        "final PlatformInt64? sourceFetchedAt",
-        "final bool reused",
-        "final bool summaryHasCached"
-      ],
-      "class BridgeJudgeRefreshOptions": [
-        "const new ({required this.includeExpired, required this.fullRefresh, required this.refreshIndices, required this.detailRefresh, this.preferredCourse, this.currentAssignment})",
-        "final BridgeJudgeAssignmentKey? currentAssignment",
-        "final BridgeJudgeDetailRefresh detailRefresh",
-        "final String? preferredCourse",
-        "final bool fullRefresh",
-        "final bool includeExpired",
-        "final bool refreshIndices",
-        "static Future<BridgeJudgeRefreshOptions> default_ ()"
-      ],
-      "enum BridgeJudgeDetailRefresh": [
-        "reuseFresh",
-        "refreshActive",
-        "static Future<BridgeJudgeDetailRefresh> default_ ()"
-      ]
-    },
-    "judge_refresh/details.dart": {
-      "abstract class BridgeJudgeDetailsTask implements RustOpaqueInterface": [
-        "void cancel ()"
-      ]
-    },
-    "judge_scan.dart": {
-      "abstract class BridgeJudgeScan implements RustOpaqueInterface": [
-        "Future<List<BridgeJudgeCourse>> courses ()",
-        "void cancel ()"
-      ],
-      "class BridgeJudgeAssignmentIndex": [
-        "const new ({required this.assignmentId, required this.courseId, required this.courseName, required this.title})",
-        "final String assignmentId",
-        "final String courseId",
-        "final String courseName",
-        "final String title"
-      ],
-      "class BridgeJudgeCourse": [
-        "const new ({required this.courseId, required this.courseName})",
-        "final String courseId",
-        "final String courseName"
-      ],
-      "class BridgeJudgeScanBatch": [
-        "const new ({required this.kind, required this.route, this.courseId, required this.assignments, this.detail, this.error, required this.finished, required this.complete, required this.failedCourses})",
-        "final BridgeError? error",
-        "final BridgeJudgeAssignmentDetail? detail",
-        "final BridgeJudgeScanKind kind",
-        "final BridgeRouteDecision route",
-        "final List<BridgeJudgeAssignmentIndex> assignments",
-        "final String? courseId",
-        "final bool complete",
-        "final bool finished",
-        "final int failedCourses"
-      ],
-      "enum BridgeJudgeScanKind": [
-        "assignments",
-        "detail",
-        "courseFailure",
-        "finished"
-      ]
-    },
-    "judge_scan/online.dart": {
-      "abstract class BridgeJudgeOnlineTask implements RustOpaqueInterface": [
-        "void cancel ()"
-      ],
-      "class BridgeJudgeOnlineOptions": [
-        "const new ({required this.includeExpired, required this.refreshIndices, required this.detailRefresh, required this.fullRefresh, this.expectedIdentity, this.preferredCourse, this.keys})",
-        "final BridgeJudgeDetailRefresh detailRefresh",
-        "final List<BridgeJudgeAssignmentKey>? keys",
-        "final String? expectedIdentity",
-        "final String? preferredCourse",
-        "final bool fullRefresh",
-        "final bool includeExpired",
-        "final bool refreshIndices",
-        "static Future<BridgeJudgeOnlineOptions> default_ ()"
-      ],
-      "class BridgeJudgeOnlineProgress": [
-        "const new ({required this.batch, required this.summaries, required this.fetchedAt})",
-        "final BridgeJudgeScanBatch batch",
-        "final List<BridgeJudgeAssignmentSummary> summaries",
-        "final PlatformInt64 fetchedAt"
-      ]
-    },
-    "network.dart": {
-      "abstract class BridgeNetworkChange implements RustOpaqueInterface": [
-        "Future<BridgeNetworkState> inspect ()",
-        "void cancel ()",
-        "void finish ()"
-      ]
-    },
-    "offline.dart": {
-      "abstract class BridgeOfflineCache implements RustOpaqueInterface": [
-        "Future<BridgeCacheReset> clearAndReopen ()",
-        "Future<BridgeCacheUsage> usage ()",
-        "Future<BridgeCachedAcademicClassrooms?> readAcademicClassrooms ({required BridgeConnectionMode route, required int campus, required String date})",
-        "Future<BridgeCachedAcademicExams?> readAcademicExams ({required BridgeConnectionMode route, required String term})",
-        "Future<BridgeCachedAcademicGrades?> readAcademicGrades ({required BridgeConnectionMode route, required String term})",
-        "Future<BridgeCachedAcademicGradesOverview?> readAcademicGradesOverview ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedAcademicTerms?> readAcademicTerms ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedAcademicTerms?> readExamTerms ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedAcademicWeek?> readAcademicWeek ({required BridgeConnectionMode route, required String term, required int week})",
-        "Future<BridgeCachedAcademicWeeks?> readAcademicWeeks ({required BridgeConnectionMode route, required String term})",
-        "Future<BridgeCachedBykcChosenRecord?> readBykcChosen ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedBykcCoursesRecord?> readBykcCourses ({required BridgeConnectionMode route, required int page, required int size, required bool all})",
-        "Future<BridgeCachedBykcDetailRecord?> readBykcDetail ({required BridgeConnectionMode route, required PlatformInt64 courseId})",
-        "Future<BridgeCachedBykcProfileRecord?> readBykcProfile ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedBykcStatisticsRecord?> readBykcStatistics ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedCampusSection?> readCampus ({required BridgeConnectionMode route, required BridgeCampusCacheQuery query})",
-        "Future<BridgeCachedCgyyDayRecord?> readCgyyDay ({required BridgeConnectionMode route, required int siteId, required String date})",
-        "Future<BridgeCachedCgyyDetailRecord?> readCgyyDetail ({required BridgeConnectionMode route, required int orderId})",
-        "Future<BridgeCachedCgyyOrdersRecord?> readCgyyOrders ({required BridgeConnectionMode route, required int page, required int size})",
-        "Future<BridgeCachedCgyyPurposesRecord?> readCgyyPurposes ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedCgyySitesRecord?> readCgyySites ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedEvaluationRecord?> readEvaluation ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedFinance?> readFinance ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedHomeSignin?> readHomeSignin ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedHomeSpoc?> readHomeSpoc ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedHomeSpocDetail?> readHomeSpocDetail ({required BridgeConnectionMode route, required String assignmentId})",
-        "Future<BridgeCachedHomeYgdk?> readHomeYgdk ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedJudge?> readJudge ({required BridgeConnectionMode route, required bool includeExpired})",
-        "Future<BridgeCachedJudgeDetail?> readJudgeDetail ({required BridgeConnectionMode route, required String courseId, required String assignmentId})",
-        "Future<BridgeCachedLibBookAreaDetailRecord?> readLibbookAreaDetail ({required BridgeConnectionMode route, required String areaId})",
-        "Future<BridgeCachedLibBookAreasRecord?> readLibbookAreas ({required BridgeConnectionMode route, required String premisesId, String? storeyId, required String day})",
-        "Future<BridgeCachedLibBookBookingsRecord?> readLibbookBookings ({required BridgeConnectionMode route, required int page, required int limit})",
-        "Future<BridgeCachedLibBookLibrariesRecord?> readLibbookLibraries ({required BridgeConnectionMode route, required String day})",
-        "Future<BridgeCachedLibBookSeatsRecord?> readLibbookSeats ({required BridgeConnectionMode route, required String areaId, required String day, required String startTime, required String endTime})",
-        "Future<BridgeCachedProfile?> readProfile ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedToday?> readToday ({required BridgeConnectionMode route})",
-        "Future<BridgeCachedYgdkRecords?> readYgdkRecords ({required BridgeConnectionMode route, required int classifyId, required int page, required int size})",
-        "Future<BridgeCachedYgdkSelection?> readYgdkRecordsSelection ({required BridgeConnectionMode route})",
-        "Future<BridgeGradeScoreBaseline?> readGradeScoreBaseline ({required BridgeConnectionMode route, required String term})",
-        "Future<BridgeGradeScoreBaseline?> updateGradeScoreBaseline ({required BridgeConnectionMode route, required BridgeGradeScoreBaseline latest, BridgeGradeScoreBaseline? legacy})",
-        "Future<BridgeOfflineCache> withSharedAccount ({required BridgeSharedAccount scope})",
-        "Future<List<BridgeCourseHubWeek>> courseHubSchedule ({required BridgeConnectionMode route, required String term})",
-        "Future<List<String>> readJudgeOverrides ({required String term})",
-        "Future<void> activate ()",
-        "Future<void> clear ()",
-        "Future<void> close ()",
-        "Future<void> deactivate ()",
-        "Future<void> setJudgeLink ({required String term, required String courseId, required bool linked})",
-        "static Future<BridgeCacheRecovery> clearOrRebuild ({required String configDir, required String accountId, required String expectedIdentity, required List<int> key})",
-        "static Future<BridgeCacheRecovery> clearOrRebuildShared ({required String configDir, required String accountId, required String expectedIdentity, required List<int> key, required BridgeSharedAccount scope})",
-        "static Future<BridgeOfflineCache> open ({required String configDir, required String accountId, required String expectedIdentity, required List<int> key})",
-        "static Future<BridgeOfflineCache> openShared ({required String configDir, required String accountId, required String expectedIdentity, required List<int> key, required BridgeSharedAccount scope})"
-      ],
-      "class BridgeCachedJudge": [
-        "const new ({required this.data, required this.sourceRoute, required this.includeExpired, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final List<BridgeJudgeAssignmentSummary> data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete",
-        "final bool includeExpired"
-      ],
-      "class BridgeCachedJudgeDetail": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final BridgeJudgeAssignmentDetail data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedToday": [
-        "const new ({required this.data, required this.sourceRoute, required this.date, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final List<BridgeTodayClass> data",
-        "final PlatformInt64 fetchedAt",
-        "final String date",
-        "final bool complete"
-      ],
-      "class BridgeJudgeRefresh": [
-        "const new ({required this.result, required this.includeExpired, required this.fetchedAt, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeRoutedJudgeSummaries result",
-        "final PlatformInt64 fetchedAt",
-        "final bool includeExpired"
-      ],
-      "class BridgeTodayRefresh": [
-        "const new ({required this.result, required this.date, required this.fetchedAt, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeRoutedTodayClasses result",
-        "final PlatformInt64 fetchedAt",
-        "final String date"
-      ],
-      "enum BridgeCacheFailure": [
-        "unavailable",
-        "invalidInput",
-        "corrupt",
-        "unsupportedVersion",
-        "inactive",
-        "superseded",
-        "capacity",
-        "busy"
-      ]
-    },
-    "offline_academic.dart": {
-      "class BridgeAcademicClassroomsRefresh": [
-        "const new ({required this.result, required this.fetchedAt, required this.complete, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeRoutedClassroomQuery result",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeAcademicExamsRefresh": [
-        "const new ({required this.result, required this.fetchedAt, required this.complete, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeRoutedExamArrangement result",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeAcademicGradesOverviewRefresh": [
-        "const new ({required this.result, required this.fetchedAt, required this.complete, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeRoutedGradeOverview result",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeAcademicGradesRefresh": [
-        "const new ({required this.result, required this.fetchedAt, required this.complete, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeRoutedGrades result",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeAcademicTermsRefresh": [
-        "const new ({required this.result, required this.fetchedAt, required this.complete, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeRoutedTerms result",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeAcademicWeekRefresh": [
-        "const new ({required this.result, required this.fetchedAt, required this.complete, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeRoutedWeeklySchedule result",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeAcademicWeeksRefresh": [
-        "const new ({required this.result, required this.fetchedAt, required this.complete, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeRoutedWeeks result",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedAcademicClassrooms": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeClassroomQuery data",
-        "final BridgeConnectionMode sourceRoute",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedAcademicExams": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final BridgeExamArrangement data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedAcademicGrades": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final BridgeGradeData data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedAcademicGradesOverview": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final BridgeGradeOverview data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedAcademicTerms": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final List<BridgeTerm> data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedAcademicWeek": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final BridgeWeeklySchedule data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedAcademicWeeks": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final List<BridgeWeek> data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ]
-    },
-    "offline_academic/baseline.dart": {
-      "class BridgeGradeScoreBaseline": [
-        "const new ({required this.termCode, required this.termName, required this.scores})",
-        "final List<BridgeGradeScoreEntry> scores",
-        "final String termCode",
-        "final String termName"
-      ],
-      "class BridgeGradeScoreEntry": [
-        "const new ({required this.key, this.courseName, this.courseCode, this.score})",
-        "final String key",
-        "final String? courseCode",
-        "final String? courseName",
-        "final String? score"
-      ]
-    },
-    "offline_academic/course_hub.dart": {
-      "class BridgeCourseHubWeek": [
-        "const new ({required this.week, required this.schedule})",
-        "final BridgeWeek week",
-        "final BridgeWeeklySchedule schedule"
-      ]
-    },
-    "offline_bykc.dart": {
-      "class BridgeBykcCatalogRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeBykcCourseCatalogPage data",
-        "final BridgeBykcRefreshState state",
-        "final BridgeRouteDecision route"
-      ],
-      "class BridgeBykcChosenRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeBykcRefreshState state",
-        "final BridgeRouteDecision route",
-        "final List<BridgeBykcChosenCourse> data"
-      ],
-      "class BridgeBykcCoursesRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeBykcCoursePage data",
-        "final BridgeBykcRefreshState state",
-        "final BridgeRouteDecision route"
-      ],
-      "class BridgeBykcDetailRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeBykcCourse data",
-        "final BridgeBykcRefreshState state",
-        "final BridgeRouteDecision route"
-      ],
-      "class BridgeBykcFullDetailRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeBykcCourseFullDetail data",
-        "final BridgeBykcRefreshState state",
-        "final BridgeRouteDecision route"
-      ],
-      "class BridgeBykcProfileRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeBykcRefreshState state",
-        "final BridgeBykcUserProfile data",
-        "final BridgeRouteDecision route"
-      ],
-      "class BridgeBykcRefreshState": [
-        "const new ({required this.fetchedAt, this.saveError, this.semesterStart, this.semesterEnd})",
-        "final BridgeCacheFailure? saveError",
-        "final PlatformInt64 fetchedAt",
-        "final String? semesterEnd",
-        "final String? semesterStart"
-      ],
-      "class BridgeBykcStatisticsRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeBykcRefreshState state",
-        "final BridgeBykcStatistics data",
-        "final BridgeRouteDecision route"
-      ],
-      "class BridgeCachedBykcChosen": [
-        "const new ({required this.semesterStart, required this.semesterEnd, required this.courses})",
-        "final List<BridgeCachedBykcChosenCourse> courses",
-        "final String semesterEnd",
-        "final String semesterStart"
-      ],
-      "class BridgeCachedBykcChosenCourse": [
-        "const new ({required this.id, required this.courseId, required this.courseName, this.coursePosition, this.courseTeacher, this.courseStartDate, this.courseEndDate, this.selectDate, this.courseCancelEndDate, this.category, this.subCategory, this.checkin, this.score, this.pass, this.courseSignType, this.signWindow})",
-        "final BridgeBykcCourseCategory? category",
-        "final BridgeBykcCourseSubCategory? subCategory",
-        "final BridgeCachedBykcSignWindow? signWindow",
-        "final PlatformInt64 courseId",
-        "final PlatformInt64 id",
-        "final String courseName",
-        "final String? courseCancelEndDate",
-        "final String? courseEndDate",
-        "final String? coursePosition",
-        "final String? courseStartDate",
-        "final String? courseTeacher",
-        "final String? selectDate",
-        "final int? checkin",
-        "final int? courseSignType",
-        "final int? pass",
-        "final int? score"
-      ],
-      "class BridgeCachedBykcChosenRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeCachedBykcChosen data",
-        "final BridgeConnectionMode sourceRoute",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedBykcCourse": [
-        "const new ({required this.id, required this.courseName, this.coursePosition, this.courseTeacher, this.courseStartDate, this.courseEndDate, this.courseSelectStartDate, this.courseSelectEndDate, this.courseCancelEndDate, this.courseMaxCount, this.courseCurrentCount, required this.status, this.selected, this.category, this.subCategory, this.audienceCampuses, this.hasSignPoints, this.supplement})",
-        "final BridgeBykcCourseCategory? category",
-        "final BridgeBykcCourseStatus status",
-        "final BridgeBykcCourseSubCategory? subCategory",
-        "final BridgeCachedBykcSupplement? supplement",
-        "final List<String>? audienceCampuses",
-        "final PlatformInt64 id",
-        "final String courseName",
-        "final String? courseCancelEndDate",
-        "final String? courseEndDate",
-        "final String? coursePosition",
-        "final String? courseSelectEndDate",
-        "final String? courseSelectStartDate",
-        "final String? courseStartDate",
-        "final String? courseTeacher",
-        "final bool? hasSignPoints",
-        "final bool? selected",
-        "final int? courseCurrentCount",
-        "final int? courseMaxCount"
-      ],
-      "class BridgeCachedBykcCoursePage": [
-        "const new ({required this.content, required this.totalElements, required this.totalPages, required this.size, required this.number})",
-        "final List<BridgeCachedBykcCourse> content",
-        "final int number",
-        "final int size",
-        "final int totalElements",
-        "final int totalPages"
-      ],
-      "class BridgeCachedBykcCoursesRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeCachedBykcCoursePage data",
-        "final BridgeConnectionMode sourceRoute",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedBykcDetailRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeCachedBykcCourse data",
-        "final BridgeConnectionMode sourceRoute",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedBykcProfileRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeBykcUserProfile data",
-        "final BridgeConnectionMode sourceRoute",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedBykcSignWindow": [
-        "const new ({this.signStartDate, this.signEndDate, this.signOutStartDate, this.signOutEndDate, required this.hasPoints})",
-        "final String? signEndDate",
-        "final String? signOutEndDate",
-        "final String? signOutStartDate",
-        "final String? signStartDate",
-        "final bool hasPoints"
-      ],
-      "class BridgeCachedBykcStatisticsRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeBykcStatistics data",
-        "final BridgeConnectionMode sourceRoute",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedBykcSupplement": [
-        "const new ({this.courseContact, this.courseContactMobile, this.organizerCollegeName, this.descriptionPlainText, required this.audienceColleges, required this.audienceTerms, required this.audienceGroups, this.signConfig, this.attendance})",
-        "final BridgeBykcCourseAttendanceDisplay? attendance",
-        "final BridgeBykcSignDisplayConfig? signConfig",
-        "final List<String> audienceColleges",
-        "final List<String> audienceGroups",
-        "final List<String> audienceTerms",
-        "final String? courseContact",
-        "final String? courseContactMobile",
-        "final String? descriptionPlainText",
-        "final String? organizerCollegeName"
-      ]
-    },
-    "offline_cgyy.dart": {
-      "class BridgeCachedCgyyDayInfo": [
-        "const new ({required this.venueSiteId, required this.reservationDate, required this.availableDates, required this.timeSlots, required this.spaces, this.reservationTotalNum})",
-        "final List<BridgeCachedCgyySpaceAvailability> spaces",
-        "final List<BridgeCgyyTimeSlot> timeSlots",
-        "final List<String> availableDates",
-        "final String reservationDate",
-        "final int venueSiteId",
-        "final int? reservationTotalNum"
-      ],
-      "class BridgeCachedCgyyDayRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeCachedCgyyDayInfo data",
-        "final BridgeConnectionMode sourceRoute",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedCgyyDetailRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeCachedCgyyOrder data",
-        "final BridgeConnectionMode sourceRoute",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedCgyyOrder": [
-        "const new ({required this.id, this.venueSiteId, this.reservationDate, this.reservationDateDetail, this.venueSpaceName, this.campusName, this.venueName, this.siteName, this.reservationStartDate, this.reservationEndDate, this.orderStatus, this.checkStatus, this.theme, this.purposeTypeName, this.joinerNum})",
-        "final String? campusName",
-        "final String? purposeTypeName",
-        "final String? reservationDate",
-        "final String? reservationDateDetail",
-        "final String? reservationEndDate",
-        "final String? reservationStartDate",
-        "final String? siteName",
-        "final String? theme",
-        "final String? venueName",
-        "final String? venueSpaceName",
-        "final int id",
-        "final int? checkStatus",
-        "final int? joinerNum",
-        "final int? orderStatus",
-        "final int? venueSiteId"
-      ],
-      "class BridgeCachedCgyyOrdersPage": [
-        "const new ({required this.content, required this.totalElements, required this.totalPages, required this.size, required this.number})",
-        "final List<BridgeCachedCgyyOrder> content",
-        "final int number",
-        "final int size",
-        "final int totalElements",
-        "final int totalPages"
-      ],
-      "class BridgeCachedCgyyOrdersRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeCachedCgyyOrdersPage data",
-        "final BridgeConnectionMode sourceRoute",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedCgyyPurposesRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeCgyyPurposeTypes data",
-        "final BridgeConnectionMode sourceRoute",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedCgyySitesRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final List<BridgeCgyyVenueSite> data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedCgyySlotStatus": [
-        "const new ({required this.timeId, this.reservationStatus, this.startDate, this.endDate})",
-        "final String? endDate",
-        "final String? startDate",
-        "final int timeId",
-        "final int? reservationStatus"
-      ],
-      "class BridgeCachedCgyySpaceAvailability": [
-        "const new ({required this.spaceId, required this.spaceName, required this.venueSiteId, this.venueSpaceGroupId, required this.slots})",
-        "final List<BridgeCachedCgyySlotStatus> slots",
-        "final String spaceName",
-        "final int spaceId",
-        "final int venueSiteId",
-        "final int? venueSpaceGroupId"
-      ],
-      "class BridgeCgyyDayRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeCgyyDayInfo data",
-        "final BridgeCgyyRefreshState state",
-        "final BridgeRouteDecision route"
-      ],
-      "class BridgeCgyyDetailRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeCgyyOrder data",
-        "final BridgeCgyyRefreshState state",
-        "final BridgeRouteDecision route"
-      ],
-      "class BridgeCgyyOrdersRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeCgyyOrdersPage data",
-        "final BridgeCgyyRefreshState state",
-        "final BridgeRouteDecision route"
-      ],
-      "class BridgeCgyyPurposesRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeCgyyPurposeTypes data",
-        "final BridgeCgyyRefreshState state",
-        "final BridgeRouteDecision route"
-      ],
-      "class BridgeCgyyRefreshState": [
-        "const new ({required this.fetchedAt, required this.complete, required this.savedForOffline, required this.preservedPrevious, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete",
-        "final bool preservedPrevious",
-        "final bool savedForOffline"
-      ],
-      "class BridgeCgyySitesRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeCgyyRefreshState state",
-        "final BridgeRouteDecision route",
-        "final List<BridgeCgyyVenueSite> data"
-      ]
-    },
-    "offline_evaluation.dart": {
-      "class BridgeCachedEvaluationCourse": [
-        "const new ({required this.id, required this.kcmc, required this.bpmc, required this.isEvaluated})",
-        "final String bpmc",
-        "final String id",
-        "final String kcmc",
-        "final bool isEvaluated"
-      ],
-      "class BridgeCachedEvaluationCourses": [
-        "const new ({required this.courses, required this.progress})",
-        "final BridgeEvaluationProgress progress",
-        "final List<BridgeCachedEvaluationCourse> courses"
-      ],
-      "class BridgeCachedEvaluationRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeCachedEvaluationCourses data",
-        "final BridgeConnectionMode sourceRoute",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeEvaluationRefresh": [
-        "const new ({required this.data, required this.route, required this.fetchedAt, required this.complete, required this.savedForOffline, required this.preservedPrevious, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeEvaluationCoursesResponse data",
-        "final BridgeRouteDecision route",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete",
-        "final bool preservedPrevious",
-        "final bool savedForOffline"
-      ]
-    },
-    "offline_evaluation/scan.dart": {
-      "abstract class BridgeEvaluationScan implements RustOpaqueInterface": [
-        "void cancel ()"
-      ],
-      "class BridgeEvaluationScanBatch": [
-        "const new ({required this.refresh, required this.completedCourseLists, required this.finished, this.error})",
-        "final BridgeError? error",
-        "final BridgeEvaluationRefresh refresh",
-        "final bool finished",
-        "final int completedCourseLists"
-      ]
-    },
-    "offline_home.dart": {
-      "class BridgeCachedHomeSignin": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete, required this.date})",
-        "final BridgeConnectionMode sourceRoute",
-        "final List<BridgeCachedSigninClass> data",
-        "final PlatformInt64 fetchedAt",
-        "final String date",
-        "final bool complete"
-      ],
-      "class BridgeCachedHomeSpoc": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final BridgeSpocAssignments data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedHomeSpocDetail": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final BridgeSpocAssignmentDetail data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedHomeYgdk": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeCachedYgdkOverview data",
-        "final BridgeConnectionMode sourceRoute",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedSigninClass": [
-        "const new ({required this.courseId, required this.courseName, required this.classBeginTime, required this.classEndTime, this.signStatus})",
-        "final String classBeginTime",
-        "final String classEndTime",
-        "final String courseId",
-        "final String courseName",
-        "final int? signStatus"
-      ],
-      "class BridgeCachedYgdkItem": [
-        "const new ({required this.itemId, required this.name, this.kind, this.sort})",
-        "final String name",
-        "final int itemId",
-        "final int? kind",
-        "final int? sort"
-      ],
-      "class BridgeCachedYgdkOverview": [
-        "const new ({required this.summary, required this.classifyId, required this.classifyName, required this.defaultItemId, required this.defaultItemName, required this.items})",
-        "final BridgeYgdkTermSummary summary",
-        "final List<BridgeCachedYgdkItem> items",
-        "final String classifyName",
-        "final String defaultItemName",
-        "final int classifyId",
-        "final int defaultItemId"
-      ],
-      "class BridgeHomeRefreshState": [
-        "const new ({required this.fetchedAt, required this.complete, required this.savedForOffline, required this.preservedPrevious, this.saveError, this.scopeDate})",
-        "final BridgeCacheFailure? saveError",
-        "final PlatformInt64 fetchedAt",
-        "final String? scopeDate",
-        "final bool complete",
-        "final bool preservedPrevious",
-        "final bool savedForOffline"
-      ],
-      "class BridgeHomeSigninRefresh": [
-        "const new ({required this.result, required this.state})",
-        "final BridgeHomeRefreshState state",
-        "final BridgeRoutedSigninClasses result"
-      ],
-      "class BridgeHomeSpocDetailRefresh": [
-        "const new ({required this.result, required this.state})",
-        "final BridgeHomeRefreshState state",
-        "final BridgeRoutedSpocAssignmentDetail result"
-      ],
-      "class BridgeHomeSpocRefresh": [
-        "const new ({required this.result, required this.state})",
-        "final BridgeHomeRefreshState state",
-        "final BridgeRoutedSpocAssignments result"
-      ],
-      "class BridgeHomeYgdkRefresh": [
-        "const new ({required this.result, required this.state})",
-        "final BridgeHomeRefreshState state",
-        "final BridgeRoutedYgdkOverview result"
-      ]
-    },
-    "offline_home/spoc_scan.dart": {
-      "abstract class BridgeSpocScan implements RustOpaqueInterface": [
-        "void cancel ()"
-      ],
-      "class BridgeSpocScanBatch": [
-        "const new ({required this.result, required this.state, required this.completedPages, required this.finished})",
-        "final BridgeHomeRefreshState state",
-        "final BridgeRoutedSpocAssignments result",
-        "final bool finished",
-        "final int completedPages"
-      ]
-    },
-    "offline_home/spoc_scan/detail.dart": {
-      "abstract class BridgeSpocDetailScan implements RustOpaqueInterface": [
-        "void cancel ()"
-      ],
-      "class BridgeSpocDetailScanBatch": [
-        "const new ({this.result, required this.state, required this.completedPages, required this.finished})",
-        "final BridgeHomeRefreshState state",
-        "final BridgeRoutedSpocAssignmentDetail? result",
-        "final bool finished",
-        "final int completedPages"
-      ]
-    },
-    "offline_libbook.dart": {
-      "class BridgeCachedLibBookAreaDetailRecord": [
-        "const new ({this.schedule, required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final BridgeLibBookAreaDetail data",
-        "final BridgeLibBookAreaSchedule? schedule",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedLibBookAreasRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final List<BridgeLibBookArea> data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedLibBookBooking": [
-        "const new ({required this.id, required this.nameMerge, required this.areaName, required this.seatNo, required this.day, required this.beginTime, required this.endTime, this.status, required this.statusName})",
-        "final String areaName",
-        "final String beginTime",
-        "final String day",
-        "final String endTime",
-        "final String id",
-        "final String nameMerge",
-        "final String seatNo",
-        "final String statusName",
-        "final int? status"
-      ],
-      "class BridgeCachedLibBookBookingsPage": [
-        "const new ({required this.bookings, required this.page, required this.limit, required this.total})",
-        "final List<BridgeCachedLibBookBooking> bookings",
-        "final int limit",
-        "final int page",
-        "final int total"
-      ],
-      "class BridgeCachedLibBookBookingsRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeCachedLibBookBookingsPage data",
-        "final BridgeConnectionMode sourceRoute",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedLibBookLibrariesRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final List<BridgeLibBookLibrary> data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeCachedLibBookSeat": [
-        "const new ({required this.id, required this.name, required this.no, this.status, required this.statusName})",
-        "final String id",
-        "final String name",
-        "final String no",
-        "final String statusName",
-        "final int? status"
-      ],
-      "class BridgeCachedLibBookSeatsRecord": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final List<BridgeCachedLibBookSeat> data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeLibBookAreaDetailRefresh": [
-        "const new ({this.schedule, required this.data, required this.route, required this.state})",
-        "final BridgeLibBookAreaDetail data",
-        "final BridgeLibBookAreaSchedule? schedule",
-        "final BridgeLibBookRefreshState state",
-        "final BridgeRouteDecision route"
-      ],
-      "class BridgeLibBookAreasRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeLibBookRefreshState state",
-        "final BridgeRouteDecision route",
-        "final List<BridgeLibBookArea> data"
-      ],
-      "class BridgeLibBookBookingsRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeLibBookBookingsPage data",
-        "final BridgeLibBookRefreshState state",
-        "final BridgeRouteDecision route"
-      ],
-      "class BridgeLibBookLibrariesRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeLibBookRefreshState state",
-        "final BridgeRouteDecision route",
-        "final List<BridgeLibBookLibrary> data"
-      ],
-      "class BridgeLibBookRefreshState": [
-        "const new ({required this.fetchedAt, required this.complete, required this.savedForOffline, required this.preservedPrevious, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete",
-        "final bool preservedPrevious",
-        "final bool savedForOffline"
-      ],
-      "class BridgeLibBookSeatsRefresh": [
-        "const new ({required this.data, required this.route, required this.state})",
-        "final BridgeLibBookRefreshState state",
-        "final BridgeRouteDecision route",
-        "final List<BridgeLibBookSeat> data"
-      ]
-    },
-    "offline_profile.dart": {
-      "class BridgeCachedProfile": [
-        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final BridgeUserProfile data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete"
-      ],
-      "class BridgeProfileRefresh": [
-        "const new ({required this.data, required this.route, required this.fetchedAt, required this.savedForOffline, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeRouteDecision route",
-        "final BridgeUserProfile data",
-        "final PlatformInt64 fetchedAt",
-        "final bool savedForOffline"
-      ]
-    },
-    "offline_ygdk.dart": {
-      "class BridgeCachedYgdkRecords": [
-        "const new ({required this.data, required this.classifyId, required this.sourceRoute, required this.fetchedAt, required this.complete})",
-        "final BridgeConnectionMode sourceRoute",
-        "final BridgeYgdkRecordsPage data",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete",
-        "final int classifyId"
-      ],
-      "class BridgeCachedYgdkSelection": [
-        "const new ({required this.data, required this.sourceRoute})",
-        "final BridgeConnectionMode sourceRoute",
-        "final BridgeYgdkRecordsSelection data"
-      ],
-      "class BridgeYgdkRecordsRefresh": [
-        "const new ({required this.data, required this.selection, required this.route, required this.fetchedAt, required this.complete, required this.savedForOffline, required this.preservedPrevious, this.saveError})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeRouteDecision route",
-        "final BridgeYgdkRecordsPage data",
-        "final BridgeYgdkRecordsSelection selection",
-        "final PlatformInt64 fetchedAt",
-        "final bool complete",
-        "final bool preservedPrevious",
-        "final bool savedForOffline"
-      ],
-      "class BridgeYgdkRecordsSelection": [
-        "const new ({required this.classifyId, required this.classifyName})",
-        "final String classifyName",
-        "final int classifyId"
       ]
     },
     "read.dart": {
@@ -3545,6 +2576,356 @@
         "unknown"
       ]
     },
+    "read/cached.dart": {
+      "class BridgeCachedAcademicExams": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeConnectionMode sourceRoute",
+        "final BridgeExamArrangement data",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedAcademicGrades": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeConnectionMode sourceRoute",
+        "final BridgeGradeData data",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedAcademicGradesOverview": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeConnectionMode sourceRoute",
+        "final BridgeGradeOverview data",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedAcademicTerms": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeConnectionMode sourceRoute",
+        "final List<BridgeTerm> data",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedAcademicWeek": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeConnectionMode sourceRoute",
+        "final BridgeWeeklySchedule data",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedAcademicWeeks": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeConnectionMode sourceRoute",
+        "final List<BridgeWeek> data",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedEvaluationCourse": [
+        "const new ({required this.id, required this.kcmc, required this.bpmc, required this.isEvaluated})",
+        "final String bpmc",
+        "final String id",
+        "final String kcmc",
+        "final bool isEvaluated"
+      ],
+      "class BridgeCachedEvaluationCourses": [
+        "const new ({required this.courses, required this.progress})",
+        "final BridgeEvaluationProgress progress",
+        "final List<BridgeCachedEvaluationCourse> courses"
+      ],
+      "class BridgeCachedEvaluationRecord": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeCachedEvaluationCourses data",
+        "final BridgeConnectionMode sourceRoute",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedHomeSignin": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete, required this.date})",
+        "final BridgeConnectionMode sourceRoute",
+        "final List<BridgeCachedSigninClass> data",
+        "final PlatformInt64 fetchedAt",
+        "final String date",
+        "final bool complete"
+      ],
+      "class BridgeCachedHomeSpoc": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeConnectionMode sourceRoute",
+        "final BridgeSpocAssignments data",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedHomeSpocDetail": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeConnectionMode sourceRoute",
+        "final BridgeSpocAssignmentDetail data",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedHomeYgdk": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeCachedYgdkOverview data",
+        "final BridgeConnectionMode sourceRoute",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedJudge": [
+        "const new ({required this.data, required this.sourceRoute, required this.includeExpired, required this.fetchedAt, required this.complete})",
+        "final BridgeConnectionMode sourceRoute",
+        "final List<BridgeJudgeAssignmentSummary> data",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete",
+        "final bool includeExpired"
+      ],
+      "class BridgeCachedJudgeDetail": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeConnectionMode sourceRoute",
+        "final BridgeJudgeAssignmentDetail data",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedProfile": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeConnectionMode sourceRoute",
+        "final BridgeUserProfile data",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedSigninClass": [
+        "const new ({required this.courseId, required this.courseName, required this.classBeginTime, required this.classEndTime, this.signStatus})",
+        "final String classBeginTime",
+        "final String classEndTime",
+        "final String courseId",
+        "final String courseName",
+        "final int? signStatus"
+      ],
+      "class BridgeCachedToday": [
+        "const new ({required this.data, required this.sourceRoute, required this.date, required this.fetchedAt, required this.complete})",
+        "final BridgeConnectionMode sourceRoute",
+        "final List<BridgeTodayClass> data",
+        "final PlatformInt64 fetchedAt",
+        "final String date",
+        "final bool complete"
+      ],
+      "class BridgeCachedYgdkItem": [
+        "const new ({required this.itemId, required this.name, this.kind, this.sort})",
+        "final String name",
+        "final int itemId",
+        "final int? kind",
+        "final int? sort"
+      ],
+      "class BridgeCachedYgdkOverview": [
+        "const new ({required this.summary, required this.classifyId, required this.classifyName, required this.defaultItemId, required this.defaultItemName, required this.items})",
+        "final BridgeYgdkTermSummary summary",
+        "final List<BridgeCachedYgdkItem> items",
+        "final String classifyName",
+        "final String defaultItemName",
+        "final int classifyId",
+        "final int defaultItemId"
+      ],
+      "class BridgeCachedYgdkRecords": [
+        "const new ({required this.data, required this.classifyId, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeConnectionMode sourceRoute",
+        "final BridgeYgdkRecordsPage data",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete",
+        "final int classifyId"
+      ],
+      "class BridgeCachedYgdkSelection": [
+        "const new ({required this.data, required this.sourceRoute})",
+        "final BridgeConnectionMode sourceRoute",
+        "final BridgeYgdkRecordsSelection data"
+      ],
+      "class BridgeCourseHubScheduleResult": [
+        "const new ({required this.termCode, required this.weeks, required this.fetchedAt, required this.route})",
+        "final BridgeRouteDecision route",
+        "final List<BridgeCourseHubWeek> weeks",
+        "final PlatformInt64 fetchedAt",
+        "final String termCode"
+      ],
+      "class BridgeCourseHubWeek": [
+        "const new ({required this.week, required this.schedule})",
+        "final BridgeWeek week",
+        "final BridgeWeeklySchedule schedule"
+      ],
+      "class BridgeYgdkRecordsSelection": [
+        "const new ({required this.classifyId, required this.classifyName})",
+        "final String classifyName",
+        "final int classifyId"
+      ]
+    },
+    "read/cached_services.dart": {
+      "class BridgeCachedBykcChosen": [
+        "const new ({required this.semesterStart, required this.semesterEnd, required this.courses})",
+        "final List<BridgeCachedBykcChosenCourse> courses",
+        "final String semesterEnd",
+        "final String semesterStart"
+      ],
+      "class BridgeCachedBykcChosenCourse": [
+        "const new ({required this.id, required this.courseId, required this.courseName, this.coursePosition, this.courseTeacher, this.courseStartDate, this.courseEndDate, this.selectDate, this.courseCancelEndDate, this.category, this.subCategory, this.checkin, this.score, this.pass, this.courseSignType, this.signWindow})",
+        "final BridgeBykcCourseCategory? category",
+        "final BridgeBykcCourseSubCategory? subCategory",
+        "final BridgeCachedBykcSignWindow? signWindow",
+        "final PlatformInt64 courseId",
+        "final PlatformInt64 id",
+        "final String courseName",
+        "final String? courseCancelEndDate",
+        "final String? courseEndDate",
+        "final String? coursePosition",
+        "final String? courseStartDate",
+        "final String? courseTeacher",
+        "final String? selectDate",
+        "final int? checkin",
+        "final int? courseSignType",
+        "final int? pass",
+        "final int? score"
+      ],
+      "class BridgeCachedBykcChosenRecord": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeCachedBykcChosen data",
+        "final BridgeConnectionMode sourceRoute",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedBykcCourse": [
+        "const new ({required this.id, required this.courseName, this.coursePosition, this.courseTeacher, this.courseStartDate, this.courseEndDate, this.courseSelectStartDate, this.courseSelectEndDate, this.courseCancelEndDate, this.courseMaxCount, this.courseCurrentCount, required this.status, this.selected, this.category, this.subCategory, this.audienceCampuses, this.hasSignPoints, this.supplement})",
+        "final BridgeBykcCourseCategory? category",
+        "final BridgeBykcCourseStatus status",
+        "final BridgeBykcCourseSubCategory? subCategory",
+        "final BridgeCachedBykcSupplement? supplement",
+        "final List<String>? audienceCampuses",
+        "final PlatformInt64 id",
+        "final String courseName",
+        "final String? courseCancelEndDate",
+        "final String? courseEndDate",
+        "final String? coursePosition",
+        "final String? courseSelectEndDate",
+        "final String? courseSelectStartDate",
+        "final String? courseStartDate",
+        "final String? courseTeacher",
+        "final bool? hasSignPoints",
+        "final bool? selected",
+        "final int? courseCurrentCount",
+        "final int? courseMaxCount"
+      ],
+      "class BridgeCachedBykcCoursePage": [
+        "const new ({required this.content, required this.totalElements, required this.totalPages, required this.size, required this.number})",
+        "final List<BridgeCachedBykcCourse> content",
+        "final int number",
+        "final int size",
+        "final int totalElements",
+        "final int totalPages"
+      ],
+      "class BridgeCachedBykcSignWindow": [
+        "const new ({this.signStartDate, this.signEndDate, this.signOutStartDate, this.signOutEndDate, required this.hasPoints})",
+        "final String? signEndDate",
+        "final String? signOutEndDate",
+        "final String? signOutStartDate",
+        "final String? signStartDate",
+        "final bool hasPoints"
+      ],
+      "class BridgeCachedBykcSupplement": [
+        "const new ({this.courseContact, this.courseContactMobile, this.organizerCollegeName, this.descriptionPlainText, required this.audienceColleges, required this.audienceTerms, required this.audienceGroups, this.signConfig, this.attendance})",
+        "final BridgeBykcCourseAttendanceDisplay? attendance",
+        "final BridgeBykcSignDisplayConfig? signConfig",
+        "final List<String> audienceColleges",
+        "final List<String> audienceGroups",
+        "final List<String> audienceTerms",
+        "final String? courseContact",
+        "final String? courseContactMobile",
+        "final String? descriptionPlainText",
+        "final String? organizerCollegeName"
+      ],
+      "class BridgeCachedCgyyDayInfo": [
+        "const new ({required this.venueSiteId, required this.reservationDate, required this.availableDates, required this.timeSlots, required this.spaces, this.reservationTotalNum})",
+        "final List<BridgeCachedCgyySpaceAvailability> spaces",
+        "final List<BridgeCgyyTimeSlot> timeSlots",
+        "final List<String> availableDates",
+        "final String reservationDate",
+        "final int venueSiteId",
+        "final int? reservationTotalNum"
+      ],
+      "class BridgeCachedCgyyOrder": [
+        "const new ({required this.id, this.venueSiteId, this.reservationDate, this.reservationDateDetail, this.venueSpaceName, this.campusName, this.venueName, this.siteName, this.reservationStartDate, this.reservationEndDate, this.orderStatus, this.checkStatus, this.theme, this.purposeTypeName, this.joinerNum})",
+        "final String? campusName",
+        "final String? purposeTypeName",
+        "final String? reservationDate",
+        "final String? reservationDateDetail",
+        "final String? reservationEndDate",
+        "final String? reservationStartDate",
+        "final String? siteName",
+        "final String? theme",
+        "final String? venueName",
+        "final String? venueSpaceName",
+        "final int id",
+        "final int? checkStatus",
+        "final int? joinerNum",
+        "final int? orderStatus",
+        "final int? venueSiteId"
+      ],
+      "class BridgeCachedCgyyOrdersPage": [
+        "const new ({required this.content, required this.totalElements, required this.totalPages, required this.size, required this.number})",
+        "final List<BridgeCachedCgyyOrder> content",
+        "final int number",
+        "final int size",
+        "final int totalElements",
+        "final int totalPages"
+      ],
+      "class BridgeCachedCgyyOrdersRecord": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeCachedCgyyOrdersPage data",
+        "final BridgeConnectionMode sourceRoute",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedCgyySlotStatus": [
+        "const new ({required this.timeId, this.reservationStatus, this.startDate, this.endDate})",
+        "final String? endDate",
+        "final String? startDate",
+        "final int timeId",
+        "final int? reservationStatus"
+      ],
+      "class BridgeCachedCgyySpaceAvailability": [
+        "const new ({required this.spaceId, required this.spaceName, required this.venueSiteId, this.venueSpaceGroupId, required this.slots})",
+        "final List<BridgeCachedCgyySlotStatus> slots",
+        "final String spaceName",
+        "final int spaceId",
+        "final int venueSiteId",
+        "final int? venueSpaceGroupId"
+      ],
+      "class BridgeCachedLibBookBooking": [
+        "const new ({required this.id, required this.nameMerge, required this.areaName, required this.seatNo, required this.day, required this.beginTime, required this.endTime, this.status, required this.statusName})",
+        "final String areaName",
+        "final String beginTime",
+        "final String day",
+        "final String endTime",
+        "final String id",
+        "final String nameMerge",
+        "final String seatNo",
+        "final String statusName",
+        "final int? status"
+      ],
+      "class BridgeCachedLibBookBookingsPage": [
+        "const new ({required this.bookings, required this.page, required this.limit, required this.total})",
+        "final List<BridgeCachedLibBookBooking> bookings",
+        "final int limit",
+        "final int page",
+        "final int total"
+      ],
+      "class BridgeCachedLibBookBookingsRecord": [
+        "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
+        "final BridgeCachedLibBookBookingsPage data",
+        "final BridgeConnectionMode sourceRoute",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
+      ],
+      "class BridgeCachedLibBookSeat": [
+        "const new ({required this.id, required this.name, required this.no, this.status, required this.statusName})",
+        "final String id",
+        "final String name",
+        "final String no",
+        "final String statusName",
+        "final int? status"
+      ]
+    },
     "read/graduate.dart": {
       "class BridgeGradeOverview": [
         "const new ({required this.graduate, required this.grades, this.statistics, required this.terms})",
@@ -3790,20 +3171,6 @@
         "final String? fileName"
       ]
     },
-    "schedule_import.dart": {
-      "abstract class BridgeScheduleImportTask implements RustOpaqueInterface": [
-        "void cancel ()"
-      ],
-      "class BridgeScheduleImportProgress": [
-        "const new ({required this.termCode, required this.completedWeeks, this.totalWeeks, required this.finished, this.saveError, required this.route})",
-        "final BridgeCacheFailure? saveError",
-        "final BridgeRouteDecision route",
-        "final String termCode",
-        "final bool finished",
-        "final int completedWeeks",
-        "final int? totalWeeks"
-      ]
-    },
     "sensitive.dart": {
       "abstract class BridgeCgyyLockDisplayLease implements RustOpaqueInterface": [
         "void cancel ()"
@@ -3830,11 +3197,7 @@
       ]
     },
     "simple.dart": {
-      "Stream<String> subscribeProbeEvents ()": [],
-      "String bridgeHello ()": [],
-      "bool triggerProbeEvent ({required String message})": [],
-      "int disposeProbeEvents ()": [],
-      "int probeActiveTaskCount ()": []
+      "String bridgeHello ()": []
     },
     "write.dart": {
       "class BridgeActionResult": [
@@ -3891,9 +3254,8 @@
         "final int venueSiteId"
       ],
       "class BridgeEvaluationBatchResult": [
-        "const new ({required this.items, required this.success, required this.outcomeUnknown})",
+        "const new ({required this.items, required this.success})",
         "final List<BridgeEvaluationCourseResult> items",
-        "final bool outcomeUnknown",
         "final bool success"
       ],
       "class BridgeEvaluationCourseResult": [
@@ -3975,7 +3337,6 @@
       "enum BridgeEvaluationCourseOutcome": [
         "success",
         "failure",
-        "outcomeUnknown",
         "unattempted"
       ]
     },

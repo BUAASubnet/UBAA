@@ -53,7 +53,6 @@ pub enum BridgeAgendaSyncStatus {
     Unverified,
     Failed,
     Conflict,
-    OutcomeUnknown,
 }
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeAgendaSyncReport {
@@ -110,10 +109,9 @@ impl TryFrom<core::AgendaSyncReport> for BridgeAgendaSyncReport {
                 S::Pending => BridgeAgendaSyncStatus::Pending,
                 S::NeedsCreation => BridgeAgendaSyncStatus::NeedsCreation,
                 S::LocationUnknown => BridgeAgendaSyncStatus::LocationUnknown,
-                S::Unverified => BridgeAgendaSyncStatus::Unverified,
+                S::Unverified | S::OutcomeUnknown => BridgeAgendaSyncStatus::Unverified,
                 S::Failed => BridgeAgendaSyncStatus::Failed,
                 S::Conflict => BridgeAgendaSyncStatus::Conflict,
-                S::OutcomeUnknown => BridgeAgendaSyncStatus::OutcomeUnknown,
             },
             pending_count: u32::try_from(value.pending_count)
                 .map_err(|_| core::AgendaSyncError::Local(core::CacheError::Capacity))?,

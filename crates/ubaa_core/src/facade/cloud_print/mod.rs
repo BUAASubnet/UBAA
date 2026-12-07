@@ -304,7 +304,6 @@ impl UbaaClient {
                     let mode = rt.mode();
                     let runtime = client.print_runtime(mode).await?;
                     rt.begin_non_idempotent_operation();
-                    rt.ctx.non_idempotent_boundary_crossed = true;
                     Ok(upload_batch(&runtime, files, options).await)
                 })
             },

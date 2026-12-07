@@ -1,27 +1,25 @@
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{
     Arc, RwLock,
     atomic::{AtomicBool, Ordering},
 };
 
-use ubaa_core::facade::{CacheError, CacheKey, CacheLimits, OfflineRepository};
+use ubaa_core::facade::{CacheError, OfflineCache};
 use zeroize::Zeroizing;
 
 #[flutter_rust_bridge::frb(ignore)]
 pub(crate) mod events;
 #[flutter_rust_bridge::frb(ignore)]
-mod mappers;
+pub(crate) mod mappers;
 #[cfg(test)]
 mod tests;
 
 use events::EventPumpState;
+use mappers::map_preparation;
 pub(crate) use mappers::{
     catch_panic, disposed_error, map_login_outcome, map_profile, map_route, map_safe_error,
     panic_error,
 };
-use mappers::{map_bootstrap_snapshot, map_preparation};
-#[cfg(test)]
-pub(crate) use tests::InnerWriteHolder;
 
 /// FRB 合同版本。
 pub const BRIDGE_CONTRACT_VERSION: u32 = 104;
@@ -46,7 +44,6 @@ pub enum BridgeErrorCode {
     InternalError,
     ClientDisposed,
     OperationConflict,
-    OutcomeUnknown,
     Unsupported,
     UpdateRequired,
 }
@@ -76,20 +73,12 @@ pub struct BridgeError {
     pub message: String,
     pub resolved_route: Option<BridgeConnectionMode>,
     /// 与学校错误分列，不从message推断本地故障。
-    pub cache_failure: Option<super::offline::BridgeCacheFailure>,
+    pub cache_failure: Option<super::cache::BridgeCacheFailure>,
 }
 
 /// 当前连接路线。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeConnectionMode {
-    Direct,
-    WebVpn,
-}
-
-/// 用户选择的路线策略。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeRoutePolicy {
-    Auto,
     Direct,
     WebVpn,
 }
@@ -105,7 +94,6 @@ pub enum BridgeNetworkState {
 /// 一次 Core 路线决策的安全投影。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BridgeRouteDecision {
-    pub policy: BridgeRoutePolicy,
     pub resolved_route: BridgeConnectionMode,
     pub network: BridgeNetworkState,
     pub initial_route: BridgeConnectionMode,
@@ -172,13 +160,6 @@ pub struct BridgeLoginOutcome {
     pub readiness: BridgeLoginReadiness,
     pub routes: Vec<BridgeRouteLoginResult>,
     pub profile: Option<BridgeUserProfile>,
-}
-
-/// 当前路线设置。
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BridgeRouteSettings {
-    pub default_policy: BridgeRoutePolicy,
-    pub active_routes: Vec<BridgeConnectionMode>,
 }
 
 /// 带路线决策的用户资料。
@@ -254,10 +235,11 @@ pub struct BridgeEvent {
 #[derive(Clone)]
 pub struct BridgeClient {
     pub(super) raw_diagnostics: ubaa_core::facade::RawDiagnostics,
-    pub(crate) network_control: ubaa_core::facade::ClientNetworkControl,
     pub(super) close_control: ubaa_core::facade::ClientCloseControl,
     pub(crate) config_dir: PathBuf,
     pub(crate) inner: Arc<RwLock<Option<Arc<ubaa_core::facade::UbaaClient>>>>,
+    pub(crate) local_cache: Arc<RwLock<Option<OfflineCache>>>,
+    pub(crate) expected_identity: Arc<RwLock<Option<String>>>,
     pub(crate) event_pump: Arc<EventPumpState>,
     pub(super) hangzhou_challenges: crate::hangzhou_challenge::ChallengeStore,
     pub(crate) auth_control: Arc<RwLock<ubaa_core::facade::InteractiveLoginCancellation>>,
@@ -309,7 +291,13 @@ impl BridgeClient {
         expected_identity: String,
         cache_key: Vec<u8>,
     ) -> Result<BridgeOpenAccountResult, super::initialization::BridgeInitializationError> {
-        Self::open_account_inner(config_dir, None, &account_id, &expected_identity, cache_key)
+        Self::open_account_impl(
+            &config_dir,
+            None,
+            &account_id,
+            &expected_identity,
+            cache_key,
+        )
     }
 
     /// 绑定应用服务后打开已登录账号的客户端并同步加载 SQLite v9 离线基线与本地日程预览。
@@ -324,8 +312,8 @@ impl BridgeClient {
         expected_identity: String,
         cache_key: Vec<u8>,
     ) -> Result<BridgeOpenAccountResult, super::initialization::BridgeInitializationError> {
-        Self::open_account_inner(
-            config_dir,
+        Self::open_account_impl(
+            &config_dir,
             Some(app_service),
             &account_id,
             &expected_identity,
@@ -333,80 +321,32 @@ impl BridgeClient {
         )
     }
 
-    fn open_account_inner(
-        config_dir: String,
-        app_service: Option<&super::app_service::BridgeAppService>,
-        account_id: &str,
-        expected_identity: &str,
-        mut cache_key: Vec<u8>,
-    ) -> Result<BridgeOpenAccountResult, super::initialization::BridgeInitializationError> {
-        let bytes = <[u8; 32]>::try_from(cache_key.as_slice());
-        cache_key.fill(0);
-        let bytes = bytes
-            .map_err(|_| super::initialization::map_cache_init_error(CacheError::InvalidInput))?;
-        if expected_identity.trim().is_empty() || expected_identity.len() > 128 {
-            return Err(super::initialization::map_cache_init_error(
-                CacheError::InvalidInput,
-            ));
-        }
-        let repo = OfflineRepository::open(
-            Path::new(&config_dir),
-            account_id,
-            CacheKey::new(bytes),
-            CacheLimits::default(),
-        )
-        .map_err(super::initialization::map_cache_init_error)?;
-        let client = super::initialization::open(&config_dir)?;
-        if let Some(service) = app_service {
-            client.bind_app_service(service.core());
-        }
-        client.bind_sqlite_repository(repo);
-        let root = PathBuf::from(config_dir);
-        let snapshot = client
-            .load_bootstrap_snapshot(Some(&root), None)
-            .map_err(super::initialization::map_cache_init_error)?;
-        let snapshot = map_bootstrap_snapshot(snapshot);
-        let bridge = Self::from_core_at(root, client);
-        Ok(BridgeOpenAccountResult {
-            client: bridge,
-            snapshot,
-        })
-    }
-
     /// 登录后激活或解锁当前客户端的加密账号库并加载离线基线快照。
     ///
     /// # Errors
-    /// 密钥非法、客户端已销毁或存储不可用时返回稳定错误。
+    /// 密钥非法、账号身份不匹配、客户端已销毁或存储不可用时返回稳定错误。
     pub async fn activate_account(
         &self,
         account_id: String,
         expected_identity: String,
-        mut cache_key: Vec<u8>,
+        cache_key: Vec<u8>,
     ) -> Result<BridgeBootstrapSnapshot, BridgeError> {
-        let bytes = <[u8; 32]>::try_from(cache_key.as_slice());
-        cache_key.fill(0);
-        let bytes = bytes.map_err(|_| super::offline::cache_error(CacheError::InvalidInput))?;
-        if expected_identity.trim().is_empty() || expected_identity.len() > 128 {
-            return Err(super::offline::cache_error(CacheError::InvalidInput));
-        }
-        let client = self.current_client()?;
-        let config_dir = self.config_dir.clone();
-        super::offline::local_task(move || {
-            let mut repo = OfflineRepository::open(
-                &config_dir,
-                &account_id,
-                CacheKey::new(bytes),
-                CacheLimits::default(),
-            )
-            .map_err(super::offline::cache_error)?;
-            repo.activate().map_err(super::offline::cache_error)?;
-            client.bind_sqlite_repository(repo);
-            let snapshot = client
-                .load_bootstrap_snapshot(Some(&config_dir), None)
-                .map_err(super::offline::cache_error)?;
-            Ok(map_bootstrap_snapshot(snapshot))
-        })
-        .await
+        self.activate_account_impl(account_id, expected_identity, cache_key)
+            .await
+    }
+
+    /// 将已激活账号的 SQLite v9 加密缓存挂载到当前客户端（不触发重新激活代次）。
+    ///
+    /// # Errors
+    /// 密钥非法、账号已失效/被替代、身份不一致或客户端已销毁时返回稳定错误。
+    pub async fn attach_account_cache(
+        &self,
+        account_id: String,
+        expected_identity: String,
+        cache_key: Vec<u8>,
+    ) -> Result<(), BridgeError> {
+        self.attach_account_cache_impl(account_id, expected_identity, cache_key)
+            .await
     }
 
     pub(crate) fn from_core_at(config_dir: PathBuf, client: ubaa_core::facade::UbaaClient) -> Self {
@@ -414,16 +354,35 @@ impl BridgeClient {
         raw_diagnostics.enable();
         Self {
             raw_diagnostics,
-            network_control: client.network_control(),
             close_control: client.close_control(),
             config_dir,
             auth_control: Arc::new(RwLock::new(client.interactive_login_cancellation())),
             is_disposed: Arc::new(AtomicBool::new(false)),
             bhpan_transfers: Arc::new(std::sync::Mutex::new(Vec::new())),
             inner: Arc::new(RwLock::new(Some(Arc::new(client)))),
+            local_cache: Arc::new(RwLock::new(None)),
+            expected_identity: Arc::new(RwLock::new(None)),
             event_pump: Arc::new(EventPumpState::default()),
             hangzhou_challenges: crate::hangzhou_challenge::ChallengeStore::new(),
         }
+    }
+
+    pub(crate) fn local_cache(&self) -> Result<Option<OfflineCache>, BridgeError> {
+        if self.is_disposed.load(Ordering::SeqCst) {
+            return Err(disposed_error());
+        }
+        Ok(self
+            .local_cache
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone())
+    }
+
+    pub(crate) fn expected_identity(&self) -> Option<String> {
+        self.expected_identity
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     #[cfg(test)]
@@ -453,25 +412,6 @@ impl BridgeClient {
             .inner
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(Arc::new(client));
-    }
-
-    #[cfg(test)]
-    pub(crate) fn hold_inner_write_for_test(&self) -> InnerWriteHolder {
-        let inner = Arc::clone(&self.inner);
-        let (ready_tx, ready_rx) = std::sync::mpsc::channel();
-        let (release_tx, release_rx) = std::sync::mpsc::channel();
-        let thread = std::thread::spawn(move || {
-            let _guard = inner
-                .write()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            let _ = ready_tx.send(());
-            let _ = release_rx.recv();
-        });
-        ready_rx.recv().expect("hold_inner_write_for_test ready");
-        InnerWriteHolder {
-            release: Some(release_tx),
-            thread: Some(thread),
-        }
     }
 
     /// 订阅 Core 与本地账号状态单向推送事件流。
@@ -548,7 +488,7 @@ impl BridgeClient {
     pub async fn check_mutation_seq(&self) -> Result<u64, BridgeError> {
         let client = self.current_client()?;
         let event_pump = Arc::clone(&self.event_pump);
-        super::offline::local_task(move || match client.check_mutation_seq() {
+        super::cache::local_task(move || match client.check_mutation_seq() {
             Ok(seq) => Ok(seq),
             Err(error @ (CacheError::Inactive | CacheError::Superseded)) => {
                 event_pump.emit_local(BridgeEvent::account_invalidated(match error {
@@ -561,9 +501,9 @@ impl BridgeClient {
                     | CacheError::Capacity
                     | CacheError::Busy => "account_invalidated".to_owned(),
                 }));
-                Err(super::offline::cache_error(error))
+                Err(super::cache::cache_error(error))
             }
-            Err(error) => Err(super::offline::cache_error(error)),
+            Err(error) => Err(super::cache::cache_error(error)),
         })
         .await
     }
@@ -631,7 +571,7 @@ impl BridgeClient {
         self.close_control.close();
         self.cancel_bhpan_transfers();
         self.cancel_interactive_login();
-        self.event_pump.stop();
+        self.event_pump.stop_and_wait().await;
         catch_panic(async {
             {
                 let mut guard = self
@@ -640,6 +580,18 @@ impl BridgeClient {
                     .unwrap_or_else(std::sync::PoisonError::into_inner);
                 *guard = None;
             }
+            if let Some(cache) = self
+                .local_cache
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+            {
+                let _ = cache.close();
+            }
+            *self
+                .expected_identity
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             self.hangzhou_challenges.clear();
             Ok(())
         })
@@ -669,6 +621,10 @@ impl BridgeClient {
         password: String,
     ) -> Result<BridgeLoginOutcome, BridgeError> {
         self.cancel_interactive_login();
+        *self
+            .expected_identity
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         if username.trim().is_empty() || password.is_empty() {
             self.cancel_bhpan_transfers();
             return Err(BridgeError::local(
@@ -733,11 +689,15 @@ impl BridgeClient {
     /// 客户端已销毁、未认证或 Core 读取资料失败时返回安全错误。
     pub async fn user_info(&self) -> Result<BridgeRoutedUserProfile, BridgeError> {
         let client = self.current_client()?;
+        let expected = self.expected_identity();
         catch_panic(async move {
             let result = client
                 .get_user_info()
                 .await
                 .map_err(BridgeError::from_routed)?;
+            if let Some(expected) = expected.as_deref() {
+                super::cache::verify_profile_identity(expected, &result.data)?;
+            }
             client.persist_business_session(result.resolution.mode);
             Ok(BridgeRoutedUserProfile {
                 data: map_profile(result.data),
@@ -763,6 +723,18 @@ impl BridgeClient {
                 .await
                 .map_err(|error| BridgeError::from_core(error, None));
             client.unbind_repository();
+            if let Some(cache) = self
+                .local_cache
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .take()
+            {
+                let _ = cache.close();
+            }
+            *self
+                .expected_identity
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
             self.hangzhou_challenges.clear();
             result
         })
@@ -818,7 +790,6 @@ impl BridgeError {
                     BridgeErrorCode::AuthenticationRequired => "session_required",
                     BridgeErrorCode::CaptchaRequired => "captcha_required",
                     BridgeErrorCode::Unsupported => "unsupported_operation",
-                    BridgeErrorCode::OutcomeUnknown => "outcome_unknown",
                     _ => "local_rejected",
                 },
             ),

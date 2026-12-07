@@ -11,12 +11,12 @@ Future<SecureLocalAccountStore> openAccounts(Directory root) async {
   await root.create(recursive: true);
   final key = await root.resolveSymbolicLinks();
   final transport = _transports.putIfAbsent(key, _MemoryTransport.new);
-  return SecureLocalAccountStore(
-    SecureMaterialStore(
-      transport: transport,
-      coordinator: MaterialCoordinator(directory: root),
-    ),
+  final materials = SecureMaterialStore(
+    transport: transport,
+    coordinator: MaterialCoordinator(directory: root),
   );
+  await materials.probe();
+  return SecureLocalAccountStore(materials);
 }
 
 final class _MemoryTransport implements SecureMaterialTransport {
@@ -43,7 +43,7 @@ final class BridgeAgendaBackend
 
   final String configDir;
   BridgeAgendaStore? _store;
-  BridgeOfflineCache? _cache;
+  BridgeClient? _client;
   BridgeSharedAccount? _sharedScope;
 
   BridgeAgendaStore get _requireStore {
@@ -56,8 +56,8 @@ final class BridgeAgendaBackend
     _sharedScope = scope;
   }
 
-  void bindOfflineCache(BridgeOfflineCache? cache) {
-    _cache = cache;
+  void bindClient(BridgeClient? client) {
+    _client = client;
   }
 
   Future<T> _guard<T>(Future<T> Function() action) async {
@@ -73,7 +73,7 @@ final class BridgeAgendaBackend
     _store?.dispose();
     _store = null;
     final scope = _sharedScope;
-    _store = scope == null
+    final store = scope == null
         ? await BridgeAgendaStore.open(
             configDir: configDir,
             accountId: accountId,
@@ -83,6 +83,8 @@ final class BridgeAgendaBackend
             accountId: accountId,
             scope: scope,
           );
+    _store = store;
+    await store.activate();
   });
 
   @override
@@ -98,11 +100,11 @@ final class BridgeAgendaBackend
   @override
   Future<AgendaQueryResult> query(AgendaQuery query) => _guard(() async {
     final store = _requireStore;
-    final cache = _cache;
-    final result = cache == null
+    final client = _client;
+    final result = client == null
         ? await store.queryLocal(query: _toBridgeQuery(query))
-        : await store.queryWithCache(
-            cache: cache,
+        : await store.queryWithClient(
+            client: client,
             query: _toBridgeQuery(query),
           );
     return _fromQueryResult(result);
@@ -294,9 +296,7 @@ final class BridgeAgendaBackend
   Future<void> dispose() async {
     _store?.dispose();
     _store = null;
-    await _cache?.close();
-    _cache?.dispose();
-    _cache = null;
+    _client = null;
   }
 }
 

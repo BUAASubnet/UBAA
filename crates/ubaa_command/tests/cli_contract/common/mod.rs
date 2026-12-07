@@ -8,10 +8,10 @@ use ubaa_core::facade::{
     ActionEligibility, BykcActionResult, BykcSignRequest, CgyyCancelOrderRequest,
     CgyyCancelOrderResult, ConnectionMode, ErrorCode, ErrorKind, JudgeAssignmentsDiagnostics,
     LibBookBooking, LibBookBookingsPage, LibBookCancelRequest, LibBookCancelResult,
-    LibBookReserveRequest, LibBookReserveResult, LibBookSeat, NetworkState, Result,
-    RouteDiagnostic, RoutePolicy, RouteResolution, Routed, RoutedError, RoutedResult,
-    SigninActionResult, SigninClass, SpocAssignments, SpocAssignmentsDiagnostics, Term, UbaaError,
-    UserProfile, YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkOverview, YgdkRecordsPage,
+    LibBookReserveRequest, LibBookReserveResult, LibBookSeat, NetworkState, RouteDiagnostic,
+    RoutePolicy, RouteResolution, Routed, RoutedError, RoutedResult, SigninActionResult,
+    SigninClass, SpocAssignments, SpocAssignmentsDiagnostics, Term, UbaaError, UserProfile,
+    YgdkClockinSubmitRequest, YgdkClockinSubmitResult, YgdkOverview, YgdkRecordsPage,
 };
 
 pub(crate) fn grade_overview() -> GradeOverview {
@@ -71,7 +71,6 @@ pub(crate) enum SigninFixtureResult {
     #[default]
     Success,
     BusinessFalse,
-    OutcomeUnknown,
     PreSendTimeout,
 }
 
@@ -80,7 +79,6 @@ pub(crate) enum LibBookFixtureResult {
     #[default]
     Success,
     BusinessFalse,
-    OutcomeUnknown,
     PreSendTimeout,
 }
 
@@ -88,7 +86,6 @@ pub(crate) enum LibBookFixtureResult {
 pub(crate) enum CgyyCancelFixtureResult {
     #[default]
     Success,
-    OutcomeUnknown,
     PreSendChanged,
 }
 
@@ -98,7 +95,6 @@ pub(crate) enum YgdkSubmitFixtureResult {
     Success,
     SuccessWithInvalidRecordId,
     UnsafeFalse,
-    OutcomeUnknown,
     PreSendChanged,
 }
 
@@ -127,12 +123,6 @@ pub(crate) struct FakeRoutedBackend {
     pub(crate) ygdk_submit_calls: usize,
     pub(crate) ygdk_last_submit_request: Option<YgdkClockinSubmitRequest>,
     pub(crate) ygdk_submit_result: YgdkSubmitFixtureResult,
-    pub(crate) ygdk_readback_overview_calls: usize,
-    pub(crate) ygdk_readback_overview_routes: Vec<ConnectionMode>,
-    pub(crate) ygdk_readback_overview_fails: bool,
-    pub(crate) ygdk_readback_records_calls: usize,
-    pub(crate) ygdk_readback_records_requests: Vec<(ConnectionMode, i32, i32)>,
-    pub(crate) ygdk_readback_records_fails: bool,
 }
 
 include!("routed.rs");
@@ -142,15 +132,6 @@ fn direct_resolution() -> RouteResolution {
         RoutePolicy::Direct,
         NetworkState::Unknown,
         ConnectionMode::Direct,
-    )
-}
-
-fn ygdk_readback_error() -> UbaaError {
-    UbaaError::new(
-        ErrorCode::UpstreamUnavailable,
-        ErrorKind::Upstream,
-        false,
-        "fixture Ygdk readback unavailable",
     )
 }
 
@@ -242,15 +223,6 @@ pub(crate) fn route_resolution(
         policy,
         diagnostic: RouteDiagnostic::new(network, route),
     }
-}
-
-pub(crate) fn test_unavailable() -> UbaaError {
-    UbaaError::new(
-        ErrorCode::InternalError,
-        ErrorKind::Internal,
-        false,
-        "测试后端未实现此命令",
-    )
 }
 
 pub(crate) fn test_routed_unavailable() -> RoutedError {

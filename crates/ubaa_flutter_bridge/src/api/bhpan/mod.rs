@@ -5,8 +5,8 @@ pub mod models;
 mod transfer;
 use crate::api::client::{BridgeClient, BridgeError, catch_panic, disposed_error};
 use models::{
-    BridgeBhpanCapabilities, BridgeBhpanDownloadPreparation, BridgeBhpanPage, BridgeBhpanPrepared,
-    BridgeBhpanQuery, BridgeBhpanReadView, BridgeBhpanReceipt, BridgeBhpanShare, BridgeBhpanSize,
+    BridgeBhpanCapabilities, BridgeBhpanDownloadPreparation, BridgeBhpanPage, BridgeBhpanQuery,
+    BridgeBhpanReadView, BridgeBhpanReceipt, BridgeBhpanShare, BridgeBhpanSize,
     BridgeBhpanTransferProgress, BridgeBhpanWrite,
 };
 use ubaa_core::facade as c;
@@ -98,34 +98,6 @@ impl BridgeClient {
         .await
     }
 
-    pub async fn bhpan_prepare_fast_upload(
-        &self,
-        parent: String,
-        path: String,
-        name: String,
-        transfer: &BridgeBhpanTransfer,
-    ) -> Result<BridgeBhpanPrepared, BridgeError> {
-        self.register_bhpan_transfer(transfer.control.clone())?;
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let p = tokio::select! {
-                biased;
-                interruption = transfer.control.cancelled() => return Err(error(interruption)),
-                res = client.bhpan_prepare_fast_upload(
-                    &parent,
-                    std::path::PathBuf::from(path),
-                    &name,
-                    transfer.control.clone(),
-                ) => res.map_err(error)?,
-            };
-            Ok(BridgeBhpanPrepared {
-                handle: p.handle,
-                description: p.description,
-                route: p.route.into(),
-            })
-        })
-        .await
-    }
     pub async fn bhpan_capabilities(&self) -> Result<BridgeBhpanCapabilities, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
@@ -325,43 +297,6 @@ impl BridgeClient {
                 item: r.item.map(Into::into),
                 share: r.share.map(Into::into),
             })
-        })
-        .await
-    }
-    pub async fn bhpan_prepare(
-        &self,
-        request: BridgeBhpanWrite,
-    ) -> Result<BridgeBhpanPrepared, BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let p = client
-                .bhpan_prepare_write(request.try_into().map_err(error)?)
-                .await
-                .map_err(error)?;
-            Ok(BridgeBhpanPrepared {
-                handle: p.handle,
-                description: p.description,
-                route: p.route.into(),
-            })
-        })
-        .await
-    }
-    pub async fn bhpan_commit(&self, handle: String) -> Result<BridgeBhpanReceipt, BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            let r = client.bhpan_commit_write(&handle).await.map_err(error)?;
-            Ok(BridgeBhpanReceipt {
-                item: r.item.map(Into::into),
-                share: r.share.map(Into::into),
-            })
-        })
-        .await
-    }
-    pub async fn bhpan_discard(&self, handle: String) -> Result<(), BridgeError> {
-        let client = self.current_client()?;
-        catch_panic(async move {
-            client.bhpan_discard_write(&handle);
-            Ok(())
         })
         .await
     }

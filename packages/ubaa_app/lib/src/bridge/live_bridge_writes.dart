@@ -5,6 +5,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 import 'bhpan/projection.dart';
 import 'bridge_adapter.dart';
+import 'bridge_exceptions.dart';
 import 'live_bridge_mappers.dart';
 import 'support/mapping.dart';
 
@@ -110,7 +111,20 @@ BridgeHangzhouCgyyReservationRequest mapHangzhouCgyyRequest(
 );
 
 BridgeBhpanWrite mapBhpanWrite(BhpanMutation request) => BridgeBhpanWrite(
-  kind: BridgeBhpanMutationKind.values[request.kind.index],
+  kind: switch (request.kind) {
+    BhpanMutationKind.createFolder => BridgeBhpanMutationKind.createFolder,
+    BhpanMutationKind.rename => BridgeBhpanMutationKind.rename,
+    BhpanMutationKind.move => BridgeBhpanMutationKind.move,
+    BhpanMutationKind.copy => BridgeBhpanMutationKind.copy,
+    BhpanMutationKind.recycle => BridgeBhpanMutationKind.recycle,
+    BhpanMutationKind.restore => BridgeBhpanMutationKind.restore,
+    BhpanMutationKind.deleteForever => BridgeBhpanMutationKind.deleteForever,
+    BhpanMutationKind.createShare => BridgeBhpanMutationKind.createShare,
+    BhpanMutationKind.updateShare => BridgeBhpanMutationKind.updateShare,
+    BhpanMutationKind.cancelShare => BridgeBhpanMutationKind.cancelShare,
+    BhpanMutationKind.uploadFast || BhpanMutationKind.upload =>
+      throw const BackendException(UbaaErrorCode.invalidInput),
+  },
   target: request.target,
   name: request.name,
   destination: request.destination,

@@ -210,6 +210,18 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
   SpocFilesService? get spocFiles => _delegate.spocFiles;
 
   @override
+  IhomeService? get ihome => _delegate.ihome;
+
+  @override
+  BhpanService? get bhpan => _delegate.bhpan;
+
+  @override
+  CloudPrintService? get cloudPrint => _delegate.cloudPrint;
+
+  @override
+  AgendaBackend? get agendaBackend => _delegate.agendaBackend;
+
+  @override
   Stream<AppBridgeEvent> subscribeEvents() {
     _delegateSub ??= _delegate.subscribeEvents().listen(
       _events.add,
@@ -268,9 +280,6 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
 
   @override
   Future<int> checkMutationSeq() => _delegate.checkMutationSeq();
-
-  @override
-  void cancelNetworkReads() => _delegate.cancelNetworkReads();
 
   @override
   Future<void> bindSharedAccount(
@@ -744,4 +753,52 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
     courseId: courseId,
     linked: linked,
   );
+
+  @override
+  Future<CacheUsageSummary> cacheUsage() => _delegate.cacheUsage();
+
+  @override
+  Future<CacheClearOutcome> clearBusinessCache() =>
+      _delegate.clearBusinessCache();
+
+  @override
+  Future<List<String>> readJudgeOverrides({required String term}) =>
+      _delegate.readJudgeOverrides(term: term);
+
+  @override
+  Future<GradeScoreBaseline?> readGradeScoreBaseline({required String term}) =>
+      _delegate.readGradeScoreBaseline(term: term);
+
+  @override
+  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
+    required GradeScoreBaseline latest,
+    GradeScoreBaseline? legacy,
+  }) => _delegate.updateGradeScoreBaseline(latest: latest, legacy: legacy);
+
+  @override
+  Future<CampusAccountSnapshot> readCachedCampusAccount() =>
+      _delegate.readCachedCampusAccount();
+
+  @override
+  Future<PortalIdentity> fetchPortalIdentity() =>
+      _delegate.fetchPortalIdentity();
+
+  @override
+  Future<NetworkUsage> fetchNetworkUsage() => _delegate.fetchNetworkUsage();
+
+  @override
+  Future<FinanceSnapshot?> readCachedFinance() => _delegate.readCachedFinance();
+
+  @override
+  Future<FinanceSnapshot> fetchFinanceIncomes() =>
+      _delegate.fetchFinanceIncomes();
+
+  @override
+  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
+      _delegate.fetchHealthCloudPage(year: year);
+
+  @override
+  Future<List<HomeTodo>?> projectHomeTodos({
+    required HomeTodoRequest request,
+  }) => _backend.projectHomeTodoList();
 }

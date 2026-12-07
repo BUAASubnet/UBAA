@@ -6,6 +6,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   late HostSessionBindings _bindings;
   late HostStores _stores;
   late GradeScoreStore _gradeScoreStore;
+  HostGradeScoreWatch? _gradeWatch;
   late final _preferences =
       widget.preferenceValues ??
       (_usesSyntheticBackend
@@ -97,14 +98,28 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       if (!_disposed && _session.phase.value == AppPhase.home) {
         _homeFrameReported = true;
         _widgets?.onHomeFrame();
+        _checkHomeGrades();
       }
     });
+  }
+
+  void _checkHomeGrades() {
+    if (_disposed ||
+        _readySession == null ||
+        _session.phase.value != AppPhase.home ||
+        _session.offline.value) {
+      return;
+    }
+    final home = _bindings.homeState.value;
+    if (!home.projected || home.busy) return;
+    unawaited(_gradeWatch?.check() ?? Future<void>.value());
   }
 
   void _syncLocalPreferences() {
     if (_session.phase.value != AppPhase.home) {
       if (_inHomePhase) {
         _inHomePhase = false;
+        _gradeWatch?.syncScope();
         _places.clear();
         _localData.unbindCampusPreference();
         _syncAccountScopeControls();
@@ -225,6 +240,15 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
             credentialVault: widget.credentialVault,
           );
     _bindings = HostSessionBindings(session: _session);
+    _gradeWatch = HostGradeScoreWatch(
+      session: _session,
+      store: _gradeScoreStore,
+      onCheckComplete: widget.onGradeCheckComplete,
+      onChanged: () {
+        if (mounted && _readySession != null) setState(() {});
+      },
+    );
+    _bindings.homeState.addListener(_checkHomeGrades);
     _session.phase.addListener(_syncLocalPreferences);
     _session.user.addListener(_syncLocalPreferences);
     _session.accountScope.addListener(_syncAccountScopeControls);
@@ -345,6 +369,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       localData: () => _localData,
       stores: () => _stores,
       savePlace: _places.save,
+      gradeWatch: () => _gradeWatch,
     );
     _widgets = ScheduleWidgetCoordinator(
       session: _session,
@@ -373,6 +398,9 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       super.dispose();
       return;
     }
+    _bindings.homeState.removeListener(_checkHomeGrades);
+    _gradeWatch?.dispose();
+    _features.dispose();
     _session.phase.removeListener(_syncLocalPreferences);
     _session.user.removeListener(_syncLocalPreferences);
     _session.accountScope.removeListener(_syncAccountScopeControls);

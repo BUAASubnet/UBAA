@@ -54,6 +54,7 @@ pub struct OfflineRepository {
     generation: Generation,
     shared_reads: shared_read::LocalReaders,
     pub(super) pending_accessed: HashMap<Vec<u8>, i64>,
+    memory_entries: HashMap<Vec<u8>, (CacheRecord, u64)>,
 }
 
 const MAX_PENDING_ACCESSED: usize = 256;
@@ -72,6 +73,7 @@ pub(crate) struct ReadBatch<'a> {
     account: &'a str,
     hits: Vec<(Vec<u8>, i64)>,
     corrupt_keys: Vec<Vec<u8>>,
+    memory_entries: &'a mut HashMap<Vec<u8>, (CacheRecord, u64)>,
 }
 
 impl ReadBatch<'_> {
@@ -82,6 +84,27 @@ impl ReadBatch<'_> {
     ) -> CacheResult<Option<CacheRecord>> {
         scope.validate()?;
         let key = self.crypto.index(&(self.account, &scope.query))?;
+        if crate::repository::BackingMode::for_cache_query(&scope.query)
+            == crate::repository::BackingMode::MemoryOnly
+        {
+            let Some((record, written_seq)) = self.memory_entries.get(&key).cloned() else {
+                return Ok(None);
+            };
+            if check_watermarks(
+                &self.tx,
+                self.crypto,
+                self.account,
+                &key,
+                &scope.query,
+                written_seq,
+            )
+            .is_err()
+            {
+                self.memory_entries.remove(&key);
+                return Ok(None);
+            }
+            return Ok(Some(record));
+        }
         let user_state = scope.query.is_user_state();
         let Some(body) = load_body_for(&self.tx, &key, user_state)? else {
             return Ok(None);
@@ -148,6 +171,7 @@ impl OfflineRepository {
             generation,
             shared_reads: shared_read::LocalReaders::default(),
             pending_accessed: HashMap::new(),
+            memory_entries: HashMap::new(),
         })
     }
 
@@ -334,6 +358,28 @@ impl OfflineRepository {
             &self.account,
             self.generation,
         )?)?;
+        if crate::repository::BackingMode::for_cache_query(&scope.query)
+            == crate::repository::BackingMode::MemoryOnly
+        {
+            let Some((record, written_seq)) = self.memory_entries.get(&key).cloned() else {
+                return Ok(None);
+            };
+            if check_watermarks(
+                &tx,
+                &self.crypto,
+                &self.account,
+                &key,
+                &scope.query,
+                written_seq,
+            )
+            .is_err()
+            {
+                drop(tx);
+                self.memory_entries.remove(&key);
+                return Ok(None);
+            }
+            return Ok(Some(record));
+        }
         let Some(body) = load_body_for(&tx, &key, user_state)? else {
             return Ok(None);
         };
@@ -384,6 +430,7 @@ impl OfflineRepository {
             account: &self.account,
             hits: Vec::new(),
             corrupt_keys: Vec::new(),
+            memory_entries: &mut self.memory_entries,
         };
         let outcome = f(&mut batch);
         let hits = std::mem::take(&mut batch.hits);
@@ -475,6 +522,33 @@ impl OfflineRepository {
             &scope.query,
             fence.started_seq,
         )?;
+
+        if crate::repository::BackingMode::for_cache_query(&scope.query)
+            == crate::repository::BackingMode::MemoryOnly
+        {
+            let previous = self
+                .memory_entries
+                .get(&key)
+                .map(|(record, _)| record.clone());
+            control.revision = control
+                .revision
+                .checked_add(1)
+                .ok_or(CacheError::Capacity)?;
+            save_control(&tx, &self.crypto, &self.account, &control)?;
+            let (record, outcome) = build_merged_record(
+                scope,
+                payload,
+                observation,
+                completeness,
+                failed_subscopes,
+                previous,
+                control.revision,
+            )?;
+            tx.commit().map_err(CacheError::from)?;
+            self.memory_entries
+                .insert(key, (record, control.mutation_seq));
+            return Ok(outcome);
+        }
 
         let user_state = scope.query.is_user_state();
         let previous = load_body_for(&tx, &key, user_state)?
@@ -601,6 +675,30 @@ impl OfflineRepository {
         if !payload.matches(&ticket.scope.query) {
             return Err(CacheError::InvalidInput);
         }
+        if crate::repository::BackingMode::for_cache_query(&ticket.scope.query)
+            == crate::repository::BackingMode::MemoryOnly
+        {
+            let control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
+            let previous = self
+                .memory_entries
+                .get(&key)
+                .map(|(record, _)| record.clone());
+            let (mut record, outcome) = build_merged_record(
+                &ticket.scope,
+                payload,
+                observation,
+                completeness,
+                Vec::new(),
+                previous,
+                ticket.revision,
+            )?;
+            record.revision = ticket.revision;
+            tx.commit().map_err(CacheError::from)?;
+            self.memory_entries
+                .insert(key, (record, control.mutation_seq));
+            self.shared_reads.mark_consumed(ticket.revision);
+            return Ok(outcome);
+        }
         let user_state = ticket.scope.query.is_user_state();
         let previous = load_body_for(&tx, &key, user_state)?
             .and_then(|body| self.crypto.open::<CacheRecord>(&body, &key).ok());
@@ -676,6 +774,17 @@ impl OfflineRepository {
             &key,
             self.generation,
         )?;
+        if crate::repository::BackingMode::for_cache_query(&ticket.scope.query)
+            == crate::repository::BackingMode::MemoryOnly
+        {
+            if let Some((record, _)) = self.memory_entries.get_mut(&key) {
+                record.last_attempt_at = now;
+                record.last_attempt_succeeded = false;
+            }
+            tx.commit().map_err(CacheError::from)?;
+            self.shared_reads.mark_consumed(ticket.revision);
+            return Ok(());
+        }
         let user_state = ticket.scope.query.is_user_state();
         if let Some(body) = load_body_for(&tx, &key, user_state)? {
             let mut record: CacheRecord = self.crypto.open(&body, &key)?;
@@ -740,6 +849,7 @@ impl OfflineRepository {
         save_control(&tx, &self.crypto, &self.account, &control)?;
         if clear {
             self.pending_accessed.clear();
+            self.memory_entries.clear();
             tx.execute("DELETE FROM entries", [])
                 .map_err(CacheError::from)?;
             tx.execute("DELETE FROM scope_watermarks", [])

@@ -1,30 +1,14 @@
 pub mod app_service;
+#[path = "client/cache.rs"]
+pub mod cache;
 pub mod client;
 pub mod command;
 #[path = "client/initialization.rs"]
 pub mod initialization;
 pub mod interactive_auth;
-pub mod judge_refresh;
-pub mod judge_scan;
-#[path = "client/network.rs"]
-pub mod network;
-pub mod offline;
-pub mod offline_academic;
-pub mod offline_bykc;
-pub mod offline_cgyy;
-pub mod offline_evaluation;
-pub mod offline_home;
-pub mod offline_libbook;
-pub mod offline_ygdk;
 pub mod read;
 pub mod simple;
 pub mod write;
-
-pub mod offline_profile;
-
-pub mod cache_management;
-
-pub mod schedule_import;
 
 pub mod sensitive;
 
@@ -39,7 +23,3 @@ pub mod bhpan;
 pub mod cloud_print;
 
 pub mod shared_account;
-
-#[cfg(test)]
-#[path = "client/lifecycle_tests.rs"]
-mod client_lifecycle_tests;

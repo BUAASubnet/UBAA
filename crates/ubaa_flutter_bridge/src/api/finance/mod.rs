@@ -1,10 +1,8 @@
 //! 财务收入和离线快照的类型化桥接。
 #![allow(clippy::missing_errors_doc)]
+use super::cache::{cache_error, local_task};
 use super::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, catch_panic, map_route,
-};
-use super::offline::{
-    BridgeCacheFailure, BridgeOfflineCache, cache_error, local_task, offline_read_error,
 };
 use ubaa_core::facade as core;
 #[derive(Clone)]
@@ -59,13 +57,6 @@ pub struct BridgeFinanceResult {
     pub data: BridgeFinanceIncomes,
     pub route: BridgeRouteDecision,
 }
-pub struct BridgeFinanceRefresh {
-    pub data: BridgeFinanceIncomes,
-    pub route: BridgeRouteDecision,
-    pub fetched_at: i64,
-    pub saved_for_offline: bool,
-    pub save_error: Option<BridgeCacheFailure>,
-}
 pub struct BridgeCachedFinance {
     pub data: BridgeFinanceIncomes,
     pub source_route: BridgeConnectionMode,
@@ -87,37 +78,12 @@ impl BridgeClient {
         })
         .await
     }
-    pub async fn finance_cached(
-        &self,
-        cache: &BridgeOfflineCache,
-    ) -> Result<BridgeFinanceRefresh, BridgeError> {
+
+    pub async fn read_finance_cached(&self) -> Result<Option<BridgeCachedFinance>, BridgeError> {
         let client = self.current_client()?;
-        catch_panic(async move {
-            let value = client
-                .refresh_cached_finance(&cache.cache)
-                .await
-                .map_err(offline_read_error)?;
-            client.persist_business_session(value.result.resolution.mode);
-            Ok(BridgeFinanceRefresh {
-                data: value.result.data.into(),
-                route: map_route(value.result.resolution),
-                fetched_at: value.result.fetched_at,
-                saved_for_offline: value.result.save_error.is_none() && value.publication.is_some(),
-                save_error: value.result.save_error.map(Into::into),
-            })
-        })
-        .await
-    }
-}
-impl BridgeOfflineCache {
-    pub async fn read_finance(
-        &self,
-        route: BridgeConnectionMode,
-    ) -> Result<Option<BridgeCachedFinance>, BridgeError> {
-        let cache = self.cache.clone();
         local_task(move || {
-            cache
-                .read_finance(route.into())
+            client
+                .read_cached_query(core::CacheQuery::FinanceIncomes)
                 .map_err(cache_error)?
                 .map(|v| {
                     let core::CachePayload::FinanceIncomes(data) = v.payload else {

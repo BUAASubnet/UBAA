@@ -103,4 +103,89 @@ void main() {
     expect(mapped.mutationSeq, 7);
     expect(mapped.accountEpoch, 3);
   });
+
+  test('_mapHomeTodoPreview 为 SPOC/希冀/评教生成可导航目标，并投影无 outcomeUnknown 的评教结果', () {
+    final snapshot = BridgeBootstrapSnapshot(
+      todaySchedule: const <BridgeTodayClass>[],
+      homeTodos: const <BridgeHomeTodoPreviewItem>[
+        BridgeHomeTodoPreviewItem(
+          id: 'spoc:assign-9',
+          title: 'SPOC实验',
+          completed: false,
+          source: BridgeHomeTodoSource.spoc,
+        ),
+        BridgeHomeTodoPreviewItem(
+          id: 'judge:course-1:assign-2',
+          title: '希冀作业',
+          completed: false,
+          source: BridgeHomeTodoSource.judge,
+        ),
+        BridgeHomeTodoPreviewItem(
+          id: 'eval:c-3',
+          title: '待评课程',
+          completed: false,
+          source: BridgeHomeTodoSource.evaluation,
+        ),
+        BridgeHomeTodoPreviewItem(
+          id: 'local-1',
+          title: '自建待办',
+          completed: false,
+          source: BridgeHomeTodoSource.user,
+        ),
+      ],
+      mutationSeq: BigInt.from(1),
+      accountEpoch: BigInt.from(1),
+    );
+    final mapped = mapBootstrapSnapshot(snapshot, accountId: 'acc-nav');
+    expect(mapped.homeTodos[0].navigation?.feature, FeatureId.spoc);
+    expect(
+      mapped.homeTodos[0].navigation?.query.view,
+      FeatureQueryView.spocDetail,
+    );
+    expect(mapped.homeTodos[0].navigation?.query.assignmentId, 'assign-9');
+
+    expect(mapped.homeTodos[1].navigation?.feature, FeatureId.judge);
+    expect(
+      mapped.homeTodos[1].navigation?.query.view,
+      FeatureQueryView.judgeDetail,
+    );
+    expect(mapped.homeTodos[1].navigation?.query.courseId, 'course-1');
+    expect(mapped.homeTodos[1].navigation?.query.assignmentId, 'assign-2');
+
+    expect(mapped.homeTodos[2].navigation?.feature, FeatureId.evaluation);
+    expect(
+      mapped.homeTodos[2].navigation?.query.view,
+      FeatureQueryView.evaluationPending,
+    );
+
+    expect(mapped.homeTodos[3].navigation, isNull);
+
+    final action = mapBridgeActionResult(
+      WriteOperation.evaluationSubmitCourses,
+      const BridgeActionResult(
+        success: true,
+        message: '完成',
+        evaluationResult: BridgeEvaluationBatchResult(
+          success: true,
+          items: [
+            BridgeEvaluationCourseResult(
+              target: BridgeEvaluationSubmitTarget(
+                rwid: 'r1',
+                wjid: 'w1',
+                kcdm: 'k1',
+              ),
+              courseName: '高等数学',
+              outcome: BridgeEvaluationCourseOutcome.success,
+              message: '成功',
+            ),
+          ],
+        ),
+      ),
+    );
+    expect(action.evaluationResult?.outcomeUnknown, isFalse);
+    expect(
+      action.evaluationResult?.items.single.outcome,
+      EvaluationCourseOutcome.success,
+    );
+  });
 }

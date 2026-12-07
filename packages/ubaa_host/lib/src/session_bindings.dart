@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -131,7 +133,7 @@ final class HostSessionBindings {
       FeatureId.schedule,
       _store.scheduleToday.value,
     );
-    final sources = <FeatureId, FeatureSnapshot>{
+    final rawSources = <FeatureId, FeatureSnapshot>{
       FeatureId.spoc: slotToFeatureSnapshot(
         FeatureId.spoc,
         _store.spocAssignments.value,
@@ -156,6 +158,14 @@ final class HostSessionBindings {
       FeatureId.exam: slotToFeatureSnapshot(FeatureId.exam, _store.exams.value),
     };
     final todosSlot = _store.homeTodos.value;
+    final sources = todosSlot.hasData
+        ? <FeatureId, FeatureSnapshot>{
+            for (final entry in rawSources.entries)
+              entry.key: entry.value.status == FeatureLoadStatus.idle
+                  ? entry.value.copyWith(status: FeatureLoadStatus.empty)
+                  : entry.value,
+          }
+        : rawSources;
     final projected =
         todosSlot.hasData ||
         todosSlot.issue != null ||
@@ -693,6 +703,32 @@ final class HostSessionBindings {
     forceRefresh: true,
   );
 
+  void onNeedCourseHub() {
+    if (_disposed) return;
+    final slot = _store.importedSchedule.value;
+    if (!slot.isBusy && (!slot.hasData || slot.stale)) {
+      unawaited(
+        _store.refreshCoreSlot(
+          CoreSlotId.importedSchedule,
+          userInitiated: false,
+        ),
+      );
+    }
+  }
+
+  void onLeaveCourseHub() {}
+
+  void notifyAgendaChanged() {
+    if (_disposed) return;
+    unawaited(
+      _store.refreshCoreSlot(
+        CoreSlotId.homeTodos,
+        userInitiated: false,
+        forceRefresh: true,
+      ),
+    );
+  }
+
   Future<List<LibraryLoan>> readLibraryLoans() async {
     const key = LibraryLoansKey();
     await _store.refreshDynamicSlot<List<LibraryLoan>>(
@@ -705,11 +741,8 @@ final class HostSessionBindings {
     return slot.data ?? const <LibraryLoan>[];
   }
 
-  Future<CacheClearOutcome> clearBusinessCache(String accountId) async {
-    _session.activeClient?.clearBusinessSessionCache();
-    _store.resetAll();
-    return const CacheClearOutcome(compacted: true);
-  }
+  Future<CacheClearOutcome> clearBusinessCache(String accountId) =>
+      _session.clearBusinessCache();
 
   void dispose() {
     if (_disposed) return;
@@ -735,45 +768,20 @@ final class _StoreCampusAccountService implements CampusAccountService {
 
   @override
   Future<CampusAccountSnapshot> cached() async {
-    final profile = _session.store.campusProfile.value;
-    final metrics = _session.store.campusMetrics.value;
-    return CampusAccountSnapshot(
-      identity: profile.data == null
-          ? null
-          : PortalIdentity(
-              identity:
-                  profile.data!.idCardTypeName ??
-                  profile.data!.displayName ??
-                  profile.data!.username,
-              department: profile.data!.department ?? '',
-              fetchedAt: profile.updatedAt ?? DateTime.now(),
-            ),
-      metrics: metrics.data,
-    );
+    try {
+      return await _session.readCachedCampusAccount();
+    } on BackendException catch (error) {
+      throw UbaaErrorMapper.fromException(error);
+    }
   }
 
   @override
   Future<PortalIdentity> identity() async {
-    await _session.store.refreshCoreSlot(
-      CoreSlotId.campusProfile,
-      userInitiated: true,
-      forceRefresh: true,
-    );
-    final slot = _session.store.campusProfile.value;
-    if (slot.issue != null) throw slot.issue!;
-    final user = slot.data;
-    if (user == null) {
-      throw const UiError(
-        code: UbaaErrorCode.upstreamUnavailable,
-        title: '资料暂不可用',
-        message: '未能取得校园资料',
-      );
+    try {
+      return await _session.fetchPortalIdentity();
+    } on BackendException catch (error) {
+      throw UbaaErrorMapper.fromException(error);
     }
-    return PortalIdentity(
-      identity: user.idCardTypeName ?? user.displayName ?? user.username,
-      department: user.department ?? '',
-      fetchedAt: slot.updatedAt ?? DateTime.now(),
-    );
   }
 
   @override
@@ -797,8 +805,11 @@ final class _StoreCampusAccountService implements CampusAccountService {
   }
 
   @override
-  Future<NetworkUsage> networkUsage() async => NetworkUsage(
-    products: const [],
-    fetchedAt: _session.store.campusMetrics.value.updatedAt ?? DateTime.now(),
-  );
+  Future<NetworkUsage> networkUsage() async {
+    try {
+      return await _session.fetchNetworkUsage();
+    } on BackendException catch (error) {
+      throw UbaaErrorMapper.fromException(error);
+    }
+  }
 }

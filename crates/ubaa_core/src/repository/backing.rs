@@ -17,28 +17,29 @@ impl BackingMode {
     #[must_use]
     pub(crate) const fn for_cache_query(query: &CacheQuery) -> Self {
         match query {
-            CacheQuery::ImportedSchedules
-            | CacheQuery::ScheduleImport { .. }
-            | CacheQuery::MaskedProfile
-            | CacheQuery::DisplayProfile
-            | CacheQuery::YgdkRecordsSelection
-            | CacheQuery::YgdkRecords { .. }
-            | CacheQuery::EvaluationCurrent
-            | CacheQuery::LibBookLibraries { .. }
+            CacheQuery::LibBookLibraries { .. }
             | CacheQuery::LibBookAreas { .. }
             | CacheQuery::LibBookAreaDetail { .. }
             | CacheQuery::LibBookSeats { .. }
             | CacheQuery::LibBookBookings { .. }
+            | CacheQuery::CgyyDay { .. }
+            | CacheQuery::Classrooms { .. }
+            | CacheQuery::BykcCourses { .. }
+            | CacheQuery::BykcDetail { .. }
+            | CacheQuery::YgdkRecordsSelection
+            | CacheQuery::YgdkRecords { .. } => Self::MemoryOnly,
+            CacheQuery::ImportedSchedules
+            | CacheQuery::ScheduleImport { .. }
+            | CacheQuery::MaskedProfile
+            | CacheQuery::DisplayProfile
+            | CacheQuery::EvaluationCurrent
             | CacheQuery::ScheduleToday { .. }
             | CacheQuery::ScheduleWeek { .. }
             | CacheQuery::CgyySites
             | CacheQuery::CgyyPurposes
-            | CacheQuery::CgyyDay { .. }
             | CacheQuery::CgyyOrders { .. }
             | CacheQuery::CgyyDetail { .. }
             | CacheQuery::BykcProfile
-            | CacheQuery::BykcCourses { .. }
-            | CacheQuery::BykcDetail { .. }
             | CacheQuery::BykcChosen
             | CacheQuery::BykcStatistics
             | CacheQuery::ScheduleTerms
@@ -49,7 +50,6 @@ impl BackingMode {
             | CacheQuery::GradesOverview
             | CacheQuery::GradeScoreBaseline { .. }
             | CacheQuery::JudgeLinkOverrides { .. }
-            | CacheQuery::Classrooms { .. }
             | CacheQuery::SigninToday { .. }
             | CacheQuery::SpocSelection
             | CacheQuery::SpocTerm { .. }

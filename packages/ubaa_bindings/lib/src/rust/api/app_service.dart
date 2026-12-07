@@ -5,8 +5,8 @@
 
 import '../frb_generated.dart';
 import 'app_service/models.dart';
+import 'cache.dart';
 import 'client.dart';
-import 'offline.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'shared_account.dart';
 

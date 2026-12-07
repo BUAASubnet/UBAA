@@ -202,4 +202,82 @@ void main() {
       expect(client.fetchedDynamicSlots, contains(weeksKey));
     },
   );
+
+  test(
+    '空待办 BootstrapSnapshot 启动重验后 3 分钟内前台恢复不触发冗余刷新，且刷新后重算 homeTodos',
+    () async {
+      var clock = DateTime.utc(2026, 9, 21, 8, 0);
+      final client = FakeBridgeSessionClient(accountId: 'todo-user');
+      client.onProjectHomeTodos = (req) async {
+        final hasSpoc =
+            req.snapshots[FeatureId.spoc]?.details.isNotEmpty == true;
+        if (!hasSpoc) return const <HomeTodo>[];
+        return <HomeTodo>[
+          HomeTodo(
+            id: 'spoc:recomputed',
+            feature: FeatureId.spoc,
+            title: '刷新后待办',
+            subtitle: 'SPOC',
+            statusLabel: '未提交',
+            timeLabel: '今天 23:59 截止',
+            sortTime: clock,
+          ),
+        ];
+      };
+      final store = ResourceStore(client: client, now: () => clock);
+      addTearDown(store.dispose);
+
+      void noop() {}
+      store.homeTodos.addListener(noop);
+      store.scheduleToday.addListener(noop);
+      store.scheduleWeeks.addListener(noop);
+      store.bykcChosen.addListener(noop);
+      store.cgyyOrders.addListener(noop);
+      store.exams.addListener(noop);
+      addTearDown(() {
+        store.homeTodos.removeListener(noop);
+        store.scheduleToday.removeListener(noop);
+        store.scheduleWeeks.removeListener(noop);
+        store.bykcChosen.removeListener(noop);
+        store.cgyyOrders.removeListener(noop);
+        store.exams.removeListener(noop);
+      });
+
+      store.seedFromBootstrap(
+        sampleBootstrapData(
+          accountId: 'todo-user',
+          fetchedAt: clock,
+          homeTodos: const <HomeTodo>[],
+        ),
+      );
+      await store.revalidateHomeOnStartup();
+      expect(store.homeTodos.value.data, isEmpty);
+      expect(store.homeTodos.value.stale, isFalse);
+
+      client.fetchedCoreSlots.clear();
+      clock = clock.add(const Duration(minutes: 1));
+      await store.revalidateStaleVisible();
+      expect(client.fetchedCoreSlots, isEmpty);
+
+      // 当 SPOC 更新并刷新 homeTodos 时，recompute 生成最新待办并保留 importedSchedule 于清理后
+      client.remoteCoreData[CoreSlotId.spocAssignments] =
+          const FeatureResult.success(
+            summary: '1项',
+            details: <FeatureDetail>[FeatureDetail(title: '新作业')],
+          );
+      await store.refreshCoreSlot(CoreSlotId.homeTodos, forceRefresh: true);
+      expect(store.homeTodos.value.data?.single.id, 'spoc:recomputed');
+
+      store.importedSchedule.seed(const <CourseHubWeek>[
+        CourseHubWeek(
+          startDate: '2026-09-01',
+          endDate: '2026-09-07',
+          slots: [],
+        ),
+      ], updatedAt: clock);
+      store.clearBusinessSlots();
+      expect(store.homeTodos.value.data, isNull);
+      expect(store.importedSchedule.value.data, hasLength(1));
+    },
+  );
 }

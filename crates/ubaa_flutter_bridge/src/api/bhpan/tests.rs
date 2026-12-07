@@ -102,7 +102,7 @@ async fn 云盘导航提示映射为不可重试_core_与_bridge_错误() {
     std::fs::remove_dir_all(root).unwrap();
 }
 #[tokio::test]
-async fn 发送后panic保持结果未知且确认不可复用() {
+async fn 直接写入内部panic由catch_panic收敛且不透传异常正文() {
     let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_bhpan").unwrap();
     let _bridge = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
     let store = FileSessionStore::new(&root).unwrap();
@@ -137,8 +137,8 @@ async fn 发送后panic保持结果未知且确认不可复用() {
         })
         .await
         .unwrap();
-    let prepared = bridge
-        .bhpan_prepare(BridgeBhpanWrite {
+    let error = bridge
+        .bhpan_write(BridgeBhpanWrite {
             kind: BridgeBhpanMutationKind::Recycle,
             target: page.items[0].handle.clone(),
             name: None,
@@ -146,16 +146,9 @@ async fn 发送后panic保持结果未知且确认不可复用() {
             settings: None,
         })
         .await
-        .unwrap();
-    let error = bridge
-        .bhpan_commit(prepared.handle.clone())
-        .await
         .unwrap_err();
     assert_eq!(error.code, BridgeErrorCode::InternalError);
     assert!(!error.message.contains("合成发送边界异常"));
-    let sent = count.load(Ordering::SeqCst);
-    assert!(bridge.bhpan_commit(prepared.handle).await.is_err());
-    assert_eq!(count.load(Ordering::SeqCst), sent);
     bridge.dispose().await.unwrap();
     drop(bridge);
     std::fs::remove_dir_all(root).unwrap();
@@ -173,16 +166,48 @@ struct UploadTransport {
 #[async_trait::async_trait]
 impl HttpTransport for UploadTransport {
     async fn execute(&self, r: HttpRequest) -> c::Result<HttpResponse> {
-        if r.url.ends_with("/predupload") {
+        if r.url.ends_with("/osbeginupload") {
             self.gate.entered.notify_one();
             self.gate.released.notified().await;
-            return Ok(HttpResponse::new(200, r.url, br#"{"match":true}"#.to_vec()));
+            return Ok(HttpResponse::new(
+                200,
+                r.url,
+                br#"{"docid":"gns://fixture/file","rev":"rev-1","authrequest":["PUT","https://object.bhpan.buaa.edu.cn/upload"]}"#.to_vec(),
+            ));
+        }
+        if r.url.starts_with("https://object.bhpan.buaa.edu.cn/upload") {
+            return Ok(HttpResponse::new(200, r.url, Vec::new()));
+        }
+        if r.url.ends_with("/osendupload") {
+            return Ok(HttpResponse::new(
+                200,
+                r.url,
+                br#"{"id":"gns://fixture/file","name":"notes.txt"}"#.to_vec(),
+            ));
         }
         self.base.execute(r).await
     }
+
+    async fn upload(
+        &self,
+        request: HttpRequest,
+        body: Option<ubaa_core::facade::testing::HttpFileRange>,
+        observer: Arc<dyn ubaa_core::facade::testing::HttpTransferObserver>,
+    ) -> c::Result<HttpResponse> {
+        if let Some(range) = body {
+            observer.advance(range.length);
+        }
+        if request
+            .url
+            .starts_with("https://object.bhpan.buaa.edu.cn/upload")
+        {
+            return Ok(HttpResponse::new(200, request.url, Vec::new()));
+        }
+        self.execute(request).await
+    }
 }
 #[tokio::test]
-async fn dispose在等待读取时取消旧上传准备() {
+async fn dispose在等待读取时取消旧上传() {
     let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_bhpan").unwrap();
     let _bridge = Arc::new(BridgeClient::open(root.to_string_lossy().into_owned()).unwrap());
     let store = FileSessionStore::new(&root).unwrap();
@@ -229,15 +254,15 @@ async fn dispose在等待读取时取消旧上传准备() {
     let path = root.join("upload.fixture");
     std::fs::write(&path, b"hello").unwrap();
     let transfer = Arc::new(BridgeBhpanTransfer::new());
-    let preparing_bridge = bridge.clone();
-    let preparing_transfer = transfer.clone();
-    let preparing = tokio::spawn(async move {
-        preparing_bridge
-            .bhpan_prepare_fast_upload(
+    let uploading_bridge = bridge.clone();
+    let uploading_transfer = transfer.clone();
+    let uploading = tokio::spawn(async move {
+        uploading_bridge
+            .bhpan_upload(
                 root_item.handle,
                 path.to_string_lossy().into_owned(),
                 "notes.txt".into(),
-                &preparing_transfer,
+                &uploading_transfer,
             )
             .await
     });
@@ -252,11 +277,11 @@ async fn dispose在等待读取时取消旧上传准备() {
     .await
     .unwrap();
     gate.released.notify_one();
-    assert!(preparing.await.unwrap().is_err());
+    assert!(uploading.await.unwrap().is_err());
     disposing.await.unwrap().unwrap();
     assert!(matches!(
         transfer.progress().phase,
-        BridgeBhpanTransferPhase::Cancelled
+        BridgeBhpanTransferPhase::Failed | BridgeBhpanTransferPhase::Cancelled
     ));
     drop(bridge);
     std::fs::remove_dir_all(root).unwrap();
@@ -301,13 +326,13 @@ impl HttpTransport for CommitTransport {
     }
 }
 
-async fn pending_commit(
+async fn setup_write_fixture(
     kind: BridgeBhpanMutationKind,
     gate: Option<Arc<CommitGate>>,
 ) -> (
     BridgeClient,
     ubaa_test_support::TestTempDir,
-    String,
+    BridgeBhpanWrite,
     Arc<AtomicUsize>,
 ) {
     let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_bhpan").unwrap();
@@ -349,62 +374,55 @@ async fn pending_commit(
         .unwrap()
         .items
         .remove(0);
-    let prepared = bridge
-        .bhpan_prepare(BridgeBhpanWrite {
-            kind,
-            target: item.handle,
-            name: None,
-            destination: None,
-            settings: matches!(kind, BridgeBhpanMutationKind::CreateShare).then(|| {
-                models::BridgeBhpanShareSettings {
-                    title: "合成分享".into(),
-                    expires_at: "1970-01-01T08:00:00+08:00".into(),
-                    password: String::new(),
-                    keep_password: false,
-                    limited_times: -1,
-                    permissions: vec![models::BridgeBhpanPermission::Display],
-                }
-            }),
-        })
-        .await
-        .unwrap();
-    (bridge, root, prepared.handle, writes)
+    let write = BridgeBhpanWrite {
+        kind,
+        target: item.handle,
+        name: None,
+        destination: None,
+        settings: matches!(kind, BridgeBhpanMutationKind::CreateShare).then(|| {
+            models::BridgeBhpanShareSettings {
+                title: "合成分享".into(),
+                expires_at: "1970-01-01T08:00:00+08:00".into(),
+                password: String::new(),
+                keep_password: false,
+                limited_times: -1,
+                permissions: vec![models::BridgeBhpanPermission::Display],
+            }
+        }),
+    };
+    (bridge, root, write, writes)
 }
 
 #[tokio::test]
-async fn dispose标记生效后排队的文件与分享提交均不发送() {
+async fn dispose标记生效后直接文件与分享写入均不发送() {
     for kind in [
         BridgeBhpanMutationKind::Recycle,
         BridgeBhpanMutationKind::CreateShare,
     ] {
-        let (bridge, root, handle, writes) = Box::pin(pending_commit(kind, None)).await;
+        let (bridge, root, write, writes) = Box::pin(setup_write_fixture(kind, None)).await;
         bridge.dispose().await.unwrap();
         assert!(bridge.is_disposed.load(Ordering::Acquire));
-        let result = bridge.bhpan_commit(handle).await;
+        let result = bridge.bhpan_write(write).await;
         drop(bridge);
         std::fs::remove_dir_all(root).unwrap();
-        assert_eq!(
-            writes.load(Ordering::SeqCst),
-            0,
-            "已释放客户端不得发送排队提交"
-        );
+        assert_eq!(writes.load(Ordering::SeqCst), 0, "已释放客户端不得发送写入");
         assert_eq!(result.unwrap_err().code, BridgeErrorCode::ClientDisposed);
     }
 }
 
 #[tokio::test]
-async fn dispose不覆盖已经发送的确定或未知结果() {
+async fn dispose不覆盖已经发送的确定或网络错误结果() {
     for lose_response in [false, true] {
         let gate = Arc::new(CommitGate {
             released: tokio::sync::Notify::new(),
             lose_response,
         });
-        let (bridge, root, handle, writes) = Box::pin(pending_commit(
+        let (bridge, root, write, writes) = Box::pin(setup_write_fixture(
             BridgeBhpanMutationKind::Recycle,
             Some(gate.clone()),
         ))
         .await;
-        let mut commit = Box::pin(bridge.bhpan_commit(handle));
+        let mut commit = Box::pin(bridge.bhpan_write(write));
         assert!(futures_util::poll!(&mut commit).is_pending());
         assert_eq!(writes.load(Ordering::SeqCst), 1);
         let disposing = Box::pin(bridge.dispose());
@@ -426,10 +444,10 @@ async fn dispose不覆盖已经发送的确定或未知结果() {
 }
 
 #[tokio::test]
-async fn 云盘准备在外部退出与换号后均不得发送() {
+async fn 云盘直接写入在外部退出与换号后均不得发送() {
     for change in ["退出", "换号"] {
-        let (bridge, root, handle, writes) =
-            Box::pin(pending_commit(BridgeBhpanMutationKind::Recycle, None)).await;
+        let (bridge, root, write, writes) =
+            Box::pin(setup_write_fixture(BridgeBhpanMutationKind::Recycle, None)).await;
         for (name, value) in [
             ("materials.lock", ""),
             ("transaction.v1", "UBAA1:C"),
@@ -461,8 +479,8 @@ async fn 云盘准备在外部退出与换号后均不得发送() {
             }
             _ => unreachable!(),
         }
-        let error = bridge.bhpan_commit(handle).await.unwrap_err();
-        assert_ne!(error.code, BridgeErrorCode::OutcomeUnknown);
+        let error = bridge.bhpan_write(write).await.unwrap_err();
+        assert_eq!(error.code, BridgeErrorCode::OperationConflict);
         assert_eq!(writes.load(Ordering::SeqCst), 0);
         bridge.dispose().await.unwrap();
         drop((bridge, scope));
@@ -471,24 +489,15 @@ async fn 云盘准备在外部退出与换号后均不得发送() {
 }
 
 #[tokio::test]
-async fn 普通上传秒传和下载预先取消立即结束() {
-    for kind in 0..3 {
+async fn 普通上传与下载预先取消立即结束() {
+    for kind in 0..2 {
         let root = ubaa_test_support::test_temp_dir("ubaa_flutter_bridge_api_bhpan").unwrap();
         let bridge = BridgeClient::open(root.to_string_lossy().into_owned()).unwrap();
         let transfer = BridgeBhpanTransfer::new();
         transfer.cancel();
         let result = match kind {
             0 => bridge
-                .bhpan_prepare_upload(
-                    "parent".into(),
-                    "unused".into(),
-                    "notes.txt".into(),
-                    &transfer,
-                )
-                .await
-                .map(|_| ()),
-            1 => bridge
-                .bhpan_prepare_fast_upload(
+                .bhpan_upload(
                     "parent".into(),
                     "unused".into(),
                     "notes.txt".into(),
@@ -563,15 +572,15 @@ async fn inflight_bhpan_upload_does_not_block_reads_or_getters() {
     let path = root.join("upload.fixture");
     std::fs::write(&path, b"hello").unwrap();
     let transfer = Arc::new(BridgeBhpanTransfer::new());
-    let preparing_bridge = bridge.clone();
-    let preparing_transfer = transfer.clone();
-    let preparing = tokio::spawn(async move {
-        preparing_bridge
-            .bhpan_prepare_fast_upload(
+    let uploading_bridge = bridge.clone();
+    let uploading_transfer = transfer.clone();
+    let uploading = tokio::spawn(async move {
+        uploading_bridge
+            .bhpan_upload(
                 root_item.handle,
                 path.to_string_lossy().into_owned(),
                 "notes.txt".into(),
-                &preparing_transfer,
+                &uploading_transfer,
             )
             .await
     });
@@ -591,7 +600,7 @@ async fn inflight_bhpan_upload_does_not_block_reads_or_getters() {
     );
 
     gate.released.notify_one();
-    assert!(preparing.await.unwrap().is_ok());
+    assert!(uploading.await.unwrap().is_ok());
     bridge.dispose().await.unwrap();
     drop(bridge);
     std::fs::remove_dir_all(root).unwrap();

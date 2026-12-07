@@ -28,7 +28,7 @@ const TEST_CONSTRUCTORS: [(&str, &str); 6] = [
     ("src/facade/client/ibuaa.rs", "with_ibuaa_transport"),
 ];
 
-const FEATURE_TEST_TARGETS: [(&str, &str); 16] = [
+const FEATURE_TEST_TARGETS: [(&str, &str); 17] = [
     ("bykc", "tests/bykc.rs"),
     ("cgyy", "tests/cgyy/main.rs"),
     ("config_security", "tests/config_security.rs"),
@@ -39,6 +39,7 @@ const FEATURE_TEST_TARGETS: [(&str, &str); 16] = [
     ("ibuaa_auth", "tests/ibuaa_auth.rs"),
     ("interactive_auth", "tests/interactive_auth.rs"),
     ("libbook", "tests/libbook.rs"),
+    ("m1_challenger_probes", "tests/m1_challenger_probes.rs"),
     ("m1_network_v2", "tests/m1_network_v2.rs"),
     ("route_matrix", "tests/route_matrix.rs"),
     ("route_policy", "tests/route_policy.rs"),

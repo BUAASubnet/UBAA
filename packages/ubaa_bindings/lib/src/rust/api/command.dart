@@ -6,13 +6,13 @@
 import '../frb_generated.dart';
 import 'agenda.dart';
 import 'agenda/models.dart';
+import 'cache.dart';
 import 'client.dart';
 import 'command/output.dart';
-import 'offline.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'shared_account.dart';
 
-// These functions are ignored because they are not marked as `pub`: `execute_agenda_scoped`, `execute_command_scoped`, `failure_error`, `lock_unpoisoned`, `open_command_offline_cache`, `read_unpoisoned`, `result`, `set_error`, `stopped`, `verify_identity`, `write_unpoisoned`
+// These functions are ignored because they are not marked as `pub`: `execute_command_scoped`, `failure_error`, `lock_unpoisoned`, `read_unpoisoned`, `result`, `set_error`, `stopped`, `verify_identity`, `write_unpoisoned`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Body`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
@@ -27,12 +27,13 @@ abstract class BridgeCommand implements RustOpaqueInterface {
 
   Future<BridgeCommandResult?> earlyResult();
 
-  /// 本机命令独立于学校客户端，使用同账号的现有日程与可选加密缓存。
+  /// 本机命令独立于学校客户端，使用同账号的现有日程与已绑定的账号缓存。
   /// # Errors
   /// 计划已消费、句柄不可用或执行任务失败时返回错误。
   Future<BridgeCommandResult> executeAgenda({
     required BridgeAgendaStore agenda,
     required BridgeSharedAccount scope,
+    BridgeClient? client,
   });
 
   /// 复用 GUI 的 Core 同步服务，作业内不进入会话恢复重跑器。
@@ -43,17 +44,6 @@ abstract class BridgeCommand implements RustOpaqueInterface {
     required BridgeAgendaStore agenda,
     required BridgeSharedAccount scope,
     required String configDir,
-  });
-
-  /// # Errors
-  /// 计划已消费、缓存密钥非法或日程句柄不可用时返回错误。
-  Future<BridgeCommandResult> executeCachedAgenda({
-    required BridgeAgendaStore agenda,
-    required BridgeSharedAccount scope,
-    required String configDir,
-    required String accountId,
-    required String expectedIdentity,
-    required List<int> cacheKey,
   });
 
   Future<BridgeCommandResult> fail({required bool authentication});

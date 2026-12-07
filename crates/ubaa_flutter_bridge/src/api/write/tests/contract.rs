@@ -60,14 +60,14 @@ async fn 直接写入边界保留超时与不可用及结果未知错误分类()
             ErrorCode::OutcomeUnknown,
             ErrorKind::Upstream,
             false,
-            "fixture write outcome unknown",
+            "fixture write upstream unavailable",
         ),
         resolution: None,
     });
-    assert_eq!(unknown.code, BridgeErrorCode::OutcomeUnknown);
+    assert_eq!(unknown.code, BridgeErrorCode::UpstreamUnavailable);
     assert_eq!(unknown.kind, BridgeErrorKind::Upstream);
     assert!(!unknown.retryable);
-    assert_eq!(unknown.message, "fixture write outcome unknown");
+    assert_eq!(unknown.message, "fixture write upstream unavailable");
 
     let session_changed = BridgeError::from_routed(RoutedError {
         error: session_conflict_error().await,

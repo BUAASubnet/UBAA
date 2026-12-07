@@ -1,8 +1,8 @@
 //! 平台安全索引捕获的撤销版本，不含凭据或学校身份。
 use super::{
     agenda::BridgeAgendaStore,
+    cache::{cache_error, local_task},
     client::{BridgeClient, BridgeError, catch_panic, disposed_error},
-    offline::BridgeOfflineCache,
 };
 use std::path::Path;
 use ubaa_core::facade as core;
@@ -59,7 +59,7 @@ impl BridgeClient {
         if self.is_disposed.load(SeqCst) {
             return Err(disposed_error());
         }
-        let invalid = || super::offline::cache_error(core::CacheError::InvalidInput);
+        let invalid = || cache_error(core::CacheError::InvalidInput);
         let key = key.map_err(|_| invalid())?;
         if account_id.is_some() != key.is_some()
             || account_id.as_ref().is_some_and(|id| id.trim().is_empty())
@@ -271,83 +271,54 @@ impl BridgeAgendaStore {
         }
     }
 }
-impl BridgeOfflineCache {
-    /// 仅释放本进程仓库，等待已交付事务收尾，不停用共享库。
+impl BridgeClient {
+    /// 在绑定共享账号代次的核对下激活并绑定当前客户端账号库（仅受限共享账号流程使用）。
     ///
     /// # Errors
-    /// 身份版本已撤销、输入非法或本地存储不可用时返回稳定错误。
-    pub async fn close(&self) -> Result<(), BridgeError> {
-        let cache = self.cache.clone();
-        super::offline::local_task(move || cache.close().map_err(super::offline::cache_error)).await
-    }
-
-    ///
-    /// # Errors
-    /// 身份版本已撤销、输入非法或本地存储不可用时返回稳定错误。
-    pub async fn open_shared(
-        config_dir: String,
+    /// 身份版本已撤销、密钥非法或本地存储不可用时返回稳定错误。
+    pub async fn activate_account_shared(
+        &self,
         account_id: String,
         expected_identity: String,
-        mut key: Vec<u8>,
+        mut cache_key: Vec<u8>,
         scope: &BridgeSharedAccount,
-    ) -> Result<Self, BridgeError> {
-        let guard = scope.guard.clone();
-        super::offline::local_task(move || {
-            let bytes = <[u8; 32]>::try_from(key.as_slice());
-            key.fill(0);
-            let bytes =
-                bytes.map_err(|_| super::offline::cache_error(core::CacheError::InvalidInput))?;
-            core::OfflineCache::open_shared(
-                Path::new(&config_dir),
-                &account_id,
-                &expected_identity,
-                core::CacheKey::new(bytes),
-                core::CacheLimits::default(),
-                guard,
-            )
-            .map(|cache| Self { cache })
-            .map_err(super::offline::cache_error)
-        })
-        .await
-    }
-    ///
-    /// # Errors
-    /// 身份版本已撤销、输入非法或本地存储不可用时返回稳定错误。
-    pub async fn clear_or_rebuild_shared(
-        config_dir: String,
-        account_id: String,
-        expected_identity: String,
-        mut key: Vec<u8>,
-        scope: &BridgeSharedAccount,
-    ) -> Result<super::cache_management::BridgeCacheRecovery, BridgeError> {
-        let guard = scope.guard.clone();
-        super::offline::local_task(move || {
-            let bytes = <[u8; 32]>::try_from(key.as_slice());
-            key.fill(0);
-            let bytes =
-                bytes.map_err(|_| super::offline::cache_error(core::CacheError::InvalidInput))?;
-            let (cache, report) = core::OfflineCache::clear_or_rebuild_shared(
-                Path::new(&config_dir),
-                &account_id,
-                &expected_identity,
-                core::CacheKey::new(bytes),
-                core::CacheLimits::default(),
-                guard,
-            )
-            .map_err(super::offline::cache_error)?;
-            Ok(super::cache_management::BridgeCacheRecovery {
-                cache: cache.map(|cache| Self { cache }),
-                report: super::cache_management::map_report(&report),
-            })
-        })
-        .await
-    }
-
-    #[must_use]
-    pub fn with_shared_account(&self, scope: &BridgeSharedAccount) -> Self {
-        Self {
-            cache: self.cache.clone().with_shared_account(scope.guard.clone()),
+    ) -> Result<(), BridgeError> {
+        let bytes = <[u8; 32]>::try_from(cache_key.as_slice());
+        cache_key.fill(0);
+        let bytes = bytes.map_err(|_| cache_error(core::CacheError::InvalidInput))?;
+        let trimmed_identity = expected_identity.trim().to_owned();
+        if trimmed_identity.is_empty() || trimmed_identity.len() > 128 {
+            return Err(cache_error(core::CacheError::InvalidInput));
         }
+        let client = self.current_client()?;
+        let guard = scope.guard.clone();
+        let config_dir = self.config_dir.clone();
+        let local_cache_slot = std::sync::Arc::clone(&self.local_cache);
+        let expected_slot = std::sync::Arc::clone(&self.expected_identity);
+        local_task(move || {
+            let cache = core::OfflineCache::open_shared(
+                &config_dir,
+                &account_id,
+                &trimmed_identity,
+                core::CacheKey::new(bytes),
+                core::CacheLimits::default(),
+                guard,
+            )
+            .map_err(cache_error)?;
+            client.bind_offline_cache(&cache).map_err(cache_error)?;
+            let previous = local_cache_slot
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .replace(cache);
+            if let Some(prev) = previous {
+                let _ = prev.close();
+            }
+            *expected_slot
+                .write()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(trimmed_identity);
+            Ok(())
+        })
+        .await
     }
 }
 

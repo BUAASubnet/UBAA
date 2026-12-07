@@ -225,16 +225,16 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
     );
     let original = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
     bridge.bind_shared_account(&original, None).unwrap();
-    let cache = BridgeOfflineCache::open_shared(
-        root.to_string_lossy().into(),
-        "0123456789abcdef0123456789abcdef".into(),
-        "synthetic-user".into(),
-        vec![7; 32],
-        &original,
-    )
-    .await
-    .unwrap();
-    assert_eq!(cache.usage().await.unwrap().entry_count, 0);
+    bridge
+        .activate_account_shared(
+            "0123456789abcdef0123456789abcdef".into(),
+            "synthetic-user".into(),
+            vec![7; 32],
+            &original,
+        )
+        .await
+        .unwrap();
+    assert_eq!(bridge.cache_usage().await.unwrap().entry_count, 0);
     advance(&root);
     let revoked = BridgeSharedAccount::capture(root.to_string_lossy().into(), 2, false).unwrap();
     bridge.logout_with_shared_account(&revoked).await.unwrap();
@@ -254,7 +254,7 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
     let before = direct.requests().unwrap().len();
     assert!(bridge.bykc_chosen_courses().await.is_err());
     assert_eq!(direct.requests().unwrap().len(), before);
-    assert!(cache.usage().await.is_err());
+    assert!(bridge.cache_usage().await.is_err());
     // 受限 RPC 结束后，普通客户端仍持旧票据，不能重新打开实际缓存。
     let restored = BridgeSharedAccount {
         guard: bridge
@@ -264,18 +264,16 @@ async fn 条件退出只在指定操作使用撤销票据并恢复旧归属() {
             .unwrap(),
     };
     assert!(
-        BridgeOfflineCache::open_shared(
-            root.to_string_lossy().into(),
-            "0123456789abcdef0123456789abcdef".into(),
-            "synthetic-user".into(),
-            vec![7; 32],
-            &restored,
-        )
-        .await
-        .is_err()
+        bridge
+            .activate_account_shared(
+                "0123456789abcdef0123456789abcdef".into(),
+                "synthetic-user".into(),
+                vec![7; 32],
+                &restored,
+            )
+            .await
+            .is_err()
     );
-    cache.close().await.unwrap();
-    drop(cache);
     bridge.dispose().await.unwrap();
     drop(bridge);
     std::fs::remove_dir_all(root).unwrap();
@@ -297,16 +295,16 @@ async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
     );
     let original = BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
     bridge.bind_shared_account(&original, None).unwrap();
-    let cache = BridgeOfflineCache::open_shared(
-        root.to_string_lossy().into(),
-        "0123456789abcdef0123456789abcdef".into(),
-        "synthetic-user".into(),
-        vec![7; 32],
-        &original,
-    )
-    .await
-    .unwrap();
-    assert_eq!(cache.usage().await.unwrap().entry_count, 0);
+    bridge
+        .activate_account_shared(
+            "0123456789abcdef0123456789abcdef".into(),
+            "synthetic-user".into(),
+            vec![7; 32],
+            &original,
+        )
+        .await
+        .unwrap();
+    assert_eq!(bridge.cache_usage().await.unwrap().entry_count, 0);
     advance(&root);
     let revoked = BridgeSharedAccount::capture(root.to_string_lossy().into(), 2, false).unwrap();
     let worker = bridge.clone();
@@ -323,7 +321,7 @@ async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
             .check()
             .is_err()
     );
-    assert!(cache.usage().await.is_err());
+    assert!(bridge.cache_usage().await.is_err());
     // 受限 RPC 结束后，普通客户端仍持旧票据，不能重新打开实际缓存。
     let restored = BridgeSharedAccount {
         guard: bridge
@@ -333,18 +331,16 @@ async fn 退出_future取消也恢复旧归属不遗留活动清理许可() {
             .unwrap(),
     };
     assert!(
-        BridgeOfflineCache::open_shared(
-            root.to_string_lossy().into(),
-            "0123456789abcdef0123456789abcdef".into(),
-            "synthetic-user".into(),
-            vec![7; 32],
-            &restored,
-        )
-        .await
-        .is_err()
+        bridge
+            .activate_account_shared(
+                "0123456789abcdef0123456789abcdef".into(),
+                "synthetic-user".into(),
+                vec![7; 32],
+                &restored,
+            )
+            .await
+            .is_err()
     );
-    cache.close().await.unwrap();
-    drop(cache);
     bridge.dispose().await.unwrap();
     drop(bridge);
     std::fs::remove_dir_all(root).unwrap();
@@ -388,15 +384,15 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
         let original =
             BridgeSharedAccount::capture(root.to_string_lossy().into(), 1, true).unwrap();
         bridge.bind_shared_account(&original, None).unwrap();
-        let cache = BridgeOfflineCache::open_shared(
-            root.to_string_lossy().into(),
-            "0123456789abcdef0123456789abcdef".into(),
-            "synthetic-user".into(),
-            vec![7; 32],
-            &original,
-        )
-        .await
-        .unwrap();
+        bridge
+            .activate_account_shared(
+                "0123456789abcdef0123456789abcdef".into(),
+                "synthetic-user".into(),
+                vec![7; 32],
+                &original,
+            )
+            .await
+            .unwrap();
         advance(&root);
         let revoked =
             BridgeSharedAccount::capture(root.to_string_lossy().into(), 2, false).unwrap();
@@ -410,20 +406,18 @@ async fn 退出传输错误或panic后恢复旧归属且旧缓存仍被拒绝() 
                 .unwrap(),
         };
         assert!(restored.guard.check().is_err());
-        assert!(cache.usage().await.is_err());
+        assert!(bridge.cache_usage().await.is_err());
         assert!(
-            BridgeOfflineCache::open_shared(
-                root.to_string_lossy().into(),
-                "0123456789abcdef0123456789abcdef".into(),
-                "synthetic-user".into(),
-                vec![7; 32],
-                &restored
-            )
-            .await
-            .is_err()
+            bridge
+                .activate_account_shared(
+                    "0123456789abcdef0123456789abcdef".into(),
+                    "synthetic-user".into(),
+                    vec![7; 32],
+                    &restored
+                )
+                .await
+                .is_err()
         );
-        cache.close().await.unwrap();
-        drop(cache);
         bridge.dispose().await.unwrap();
         drop(bridge);
         std::fs::remove_dir_all(root).unwrap();

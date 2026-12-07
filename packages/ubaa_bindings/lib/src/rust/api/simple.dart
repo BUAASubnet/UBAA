@@ -8,22 +8,3 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 /// P0 只用于证明 Dart、FRB 与 Rust 动态库真实连通。
 String bridgeHello() => RustLib.instance.api.crateApiSimpleBridgeHello();
-
-/// M0 `StreamSink` 连通与取消探针（将在 M2 被正式 `BridgeEvent` 订阅替代）。
-///
-/// # Errors
-/// 当前实现不会返回初始化错误；签名保留以验证 `Result<(), String>` 流绑定。
-Stream<String> subscribeProbeEvents() =>
-    RustLib.instance.api.crateApiSimpleSubscribeProbeEvents();
-
-/// 向当前活跃的 M0 探针推送一条合成事件；若无活跃订阅则返回 `false`。
-bool triggerProbeEvent({required String message}) =>
-    RustLib.instance.api.crateApiSimpleTriggerProbeEvent(message: message);
-
-/// 立即取消并清理当前活跃的 M0 探针任务，返回被取消的代数（无任务时返回 `0`）。
-int disposeProbeEvents() =>
-    RustLib.instance.api.crateApiSimpleDisposeProbeEvents();
-
-/// 返回当前仍存活的 M0 探针 Tokio 任务数量（用于验证取消/销毁无泄漏）。
-int probeActiveTaskCount() =>
-    RustLib.instance.api.crateApiSimpleProbeActiveTaskCount();

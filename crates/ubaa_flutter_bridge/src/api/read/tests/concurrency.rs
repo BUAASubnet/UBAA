@@ -91,6 +91,7 @@ impl HttpTransport for Transport {
             let _pending = PendingExam(self.exam_dropped.clone());
             self.exam_started.notify_one();
             self.finish_exam.notified().await;
+            std::mem::forget(_pending);
             r#"{"code":"0","datas":[]}"#
         } else if request.url.contains("teachingSchedule/detail.do") {
             r#"{"code":"0","datas":[]}"#
@@ -363,8 +364,7 @@ async fn 撤销排队的门锁读取后课表可以在考试响应前完成() {
 }
 
 #[tokio::test]
-async fn 换网与重置路由丢弃在途网络读取并保持客户端可用() {
-    use crate::api::client::BridgeErrorCode;
+async fn 换网与重置路由不取消健康在途读取并保持客户端可用() {
     use std::time::Duration;
 
     struct OffCampusProbe;
@@ -409,17 +409,16 @@ async fn 换网与重置路由丢弃在途网络读取并保持客户端可用()
                 () = transport.exam_started.notified() => {},
                 result = &mut exam => panic!("考试必须已发送且等待响应：{:?}", result.err()),
             }
-            let change = bridge.begin_network_change(true, 30_000).unwrap();
-            assert_eq!(
+            bridge.on_network_changed(true).unwrap();
+            transport.finish_exam.notify_one();
+            assert!(
                 tokio::time::timeout(Duration::from_secs(1), exam)
                     .await
                     .unwrap()
-                    .unwrap_err()
-                    .code,
-                BridgeErrorCode::NetworkError
+                    .is_ok(),
+                "健康在途请求不得因 on_network_changed 被取消"
             );
-            change.finish();
-            assert!(transport.exam_dropped.load(Ordering::SeqCst));
+            assert!(!transport.exam_dropped.load(Ordering::SeqCst));
         }
         bridge.dispose().await.unwrap();
         std::fs::remove_dir_all(root).unwrap();

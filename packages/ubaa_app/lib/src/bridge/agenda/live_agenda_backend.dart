@@ -1,0 +1,344 @@
+import 'dart:async';
+
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../../controller/error_mapper.dart' show UbaaErrorMapper;
+import '../support/mapping.dart' show bridgeMapError;
+import 'models.dart';
+import 'school.dart';
+
+/// 基于 v104 `BridgeClient` + `BridgeAgendaStore` 的日程读写与云盘同步后端。
+final class LiveAgendaBackend
+    implements
+        AgendaBackend,
+        AgendaLocalQueryBackend,
+        AgendaExportBackend,
+        AgendaDraftBackend,
+        AgendaSyncBackend,
+        AgendaSyncProgressBackend {
+  LiveAgendaBackend({
+    required String configDir,
+    required BridgeClient Function() client,
+    BridgeSharedAccount? Function()? nativeAccount,
+  }) : _configDir = configDir,
+       _client = client,
+       _nativeAccount = nativeAccount;
+
+  final String _configDir;
+  final BridgeClient Function() _client;
+  final BridgeSharedAccount? Function()? _nativeAccount;
+  BridgeAgendaStore? _handle;
+  BridgeAgendaSyncService? _syncHandle;
+  String? _account;
+
+  BridgeAgendaStore? get openStore => _handle;
+  String? get openAccountId => _account;
+
+  BridgeAgendaStore get _store =>
+      _handle ?? (throw const AgendaException(AgendaFailure.inactive));
+
+  Future<T> _call<T>(Future<T> Function() action) async {
+    try {
+      return await action();
+    } on BridgeAgendaError catch (e, stack) {
+      Error.throwWithStackTrace(
+        AgendaException(_mapAgendaFailure(e.failure)),
+        stack,
+      );
+    }
+  }
+
+  @override
+  Future<bool> syncEnabled() => _call(() => _store.syncEnabled());
+
+  @override
+  Future<void> openAccount(String accountId) => _call(() async {
+    final native = _nativeAccount?.call();
+    final handle = native == null
+        ? await BridgeAgendaStore.open(
+            configDir: _configDir,
+            accountId: accountId,
+          )
+        : await BridgeAgendaStore.openShared(
+            configDir: _configDir,
+            accountId: accountId,
+            scope: native,
+          );
+    _handle = handle;
+    _account = accountId;
+    await handle.activate();
+  });
+
+  @override
+  Future<void> deactivate() async {
+    _syncHandle?.dispose();
+    _syncHandle = null;
+    final handle = _handle;
+    handle?.dispose();
+    _handle = null;
+    _account = null;
+  }
+
+  @override
+  AgendaSyncJob prepareSync(AgendaSyncAction action, AgendaTime now) =>
+      prepareSyncWithProgress(action, now);
+
+  @override
+  AgendaSyncJob prepareSyncWithProgress(
+    AgendaSyncAction action,
+    AgendaTime now, {
+    void Function(AgendaSyncPhase phase)? onPhase,
+  }) {
+    final confirmed = action == AgendaSyncAction.createConfirmed;
+    final confirmedStore = _handle;
+    final BridgeAgendaSyncScope? scope;
+    try {
+      scope = confirmed ? _client().captureAgendaSyncScope() : null;
+    } on BridgeAgendaSyncError catch (error) {
+      _throwSyncError(error);
+    }
+    return () => _call(() async {
+      if (confirmed && !identical(confirmedStore, _handle)) {
+        throw const AgendaException(AgendaFailure.superseded);
+      }
+      final store = _store;
+      final handle = _syncHandle ??= await BridgeAgendaSyncService.open(
+        agenda: store,
+        configDir: _configDir,
+      );
+      var polling = true;
+      Timer? pollTimer;
+      if (onPhase != null) {
+        pollTimer = Timer.periodic(const Duration(milliseconds: 80), (_) {
+          if (!polling) return;
+          try {
+            onPhase(_mapSyncPhase(handle.phase()));
+          } on Object {
+            polling = false;
+          }
+        });
+      }
+      try {
+        final report = confirmed
+            ? await _client().createAgendaSyncConfirmed(
+                service: handle,
+                now: toAgendaTime(now),
+                scope: scope!,
+              )
+            : await _client().syncAgenda(
+                service: handle,
+                action: switch (action) {
+                  AgendaSyncAction.pull => BridgeAgendaSyncAction.pull,
+                  AgendaSyncAction.push => BridgeAgendaSyncAction.push,
+                  AgendaSyncAction.createConfirmed =>
+                    BridgeAgendaSyncAction.createConfirmed,
+                },
+                now: toAgendaTime(now),
+              );
+        return AgendaSyncReport(
+          status: _mapSyncStatus(report.status),
+          pendingCount: report.pendingCount,
+          changedCount: report.changedCount,
+        );
+      } on BridgeAgendaSyncError catch (error) {
+        _throwSyncError(error);
+      } finally {
+        polling = false;
+        pollTimer?.cancel();
+      }
+    });
+  }
+
+  @override
+  Future<AgendaQueryResult> queryLocal(AgendaQuery query) => _call(() async {
+    final value = await _store.queryLocal(query: toAgendaQuery(query));
+    return fromAgendaQueryResult(value);
+  });
+
+  @override
+  Future<AgendaQueryResult> query(AgendaQuery query) => _call(() async {
+    final value = await _store.queryWithClient(
+      client: _client(),
+      query: toAgendaQuery(query),
+    );
+    return fromAgendaQueryResult(value);
+  });
+
+  @override
+  Future<AgendaExportResult> exportIcs(
+    AgendaQuery query,
+    bool includeCompleted,
+  ) => _call(() async {
+    final value = query.term.trim().isEmpty
+        ? await _store.exportIcs(
+            query: toAgendaQuery(query),
+            includeCompleted: includeCompleted,
+          )
+        : await _store.exportWithClient(
+            client: _client(),
+            query: toAgendaQuery(query),
+            includeCompleted: includeCompleted,
+          );
+    return AgendaExportResult(
+      ics: value.ics,
+      exportedCount: value.exportedCount,
+      skippedUnknownTimeCount: value.skippedUnknownTimeCount,
+    );
+  });
+
+  @override
+  Future<AgendaItem> create(AgendaDraft draft, AgendaTime now) => _call(
+    () async => fromAgendaItem(
+      await _store.create(draft: toAgendaDraft(draft), now: toAgendaTime(now)),
+    ),
+  );
+
+  @override
+  Future<AgendaItem?> get(String itemId) => _call(() async {
+    final v = await _store.get_(itemId: itemId);
+    return v == null ? null : fromAgendaItem(v);
+  });
+
+  @override
+  Future<String?> editDraft(
+    String id,
+    AgendaEditScope scope,
+    AgendaTime? at,
+    AgendaDraft draft,
+    AgendaTime now,
+  ) => _call(
+    () => _store.editDraft(
+      itemId: id,
+      scope: toAgendaEditScope(scope),
+      at: at == null ? null : toAgendaTime(at),
+      draft: toAgendaDraft(draft),
+      now: toAgendaTime(now),
+    ),
+  );
+
+  @override
+  Future<String?> edit(
+    String itemId,
+    AgendaEditScope scope,
+    AgendaTime? at,
+    AgendaContent content,
+    String? rrule,
+    AgendaTime now,
+  ) => _call(
+    () => _store.edit(
+      itemId: itemId,
+      scope: toAgendaEditScope(scope),
+      at: at == null ? null : toAgendaTime(at),
+      content: toAgendaContent(content),
+      rrule: rrule,
+      now: toAgendaTime(now),
+    ),
+  );
+
+  @override
+  Future<void> delete(
+    String itemId,
+    AgendaEditScope scope,
+    AgendaTime? at,
+    AgendaTime now,
+  ) => _call(
+    () => _store.delete(
+      itemId: itemId,
+      scope: toAgendaEditScope(scope),
+      at: at == null ? null : toAgendaTime(at),
+      now: toAgendaTime(now),
+    ),
+  );
+
+  @override
+  Future<void> complete(
+    String itemId,
+    AgendaTime? at,
+    bool completed,
+    AgendaTime now,
+  ) => _call(
+    () => _store.complete(
+      itemId: itemId,
+      at: at == null ? null : toAgendaTime(at),
+      completed: completed,
+      now: toAgendaTime(now),
+    ),
+  );
+
+  @override
+  Future<void> setOverlay(AgendaOverlayDraft value, AgendaTime now) => _call(
+    () => _store.setOverlay(
+      overlay: toAgendaOverlayDraft(value),
+      now: toAgendaTime(now),
+    ),
+  );
+
+  @override
+  Future<AgendaOverlay?> overlay(SchoolAgendaKey key) => _call(() async {
+    final v = await _store.overlay(key: toSchoolAgendaKey(key));
+    return v == null ? null : fromAgendaOverlay(v);
+  });
+
+  @override
+  Future<void> clearOverlay(SchoolAgendaKey key, AgendaTime now) => _call(
+    () => _store.clearOverlay(
+      key: toSchoolAgendaKey(key),
+      now: toAgendaTime(now),
+    ),
+  );
+
+  @override
+  Future<int> unsyncedCount() => _call(() => _store.unsyncedCount());
+
+  @override
+  Future<int> clearLocalData() => _call(() => _store.clearLocalData());
+
+  @override
+  Future<TeachingWeekRule> teachingWeekRule(TeachingWeekInput input) => _call(
+    () async => fromTeachingWeekRule(
+      await agendaTeachingWeekRule(input: toTeachingWeekInput(input)),
+    ),
+  );
+}
+
+Never _throwSyncError(BridgeAgendaSyncError error) {
+  if (error.local case final local?) {
+    throw AgendaException(_mapAgendaFailure(local));
+  }
+  if (error.remote case final remote?) {
+    throw UbaaErrorMapper.fromException(bridgeMapError(remote));
+  }
+  throw const AgendaException(AgendaFailure.unavailable);
+}
+
+AgendaFailure _mapAgendaFailure(BridgeAgendaFailure f) => switch (f) {
+  BridgeAgendaFailure.unavailable => AgendaFailure.unavailable,
+  BridgeAgendaFailure.invalidInput => AgendaFailure.invalidInput,
+  BridgeAgendaFailure.corrupt => AgendaFailure.corrupt,
+  BridgeAgendaFailure.unsupportedVersion => AgendaFailure.unsupportedVersion,
+  BridgeAgendaFailure.inactive => AgendaFailure.inactive,
+  BridgeAgendaFailure.superseded => AgendaFailure.superseded,
+  BridgeAgendaFailure.capacity => AgendaFailure.capacity,
+  BridgeAgendaFailure.busy => AgendaFailure.busy,
+};
+
+AgendaSyncPhase _mapSyncPhase(BridgeAgendaSyncPhase p) => switch (p) {
+  BridgeAgendaSyncPhase.idle => AgendaSyncPhase.idle,
+  BridgeAgendaSyncPhase.connecting => AgendaSyncPhase.connecting,
+  BridgeAgendaSyncPhase.locating => AgendaSyncPhase.locating,
+  BridgeAgendaSyncPhase.creatingDirectory => AgendaSyncPhase.creatingDirectory,
+  BridgeAgendaSyncPhase.downloading => AgendaSyncPhase.downloading,
+  BridgeAgendaSyncPhase.uploading => AgendaSyncPhase.uploading,
+  BridgeAgendaSyncPhase.verifying => AgendaSyncPhase.verifying,
+};
+
+AgendaSyncStatus _mapSyncStatus(BridgeAgendaSyncStatus s) => switch (s) {
+  BridgeAgendaSyncStatus.upToDate => AgendaSyncStatus.upToDate,
+  BridgeAgendaSyncStatus.pending => AgendaSyncStatus.pending,
+  BridgeAgendaSyncStatus.needsCreation => AgendaSyncStatus.needsCreation,
+  BridgeAgendaSyncStatus.locationUnknown => AgendaSyncStatus.locationUnknown,
+  BridgeAgendaSyncStatus.unverified => AgendaSyncStatus.unverified,
+  BridgeAgendaSyncStatus.failed => AgendaSyncStatus.failed,
+  BridgeAgendaSyncStatus.conflict => AgendaSyncStatus.conflict,
+};

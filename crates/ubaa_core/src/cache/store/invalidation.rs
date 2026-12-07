@@ -301,6 +301,14 @@ impl OfflineRepository {
             upsert_watermark(&tx, &tag_key, seq)?;
         }
         tx.commit().map_err(CacheError::from)?;
+        self.memory_entries.retain(|_, (record, _)| {
+            if impact.affects(&record.scope.query) {
+                report.removed_entries += 1;
+                false
+            } else {
+                true
+            }
+        });
         Ok(report)
     }
 
@@ -323,6 +331,7 @@ impl OfflineRepository {
         let seq = i64::try_from(control.mutation_seq).map_err(|_| CacheError::Capacity)?;
         for query in queries {
             let key = self.crypto.index(&(&self.account, query))?;
+            self.memory_entries.remove(&key);
             tx.execute("DELETE FROM entries WHERE key=?1", [&key])
                 .map_err(CacheError::from)?;
             self.pending_accessed.remove(&key);

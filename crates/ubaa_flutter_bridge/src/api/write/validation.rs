@@ -371,9 +371,9 @@ pub(crate) fn map_evaluation_batch(
         .map(|item| {
             let outcome = match item.outcome {
                 core::EvaluationCourseOutcome::Success => BridgeEvaluationCourseOutcome::Success,
-                core::EvaluationCourseOutcome::Failure => BridgeEvaluationCourseOutcome::Failure,
-                core::EvaluationCourseOutcome::OutcomeUnknown => {
-                    BridgeEvaluationCourseOutcome::OutcomeUnknown
+                core::EvaluationCourseOutcome::Failure
+                | core::EvaluationCourseOutcome::OutcomeUnknown => {
+                    BridgeEvaluationCourseOutcome::Failure
                 }
                 core::EvaluationCourseOutcome::Unattempted => {
                     BridgeEvaluationCourseOutcome::Unattempted
@@ -395,6 +395,5 @@ pub(crate) fn map_evaluation_batch(
     BridgeEvaluationBatchResult {
         items,
         success: batch.success,
-        outcome_unknown: batch.outcome_unknown,
     }
 }

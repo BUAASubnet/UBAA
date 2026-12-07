@@ -26,11 +26,6 @@ class _Scope extends FakeBridgeOpaque implements BridgeSharedAccount {
   void dispose() {}
 }
 
-class _Cache extends FakeBridgeOpaque implements BridgeOfflineCache {
-  @override
-  Future<void> close() async {}
-}
-
 class _Agenda extends FakeBridgeOpaque implements BridgeAgendaStore {
   @override
   void dispose() {}
@@ -45,9 +40,6 @@ class FakeCommandApi extends FakeBridgeOpaque implements RustLibApi {
     }
     if (name.contains('BridgeAgendaStoreOpenShared')) {
       return Future<BridgeAgendaStore>.value(_Agenda());
-    }
-    if (name.contains('BridgeOfflineCacheOpenShared')) {
-      return Future<BridgeOfflineCache>.value(_Cache());
     }
     return super.noSuchMethod(invocation);
   }
@@ -219,14 +211,11 @@ class FakeCommandClient extends FakeBridgeOpaque implements BridgeClient {
     String? expectedIdentity,
   }) => invoke(++attempts);
   @override
-  Future<BridgeCommandAttempt> executeCachedCommand({
-    required BridgeCommand command,
-    required String expectedIdentity,
+  Future<void> attachAccountCache({
     required String accountId,
-    required String configDir,
+    required String expectedIdentity,
     required List<int> cacheKey,
-    required bool requireCache,
-  }) => invoke(++attempts);
+  }) async {}
   @override
   Future<BridgeCommandAttempt> executeCommandLogout({
     required BridgeCommand command,

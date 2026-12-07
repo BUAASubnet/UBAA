@@ -238,17 +238,14 @@ class BridgeCgyySubmitReservationRequest {
 class BridgeEvaluationBatchResult {
   final List<BridgeEvaluationCourseResult> items;
   final bool success;
-  final bool outcomeUnknown;
 
   const BridgeEvaluationBatchResult({
     required this.items,
     required this.success,
-    required this.outcomeUnknown,
   });
 
   @override
-  int get hashCode =>
-      items.hashCode ^ success.hashCode ^ outcomeUnknown.hashCode;
+  int get hashCode => items.hashCode ^ success.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -256,16 +253,10 @@ class BridgeEvaluationBatchResult {
       other is BridgeEvaluationBatchResult &&
           runtimeType == other.runtimeType &&
           items == other.items &&
-          success == other.success &&
-          outcomeUnknown == other.outcomeUnknown;
+          success == other.success;
 }
 
-enum BridgeEvaluationCourseOutcome {
-  success,
-  failure,
-  outcomeUnknown,
-  unattempted,
-}
+enum BridgeEvaluationCourseOutcome { success, failure, unattempted }
 
 class BridgeEvaluationCourseResult {
   final BridgeEvaluationSubmitTarget target;

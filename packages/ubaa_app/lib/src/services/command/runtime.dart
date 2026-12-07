@@ -356,22 +356,34 @@ final class CommandRuntime {
         requireExisting: true,
       ),
     );
+    BridgeClient? client;
     try {
+      final opened = BridgeClient.openAccount(
+        configDir: backend.directory,
+        accountId: account.id,
+        expectedIdentity: account.username,
+        cacheKey: key!,
+      );
+      client = opened.client;
       final result = await _wait(
-        command.executeCachedAgenda(
+        command.executeAgenda(
           agenda: agenda,
           scope: backend.native!,
-          configDir: backend.directory,
-          accountId: account.id,
-          expectedIdentity: account.username,
-          cacheKey: key!,
+          client: client,
         ),
       );
       return await _deliver(result);
+    } on BridgeInitializationError catch (error) {
+      throw _LocalFailure(_mapInitFailure(error));
     } on BridgeError catch (error) {
-      throw _LocalFailure(_mapCacheFailure(error.cacheFailure));
+      throw _LocalFailure(
+        error.code == BridgeErrorCode.cacheIdentityMismatch
+            ? BridgeCommandFailure.authentication
+            : _mapCacheFailure(error.cacheFailure),
+      );
     } finally {
       key?.fillRange(0, key.length, 0);
+      await client?.dispose();
     }
   }
 
@@ -500,25 +512,34 @@ final class CommandRuntime {
       ),
     );
     Future<BridgeCommandAttempt> runCommand() {
-      final work = key == null
-          ? client.executeCommand(
-              command: command,
-              expectedIdentity: account.username,
-            )
-          : client.executeCachedCommand(
-              command: command,
-              expectedIdentity: account.username,
-              accountId: account.id,
-              configDir: backend.directory,
-              cacheKey: key,
-              requireCache: isWrite,
-            );
+      final work = client.executeCommand(
+        command: command,
+        expectedIdentity: account.username,
+      );
       return requirements.hasTransfer
           ? _withTransferProgress(command, work)
           : work;
     }
 
     try {
+      if (key != null) {
+        try {
+          await _wait(
+            client.attachAccountCache(
+              accountId: account.id,
+              expectedIdentity: account.username,
+              cacheKey: key,
+            ),
+          );
+        } on BridgeError catch (error) {
+          if (isWrite ||
+              error.code == BridgeErrorCode.cacheIdentityMismatch ||
+              error.cacheFailure == BridgeCacheFailure.inactive ||
+              error.cacheFailure == BridgeCacheFailure.superseded) {
+            rethrow;
+          }
+        }
+      }
       final attempt = await _wait(runCommand());
       if (isWrite) {
         backend.confirmAppServiceAccount();
@@ -526,6 +547,9 @@ final class CommandRuntime {
       await _wait(binding.validate());
       return await _deliver(attempt.result);
     } on BridgeError catch (error) {
+      if (error.code == BridgeErrorCode.cacheIdentityMismatch) {
+        throw const _LocalFailure(BridgeCommandFailure.authentication);
+      }
       if (error.cacheFailure != null) {
         throw _LocalFailure(_mapCacheFailure(error.cacheFailure));
       }
@@ -556,6 +580,14 @@ final class CommandRuntime {
       }
       return null;
     }
+  }
+
+  BridgeCommandFailure _mapInitFailure(BridgeInitializationError error) {
+    if (error.code == BridgeErrorCode.cacheIdentityMismatch ||
+        error.failure == BridgeInitializationFailure.session) {
+      return BridgeCommandFailure.authentication;
+    }
+    return BridgeCommandFailure.cacheCorrupt;
   }
 
   BridgeCommandFailure _mapCacheFailure(BridgeCacheFailure? failure) {

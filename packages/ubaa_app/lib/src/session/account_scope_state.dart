@@ -26,20 +26,29 @@ final class AccountSessionScope {
 
   bool get isDisposed => _disposed;
 
-  Future<void> dispose({bool disposeClient = true}) async {
+  Future<void> dispose({
+    bool disposeClient = true,
+    Future<void> Function()? beforeDisposeClient,
+  }) async {
     if (_disposed) return;
     _disposed = true;
     final sub = eventSubscription;
     eventSubscription = null;
-    if (sub != null) {
-      await sub.cancel();
-    }
     store.resetAll();
     store.attachClient(null);
-    if (disposeClient) {
-      try {
-        await client.dispose();
-      } on Object {}
+    try {
+      if (beforeDisposeClient != null) {
+        try {
+          await beforeDisposeClient();
+        } on Object {}
+      }
+      if (disposeClient) {
+        try {
+          await client.dispose();
+        } on Object {}
+      }
+    } finally {
+      await sub?.cancel();
     }
   }
 }

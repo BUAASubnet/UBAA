@@ -248,6 +248,40 @@ impl UbaaClient {
         self.repository.current_mutation_seq()
     }
 
+    /// 返回当前已绑定仓储的数值用量（不读取业务正文）。
+    ///
+    /// # Errors
+    /// 未绑定仓储、账号已退出或存储失败时返回稳定缓存错误。
+    pub fn cache_usage(&self) -> CacheResult<crate::cache::CacheUsage> {
+        self.repository.with_sqlite(OfflineRepository::usage)
+    }
+
+    /// 清理可淘汰业务缓存及纯内存临时缓冲，永久保留 `user_state`。
+    ///
+    /// # Errors
+    /// 未绑定仓储、账号已退出或存储失败时返回稳定缓存错误。
+    pub fn clear_cache(&self) -> CacheResult<()> {
+        self.repository.clear()
+    }
+
+    /// 直接通过 `UbaaClient` 统一仓储按需读取已持久化缓存记录（供宿主/Bridge 无 `OfflineCache` 读回）。
+    ///
+    /// # Errors
+    /// 未绑定仓储、范围无效、账号已退出或记录损坏时返回稳定缓存错误。
+    pub fn read_cached_query(
+        &self,
+        query: crate::cache::CacheQuery,
+    ) -> CacheResult<Option<crate::cache::CacheRecord>> {
+        let now_secs = chrono::Utc::now().timestamp();
+        self.repository.read_cache(
+            &crate::cache::CacheScope {
+                route: ConnectionMode::Direct,
+                query,
+            },
+            now_secs,
+        )
+    }
+
     /// 启动自驱 SPOC 扫描并节流推送 `CoreEvent::ResourceUpdated`。
     ///
     /// # Errors
@@ -256,22 +290,26 @@ impl UbaaClient {
         let target = super::types::Operation::Feature(crate::domain::ReadonlyFeature::Spoc);
         let resolution = self.resolve_operation(target).await?;
         let fence = self.repository.begin_fence().ok().flatten();
-        let mut rt = self.open_call(
-            resolution.mode,
-            resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
-                && resolution.mode == ConnectionMode::Direct,
-        );
         let now_secs = chrono::Utc::now().timestamp();
-        let outcome = crate::repository::scanners::spoc::run_spoc_scan(
-            &mut rt,
-            &self.auth_tree,
-            &self.repository,
-            fence.as_ref(),
-            term_override,
-            now_secs,
-        )
-        .await;
-        self.finish_routed(resolution, outcome.map(|res| res.data))
+        let (resolution, outcome) =
+            crate::facade::routing::read_with_fallback!(self, resolution, {
+                let mut rt = self.open_call(
+                    resolution.mode,
+                    resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
+                        && resolution.mode == ConnectionMode::Direct,
+                );
+                crate::repository::scanners::spoc::run_spoc_scan(
+                    &mut rt,
+                    &self.auth_tree,
+                    &self.repository,
+                    fence.as_ref(),
+                    term_override,
+                    now_secs,
+                )
+                .await
+                .map(|res| res.data)
+            });
+        self.finish_routed(resolution, outcome)
     }
 
     /// 启动自驱希冀（Judge）扫描（跨课程 L2 串行 + 课内 `buffer_unordered(4)` 无 3xx 自动跳转）。
@@ -286,25 +324,29 @@ impl UbaaClient {
         let target = super::types::Operation::Feature(crate::domain::ReadonlyFeature::Judge);
         let resolution = self.resolve_operation(target).await?;
         let fence = self.repository.begin_fence().ok().flatten();
-        let mut rt = self.open_call(
-            resolution.mode,
-            resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
-                && resolution.mode == ConnectionMode::Direct,
-        );
         let now_secs = chrono::Utc::now().timestamp();
-        let outcome = crate::repository::scanners::judge::run_judge_scan(
-            &mut rt,
-            &self.auth_tree,
-            &self.repository,
-            fence.as_ref(),
-            crate::repository::scanners::judge::JudgeScanOptions {
-                include_expired,
-                force_refresh,
-            },
-            now_secs,
-        )
-        .await;
-        self.finish_routed(resolution, outcome.map(|res| res.summaries))
+        let (resolution, outcome) =
+            crate::facade::routing::read_with_fallback!(self, resolution, {
+                let mut rt = self.open_call(
+                    resolution.mode,
+                    resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
+                        && resolution.mode == ConnectionMode::Direct,
+                );
+                crate::repository::scanners::judge::run_judge_scan(
+                    &mut rt,
+                    &self.auth_tree,
+                    &self.repository,
+                    fence.as_ref(),
+                    crate::repository::scanners::judge::JudgeScanOptions {
+                        include_expired,
+                        force_refresh,
+                    },
+                    now_secs,
+                )
+                .await
+                .map(|res| res.summaries)
+            });
+        self.finish_routed(resolution, outcome)
     }
 
     /// 启动自驱教学评教扫描并原子更新缓存。
@@ -315,20 +357,23 @@ impl UbaaClient {
         let target = super::types::Operation::Feature(crate::domain::ReadonlyFeature::Evaluation);
         let resolution = self.resolve_operation(target).await?;
         let fence = self.repository.begin_fence().ok().flatten();
-        let mut rt = self.open_call(
-            resolution.mode,
-            resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
-                && resolution.mode == ConnectionMode::Direct,
-        );
         let now_secs = chrono::Utc::now().timestamp();
-        let outcome = crate::repository::scanners::evaluation::run_evaluation_scan(
-            &mut rt,
-            &self.auth_tree,
-            &self.repository,
-            fence.as_ref(),
-            now_secs,
-        )
-        .await;
+        let (resolution, outcome) =
+            crate::facade::routing::read_with_fallback!(self, resolution, {
+                let mut rt = self.open_call(
+                    resolution.mode,
+                    resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
+                        && resolution.mode == ConnectionMode::Direct,
+                );
+                crate::repository::scanners::evaluation::run_evaluation_scan(
+                    &mut rt,
+                    &self.auth_tree,
+                    &self.repository,
+                    fence.as_ref(),
+                    now_secs,
+                )
+                .await
+            });
         self.finish_routed(resolution, outcome)
     }
 
@@ -340,21 +385,24 @@ impl UbaaClient {
         let target = super::types::Operation::Feature(crate::domain::ReadonlyFeature::Schedule);
         let resolution = self.resolve_operation(target).await?;
         let fence = self.repository.begin_fence().ok().flatten();
-        let mut rt = self.open_call(
-            resolution.mode,
-            resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
-                && resolution.mode == ConnectionMode::Direct,
-        );
         let now_secs = chrono::Utc::now().timestamp();
-        let outcome = crate::repository::scanners::schedule_import::run_schedule_import_scan(
-            &mut rt,
-            &self.auth_tree,
-            &self.repository,
-            fence.as_ref(),
-            term,
-            now_secs,
-        )
-        .await;
+        let (resolution, outcome) =
+            crate::facade::routing::read_with_fallback!(self, resolution, {
+                let mut rt = self.open_call(
+                    resolution.mode,
+                    resolution.diagnostic.network == crate::connection::NetworkState::OffCampus
+                        && resolution.mode == ConnectionMode::Direct,
+                );
+                crate::repository::scanners::schedule_import::run_schedule_import_scan(
+                    &mut rt,
+                    &self.auth_tree,
+                    &self.repository,
+                    fence.as_ref(),
+                    term,
+                    now_secs,
+                )
+                .await
+            });
         self.finish_routed(resolution, outcome)
     }
 

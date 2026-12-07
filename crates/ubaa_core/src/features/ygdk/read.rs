@@ -135,13 +135,21 @@ async fn overview_with_credential(
     )?;
     ensure_active_credential(runtime, generation, credential)?;
     let overview = parse_overview(&classify, &items, &count, &term)?;
-    let complete = count_complete && term_complete && !overview.summary.term_count_unobserved;
+    let complete = overview_complete(count_complete, term_complete, &overview.summary);
     Ok(YgdkOverviewContext {
         overview,
         complete,
         generation,
         credential: credential.clone(),
     })
+}
+
+fn overview_complete(
+    count_complete: bool,
+    term_complete: bool,
+    summary: &crate::domain::YgdkTermSummary,
+) -> bool {
+    count_complete && term_complete && (summary.term_id.is_none() || !summary.term_count_unobserved)
 }
 
 fn optional_success_response(response: Result<String>) -> Result<(String, bool)> {
@@ -239,6 +247,35 @@ pub(super) fn reject_credential(runtime: &mut ClientRuntime, credential: &YgdkCr
 mod tests {
     use super::optional_success_response;
     use crate::error::{ErrorCode, ErrorKind, UbaaError};
+
+    #[test]
+    fn 假期无学期时_term_count_unobserved_仍判定为完整() {
+        let overview = super::parse_overview(
+            r#"{"code":1,"result":{"list":[{"classify_id":1,"name":"体育"}]}}"#,
+            r#"{"code":1,"result":{"list":[{"item_id":2,"name":"跑步"}]}}"#,
+            r#"{"code":1,"result":{}}"#,
+            r#"{"code":1,"result":{}}"#,
+        )
+        .unwrap();
+        assert!(overview.summary.term_id.is_none());
+        assert!(overview.summary.term_count_unobserved);
+        assert!(super::overview_complete(true, true, &overview.summary));
+
+        let active_term_overview = super::parse_overview(
+            r#"{"code":1,"result":{"list":[{"classify_id":1,"name":"体育"}]}}"#,
+            r#"{"code":1,"result":{"list":[{"item_id":2,"name":"跑步"}]}}"#,
+            r#"{"code":1,"result":{}}"#,
+            r#"{"code":1,"result":{"term_id":7,"name":"春季学期"}}"#,
+        )
+        .unwrap();
+        assert!(active_term_overview.summary.term_id.is_some());
+        assert!(active_term_overview.summary.term_count_unobserved);
+        assert!(!super::overview_complete(
+            true,
+            true,
+            &active_term_overview.summary
+        ));
+    }
 
     #[test]
     fn 可选请求不得吞掉发送入口的代次或会话_guard_失败() {

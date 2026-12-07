@@ -22,7 +22,6 @@
   "ubaa_host:packages/ubaa_host/lib/src/ubaa_app_host.dart:UbaaAppHost:navigatorKey": 1,
   "ubaa_host:packages/ubaa_host/lib/src/ubaa_app_host.dart:UbaaAppHost:networkChanges": 1,
   "ubaa_host:packages/ubaa_host/lib/src/ubaa_app_host.dart:UbaaAppHost:onGradeCheckComplete": 1,
-  "ubaa_host:packages/ubaa_host/lib/src/ubaa_app_host.dart:UbaaAppHost:onReadSchedulerTrace": 1,
   "ubaa_host:packages/ubaa_host/lib/src/ubaa_app_host.dart:UbaaAppHost:preferenceValues": 1,
   "ubaa_host:packages/ubaa_host/lib/src/ubaa_app_host.dart:UbaaAppHost:recentFeatureStore": 1,
   "ubaa_host:packages/ubaa_host/lib/src/ubaa_app_host.dart:UbaaAppHost:reminderStore": 1,

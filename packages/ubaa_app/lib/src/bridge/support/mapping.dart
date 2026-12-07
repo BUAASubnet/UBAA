@@ -34,12 +34,6 @@ BridgeConnectionMode bridgeToBridgeConnectionMode(ConnectionMode mode) =>
       ConnectionMode.webvpn => BridgeConnectionMode.webVpn,
     };
 
-RoutePolicy bridgeToRoutePolicy(BridgeRoutePolicy policy) => switch (policy) {
-  BridgeRoutePolicy.auto => RoutePolicy.auto,
-  BridgeRoutePolicy.direct => RoutePolicy.direct,
-  BridgeRoutePolicy.webVpn => RoutePolicy.webvpn,
-};
-
 FeatureResult bridgeCountResult(
   int count,
   String unit, {
@@ -126,12 +120,6 @@ String bridgeDateOnly(DateTime value) {
   return '${value.year}-$month-$day';
 }
 
-BridgeRoutePolicy bridgeToBridgePolicy(RoutePolicy policy) => switch (policy) {
-  RoutePolicy.auto => BridgeRoutePolicy.auto,
-  RoutePolicy.direct => BridgeRoutePolicy.direct,
-  RoutePolicy.webvpn => BridgeRoutePolicy.webVpn,
-};
-
 String? bridgeNonBlank(String? value) {
   final trimmed = value?.trim();
   return trimmed == null || trimmed.isEmpty ? null : trimmed;
@@ -182,7 +170,6 @@ UbaaErrorCode bridgeTypedErrorCode(BridgeErrorCode code) => switch (code) {
   BridgeErrorCode.internalError ||
   BridgeErrorCode.clientDisposed => UbaaErrorCode.internalError,
   BridgeErrorCode.operationConflict => UbaaErrorCode.operationConflict,
-  BridgeErrorCode.outcomeUnknown => UbaaErrorCode.outcomeUnknown,
   BridgeErrorCode.updateRequired => UbaaErrorCode.updateRequired,
 };
 

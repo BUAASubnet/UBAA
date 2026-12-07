@@ -50,7 +50,7 @@ struct JudgeScanContext<'a> {
     now_secs: i64,
 }
 
-/// 根据作业状态与截止时间选择三段分级 TTL（`15m` / `6h` / `7d`）。
+/// 根据作业状态与截止时间选择三段分级 TTL（`15m` / `6h` / `7d`），与 `judge_refresh/policy` 严格对齐。
 #[must_use]
 pub(crate) fn detail_ttl_seconds(
     summary: Option<&JudgeAssignmentSummary>,
@@ -60,19 +60,36 @@ pub(crate) fn detail_ttl_seconds(
     let status = detail
         .map(|d| d.submission_status)
         .or_else(|| summary.map(|s| s.submission_status));
-    let due = detail
+    let start_secs = detail
+        .and_then(|d| d.start_time.as_deref())
+        .or_else(|| summary.and_then(|s| s.start_time.as_deref()))
+        .and_then(parse_campus_timestamp);
+    let due_secs = detail
         .and_then(|d| d.due_time.as_deref())
-        .or_else(|| summary.and_then(|s| s.due_time.as_deref()));
+        .or_else(|| summary.and_then(|s| s.due_time.as_deref()))
+        .and_then(parse_campus_timestamp);
 
-    if let Some(due_secs) = due.and_then(parse_campus_timestamp)
-        && due_secs < now_secs
-    {
-        return TTL_HISTORICAL_SECS;
+    let historical = status == Some(JudgeSubmissionStatus::Submitted)
+        && six_months_ago_campus(now_secs)
+            .is_some_and(|cutoff| start_secs.is_some_and(|start| start < cutoff))
+        && due_secs.is_some_and(|due| due < now_secs.saturating_sub(14 * 86400));
+    let settled = status == Some(JudgeSubmissionStatus::Submitted)
+        && due_secs.is_some_and(|due| due < now_secs.saturating_sub(86400));
+
+    if historical || settled {
+        TTL_HISTORICAL_SECS
+    } else if due_secs.is_none_or(|due| now_secs.abs_diff(due) <= 86400) {
+        TTL_ACTIVE_OPEN_SECS
+    } else {
+        TTL_ACTIVE_SETTLED_SECS
     }
-    if status == Some(JudgeSubmissionStatus::Submitted) {
-        return TTL_ACTIVE_SETTLED_SECS;
-    }
-    TTL_ACTIVE_OPEN_SECS
+}
+
+fn six_months_ago_campus(now_secs: i64) -> Option<i64> {
+    use chrono::{DateTime, Months, Utc};
+    let now_date = DateTime::<Utc>::from_timestamp(now_secs.saturating_add(8 * 3600), 0)?;
+    let cutoff = now_date.naive_utc().checked_sub_months(Months::new(6))?;
+    cutoff.and_utc().timestamp().checked_sub(8 * 3600)
 }
 
 fn parse_campus_timestamp(raw: &str) -> Option<i64> {
@@ -375,4 +392,73 @@ pub(crate) async fn fetch_course_details_in_chunks(
     }
 
     all_results
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn detail_ttl_aligns_with_judge_refresh_policy_15m_6h_7d() {
+        let now = parse_campus_timestamp("2026-05-01 12:00:00").unwrap();
+        let make_detail = |start: &str, due: Option<&str>, status| JudgeAssignmentDetail {
+            start_time: Some(start.into()),
+            due_time: due.map(str::to_owned),
+            submission_status: status,
+            ..Default::default()
+        };
+
+        // Within ±24h (even if Submitted) or missing due_time -> 15m
+        let near_submitted = make_detail(
+            "2026-04-20 00:00:00",
+            Some("2026-05-01 18:00:00"),
+            JudgeSubmissionStatus::Submitted,
+        );
+        assert_eq!(
+            detail_ttl_seconds(None, Some(&near_submitted), now),
+            TTL_ACTIVE_OPEN_SECS
+        );
+        let no_due = make_detail(
+            "2026-04-20 00:00:00",
+            None,
+            JudgeSubmissionStatus::Submitted,
+        );
+        assert_eq!(
+            detail_ttl_seconds(None, Some(&no_due), now),
+            TTL_ACTIVE_OPEN_SECS
+        );
+
+        // Future >24h -> 6h
+        let future_far = make_detail(
+            "2026-04-20 00:00:00",
+            Some("2026-05-10 12:00:00"),
+            JudgeSubmissionStatus::Unsubmitted,
+        );
+        assert_eq!(
+            detail_ttl_seconds(None, Some(&future_far), now),
+            TTL_ACTIVE_SETTLED_SECS
+        );
+
+        // Past due >24h AND Submitted (settled) -> 7d
+        let settled = make_detail(
+            "2026-04-20 00:00:00",
+            Some("2026-04-29 12:00:00"),
+            JudgeSubmissionStatus::Submitted,
+        );
+        assert_eq!(
+            detail_ttl_seconds(None, Some(&settled), now),
+            TTL_HISTORICAL_SECS
+        );
+
+        // Past due >24h AND Unsubmitted -> NOT settled, >24h from now -> 6h
+        let past_unsubmitted = make_detail(
+            "2026-04-20 00:00:00",
+            Some("2026-04-29 12:00:00"),
+            JudgeSubmissionStatus::Unsubmitted,
+        );
+        assert_eq!(
+            detail_ttl_seconds(None, Some(&past_unsubmitted), now),
+            TTL_ACTIVE_SETTLED_SECS
+        );
+    }
 }

@@ -49,8 +49,12 @@ pub(super) fn migrate_v8_to_v9_in_tx(
             .map_err(CacheError::from)?;
         let mut rows = stmt.query([]).map_err(CacheError::from)?;
         while let Some(row) = rows.next().map_err(CacheError::from)? {
-            let key: Vec<u8> = row.get(0).map_err(CacheError::from)?;
-            let entry_body: Vec<u8> = row.get(1).map_err(CacheError::from)?;
+            let Ok(key) = row.get::<_, Vec<u8>>(0) else {
+                continue;
+            };
+            let Ok(entry_body) = row.get::<_, Vec<u8>>(1) else {
+                continue;
+            };
             if let Ok(record) = crypto.open::<CacheRecord>(&entry_body, &key)
                 && is_user_state_query(&record.scope.query)
                 && is_matching_user_state_payload(&record.scope.query, &record.payload)
