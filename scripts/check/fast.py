@@ -169,7 +169,7 @@ def build_plan(
         if flags['rust']:
             steps.append((
                 'rust-clippy',
-                ['cargo', 'clippy', '--locked', '--workspace', '--all-targets', '--all-features', '--', '-D', 'warnings'],
+                ['cargo', 'clippy', '--locked', '--keep-going', '--workspace', '--all-targets', '--all-features', '--', '-D', 'warnings'],
                 {},
             ))
             steps.append(('rust-guard', [sys.executable, 'scripts/check/structure/rust_guard.py'], base_env))
@@ -180,11 +180,76 @@ def build_plan(
     return steps
 
 
+def _run_step(
+    name: str,
+    command: list[str],
+    extra_env: dict[str, str],
+    root: Path,
+    *,
+    fail_fast: bool = False,
+    runner=None,
+) -> int:
+    import os
+
+    env = os.environ.copy()
+    env.update(extra_env)
+    if runner is not None:
+        return runner(command, root, env)
+    if name == 'structure-source' and command == ['just', 'structure-source-check'] and not fail_fast:
+        substeps = (
+            (['bash', './scripts/check/layout.sh'], {}),
+            ([sys.executable, 'scripts/check/directory_names.py'], {'PYTHONDONTWRITEBYTECODE': '1'}),
+            (['bash', 'scripts/tools/python.sh', 'scripts/check/module_graph.py'], {}),
+        )
+        first_rc = 0
+        for subcmd, subenv in substeps:
+            merged_env = dict(env)
+            merged_env.update(subenv)
+            rc = subprocess.run(subcmd, cwd=root, env=merged_env, check=False).returncode
+            if rc != 0 and first_rc == 0:
+                first_rc = rc
+        return first_rc
+    return subprocess.run(command, cwd=root, env=env, check=False).returncode
+
+
+def run_steps(
+    steps: list[tuple[str, list[str], dict[str, str]]],
+    root: Path,
+    mode: str,
+    *,
+    fail_fast: bool = False,
+    runner=None,
+) -> int:
+    failed: list[tuple[str, int]] = []
+    for name, command, extra_env in steps:
+        print(f'[check-fast:{mode}] {name}', flush=True)
+        rc = _run_step(
+            name,
+            command,
+            extra_env,
+            root,
+            fail_fast=fail_fast,
+            runner=runner,
+        )
+        if rc != 0:
+            print(f'[check-fast:{mode}] 失败：{name}（退出码 {rc}）', file=sys.stderr, flush=True)
+            if fail_fast:
+                return rc
+            failed.append((name, rc))
+    if failed:
+        summary = ', '.join(f'{name}({rc})' for name, rc in failed)
+        print(f'[check-fast:{mode}] 汇总失败（{len(failed)}/{len(steps)} 项）：{summary}', file=sys.stderr)
+        return failed[0][1]
+    print(f'[check-fast:{mode}] 全部通过（{len(steps)} 项）')
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('mode', nargs='?', default='commit', choices=('commit', 'push'))
     parser.add_argument('--base', default=None, help='显式比较基线提交或引用')
     parser.add_argument('--plan', action='store_true', help='只输出计划执行的步骤，不运行')
+    parser.add_argument('--fail-fast', action='store_true', help='遇到首个失败步骤立即中止（默认跑完所有检查并汇总）')
     parser.add_argument('--root', type=Path, default=ROOT)
     args = parser.parse_args(argv)
 
@@ -196,17 +261,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f'{name}: {" ".join(command)}')
         return 0
 
-    import os
-    for name, command, extra_env in steps:
-        print(f'[check-fast:{args.mode}] {name}', flush=True)
-        env = os.environ.copy()
-        env.update(extra_env)
-        result = subprocess.run(command, cwd=root, env=env, check=False)
-        if result.returncode != 0:
-            print(f'[check-fast:{args.mode}] 失败：{name}（退出码 {result.returncode}）', file=sys.stderr)
-            return result.returncode
-    print(f'[check-fast:{args.mode}] 全部通过（{len(steps)} 项）')
-    return 0
+    return run_steps(steps, root, args.mode, fail_fast=args.fail_fast)
 
 
 if __name__ == '__main__':

@@ -47,6 +47,7 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertEqual(envs['test-diff'], {'UBAA_STRUCTURE_BASE': 'origin/dev'})
             clippy_cmd = dict((n, c) for n, c, _ in push_steps)['rust-clippy']
             self.assertIn('--locked', clippy_cmd)
+            self.assertIn('--keep-going', clippy_cmd)
 
     def test_dart_prod_commit_and_push_plans(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -109,6 +110,27 @@ class FastCheckPlanTest(unittest.TestCase):
             ]
             self.assertIn('contract-version-check', names)
             self.assertIn('bridge-contract', names)
+
+    def test_run_steps_runs_all_by_default_and_respects_fail_fast(self):
+        steps = [
+            ('first', ['cmd1'], {}),
+            ('second', ['cmd2'], {}),
+            ('third', ['cmd3'], {}),
+        ]
+        seen: list[str] = []
+
+        def fake_runner(command, _root, _env):
+            seen.append(command[0])
+            return 2 if command[0] == 'cmd1' else (3 if command[0] == 'cmd3' else 0)
+
+        rc = FAST.run_steps(steps, Path('.'), 'push', runner=fake_runner)
+        self.assertEqual(rc, 2)
+        self.assertEqual(seen, ['cmd1', 'cmd2', 'cmd3'])
+
+        seen.clear()
+        rc_fast = FAST.run_steps(steps, Path('.'), 'push', fail_fast=True, runner=fake_runner)
+        self.assertEqual(rc_fast, 2)
+        self.assertEqual(seen, ['cmd1'])
 
 
 if __name__ == '__main__':
