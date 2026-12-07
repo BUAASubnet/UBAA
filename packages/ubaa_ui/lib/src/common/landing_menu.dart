@@ -2,9 +2,6 @@ import '../theme.dart';
 import 'package:flutter/material.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
-/// 所有功能都已改为进入即显示第一页；保留入口供导航判断。
-bool uiHasLandingMenu(FeatureId feature) => false;
-
 /// 博雅、图书馆与研讨室不再有二级菜单：进入即显示第一页，顶部分段切换同级页面。
 List<(String, FeatureQueryView)> uiFeatureTabs(FeatureId feature) =>
     switch (feature) {
@@ -95,8 +92,8 @@ class FeatureTabsBar extends StatelessWidget {
   }
 }
 
-String uiReadPageTitle(FeatureId feature, FeatureQuery? query, bool landing) {
-  if (landing || query == null) return feature.title;
+String uiReadPageTitle(FeatureId feature, FeatureQuery? query) {
+  if (query == null) return feature.title;
   return switch ((feature, query.view)) {
     (FeatureId.schedule, FeatureQueryView.scheduleWeek) =>
       query.week == null ? '周课表' : '第${query.week}周',

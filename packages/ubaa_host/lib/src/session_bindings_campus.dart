@@ -237,3 +237,46 @@ final class StoreCampusAccountService implements CampusAccountService {
     return data;
   }
 }
+
+CampusAccountOverview computeCampusOverview(
+  ResourceStore _store,
+  DateTime Function() _now,
+) {
+  final portalSlot = _store.portalIdentity.value;
+  final profileSlot = _store.campusProfile.value;
+  final metricsSlot = _store.campusMetrics.value;
+  final networkSlot = _store.networkUsage.value;
+  final user = profileSlot.data;
+  final hasMeaningfulProfile =
+      user != null &&
+      ((user.idCardTypeName?.trim().isNotEmpty == true) ||
+          (user.department?.trim().isNotEmpty == true));
+  final fallbackIdentity = hasMeaningfulProfile
+      ? PortalIdentity(
+          identity: user.idCardTypeName?.trim() ?? '',
+          department: user.department?.trim() ?? '',
+          fetchedAt: profileSlot.updatedAt ?? _now(),
+        )
+      : null;
+  final identity =
+      (portalSlot.data != null || portalSlot.isBusy || portalSlot.issue != null)
+      ? _toCampusSection(portalSlot.data ?? fallbackIdentity, portalSlot)
+      : _toCampusSection(fallbackIdentity, profileSlot);
+  final metrics = _toCampusSection(metricsSlot.data, metricsSlot);
+  final network = _toCampusSection(networkSlot.data, networkSlot);
+  return CampusAccountOverview(
+    identity: identity,
+    metrics: metrics,
+    network: network,
+  );
+}
+
+CampusSection<T> _toCampusSection<T>(T? data, SlotState<dynamic> slot) {
+  if (slot.isBusy && data == null) return const CampusSection.loading();
+  if (slot.issue != null) {
+    return CampusSection.failed(slot.issue!.message, data, slot.issue!.code);
+  }
+  if (slot.isBusy && data != null) return CampusSection.loading(data);
+  if (data != null) return CampusSection.ready(data);
+  return const CampusSection.idle();
+}

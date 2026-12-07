@@ -245,7 +245,7 @@ Future<Scenario> mount(
               state.commits++;
               return commit();
             },
-            onWriteCompleted: (_, __) async {
+            onWriteCompleted: (_) async {
               state.readbacks++;
             },
             onLogout: () async {},

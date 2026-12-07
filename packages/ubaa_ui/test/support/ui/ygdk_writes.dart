@@ -45,7 +45,7 @@ Future<void> fixturePumpYgdkShell(
   YgdkSubmitExecutor? submit,
   YgdkPhotoPicker? picker,
   YgdkPhotoPicker? camera,
-  Future<void> Function(WriteOperation, FeatureQuery?)? onWriteCompleted,
+  Future<void> Function(WriteOperation)? onWriteCompleted,
 }) => tester.pumpWidget(
   MaterialApp(
     theme: UbaaTheme.light(),

@@ -12,6 +12,38 @@ import 'package:ubaa_ui/src/features/cloud_print/access.dart';
 import 'package:ubaa_ui/src/features/cloud_print/view.dart';
 
 void main() {
+  testWidgets('忙态文档随访问权限卸载后可重新切换标签', (tester) async {
+    final gate = Completer<List<PrintSource>>();
+    final access = CloudPrintAccess(
+      service: _Service(),
+      pickFiles: () => gate.future,
+    );
+    Future<void> mount(CloudPrintAccess? value) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: CloudPrintView(access: value)),
+      ),
+    );
+    await mount(access);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('上传文件').hitTestable().first);
+    await tester.pump();
+    expect(
+      tester
+          .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '帮助'))
+          .onSelected,
+      isNull,
+    );
+    await mount(null);
+    await mount(access);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('帮助'));
+    await tester.pumpAndSettle();
+    expect(find.text('上传与打印'), findsOneWidget);
+    gate.complete([]);
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('窄屏不用横向滚动就能打开帮助', (tester) async {
     tester.view.physicalSize = const Size(360, 700);
     tester.view.devicePixelRatio = 1;

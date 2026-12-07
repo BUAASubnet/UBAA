@@ -52,6 +52,51 @@ void main() {
     ],
     allAssignments: [task],
   );
+
+  testWidgets('课程中心等待首轮水合且保留已加载的 SPOC 课程', (tester) async {
+    Future<void> mount(CourseHubSnapshot hub) => tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CourseHubLanding(
+            snapshot: hub,
+            onOpenFeature: (_) {},
+            onOpenCourse: (_) {},
+            onOpenAssignments: () {},
+            onOpenSources: () {},
+            onRefresh: () async {},
+          ),
+        ),
+      ),
+    );
+    await mount(
+      const CourseHubSnapshot(
+        sources: {
+          CourseHubSource.schedule: CourseHubSourceStatus(
+            CourseHubSourceState.notLoaded,
+          ),
+          CourseHubSource.spocCourses: CourseHubSourceStatus(
+            CourseHubSourceState.notLoaded,
+          ),
+        },
+      ),
+    );
+    expect(find.textContaining('还没有本学期课程'), findsNothing);
+    await mount(
+      CourseHubSnapshot(
+        courses: snapshot.courses,
+        sources: const {
+          CourseHubSource.schedule: CourseHubSourceStatus(
+            CourseHubSourceState.loading,
+          ),
+          CourseHubSource.spocCourses: CourseHubSourceStatus(
+            CourseHubSourceState.ready,
+          ),
+        },
+      ),
+    );
+    expect(find.text('其他课程（1）'), findsOneWidget);
+  });
+
   testWidgets('课表弹层只打开同学期同代码的课程', (tester) async {
     String? opened;
     for (final term in ['old', 'term']) {

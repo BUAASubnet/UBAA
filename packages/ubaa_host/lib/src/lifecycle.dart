@@ -116,10 +116,10 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   }
 
   void _syncLocalPreferences() {
+    _gradeWatch?.syncScope();
     if (_session.phase.value != AppPhase.home) {
       if (_inHomePhase) {
         _inHomePhase = false;
-        _gradeWatch?.syncScope();
         _places.clear();
         _localData.unbindCampusPreference();
         _syncAccountScopeControls();
@@ -430,6 +430,8 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
           (_usesSyntheticBackend ? null : platformScheduleWidgetGateway()),
       launch: widget.widgetLaunchChannel ?? platformWidgetLaunchChannel(),
       shellKey: _shellKey,
+      agendaRevision: _bindings.agendaRevision,
+      reminder: _features.widgetReminder,
       isDisposed: () => _disposed,
     );
   }

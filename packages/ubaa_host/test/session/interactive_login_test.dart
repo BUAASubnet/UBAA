@@ -1,3 +1,8 @@
+import 'dart:async';
+import 'dart:typed_data';
+
+import 'package:ubaa_bindings/ubaa_bindings.dart';
+import 'package:ubaa_host/src/coordinators/login_presenter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
@@ -12,6 +17,85 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host_harness.dart';
 
 void main() {
+  testWidgets('原地登录双击只推入一条路由，验证码成功只移除自己的两条路由', (tester) async {
+    final client = _CaptchaClient()..savedSession = true;
+    final session = AppSession(
+      configDir: '/tmp/ubaa-presenter-captcha',
+      bridge: FakeBridgeAdapter(
+        openClientFactory: () => client,
+        accountClientFactory: (_, _) => client,
+      ),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    final nav = GlobalKey<NavigatorState>();
+    final presenter = HostLoginPresenter(
+      session: session,
+      navigatorKey: nav,
+      credentialPersistenceAvailable: false,
+      isDisposed: () => false,
+      privacyAccepted: () => true,
+      acceptPrivacy: () async {},
+      openAppLink: (_) async => false,
+      appServiceAvailable: () => false,
+      readDiagnostics: () => '',
+    );
+    addTearDown(presenter.dispose);
+    final observer = _RouteObserver();
+    await tester.pumpWidget(
+      MaterialApp(
+        navigatorKey: nav,
+        navigatorObservers: [observer],
+        home: const Scaffold(body: Text('底层主页')),
+      ),
+    );
+    unawaited(
+      nav.currentState!.push<void>(
+        MaterialPageRoute(builder: (_) => const Scaffold(body: Text('原有功能页'))),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final page = observer.routes.last;
+    final context = tester.element(find.text('原有功能页'));
+    presenter.showInPlaceLogin(context);
+    presenter.showInPlaceLogin(context);
+    await tester.pumpAndSettle();
+    expect(
+      observer.routes.whereType<ModalBottomSheetRoute<void>>(),
+      hasLength(1),
+    );
+    final form = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
+    form.onUsernameChanged('fixture-user');
+    form.onPasswordChanged('合成密码');
+    form.onSubmit();
+    await tester.pumpAndSettle();
+    final captcha = tester.widget<UbaaCaptchaDialog>(
+      find.byType(UbaaCaptchaDialog),
+    );
+    captcha.onAnswerChanged('1234');
+    captcha.onSubmit();
+    captcha.onSubmit();
+    await tester.pump();
+    expect(client.submits, 1);
+    expect(
+      tester
+          .widget<UbaaCaptchaDialog>(find.byType(UbaaCaptchaDialog))
+          .isLoading,
+      isTrue,
+    );
+    client.pause.release();
+    await tester.pumpAndSettle();
+    expect(page.isCurrent, isTrue);
+    expect(find.text('原有功能页'), findsOneWidget);
+    expect(find.byType(UbaaLoginView), findsNothing);
+    expect(find.byType(UbaaCaptchaDialog), findsNothing);
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('登录挂起期间展示加载态，完成后进入主页且无路线 UI', (tester) async {
     await tester.binding.setSurfaceSize(const Size(950, 1300));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -177,4 +261,78 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(UbaaMainShell), findsOneWidget);
   });
+}
+
+class _RouteObserver extends NavigatorObserver {
+  final routes = <Route<dynamic>>[];
+  @override
+  void didPush(Route<dynamic> route, Route<dynamic>? previousRoute) =>
+      routes.add(route);
+}
+
+class _CaptchaClient extends FakeBridgeSessionClient
+    implements InteractiveLoginSessionClient {
+  final pause = AsyncPause();
+  int submits = 0;
+
+  @override
+  Future<InteractiveLoginAttempt> startInteractiveLogin(
+    String username,
+    String password,
+  ) async => InteractiveLoginAttempt(
+    verification: LoginVerificationState(
+      routes: [
+        LoginRouteVerification(
+          route: ConnectionMode.direct,
+          status: LoginRouteVerificationStatus.captchaRequired,
+          frame: CaptchaPixelFrame(width: 1, height: 1, rgba: Uint8List(4)),
+          validFor: const Duration(minutes: 2),
+        ),
+      ],
+    ),
+    readiness: BridgeLoginReadiness.noneReady,
+    rawOutcome: 'synthetic-captcha',
+  );
+
+  @override
+  Future<InteractiveLoginAttempt> submitInteractiveCaptcha(
+    InteractiveLoginAttempt current, {
+    required String username,
+    required String password,
+    required Map<ConnectionMode, String> answers,
+  }) async {
+    submits++;
+    await pause.pause();
+    return InteractiveLoginAttempt(
+      verification: LoginVerificationState(
+        routes: const [
+          LoginRouteVerification(
+            route: ConnectionMode.direct,
+            status: LoginRouteVerificationStatus.ready,
+          ),
+        ],
+      ),
+      readiness: BridgeLoginReadiness.allReady,
+      rawOutcome: 'synthetic-ready',
+    );
+  }
+
+  @override
+  Future<InteractiveLoginAttempt> refreshInteractiveCaptcha(
+    InteractiveLoginAttempt current,
+    ConnectionMode route,
+  ) async => current;
+
+  @override
+  Future<BridgeLoginOutcome> completeInteractiveLogin(
+    InteractiveLoginAttempt current,
+  ) async => const BridgeLoginOutcome(
+    readiness: BridgeLoginReadiness.allReady,
+    routes: [],
+    profile: BridgeUserProfile(username: 'fixture-user'),
+  );
+
+  @override
+  void cancelInteractiveLogin(InteractiveLoginAttempt? current) =>
+      current?.verification.releaseFrames();
 }

@@ -6,6 +6,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 import 'agenda_schedule_refresh.dart';
 import 'session_bindings_campus.dart';
+import 'session_home_projection.dart';
 
 export 'session_bindings_campus.dart' show slotToFeatureSnapshot;
 
@@ -36,10 +37,20 @@ final class HostSessionBindings {
   HostSessionBindings({required AppSession session, DateTime Function()? now})
     : _session = session,
       _now = now ?? DateTime.now {
-    _initHome();
     _initCourseHub();
     _initCampus();
     _initFeatures();
+    _home = SessionHomeProjection(
+      _session,
+      _now,
+      [...snapshotListenables.values],
+      () => _features.values
+          .map((binding) => binding.activeSlot.value.activity)
+          .where((activity) => activity == SyncActivity.userRefreshing),
+    );
+    _session.user.addListener(_syncFeatureAccount);
+    _session.phase.addListener(_syncFeatureAccount);
+    _syncFeatureAccount();
     _store.onBusinessCacheCleared = _onBusinessCacheCleared;
     _store.onExternalAgendaChanged = _refreshAgendaProjection;
   }
@@ -48,8 +59,10 @@ final class HostSessionBindings {
   final DateTime Function() _now;
   bool _disposed = false;
 
-  late final ComputedListenable<HomeState> homeState;
-  late final ComputedListenable<SyncActivity> homeActivity;
+  late final SessionHomeProjection _home;
+  ComputedListenable<HomeState> get homeState => _home.homeState;
+  ComputedListenable<SyncActivity> get homeActivity => _home.homeActivity;
+  String? _featureOwner;
   late final ComputedListenable<CourseHubSnapshot> courseHub;
   late final ComputedListenable<CampusAccountOverview> campusOverview;
   late final CampusAccountService campusAccountService;
@@ -73,162 +86,6 @@ final class HostSessionBindings {
       entry.key: entry.value.value,
   };
 
-  void _initHome() {
-    final deps = <Listenable>[
-      _store.scheduleToday,
-      _store.scheduleWeeks,
-      _store.homeTodos,
-      _store.spocAssignments,
-      _store.judgeSummaries,
-      _store.ygdk,
-      _store.bykcChosen,
-      _store.cgyyOrders,
-      _store.signinToday,
-      _store.exams,
-      _session.offline,
-      _session.accountScope,
-    ];
-    homeState = ComputedListenable<HomeState>(
-      dependencies: deps,
-      compute: _computeHomeState,
-    );
-    homeActivity = ComputedListenable<SyncActivity>(
-      dependencies: deps,
-      compute: _computeHomeActivity,
-    );
-  }
-
-  HomeState _computeHomeState() {
-    final rawNow = _now();
-    // 按分钟对齐时间戳，避免毫秒跳变使 ComputedListenable 去重失效。
-    final now = DateTime(
-      rawNow.year,
-      rawNow.month,
-      rawNow.day,
-      rawNow.hour,
-      rawNow.minute,
-    );
-    final today = homeDateKey(homeCampusTime(rawNow));
-    final scheduleSnap = slotToFeatureSnapshot(
-      FeatureId.schedule,
-      _store.scheduleToday.value,
-    );
-    final scope = _session.accountScope.value;
-    final allowYgdk = featureAudience(FeatureId.ygdk).matches(scope);
-    final allowBykc = featureAudience(FeatureId.bykc).matches(scope);
-    final allowCgyy = featureAudience(FeatureId.cgyy).matches(scope);
-    final rawSources = <FeatureId, FeatureSnapshot>{
-      FeatureId.spoc: slotToFeatureSnapshot(
-        FeatureId.spoc,
-        _store.spocAssignments.value,
-      ),
-      FeatureId.judge: slotToFeatureSnapshot(
-        FeatureId.judge,
-        _store.judgeSummaries.value,
-      ),
-      if (allowYgdk)
-        FeatureId.ygdk: slotToFeatureSnapshot(
-          FeatureId.ygdk,
-          _store.ygdk.value,
-        ),
-      if (allowBykc)
-        FeatureId.bykc: slotToFeatureSnapshot(
-          FeatureId.bykc,
-          _store.bykcChosen.value,
-        ),
-      if (allowCgyy)
-        FeatureId.cgyy: slotToFeatureSnapshot(
-          FeatureId.cgyy,
-          _store.cgyyOrders.value,
-        ),
-      FeatureId.signin: slotToFeatureSnapshot(
-        FeatureId.signin,
-        _store.signinToday.value,
-      ),
-      FeatureId.exam: slotToFeatureSnapshot(FeatureId.exam, _store.exams.value),
-    };
-    final todosSlot = _store.homeTodos.value;
-    final sources = todosSlot.hasData
-        ? <FeatureId, FeatureSnapshot>{
-            for (final entry in rawSources.entries)
-              entry.key: entry.value.status == FeatureLoadStatus.idle
-                  ? entry.value.copyWith(status: FeatureLoadStatus.empty)
-                  : entry.value,
-          }
-        : rawSources;
-    final slots = [
-      _store.scheduleToday.value,
-      _store.homeTodos.value,
-      _store.spocAssignments.value,
-      _store.judgeSummaries.value,
-      if (allowYgdk) _store.ygdk.value,
-      if (allowBykc) _store.bykcChosen.value,
-      if (allowCgyy) _store.cgyyOrders.value,
-      _store.signinToday.value,
-    ];
-    final projected =
-        todosSlot.hasData ||
-        todosSlot.issue != null ||
-        (!slots.any((s) => s.isBusy) &&
-            todosSlot.activity == SyncActivity.idle);
-    DateTime? latest;
-    for (final slot in [
-      ...slots,
-      _store.exams.value,
-      _store.scheduleWeeks.value,
-    ]) {
-      final t = slot.updatedAt;
-      if (t != null && (latest == null || t.isAfter(latest))) {
-        latest = t;
-      }
-    }
-    return HomeState(
-      now: now,
-      sources: sources,
-      schedule: HomeScheduleState(date: today, snapshot: scheduleSnap),
-      week: _store.scheduleWeeks.value.data,
-      todos: todosSlot.data ?? const <HomeTodo>[],
-      projected: projected,
-      projectionFailure: todosSlot.issue,
-      busy: slots.any((s) => s.isBusy),
-      offline: _session.offline.value,
-      refining: slots.any(
-        (s) => s.activity == SyncActivity.silentRevalidating && s.hasData,
-      ),
-      updatedAt: latest,
-    );
-  }
-
-  SyncActivity _computeHomeActivity() {
-    final scope = _session.accountScope.value;
-    final activities = [
-      _store.scheduleToday.value.activity,
-      _store.homeTodos.value.activity,
-      _store.spocAssignments.value.activity,
-      _store.judgeSummaries.value.activity,
-      if (featureAudience(FeatureId.ygdk).matches(scope))
-        _store.ygdk.value.activity,
-      if (featureAudience(FeatureId.bykc).matches(scope))
-        _store.bykcChosen.value.activity,
-      if (featureAudience(FeatureId.cgyy).matches(scope))
-        _store.cgyyOrders.value.activity,
-      _store.signinToday.value.activity,
-      for (final binding in _features.values)
-        if (binding.activeSlot.value.activity == SyncActivity.userRefreshing)
-          SyncActivity.userRefreshing,
-    ];
-    if (activities.contains(SyncActivity.userRefreshing)) {
-      return SyncActivity.userRefreshing;
-    }
-    if (activities.contains(SyncActivity.initialLoading)) {
-      return SyncActivity.initialLoading;
-    }
-    if (activities.contains(SyncActivity.silentRevalidating)) {
-      return SyncActivity.silentRevalidating;
-    }
-    return SyncActivity.idle;
-  }
-
   void _initCourseHub() {
     courseHub = ComputedListenable<CourseHubSnapshot>(
       dependencies: [_store.courseHub],
@@ -246,51 +103,9 @@ final class HostSessionBindings {
         _store.campusMetrics,
         _store.networkUsage,
       ],
-      compute: _computeCampusOverview,
+      compute: () => computeCampusOverview(_store, _now),
     );
     campusAccountService = StoreCampusAccountService(_session, _now);
-  }
-
-  CampusAccountOverview _computeCampusOverview() {
-    final portalSlot = _store.portalIdentity.value;
-    final profileSlot = _store.campusProfile.value;
-    final metricsSlot = _store.campusMetrics.value;
-    final networkSlot = _store.networkUsage.value;
-    final user = profileSlot.data;
-    final hasMeaningfulProfile =
-        user != null &&
-        ((user.idCardTypeName?.trim().isNotEmpty == true) ||
-            (user.department?.trim().isNotEmpty == true));
-    final fallbackIdentity = hasMeaningfulProfile
-        ? PortalIdentity(
-            identity: user.idCardTypeName?.trim() ?? '',
-            department: user.department?.trim() ?? '',
-            fetchedAt: profileSlot.updatedAt ?? _now(),
-          )
-        : null;
-    final identity =
-        (portalSlot.data != null ||
-            portalSlot.isBusy ||
-            portalSlot.issue != null)
-        ? _toCampusSection(portalSlot.data ?? fallbackIdentity, portalSlot)
-        : _toCampusSection(fallbackIdentity, profileSlot);
-    final metrics = _toCampusSection(metricsSlot.data, metricsSlot);
-    final network = _toCampusSection(networkSlot.data, networkSlot);
-    return CampusAccountOverview(
-      identity: identity,
-      metrics: metrics,
-      network: network,
-    );
-  }
-
-  CampusSection<T> _toCampusSection<T>(T? data, SlotState<dynamic> slot) {
-    if (slot.isBusy && data == null) return const CampusSection.loading();
-    if (slot.issue != null) {
-      return CampusSection.failed(slot.issue!.message, data, slot.issue!.code);
-    }
-    if (slot.isBusy && data != null) return CampusSection.loading(data);
-    if (data != null) return CampusSection.ready(data);
-    return const CampusSection.idle();
   }
 
   void _initFeatures() {
@@ -307,7 +122,10 @@ final class HostSessionBindings {
       );
       final binding = _FeatureBinding(feature, slot, coreId, notifier);
       void onChanged() {
-        if (_disposed) return;
+        if (_disposed ||
+            (binding.activeDynamicKey != null &&
+                identical(binding.activeSlot, binding.landingSlot)))
+          return;
         binding.notifier.value = _projectBindingSnapshot(feature, binding);
       }
 
@@ -655,56 +473,75 @@ final class HostSessionBindings {
   Future<void> onFeatureQuery(FeatureId feature, FeatureQuery query) =>
       _runFeatureQuery(feature, query, recordQuery: true);
 
-  /// 从二级/动态子页返回一级着陆页时，切回主槽位并释放动态槽监听（触发 60s 回收）。
-  void returnFeatureToLanding(FeatureId feature, {required bool reload}) {
-    if (_disposed) return;
-    final binding = _features[feature];
-    if (binding == null) return;
-    if (!identical(binding.activeSlot, binding.landingSlot)) {
-      binding.activeSlot.removeListener(binding.listener!);
-      binding.activeSlot = binding.landingSlot;
-      binding.landingSlot.addListener(binding.listener!);
-    }
-    if (binding.ygdkOverviewListener case final overviewListener?) {
-      _store.ygdk.removeListener(overviewListener);
-      binding.ygdkOverviewListener = null;
-    }
-    if (binding.landingCoreId == null) {
-      return;
-    }
-    binding.activeCoreId = binding.landingCoreId;
-    binding.activeDynamicKey = null;
-    binding.activeQuery = null;
-    binding.requestRevision++;
-    binding.notifier.value = _projectBindingSnapshot(feature, binding);
-    if (reload) {
-      unawaited(
-        _store.refreshCoreSlot(
-          binding.landingCoreId!,
-          userInitiated: false,
-          forceRefresh: true,
-        ),
-      );
+  void _syncFeatureAccount() {
+    final owner = _session.phase.value == AppPhase.home
+        ? _session.localAccountId
+        : null;
+    if (_featureOwner == owner) return;
+    final previous = _featureOwner;
+    _featureOwner = owner;
+    if (previous == null) return;
+    _home.resetVisibility();
+    for (final binding in _features.values) {
+      _bindFeatureSlot(binding, binding.landingSlot);
+      binding.activeCoreId = binding.landingCoreId;
+      binding.activeDynamicKey = null;
+      binding.activeQuery = null;
+      binding.requestRevision++;
+      binding.listener!();
     }
   }
 
-  /// 退出功能页时对非在途动态槽位解绑监听器（启动 60s 回收），同时保留既有快照与在途请求供返回重进衔接。
-  void onExitFeature(FeatureId feature) {
-    if (_disposed) return;
+  void onEnterFeature(FeatureId feature) {
     final binding = _features[feature];
-    if (binding == null ||
-        binding.activeDynamicKey == null ||
-        binding.activeSlot.hasInFlight) {
+    final key = binding?.activeDynamicKey;
+    if (_disposed ||
+        binding == null ||
+        key == null ||
+        !identical(binding.activeSlot, binding.landingSlot))
       return;
-    }
-    if (!identical(binding.activeSlot, binding.landingSlot) &&
-        binding.listener != null) {
+    _refreshReboundSlot(binding, key);
+  }
+
+  void _refreshReboundSlot(_FeatureBinding binding, DynamicResourceKey key) {
+    _bindFeatureSlot(
+      binding,
+      _store.dynamicSlot<FeatureResult>(key),
+      dynamicKey: key,
+    );
+    binding.requestRevision++;
+    binding.listener!();
+    unawaited(_store.refreshDynamicSlot<FeatureResult>(key));
+  }
+
+  void onHomeVisibilityChanged(bool visible) =>
+      _home.onVisibilityChanged(visible);
+
+  /// 离开动态页后保留查询与快照，释放动态槽的可见监听。
+  void onExitFeature(FeatureId feature) {
+    final binding = _features[feature];
+    if (_disposed || binding == null || binding.activeDynamicKey == null)
+      return;
+    _bindFeatureSlot(binding, binding.landingSlot);
+  }
+
+  void _bindFeatureSlot(
+    _FeatureBinding binding,
+    ResourceSlot<FeatureResult> slot, {
+    DynamicResourceKey? dynamicKey,
+  }) {
+    if (!identical(binding.activeSlot, slot)) {
       binding.activeSlot.removeListener(binding.listener!);
-      binding.activeSlot = binding.landingSlot;
-      binding.landingSlot.addListener(binding.listener!);
+      binding.activeSlot = slot;
+      slot.addListener(binding.listener!);
     }
-    if (binding.ygdkOverviewListener case final overviewListener?) {
-      _store.ygdk.removeListener(overviewListener);
+    if (dynamicKey is YgdkRecordsKey) {
+      if (binding.ygdkOverviewListener == null) {
+        binding.ygdkOverviewListener = binding.listener;
+        _store.ygdk.addListener(binding.listener!);
+      }
+    } else if (binding.ygdkOverviewListener case final listener?) {
+      _store.ygdk.removeListener(listener);
       binding.ygdkOverviewListener = null;
     }
   }
@@ -723,22 +560,9 @@ final class HostSessionBindings {
         : (coreId != null
               ? _store.coreSlot(coreId) as ResourceSlot<FeatureResult>
               : binding.activeSlot);
-    if (!identical(binding.activeSlot, nextSlot)) {
-      binding.activeSlot.removeListener(binding.listener!);
-      binding.activeSlot = nextSlot;
-      nextSlot.addListener(binding.listener!);
-    }
+    _bindFeatureSlot(binding, nextSlot, dynamicKey: dynamicKey);
     binding.activeCoreId = dynamicKey == null ? coreId : null;
     binding.activeDynamicKey = dynamicKey;
-    if (dynamicKey is YgdkRecordsKey) {
-      if (binding.ygdkOverviewListener == null) {
-        binding.ygdkOverviewListener = binding.listener;
-        _store.ygdk.addListener(binding.ygdkOverviewListener!);
-      }
-    } else if (binding.ygdkOverviewListener case final overviewListener?) {
-      _store.ygdk.removeListener(overviewListener);
-      binding.ygdkOverviewListener = null;
-    }
     if (recordQuery) binding.activeQuery = query;
     binding.requestRevision++;
     binding.notifier.value = _projectBindingSnapshot(feature, binding);
@@ -792,25 +616,16 @@ final class HostSessionBindings {
     }
   }
 
-  static const Map<FeatureId, CoreSlotId> _homeCoreSlots =
-      <FeatureId, CoreSlotId>{
-        FeatureId.schedule: CoreSlotId.scheduleToday,
-        FeatureId.spoc: CoreSlotId.spocAssignments,
-        FeatureId.judge: CoreSlotId.judgeSummaries,
-        FeatureId.ygdk: CoreSlotId.ygdk,
-        FeatureId.bykc: CoreSlotId.bykcChosen,
-        FeatureId.cgyy: CoreSlotId.cgyyOrders,
-        FeatureId.signin: CoreSlotId.signinToday,
-        FeatureId.exam: CoreSlotId.exams,
-        FeatureId.evaluation: CoreSlotId.evaluation,
-        FeatureId.grades: CoreSlotId.grades,
-      };
-
   Future<void> onRetryFeature(FeatureId feature) async {
     if (_disposed) return;
     final binding = _features[feature];
     if (binding == null) return;
     if (binding.activeDynamicKey case final key?) {
+      _bindFeatureSlot(
+        binding,
+        _store.dynamicSlot<FeatureResult>(key),
+        dynamicKey: key,
+      );
       if (feature == FeatureId.ygdk && key is YgdkRecordsKey) {
         await Future.wait<void>([
           _store.refreshCoreSlot(
@@ -849,22 +664,11 @@ final class HostSessionBindings {
     );
   }
 
-  Future<void> refreshHome() => Future.wait([
-    _store.refreshCoreSlot(
-      CoreSlotId.scheduleToday,
-      userInitiated: true,
-      forceRefresh: true,
-    ),
-    _store.refreshCoreSlot(
-      CoreSlotId.homeTodos,
-      userInitiated: true,
-      forceRefresh: true,
-    ),
-  ]);
+  Future<void> refreshHome() => _home.refresh();
 
   Future<void> refreshHomeSource(FeatureId feature) async {
     if (_disposed) return;
-    final coreId = _homeCoreSlots[feature];
+    final coreId = homeCoreSlots[feature];
     if (coreId != null) {
       await _store.refreshCoreSlot(
         coreId,
@@ -926,20 +730,13 @@ final class HostSessionBindings {
   void _onBusinessCacheCleared() {
     if (_disposed) return;
     businessCacheEpoch++;
+    _home.onCacheCleared();
     agendaRevision.value++;
     _bykcFetchedGenerations.clear();
     for (final binding in _features.values) {
-      if (binding.activeDynamicKey case final key?) {
-        final nextSlot = _store.dynamicSlot<FeatureResult>(key);
-        if (!identical(binding.activeSlot, nextSlot)) {
-          binding.activeSlot.removeListener(binding.listener!);
-          binding.activeSlot = nextSlot;
-          nextSlot.addListener(binding.listener!);
-          binding.notifier.value = _projectBindingSnapshot(
-            binding.feature,
-            binding,
-          );
-        }
+      if (binding.activeDynamicKey case final key?
+          when !identical(binding.activeSlot, binding.landingSlot)) {
+        _refreshReboundSlot(binding, key);
       }
     }
   }
@@ -964,6 +761,9 @@ final class HostSessionBindings {
     _disposed = true;
     _store.onBusinessCacheCleared = null;
     _store.onExternalAgendaChanged = null;
+    _session.user.removeListener(_syncFeatureAccount);
+    _session.phase.removeListener(_syncFeatureAccount);
+    _home.dispose();
     for (final binding in _features.values) {
       if (binding.listener case final listener?) {
         binding.activeSlot.removeListener(listener);
@@ -979,8 +779,6 @@ final class HostSessionBindings {
     _features.clear();
     snapshotListenables.clear();
     agendaRevision.dispose();
-    homeState.dispose();
-    homeActivity.dispose();
     courseHub.dispose();
     campusOverview.dispose();
   }

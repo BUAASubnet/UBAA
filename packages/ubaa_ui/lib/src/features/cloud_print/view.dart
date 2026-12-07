@@ -55,6 +55,14 @@ class _CloudPrintViewState extends State<CloudPrintView> {
   bool _busy = false;
 
   @override
+  void didUpdateWidget(covariant CloudPrintView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.access, widget.access) || widget.access == null) {
+      _busy = false;
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final access = widget.access;
     if (access == null) {
@@ -95,7 +103,13 @@ class _CloudPrintViewState extends State<CloudPrintView> {
               pickFolder: access.pickFolder,
               previewPdf: access.previewPdf,
               renderPdf: access.renderPdf,
-              onBusy: (value) => setState(() => _busy = value),
+              onBusy: (value) {
+                if (mounted &&
+                    identical(widget.access, access) &&
+                    _busy != value) {
+                  setState(() => _busy = value);
+                }
+              },
             ),
             _Section.stations => _Stations(service: service),
             _Section.records => _Records(service: service),

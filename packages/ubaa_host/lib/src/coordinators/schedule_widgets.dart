@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
@@ -13,20 +14,31 @@ final class ScheduleWidgetCoordinator {
     required ScheduleWidgetGateway? gateway,
     required WidgetLaunchChannel? launch,
     required GlobalKey<WidgetNavigationState> shellKey,
+    required Listenable agendaRevision,
+    required ValueListenable<({String? owner, YgdkReminderSettings settings})>
+    reminder,
     required bool Function() isDisposed,
   }) : _session = session,
        _gateway = gateway,
        _launch = launch,
        _shellKey = shellKey,
+       _reminder = reminder,
+       _publishSources = Listenable.merge([
+         agendaRevision,
+         reminder,
+         session.phase,
+         session.user,
+         session.accountScope,
+         session.store.scheduleTerms,
+         session.store.scheduleToday,
+         session.store.scheduleWeeks,
+         session.store.scheduleWeek,
+         session.store.importedSchedule,
+         session.store.homeTodos,
+         session.store.ygdk,
+       ]),
        _isDisposed = isDisposed {
-    if (_gateway != null) {
-      _session.phase.addListener(_sync);
-      _session.store.scheduleTerms.addListener(_sync);
-      _session.store.scheduleToday.addListener(_sync);
-      _session.store.scheduleWeeks.addListener(_sync);
-      _session.store.scheduleWeek.addListener(_sync);
-      _session.store.importedSchedule.addListener(_sync);
-    }
+    if (_gateway != null) _publishSources.addListener(_sync);
     _launch?.listen(_launchLink);
     if (_launch != null) _session.phase.addListener(_syncLaunchOwner);
   }
@@ -36,6 +48,9 @@ final class ScheduleWidgetCoordinator {
   final WidgetLaunchChannel? _launch;
   final GlobalKey<WidgetNavigationState> _shellKey;
   final bool Function() _isDisposed;
+  final ValueListenable<({String? owner, YgdkReminderSettings settings})>
+  _reminder;
+  final Listenable _publishSources;
 
   String? _coldOwner;
   String? _lastHomeOwner;
@@ -124,7 +139,7 @@ final class ScheduleWidgetCoordinator {
     final owner = _homeOwner;
     final previous = _lastHomeOwner;
     _lastHomeOwner = owner;
-    if (previous != null && owner == null) unawaited(revoke());
+    if (previous != null && owner != previous) unawaited(revoke());
     publish();
   }
 
@@ -143,9 +158,12 @@ final class ScheduleWidgetCoordinator {
           _pendingPublish = false;
           final activeOwner = _homeOwner;
           if (_isDisposed() || activeOwner == null) return;
-          await _publishOnce(gateway, activeOwner);
+          try {
+            await _publishOnce(gateway, activeOwner);
+          } on Object {
+            // 单次读取或发布失败后继续处理已经到达的变更。
+          }
         } while (_pendingPublish && !_isDisposed());
-      } on Object {
       } finally {
         _publishing = false;
       }
@@ -153,8 +171,11 @@ final class ScheduleWidgetCoordinator {
   }
 
   Future<void> _publishOnce(ScheduleWidgetGateway gateway, String owner) async {
+    final generation = _session.accountGeneration;
+    bool current() =>
+        _homeOwner == owner && _session.accountGeneration == generation;
     final scope = await gateway.begin(owner);
-    if (_isDisposed() || _homeOwner != owner) return;
+    if (!current()) return;
     final client = _session.activeClient;
     final agendaTerm = _session.store.activeTermCode ?? '';
     final agenda = _session.agendaBackend;
@@ -165,19 +186,35 @@ final class ScheduleWidgetCoordinator {
           : (weeks, route, day, at) async {
               try {
                 final endDay = day.add(const Duration(days: 28));
-                final ygdkEnabled = featureAudience(
-                  FeatureId.ygdk,
-                ).matches(_session.accountScope.value);
+                final reminder = _reminder.value;
+                final settings = reminder.owner == owner
+                    ? reminder.settings
+                    : const YgdkReminderSettings(enabled: false);
+                final overview = _session.store.ygdk.value.data?.overview;
+                final progress = overview is YgdkOverview ? overview : null;
+                final week = homeWeekOn(weeks, day);
+                final ygdkEnabled =
+                    settings.enabled &&
+                    featureAudience(
+                      FeatureId.ygdk,
+                    ).matches(_session.accountScope.value);
                 final query = AgendaQuery(
                   route: route ?? ConnectionMode.direct,
                   term: agendaTerm,
                   from: homeDateKey(day),
                   to: homeDateKey(endDay),
-                  now: agendaTime(campusDate(at)),
+                  now: agendaTime(at),
                   includeHidden: false,
                   ygdkEnabled: ygdkEnabled,
-                  ygdkWeekDone: false,
-                  ygdkTermDone: false,
+                  ygdkWeekDone:
+                      (progress?.weekCount ?? 0) >= 4 ||
+                      (week != null &&
+                          settings.weekDoneKey ==
+                              '${week.responseTerm}:${week.number}'),
+                  ygdkTermDone:
+                      (progress?.termCount ?? 0) >= 16 ||
+                      (agendaTerm.isNotEmpty &&
+                          settings.termDoneKey == agendaTerm),
                 );
                 return await agenda.query(query);
               } on Object {
@@ -185,54 +222,49 @@ final class ScheduleWidgetCoordinator {
               }
             },
       readCache: (query) async {
+        final store = _session.store;
         FeatureResult? res;
         if (query.view == FeatureQueryView.scheduleTerms) {
-          res = _session.store.scheduleTerms.value.data;
+          res = store.scheduleTerms.value.data;
         } else if (query.view == FeatureQueryView.scheduleWeeks) {
-          res = _session.store.scheduleWeeks.value.data;
+          res = query.term != null && query.term != agendaTerm
+              ? await client?.readLocalDynamicSlot(
+                      ScheduleWeeksKey(query.term!),
+                    )
+                    as FeatureResult?
+              : store.scheduleWeeks.value.data;
         } else if (query.view == FeatureQueryView.scheduleWeek) {
-          if (query.term != null && query.week != null && client != null) {
-            final local = await client.readLocalDynamicSlot(
-              ScheduleWeekKey(term: query.term!, week: query.week!),
-            );
-            if (local is FeatureResult) {
-              res = local;
-            }
-          } else {
-            res = _session.store.scheduleWeek.value.data;
-          }
+          res = query.term != null && query.week != null
+              ? await client?.readLocalDynamicSlot(
+                      ScheduleWeekKey(term: query.term!, week: query.week!),
+                    )
+                    as FeatureResult?
+              : store.scheduleWeek.value.data;
         } else {
-          res = _session.store.scheduleToday.value.data;
+          res = store.scheduleToday.value.data;
         }
         if (res == null) return null;
         return CachedFeatureProjection(
           accountId: owner,
           feature: FeatureId.schedule,
-          route: ConnectionMode.direct,
+          route: res.resolvedRoute ?? ConnectionMode.direct,
           query: query,
-          complete: true,
+          complete: res.evidence?.complete ?? true,
           details: res.details,
           overview: res.overview,
           fetchedAt: res.evidence?.fetchedAt ?? DateTime.now(),
         );
       },
       owner: owner,
-      isCurrent: () => !_isDisposed() && _homeOwner == owner,
+      isCurrent: current,
     );
-    if (_isDisposed() || _homeOwner != owner) return;
+    if (!current()) return;
     await gateway.publish(scope, snapshot);
   }
 
   void dispose() {
     _launch?.dispose();
-    if (_gateway != null) {
-      _session.phase.removeListener(_sync);
-      _session.store.scheduleTerms.removeListener(_sync);
-      _session.store.scheduleToday.removeListener(_sync);
-      _session.store.scheduleWeeks.removeListener(_sync);
-      _session.store.scheduleWeek.removeListener(_sync);
-      _session.store.importedSchedule.removeListener(_sync);
-    }
+    if (_gateway != null) _publishSources.removeListener(_sync);
     if (_launch != null) _session.phase.removeListener(_syncLaunchOwner);
   }
 }

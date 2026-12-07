@@ -32,7 +32,7 @@ Widget coordinatedShell({
   YgdkPhotoPicker? onCaptureYgdkPhoto,
   LibraryLoanRenewExecutor? onLibraryLoanRenew,
   Future<ActionResult> Function(BhpanMutation)? onBhpanWrite,
-  Future<void> Function(WriteOperation, FeatureQuery?)? onWriteCompleted,
+  Future<void> Function(WriteOperation)? onWriteCompleted,
   bool writeEnabled = true,
   Key? key,
 }) => HomeShellHarness(

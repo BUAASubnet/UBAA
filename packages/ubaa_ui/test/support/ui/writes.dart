@@ -37,7 +37,7 @@ Future<int> fixturePumpBykcError(WidgetTester tester, Object error) async {
         onRefresh: () async {},
         onRetryFeature: (_) async {},
         onBykcCourseAction: (_, __) async => throw error,
-        onWriteCompleted: (_, __) async => writeCompletedCalls++,
+        onWriteCompleted: (_) async => writeCompletedCalls++,
         onLogout: () async {},
         onLogoutAndClearAccount: () async {},
       ),

@@ -157,68 +157,6 @@ List<WeekPresentation> _weekIndex(CachedFeatureProjection? value) =>
         .toList() ??
     [];
 
-Future<WeekPresentation?> readWidgetDateWeek({
-  required ScheduleWidgetCacheReader readCache,
-  required String owner,
-  required DateTime date,
-  required String term,
-  required bool Function() isCurrent,
-}) async {
-  Future<CachedFeatureProjection?> read(FeatureQuery query) async {
-    if (!isCurrent()) return null;
-    final value = await readCache(query);
-    return isCurrent() &&
-            value != null &&
-            value.complete &&
-            value.accountId == owner &&
-            value.feature == FeatureId.schedule &&
-            value.readContext.hasSameQuery(query)
-        ? value
-        : null;
-  }
-
-  if (term.isNotEmpty) {
-    final direct = _weekIndex(
-      await read(
-        FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: term),
-      ),
-    ).where((week) => week.requestTerm == term).toList();
-    final hit = homeWeekOn(direct, date);
-    if (hit != null) return hit;
-  }
-  final terms = await read(
-    const FeatureQuery(view: FeatureQueryView.scheduleTerms),
-  );
-  final codes = [
-    for (final detail in terms?.details ?? <FeatureDetail>[])
-      if (detail.presentation case TermPresentation(
-        :final code,
-      ) when code.isNotEmpty && code != term)
-        code,
-  ];
-  final seen = <String>{};
-  final uniqueCodes = [
-    for (final c in codes)
-      if (seen.add(c)) c,
-  ];
-  final results = uniqueCodes.isEmpty
-      ? const <CachedFeatureProjection?>[]
-      : await Future.wait([
-          for (final code in uniqueCodes)
-            read(
-              FeatureQuery(view: FeatureQueryView.scheduleWeeks, term: code),
-            ),
-        ]);
-  final weeks = <WeekPresentation>[];
-  for (var i = 0; i < uniqueCodes.length; i++) {
-    final code = uniqueCodes[i];
-    weeks.addAll(
-      _weekIndex(results[i]).where((week) => week.requestTerm == code),
-    );
-  }
-  return homeWeekOn(weeks, date);
-}
-
 typedef _ParsedWidgetWeek = ({
   String title,
   WeekPresentation week,
@@ -354,7 +292,8 @@ Map<String, Object?>? _exportWidgetSemester(
   for (var w = 0; w < slice.length; w++) {
     final parsed = item.weeks[w];
     final schedule = schedules[slice.start + w];
-    if (schedule == null || schedule.details.length > 512) return null;
+    if (schedule == null) continue;
+    if (schedule.details.length > 512) return null;
     final courses = <Map<String, Object?>>[];
     final presentations = <ScheduleCoursePresentation>[];
     for (final course in schedule.details) {

@@ -307,7 +307,7 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
         UbaaFeedback.showActionResult(context, result);
       }
       if (result.success) {
-        await widget.write.onWriteCompleted?.call(operation, null);
+        await widget.write.onWriteCompleted?.call(operation);
       }
     }
     return result;

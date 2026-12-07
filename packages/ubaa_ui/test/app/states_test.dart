@@ -834,7 +834,7 @@ void _registerSharedStateTests() {
             title: '结果待核对',
             message: '上游响应超时',
           ),
-          onWriteCompleted: (_, __) async => refreshCalls++,
+          onWriteCompleted: (_) async => refreshCalls++,
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
         ),

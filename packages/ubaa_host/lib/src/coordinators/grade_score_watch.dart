@@ -23,6 +23,7 @@ final class HostGradeScoreWatch {
   final void Function(bool persisted)? _onCheckComplete;
 
   GradeScoreNotice? _notice;
+  String? _noticeOwner;
   int _generation = 0;
   int? _checkedGeneration;
   Future<void>? _pending;
@@ -39,9 +40,12 @@ final class HostGradeScoreWatch {
     return key?.trim().isNotEmpty == true ? key : null;
   }
 
+  String? get _localOwner =>
+      _session.phase.value == AppPhase.home ? _session.localAccountId : null;
+
   void syncScope() {
-    if (_disposed) return;
-    if (_session.phase.value == AppPhase.home) return;
+    if (_disposed || _noticeOwner == _localOwner) return;
+    _noticeOwner = _localOwner;
     final hadNotice = _notice != null;
     _generation++;
     _checkedGeneration = null;
@@ -79,6 +83,8 @@ final class HostGradeScoreWatch {
       !_disposed &&
       _generation == generation &&
       _session.accountGeneration == sessionGeneration &&
+      _localOwner != null &&
+      _localOwner == _noticeOwner &&
       _currentAccount == account;
 
   Future<void> _perform({
@@ -89,39 +95,46 @@ final class HostGradeScoreWatch {
   }) async {
     var persisted = false;
     try {
-      final read = await _loadCurrentTerm(forceRefresh: forceRefresh);
-      if (!_isCurrent(account, generation, sessionGeneration) || read == null) {
-        return;
-      }
-      if (read.result.evidence?.origin == DataOrigin.persisted ||
-          read.result.evidence?.complete == false) {
-        return;
-      }
-      if (read.result.error != null || read.overview == null) return;
-      final route = read.resolvedRoute;
-      if (route == null) return;
-      final latest = GradeScoreBaseline.fromRead(read);
-      if (latest.scores.isEmpty) return;
-      if (_notice != null &&
-          (_notice!.route != route || _notice!.termCode != read.code)) {
-        _notice = null;
-        _onChanged();
-      }
-      GradeScoreBaseline? legacy;
-      try {
-        legacy = await _store.update(account, route, latest);
-      } on Object {}
-      final previous = await _session.updateGradeScoreBaseline(
-        latest: latest,
-        legacy: legacy,
+      bool current() => _isCurrent(account, generation, sessionGeneration);
+      final reads = await _loadTerms(
+        forceRefresh: forceRefresh,
+        isCurrent: current,
       );
-      if (!_isCurrent(account, generation, sessionGeneration)) return;
-      _checkedGeneration = sessionGeneration;
-      persisted = true;
-      final nextNotice = latest.compareWith(previous, route);
-      if (nextNotice != null) {
-        _notice = nextNotice;
-        _onChanged();
+      for (final read in reads) {
+        if (!current()) return;
+        final result = read.result;
+        final route = read.resolvedRoute;
+        if (result.evidence?.origin == DataOrigin.persisted ||
+            result.evidence?.complete == false ||
+            read.overview == null ||
+            route == null) {
+          continue;
+        }
+        final latest = GradeScoreBaseline.fromRead(read);
+        if (latest.scores.isEmpty) continue;
+        GradeScoreBaseline? legacy;
+        if (!current()) return;
+        try {
+          legacy = await _store.update(account, route, latest);
+        } on Object {}
+        if (!current()) return;
+        final previous = await _session.updateGradeScoreBaseline(
+          latest: latest,
+          legacy: legacy,
+        );
+        if (!current()) return;
+        _checkedGeneration = sessionGeneration;
+        persisted = true;
+        final next = latest.compareWith(previous, route);
+        if (next != null) {
+          _notice = next;
+          _onChanged();
+        } else if (_notice != null &&
+            (_notice!.route != route ||
+                (reads.length == 1 && _notice!.termCode != read.code))) {
+          _notice = null;
+          _onChanged();
+        }
       }
     } on Object {
       // 首页按需检查失败不阻断首页展示。
@@ -137,34 +150,91 @@ final class HostGradeScoreWatch {
     }
   }
 
-  Future<GradeTermRead?> _loadCurrentTerm({required bool forceRefresh}) async {
+  Future<List<GradeTermRead>> _loadTerms({
+    required bool forceRefresh,
+    required bool Function() isCurrent,
+  }) async {
     await _session.store.refreshCoreSlot(
       CoreSlotId.scheduleTerms,
       userInitiated: forceRefresh,
       forceRefresh: forceRefresh,
     );
+    if (!isCurrent()) return const [];
     final termsResult = _session.store.scheduleTerms.value.data;
-    if (termsResult == null || termsResult.error != null) return null;
-    final selected = termsResult.details
-        .where((detail) {
-          final term = detail.presentation;
-          return term is TermPresentation &&
-              term.selected &&
-              term.code.trim().isNotEmpty;
-        })
-        .toList(growable: false);
-    if (selected.length != 1) return null;
+    final selected =
+        (termsResult?.error == null
+                ? termsResult?.details ?? const <FeatureDetail>[]
+                : const <FeatureDetail>[])
+            .where((detail) {
+              final term = detail.presentation;
+              return term is TermPresentation &&
+                  term.selected &&
+                  term.code.trim().isNotEmpty;
+            })
+            .toList(growable: false);
+    if (selected.length != 1) {
+      return _session.accountScope.value.academic == StudentKind.graduate
+          ? _loadGraduateTerms(forceRefresh)
+          : const [];
+    }
     final detail = selected.single;
     final code = (detail.presentation! as TermPresentation).code;
     final key = GradesTermKey(code);
-    await _session.store.refreshDynamicSlot<FeatureResult>(
+    final store = _session.store;
+    final slot = store.dynamicSlot<FeatureResult>(key);
+    await store.refreshDynamicSlot<FeatureResult>(
       key,
       userInitiated: forceRefresh,
       forceRefresh: forceRefresh,
     );
-    final slot = _session.store.dynamicSlot<FeatureResult>(key).value;
-    if (slot.issue != null || slot.data == null) return null;
-    return GradeTermRead(code: code, name: detail.title, result: slot.data!);
+    if (!isCurrent() || slot.value.issue != null || slot.value.data == null) {
+      return const [];
+    }
+    return [
+      GradeTermRead(code: code, name: detail.title, result: slot.value.data!),
+    ];
+  }
+
+  Future<List<GradeTermRead>> _loadGraduateTerms(bool forceRefresh) async {
+    const key = GradesOverviewKey();
+    final store = _session.store;
+    final slot = store.dynamicSlot<FeatureResult>(key);
+    await store.refreshDynamicSlot<FeatureResult>(
+      key,
+      userInitiated: forceRefresh,
+      forceRefresh: forceRefresh,
+    );
+    final result = slot.value.data;
+    final overview = result?.overview;
+    if (slot.isDisposed ||
+        slot.value.issue != null ||
+        result?.error != null ||
+        overview is! GraduateGradesOverview)
+      return const [];
+    final gradesByTerm = <String, List<GradePresentation>>{};
+    for (final grade in overview.grades) {
+      if (grade.termCode case final term? when term.isNotEmpty) {
+        (gradesByTerm[term] ??= []).add(grade);
+      }
+    }
+    return [
+      for (final term in overview.terms)
+        if (gradesByTerm[term.code] case final grades?)
+          GradeTermRead(
+            code: term.code,
+            name: term.name,
+            result: FeatureResult.success(
+              resolvedRoute: result!.resolvedRoute,
+              evidence: result.evidence,
+              overview: GradesTermOverview(
+                requestTerm: term.code,
+                termCode: term.code,
+                grades: grades,
+                statistics: term.statistics,
+              ),
+            ),
+          ),
+    ];
   }
 
   void consumeNotice() {

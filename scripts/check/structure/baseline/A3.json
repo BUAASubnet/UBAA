@@ -34,8 +34,6 @@
   "ubaa_ui:packages/ubaa_ui/lib/src/features/grades/cards.dart:GradeSummaryCard.build": 117,
   "ubaa_ui:packages/ubaa_ui/lib/src/features/grades/flow.dart:_GradesFlowState.build": 197,
   "ubaa_ui:packages/ubaa_ui/lib/src/features/health_cloud/events.dart:_EventCard.build": 133,
-  "ubaa_ui:packages/ubaa_ui/lib/src/features/health_cloud/view.dart:_HealthCloudViewState.build": 110,
-  "ubaa_ui:packages/ubaa_ui/lib/src/features/health_cloud/view.dart:_HealthCloudViewState.build.<closure>": 107,
   "ubaa_ui:packages/ubaa_ui/lib/src/features/home/schedule.dart:_CourseCard.build": 106,
   "ubaa_ui:packages/ubaa_ui/lib/src/features/home/todo_card.dart:HomeTodoCard.build": 101,
   "ubaa_ui:packages/ubaa_ui/lib/src/features/ihome/detail.dart:_IhomeCards._appealCard": 143,

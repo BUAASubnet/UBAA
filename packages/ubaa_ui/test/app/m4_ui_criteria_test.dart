@@ -137,7 +137,7 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('首页课表与待办使用单骨架 Key、零假空态且已有数据永不退回骨架', (tester) async {
+  testWidgets('首页课表保留已显示数据，待办清除后恢复单骨架', (tester) async {
     final now = DateTime(2026, 10, 25, 10);
     Widget buildHome(HomeState state) => MaterialApp(
       home: Scaffold(
@@ -231,7 +231,7 @@ void main() {
     expect(find.text('真实课程'), findsOneWidget);
     expect(find.text('真实待办'), findsOneWidget);
 
-    // 3. 刷新期切回 loading 且详情暂时清空，已显示的数据绝不退回骨架屏。
+    // 3. 清空待办并重新读取时，课表保留旧数据，待办恢复骨架。
     await tester.pumpWidget(
       buildHome(
         HomeState(
@@ -256,9 +256,9 @@ void main() {
     );
     await tester.pump();
     expect(find.byKey(const ValueKey('home-schedule-skeleton')), findsNothing);
-    expect(find.byKey(const ValueKey('home-todos-skeleton')), findsNothing);
+    expect(find.byKey(const ValueKey('home-todos-skeleton')), findsOneWidget);
     expect(find.text('真实课程'), findsOneWidget);
-    expect(find.text('真实待办'), findsOneWidget);
+    expect(find.text('真实待办'), findsNothing);
   });
 
   testWidgets('AgendaView 在假期/未观测来源时不渲染虚假未完整提示', (tester) async {

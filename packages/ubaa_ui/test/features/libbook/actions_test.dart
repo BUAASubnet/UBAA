@@ -171,7 +171,7 @@ void _registerLibbookCancellationWriteTest() {
         expect(identical(action, _libbookCancelAction), isTrue);
         return submit.future;
       },
-      onRefresh: (operation, query) async {
+      onRefresh: (operation) async {
         refreshCalls++;
         expect(operation, WriteOperation.libbookCancelBooking);
       },
@@ -277,7 +277,7 @@ void _registerLibbookCancellationWriteTest() {
         success: false,
         message: '预约取消未完成',
       ),
-      onRefresh: (_, __) async => refreshCalls++,
+      onRefresh: (_) async => refreshCalls++,
     );
 
     await tester.tap(find.text('取消预约'));
@@ -293,7 +293,7 @@ Future<void> _pumpLibbookCancelShell(
   WidgetTester tester, {
   required List<FeatureDetail> details,
   required LibbookCancelExecutor onCancel,
-  Future<void> Function(WriteOperation, FeatureQuery?)? onRefresh,
+  Future<void> Function(WriteOperation)? onRefresh,
 }) async {
   await tester.binding.setSurfaceSize(const Size(800, 1200));
   await tester.pumpWidget(
@@ -338,7 +338,7 @@ Future<void> _pumpLibbookResult(
       ),
     ]),
     onReserve: onReserve,
-    onRefresh: (_, __) async => onRefresh(),
+    onRefresh: (_) async => onRefresh(),
   );
   await tester.tap(find.text('预约此座位'));
   await tester.pump();
@@ -348,7 +348,7 @@ Future<void> _pumpLibbookShell(
   WidgetTester tester, {
   required Map<FeatureId, FeatureSnapshot> snapshots,
   required LibbookReserveExecutor onReserve,
-  Future<void> Function(WriteOperation, FeatureQuery?)? onRefresh,
+  Future<void> Function(WriteOperation)? onRefresh,
 }) async {
   await tester.binding.setSurfaceSize(const Size(800, 1200));
   await tester.pumpWidget(

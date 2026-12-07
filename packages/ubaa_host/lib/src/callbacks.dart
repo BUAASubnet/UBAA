@@ -34,7 +34,10 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         : HostPhaseHome(
             session: _session,
             buildLogin: _login!.buildLoginView,
-            buildShell: _buildMainShell,
+            buildShell: () => ListenableBuilder(
+              listenable: _features.scheduleImports.state,
+              builder: (_, _) => _buildMainShell(),
+            ),
           ),
   );
 
@@ -87,6 +90,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
             result,
             _widgets?.revoke() ?? Future<void>.value(),
           ]);
+          _updateStartup(() {});
           return values.first! as CacheClearOutcome;
         },
       ),
@@ -96,6 +100,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         homeActivity: _bindings.homeActivity,
         onRefreshHome: _bindings.refreshHome,
         onRetryHomeSource: _bindings.refreshHomeSource,
+        onHomeVisibilityChanged: _bindings.onHomeVisibilityChanged,
         onLoadRecentFeatures: ownerBundle.onLoadRecentFeatures,
         onSaveRecentFeatures: ownerBundle.onSaveRecentFeatures,
       ),

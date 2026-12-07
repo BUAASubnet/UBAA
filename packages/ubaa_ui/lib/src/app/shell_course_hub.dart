@@ -17,6 +17,13 @@ extension _ShellCourseHub on _UbaaMainShellState {
     });
   }
 
+  Future<void> Function()? get _courseHubRefreshAction {
+    final refresh = widget.hub.onRefreshCourseHub;
+    return refresh == null
+        ? null
+        : () => _joinRefresh(UiDestination.study, refresh);
+  }
+
   Widget _buildStudyRoot() {
     Widget buildGrid(HomeState? homeState) => FeatureGridView(
       features: UiDestination.study.features,
@@ -35,7 +42,7 @@ extension _ShellCourseHub on _UbaaMainShellState {
       grid: grid,
       courseHub: widget.hub.courseHub,
       onOpenFeature: _openFeatureList,
-      onRefresh: widget.hub.onRefreshCourseHub,
+      onRefresh: _courseHubRefreshAction,
       onCourse: (key) => _openHub(CourseHubPage.course, key),
       onAssignments: () => _openHub(CourseHubPage.assignments),
       onSources: () => _openHub(CourseHubPage.sources),
@@ -51,7 +58,7 @@ extension _ShellCourseHub on _UbaaMainShellState {
       callbacks: CourseHubCallbacks(
         onOpenAssignment: _openHomeNavigation,
         onOpenFeature: _openFeatureList,
-        onRefresh: widget.hub.onRefreshCourseHub,
+        onRefresh: _courseHubRefreshAction,
         onSetJudgeLink: widget.hub.onSetJudgeLink,
         classroomAccess: widget.details.assignmentAccess.classroom,
         filesAccess: widget.details.assignmentAccess.files,

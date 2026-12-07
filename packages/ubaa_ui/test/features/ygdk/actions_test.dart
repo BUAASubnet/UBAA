@@ -127,7 +127,7 @@ void _registerYgdkWriteResultTests() {
         message: '请求超时，请刷新确认后再试',
         retryable: false,
       ),
-      onWriteCompleted: (_, __) async => completedCalls++,
+      onWriteCompleted: (_) async => completedCalls++,
     );
 
     await fixtureOpenAndFillYgdkForm(tester);
@@ -258,7 +258,7 @@ void _registerYgdkWriteResultTests() {
             message: '结果未确认，请刷新后查看，勿重复提交',
           ),
           onPickYgdkPhoto: fixtureValidYgdkPhoto,
-          onWriteCompleted: (_, __) async => completedCalls++,
+          onWriteCompleted: (_) async => completedCalls++,
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
         ),

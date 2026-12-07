@@ -11,6 +11,61 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host_harness.dart';
 
 void main() {
+  test('无缓存启动和清缓存后的本地空投影保持未完成', () async {
+    final client = FakeBridgeSessionClient()
+      ..onProjectHomeTodos = (_) async => [];
+    final session = AppSession(
+      configDir: '/tmp/ubaa-todos-projection',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+    );
+    addTearDown(session.dispose);
+    final bindings = HostSessionBindings(session: session);
+    addTearDown(bindings.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    for (var pass = 0; pass < 2; pass++) {
+      await session.store.recomputeHomeTodosLocal();
+      expect(bindings.homeState.value.projected, isFalse);
+      expect(
+        bindings.homeState.value.sources[FeatureId.exam]?.status,
+        FeatureLoadStatus.idle,
+      );
+      await bindings.refreshHome();
+      expect(bindings.homeState.value.projected, isTrue);
+      if (pass == 0) await session.clearBusinessCache();
+    }
+  });
+
+  test('离开动态页后清缓存保持查询，主动重试重新监听原动态槽', () async {
+    final client = FakeBridgeSessionClient();
+    final session = AppSession(
+      configDir: '/tmp/ubaa-feature-exit',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+    );
+    addTearDown(session.dispose);
+    final bindings = HostSessionBindings(session: session);
+    addTearDown(bindings.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    const key = ExamArrangementKey('合成学期');
+    const query = FeatureQuery(term: '合成学期');
+    await bindings.onFeatureQuery(FeatureId.exam, query);
+    final snapshots = bindings.snapshotListenables[FeatureId.exam]!;
+    bindings.onExitFeature(FeatureId.exam);
+    await session.clearBusinessCache();
+    final cleared = session.store.dynamicSlot<FeatureResult>(key);
+    expect(cleared.isVisible, isFalse);
+    expect(snapshots.value.readContext?.hasSameQuery(query), isTrue);
+    await bindings.onRetryFeature(FeatureId.exam);
+    expect(cleared.isVisible, isTrue);
+    expect(client.fetchedDynamicSlots.last, key);
+    expect(snapshots.value.status, isNot(FeatureLoadStatus.idle));
+  });
+
   testWidgets('BootstrapSnapshot 含空待办列表进入首页时零帧骨架且启动重验后显示空态而非永久卡在骨架', (
     tester,
   ) async {

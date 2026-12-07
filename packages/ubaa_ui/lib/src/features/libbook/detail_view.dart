@@ -21,7 +21,6 @@ class LibbookDetailView extends FeatureDetailView {
     super.onSwitchView,
     super.readCacheEpoch,
     super.writeBusy,
-    super.isLanding,
     super.key,
     this.access = const LibbookDetailAccess(),
     this.paging = const FeatureDetailPaging(),
@@ -40,7 +39,6 @@ class LibbookDetailView extends FeatureDetailView {
     key: page.pageKey,
     snapshot: page.snapshot,
     query: page.query,
-    isLanding: page.isLanding,
     readCacheEpoch: readCacheEpoch,
     paging: page.paging,
     writeBusy: writeBusy,
@@ -72,9 +70,8 @@ class _LibbookDetailViewState extends FeatureDetailViewState {
       widget.onQuery == null ? null : _flowKey.currentState?.refresh();
 
   bool get _isReservation =>
-      !widget.isLanding &&
       (widget.query?.view ?? FeatureQueryView.summary) !=
-          FeatureQueryView.libbookBookings;
+      FeatureQueryView.libbookBookings;
 
   @override
   Widget wrapDetails(Widget child) => _isReservation

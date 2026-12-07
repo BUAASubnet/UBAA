@@ -27,15 +27,18 @@ extension UbaaShellSync on _UbaaMainShellState {
       _afterCampusFrame(_publishReminder);
     }
     if (_campusLoader.bindCampus(scope.effectiveCampus, visible: _onMeTab)) {
-      _afterCampusFrame(() => unawaited(_refreshCampusAccount()));
+      _afterCampusFrame(() => unawaited(_loadCampusAccount()));
     }
   }
 
   void _ensureCampusAccountLoaded() =>
       _campusLoader.ensure(online: !widget.session.connecting);
 
-  Future<void> _refreshCampusAccount() =>
+  Future<void> _loadCampusAccount() =>
       widget.session.connecting ? Future.value() : _campusLoader.refresh();
+
+  Future<void> _refreshCampusAccount() =>
+      _joinRefresh(UiDestination.me, _loadCampusAccount);
 
   Widget _buildSyncStatus(
     Future<void> Function()? refresh, {
@@ -44,6 +47,11 @@ extension UbaaShellSync on _UbaaMainShellState {
     context,
     state: (
       pulling: _pulling != 0,
+      userRefreshing: feature != null
+          ? _refreshes.containsKey(feature) ||
+                _refreshes.containsKey((feature, 'retry'))
+          : _utilityPage == null &&
+                _refreshes.containsKey(UiDestination.values[_selectedIndex]),
       home: _effectiveHomeState,
       homeListenable: widget.home.homeStateListenable,
       homeActivity: widget.home.homeActivity,

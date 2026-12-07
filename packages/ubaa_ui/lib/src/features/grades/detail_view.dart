@@ -17,7 +17,6 @@ class GradesDetailView extends FeatureDetailView {
     super.onSwitchView,
     super.visible,
     super.readCacheEpoch,
-    super.isLanding,
     super.key,
     this.access = const GradesDetailAccess(),
   }) : super(feature: FeatureId.grades);
@@ -32,7 +31,6 @@ class GradesDetailView extends FeatureDetailView {
     snapshot: page.snapshot,
     query: page.query,
     visible: visible,
-    isLanding: page.isLanding,
     onBack: page.onBack,
     onRetry: page.onRetry,
     onQuery: page.onQuery,

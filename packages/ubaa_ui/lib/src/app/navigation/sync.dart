@@ -6,6 +6,7 @@ import '../../features/home/shell_helpers.dart';
 
 typedef UiShellSyncState = ({
   bool pulling,
+  bool userRefreshing,
   HomeState? home,
   ValueListenable<HomeState>? homeListenable,
   ValueListenable<SyncActivity>? homeActivity,
@@ -23,6 +24,9 @@ typedef UiShellSyncState = ({
 SyncActivity _snapshotActivity(FeatureSnapshot? snapshot, bool pulling) {
   if (pulling || snapshot?.status != FeatureLoadStatus.loading) {
     return SyncActivity.idle;
+  }
+  if (snapshot?.readContext?.query?.fullRefresh == true) {
+    return SyncActivity.userRefreshing;
   }
   if (snapshot?.refining ?? false) return SyncActivity.silentRevalidating;
   final hasData =
@@ -56,6 +60,7 @@ Widget shellSyncStatus(
 }) {
   final (
     :pulling,
+    :userRefreshing,
     :home,
     :homeListenable,
     :homeActivity,
@@ -77,7 +82,9 @@ Widget shellSyncStatus(
     VoidCallback? onShowDetails,
   }) => UiSyncStatus(
     key: ValueKey(key),
-    activity: activity,
+    activity: userRefreshing && !pulling
+        ? SyncActivity.userRefreshing
+        : activity,
     updatedAt: updatedAt,
     notice: notice,
     onShowDetails: onShowDetails,

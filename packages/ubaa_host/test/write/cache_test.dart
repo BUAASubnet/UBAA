@@ -18,7 +18,23 @@ void main() {
     final client = FakeBridgeSessionClient()
       ..savedSession = true
       ..onFetchCoreSlot = (id, _, _) async {
-        if (id != CoreSlotId.bykcChosen) return null;
+        if (id == CoreSlotId.spocCourses) return const <SpocCourse>[];
+        if (id == CoreSlotId.importedSchedule) return const <CourseHubWeek>[];
+        if (id == CoreSlotId.scheduleTerms) return const FeatureResult.empty();
+        if (id != CoreSlotId.bykcChosen) {
+          return const {
+                CoreSlotId.scheduleToday,
+                CoreSlotId.scheduleWeeks,
+                CoreSlotId.spocAssignments,
+                CoreSlotId.judgeSummaries,
+                CoreSlotId.cgyyOrders,
+                CoreSlotId.ygdk,
+                CoreSlotId.signinToday,
+                CoreSlotId.exams,
+              }.contains(id)
+              ? const FeatureResult.empty()
+              : null;
+        }
         if (!writeGate.isCompleted) {
           return const FeatureResult.success(
             summary: '博雅课程',

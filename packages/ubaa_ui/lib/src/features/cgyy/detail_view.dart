@@ -36,7 +36,6 @@ class CgyyDetailView extends FeatureDetailView {
          feature: page.snapshot.feature,
          snapshot: page.snapshot,
          query: page.query,
-         isLanding: page.isLanding,
          visible: visible,
          readCacheEpoch: readCacheEpoch,
          writeBusy: writeBusy,
@@ -109,8 +108,7 @@ class _CgyyDetailViewState extends FeatureDetailViewState {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.isLanding &&
-        widget.query?.view == FeatureQueryView.cgyyLockCode) {
+    if (widget.query?.view == FeatureQueryView.cgyyLockCode) {
       return UbaaCgyyLockDisplayView(
         open: _page.access.openLockDisplay,
         read: _page.access.readLockDisplay,
@@ -122,7 +120,7 @@ class _CgyyDetailViewState extends FeatureDetailViewState {
   }
 
   @override
-  Widget wrapDetails(Widget child) => !widget.isLanding && _isReservation
+  Widget wrapDetails(Widget child) => _isReservation
       ? CgyyReservationFlow(
           snapshot: widget.snapshot,
           query: widget.query ?? const FeatureQuery(),

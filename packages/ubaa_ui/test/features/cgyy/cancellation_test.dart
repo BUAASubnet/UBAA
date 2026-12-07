@@ -34,7 +34,7 @@ void _registerCgyyCancellationWriteTest() {
           message: '场馆订单取消已提交',
         );
       },
-      onWriteCompleted: (_, __) async => writeCompletedCalls++,
+      onWriteCompleted: (_) async => writeCompletedCalls++,
     );
 
     await _openCgyyCancellation(tester);
@@ -107,7 +107,7 @@ void _registerCgyyCancellationWriteTest() {
           message: '结果未确认，请刷新后查看，勿重复提交',
         );
       },
-      onWriteCompleted: (_, __) async => writeCompletedCalls++,
+      onWriteCompleted: (_) async => writeCompletedCalls++,
     );
 
     await _openCgyyCancellation(tester);
@@ -158,7 +158,7 @@ Future<void> _pumpCgyyCancellationShell(
   required CgyyCancelAction action,
   List<FeatureField> fields = const <FeatureField>[],
   CgyyCancelExecutor? onCancel,
-  Future<void> Function(WriteOperation, FeatureQuery?)? onWriteCompleted,
+  Future<void> Function(WriteOperation)? onWriteCompleted,
 }) => tester.pumpWidget(
   MaterialApp(
     theme: UbaaTheme.light(),

@@ -111,17 +111,12 @@ extension UbaaShellNavigation on _UbaaMainShellState {
 
   Future<void> Function()? _currentRefreshAction() {
     if (_openedFeature != null) return () => _refreshFeature(_openedFeature!);
-    if (_utilityPage == null &&
-        _hubPage != null &&
-        _selectedIndex == UiDestination.study.index) {
-      return widget.hub.onRefreshCourseHub;
-    }
     if (_utilityPage == null && _selectedIndex == 0) return _refreshHome;
     if (_onMeTab && widget.campus.campusAccountService != null) {
       return _refreshCampusAccount;
     }
     if (_utilityPage == null && _selectedIndex == UiDestination.study.index) {
-      return widget.hub.onRefreshCourseHub;
+      return _courseHubRefreshAction;
     }
     return null;
   }
@@ -200,7 +195,7 @@ extension UbaaShellNavigation on _UbaaMainShellState {
                   _utilityPage == null &&
                       _hubPage != null &&
                       _selectedIndex == UiDestination.study.index
-                  ? widget.hub.onRefreshCourseHub
+                  ? _courseHubRefreshAction
                   : null,
               body: KeyedSubtree(
                 key: ValueKey<Object>((
@@ -529,8 +524,14 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     await widget.session.onLogout();
   }
 
-  Future<void> _joinRefresh(Object key, Future<void> Function() action) =>
-      joinUiRefresh(_refreshes, key, action);
+  Future<void> _joinRefresh(Object key, Future<void> Function() action) {
+    if (_refreshes[key] case final pending?) return pending;
+    final refresh = joinUiRefresh(_refreshes, key, action);
+    if (mounted) _updateShell(() {});
+    return refresh.whenComplete(() {
+      if (mounted) _updateShell(() {});
+    });
+  }
 
   /// 标题栏按钮与快捷键走首页自身的刷新，补充来源一起重读。
   Future<void> _refreshHome() =>

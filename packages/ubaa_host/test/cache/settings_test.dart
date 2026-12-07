@@ -16,7 +16,8 @@ void main() {
       final accounts = SecureLocalAccountStore(materials);
       final account = await accounts.retain('synthetic', retainSession: true);
       final client = FakeBridgeSessionClient(accountId: account.account!.id)
-        ..savedSession = true;
+        ..savedSession = true
+        ..onProjectHomeTodos = (_) async => const [];
       final backend = FakeBridgeAdapter(
         openClientFactory: () => client,
         accountClientFactory: (_, _) => client,

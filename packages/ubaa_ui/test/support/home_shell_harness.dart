@@ -174,8 +174,7 @@ class ShellFixture {
   final SetJudgeLink? onSetJudgeLink;
   final bool writeEnabled;
   final Future<ActionResult> Function(BhpanMutation request)? onBhpanWrite;
-  final Future<void> Function(WriteOperation operation, FeatureQuery? query)?
-  onWriteCompleted;
+  final Future<void> Function(WriteOperation operation)? onWriteCompleted;
   final Future<void> Function()? onRefreshHome;
   final Future<void> Function(FeatureId)? onRetryHomeSource;
   final ValueChanged<bool>? onHomeVisibilityChanged;

@@ -82,6 +82,7 @@ void main() {
               context,
               state: (
                 pulling: false,
+                userRefreshing: false,
                 home: null,
                 homeListenable: null,
                 homeActivity: null,

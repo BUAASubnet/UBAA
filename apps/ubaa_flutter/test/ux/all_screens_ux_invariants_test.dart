@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../support/inspection/backend.dart';
 import 'ux_invariants.dart';
@@ -65,6 +66,66 @@ Future<void> _checkNetworkRetry(WidgetTester tester, String screen) async {
 }
 
 void main() {
+  testWidgets('待办首轮与清缓存重刷显示骨架，全源失败可重试', (tester) async {
+    var gate = Completer<void>();
+    var reads = 0;
+    addTearDown(() {
+      if (!gate.isCompleted) gate.complete();
+    });
+    await _pumpViewport(
+      tester,
+      createInspectionApp(
+        state: 'empty',
+        beforeRead: () {
+          reads++;
+          return gate.future;
+        },
+      ),
+    );
+    final skeleton = find.byKey(const ValueKey('home-todos-skeleton'));
+    final empty = find.text('当前没有待办');
+    expect(skeleton, findsOneWidget);
+    expect(empty, findsNothing);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(empty, findsOneWidget);
+
+    gate = Completer<void>();
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    final beforeClear = reads;
+    await shell.cache.onClearBusinessCache!(shell.cache.cacheAccountId!);
+    await tester.pump();
+    expect(reads, greaterThan(beforeClear));
+    expect(skeleton, findsOneWidget);
+    expect(empty, findsNothing);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(empty, findsOneWidget);
+
+    reads = 0;
+    await tester.pumpWidget(const SizedBox());
+    await _pumpViewport(
+      tester,
+      createInspectionApp(
+        failingReads: FeatureId.values.toSet(),
+        beforeRead: () async {
+          reads++;
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(empty, findsNothing);
+    final failed = find.byKey(const ValueKey('home-todos-failed'));
+    expect(failed, findsOneWidget);
+    final retry = find.descendant(of: failed, matching: find.text('重试'));
+    await tester.ensureVisible(retry);
+    final beforeRetry = reads;
+    await tester.tap(retry);
+    await tester.pumpAndSettle();
+    expect(reads, greaterThan(beforeRetry));
+    expect(failed, findsOneWidget);
+  });
+
   testWidgets('全应用体验不变量（手机竖屏）：首屏慢网加载全页面单转圈、顶对齐无居中、无双重缩进', (tester) async {
     final gate = Completer<void>();
     addTearDown(() {

@@ -282,7 +282,14 @@ class _UbaaMainShellState extends WidgetNavigationState {
     _navigationGeneration++;
     _widgetAgendaDate = null;
     final wasVisible = _hubVisible;
+    final previousFeature = _openedFeature;
     _updateShell(change);
+    if (previousFeature != _openedFeature) {
+      if (previousFeature != null)
+        widget.reads.onFeatureExit?.call(previousFeature);
+      if (_openedFeature case final feature?)
+        widget.reads.onFeatureEnter?.call(feature);
+    }
     if (wasVisible != _hubVisible) {
       (_hubVisible ? widget.hub.onNeedCourseHub : widget.hub.onLeaveCourseHub)
           ?.call();

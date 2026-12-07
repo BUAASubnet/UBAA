@@ -19,17 +19,15 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
       snapshot: snapshot,
       cacheEpoch: widget.cache.readCacheEpoch,
       businessCacheEpoch: _contentEpoch,
-      onExit: () {
-        widget.reads.onFeatureExit?.call(feature);
-        _changeNavigation(() => _openedFeature = null);
-      },
-      onReturnToLanding: (reload) =>
-          widget.reads.onFeatureReturnToLanding?.call(feature, reload: reload),
+      onExit: () => _changeNavigation(() => _openedFeature = null),
       onDepthChanged: (depth) {
         _readDepths[feature] = depth;
         _depthRevision.value++;
       },
-      onRetry: () => widget.reads.onRetryFeature(feature),
+      onRetry: () => _joinRefresh((
+        feature,
+        'retry',
+      ), () => widget.reads.onRetryFeature(feature)),
       onQuery: widget.reads.onFeatureQuery == null
           ? null
           : (query) =>
@@ -108,7 +106,6 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
         ),
         FeatureId.classroom => FeatureDetailView(
           key: page.pageKey,
-          isLanding: page.isLanding,
           visible: _openedFeature == feature && page.isCurrent,
           writeBusy: _directWriteActive != null || _bykcWriteActive != null,
           feature: feature,

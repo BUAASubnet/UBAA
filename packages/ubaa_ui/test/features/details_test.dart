@@ -185,7 +185,7 @@ void _registerFeatureInputTests() {
               ),
             );
           },
-          onWriteCompleted: (_, __) async => completedCalls++,
+          onWriteCompleted: (_) async => completedCalls++,
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
         ),
@@ -269,7 +269,7 @@ void _registerFeatureInputTests() {
             fileName: 'photo-placeholder.png',
             mimeType: 'image/png',
           ),
-          onWriteCompleted: (_, __) async => ygdkRefreshCalls++,
+          onWriteCompleted: (_) async => ygdkRefreshCalls++,
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
         ),

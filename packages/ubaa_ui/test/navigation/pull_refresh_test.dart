@@ -1,3 +1,5 @@
+import 'package:ubaa_ui/src/shared/layout/refresh_shortcuts.dart';
+import 'package:ubaa_ui/src/shared/sync_status.dart';
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
@@ -9,6 +11,76 @@ import 'package:ubaa_ui/src/shared/refresh.dart';
 import '../support/home_shell_harness.dart';
 
 void main() {
+  testWidgets('缓存功能页的 Cmd+R 在请求期间显示顶栏刷新', (tester) async {
+    final gate = Completer<void>();
+    await mount(
+      tester,
+      FeatureId.exam,
+      FeatureLoadStatus.success,
+      () => gate.future,
+      platform: TargetPlatform.macOS,
+    );
+    await _refreshKey(tester, LogicalKeyboardKey.metaLeft);
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(
+      tester.widget<UiSyncStatus>(find.byType(UiSyncStatus).first).activity,
+      SyncActivity.userRefreshing,
+    );
+    gate.complete();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('输入框聚焦时刷新快捷键交由编辑控件处理', (tester) async {
+    var calls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: withRefreshShortcuts(
+            const TextField(autofocus: true),
+            () async {
+              calls++;
+            },
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(TextField));
+    await tester.pump();
+    expect(
+      tester
+          .widget<EditableText>(find.byType(EditableText))
+          .focusNode
+          .hasPrimaryFocus,
+      isTrue,
+    );
+    await _refreshKey(tester, LogicalKeyboardKey.controlLeft);
+    expect(calls, 0);
+  });
+
+  testWidgets('学习页连续快捷键刷新合并为一次', (tester) async {
+    final gate = Completer<void>();
+    var calls = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: ShellFixture(
+          initialDestination: UiDestination.study,
+          onRefreshCourseHub: () {
+            calls++;
+            return gate.future;
+          },
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await _refreshKey(tester, LogicalKeyboardKey.metaLeft);
+    await _refreshKey(tester, LogicalKeyboardKey.metaLeft);
+    expect(calls, 1);
+    gate.complete();
+    await tester.pumpAndSettle();
+  });
+
   for (final platform in [TargetPlatform.macOS, TargetPlatform.windows]) {
     testWidgets('桌面快捷键沿当前查询刷新：$platform', (tester) async {
       var calls = 0;
@@ -179,4 +251,13 @@ Future<void> mount(
   );
   await tester.pumpAndSettle();
   await openFeature(tester, feature);
+}
+
+Future<void> _refreshKey(
+  WidgetTester tester,
+  LogicalKeyboardKey modifier,
+) async {
+  await tester.sendKeyDownEvent(modifier);
+  await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+  await tester.sendKeyUpEvent(modifier);
 }

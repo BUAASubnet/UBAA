@@ -2,12 +2,14 @@ import 'dart:async';
 import 'package:clock/clock.dart';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_platform/ubaa_platform.dart' show mapCoreErrorJson;
 import 'package:ubaa_ui/ubaa_ui.dart';
 import 'package:ubaa_ui/src/app/account/campus_account_loader.dart';
 import 'package:ubaa_ui/src/shared/layout/rail_identity.dart' show UiAppIcon;
+import 'package:ubaa_ui/src/shared/sync_status.dart' show UiSyncStatus;
 import '../support/home_shell_harness.dart';
 
 class _FakeCampusService implements CampusAccountService {
@@ -121,6 +123,35 @@ Future<void> _openMe(WidgetTester tester) async {
 }
 
 void main() {
+  testWidgets('我的页面已有校园账户内容时连续 Cmd+R 只刷新一次并显示顶栏转圈', (tester) async {
+    final service = _FakeCampusService();
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(platform: TargetPlatform.macOS),
+        home: ShellFixture(
+          initialDestination: UiDestination.me,
+          campusAccountService: service,
+        ).build(),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('合成学院'), findsWidgets);
+    final before = service.calls;
+    final gate = service.gate = Completer<void>();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyR);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+    await tester.pump(const Duration(milliseconds: 450));
+    expect(service.calls, before + 1);
+    expect(
+      tester.widget<UiSyncStatus>(find.byType(UiSyncStatus).first).activity,
+      SyncActivity.userRefreshing,
+    );
+    gate.complete();
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('校区变化后重新读取已加载的校园账号数据', (tester) async {
     tester.view.physicalSize = const Size(390, 900);
     tester.view.devicePixelRatio = 1;

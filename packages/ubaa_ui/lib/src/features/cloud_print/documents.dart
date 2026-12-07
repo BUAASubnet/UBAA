@@ -79,7 +79,8 @@ class _DocumentsState extends State<_Documents> {
   Future<void> _run(String label, Future<void> Function() action) async {
     if (_busy) return;
     setState(() => _activity = label);
-    widget.onBusy(true);
+    final onBusy = widget.onBusy;
+    onBusy(true);
     try {
       await action();
     } on Object catch (error) {
@@ -94,9 +95,19 @@ class _DocumentsState extends State<_Documents> {
           _activity = null;
           _progress = null;
         });
-        widget.onBusy(false);
       }
+      onBusy(false);
     }
+  }
+
+  @override
+  void dispose() {
+    if (_busy) {
+      final onBusy = widget.onBusy;
+      // 子树卸载时，等框架完成当前帧再通知仍挂载的父页面。
+      scheduleMicrotask(() => onBusy(false));
+    }
+    super.dispose();
   }
 
   void _results(List<_Transfer> results) {

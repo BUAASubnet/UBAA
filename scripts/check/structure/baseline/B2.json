@@ -9,5 +9,5 @@
   "ubaa_platform:packages/ubaa_platform/lib/src/diagnostics.dart:DiagnosticRecord._": 22,
   "ubaa_ui:packages/ubaa_ui/lib/src/app/home.dart:HomeView.<new>": 19,
   "ubaa_ui:packages/ubaa_ui/lib/src/app/login.dart:UbaaLoginView.<new>": 21,
-  "ubaa_ui:packages/ubaa_ui/lib/src/common/feature_detail.dart:FeatureDetailView.<new>": 19
+  "ubaa_ui:packages/ubaa_ui/lib/src/common/feature_detail.dart:FeatureDetailView.<new>": 18
 }

@@ -80,9 +80,34 @@ void main() {
     expect(terms.details.single.title, '合成学期');
     final weeks = await page.access.loadWeeks!('selected', true);
     expect(weeks.details.single.title, '合成第3周');
-    client.fetchedCoreSlots.clear();
-    await page.access.onSave!('selected');
-    expect(client.fetchedCoreSlots, [CoreSlotId.importedSchedule]);
+    client.onFetchCoreSlot = (id, _, _) async {
+      if (id == CoreSlotId.importedSchedule) {
+        throw const BackendException(UbaaErrorCode.networkError);
+      }
+      return client.remoteCoreData[id];
+    };
+    await expectLater(page.access.onSave!('selected'), throwsA(isA<UiError>()));
+    await tester.pumpAndSettle();
+    expect(find.text('课表刷新失败，请重试'), findsOneWidget);
+    client.onFetchCoreSlot = null;
+    client.remoteImportedSchedules['selected'] = const [
+      CourseHubWeek(startDate: '2026-09-21', endDate: '2026-09-27', slots: []),
+    ];
+    final failedShell = tester.widget<UbaaMainShell>(
+      find.byType(UbaaMainShell),
+    );
+    await failedShell.details.scheduleAccess.onSave!('selected');
+    await tester.pumpAndSettle();
+    expect(find.text('课表刷新失败，请重试'), findsNothing);
+    final savedShell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    expect(
+      savedShell.details.scheduleAccess.imports['selected']?.status,
+      ScheduleImportStatus.saved,
+    );
+    client.importedScheduleRequests.clear();
+    await tester.tap(find.byTooltip('刷新').hitTestable().first);
+    await tester.pumpAndSettle();
+    expect(client.importedScheduleRequests, ['selected']);
     await tester.pumpWidget(const SizedBox());
   }, variant: TargetPlatformVariant.only(TargetPlatform.macOS));
 }

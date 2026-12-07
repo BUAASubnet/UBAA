@@ -5,6 +5,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_host/src/coordinators/schedule_widgets.dart';
+import 'package:ubaa_host/src/session_bindings.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/recovery.dart' as startup;
@@ -14,6 +16,181 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/host_harness.dart';
 
 void main() {
+  test('组件在日程打开和变更后发布本地待办，按来源读取周索引并在账号失效时撤销', () async {
+    final agenda = _WidgetAgenda();
+    final client = FakeBridgeSessionClient()..fakeAgendaBackend = agenda;
+    final session = AppSession(
+      configDir: '/tmp/ubaa-widget-publish',
+      bridge: FakeBridgeAdapter(
+        openClientFactory: () => FakeBridgeSessionClient(),
+        accountClientFactory: (_, _) => client,
+      ),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(
+          id: 'owner',
+          username: 'fixture-user',
+        ),
+      ),
+    );
+    addTearDown(session.dispose);
+    final bindings = HostSessionBindings(session: session);
+    addTearDown(bindings.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    final reminder =
+        ValueNotifier<({String? owner, YgdkReminderSettings settings})>((
+          owner: 'owner',
+          settings: const YgdkReminderSettings(),
+        ));
+    addTearDown(reminder.dispose);
+    final gateway = _Gateway();
+    final coordinator = ScheduleWidgetCoordinator(
+      session: session,
+      gateway: gateway,
+      launch: null,
+      shellKey: GlobalKey<WidgetNavigationState>(),
+      isDisposed: () => false,
+      agendaRevision: bindings.agendaRevision,
+      reminder: reminder,
+    );
+    addTearDown(coordinator.dispose);
+
+    final today = agendaDay(campusDate(DateTime.now()));
+    final monday = today.subtract(Duration(days: today.weekday - 1));
+    FeatureResult weeks(String term, {bool complete = true}) =>
+        FeatureResult.success(
+          evidence: DataEvidence(
+            origin: DataOrigin.persisted,
+            fetchedAt: today,
+            complete: complete,
+            savedForOffline: true,
+            accountId: 'owner',
+          ),
+          details: [
+            FeatureDetail(
+              title: '第一周',
+              presentation: WeekPresentation(
+                number: 1,
+                current: true,
+                requestTerm: term,
+                responseTerm: term,
+                startDate: agendaDate(monday),
+                endDate: agendaDate(monday.add(const Duration(days: 6))),
+              ),
+            ),
+          ],
+        );
+    final store = session.store;
+    store.scheduleWeeks.seed(weeks('current'), updatedAt: today);
+    store.scheduleTerms.seed(
+      const FeatureResult.success(
+        details: [
+          FeatureDetail(
+            title: '本学期',
+            presentation: TermPresentation(
+              code: 'current',
+              selected: true,
+              index: 0,
+            ),
+          ),
+          FeatureDetail(
+            title: '跨学期',
+            presentation: TermPresentation(
+              code: 'other',
+              selected: false,
+              index: 1,
+            ),
+          ),
+          FeatureDetail(
+            title: '不完整',
+            presentation: TermPresentation(
+              code: 'partial',
+              selected: false,
+              index: 2,
+            ),
+          ),
+        ],
+      ),
+      updatedAt: today,
+    );
+    client.localDynamicData.addAll({
+      const ScheduleWeeksKey('other'): weeks('other'),
+      const ScheduleWeeksKey('partial'): weeks('partial', complete: false),
+      for (final term in ['current', 'other', 'partial'])
+        ScheduleWeekKey(term: term, week: 1): const FeatureResult.empty(),
+    });
+    store.ygdk.seed(
+      const FeatureResult.success(
+        overview: YgdkOverview(
+          termCount: 16,
+          weekCount: 4,
+          classifyId: 1,
+          classifyName: '',
+          defaultItemId: 1,
+          defaultItemName: '',
+        ),
+      ),
+      updatedAt: today,
+    );
+    await Future<void>.delayed(Duration.zero);
+    final beforeOpen = gateway.snapshots.length;
+    expect(gateway.snapshots.last.todo, isNull);
+
+    final service = AgendaService(agenda);
+    await service.openAccount('owner');
+    bindings.onAgendaStoreOpened(service);
+    await Future<void>.delayed(Duration.zero);
+    expect(gateway.snapshots.length, greaterThan(beforeOpen));
+    expect(
+      gateway.snapshots.last.semesters.map((row) => row['term']),
+      unorderedEquals(['current', 'other']),
+    );
+    expect(agenda.queries.last.ygdkEnabled, isTrue);
+    expect(agenda.queries.last.ygdkWeekDone, isTrue);
+    expect(agenda.queries.last.ygdkTermDone, isTrue);
+    final beforeChange = gateway.snapshots.length;
+
+    final due = agendaTime(today.add(const Duration(days: 1, hours: 12)));
+    agenda.entries.add(
+      AgendaEntry(
+        local: AgendaOccurrence(
+          itemId: 'task',
+          recurrenceId: 'once',
+          overridden: false,
+          content: AgendaContent(
+            kind: AgendaKind.task,
+            title: '合成本机待办',
+            allDay: false,
+            due: due,
+          ),
+        ),
+        timing: AgendaTiming(kind: AgendaTimingKind.deadline, due: due),
+        soon: true,
+        completed: false,
+        hidden: false,
+      ),
+    );
+    bindings.notifyAgendaChanged();
+    await Future<void>.delayed(Duration.zero);
+    expect(gateway.snapshots.length, greaterThan(beforeChange));
+    expect(gateway.snapshots.last.todo.toString(), contains('合成本机待办'));
+
+    reminder.value = (
+      owner: 'owner',
+      settings: const YgdkReminderSettings(enabled: false),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(agenda.queries.last.ygdkEnabled, isFalse);
+    final beforeTodos = gateway.snapshots.length;
+    store.homeTodos.seed(const [], updatedAt: today);
+    await Future<void>.delayed(Duration.zero);
+    expect(gateway.snapshots.length, greaterThan(beforeTodos));
+
+    client.emitEvent(const AccountInvalidatedEvent(reason: '合成失效'));
+    await Future<void>.delayed(Duration.zero);
+    expect(gateway.owners.last, isNull);
+    await service.dispose();
+  });
+
   testWidgets('退出后返回前台不取组件暂存链接', (tester) async {
     var takes = 0;
     _mockTake(tester, () async {
@@ -212,6 +389,7 @@ Future<void> _login(
 
 class _Gateway implements ScheduleWidgetGateway {
   final owners = <String?>[], published = <String>[];
+  final snapshots = <ScheduleWidgetSnapshot>[];
   @override
   Future<String> begin(String? owner) async {
     owners.add(owner);
@@ -221,5 +399,28 @@ class _Gateway implements ScheduleWidgetGateway {
   @override
   Future<void> publish(String scope, ScheduleWidgetSnapshot snapshot) async {
     published.add(snapshot.owner);
+    snapshots.add(snapshot);
   }
+}
+
+class _WidgetAgenda implements AgendaBackend {
+  bool _opened = false;
+  final queries = <AgendaQuery>[];
+  final entries = <AgendaEntry>[];
+
+  @override
+  Future<void> openAccount(String accountId) async => _opened = true;
+
+  @override
+  Future<void> deactivate() async => _opened = false;
+
+  @override
+  Future<AgendaQueryResult> query(AgendaQuery query) async {
+    if (!_opened) throw const AgendaException(AgendaFailure.inactive);
+    queries.add(query);
+    return AgendaQueryResult(entries: entries, sources: const []);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

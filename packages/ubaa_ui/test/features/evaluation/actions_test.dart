@@ -382,7 +382,7 @@ void _registerEvaluationWriteTests() {
               if (error case final value?) throw value;
               return result!;
             },
-            onWriteCompleted: (_, __) async => completedCalls++,
+            onWriteCompleted: (_) async => completedCalls++,
             onLogout: () async {},
             onLogoutAndClearAccount: () async {},
           ),

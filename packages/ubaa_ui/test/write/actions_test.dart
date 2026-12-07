@@ -89,7 +89,7 @@ void _registerInitialWriteTests() {
               message: '已提交，请刷新已选课程确认',
             );
           },
-          onWriteCompleted: (operation, _) async {
+          onWriteCompleted: (operation) async {
             expect(operation, WriteOperation.bykcSignCourse);
             completedCalls++;
           },

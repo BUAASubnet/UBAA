@@ -556,7 +556,7 @@ void main() {
     expect(find.text('已加载的作业里没有待交项'), findsOneWidget);
   });
 
-  testWidgets('课表仍在加载且暂无已关联课程时显示占位，不把 SPOC 课程闪收进其他课程', (tester) async {
+  testWidgets('课表仍在加载时可浏览其他课程，关联完成后移入课表课程列表', (tester) async {
     Future<void> landing(CourseHubSnapshot hub) => show(
       tester,
       CourseHubLanding(
@@ -582,8 +582,10 @@ void main() {
         },
       ),
     );
-    expect(find.byType(LoadingPlaceholder), findsOneWidget);
-    expect(find.textContaining('其他课程'), findsNothing);
+    expect(find.byType(LoadingPlaceholder), findsNothing);
+    await tester.tap(find.text('其他课程（1）'));
+    await tester.pumpAndSettle();
+    expect(find.text('仅SPOC课程'), findsOneWidget);
 
     await landing(
       CourseHubSnapshot(

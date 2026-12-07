@@ -54,9 +54,25 @@ final class HostLoginPresenter {
   bool _autoLogin = false;
   bool _inPlaceLoading = false;
   bool _captchaDialogOpen = false;
-  VoidCallback? _pendingInPlaceClose;
+  bool _captchaPopping = false;
+  bool _captchaSubmitting = false;
+  bool _inPlaceSheetOpen = false;
+  ModalRoute<void>? _captchaRoute;
+  ModalRoute<void>? _inPlaceRoute;
 
-  bool get isInPlaceOpen => _pendingInPlaceClose != null;
+  bool get isInPlaceOpen => _inPlaceSheetOpen;
+
+  void _removeRoute(Route<void>? route) {
+    if (route != null && route.isActive) route.navigator?.removeRoute(route);
+  }
+
+  void _closeCaptcha(ModalRoute<void>? route) {
+    if (route == null || _captchaPopping || !identical(route, _captchaRoute)) {
+      return;
+    }
+    _captchaPopping = true;
+    _removeRoute(route);
+  }
 
   void _bumpForm() => _formRevision.value++;
 
@@ -127,63 +143,81 @@ final class HostLoginPresenter {
       showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (dialogContext) => ListenableBuilder(
-          listenable: Listenable.merge([
-            _session.loginVerification,
-            _session.phase,
-            _formRevision,
-          ]),
-          builder: (_, _) {
-            final current = _session.loginVerification.value;
-            final route = current?.routes
-                .where(
-                  (r) =>
-                      r.status == LoginRouteVerificationStatus.captchaRequired,
-                )
-                .firstOrNull;
-            if (route == null) {
-              WidgetsBinding.instance.addPostFrameCallback((_) {
-                if (dialogContext.mounted) {
-                  Navigator.of(dialogContext).pop();
-                }
-              });
-              return const SizedBox.shrink();
-            }
-            return UbaaCaptchaDialog(
-              verification: route,
-              isLoading:
-                  _inPlaceLoading || _session.phase.value == AppPhase.loggingIn,
-              onAnswerChanged: (value) =>
-                  _session.setLoginCaptchaAnswer(route.route, value),
-              onRefresh: () =>
-                  unawaited(_session.refreshLoginCaptcha(route.route)),
-              onSubmit: () => unawaited(() async {
-                try {
-                  await _session.submitLoginCaptcha();
-                  if (!_isDisposed() &&
-                      _session.loginVerification.value == null &&
-                      _session.error.value == null &&
-                      _session.phase.value == AppPhase.home) {
-                    _pendingInPlaceClose?.call();
-                  }
-                } on Object {
-                  // 错误已记录于 session.error 或验证码路由状态中。
-                }
-              }()),
-              onCancel: () {
-                _session.cancelLoginCaptcha();
-                if (dialogContext.mounted) Navigator.of(dialogContext).pop();
-              },
-            );
-          },
-        ),
+        builder: (dialogContext) {
+          final dialog = _captchaRoute = ModalRoute.of<void>(dialogContext);
+          return ListenableBuilder(
+            listenable: Listenable.merge([
+              _session.loginVerification,
+              _session.phase,
+              _formRevision,
+            ]),
+            builder: (_, _) {
+              final current = _session.loginVerification.value;
+              final route = current?.routes
+                  .where(
+                    (r) =>
+                        r.status ==
+                        LoginRouteVerificationStatus.captchaRequired,
+                  )
+                  .firstOrNull;
+              if (route == null) {
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  _closeCaptcha(dialog);
+                });
+                return const SizedBox.shrink();
+              }
+              return UbaaCaptchaDialog(
+                verification: route,
+                isLoading:
+                    _inPlaceLoading ||
+                    _captchaSubmitting ||
+                    _session.phase.value == AppPhase.loggingIn,
+                onAnswerChanged: (value) =>
+                    _session.setLoginCaptchaAnswer(route.route, value),
+                onRefresh: () =>
+                    unawaited(_session.refreshLoginCaptcha(route.route)),
+                onSubmit: () => unawaited(_submitCaptcha(dialog)),
+                onCancel: () {
+                  _session.cancelLoginCaptcha();
+                  _closeCaptcha(dialog);
+                },
+              );
+            },
+          );
+        },
       ).whenComplete(() {
+        _captchaRoute = null;
+        _captchaPopping = false;
         _captchaDialogOpen = false;
-        if (!_isDisposed() && _session.loginVerification.value != null) {
+        if (!_isDisposed() &&
+            _session.loginVerification.value?.hasCaptcha == true) {
           _session.cancelLoginCaptcha();
         }
       }),
     );
+  }
+
+  Future<void> _submitCaptcha(ModalRoute<void>? dialog) async {
+    if (_captchaSubmitting || _captchaPopping || dialog?.isActive != true)
+      return;
+    final sheet = _inPlaceRoute;
+    _captchaSubmitting = true;
+    _bumpForm();
+    try {
+      await _session.submitLoginCaptcha();
+      if (!_isDisposed() &&
+          _session.loginVerification.value == null &&
+          _session.error.value == null &&
+          _session.phase.value == AppPhase.home) {
+        _closeCaptcha(dialog);
+        _removeRoute(sheet);
+      }
+    } on Object {
+      // 登录错误由会话和验证码路由状态展示。
+    } finally {
+      _captchaSubmitting = false;
+      if (!_isDisposed()) _bumpForm();
+    }
   }
 
   Widget buildLoginView({
@@ -207,7 +241,7 @@ final class HostLoginPresenter {
       onOpenAppLink: _openAppLink,
       onReadDiagnostics: _readDiagnostics,
       isLoading: inPlace
-          ? _inPlaceLoading
+          ? _inPlaceLoading || _captchaSubmitting
           : _session.phase.value == AppPhase.loggingIn,
       credentialPersistenceAvailable: _credentialPersistenceAvailable,
       onUsernameChanged: (value) {
@@ -247,6 +281,7 @@ final class HostLoginPresenter {
           autoLogin: _autoLogin,
         );
         if (inPlace) {
+          if (_inPlaceLoading || _captchaSubmitting) return;
           _inPlaceLoading = true;
           _bumpForm();
           try {
@@ -281,6 +316,13 @@ final class HostLoginPresenter {
   );
 
   void showInPlaceLogin(BuildContext context) {
+    if (_isDisposed() ||
+        !context.mounted ||
+        _inPlaceSheetOpen ||
+        _inPlaceLoading ||
+        _captchaSubmitting)
+      return;
+    _inPlaceSheetOpen = true;
     final currentUser = _session.user.value?.username;
     if (currentUser != null && currentUser.isNotEmpty) {
       _username = currentUser;
@@ -293,18 +335,17 @@ final class HostLoginPresenter {
         useSafeArea: true,
         showDragHandle: true,
         builder: (sheetContext) {
-          void closeSheet() {
-            if (sheetContext.mounted) Navigator.of(sheetContext).pop();
-          }
+          final sheet = _inPlaceRoute = ModalRoute.of<void>(sheetContext);
+          void closeSheet() => _removeRoute(sheet);
 
-          _pendingInPlaceClose = closeSheet;
           return FractionallySizedBox(
             heightFactor: 0.95,
             child: buildLoginView(inPlace: true, onAuthenticated: closeSheet),
           );
         },
       ).whenComplete(() {
-        _pendingInPlaceClose = null;
+        _inPlaceRoute = null;
+        _inPlaceSheetOpen = false;
         if (!_isDisposed() && _session.loginVerification.value != null) {
           _session.cancelLoginCaptcha();
         }

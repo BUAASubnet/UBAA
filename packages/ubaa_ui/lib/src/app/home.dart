@@ -76,6 +76,12 @@ class HomeViewState extends State<HomeView> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _observeProgress();
+  }
+
+  @override
   void didUpdateWidget(covariant HomeView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.visible != widget.visible) {
@@ -85,6 +91,7 @@ class HomeViewState extends State<HomeView> {
     if (oldWidget.onObserveProgress != widget.onObserveProgress) {
       _lastObservedProgress = null;
     }
+    _observeProgress();
   }
 
   Future<void> refresh() => widget.onRefresh();
@@ -92,11 +99,6 @@ class HomeViewState extends State<HomeView> {
   bool _signinQrOpen = false;
   String? _refreshingSignin;
   (WeekPresentation, YgdkOverview)? _lastObservedProgress;
-  bool _wasTodosSkeleton = false;
-  bool _hadTodosResolved = false;
-  bool _todosFadedIn = false;
-  List<HomeTodo> _lastTasks = const [];
-  List<(HomeTodo, int)> _lastPreview = const [];
 
   Future<void> _openSigninQr(HomeTodo item) async {
     if (_signinQrOpen || !widget.visible) return;
@@ -159,7 +161,6 @@ class HomeViewState extends State<HomeView> {
     final sources = widget.state.sources;
 
     final scope = AccountScopeScope.effectiveScopeOf(context);
-    _observeProgress(sources, scope);
     final courseSection = HomeScheduleSection(
       state: widget.state.schedule,
       weekResult: widget.state.week,
@@ -300,10 +301,9 @@ class HomeViewState extends State<HomeView> {
       ),
   ];
 
-  void _observeProgress(
-    Map<FeatureId, FeatureSnapshot> sources,
-    AccountScope scope,
-  ) {
+  void _observeProgress() {
+    final scope = AccountScopeScope.effectiveScopeOf(context);
+    final sources = widget.state.sources;
     if (!featureAudience(FeatureId.ygdk).matches(scope)) return;
     final weeks =
         widget.state.week?.details
@@ -373,14 +373,16 @@ class HomeViewState extends State<HomeView> {
       FeatureId.ygdk,
       FeatureId.exam,
     ].where((f) => featureAudience(f).matches(scope)).toList(growable: false);
-    final failed = features
-        .where(
-          (f) =>
-              sources[f]?.status == FeatureLoadStatus.failure ||
-              (sources[f]?.status == FeatureLoadStatus.stale &&
-                  sources[f]?.error != null),
-        )
-        .toList();
+    final hasFailed =
+        widget.state.projectionFailure != null ||
+        features.any(
+          (feature) =>
+              sources[feature]?.error != null ||
+              sources[feature]?.status == FeatureLoadStatus.failure,
+        );
+    final loading = features.any(
+      (feature) => sources[feature]?.status == FeatureLoadStatus.loading,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -408,12 +410,11 @@ class HomeViewState extends State<HomeView> {
             tasks: tasks,
             preview: preview,
             limit: limit,
-            sources: sources,
-            features: features,
-            hasFailed: failed.isNotEmpty,
+            loading: loading,
+            hasFailed: hasFailed,
           ),
         ),
-        if (widget.state.projectionFailure != null)
+        if (tasks.isNotEmpty && widget.state.projectionFailure != null)
           const Padding(
             padding: EdgeInsets.only(top: 8),
             child: Text('完成状态暂时无法显示，请刷新'),
@@ -422,89 +423,38 @@ class HomeViewState extends State<HomeView> {
     );
   }
 
-  Widget _fadeTodosOnce(Widget child) {
-    if (!_wasTodosSkeleton || _todosFadedIn) return child;
-    return TweenAnimationBuilder<double>(
-      tween: Tween(begin: 0, end: 1),
-      duration: const Duration(milliseconds: 200),
-      onEnd: () => _todosFadedIn = true,
-      builder: (context, opacity, child) =>
-          Opacity(opacity: opacity, child: child),
-      child: child,
-    );
-  }
-
   Widget _buildTodoBody({
     required DateTime campusNow,
     required List<HomeTodo> tasks,
     required List<(HomeTodo, int)> preview,
     required int limit,
-    required Map<FeatureId, FeatureSnapshot> sources,
-    required List<FeatureId> features,
+    required bool loading,
     required bool hasFailed,
   }) {
-    if (tasks.isNotEmpty) {
-      _hadTodosResolved = true;
-      _lastTasks = tasks;
-      _lastPreview = preview;
-      return _fadeTodosOnce(
-        KeyedSubtree(
-          key: const ValueKey('home-todos-ready'),
-          child: _buildTodoGrid(preview, limit, campusNow),
-        ),
-      );
-    }
-    final anyLoading = features.any(
-      (f) => sources[f]?.status == FeatureLoadStatus.loading,
-    );
-    if (_hadTodosResolved &&
-        _lastTasks.isNotEmpty &&
-        (!widget.state.projected || anyLoading)) {
-      return KeyedSubtree(
-        key: const ValueKey('home-todos-ready'),
-        child: _buildTodoGrid(_lastPreview, limit, campusNow),
-      );
-    }
-    if (!widget.state.projected) {
-      _wasTodosSkeleton = true;
+    if (tasks.isNotEmpty) return _buildTodoGrid(preview, limit, campusNow);
+    if (!widget.state.projected || loading) {
       return const LoadingPlaceholder(
         key: ValueKey('home-todos-skeleton'),
         compact: true,
       );
     }
-    final loading = features
-        .where((f) => sources[f]?.status == FeatureLoadStatus.loading)
-        .toList();
-    final hasIdle = features.any(
-      (f) => sources[f] == null || sources[f]?.status == FeatureLoadStatus.idle,
-    );
-    // 首次加载或未完成投影时保持骨架占位，绝不闪现“当前没有待办”；
-    // 已显示过真实数据时绝不退回骨架屏。
-    final showSkeleton =
-        !_hadTodosResolved &&
-        (loading.any(
-              (f) =>
-                  sources[f]?.updatedAt == null && sources[f]?.evidence == null,
-            ) ||
-            hasIdle);
-    if (showSkeleton) {
-      _wasTodosSkeleton = true;
-      return const LoadingPlaceholder(
-        key: ValueKey('home-todos-skeleton'),
-        compact: true,
-      );
-    }
-    _hadTodosResolved = true;
-    _lastTasks = const [];
-    _lastPreview = const [];
-    return _fadeTodosOnce(
-      Card(
-        key: const ValueKey('home-todos-empty'),
+    if (hasFailed) {
+      return Card(
+        key: const ValueKey('home-todos-failed'),
         child: Padding(
           padding: const EdgeInsets.all(16),
-          child: Text(hasFailed ? '暂无近期待办' : '当前没有待办'),
+          child: Row(
+            children: [
+              const Expanded(child: Text('部分待办来源加载失败，暂时无法确认待办列表。')),
+              TextButton(onPressed: widget.onRefresh, child: const Text('重试')),
+            ],
+          ),
         ),
-      ),
+      );
+    }
+    return const Card(
+      key: ValueKey('home-todos-empty'),
+      child: Padding(padding: EdgeInsets.all(16), child: Text('当前没有待办')),
     );
   }
 

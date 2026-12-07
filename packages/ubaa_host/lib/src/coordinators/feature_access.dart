@@ -13,6 +13,7 @@ import '../session_bindings.dart';
 import '../spoc_files.dart';
 import 'grade_score_watch.dart';
 import 'host_stores.dart';
+import 'schedule_imports.dart';
 
 /// 宿主当前 widget 提供的外部能力与配置快照。
 final class HostFeatureInputs {
@@ -101,6 +102,12 @@ final class HostFeatureAccess {
           );
         },
       );
+  final widgetReminder =
+      ValueNotifier<({String? owner, YgdkReminderSettings settings})>((
+        owner: null,
+        settings: const YgdkReminderSettings(enabled: false),
+      ));
+  late final scheduleImports = HostScheduleImports(_session);
   bool _disposed = false;
 
   void dispose() {
@@ -110,6 +117,8 @@ final class HostFeatureAccess {
     if (cached != null) unawaited(cached.service.dispose());
     _agendaLiveState.dispose();
     _agendaState.dispose();
+    widgetReminder.dispose();
+    scheduleImports.dispose();
   }
 
   PermissionedPhotoPicker? get photoPicker {
@@ -247,8 +256,12 @@ final class HostFeatureAccess {
       loadReminder: preferences?.read,
       saveReminder: preferences?.save,
       publishReminder: (settings) {
-        _session.store.setYgdkReminderSettings(
-          settings ?? const YgdkReminderSettings(enabled: false),
+        final effective =
+            settings ?? const YgdkReminderSettings(enabled: false);
+        _session.store.setYgdkReminderSettings(effective);
+        widgetReminder.value = (
+          owner: _session.localAccountId,
+          settings: effective,
         );
         unawaited(_session.store.recomputeHomeTodosLocal());
       },
@@ -496,13 +509,12 @@ final class HostFeatureAccess {
   ExamDetailAccess get examAccess => _cache.resolveExamAccess(_loadExamTerms);
 
   ScheduleDetailAccess get scheduleAccess => _cache.resolveScheduleAccess(
-    imports: const {},
+    imports: scheduleImports.state.value,
     canSave: true,
     loadTerms: _loadScheduleTerms,
     loadWeeks: _loadScheduleWeeks,
-    onSave: (termCode) =>
-        _guardWrite(() => _session.importScheduleTerm(termCode)),
-    onCancelImport: (_) {},
+    onSave: scheduleImports.save,
+    onCancelImport: scheduleImports.cancel,
   );
 
   CloudPrintAccess? get cloudPrintAccess {
@@ -837,15 +849,8 @@ final class HostFeatureAccess {
     enabled: true,
     onBhpanWrite: (mutation) =>
         _guardWrite(() => _session.bhpanWrite(mutation)),
-    onWriteCompleted: (operation, query) async {
-      final feature = operation.feature;
-      if (feature == null) return;
-      if (query != null) {
-        await _bindings.onFeatureQuery(
-          feature,
-          query.copyWith(fullRefresh: true),
-        );
-      } else {
+    onWriteCompleted: (operation) async {
+      if (operation.feature case final feature?) {
         await _bindings.onRetryFeature(feature);
       }
     },
@@ -887,7 +892,7 @@ final class HostFeatureAccess {
     onRefresh: _bindings.refreshHome,
     onRetryFeature: _bindings.onRetryFeature,
     onFeatureQuery: _cache.resolveFeatureQuery(_bindings.onFeatureQuery),
-    onFeatureReturnToLanding: _bindings.returnFeatureToLanding,
+    onFeatureEnter: _bindings.onEnterFeature,
     onFeatureExit: _bindings.onExitFeature,
   );
 

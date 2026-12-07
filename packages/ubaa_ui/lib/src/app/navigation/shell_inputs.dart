@@ -52,7 +52,7 @@ final class ShellReadInputs {
     required this.onRefresh,
     required this.onRetryFeature,
     this.onFeatureQuery,
-    this.onFeatureReturnToLanding,
+    this.onFeatureEnter,
     this.onFeatureExit,
     this.agendaEpoch = 0,
   });
@@ -63,9 +63,7 @@ final class ShellReadInputs {
   final Future<void> Function(FeatureId feature) onRetryFeature;
   final Future<void> Function(FeatureId feature, FeatureQuery query)?
   onFeatureQuery;
-  final void Function(FeatureId feature, {required bool reload})?
-  onFeatureReturnToLanding;
-  final void Function(FeatureId feature)? onFeatureExit;
+  final void Function(FeatureId feature)? onFeatureEnter, onFeatureExit;
   final int agendaEpoch;
 }
 
@@ -79,8 +77,7 @@ final class ShellWriteInputs {
 
   final bool enabled;
   final Future<ActionResult> Function(BhpanMutation request)? onBhpanWrite;
-  final Future<void> Function(WriteOperation operation, FeatureQuery? query)?
-  onWriteCompleted;
+  final Future<void> Function(WriteOperation operation)? onWriteCompleted;
 }
 
 /// 主界面本机缓存代次、容量读取与清理输入。

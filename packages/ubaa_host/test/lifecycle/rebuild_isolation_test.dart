@@ -22,7 +22,12 @@ void main() {
       ..savedSession = true
       ..onFetchCoreSlot = (id, _, _) async {
         await gate?.future;
-        return null;
+        if (id == CoreSlotId.campusProfile ||
+            id == CoreSlotId.portalIdentity ||
+            id == CoreSlotId.campusMetrics ||
+            id == CoreSlotId.networkUsage)
+          return null;
+        return const FeatureResult.empty();
       };
     final backend = FakeBridgeAdapter(
       openClientFactory: () => client,

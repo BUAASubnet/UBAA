@@ -41,7 +41,6 @@ bool uiReadableCachedContent(FeatureSnapshot snapshot) =>
 class FeatureDetailView extends StatefulWidget {
   const FeatureDetailView({
     required this.feature,
-    this.isLanding = false,
     this.paginationGeneration = 0,
     this.loadingMore = false,
     this.moreError,
@@ -65,7 +64,6 @@ class FeatureDetailView extends StatefulWidget {
   final bool loadingMore, hasMore;
   final String? moreError;
   final Future<void> Function()? onLoadMore;
-  final bool isLanding;
   final bool visible;
 
   /// 一点即完成的写入进行中，期间禁用其他写操作按钮。
@@ -140,8 +138,7 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
     );
   }
 
-  FeatureFilterControls? get _activeFilterControls =>
-      widget.isLanding ? null : filterControls;
+  FeatureFilterControls? get _activeFilterControls => filterControls;
 
   @protected
   bool get showEmptyDetails => false;
@@ -158,10 +155,9 @@ class FeatureDetailViewState extends State<FeatureDetailView> {
   /// 只有可浏览的结果列表提供搜索；菜单、详情、预约流程和课表沿各自入口操作。
   @protected
   bool get showsToolbar =>
-      !widget.isLanding &&
       (_listActions != null ||
-          (_toolbarRegistration.statusViews.isNotEmpty &&
-              _activeFilterControls != null));
+      (_toolbarRegistration.statusViews.isNotEmpty &&
+          _activeFilterControls != null));
 
   @protected
   bool get hasListFilters =>

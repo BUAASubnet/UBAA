@@ -36,7 +36,7 @@ void main() {
       ),
     ),
   ]) {
-    testWidgets('待办为空时带$label的来源刷新保留空态', (tester) async {
+    testWidgets('待办为空时带$label的来源刷新仍显示骨架', (tester) async {
       Future<void> mount(FeatureSnapshot spoc) => tester.pumpWidget(
         MaterialApp(
           home: Scaffold(
@@ -63,8 +63,8 @@ void main() {
 
       await mount(metadata.copyWith(status: FeatureLoadStatus.loading));
       await tester.pump();
-      expect(find.text('当前没有待办'), findsOneWidget);
-      expect(find.byType(LoadingPlaceholder), findsNothing);
+      expect(find.text('当前没有待办'), findsNothing);
+      expect(find.byKey(const ValueKey('home-todos-skeleton')), findsOneWidget);
     });
   }
 
