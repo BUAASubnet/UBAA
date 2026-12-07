@@ -787,3 +787,35 @@ fn scenario_10_v9_user_state_survives_clear_and_bootstrap_snapshot_is_zero_netwo
 
     drop(root);
 }
+
+#[tokio::test]
+async fn scenario_11_online_user_info_persists_profile_to_sqlite_and_bootstrap_snapshot() {
+    let root = test_root("s11_online_profile_persist");
+    let state = V2MockState::default();
+    let (client, _probe, _store) = make_client(&root, state, NetworkState::Campus);
+    let _cache = open_bound_cache(&root, &client);
+    client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap();
+
+    let fetched = client.get_user_info().await.unwrap();
+    assert_eq!(fetched.data.school_id.as_deref(), Some(ACCOUNT));
+
+    let cached_display = client
+        .read_cached_query(CacheQuery::DisplayProfile)
+        .unwrap()
+        .expect("get_user_info 必须写回 DisplayProfile 到 SQLite v9");
+    assert!(matches!(
+        cached_display.payload,
+        CachePayload::DisplayProfile(_)
+    ));
+
+    let snap = client.load_bootstrap_snapshot(None, None).unwrap();
+    assert!(
+        snap.display_profile.is_some(),
+        "BootstrapSnapshot 必须包含 get_user_info 写回的 display_profile"
+    );
+
+    drop(root);
+}

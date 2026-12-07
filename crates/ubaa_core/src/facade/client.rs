@@ -13,7 +13,10 @@ use zeroize::Zeroizing;
 
 use crate::auth::ibuaa::IbuaaCoordinator;
 use crate::auth::tree::AuthTree;
-use crate::cache::{CacheResult, CachedSemesterSchedule, OfflineRepository};
+use crate::cache::{
+    CacheCompleteness, CacheObservation, CachePayload, CacheQuery, CacheResult, CacheScope,
+    CachedSemesterSchedule, OfflineRepository, ReadFence,
+};
 use crate::config::RouteConfig;
 use crate::connection::{CachingGatewayProbe, GatewayProbe, NetworkState, SystemGatewayProbe};
 use crate::domain::{
@@ -224,6 +227,43 @@ impl UbaaClient {
     /// 解绑并清除内存仓储（退出/切号时使用）。
     pub fn unbind_repository(&self) {
         self.repository.unbind_sqlite();
+    }
+
+    /// 记录当前绑定账号的用户名，供冷启动 L0b 重认证使用。
+    pub fn remember_account_username(&self, username: &str) {
+        self.auth_tree.remember_username(Some(username));
+    }
+
+    /// 读取当前内存认证树记录的账号用户名（供测试与诊断核对）。
+    #[must_use]
+    pub fn known_account_username(&self) -> Option<String> {
+        self.auth_tree.known_username()
+    }
+
+    /// 在线读取成功后按读前栅栏提交到统一仓储，未绑定仓储或已被失效超越时静默忽略。
+    pub(super) fn persist_read_cache(
+        &self,
+        fence: Option<&ReadFence>,
+        route: ConnectionMode,
+        query: CacheQuery,
+        payload: CachePayload,
+        completeness: CacheCompleteness,
+    ) {
+        let Some(fence) = fence else {
+            return;
+        };
+        let now_secs = chrono::Utc::now().timestamp();
+        let _ = self.repository.publish_or_commit(
+            Some(fence),
+            &CacheScope { route, query },
+            payload,
+            CacheObservation {
+                source_at: now_secs,
+                attempted_at: now_secs,
+            },
+            completeness,
+            Vec::new(),
+        );
     }
 
     /// 同步冷启动加载离线基线（今日/本周课表、首页待办、脱敏资料、`mutation_seq`、`account_epoch`）。

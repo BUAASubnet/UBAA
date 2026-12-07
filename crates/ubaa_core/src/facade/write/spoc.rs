@@ -47,13 +47,19 @@ impl UbaaClient {
         let mut rt = self.runtime_for(resolution.mode);
         rt.begin_non_idempotent_operation();
         let result = submit::confirm(&mut rt, prepared).await;
-        if let Ok(_receipt) = &result {
-            let _ = self.repository.invalidate(
+        if let Ok(_receipt) = &result
+            && let Ok(mutation_seq) = self.repository.invalidate(
                 resolution.mode,
                 &[CacheInvalidation::Spoc { assignment_id }],
                 &[],
                 &["spoc"],
-            );
+            )
+        {
+            self.events.emit(crate::events::CoreEvent::ResourceUpdated {
+                resource: "spoc".to_owned(),
+                mutation_seq,
+                batch_final: true,
+            });
         }
         self.finish_routed_write(resolution, result)
     }

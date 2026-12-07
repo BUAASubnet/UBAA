@@ -213,6 +213,16 @@ async fn open_account_loads_bootstrap_snapshot_and_rejects_bad_keys() {
     assert!(opened.snapshot.home_todos.iter().any(|item| {
         item.title == "提交实验报告" && item.source == BridgeHomeTodoSource::User
     }));
+    assert_eq!(
+        opened
+            .client
+            .current_client()
+            .unwrap()
+            .known_account_username()
+            .as_deref(),
+        Some("student-1"),
+        "open_account 必须记住账号用户名，避免冷启动后 L0b 报 l0b_missing_username"
+    );
     assert_eq!(opened.client.check_mutation_seq().await.unwrap(), seq);
     opened.client.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();

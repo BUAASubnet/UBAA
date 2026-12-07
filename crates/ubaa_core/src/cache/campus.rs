@@ -72,7 +72,9 @@ impl CachedCampusMetrics {
             && self.cloud_storage_remaining.is_some()
     }
 
-    pub(super) fn valid(&self) -> bool {
+    /// 至少存在一项有效指标值且金额非空时才可写入缓存。
+    #[must_use]
+    pub fn valid(&self) -> bool {
         let amount = |item: &Option<CachedCampusItem<CampusAmount>>| {
             item.as_ref().is_none_or(|item| {
                 !item.value.value.trim().is_empty() && item.value.value.len() <= 64

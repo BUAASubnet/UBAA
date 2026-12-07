@@ -534,6 +534,14 @@ impl UbaaClient {
                 p.total,
             );
         }
+        if result.is_ok() {
+            let mutation_seq = self.repository.current_mutation_seq().unwrap_or(0);
+            self.events.emit(crate::events::CoreEvent::ResourceUpdated {
+                resource: "bhpan".to_owned(),
+                mutation_seq,
+                batch_final: true,
+            });
+        }
         result
     }
 

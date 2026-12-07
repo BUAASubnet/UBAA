@@ -64,16 +64,29 @@ pub(crate) fn load_bootstrap_snapshot(
         campus_profile,
         mut home_todos,
     ) = repo.read_in_tx(|batch| {
+        let mut imported_cache = ImportedScheduleCache::default();
         let today = if let Some(rec) = batch.read(
-            &direct_scope(CacheQuery::ScheduleToday { date: today_date }),
+            &direct_scope(CacheQuery::ScheduleToday {
+                date: today_date.clone(),
+            }),
             now_secs,
         )? && let CachePayload::Today(classes) = rec.payload
+        {
+            classes
+        } else if let Some(imported) = read_imported_once(batch, &mut imported_cache, now_secs)?
+            && let Some(projected) = crate::cache::project_imported_schedule(
+                imported,
+                direct_scope(CacheQuery::ScheduleToday { date: today_date }),
+                now_secs,
+            )?
+            && let CachePayload::Today(classes) = projected.payload
         {
             classes
         } else {
             Vec::new()
         };
-        let week_schedule = load_active_week_schedule(batch, now, now_secs, term_override)?;
+        let week_schedule =
+            load_active_week_schedule(batch, &mut imported_cache, now, now_secs, term_override)?;
         let masked = load_masked_profile(batch, now_secs)?;
         let display = load_display_profile(batch, now_secs)?;
         let campus = load_campus_profile(batch, now_secs)?;
@@ -102,14 +115,42 @@ const fn direct_scope(query: CacheQuery) -> CacheScope {
     }
 }
 
+#[derive(Default)]
+struct ImportedScheduleCache {
+    loaded: bool,
+    record: Option<crate::cache::CacheRecord>,
+}
+
+fn read_imported_once<'a>(
+    batch: &mut crate::cache::ReadBatch<'_>,
+    slot: &'a mut ImportedScheduleCache,
+    now_secs: i64,
+) -> CacheResult<Option<&'a crate::cache::CacheRecord>> {
+    if !slot.loaded {
+        slot.record = batch.read(&direct_scope(CacheQuery::ImportedSchedules), now_secs)?;
+        slot.loaded = true;
+    }
+    Ok(slot.record.as_ref())
+}
+
 fn load_active_week_schedule(
     batch: &mut crate::cache::ReadBatch<'_>,
+    imported_cache: &mut ImportedScheduleCache,
     now: DateTime<FixedOffset>,
     now_secs: i64,
     term_override: Option<&str>,
 ) -> CacheResult<Option<WeeklySchedule>> {
     let terms = if let Some(rec) = batch.read(&direct_scope(CacheQuery::ScheduleTerms), now_secs)?
         && let CachePayload::Terms(terms) = rec.payload
+    {
+        terms
+    } else if let Some(imported) = read_imported_once(batch, imported_cache, now_secs)?
+        && let Some(projected) = crate::cache::project_imported_schedule(
+            imported,
+            direct_scope(CacheQuery::ScheduleTerms),
+            now_secs,
+        )?
+        && let CachePayload::Terms(terms) = projected.payload
     {
         terms
     } else {
@@ -124,14 +165,21 @@ fn load_active_week_schedule(
     let Some(term) = active_term else {
         return Ok(None);
     };
-    let Some(weeks_rec) = batch.read(
+    let weeks_rec = if let Some(rec) = batch.read(
         &direct_scope(CacheQuery::ScheduleWeeks { term: term.clone() }),
         now_secs,
-    )?
-    else {
-        return Ok(None);
+    )? {
+        Some(rec)
+    } else if let Some(imported) = read_imported_once(batch, imported_cache, now_secs)? {
+        crate::cache::project_imported_schedule(
+            imported,
+            direct_scope(CacheQuery::ScheduleWeeks { term: term.clone() }),
+            now_secs,
+        )?
+    } else {
+        None
     };
-    let CachePayload::Weeks(weeks) = weeks_rec.payload else {
+    let Some(CachePayload::Weeks(weeks)) = weeks_rec.map(|rec| rec.payload) else {
         return Ok(None);
     };
     let Some(current_week) = weeks.iter().find(|w| {
@@ -141,17 +189,27 @@ fn load_active_week_schedule(
     }) else {
         return Ok(None);
     };
-    let Some(active_week_record) = batch.read(
+    let active_week_record = if let Some(rec) = batch.read(
         &direct_scope(CacheQuery::ScheduleWeek {
-            term,
+            term: term.clone(),
             week: current_week.serial_number,
         }),
         now_secs,
-    )?
-    else {
-        return Ok(None);
+    )? {
+        Some(rec)
+    } else if let Some(imported) = read_imported_once(batch, imported_cache, now_secs)? {
+        crate::cache::project_imported_schedule(
+            imported,
+            direct_scope(CacheQuery::ScheduleWeek {
+                term,
+                week: current_week.serial_number,
+            }),
+            now_secs,
+        )?
+    } else {
+        None
     };
-    let CachePayload::Week(week) = active_week_record.payload else {
+    let Some(CachePayload::Week(week)) = active_week_record.map(|rec| rec.payload) else {
         return Ok(None);
     };
     Ok(Some(week))
@@ -290,5 +348,86 @@ fn append_agenda_todos(
                 source: HomeTodoSource::User,
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cache::{CacheCompleteness, CacheKey, CacheLimits, CachedSemesterSchedule};
+    use crate::domain::{CourseClass, Term, Week};
+    use chrono::TimeZone;
+    use std::collections::BTreeMap;
+
+    #[test]
+    fn bootstrap_snapshot_falls_back_to_imported_schedules_when_daily_and_weekly_records_missing() {
+        let dir = crate::test_tmp::test_temp_dir("ubaa_bootstrap_imported_fallback").unwrap();
+        let mut repo = OfflineRepository::open(
+            &dir,
+            "0123456789abcdef0123456789abcdef",
+            CacheKey::new([7; 32]),
+            CacheLimits::default(),
+        )
+        .unwrap();
+        let term = Term {
+            item_code: "2026-2027-1".to_owned(),
+            item_name: "2026秋".to_owned(),
+            selected: true,
+            item_index: 0,
+        };
+        let week = Week {
+            term: "2026-2027-1".to_owned(),
+            name: "第1周".to_owned(),
+            serial_number: 1,
+            cur_week: false,
+            start_date: "2026-09-07".to_owned(),
+            end_date: "2026-09-13".to_owned(),
+        };
+        let mut schedule = WeeklySchedule::default();
+        schedule.arranged_list.push(CourseClass {
+            course_name: "编译原理".to_owned(),
+            course_code: "B3I001".to_owned(),
+            day_of_week: Some(1),
+            begin_time: Some("08:00".to_owned()),
+            end_time: Some("09:35".to_owned()),
+            place_name: Some("沙河J3-101".to_owned()),
+            ..Default::default()
+        });
+        let mut schedules = BTreeMap::new();
+        schedules.insert(1, schedule);
+        let semester = CachedSemesterSchedule::new(
+            "2026-2027-1".to_owned(),
+            vec![term],
+            vec![week],
+            schedules,
+            1_700_000_000,
+        )
+        .unwrap();
+        let ticket = repo
+            .begin_read(CacheScope {
+                route: ConnectionMode::Direct,
+                query: CacheQuery::ImportedSchedules,
+            })
+            .unwrap();
+        repo.publish(
+            &ticket,
+            CachePayload::ImportedSchedules(vec![semester]),
+            1_700_000_000,
+            CacheCompleteness::Complete,
+        )
+        .unwrap();
+
+        let monday = FixedOffset::east_opt(8 * 3600)
+            .unwrap()
+            .with_ymd_and_hms(2026, 9, 7, 7, 30, 0)
+            .unwrap();
+        let snap = load_bootstrap_snapshot(&mut repo, None, monday, None).unwrap();
+        assert_eq!(snap.today_schedule.len(), 1);
+        assert_eq!(snap.today_schedule[0].biz_name, "编译原理");
+        assert!(snap.week_schedule.is_some());
+        assert_eq!(
+            snap.week_schedule.unwrap().arranged_list[0].course_name,
+            "编译原理"
+        );
     }
 }

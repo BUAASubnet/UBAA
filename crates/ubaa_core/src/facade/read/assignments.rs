@@ -1,5 +1,8 @@
 //! 签到、SPOC 与希冀作业只读入口。
 
+use std::time::SystemTime;
+
+use crate::cache::{CacheCompleteness, CachePayload, CacheQuery};
 use crate::domain::{
     JudgeAssignmentDetail, JudgeAssignmentKey, JudgeAssignmentSummary, JudgeAssignmentsDiagnostics,
     ReadonlyFeature, SigninClass, SigninQr, SpocAssignmentDetail, SpocAssignments,
@@ -19,12 +22,22 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Signin))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
+        let date = crate::time::shanghai_compact_date(SystemTime::now());
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::signin::get_today(&mut self.runtime_for(resolution.mode)).await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::SigninToday { date },
+            CachePayload::SigninToday(routed.data.iter().cloned().map(Into::into).collect()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 通过签到功能路由获取课堂签到二维码内容，不提交签到。
@@ -94,6 +107,7 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -103,7 +117,17 @@ impl UbaaClient {
             )
             .await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::SpocDetail {
+                assignment_id: assignment_id.to_owned(),
+            },
+            CachePayload::SpocDetail(Box::new(routed.data.clone())),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 通过希冀路线策略读取作业。
@@ -167,6 +191,7 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Judge))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -177,7 +202,18 @@ impl UbaaClient {
             )
             .await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::JudgeDetail {
+                course_id: course_id.to_owned(),
+                assignment_id: assignment_id.to_owned(),
+            },
+            CachePayload::JudgeDetail(Box::new(routed.data.clone())),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 通过一次希冀路线策略决策读取多项作业详情。

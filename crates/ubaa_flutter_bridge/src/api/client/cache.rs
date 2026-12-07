@@ -195,6 +195,7 @@ impl BridgeClient {
         client
             .bind_offline_cache(&cache)
             .map_err(super::initialization::map_cache_init_error)?;
+        client.remember_account_username(trimmed_identity);
         let snapshot = client
             .load_bootstrap_snapshot(Some(&root), None)
             .map_err(super::initialization::map_cache_init_error)?;
@@ -276,6 +277,7 @@ impl BridgeClient {
                 cache.activate().map_err(cache_error)?;
             }
             client.bind_offline_cache(&cache).map_err(cache_error)?;
+            client.remember_account_username(&trimmed_identity);
             let snapshot = client
                 .load_bootstrap_snapshot(Some(&config_dir), None)
                 .map_err(cache_error)?;

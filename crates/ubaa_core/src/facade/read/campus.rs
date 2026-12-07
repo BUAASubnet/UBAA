@@ -1,5 +1,6 @@
 //! 门户资料与校园账户的在线只读入口。
 use super::super::types::Operation;
+use crate::cache::{CacheCompleteness, CachePayload, CacheQuery, CachedCampusMetrics};
 use crate::domain::{
     CampusMetrics, LibraryLoan, LibraryLoans, NetworkUsage, PortalProfile, ReadonlyFeature,
 };
@@ -19,12 +20,21 @@ impl UbaaClient {
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Portal))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
             crate::features::campus::get_profile(&mut self.runtime_for(route.mode)).await
         );
-        self.finish_routed(route, result)
+        let routed = self.finish_routed(route, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::CampusProfile,
+            CachePayload::CampusProfile(routed.data.clone()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 查询五项校园账户指标，业务错误分别保留在对应项中。
@@ -40,12 +50,40 @@ impl UbaaClient {
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Portal))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
             crate::features::campus::get_metrics(&mut self.runtime_for(route.mode)).await
         );
-        self.finish_routed(route, result)
+        let routed = self.finish_routed(route, result)?;
+        let previous = self
+            .read_cached_query(CacheQuery::CampusMetrics)
+            .ok()
+            .flatten()
+            .and_then(|record| {
+                if let CachePayload::CampusMetrics(metrics) = record.payload {
+                    Some(metrics)
+                } else {
+                    None
+                }
+            });
+        let snapshot = CachedCampusMetrics::merge(previous.as_ref(), &routed.data);
+        if snapshot.valid() {
+            let completeness = if snapshot.is_complete() {
+                CacheCompleteness::Complete
+            } else {
+                CacheCompleteness::Partial
+            };
+            self.persist_read_cache(
+                fence.as_ref(),
+                routed.resolution.mode,
+                CacheQuery::CampusMetrics,
+                CachePayload::CampusMetrics(snapshot),
+                completeness,
+            );
+        }
+        Ok(routed)
     }
 
     /// 查询网络产品的已用及剩余流量，保留原始单位。
@@ -56,12 +94,21 @@ impl UbaaClient {
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Network))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
             crate::features::campus::get_usage(&mut self.runtime_for(route.mode)).await
         );
-        self.finish_routed(route, result)
+        let routed = self.finish_routed(route, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::NetworkUsage,
+            CachePayload::NetworkUsage(routed.data.clone()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 }
 

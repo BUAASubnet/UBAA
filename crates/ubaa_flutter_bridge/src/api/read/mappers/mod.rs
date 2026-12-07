@@ -1,5 +1,6 @@
 //! Core 读取 DTO 到稳定 FRB 投影的显式字段映射。
 
+use super::cached::{BridgeCachedYgdkItem, BridgeCachedYgdkOverview};
 use super::{
     BridgeBykcCourseAttendanceDisplay, BridgeBykcCourseCatalogItem, BridgeBykcCourseCatalogPage,
     BridgeBykcCourseFullDetail, BridgeBykcSignDisplayConfig,
@@ -693,5 +694,51 @@ pub(crate) fn map_ygdk_records(v: domain::YgdkRecordsPage) -> BridgeYgdkRecordsP
         has_more: v.has_more,
     }
 }
+pub(crate) fn cached_ygdk(v: domain::CachedYgdkOverview) -> BridgeCachedYgdkOverview {
+    BridgeCachedYgdkOverview {
+        summary: map_ygdk_summary(v.summary),
+        classify_id: v.classify_id,
+        classify_name: v.classify_name,
+        default_item_id: v.default_item_id,
+        default_item_name: v.default_item_name,
+        items: v
+            .items
+            .into_iter()
+            .map(|item| BridgeCachedYgdkItem {
+                item_id: item.item_id,
+                name: item.name,
+                kind: item.kind,
+                sort: item.sort,
+            })
+            .collect(),
+    }
+}
+
+pub(crate) fn map_cached_ygdk_records(v: domain::CachedYgdkRecordsPage) -> BridgeYgdkRecordsPage {
+    BridgeYgdkRecordsPage {
+        content: v
+            .content
+            .into_iter()
+            .map(|r| BridgeYgdkRecord {
+                record_id: r.record_id,
+                item_id: r.item_id,
+                item_name: r.item_name,
+                start_time: r.start_time,
+                end_time: r.end_time,
+                place: r.place,
+                image_count: r.image_count,
+                is_open: r.is_open,
+                state: r.state,
+                created_at: r.created_at,
+                created_at_label: r.created_at_label,
+            })
+            .collect(),
+        total: v.total,
+        page: v.page,
+        size: v.size,
+        has_more: v.has_more,
+    }
+}
+
 #[cfg(test)]
 mod tests;

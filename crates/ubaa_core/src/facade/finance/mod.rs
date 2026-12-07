@@ -1,7 +1,7 @@
 //! 财务只读查询与账号加密快照。
 #![allow(clippy::missing_errors_doc)]
 use super::{CachedRefresh, OfflineCache, OfflineReadError, RoutedResult, UbaaClient};
-use crate::cache::{CachePayload, CacheQuery, CacheScope};
+use crate::cache::{CacheCompleteness, CachePayload, CacheQuery, CacheScope};
 use crate::domain::{ConnectionMode, FinanceIncomes, ReadonlyFeature};
 impl UbaaClient {
     pub async fn finance_incomes(&self) -> RoutedResult<FinanceIncomes> {
@@ -13,12 +13,21 @@ impl UbaaClient {
         let route = self
             .resolve_operation(super::types::Operation::Feature(ReadonlyFeature::Finance))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (route, result) = crate::facade::routing::read_with_fallback!(
             self,
             route,
             crate::features::finance::incomes(&mut self.runtime_for(route.mode)).await
         );
-        self.finish_routed(route, result)
+        let routed = self.finish_routed(route, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::FinanceIncomes,
+            CachePayload::FinanceIncomes(routed.data.clone()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
     pub async fn refresh_cached_finance(
         &self,

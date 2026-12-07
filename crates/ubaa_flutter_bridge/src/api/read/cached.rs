@@ -3,22 +3,23 @@
 use super::evaluation::map_evaluation;
 use super::graduate::{BridgeGradeOverview, map_overview};
 use super::mappers::{
-    map_exam_arrangement, map_grade_data, map_judge_detail, map_judge_summaries,
-    map_spoc_assignments, map_spoc_detail, map_terms, map_today_classes, map_week,
-    map_weekly_schedule, map_weeks, map_ygdk_summary,
+    cached_ygdk, map_cached_ygdk_records, map_exam_arrangement, map_grade_data, map_judge_detail,
+    map_judge_summaries, map_spoc_assignments, map_spoc_detail, map_terms, map_today_classes,
+    map_week, map_weekly_schedule, map_weeks,
 };
 use super::{
     BridgeClassroomQuery, BridgeEvaluationProgress, BridgeExamArrangement, BridgeGradeData,
     BridgeJudgeAssignmentDetail, BridgeJudgeAssignmentKey, BridgeJudgeAssignmentSummary,
     BridgeRoutedEvaluation, BridgeRoutedJudgeSummaries, BridgeRoutedSpocAssignments,
     BridgeSpocAssignmentDetail, BridgeSpocAssignments, BridgeTerm, BridgeTodayClass, BridgeWeek,
-    BridgeWeeklySchedule, BridgeYgdkRecord, BridgeYgdkRecordsPage, BridgeYgdkTermSummary,
+    BridgeWeeklySchedule, BridgeYgdkRecordsPage, BridgeYgdkTermSummary,
 };
 use crate::api::cache::{cache_error, local_task};
 use crate::api::client::{
     BridgeClient, BridgeConnectionMode, BridgeError, BridgeRouteDecision, BridgeUserProfile,
-    catch_panic, map_profile, map_route,
+    catch_panic, disposed_error, map_profile, map_route,
 };
+use chrono::Datelike;
 use ubaa_core::facade as core;
 
 #[derive(Clone, Debug)]
@@ -245,52 +246,6 @@ fn shanghai_compact_today_date() -> String {
     let now = chrono::Utc::now()
         .with_timezone(&chrono::FixedOffset::east_opt(8 * 3600).expect("UTC+8 offset"));
     now.format("%Y%m%d").to_string()
-}
-
-fn cached_ygdk(v: core::CachedYgdkOverview) -> BridgeCachedYgdkOverview {
-    BridgeCachedYgdkOverview {
-        summary: map_ygdk_summary(v.summary),
-        classify_id: v.classify_id,
-        classify_name: v.classify_name,
-        default_item_id: v.default_item_id,
-        default_item_name: v.default_item_name,
-        items: v
-            .items
-            .into_iter()
-            .map(|item| BridgeCachedYgdkItem {
-                item_id: item.item_id,
-                name: item.name,
-                kind: item.kind,
-                sort: item.sort,
-            })
-            .collect(),
-    }
-}
-
-fn map_cached_ygdk_records(v: core::CachedYgdkRecordsPage) -> BridgeYgdkRecordsPage {
-    BridgeYgdkRecordsPage {
-        content: v
-            .content
-            .into_iter()
-            .map(|r| BridgeYgdkRecord {
-                record_id: r.record_id,
-                item_id: r.item_id,
-                item_name: r.item_name,
-                start_time: r.start_time,
-                end_time: r.end_time,
-                place: r.place,
-                image_count: r.image_count,
-                is_open: r.is_open,
-                state: r.state,
-                created_at: r.created_at,
-                created_at_label: r.created_at_label,
-            })
-            .collect(),
-        total: v.total,
-        page: v.page,
-        size: v.size,
-        has_more: v.has_more,
-    }
 }
 
 impl BridgeClient {
@@ -783,18 +738,81 @@ impl BridgeClient {
     }
 
     pub async fn read_home_ygdk_cached(&self) -> Result<Option<BridgeCachedHomeYgdk>, BridgeError> {
-        let Some(cache) = self.local_cache()? else {
-            return Ok(None);
+        let cache = self.local_cache()?;
+        let client = if cache.is_some() {
+            None
+        } else {
+            Some(self.current_client()?)
         };
         local_task(move || {
-            let record = cache
-                .read_home(core::ConnectionMode::Direct, &core::HomeQuery::YgdkOverview)
-                .map_err(cache_error)?;
+            let record = if let Some(cache) = cache {
+                cache
+                    .read_home(core::ConnectionMode::Direct, &core::HomeQuery::YgdkOverview)
+                    .map_err(cache_error)?
+            } else if let Some(client) = client {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+                let offset = chrono::FixedOffset::east_opt(8 * 3600)
+                    .ok_or_else(|| cache_error(core::CacheError::InvalidInput))?;
+                let day = chrono::DateTime::from_timestamp(now, 0)
+                    .map(|date| date.with_timezone(&offset).date_naive())
+                    .ok_or_else(|| cache_error(core::CacheError::InvalidInput))?;
+                let monday = day
+                    .checked_sub_days(chrono::Days::new(u64::from(
+                        day.weekday().num_days_from_monday(),
+                    )))
+                    .ok_or_else(|| cache_error(core::CacheError::InvalidInput))?;
+                let week_start = monday.to_string();
+                let Some(selection) = read_query(
+                    &client,
+                    core::CacheQuery::YgdkOverviewSelection {
+                        week_start: week_start.clone(),
+                    },
+                )?
+                else {
+                    return Ok(None);
+                };
+                let core::CachePayload::YgdkOverviewSelection {
+                    classify_id,
+                    term_id,
+                } = selection.payload
+                else {
+                    return Err(cache_error(core::CacheError::Corrupt));
+                };
+                read_query(
+                    &client,
+                    core::CacheQuery::YgdkOverviewPeriod {
+                        classify_id,
+                        term_id,
+                        week_start,
+                    },
+                )?
+            } else {
+                return Err(disposed_error());
+            };
             record
                 .map(|record| {
-                    let core::CachePayload::YgdkOverview(data) = record.payload else {
+                    let core::CachePayload::YgdkOverview(mut data) = record.payload else {
                         return Err(cache_error(core::CacheError::Corrupt));
                     };
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+                    let offset = chrono::FixedOffset::east_opt(8 * 3600)
+                        .ok_or_else(|| cache_error(core::CacheError::InvalidInput))?;
+                    let source = chrono::DateTime::from_timestamp(record.fetched_at, 0)
+                        .map(|v| v.with_timezone(&offset).date_naive());
+                    let today = chrono::DateTime::from_timestamp(now, 0)
+                        .map(|v| v.with_timezone(&offset).date_naive());
+                    if let (Some(source), Some(today)) = (source, today) {
+                        if source != today {
+                            data.summary.day_count = None;
+                        }
+                        if (source.year(), source.month()) != (today.year(), today.month()) {
+                            data.summary.month_count = None;
+                        }
+                    }
                     Ok(BridgeCachedHomeYgdk {
                         data: cached_ygdk(data),
                         source_route: record.scope.route.into(),

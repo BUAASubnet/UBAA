@@ -315,7 +315,7 @@ impl BridgeClient {
         .await
     }
 
-    /// 在线读取五项校园账户指标；单项失败保留在对应项中。
+    /// 在线读取五项校园账户指标；单项失败保留在对应项中，并在网络失败时合并本地最近成功缓存。
     pub async fn campus_metrics(&self) -> Result<BridgeCampusMetricsResult, BridgeError> {
         let client = self.current_client()?;
         catch_panic(async move {
@@ -324,8 +324,20 @@ impl BridgeClient {
                 .await
                 .map_err(BridgeError::from_routed)?;
             client.persist_business_session(value.resolution.mode);
+            let cached = client
+                .read_cached_query(domain::CacheQuery::CampusMetrics)
+                .ok()
+                .flatten()
+                .and_then(|record| {
+                    if let domain::CachePayload::CampusMetrics(metrics) = record.payload {
+                        Some(metrics)
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_default();
             Ok(BridgeCampusMetricsResult {
-                data: value.data.into(),
+                data: merged_metrics(value.data, cached),
                 route: map_route(value.resolution),
             })
         })
@@ -395,7 +407,6 @@ impl From<domain::CachedCampusMetrics> for BridgeCampusMetrics {
 }
 
 /// 仅在网络失败时显示上次成功值，保留认证与上游协议错误。
-#[cfg(test)]
 fn merged_metrics(
     online: domain::CampusMetrics,
     snapshot: domain::CachedCampusMetrics,

@@ -1,5 +1,8 @@
 //! 课表、考试、成绩与空教室只读入口。
 
+use std::time::SystemTime;
+
+use crate::cache::{CacheCompleteness, CachePayload, CacheQuery};
 use crate::domain::{
     ClassroomQuery, ExamArrangement, GradeData, ReadonlyFeature, Term, TodayClass, Week,
     WeeklySchedule,
@@ -19,12 +22,21 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Schedule))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::schedule::get_terms(&mut self.runtime_for(resolution.mode)).await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::ScheduleTerms,
+            CachePayload::Terms(routed.data.clone()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 通过课表路线策略读取一个学期的教学周。
@@ -36,13 +48,26 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Schedule))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::schedule::get_weeks(&mut self.runtime_for(resolution.mode), term)
                 .await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        if !term.trim().is_empty() {
+            self.persist_read_cache(
+                fence.as_ref(),
+                routed.resolution.mode,
+                CacheQuery::ScheduleWeeks {
+                    term: term.to_owned(),
+                },
+                CachePayload::Weeks(routed.data.clone()),
+                CacheCompleteness::Complete,
+            );
+        }
+        Ok(routed)
     }
 
     /// 通过课表路线策略读取指定周课表。
@@ -60,13 +85,25 @@ impl UbaaClient {
                 resolution,
             ));
         }
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::schedule::get_week(&mut self.runtime_for(resolution.mode), term, week)
                 .await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::ScheduleWeek {
+                term: term.to_owned(),
+                week,
+            },
+            CachePayload::Week(routed.data.clone()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 通过课表路线策略读取今日课表。
@@ -78,12 +115,22 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Schedule))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
+        let date = crate::time::shanghai_date(SystemTime::now());
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::schedule::get_today(&mut self.runtime_for(resolution.mode)).await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::ScheduleToday { date },
+            CachePayload::Today(routed.data.clone()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 通过考试路线策略读取一个学期的考试安排。
@@ -98,12 +145,23 @@ impl UbaaClient {
         if term.trim().is_empty() {
             return Err(routed_error(invalid_input("term is required"), resolution));
         }
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::schedule::get_exam(&mut self.runtime_for(resolution.mode), term).await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::Exams {
+                term: term.to_owned(),
+            },
+            CachePayload::Exams(routed.data.clone()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 通过成绩路线策略读取一个学期的成绩。
@@ -115,12 +173,25 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Grades))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::grades::get_grades(&mut self.runtime_for(resolution.mode), term).await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        if !term.trim().is_empty() {
+            self.persist_read_cache(
+                fence.as_ref(),
+                routed.resolution.mode,
+                CacheQuery::Grades {
+                    term: term.to_owned(),
+                },
+                CachePayload::Grades(routed.data.clone()),
+                CacheCompleteness::Complete,
+            );
+        }
+        Ok(routed)
     }
 
     /// 读取考试系统自身的学期。
@@ -130,12 +201,21 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Exam))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::schedule::get_exam_terms(&mut self.runtime_for(resolution.mode)).await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::ExamTerms,
+            CachePayload::Terms(routed.data.clone()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
     /// 读取研究生完整历史成绩和统计；本科保留原逐学期流程。
     /// # Errors
@@ -144,12 +224,21 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Grades))
             .await?;
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::grades::get_overview(&mut self.runtime_for(resolution.mode)).await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::GradesOverview,
+            CachePayload::GradesOverview(routed.data.clone()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 通过空教室路线策略查询可用教室。

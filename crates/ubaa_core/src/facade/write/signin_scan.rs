@@ -85,13 +85,19 @@ impl UbaaClient {
         }
         runtime.begin_non_idempotent_operation();
         let result = signin::commit_scan_signin(&mut runtime, prepared.material, &qr).await;
-        if result.is_ok() {
-            let _ = self.repository.invalidate(
+        if result.is_ok()
+            && let Ok(mutation_seq) = self.repository.invalidate(
                 resolution.mode,
                 &[CacheInvalidation::signin_today()],
                 &[],
                 &["signin"],
-            );
+            )
+        {
+            self.events.emit(crate::events::CoreEvent::ResourceUpdated {
+                resource: "signin".to_owned(),
+                mutation_seq,
+                batch_final: true,
+            });
         }
         self.finish_routed_write(resolution, result)
     }
