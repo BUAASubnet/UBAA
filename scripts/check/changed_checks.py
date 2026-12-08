@@ -169,6 +169,7 @@ def rust_only_manifest(root, path, previous):
 
 CORE = 'crates/ubaa_core/src/'
 BRIDGE_SRC = 'crates/ubaa_flutter_bridge/src/'
+BRIDGE_GENERATED = BRIDGE_SRC + 'frb_generated.rs'
 PLATFORM_LIB = 'packages/ubaa_platform/lib/'
 APP_LIB = 'packages/ubaa_app/lib/src/'
 HOST_LIB = 'packages/ubaa_host/lib/src/'
@@ -189,7 +190,7 @@ PROTOCOL = tuple(CORE + path for path in (
     'facade/agenda_sync/remote.rs',
 ))
 FFI = (
-    BRIDGE_SRC + 'api/', BRIDGE_SRC + 'lib.rs', BRIDGE_SRC + 'android_tls.rs',
+    BRIDGE_SRC,
     'packages/ubaa_bindings/lib/ubaa_bindings.dart', 'packages/ubaa_bindings/lib/src/',
     'packages/ubaa_bindings/cargokit/',
     *(f'packages/ubaa_bindings/{platform}/' for platform in ('android', 'ios', 'macos', 'linux', 'windows', 'ohos')),
@@ -365,14 +366,14 @@ def rust_test_input(path):
 
 
 def generated_binding_input(path):
-    return path.startswith('packages/ubaa_bindings/lib/src/rust/')
+    return path == BRIDGE_GENERATED or path.startswith('packages/ubaa_bindings/lib/src/rust/')
 
 
 def codegen_input(root, path, previous, full):
     filename = Path(path).name
     if path.startswith(BRIDGE_SRC + 'api/') and not rust_test_input(path):
         return True
-    if path in {BRIDGE_SRC + name for name in ('api.rs', 'lib.rs', 'frb_generated.rs')}:
+    if path in {BRIDGE_SRC + name for name in ('api.rs', 'lib.rs')}:
         return True
     if generated_binding_input(path):
         return True
@@ -384,7 +385,16 @@ def codegen_input(root, path, previous, full):
 
 def feature_protocol_input(path):
     return (path.startswith(CORE + 'features/') and not rust_test_input(path)
-            and Path(path).name in {'auth.rs', 'write.rs', 'upload.rs'})
+            and (Path(path).name in {'auth.rs', 'write.rs', 'upload.rs'}
+                 or path == CORE + 'features/cgyy/hangzhou_write.rs'))
+
+
+def ux_fixture_paths(root):
+    # 真 FFI 场景用 readFixtureText 直接引用夹具路径。
+    ux = root / PACKAGES['ubaa_flutter'] / 'test_ux'
+    literal = re.compile(r'''\breadFixtureText\(\s*['\"]([^'\"]+)['\"]''')
+    return {f'fixtures/{fixture}' for source in ux.rglob('*.dart')
+            for fixture in literal.findall(source.read_text(encoding='utf-8'))}
 
 
 def platform_security_input(path):
@@ -461,7 +471,8 @@ def select_checks(root, paths, mode='commit', previous=None, *, deleted_or_renam
     maintenance = any(maintenance_input(path) for path in active_paths)
     full = mode == 'full'
     codegen = False
-    ux_e2e = False
+    fixture_paths = {path for path in active_paths if path.startswith('fixtures/')}
+    ux_e2e = bool(fixture_paths and fixture_paths & ux_fixture_paths(root))
     protocol = any(feature_protocol_input(path) or path.startswith(PROTOCOL) for path in active_paths)
     host_platform = {'darwin': 'macos', 'win32': 'windows'}.get(sys.platform, 'linux')
     notes = set()

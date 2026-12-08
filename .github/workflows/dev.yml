@@ -22,15 +22,38 @@ jobs:
       worker: ${{ steps.paths.outputs.worker }}
       build_targets: ${{ steps.paths.outputs.build_targets }}
       codegen: ${{ steps.paths.outputs.codegen }}
+      structure_base: ${{ steps.structure-base.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - id: structure-base
+        name: 解析结构检查的比较基线
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+        shell: bash
+        run: |
+          candidate=${PR_BASE_SHA:-$BEFORE_SHA}
+          event_sha=
+          if [[ -n "$candidate" ]]; then
+            event_sha=$(git rev-parse --verify --quiet --end-of-options "$candidate^{commit}" || true)
+          fi
+          base=$event_sha
+          if [[ -z "$base" ]]; then
+            head=$(git rev-parse HEAD)
+            base=$(git merge-base origin/main HEAD 2>/dev/null || true)
+            if [[ -z "$base" || "$base" == "$head" ]]; then
+              base=$(git rev-parse HEAD~1)
+            fi
+          fi
+          printf 'sha=%s\nevent_sha=%s\n' "$base" "$event_sha" >> "$GITHUB_OUTPUT"
       - id: paths
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_SHA: ${{ steps.structure-base.outputs.event_sha }}
         run: python3 scripts/check/ci/changes.py
   scripts:
+    needs: changes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -54,7 +77,7 @@ jobs:
       - name: 检查脚本、合同和敏感材料
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
-          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          UBAA_STRUCTURE_BASE: ${{ needs.changes.outputs.structure_base }}
         run: |-
           just check-sensitive
           just script-check
@@ -74,7 +97,7 @@ jobs:
       - name: 检查 Rust 格式、Clippy 和测试
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
-          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          UBAA_STRUCTURE_BASE: ${{ needs.changes.outputs.structure_base }}
         run: |-
           cargo fmt --all -- --check
           cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
@@ -98,7 +121,7 @@ jobs:
         run: bash scripts/check/flutter-workspace.sh analyze
       - name: 检查 Dart AST 结构额度
         env:
-          UBAA_STRUCTURE_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          UBAA_STRUCTURE_BASE: ${{ needs.changes.outputs.structure_base }}
         run: just structure-dart-check
       - name: 测试受影响的 Flutter 包（排除 golden）
         env:

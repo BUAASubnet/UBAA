@@ -370,6 +370,24 @@ class ChangedChecksTest(unittest.TestCase):
                     self.assertTrue(plan['risk'])
                 self.assertNotIn(gates.CODEGEN, plan['extra'])
 
+    def test_top_level_bridge_runtime_uses_native_checks_without_codegen(self):
+        for name in ('bhpan_transfers.rs', 'hangzhou_challenge.rs', 'shared_logout.rs'):
+            with self.subTest(name=name):
+                path = 'crates/ubaa_flutter_bridge/src/' + name
+                self.assertTrue((ROOT / path).is_file())
+                plan = self.plan(path)
+                self.assertTrue(plan['risk'])
+                self.assertEqual([command[2] for command in plan['native']],
+                                 ['suite=synthetic/app/smoke_test.dart', 'suite=synthetic/cache/bridge_test.dart'])
+                self.assertNotIn(gates.CODEGEN, plan['extra'])
+
+    def test_hangzhou_reservation_write_uses_protocol_checks(self):
+        path = 'crates/ubaa_core/src/features/cgyy/hangzhou_write.rs'
+        self.assertTrue((ROOT / path).is_file())
+        plan = self.plan(path)
+        self.assertTrue(plan['risk'])
+        self.assertIn('涉及协议变更时，按来源对照门禁记录。', plan['notes'])
+
     def test_push_mode_is_removed_and_native_tests_are_selected_by_platform(self):
         with self.assertRaises(ValueError):
             gates.select_checks(ROOT, ['packages/ubaa_ui/test/navigation/read_test.dart'], mode='push')
@@ -555,6 +573,15 @@ class RustManifestTierTest(unittest.TestCase):
                 plan = gates.select_checks(ROOT, [path])
                 self.assertIn('ubaa_flutter', plan['packages'])
                 self.assertIn(['just', 'ux-e2e'], gates.commands(plan))
+
+    def test_consumed_fixture_selects_local_ux_e2e(self):
+        for path, selected in [('fixtures/auth/userinfo-success.json', True),
+                               ('fixtures/readonly/campus/profile.json', True),
+                               ('fixtures/readonly/spoc-detail-files.json', False)]:
+            with self.subTest(path=path):
+                self.assertTrue((ROOT / path).is_file())
+                plan = gates.select_checks(ROOT, [path])
+                self.assertEqual(['just', 'ux-e2e'] in plan['extra'], selected)
 
     def test_v2_network_and_store_paths_use_l1_plus(self):
         for path in ('crates/ubaa_core/src/transport/hub.rs',

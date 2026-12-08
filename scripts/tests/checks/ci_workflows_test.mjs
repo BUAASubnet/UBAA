@@ -8,6 +8,7 @@ import { parse } from "yaml";
 
 const workflow = (name) => parse(readFileSync(`.github/workflows/${name}.yml`, "utf8"));
 const resolvedStructureBase = "${{ steps.structure-base.outputs.sha }}";
+const devStructureBase = "${{ needs.changes.outputs.structure_base }}";
 const stepRunning = (steps, command) => {
   const matches = steps.filter((step) => step.run?.split("\n").some((line) => line.trim() === command));
   assert.equal(matches.length, 1, command);
@@ -106,7 +107,7 @@ test("dev Rust 执行 Clippy、Core 合同及其余工作区测试", () => {
 });
 test("Rust CI 用比较基线运行 Clippy 结构守卫", () => {
   for (const [workflowName, jobName, baseline] of [
-    ["dev", "rust", "${{ github.event.pull_request.base.sha || github.event.before }}"],
+    ["dev", "rust", devStructureBase],
     ["ci", "rust-checks", resolvedStructureBase],
   ]) {
     const { steps } = workflow(workflowName).jobs[jobName];
@@ -130,7 +131,7 @@ test("dev Flutter 在静态分析后把选中的包传给非 golden 测试入口
 });
 test("Flutter 在根依赖解析后运行 Dart AST 守卫并传递比较基线", () => {
   for (const [workflowName, jobName, baseline] of [
-    ["dev", "flutter", "${{ github.event.pull_request.base.sha || github.event.before }}"],
+    ["dev", "flutter", devStructureBase],
     ["ci", "flutter-analysis", resolvedStructureBase],
   ]) {
     const { steps } = workflow(workflowName).jobs[jobName];
@@ -380,7 +381,7 @@ test("发布作业始终清理 runner 临时签名和商店密钥", () => {
 
 test("脚本结构额度使用对应工作流的比较基线", () => {
   for (const [name, reference] of [
-    ["dev", "${{ github.event.pull_request.base.sha || github.event.before }}"],
+    ["dev", devStructureBase],
     ["ci", resolvedStructureBase],
   ]) {
     const { steps } = workflow(name).jobs.scripts;
@@ -388,6 +389,54 @@ test("脚本结构额度使用对应工作流的比较基线", () => {
     const check = steps.find(step => step.run?.split("\n").includes("just script-check"));
     assert.equal(checkout.with?.["fetch-depth"], 0, name);
     assert.equal(check.env?.UBAA_STRUCTURE_BASE, reference, name);
+  }
+});
+
+test("dev 结构门禁集中解析 PR、推送和手动检查的比较基线", (t) => {
+  const { jobs } = workflow("dev");
+  const { changes } = jobs;
+  const resolver = changes.steps.find(step => step.id === "structure-base");
+  assert.ok(resolver);
+  assert.equal(changes.outputs.structure_base, resolvedStructureBase);
+  assert.equal(changes.steps.find(step => step.id === "paths").env.BASE_SHA,
+    "${{ steps.structure-base.outputs.event_sha }}");
+  for (const job of ["scripts", "rust", "flutter"]) assert.equal(jobs[job].needs, "changes");
+  const temp = mkdtempSync(join(tmpdir(), "ubaa-dev-structure-base-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
+  const [head, parent, fork, before, pr, missing] = ["a", "b", "c", "d", "e", "f"].map(c => c.repeat(40));
+  const fakeGit = `
+git() {
+  case "$*" in
+    "rev-parse --verify --quiet --end-of-options $BEFORE_COMMIT^{commit}") printf '%s\\n' "$BEFORE_COMMIT" ;;
+    "rev-parse --verify --quiet --end-of-options $PR_COMMIT^{commit}") printf '%s\\n' "$PR_COMMIT" ;;
+    'merge-base origin/main HEAD') [[ -n "$FORK" ]] && printf '%s\\n' "$FORK" ;;
+    'rev-parse HEAD') printf '%s\\n' "$HEAD_SHA" ;;
+    'rev-parse HEAD~1') printf '%s\\n' "$PARENT_SHA" ;;
+    *) return 2 ;;
+  esac
+}
+`;
+  const cases = [
+    ["PR", pr, before, fork, pr, pr],
+    ["普通推送", "", before, fork, before, before],
+    ["手动触发", "", "", fork, fork, ""],
+    ["首次推送", "", "0".repeat(40), fork, fork, ""],
+    ["推送前提交不可解析", "", missing, fork, fork, ""],
+    ["与 main 同提交", "", "", head, parent, ""],
+    ["缺少 main 远端引用", "", "", "", parent, ""],
+  ];
+  for (const [index, [label, prBase, eventBefore, branchBase, expected, eventSha]] of cases.entries()) {
+    const output = join(temp, `output-${index}`);
+    const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", fakeGit + resolver.run], {
+      encoding: "utf8",
+      env: {
+        ...process.env, HEAD_SHA: head, PARENT_SHA: parent, FORK: branchBase,
+        PR_COMMIT: pr, BEFORE_COMMIT: before, PR_BASE_SHA: prBase, BEFORE_SHA: eventBefore,
+        GITHUB_OUTPUT: output,
+      },
+    });
+    assert.equal(result.status, 0, `${label} ${result.stderr}`);
+    assert.equal(readFileSync(output, "utf8"), `sha=${expected}\nevent_sha=${eventSha}\n`, label);
   }
 });
 

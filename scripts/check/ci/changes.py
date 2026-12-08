@@ -7,7 +7,8 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
-from changed_checks import NATIVE_PARTS, OHOS, PACKAGES, dependents, git_paths
+from changed_checks import (BRIDGE_SRC, CORE, NATIVE_PARTS, OHOS, PACKAGES, dependents,
+                            generated_binding_input, git_paths, rust_test_input)
 from plan import codegen_required
 from repo import ROOT
 from source_files import handwritten_paths
@@ -18,7 +19,7 @@ NATIVE_DIRS = {
     'android-apk': 'android', 'ios-simulator': 'ios', 'linux': 'linux',
     'macos': 'macos', 'windows': 'windows',
 }
-REASON_SOURCES = ('crates/ubaa_core/src/', 'crates/ubaa_flutter_bridge/src/api/')
+REASON_SOURCES = (CORE, BRIDGE_SRC)
 CHANNEL_SOURCES = (
     *(f'apps/ubaa_flutter/{platform}/' for platform in NATIVE_DIRS.values()),
     'apps/ubaa_ohos/ohos/',
@@ -104,7 +105,7 @@ def native_matrix(targets):
 def flutter_guard_packages(paths):
     selected = set()
     if any(path.startswith(REASON_SOURCES) and path.endswith('.rs')
-           and '/tests/' not in path and not path.endswith(('/tests.rs', '_tests.rs'))
+           and not rust_test_input(path) and not generated_binding_input(path)
            for path in paths):
         selected.add('ubaa_app')
     if any(path.startswith(CHANNEL_SOURCES) and Path(path).suffix in NATIVE_SOURCE_SUFFIXES

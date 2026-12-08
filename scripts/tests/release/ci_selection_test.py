@@ -108,12 +108,18 @@ class SelectionTest(unittest.TestCase):
     def test_dev单独修改Rust原因定义会运行Dart原因守卫(self):
         for path in ('crates/ubaa_core/src/features/finance/parser.rs',
                      'crates/ubaa_flutter_bridge/src/api/client.rs',
-                     'crates/ubaa_flutter_bridge/src/api/offline.rs'):
+                     'crates/ubaa_flutter_bridge/src/api/offline.rs',
+                     'crates/ubaa_flutter_bridge/src/bhpan_transfers.rs',
+                     'crates/ubaa_flutter_bridge/src/hangzhou_challenge.rs',
+                     'crates/ubaa_flutter_bridge/src/shared_logout.rs'):
             with self.subTest(path=path):
                 selected = changes.select([path])
                 self.assertTrue(selected['flutter'])
                 self.assertLessEqual({'ubaa_app', 'ubaa_host', 'ubaa_ui', 'ubaa_flutter'},
                                      set(selected['flutter_packages']))
+        selected = changes.select(['crates/ubaa_flutter_bridge/src/frb_generated.rs'])
+        self.assertTrue(selected['codegen'])
+        self.assertEqual(selected['flutter_packages'], [])
 
     def test_dev单独修改原生通道会运行Flutter通道守卫(self):
         for path in ('apps/ubaa_flutter/android/app/src/main/kotlin/WidgetChannel.kt',
