@@ -48,8 +48,17 @@ void main() {
       await tester.runAsync(stack.dispose);
     });
 
+    stack.server.holdPath('/teachingSchedule/detail.do');
+    stack.server.holdPath('/exams.do');
     await tester.pumpWidget(stack.buildHost(key: const ValueKey('first')));
     await _loginAsFixtureUser(tester, stack);
+    expect(
+      find.byKey(const ValueKey('home-schedule-skeleton')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('home-schedule-empty')), findsNothing);
+    expect(find.byKey(const ValueKey('home-todos-empty')), findsNothing);
+    stack.server.releaseAll();
 
     await pumpUntilReal(
       tester,

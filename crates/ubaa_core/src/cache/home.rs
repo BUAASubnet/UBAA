@@ -43,6 +43,7 @@ impl From<YgdkItem> for CachedYgdkItem {
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CachedYgdkOverview {
+    #[serde(with = "cached_ygdk_summary")]
     pub summary: YgdkTermSummary,
     pub classify_id: i32,
     pub classify_name: String,
@@ -85,5 +86,41 @@ impl CachedYgdkOverview {
             self.summary.month_count = None;
         }
         Ok(())
+    }
+}
+
+mod cached_ygdk_summary {
+    use crate::domain::YgdkTermSummary;
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    #[derive(Serialize, Deserialize)]
+    struct StoredSummary {
+        #[serde(flatten)]
+        summary: YgdkTermSummary,
+        #[serde(
+            default,
+            rename = "termCountUnobserved",
+            skip_serializing_if = "std::ops::Not::not"
+        )]
+        unobserved: bool,
+    }
+
+    pub(super) fn serialize<S: Serializer>(
+        value: &YgdkTermSummary,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        StoredSummary {
+            summary: value.clone(),
+            unobserved: value.term_count_unobserved,
+        }
+        .serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<YgdkTermSummary, D::Error> {
+        let mut stored = StoredSummary::deserialize(deserializer)?;
+        stored.summary.term_count_unobserved = stored.unobserved;
+        Ok(stored.summary)
     }
 }

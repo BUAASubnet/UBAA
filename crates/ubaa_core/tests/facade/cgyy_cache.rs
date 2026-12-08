@@ -470,3 +470,52 @@ fn 订单缓存不接收错页和缺集合且非首页空页沿请求回退() {
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn 普通读取订单内容缺失时保留此前核实的缓存() {
+    use ubaa_core::facade::CacheQuery;
+    let root = test_root("observed-read");
+    let (client, cache, transport) = setup(&root);
+    client.bind_offline_cache(&cache).unwrap();
+    client.cgyy_orders(0, 20).await.unwrap();
+    let query = CacheQuery::CgyyOrders { page: 0, size: 20 };
+    let before = client.read_cached_query(query.clone()).unwrap().unwrap();
+    transport.mode.store(6, Ordering::SeqCst);
+    let _ = client.cgyy_orders(0, 20).await;
+    let after = client.read_cached_query(query).unwrap().unwrap();
+    assert_eq!(before.payload, after.payload);
+}
+
+#[tokio::test]
+async fn 普通读取场馆与用途后离线可读且降级用途保留来源() {
+    let root = test_root("cgyy-read-facade-cache");
+    let (client, cache, transport) = setup(&root);
+    client.bind_offline_cache(&cache).unwrap();
+    let sites = client.cgyy_sites().await.unwrap();
+    assert_eq!(
+        cache
+            .read_cgyy(ConnectionMode::Direct, &CgyyCacheQuery::Sites)
+            .unwrap()
+            .unwrap()
+            .payload,
+        CachePayload::CgyySites(sites.data)
+    );
+    transport.mode.store(1, Ordering::SeqCst);
+    let fallback = client.cgyy_purpose_types_diagnostics().await.unwrap();
+    let cached = cache
+        .read_cgyy(ConnectionMode::Direct, &CgyyCacheQuery::Purposes)
+        .unwrap()
+        .unwrap();
+    assert_eq!(cached.payload, CachePayload::CgyyPurposes(fallback.data));
+    assert_eq!(cached.completeness, CacheCompleteness::Partial);
+    transport.mode.store(0, Ordering::SeqCst);
+    client.cgyy_purpose_types().await.unwrap();
+    assert_eq!(
+        cache
+            .read_cgyy(ConnectionMode::Direct, &CgyyCacheQuery::Purposes)
+            .unwrap()
+            .unwrap()
+            .completeness,
+        CacheCompleteness::Complete
+    );
+}

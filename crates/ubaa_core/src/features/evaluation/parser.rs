@@ -329,6 +329,7 @@ fn response_from_courses(courses: Vec<EvaluationCourse>) -> EvaluationCoursesRes
     let total = courses.len();
     let evaluated = courses.iter().filter(|course| course.is_evaluated).count();
     EvaluationCoursesResponse {
+        failed_scopes: Vec::new(),
         courses,
         progress: EvaluationProgress {
             total_courses: i32::try_from(total).unwrap_or(i32::MAX),

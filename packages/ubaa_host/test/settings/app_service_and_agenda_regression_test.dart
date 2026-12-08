@@ -8,6 +8,52 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 void main() {
+  testWidgets('强更门控每个版本只自动提示一次，解除后可再次提示', (tester) async {
+    final nav = GlobalKey<NavigatorState>();
+    final popups = HostAppServicePopups(
+      preferences: MemoryPreferenceValues(),
+      navigatorKey: nav,
+      messengerKey: GlobalKey<ScaffoldMessengerState>(),
+      openExternalUrl: (_) async => true,
+      lifecycle: (isDisposed: () => false, isBackgrounded: () => false),
+    );
+    addTearDown(popups.dispose);
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: nav, home: const Scaffold()),
+    );
+    AppServiceView view(bool active, String version) => AppServiceView(
+      available: true,
+      telemetryAllowed: false,
+      consent: AppServiceConsent.agreed,
+      policyVersion: 1,
+      agreedPolicyVersion: 1,
+      telemetryEnabled: false,
+      canErase: false,
+      erase: AppServiceEraseStatus.idle,
+      update: AppUpdateView(
+        status: active
+            ? AppUpdateStatus.updateRequired
+            : AppUpdateStatus.upToDate,
+        latestVersion: version,
+        gateActive: active,
+        availableDismissed: false,
+      ),
+    );
+    final dialog = find.byKey(const ValueKey('update-required-dialog'));
+    for (final version in ['2.9.0', '2.9.1', '2.9.1']) {
+      popups.applyView(view(true, version));
+      await tester.pumpAndSettle();
+      expect(dialog, findsOneWidget);
+      await tester.tap(find.text('返回'));
+      await tester.pumpAndSettle();
+      popups.applyView(view(true, version));
+      await popups.showUpdateRequiredPrompt();
+      await tester.pumpAndSettle();
+      expect(dialog, findsNothing);
+      if (version == '2.9.1') popups.applyView(view(false, version));
+    }
+  });
+
   testWidgets('HostAppServicePopups 正确暴露设置开关、更新横幅并弹出新版本更新对话框', (tester) async {
     final navKey = GlobalKey<NavigatorState>();
     final messengerKey = GlobalKey<ScaffoldMessengerState>();

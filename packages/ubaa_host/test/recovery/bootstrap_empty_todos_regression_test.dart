@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
+import 'package:ubaa_app/src/store/resource_store_helpers.dart'
+    show kHomeTodoSourceSlots;
 import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_host/src/session_bindings.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
@@ -13,19 +15,23 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host_harness.dart';
 
 void main() {
-  testWidgets('冷启动待办来源失败后显示重试，网络恢复且全部返回 null 后显示空态', (tester) async {
+  testWidgets('冷启动待办来源失败后显示重试，网络恢复后只在各来源明确返回空结果时显示空态', (tester) async {
     final network = StreamController<bool>.broadcast();
     addTearDown(network.close);
     final firstExam = Completer<void>();
     var failNetwork = true;
+    var observed = false;
     final client = FakeBridgeSessionClient()
+      ..onProjectHomeTodos = ((_) async => const <HomeTodo>[])
       ..savedSession = true
       ..onFetchCoreSlot = (id, forceRefresh, cancellation) async {
         if (failNetwork) {
           if (id == CoreSlotId.exams) await firstExam.future;
           throw const BackendException(UbaaErrorCode.networkError);
         }
-        return null;
+        return observed && kHomeTodoSourceSlots.contains(id)
+            ? const FeatureResult.empty()
+            : null;
       };
     await tester.pumpWidget(
       buildTestHost(
@@ -64,17 +70,18 @@ void main() {
     await tester.pumpAndSettle();
     failNetwork = false;
     network.add(true);
-    await tester.pumpAndSettle(
-      const Duration(milliseconds: 16),
-      EnginePhase.sendSemanticsUpdate,
-      const Duration(seconds: 1),
-    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 250));
 
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     final home = shell.home.homeStateListenable!.value;
     expect(client.networkChangedCalls, contains(true));
     expect(home.sources[FeatureId.exam]?.status, FeatureLoadStatus.idle);
-    expect(home.projected, isTrue);
+    expect(home.projected, isFalse);
+    expect(empty, findsNothing);
+    observed = true;
+    await shell.home.onRefreshHome!();
+    await tester.pumpAndSettle();
     expect(home.busy, isFalse);
     expect(skeleton, findsNothing);
     expect(failed, findsNothing);
@@ -84,6 +91,11 @@ void main() {
 
   test('无缓存启动和清缓存后的本地空投影保持未完成', () async {
     final client = FakeBridgeSessionClient()
+      ..onFetchCoreSlot = (id, force, cancellation) async {
+        return kHomeTodoSourceSlots.contains(id)
+            ? const FeatureResult.empty()
+            : null;
+      }
       ..onProjectHomeTodos = (_) async => [];
     final session = AppSession(
       configDir: '/tmp/ubaa-todos-projection',
@@ -142,11 +154,10 @@ void main() {
     expect(snapshots.value.status, isNot(FeatureLoadStatus.idle));
   });
 
-  testWidgets('BootstrapSnapshot 含空待办列表进入首页时零帧骨架且启动重验后显示空态而非永久卡在骨架', (
-    tester,
-  ) async {
+  testWidgets('启动快照没有待办记录时等待考试结果，完整核对后才显示空态', (tester) async {
     final pause = AsyncPause();
     final client = FakeBridgeSessionClient(accountId: 'empty-todo-user')
+      ..onProjectHomeTodos = ((_) async => const <HomeTodo>[])
       ..savedSession = true
       ..corePauseFor = ((id) => id == CoreSlotId.exams ? pause : null);
     final adapter = FakeBridgeAdapter(
@@ -174,8 +185,8 @@ void main() {
     );
     await tester.pump();
     expect(client.fetchedCoreSlots, contains(CoreSlotId.exams));
-    expect(find.byKey(const ValueKey('home-todos-skeleton')), findsNothing);
-    expect(find.text('当前没有待办'), findsOneWidget);
+    expect(find.byKey(const ValueKey('home-todos-skeleton')), findsOneWidget);
+    expect(find.text('当前没有待办'), findsNothing);
 
     pause.release();
     await tester.pumpAndSettle();

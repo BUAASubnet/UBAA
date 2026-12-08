@@ -31,6 +31,19 @@ FeatureResult bridgeMapEvaluationResult(
   final summary = pendingOnly
       ? '待评 ${progress.pendingCourses} 门'
       : '已评 ${progress.evaluatedCourses}/${progress.totalCourses} 门';
+  if (data.failedScopes.isNotEmpty) {
+    return FeatureResult.partial(
+      error: const UiError(
+        code: UbaaErrorCode.upstreamUnavailable,
+        title: '评教课程不完整',
+        message: '部分评教课程未能核实，请刷新后查看。',
+        retryable: true,
+      ),
+      details: details,
+      summary: '已读取 ${details.length} 门',
+      resolvedRoute: resolvedRoute,
+    );
+  }
   return FeatureResult.success(
     overview: EvaluationProgressOverview(
       totalCourses: progress.totalCourses,

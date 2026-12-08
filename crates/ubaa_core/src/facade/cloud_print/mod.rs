@@ -122,6 +122,7 @@ impl UbaaClient {
 
     async fn print_runtime(&self, mode: ConnectionMode) -> Result<ClientRuntime> {
         let _login = self.cloud_print_login.lock().await;
+        Box::pin(self.ensure_route_owner(mode)).await?;
         let parent = self.runtime_for(mode);
         parent.ensure_primary_client()?;
         crate::features::require_session(&parent)?;

@@ -50,6 +50,11 @@ sealed class AppBridgeEvent {
   const AppBridgeEvent();
 }
 
+final class ResourceNeedsRefreshEvent extends AppBridgeEvent {
+  const ResourceNeedsRefreshEvent(this.resource);
+  final String resource;
+}
+
 final class ResourceUpdatedEvent extends AppBridgeEvent {
   const ResourceUpdatedEvent({
     required this.resource,
@@ -182,7 +187,7 @@ abstract interface class InteractiveLoginSessionClient {
   void cancelInteractiveLogin(InteractiveLoginAttempt? current);
 }
 
-/// 已打开的 Bridge 会话客户端抽象（生产实现直连 FRB v105 `BridgeClient`，测试使用 Fake）。
+/// 已打开的 Bridge 会话客户端抽象（生产实现直连 FRB v106 `BridgeClient`，测试使用 Fake）。
 abstract interface class BridgeSessionClient {
   int get contractVersion;
 

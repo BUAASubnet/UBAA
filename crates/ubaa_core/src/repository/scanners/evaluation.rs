@@ -27,15 +27,8 @@ pub(crate) async fn run_evaluation_scan(
     };
     let session = ScanSession::new(repo, fence, scope, "evaluation", now_secs);
 
-    let fallback_username = auth.known_username();
-    let mut cursor = Cursor::default();
-    while !cursor.finished {
-        cursor
-            .advance(runtime, fallback_username.as_deref())
-            .await?;
-    }
-    let response = cursor.data();
-    let mode = if cursor.complete() {
+    let response = Cursor::read(runtime).await?;
+    let mode = if response.failed_scopes.is_empty() {
         CacheWriteMode::ReplaceComplete
     } else {
         CacheWriteMode::PreservePreviousIfIncomplete

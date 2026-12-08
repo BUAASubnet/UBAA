@@ -22,6 +22,7 @@ pub(crate) struct SessionMeta {
     pub(crate) last_activity: Option<i64>,
     pub(crate) persisted_authentication: Option<Arc<SessionSnapshot>>,
     pub(crate) account_name: Option<String>,
+    pub(crate) sso_username: Option<String>,
     pub(crate) authentication_generation: uuid::Uuid,
     pub(crate) authentication_revoked: Arc<AtomicBool>,
 }
@@ -92,6 +93,7 @@ impl RouteSessionState {
                 last_activity,
                 persisted_authentication,
                 account_name: None,
+                sso_username: None,
                 authentication_generation: uuid::Uuid::new_v4(),
                 authentication_revoked: Arc::new(AtomicBool::new(false)),
             }),
@@ -140,18 +142,19 @@ impl RouteSessionState {
             .clone()
     }
 
-    pub(crate) fn seed_account_name_if_missing(&self, username: &str) {
-        let trimmed = username.trim();
-        if trimmed.is_empty() {
-            return;
-        }
-        let mut meta = self
+    pub(crate) fn verified_owner_matches(&self, expected: &str) -> Option<bool> {
+        let meta = self
             .meta
-            .write()
+            .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if meta.authenticated_at.is_some() && meta.account_name.is_none() {
-            meta.account_name = Some(trimmed.to_owned());
-        }
+        let school_id = meta.account_name.as_deref()?;
+        Some(
+            school_id.eq_ignore_ascii_case(expected)
+                || meta
+                    .sso_username
+                    .as_deref()
+                    .is_some_and(|name| name.eq_ignore_ascii_case(expected)),
+        )
     }
 
     pub(crate) fn hydrate_business_sessions(&self, account: &str) {
@@ -239,6 +242,8 @@ impl RouteSessionState {
         meta.authentication_revoked.store(true, Ordering::Release);
         meta.authentication_revoked = Arc::new(AtomicBool::new(false));
         meta.authentication_generation = uuid::Uuid::new_v4();
+        meta.account_name = None;
+        meta.sso_username = None;
     }
 
     pub(crate) fn clear_memory(&self) {

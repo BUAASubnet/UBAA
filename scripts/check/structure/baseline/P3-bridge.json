@@ -1156,16 +1156,23 @@
         "set snapshot (BridgeBootstrapSnapshot snapshot)"
       ],
       "class BridgeBootstrapSnapshot": [
-        "const new ({required this.todaySchedule, this.weekSchedule, required this.homeTodos, this.maskedProfile, this.displayProfile, this.campusProfile, required this.mutationSeq, required this.agendaChangeFingerprint, required this.accountEpoch})",
+        "const new ({this.todaySchedule, this.weekSchedule, required this.homeTodos, this.maskedProfile, this.displayProfile, this.campusProfile, required this.mutationSeq, required this.agendaChangeFingerprint, required this.accountEpoch})",
         "final BigInt accountEpoch",
         "final BigInt agendaChangeFingerprint",
         "final BigInt mutationSeq",
+        "final BridgeCachedTodaySchedule? todaySchedule",
         "final BridgePortalProfile? campusProfile",
         "final BridgeUserProfile? displayProfile",
         "final BridgeUserProfile? maskedProfile",
         "final BridgeWeeklySchedule? weekSchedule",
-        "final List<BridgeHomeTodoPreviewItem> homeTodos",
-        "final List<BridgeTodayClass> todaySchedule"
+        "final List<BridgeHomeTodoPreviewItem> homeTodos"
+      ],
+      "class BridgeCachedTodaySchedule": [
+        "const new ({required this.classes, required this.date, required this.fetchedAt, required this.complete})",
+        "final List<BridgeTodayClass> classes",
+        "final PlatformInt64 fetchedAt",
+        "final String date",
+        "final bool complete"
       ],
       "class BridgeError implements FrbException": [
         "const new ({this.authStage, this.authReason, this.diagnosticJson, required this.code, required this.kind, required this.retryable, required this.message, this.resolvedRoute, this.cacheFailure})",
@@ -1287,6 +1294,7 @@
       ],
       "enum BridgeEventKind": [
         "resourceUpdated",
+        "resourceNeedsRefresh",
         "requestL0BCredential",
         "authNeedsInteraction",
         "sessionChanged",
@@ -2011,9 +2019,10 @@
         "final bool isEvaluated"
       ],
       "class BridgeEvaluationCoursesResponse": [
-        "const new ({required this.courses, required this.progress})",
+        "const new ({required this.failedScopes, required this.courses, required this.progress})",
         "final BridgeEvaluationProgress progress",
-        "final List<BridgeEvaluationCourse> courses"
+        "final List<BridgeEvaluationCourse> courses",
+        "final List<String> failedScopes"
       ],
       "class BridgeEvaluationProgress": [
         "const new ({required this.totalCourses, required this.evaluatedCourses, required this.pendingCourses})",
@@ -3267,5 +3276,5 @@
       ]
     }
   },
-  "version": 105
+  "version": 106
 }

@@ -55,26 +55,31 @@ macro_rules! read_with_fallback {
 
         let network = $client.network_control();
         let observed_gen = $client.auth_tree.l1_gate($resolution.mode).current_gen();
-        let (first_result, mut obs) = $crate::transport::context::with_task_observation(Box::pin(
-            network.run_read($resolution.mode, fast_connect, async { $read }),
-        ))
-        .await;
+        let (first_result, mut obs) =
+            $crate::transport::context::with_task_observation(Box::pin(network.run_read(
+                $resolution.mode,
+                fast_connect,
+                Box::pin($client.read_on_verified_route($resolution.mode, async { $read })),
+            )))
+            .await;
 
-        let result = if first_result.as_ref().is_err_and(|error| {
-            error.code == crate::error::ErrorCode::AuthenticationRequired
-                && !error.is_business_authentication()
-                && !error.is_ibuaa_native_session_unavailable()
-        }) && !$client.is_readonly_fork
+        let result = if first_result
+            .as_ref()
+            .is_err_and(|error| error.permits_primary_reauth())
+            && !$client.is_readonly_fork
             && $client.forked_direct_auth_gen.is_none()
             && $client.guard_latest_session_ownership().is_ok()
             && $client
                 .try_l1_reauth_for_read($resolution.mode, observed_gen)
                 .await
         {
-            let (replayed, replay_obs) = $crate::transport::context::with_task_observation(
-                Box::pin(network.run_read($resolution.mode, fast_connect, async { $read })),
-            )
-            .await;
+            let (replayed, replay_obs) =
+                $crate::transport::context::with_task_observation(Box::pin(network.run_read(
+                    $resolution.mode,
+                    fast_connect,
+                    Box::pin($client.read_on_verified_route($resolution.mode, async { $read })),
+                )))
+                .await;
             obs = replay_obs;
             replayed
         } else {
@@ -112,14 +117,20 @@ macro_rules! read_with_fallback {
                     let vpn_gen = $client.auth_tree.l1_gate($resolution.mode).current_gen();
                     let (vpn_first, mut vpn_obs) =
                         $crate::transport::context::with_task_observation(Box::pin(
-                            network.run_read($resolution.mode, false, async { $read }),
+                            network.run_read(
+                                $resolution.mode,
+                                false,
+                                Box::pin(
+                                    $client
+                                        .read_on_verified_route($resolution.mode, async { $read }),
+                                ),
+                            ),
                         ))
                         .await;
-                    let fallback_result = if vpn_first.as_ref().is_err_and(|error| {
-                        error.code == crate::error::ErrorCode::AuthenticationRequired
-                            && !error.is_business_authentication()
-                            && !error.is_ibuaa_native_session_unavailable()
-                    }) && !$client.is_readonly_fork
+                    let fallback_result = if vpn_first
+                        .as_ref()
+                        .is_err_and(|error| error.permits_primary_reauth())
+                        && !$client.is_readonly_fork
                         && $client.forked_direct_auth_gen.is_none()
                         && $client.guard_latest_session_ownership().is_ok()
                         && $client
@@ -128,7 +139,15 @@ macro_rules! read_with_fallback {
                     {
                         let (replayed, replay_obs) =
                             $crate::transport::context::with_task_observation(Box::pin(
-                                network.run_read($resolution.mode, false, async { $read }),
+                                network.run_read(
+                                    $resolution.mode,
+                                    false,
+                                    Box::pin(
+                                        $client.read_on_verified_route($resolution.mode, async {
+                                            $read
+                                        }),
+                                    ),
+                                ),
                             ))
                             .await;
                         vpn_obs = replay_obs;
@@ -167,6 +186,7 @@ macro_rules! read_with_fallback {
     }};
 }
 pub(super) use read_with_fallback;
+mod route_owner;
 
 pub(super) struct RouteExecution<'a> {
     runtime: &'a mut ClientRuntime,
@@ -212,12 +232,6 @@ impl<'a> RouteExecution<'a> {
             self.runtime.clear_memory();
             self.auth.clear();
         }
-        if result
-            .as_ref()
-            .is_err_and(UbaaError::is_business_authentication)
-        {
-            self.runtime.clear_feature_state();
-        }
         if let Err(error) = self.runtime.ensure_session_revision()
             && (error.is_session_conflict() || error.is_shared_account_conflict())
         {
@@ -234,11 +248,6 @@ impl<'a> RouteExecution<'a> {
         }
         if should_clear_invalidated_route(result) {
             let _ = self.runtime.clear_with(|| self.auth.clear());
-        } else if result
-            .as_ref()
-            .is_err_and(UbaaError::is_business_authentication)
-        {
-            self.runtime.clear_feature_state();
         }
         true
     }
@@ -307,6 +316,7 @@ impl UbaaClient {
         }
         self.guard_latest_session_ownership()?;
         if self.webvpn_state.has_local_session() {
+            Box::pin(self.ensure_route_owner(ConnectionMode::WebVpn)).await?;
             self.routing.record_webvpn_fallback(domain);
             Ok(())
         } else {
@@ -488,6 +498,7 @@ impl UbaaClient {
         read: impl AsyncFnOnce(&mut ClientRuntime) -> Result<T>,
     ) -> Result<CallerPinned<T>> {
         self.guard_caller_pinned_route(route)?;
+        Box::pin(self.ensure_route_owner(route)).await?;
         let mut runtime = self.open_call(route, false);
         let result = self
             .network
@@ -504,6 +515,9 @@ impl UbaaClient {
         self.guard_latest_session_ownership()
             .map_err(|error| routed_error(error, resolution))?;
         let mut runtime = self.open_call(resolution.mode, false);
+        Box::pin(self.ensure_route_owner(resolution.mode))
+            .await
+            .map_err(|error| routed_error(error, resolution))?;
         runtime.begin_non_idempotent_operation();
         let result = write(&mut runtime).await;
         self.finish_routed_write(resolution, result)
@@ -546,11 +560,6 @@ impl UbaaClient {
             } else {
                 rt.clear_with(|| {})?;
             }
-        } else if result
-            .as_ref()
-            .is_err_and(UbaaError::is_business_authentication)
-        {
-            self.state_for(route).feature_state.clear();
         }
         self.guard_latest_session_ownership()
     }

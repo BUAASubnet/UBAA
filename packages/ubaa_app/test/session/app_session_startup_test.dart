@@ -7,6 +7,38 @@ import 'package:ubaa_test_support/recovery.dart' as offline;
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
+  test('签到二维码状态查询共用正在进行的强刷且保持静默', () async {
+    final pause = AsyncPause();
+    final client = FakeBridgeSessionClient()
+      ..corePauseFor = ((id) => id == CoreSlotId.signinToday ? pause : null);
+    final session = AppSession(
+      configDir: '/tmp/ubaa-signin-poll',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    session.store.signinToday.seed(
+      const FeatureResult.empty(),
+      updatedAt: DateTime.now(),
+    );
+    final first = session.checkSigninSigned('fixture-course');
+    await pause.reached;
+    final second = session.checkSigninSigned('fixture-course');
+    expect(
+      session.store.signinToday.value.activity,
+      SyncActivity.silentRevalidating,
+    );
+    expect(
+      client.fetchedCoreSlots.where((id) => id == CoreSlotId.signinToday),
+      hasLength(1),
+    );
+    pause.release();
+    expect(await Future.wait([first, second]), [false, false]);
+  });
+
   test(
     '冷启动携带 BootstrapSnapshot 在切入 AppPhase.home 前同步灌入首页槽位（0 帧骨架屏）并仅触发 1 次静默重验',
     () async {

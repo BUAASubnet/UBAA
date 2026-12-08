@@ -635,3 +635,39 @@ DateTime? latestCampusMetricsReading(CampusMetrics metrics) {
   }
   return latest;
 }
+
+enum HomeTodosReadiness { waiting, settled, cached, failed }
+
+HomeTodosReadiness homeReadinessFromSlots(
+  Map<CoreSlotId, ResourceSlot<dynamic>> slots,
+  AccountScope accountScope,
+  SlotState<List<HomeTodo>> todos,
+) {
+  final sources = filterSlotsForAccountScope(
+    kHomeTodoSourceSlots,
+    accountScope,
+  ).map((id) => (slots[id]! as ResourceSlot<FeatureResult>).value);
+  if (sources.any(
+        (s) =>
+            s.issue != null ||
+            s.data?.error != null ||
+            s.data?.evidence?.complete == false,
+      ) ||
+      todos.issue != null) {
+    return HomeTodosReadiness.failed;
+  } else if (sources.every((s) => s.hasData) && todos.hasData) {
+    return HomeTodosReadiness.settled;
+  } else {
+    return todos.data?.isNotEmpty == true
+        ? HomeTodosReadiness.cached
+        : HomeTodosReadiness.waiting;
+  }
+}
+
+bool shouldRevalidateSlot(ResourceSlot<dynamic> slot, DateTime now) {
+  if (!slot.isVisible) return false;
+  final s = slot.value;
+  final initialized =
+      s.hasData || s.stale || s.updatedAt != null || s.issue != null;
+  return initialized && slot.isStale(now);
+}

@@ -572,6 +572,19 @@ impl ClientRuntime {
         self.shared.account_name()
     }
 
+    pub(crate) fn confirm_route_identity(&mut self, user: &crate::domain::UserProfile) {
+        let mut meta = self
+            .shared
+            .meta
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if meta.authentication_generation == self.authentication_generation {
+            meta.account_name.clone_from(&user.school_id);
+            meta.sso_username.clone_from(&user.username);
+        }
+    }
+
+    #[cfg(test)]
     pub(crate) fn remember_account_name(&mut self, account_name: Option<&str>) {
         let account = account_name
             .map(str::trim)
@@ -739,6 +752,7 @@ impl ClientRuntime {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn reset_msa(&mut self) {
         self.shared.reset_msa();
     }

@@ -30,6 +30,7 @@ impl HttpTransport for CacheTransport {
             "/api/Front/Clockin/User/campusAppLogin" => r#"{"code":1,"result":{"uid":1,"token":"synthetic"}}"#.into(),
             "/api/Front/Clockin/Classify/getList" => serde_json::json!({"code":1,"result":{"list":[{"classify_id":classify,"name":"合成体育"}]}}).to_string(),
             "/api/Front/Clockin/Item/getList" => r#"{"code":1,"result":{"list":[{"item_id":2,"name":"合成跑步"}]}}"#.into(),
+            "/api/Front/Clockin/Clockin/getCount" if mode == 8 => return Ok(HttpResponse::new(503, request.url, vec![])),
             "/api/Front/Clockin/Clockin/getCount" => r#"{"code":1,"result":{"term_count":3}}"#.into(),
             "/api/Front/Clockin/Term/get" => r#"{"code":1,"result":{"term_id":7,"name":"合成学期"}}"#.into(),
             "/api/Front/Clockin/Clockin/getList" => {
@@ -296,4 +297,54 @@ fn 阳光概览记录匹配入口在路线或分类变化时拒绝业务记录�
     drop(cache);
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
+}
+
+#[tokio::test]
+async fn 普通读取统计不可用时保留已核实的阳光次数() {
+    use chrono::Datelike;
+    use ubaa_core::facade::CacheQuery;
+    let root = test_root("ygdk-observed-read");
+    let (client, cache, transport) = setup(&root);
+    client.bind_offline_cache(&cache).unwrap();
+    client.ygdk_overview().await.unwrap();
+    let day = chrono::Utc::now()
+        .with_timezone(&chrono_tz::Asia::Shanghai)
+        .date_naive();
+    let week_start =
+        (day - chrono::Days::new(u64::from(day.weekday().num_days_from_monday()))).to_string();
+    let query = CacheQuery::YgdkOverviewPeriod {
+        classify_id: 1,
+        term_id: Some(7),
+        week_start,
+    };
+    let before = client.read_cached_query(query.clone()).unwrap().unwrap();
+    transport.mode.store(8, Ordering::SeqCst);
+    assert!(
+        client
+            .ygdk_overview()
+            .await
+            .unwrap()
+            .data
+            .summary
+            .term_count_unobserved
+    );
+    assert_eq!(
+        client
+            .read_cached_query(query.clone())
+            .unwrap()
+            .unwrap()
+            .payload,
+        before.payload
+    );
+    cache.clear().unwrap();
+    client.ygdk_overview().await.unwrap();
+    let partial = client.read_cached_query(query).unwrap().unwrap();
+    assert_eq!(
+        partial.completeness,
+        ubaa_core::facade::CacheCompleteness::Partial
+    );
+    let CachePayload::YgdkOverview(overview) = partial.payload else {
+        panic!("阳光概览缓存类型不符");
+    };
+    assert!(overview.summary.term_count_unobserved);
 }

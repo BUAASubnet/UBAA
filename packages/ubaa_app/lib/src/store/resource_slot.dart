@@ -173,6 +173,10 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
     }
   }
 
+  void recordFailure(UiError issue) {
+    if (!_disposed) value = value.copyWith(issue: issue, stale: true);
+  }
+
   void cancelInFlight() {
     _generation++;
     _cancellation?.cancel();

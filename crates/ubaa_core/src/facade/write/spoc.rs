@@ -55,20 +55,14 @@ impl UbaaClient {
         let assignment_id = prepared.assignment_id().to_owned();
         self.execute_prepared_write(resolution, async move |rt| {
             let result = submit::confirm(rt, prepared).await;
-            if let Ok(_receipt) = &result
-                && let Ok(mutation_seq) = self.repository.invalidate(
+            if result.is_ok() {
+                self.invalidate_after_write(
                     resolution.mode,
+                    "spoc",
                     &[CacheInvalidation::Spoc { assignment_id }],
                     &[],
                     &["spoc"],
-                )
-            {
-                self.events.emit(crate::events::CoreEvent::ResourceUpdated {
-                    scope_key: None,
-                    resource: "spoc".to_owned(),
-                    mutation_seq,
-                    batch_final: true,
-                });
+                );
             }
             result
         })

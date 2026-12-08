@@ -258,7 +258,14 @@ pub(crate) fn map_bootstrap_snapshot(snapshot: BootstrapSnapshot) -> BridgeBoots
         .display_profile
         .map(|value| map_profile(value.into_profile()));
     BridgeBootstrapSnapshot {
-        today_schedule: super::super::read::map_today_classes(snapshot.today_schedule),
+        today_schedule: snapshot
+            .today_schedule
+            .map(|today| super::BridgeCachedTodaySchedule {
+                classes: super::super::read::map_today_classes(today.classes),
+                date: today.date,
+                fetched_at: today.fetched_at,
+                complete: today.complete,
+            }),
         week_schedule: snapshot
             .week_schedule
             .map(super::super::read::map_weekly_schedule),

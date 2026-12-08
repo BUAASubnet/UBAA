@@ -44,6 +44,7 @@ final class AppSession with AppSessionWrites {
          now: now ?? clock.now,
        ) {
     _store.onCoreDataUpdated = _onCoreDataUpdated;
+    _store.onUpdateRequired = reportSchoolError;
     _store.onLoadCourseHub = ({required forceRefresh}) =>
         _store.ensureCourseHubLoaded(
           agendaService: _store.agendaService,
@@ -274,6 +275,11 @@ final class AppSession with AppSessionWrites {
     } on Object {
       // 账户范围获取失败时保留现有状态。
     }
+  }
+
+  void reportSchoolError(UiError issue) {
+    if (!_disposed && issue.code == UbaaErrorCode.updateRequired)
+      _error.value = issue;
   }
 
   void _onCoreDataUpdated(CoreSlotId id, Object data) {
@@ -580,6 +586,8 @@ final class AppSession with AppSessionWrites {
       return;
     }
     switch (event) {
+      case ResourceNeedsRefreshEvent():
+        await _store.reconcileAfterWrite(event.resource);
       case ResourceUpdatedEvent():
         await _store.onResourceUpdated(
           event.resource,

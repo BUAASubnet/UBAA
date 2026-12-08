@@ -669,7 +669,7 @@ fn invalidate_queries_rollback_preserves_memory_entries() {
             "CREATE TRIGGER synthetic_invalidate_queries_fail BEFORE DELETE ON entries BEGIN SELECT RAISE(FAIL,'synthetic'); END;",
         )
         .unwrap();
-    assert!(repo.invalidate_queries(&[mem_query, sql_query]).is_err());
+    assert!(repo.invalidate_batch(&[], &[mem_query, sql_query]).is_err());
     assert!(
         repo.read(&mem_scope, 105).unwrap().is_some(),
         "rolled-back invalidate_queries must preserve MemoryOnly entries"
@@ -723,5 +723,38 @@ fn 博雅写后删除个人资料且拒绝陈旧栅栏() {
         Err(CacheError::Superseded)
     );
     drop(repo);
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn 一次写入的多个缓存范围在失败时全部回滚() {
+    use crate::events::CoreEventBus;
+    use crate::repository::Repository;
+    let (root, mut repo) = fixture();
+    seed(&mut repo, ConnectionMode::Direct, 42);
+    let before = repo.mutation_seq().unwrap();
+    let repository = Repository::new(std::sync::Arc::new(CoreEventBus::new()));
+    repository.bind_sqlite(repo);
+    let result = repository.invalidate(
+        ConnectionMode::Direct,
+        &[
+            CacheInvalidation::Bykc { course_id: 42 },
+            CacheInvalidation::Bykc { course_id: 0 },
+        ],
+        &[],
+        &["bykc"],
+    );
+    assert!(result.is_err());
+    repository
+        .with_sqlite(|repo| {
+            assert!(
+                repo.read(&scope(ConnectionMode::Direct, 42), 200)?
+                    .is_some()
+            );
+            assert_eq!(repo.mutation_seq()?, before);
+            Ok(())
+        })
+        .unwrap();
+    drop(repository);
     std::fs::remove_dir_all(root).unwrap();
 }

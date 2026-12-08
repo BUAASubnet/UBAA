@@ -517,7 +517,7 @@ async fn 日程同步身份预检失败保留日程信封() {
     );
     assert_eq!(delivery.finish().await, 3);
     let value: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-    assert_eq!(value["schemaVersion"], 24);
+    assert_eq!(value["schemaVersion"], 25);
     assert_eq!(
         value["meta"],
         serde_json::json!({"feature":"agenda","operation":"sync"})

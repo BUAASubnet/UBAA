@@ -742,6 +742,7 @@ pub struct BridgeEvaluationProgress {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeEvaluationCoursesResponse {
+    pub failed_scopes: Vec<String>,
     pub courses: Vec<BridgeEvaluationCourse>,
     pub progress: BridgeEvaluationProgress,
 }

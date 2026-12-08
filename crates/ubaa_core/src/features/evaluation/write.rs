@@ -55,7 +55,7 @@ pub(crate) async fn preflight_submit_courses(
     request: &EvaluationSubmitCoursesRequest,
 ) -> Result<EvaluationSubmitPreflight> {
     validate_submit_courses_request(request)?;
-    let snapshot = read_authority(runtime, true).await?;
+    let snapshot = read_authority(runtime).await?;
     let courses = request
         .targets
         .iter()
@@ -77,7 +77,7 @@ pub(crate) async fn submit_courses(
     request: EvaluationSubmitCoursesRequest,
 ) -> Result<EvaluationBatchResult> {
     validate_submit_courses_request(&request)?;
-    let snapshot = read_authority(runtime, true).await?;
+    let snapshot = read_authority(runtime).await?;
     let mut items = Vec::with_capacity(request.targets.len());
     let mut stop_message = None;
     let mut interruption = None;

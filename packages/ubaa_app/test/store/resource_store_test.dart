@@ -6,6 +6,16 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
+  test('新账号失效水位不能证明首页待办已经完整读取', () {
+    final store = ResourceStore(client: FakeBridgeSessionClient());
+    addTearDown(store.dispose);
+    store.seedFromBootstrap(
+      sampleBootstrapData(mutationSeq: 1, homeTodos: const []),
+    );
+    expect(store.homeTodosReadiness.value, HomeTodosReadiness.waiting);
+    expect(store.homeTodos.value.hasData, isFalse);
+  });
+
   test('写后刷新打断在途强刷且仅在新结果到达后结束加载', () async {
     final slot = ResourceSlot<String>(
       staleTime: Duration.zero,

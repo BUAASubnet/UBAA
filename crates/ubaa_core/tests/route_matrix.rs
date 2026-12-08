@@ -512,7 +512,8 @@ fn 聚合门面只保留唯一运行时选择器和路线算法() {
     let shared_route_execution_reuse = assert_cgyy_cancel_atomic_route_boundary(&facade_dir)
         + assert_ygdk_submit_atomic_route_boundary(&facade_dir)
         + assert_evaluation_submit_atomic_route_boundary(&facade_dir)
-        + assert_shared_write_route_boundary(&facade_dir);
+        + assert_shared_write_route_boundary(&facade_dir)
+        + assert_purpose_read_delegation(&facade_dir);
     assert!(observed.entry_points > 0, "必须发现 facade 业务入口");
     assert_eq!(
         observed.entry_points,
@@ -537,6 +538,21 @@ fn 聚合门面只保留唯一运行时选择器和路线算法() {
     assert_caller_pinned_route_boundaries(&facade_dir);
     assert_route_slot_boundaries(&facade_dir);
     assert_route_algorithm_is_unique(manifest_dir);
+}
+
+fn assert_purpose_read_delegation(facade_dir: &std::path::Path) -> usize {
+    let tokens = rust_tokens(&source(&facade_dir.join("read/services.rs")));
+    let wrapper = function_body(&tokens, "cgyy_purpose_types").expect("研讨室用途入口");
+    let read = function_body(&tokens, "cgyy_purpose_types_diagnostics").expect("含来源的用途读取");
+    assert_eq!(
+        count_sequence(wrapper, &["cgyy_purpose_types_diagnostics", "("]),
+        1
+    );
+    for operation in ["resolve_operation", "runtime_for", "finish_routed"] {
+        assert_eq!(count_sequence(wrapper, &[operation, "("]), 0);
+        assert_eq!(count_sequence(read, &[operation, "("]), 1);
+    }
+    1
 }
 
 fn assert_caller_pinned_route_boundaries(facade_dir: &std::path::Path) {

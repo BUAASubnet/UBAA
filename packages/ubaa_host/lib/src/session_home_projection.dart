@@ -120,7 +120,7 @@ final class SessionHomeProjection {
     final readiness = _store.homeTodosReadiness.value;
     final projected = switch (readiness) {
       HomeTodosReadiness.cached => true,
-      HomeTodosReadiness.settled => !busy,
+      HomeTodosReadiness.settled || HomeTodosReadiness.failed => !busy,
       HomeTodosReadiness.waiting => false,
     };
     DateTime? latest;
@@ -138,7 +138,7 @@ final class SessionHomeProjection {
       todos: todosSlot.data ?? const <HomeTodo>[],
       projected: projected,
       hasCachedTodos: readiness == HomeTodosReadiness.cached,
-      projectionFailure: projectionFailure,
+      projectionFailure: projectionFailure ?? _sourceFailure(todoSources),
       busy: busy,
       offline: _session.offline.value,
       refining: slots.any(
@@ -146,6 +146,22 @@ final class SessionHomeProjection {
       ),
       updatedAt: latest,
     );
+  }
+
+  UiError? _sourceFailure(List<SlotState<FeatureResult>> sources) {
+    for (final source in sources) {
+      final issue = source.issue ?? source.data?.error;
+      if (issue != null) return issue;
+      if (source.data?.evidence?.complete == false) {
+        return const UiError(
+          code: UbaaErrorCode.upstreamUnavailable,
+          title: '待办来源不完整',
+          message: '部分待办来源尚未读取完整。',
+          retryable: true,
+        );
+      }
+    }
+    return null;
   }
 
   SyncActivity _computeHomeActivity() {

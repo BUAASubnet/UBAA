@@ -128,9 +128,9 @@ mixin AppSessionWrites {
   Future<bool> checkSigninSigned(String courseId) async {
     await writeStore.refreshCoreSlot(
       CoreSlotId.signinToday,
-      supersedeInFlight: true,
-      userInitiated: true,
-      forceRefresh: true,
+      userInitiated: false,
+      preferSilentWhenEmpty: true,
+      forceRefresh: !writeStore.signinToday.value.isBusy,
     );
     final slot = writeStore.signinToday.value;
     if (slot.issue != null) throw slot.issue!;

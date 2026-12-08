@@ -170,7 +170,11 @@ final class HostFeatureAccess {
     try {
       return await run();
     } on Object catch (error) {
-      throw error is UiError ? error : UbaaErrorMapper.fromObject(error);
+      final issue = error is UiError
+          ? error
+          : UbaaErrorMapper.fromObject(error);
+      _session.reportSchoolError(issue);
+      throw issue;
     }
   }
 

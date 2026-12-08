@@ -321,6 +321,7 @@ Future<Object?> _readLocalEvaluation(
   final r = await client.readEvaluationCached();
   if (r == null) return null;
   final res = BridgeEvaluationCoursesResponse(
+    failedScopes: const [],
     progress: r.data.progress,
     courses: [
       for (final c in r.data.courses)

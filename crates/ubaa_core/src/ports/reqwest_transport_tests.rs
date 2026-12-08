@@ -676,3 +676,27 @@ fn redirect_policy_none_returns_302_without_following_location() {
     );
     assert_eq!(accepted.load(Ordering::SeqCst), 1);
 }
+
+#[tokio::test]
+async fn 快速写通道为非幂等请求选用短建连单发客户端() {
+    let transport = ReqwestTransport::new();
+    let (address, requests, server) = serve_once(
+        0,
+        b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+    );
+    let result = crate::facade::operation_control::with_fast_connect(
+        true,
+        transport.execute_write(HttpRequest::get(format!("http://{address}/test"))),
+    )
+    .await;
+    assert_eq!(result.unwrap().status, 200);
+    assert!(requests.recv().is_ok());
+    server.join().unwrap();
+    assert!(
+        transport
+            .current_clients()
+            .fast_single_attempt_client
+            .initialized()
+    );
+    assert!(!transport.current_clients().signin_client.initialized());
+}

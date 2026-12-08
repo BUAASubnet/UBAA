@@ -177,3 +177,23 @@ async fn direct_only_reads_use_normal_connect_timeout_and_keep_hangzhou_on_direc
     assert_eq!(direct.fast.load(Ordering::SeqCst), 0);
     assert_eq!(vpn.calls.load(Ordering::SeqCst), 0);
 }
+
+#[tokio::test]
+async fn 业务鉴权失败收尾保留其他系统的学段和令牌() {
+    use crate::domain::{ConnectionMode, StudentKind};
+    let directory = crate::test_tmp::test_temp_dir("scoped_business_failure").unwrap();
+    let client = offline_client(&directory);
+    let route = ConnectionMode::Direct;
+    let rt = client.runtime_for(route);
+    let state = rt.feature_state();
+    state.seed_academic_identity(Some(StudentKind::Graduate));
+    state.hz_cgyy.set("synthetic-token".to_owned());
+    let err = UbaaError::authentication_required("模拟另一个子系统拒绝凭据")
+        .with_business_authentication();
+    assert!(client.finish_caller_pinned::<()>(route, Err(err)).is_err());
+    assert_eq!(
+        state.cached_academic_identity(),
+        Some(StudentKind::Graduate)
+    );
+    assert_eq!(state.hz_cgyy.token().as_deref(), Some("synthetic-token"));
+}

@@ -22,12 +22,12 @@ use crate::events::CoreEventBus;
 use crate::facade::SharedAccountGuard;
 
 pub(crate) use backing::{BackingMode, MemoryOnlyStore, MemoryResourceKey};
-pub use bootstrap::{BootstrapSnapshot, HomeTodoPreviewItem};
+pub use bootstrap::{BootstrapSnapshot, CachedTodaySchedule, HomeTodoPreviewItem};
 pub(crate) use singleflight::{QuerySingleflight, SingleflightKey};
 
 /// `Repository` 为无 `&mut self` 的共享仓储入口，安全支持并发读与写后精确失效。
 pub(crate) struct Repository {
-    sqlite: Mutex<Option<SqliteSlot>>,
+    sqlite: Mutex<Option<SqliteBinding>>,
     pub(crate) shared_account: Arc<RwLock<Option<SharedAccountGuard>>>,
     memory: MemoryOnlyStore,
     singleflight: QuerySingleflight,
@@ -35,6 +35,12 @@ pub(crate) struct Repository {
 }
 
 type SqliteSlot = Arc<Mutex<Option<OfflineRepository>>>;
+
+#[derive(Clone)]
+struct SqliteBinding {
+    slot: SqliteSlot,
+    expected_identity: Option<Arc<str>>,
+}
 
 impl Repository {
     #[must_use]
@@ -49,14 +55,29 @@ impl Repository {
     }
 
     pub(crate) fn bind_sqlite(&self, repo: OfflineRepository) {
-        self.attach_shared_sqlite(Arc::new(Mutex::new(Some(repo))));
+        self.attach_shared_sqlite(Arc::new(Mutex::new(Some(repo))), None);
     }
 
-    pub(crate) fn attach_shared_sqlite(&self, slot: SqliteSlot) {
+    pub(crate) fn attach_shared_sqlite(
+        &self,
+        slot: SqliteSlot,
+        expected_identity: Option<Arc<str>>,
+    ) {
         *self
             .sqlite
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(slot);
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(SqliteBinding {
+            slot,
+            expected_identity,
+        });
+    }
+
+    pub(crate) fn expected_identity(&self) -> Option<Arc<str>> {
+        self.sqlite
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .and_then(|binding| binding.expected_identity.clone())
     }
 
     pub(crate) fn unbind_sqlite(&self) {
@@ -67,6 +88,7 @@ impl Repository {
             .take();
         if let Some(binding) = binding {
             *binding
+                .slot
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
         }
@@ -135,6 +157,7 @@ impl Repository {
             return f(None);
         };
         let mut slot = binding
+            .slot
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         f(Some(slot.as_mut().ok_or(CacheError::Superseded)?))
@@ -191,7 +214,7 @@ impl Repository {
     /// 写后原子失效：`QuerySingleflight` 取消同域在途 + 内存清除 + SQLite 水位推进 `mutation_seq`。
     pub(crate) fn invalidate(
         &self,
-        route: crate::domain::ConnectionMode,
+        _route: crate::domain::ConnectionMode,
         impacts: &[CacheInvalidation],
         extra_queries: &[CacheQuery],
         domains: &[&str],
@@ -204,16 +227,8 @@ impl Repository {
             let Some(repo) = repo else {
                 return Ok(0);
             };
-            for impact in impacts {
-                repo.invalidate(route, impact)?;
-            }
-            if !extra_queries.is_empty() {
-                repo.invalidate_queries(extra_queries)
-            } else if impacts.is_empty() {
-                repo.bump_mutation_seq()
-            } else {
-                repo.mutation_seq()
-            }
+            repo.invalidate_batch(impacts, extra_queries)
+                .map(|(seq, _)| seq)
         })
     }
 

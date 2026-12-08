@@ -345,11 +345,21 @@ impl AuthTree {
         let mut workflow = workflow_lock.lock().await;
         if runtime.has_local_session() {
             let mut clear = || workflow.clear();
-            if crate::features::user::auth_status(runtime, &mut clear)
-                .await
-                .is_ok()
+            match crate::features::user::auth_status_for(
+                runtime,
+                &mut clear,
+                preserved_username.as_deref(),
+            )
+            .await
             {
-                return Ok(());
+                Ok(_) => return Ok(()),
+                Err(error) if error.is_identity_mismatch() => return Err(error),
+                Err(error)
+                    if error.is_main_session_invalidated() && !runtime.has_local_session() =>
+                {
+                    runtime.sync_authentication_generation();
+                }
+                Err(_) => (),
             }
         }
         if let Some(ref name) = preserved_username

@@ -116,6 +116,7 @@ impl UbaaClient {
             };
         }
         self.validate_lock_display(lease)?;
+        Box::pin(self.ensure_route_owner(lease.route)).await?;
         let observed_gen = self.auth_tree.l1_gate(lease.route).current_gen();
         let mut rt = self.runtime_for(lease.route);
         let first = tokio::select! {

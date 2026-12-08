@@ -67,6 +67,9 @@ pub(in crate::execute) async fn run_routed_evaluation<B: RoutedCliBackend + Send
 fn pending_output(
     result: ubaa_core::facade::FeatureResult<EvaluationCoursesResponse>,
 ) -> Result<CommandOutput> {
+    if !result.data.failed_scopes.is_empty() {
+        return Err(upstream_changed("评教待评列表不完整"));
+    }
     let pending = result
         .data
         .courses
@@ -81,6 +84,9 @@ fn pending_output(
 }
 
 fn pending_request(response: EvaluationCoursesResponse) -> Result<EvaluationSubmitCoursesRequest> {
+    if !response.failed_scopes.is_empty() {
+        return Err(upstream_changed(UNSAFE_PENDING_MESSAGE));
+    }
     let mut targets = Vec::new();
     let mut unique = HashSet::new();
     for course in response

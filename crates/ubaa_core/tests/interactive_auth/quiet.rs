@@ -223,16 +223,15 @@ async fn 静默恢复核验出不同身份时只丢弃恢复期间的诊断() {
                 control.claim().unwrap(),
             )
             .await;
-        match route {
-            ConnectionMode::Direct => assert_eq!(
-                result.unwrap_err().code,
-                ubaa_core::facade::ErrorCode::AuthenticationRequired,
-            ),
-            ConnectionMode::WebVpn => assert_eq!(
-                result.unwrap().data.school_id.as_deref(),
-                Some("synthetic-mismatched-recovery-account"),
-            ),
-        }
+        let error = result.unwrap_err();
+        assert_eq!(
+            error.code,
+            ubaa_core::facade::ErrorCode::AuthenticationRequired
+        );
+        assert_eq!(
+            error.auth_diagnostic().unwrap().reason.unwrap().wire_name(),
+            "identity_mismatch"
+        );
         let report = diagnostics.export_json();
         assert!(recorded(&report, PRIOR_RECOVERY_RESPONSE));
         assert!(!recorded(&report, RECOVERY_RESPONSE));

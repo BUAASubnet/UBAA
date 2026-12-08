@@ -178,9 +178,16 @@ fn 评教持久快照剥离资格且部分失败不清空旧课程() {
     );
     for mode in [1, 3, 4, 5, 7, 9] {
         transport.mode.store(mode, Ordering::SeqCst);
-        let result = runtime.block_on(client.scan_evaluation()).unwrap();
-        if mode == 9 {
-            assert_eq!(result.data.courses.len(), 1);
+        let result = runtime.block_on(client.scan_evaluation());
+        if matches!(mode, 1 | 3 | 5) {
+            assert!(result.is_err());
+        } else {
+            let response = result.unwrap().data;
+            assert_ne!(response.failed_scopes, Vec::<String>::new());
+            if mode == 9 {
+                assert_eq!(response.courses.len(), 1);
+                assert_eq!(response.failed_scopes, ["questionnaire:rw1:wj2"]);
+            }
         }
         assert_eq!(
             cache
@@ -270,4 +277,20 @@ async fn 评教区分不同问卷并降级重复目标的提交资格() {
             completeness
         );
     }
+}
+
+#[tokio::test]
+async fn 激活失败不能把整份评教结果报告为空成功() {
+    let root = test_root("evaluation-failed-activation");
+    let (client, cache, transport) = setup(&root);
+    client.scan_evaluation().await.unwrap();
+    transport.mode.store(5, Ordering::SeqCst);
+    assert!(client.scan_evaluation().await.is_err());
+    assert!(client.evaluation_all().await.is_err());
+    assert!(
+        cache
+            .read_evaluation(ConnectionMode::Direct)
+            .unwrap()
+            .is_some()
+    );
 }

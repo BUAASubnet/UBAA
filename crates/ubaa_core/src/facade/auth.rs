@@ -132,7 +132,12 @@ impl UbaaClient {
         let observed_gen = self.auth_tree.l1_gate(resolution.mode).current_gen();
         let status_res = crate::facade::operation_control::with_fast_connect(fast_connect, async {
             let mut clear = || ();
-            crate::features::user::auth_status(&mut rt, &mut clear).await
+            crate::features::user::auth_status_for(
+                &mut rt,
+                &mut clear,
+                self.expected_route_owner().as_deref(),
+            )
+            .await
         })
         .await;
         if let Err(err) = &status_res
@@ -143,7 +148,7 @@ impl UbaaClient {
         }
         let result = match status_res {
             Ok(status) => Ok(status),
-            Err(err) if err.code == ErrorCode::AuthenticationRequired => {
+            Err(err) if err.permits_primary_reauth() => {
                 if self.is_readonly_fork
                     || self.forked_direct_auth_gen.is_some()
                     || self.guard_latest_session_ownership().is_err()
@@ -162,7 +167,12 @@ impl UbaaClient {
                             .lock()
                             .await;
                         let mut clear = || workflow.clear();
-                        crate::features::user::auth_status(&mut rt, &mut clear).await
+                        crate::features::user::auth_status_for(
+                            &mut rt,
+                            &mut clear,
+                            self.expected_route_owner().as_deref(),
+                        )
+                        .await
                     })
                     .await
                 }
@@ -178,6 +188,19 @@ impl UbaaClient {
         result: Result<AuthStatus>,
         epoch: Option<u64>,
     ) -> RoutedResult<AuthStatus> {
+        let result = result.and_then(|status| {
+            if self
+                .expected_route_owner()
+                .is_some_and(|name| !status.user.matches_account(&name))
+            {
+                return Err(
+                    UbaaError::authentication_required("恢复路线的账号与当前账号不一致")
+                        .with_main_session_invalidated()
+                        .with_auth_reason(crate::error::AuthReason::IdentityMismatch),
+                );
+            }
+            Ok(status)
+        });
         let mut result = self.finish_routed(resolution, result);
         if let Ok(routed) = &result
             && let Some(epoch) = epoch
@@ -370,10 +393,18 @@ impl UbaaClient {
         } else {
             self.clear_interactive_context().await;
         }
+        if self
+            .known_account_username()
+            .is_some_and(|previous| !previous.eq_ignore_ascii_case(input.username.trim()))
+            && ![&self.direct_state, &self.webvpn_state]
+                .iter()
+                .any(|state| state.verified_owner_matches(input.username.trim()) == Some(true))
+        {
+            self.clear_login_routes()?;
+        }
         let mut routes = Vec::with_capacity(2);
         let mut profile = None;
         let mut verified_identity: Option<String> = None;
-        let mut identity_mismatch = false;
 
         let shared_attempt = crate::auth::ibuaa::SharedAttempt::default();
         for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
@@ -386,18 +417,23 @@ impl UbaaClient {
                 .await
             {
                 Ok(user) => {
-                    if let Some(candidate) =
-                        super::verified_identity::login_identity(&user, &input.username)
-                    {
-                        if verified_identity
+                    let candidate =
+                        super::verified_identity::login_identity(&user, &input.username);
+                    if candidate.is_none()
+                        || verified_identity
                             .as_ref()
-                            .is_some_and(|existing| !existing.eq_ignore_ascii_case(&candidate))
-                        {
-                            identity_mismatch = true;
-                        } else {
-                            verified_identity = Some(candidate);
-                        }
+                            .zip(candidate.as_ref())
+                            .is_some_and(|(first, next)| !first.eq_ignore_ascii_case(next))
+                    {
+                        let error = self.reject_route_identity(route).await?;
+                        routes.push(RouteLoginResult {
+                            route,
+                            state: RouteLoginState::Failed,
+                            error: Some(safe_error(&error)),
+                        });
+                        continue;
                     }
+                    verified_identity = candidate;
                     if profile.is_none() {
                         profile = Some(user);
                     }
@@ -434,7 +470,7 @@ impl UbaaClient {
             1 => LoginReadiness::Partial,
             _ => LoginReadiness::NoneReady,
         };
-        if ready > 0 && !identity_mismatch {
+        if ready > 0 {
             self.record_explicit_login_success(&input.username, verified_identity);
         }
         Ok(LoginOutcome {
@@ -442,6 +478,26 @@ impl UbaaClient {
             routes: fixed_route_results(routes),
             profile,
         })
+    }
+
+    pub(super) fn clear_login_routes(&self) -> Result<()> {
+        let revisions = self.sessions.clear_both()?;
+        self.direct_state.clear_memory();
+        self.webvpn_state.clear_memory();
+        self.auth_tree.clear_all();
+        self.business_sessions.discard_seeds();
+        self.direct_state.set_session_revision(revisions.direct);
+        self.webvpn_state.set_session_revision(revisions.webvpn);
+        Ok(())
+    }
+
+    async fn reject_route_identity(&self, route: ConnectionMode) -> Result<UbaaError> {
+        let mut workflow = self.auth_tree.l1_gate(route).workflow.lock().await;
+        self.runtime_for(route).clear_with(|| workflow.clear())?;
+        Ok(
+            UbaaError::authentication_required("SSO 身份与所请求账号不一致")
+                .with_auth_reason(crate::error::AuthReason::IdentityMismatch),
+        )
     }
 
     fn record_explicit_login_success(&self, username: &str, verified_identity: Option<String>) {
@@ -637,7 +693,12 @@ impl UbaaClient {
         let mut rt = self.open_call(route, false);
         let mut wf = self.auth_tree.l1_gate(route).workflow.lock().await;
         let mut clear = || wf.clear();
-        crate::features::user::auth_status(&mut rt, &mut clear).await
+        crate::features::user::auth_status_for(
+            &mut rt,
+            &mut clear,
+            self.expected_route_owner().as_deref(),
+        )
+        .await
     }
 
     pub(super) fn clear_on_session_conflict(&self) -> Result<()> {
@@ -649,21 +710,6 @@ impl UbaaClient {
         }
         Ok(())
     }
-}
-
-pub(super) fn login_profile_matches(user: &UserProfile, expected: &str, ignore_case: bool) -> bool {
-    let expected = expected.trim();
-    [user.school_id.as_deref(), user.username.as_deref()]
-        .into_iter()
-        .flatten()
-        .any(|value| {
-            let value = value.trim();
-            if ignore_case {
-                value.eq_ignore_ascii_case(expected)
-            } else {
-                value == expected
-            }
-        })
 }
 
 fn failed_preparation(error: &UbaaError) -> DualLoginPreparation {

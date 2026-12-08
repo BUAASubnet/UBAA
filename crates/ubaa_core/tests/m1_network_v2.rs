@@ -1,5 +1,7 @@
 #[path = "m1_network_v2/phase3.rs"]
 mod phase3;
+#[path = "m1_network_v2/route_owner.rs"]
+mod route_owner;
 #[path = "m1_network_v2/support.rs"]
 mod support;
 #[path = "../../ubaa_test_support/src/test_tmp.rs"]
@@ -178,8 +180,11 @@ async fn scenario_02_l0b_five_second_timeout_sets_cooldown_keeps_cache_readable_
 
     // 冷却期内本地离线基线快照仍可同步读取，且再次读不会弹出 RequestL0bCredential。
     let snapshot = client.load_bootstrap_snapshot(None, None).unwrap();
-    assert_eq!(snapshot.today_schedule.len(), 1);
-    assert_eq!(snapshot.today_schedule[0].biz_name, "操作系统");
+    assert_eq!(snapshot.today_schedule.as_ref().unwrap().classes.len(), 1);
+    assert_eq!(
+        snapshot.today_schedule.as_ref().unwrap().classes[0].biz_name,
+        "操作系统"
+    );
 
     let err2 = client.get_user_info().await.unwrap_err();
     assert_eq!(err2.error.code, ErrorCode::AuthenticationRequired);

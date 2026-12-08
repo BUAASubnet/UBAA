@@ -274,7 +274,7 @@ impl AuthWorkflow {
         self.manual_captcha = None;
         runtime.renew_authentication_generation();
         runtime.clear_feature_state();
-        runtime.remember_account_name(profile.school_id.as_deref().or(profile.username.as_deref()));
+        runtime.confirm_route_identity(&profile);
         self.state.clear();
         profile
     }

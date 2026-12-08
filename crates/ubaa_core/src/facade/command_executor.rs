@@ -12,7 +12,7 @@ use futures_util::future::BoxFuture;
 use crate::auth::tree::SubsystemKind;
 use crate::cache::{CacheInvalidation, CacheQuery};
 use crate::domain::ConnectionMode;
-use crate::error::{ErrorCode, Result};
+use crate::error::Result;
 use crate::events::CoreEvent;
 use crate::routing::domains::{RouteTarget, domains_for, is_direct_only_target};
 use crate::routing::should_fallback_to_webvpn;
@@ -159,19 +159,13 @@ impl UbaaClient {
 
         match final_res {
             Ok(value) => {
-                if let Ok(mutation_seq) = self.repository.invalidate(
+                self.invalidate_after_write(
                     resolution.mode,
+                    spec.resource_name,
                     &spec.impacts,
                     &spec.extra_queries,
                     spec.singleflight_domains,
-                ) {
-                    self.events.emit(CoreEvent::ResourceUpdated {
-                        scope_key: None,
-                        resource: spec.resource_name.to_owned(),
-                        mutation_seq,
-                        batch_final: true,
-                    });
-                }
+                );
                 let _ = self.guard_latest_session_ownership();
                 Ok(Routed {
                     data: value,
@@ -183,6 +177,31 @@ impl UbaaClient {
                 Err(super::routing::routed_error(error, resolution))
             }
         }
+    }
+
+    pub(super) fn invalidate_after_write(
+        &self,
+        mode: ConnectionMode,
+        resource: &str,
+        impacts: &[CacheInvalidation],
+        extra_queries: &[CacheQuery],
+        domains: &[&str],
+    ) {
+        let event = match self
+            .repository
+            .invalidate(mode, impacts, extra_queries, domains)
+        {
+            Ok(mutation_seq) => CoreEvent::ResourceUpdated {
+                scope_key: None,
+                resource: resource.to_owned(),
+                mutation_seq,
+                batch_final: true,
+            },
+            Err(_) => CoreEvent::ResourceNeedsRefresh {
+                resource: resource.to_owned(),
+            },
+        };
+        self.events.emit(event);
     }
 
     async fn run_write_once_with_reauth<T, F>(
@@ -202,20 +221,30 @@ impl UbaaClient {
     {
         let observed_gen = self.auth_tree.l1_gate(mode).current_gen();
         let mut rt = self.open_call(mode, fast_connect);
-        let (first, obs) =
-            crate::transport::context::with_task_observation(op(self, &mut rt)).await;
+        let (first, obs) = crate::transport::context::with_task_observation(async {
+            Box::pin(self.ensure_route_owner(mode)).await?;
+            crate::facade::operation_control::with_fast_connect(fast_connect, op(self, &mut rt))
+                .await
+        })
+        .await;
         let sent = rt.has_sent_write();
-        if first.as_ref().is_err_and(|err| {
-            err.code == ErrorCode::AuthenticationRequired
-                && !err.is_business_authentication()
-                && !err.is_ibuaa_native_session_unavailable()
-        }) && !sent
+        if first
+            .as_ref()
+            .is_err_and(crate::error::UbaaError::permits_primary_reauth)
+            && !sent
             && self.guard_latest_session_ownership().is_ok()
             && Box::pin(self.try_l1_reauth_for_read(mode, observed_gen)).await
         {
             let mut replay_rt = self.open_call(mode, fast_connect);
-            let (replayed, obs) =
-                crate::transport::context::with_task_observation(op(self, &mut replay_rt)).await;
+            let (replayed, obs) = crate::transport::context::with_task_observation(async {
+                Box::pin(self.ensure_route_owner(mode)).await?;
+                crate::facade::operation_control::with_fast_connect(
+                    fast_connect,
+                    op(self, &mut replay_rt),
+                )
+                .await
+            })
+            .await;
             return (replayed, replay_rt.has_sent_write(), obs);
         }
         (first, sent, obs)
@@ -225,8 +254,6 @@ impl UbaaClient {
         if error.is_main_session_invalidated() {
             let mut rt = self.open_call(mode, false);
             let _ = rt.clear_with(|| {});
-        } else if error.is_business_authentication() {
-            self.state_for(mode).feature_state.clear();
         }
         let _ = self.guard_latest_session_ownership();
     }
@@ -237,6 +264,7 @@ mod tests {
     use super::*;
     use crate::connection::{GatewayProbe, NetworkState};
     use crate::domain::ReadonlyFeature;
+    use crate::error::ErrorCode;
     use crate::facade::testing::{
         FileSessionStore, HttpRequest, HttpResponse, HttpTransport, RouteConfig,
         zero_byte_connect_error,
@@ -266,6 +294,49 @@ mod tests {
             OffCampus,
         )
         .unwrap()
+    }
+
+    #[tokio::test]
+    async fn 远端写成功而缓存失效失败时返回原结果并通知只读核对() {
+        use crate::cache::{CacheKey, CacheLimits, OfflineRepository};
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let root = crate::test_tmp::test_temp_dir("ubaa_write_cache_failure").unwrap();
+        let client = client(&root);
+        let repo = OfflineRepository::open(
+            &root,
+            "0123456789abcdef0123456789abcdef",
+            CacheKey::new([2; 32]),
+            CacheLimits::default(),
+        )
+        .unwrap();
+        client.bind_sqlite_repository(repo);
+        let mut events = client.subscribe_events();
+        let sends = AtomicUsize::new(0);
+        let result = client
+            .execute_command_write(
+                WriteCommandSpec {
+                    target: RouteTarget::Feature(ReadonlyFeature::Bykc),
+                    subsystem: None,
+                    impacts: vec![CacheInvalidation::Bykc { course_id: 0 }],
+                    extra_queries: vec![],
+                    singleflight_domains: &["bykc"],
+                    resource_name: "bykc",
+                },
+                |_| {
+                    sends.fetch_add(1, Ordering::SeqCst);
+                    Box::pin(async { Ok(3) })
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(result.data, 3);
+        assert_eq!(sends.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            events.try_recv(),
+            Some(CoreEvent::ResourceNeedsRefresh {
+                resource: "bykc".to_owned()
+            })
+        );
     }
 
     #[tokio::test]

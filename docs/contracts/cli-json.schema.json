@@ -21,7 +21,7 @@
       ],
       "properties": {
         "schemaVersion": {
-          "const": 24
+          "const": 25
         },
         "ok": {
           "type": "boolean"
@@ -1346,7 +1346,7 @@
     },
     "evaluationCoursesResponse": {
       "type": "object", "required": ["courses", "progress"],
-      "properties": { "courses": { "type": "array", "items": { "$ref": "#/$defs/evaluationCourse" } }, "progress": { "$ref": "#/$defs/evaluationProgress" } },
+      "properties": { "failedScopes": { "type": "array", "items": { "type": "string" } }, "courses": { "type": "array", "items": { "$ref": "#/$defs/evaluationCourse" } }, "progress": { "$ref": "#/$defs/evaluationProgress" } },
       "additionalProperties": false
     },
     "evaluationRoutedData": {
@@ -1928,7 +1928,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "meta"],
       "properties": {
-        "schemaVersion": { "const": 24 },
+        "schemaVersion": { "const": 25 },
         "ok": { "type": "boolean" },
         "data": {},
         "error": { "$ref": "#/$defs/error" },
@@ -2168,7 +2168,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "error", "meta"],
       "properties": {
-        "schemaVersion": { "const": 24 },
+        "schemaVersion": { "const": 25 },
         "ok": { "const": false },
         "error": { "$ref": "#/$defs/error" },
         "meta": { "$ref": "#/$defs/unresolvedRoutedMeta" }
@@ -2324,7 +2324,7 @@
       "required": ["schemaVersion", "ok", "data", "meta"],
       "properties": {
         "agendaRegistration": { "$ref": "#/$defs/agendaRegistration" },
-        "schemaVersion": { "const": 24 },
+        "schemaVersion": { "const": 25 },
         "ok": { "type": "boolean" },
         "data": { "$ref": "#/$defs/aggregateAuthData" },
         "error": { "$ref": "#/$defs/error" },
@@ -2400,7 +2400,7 @@
       "type": "object",
       "required": ["schemaVersion", "ok", "data", "meta"],
       "properties": {
-        "schemaVersion": { "const": 24 },
+        "schemaVersion": { "const": 25 },
         "ok": { "const": true },
         "data": { "$ref": "#/$defs/aggregateLogoutData" },
         "meta": { "$ref": "#/$defs/aggregateMeta" }
@@ -2681,7 +2681,7 @@
       "agendaLocalCommandSuccess": {
         "type": "object",
         "properties": {
-          "schemaVersion": { "const": 24 },
+          "schemaVersion": { "const": 25 },
           "ok": { "const": true },
           "meta": {
             "type": "object",
@@ -2802,7 +2802,7 @@
             "type": "object",
             "properties": {
               "schemaVersion": {
-                "const": 24
+                "const": 25
               },
               "ok": {
                 "const": true
@@ -2938,7 +2938,7 @@
             "type": "object",
             "properties": {
               "schemaVersion": {
-                "const": 24
+                "const": 25
               },
               "ok": {
                 "const": false

@@ -678,6 +678,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeCachedToday dco_decode_box_autoadd_bridge_cached_today(dynamic raw);
 
   @protected
+  BridgeCachedTodaySchedule dco_decode_box_autoadd_bridge_cached_today_schedule(
+    dynamic raw,
+  );
+
+  @protected
   BridgeCampusAmount dco_decode_box_autoadd_bridge_campus_amount(dynamic raw);
 
   @protected
@@ -1297,6 +1302,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCachedToday dco_decode_bridge_cached_today(dynamic raw);
+
+  @protected
+  BridgeCachedTodaySchedule dco_decode_bridge_cached_today_schedule(
+    dynamic raw,
+  );
 
   @protected
   BridgeCachedYgdkItem dco_decode_bridge_cached_ygdk_item(dynamic raw);
@@ -2834,6 +2844,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeCachedTodaySchedule?
+  dco_decode_opt_box_autoadd_bridge_cached_today_schedule(dynamic raw);
+
+  @protected
   BridgeCampusAmount? dco_decode_opt_box_autoadd_bridge_campus_amount(
     dynamic raw,
   );
@@ -3621,6 +3635,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCachedToday sse_decode_box_autoadd_bridge_cached_today(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCachedTodaySchedule sse_decode_box_autoadd_bridge_cached_today_schedule(
     SseDeserializer deserializer,
   );
 
@@ -4448,6 +4467,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeCachedToday sse_decode_bridge_cached_today(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeCachedTodaySchedule sse_decode_bridge_cached_today_schedule(
     SseDeserializer deserializer,
   );
 
@@ -6465,6 +6489,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeCachedTodaySchedule?
+  sse_decode_opt_box_autoadd_bridge_cached_today_schedule(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeCampusAmount? sse_decode_opt_box_autoadd_bridge_campus_amount(
     SseDeserializer deserializer,
   );
@@ -7379,6 +7409,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_cached_today(
     BridgeCachedToday self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_bridge_cached_today_schedule(
+    BridgeCachedTodaySchedule self,
     SseSerializer serializer,
   );
 
@@ -8387,6 +8423,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_cached_today(
     BridgeCachedToday self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_cached_today_schedule(
+    BridgeCachedTodaySchedule self,
     SseSerializer serializer,
   );
 
@@ -10847,6 +10889,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_cached_today(
     BridgeCachedToday? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_cached_today_schedule(
+    BridgeCachedTodaySchedule? self,
     SseSerializer serializer,
   );
 

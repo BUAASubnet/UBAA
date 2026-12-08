@@ -23,7 +23,7 @@ import 'live_bridge_reads.dart';
 import 'live_bridge_writes.dart';
 import 'support/mapping.dart';
 
-/// 生产环境 FRB v105 `BridgeClient` 适配器。
+/// 生产环境 FRB v106 `BridgeClient` 适配器。
 final class LiveBridgeAdapter implements BridgeAdapter {
   const LiveBridgeAdapter({this.configDirOverride, this.appServiceOverride});
 

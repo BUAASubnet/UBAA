@@ -138,7 +138,7 @@
                 "const": true
               },
               "schemaVersion": {
-                "const": 24
+                "const": 25
               }
             },
             "required": [
@@ -232,7 +232,7 @@
                 "const": false
               },
               "schemaVersion": {
-                "const": 24
+                "const": 25
               }
             },
             "required": [
@@ -725,7 +725,7 @@
             "const": true
           },
           "schemaVersion": {
-            "const": 24
+            "const": 25
           }
         },
         "required": [
@@ -926,7 +926,7 @@
             "type": "boolean"
           },
           "schemaVersion": {
-            "const": 24
+            "const": 25
           }
         },
         "required": [
@@ -1166,7 +1166,7 @@
             "type": "boolean"
           },
           "schemaVersion": {
-            "const": 24
+            "const": 25
           }
         },
         "required": [
@@ -1206,7 +1206,7 @@
             "const": true
           },
           "schemaVersion": {
-            "const": 24
+            "const": 25
           }
         },
         "required": [
@@ -3411,6 +3411,12 @@
             },
             "type": "array"
           },
+          "failedScopes": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "progress": {
             "$ref": "#/$defs/evaluationProgress"
           }
@@ -5556,7 +5562,7 @@
             "type": "boolean"
           },
           "schemaVersion": {
-            "const": 24
+            "const": 25
           }
         },
         "required": [
@@ -6195,7 +6201,7 @@
             "const": false
           },
           "schemaVersion": {
-            "const": 24
+            "const": 25
           }
         },
         "required": [
@@ -6746,5 +6752,5 @@
       }
     ]
   },
-  "version": 24
+  "version": 25
 }

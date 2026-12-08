@@ -8,6 +8,9 @@ import 'features/schedule/projection.dart';
 import 'support/mapping.dart';
 
 AppBridgeEvent mapBridgeEvent(BridgeEvent event) => switch (event.kind) {
+  BridgeEventKind.resourceNeedsRefresh => ResourceNeedsRefreshEvent(
+    event.resource ?? '',
+  ),
   BridgeEventKind.resourceUpdated => ResourceUpdatedEvent(
     resource: event.resource ?? '',
     scopeKey: event.scopeKey,
@@ -36,32 +39,41 @@ BootstrapData mapBootstrapSnapshot(
 }) {
   final now = fetchedAt ?? DateTime.now();
   final persistedAt = fetchedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
-  final todayDetails = <FeatureDetail>[
-    for (final item in snapshot.todaySchedule) bridgeTodayDetail(item),
-  ];
-  final FeatureResult? todayResult = todayDetails.isEmpty
-      ? (snapshot.mutationSeq.toInt() == 0
-            ? null
-            : FeatureResult.empty(
-                evidence: DataEvidence(
-                  origin: DataOrigin.persisted,
-                  fetchedAt: persistedAt,
-                  complete: true,
-                  savedForOffline: true,
-                  accountId: accountId,
-                ),
-              ))
-      : FeatureResult.success(
-          summary: '${todayDetails.length}门今日课程',
-          details: todayDetails,
-          evidence: DataEvidence(
-            origin: DataOrigin.persisted,
-            fetchedAt: persistedAt,
-            complete: true,
-            savedForOffline: true,
-            accountId: accountId,
-          ),
-        );
+  final today = snapshot.todaySchedule;
+  FeatureResult? todayResult;
+  if (today != null) {
+    final evidence = DataEvidence(
+      origin: DataOrigin.persisted,
+      fetchedAt: DateTime.fromMillisecondsSinceEpoch(
+        today.fetchedAt.toInt() * 1000,
+      ),
+      complete: today.complete,
+      savedForOffline: true,
+      accountId: accountId,
+      scopeDate: today.date,
+    );
+    final details = today.classes
+        .map(bridgeTodayDetail)
+        .toList(growable: false);
+    todayResult = !today.complete
+        ? FeatureResult.partial(
+            error: const UiError(
+              code: UbaaErrorCode.upstreamUnavailable,
+              title: "课表不完整",
+              message: "今日课表只读取到部分数据。",
+              retryable: true,
+            ),
+            details: details,
+            evidence: evidence,
+          )
+        : details.isEmpty
+        ? FeatureResult.empty(evidence: evidence)
+        : FeatureResult.success(
+            summary: '${details.length}门今日课程',
+            details: details,
+            evidence: evidence,
+          );
+  }
   final week = snapshot.weekSchedule;
   final weekResult = week == null
       ? null

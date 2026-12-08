@@ -196,6 +196,10 @@ impl UbaaClient {
         expected: Option<&state::Binding>,
     ) -> Result<(SecretValue, state::Binding)> {
         self.bhpan_scope().map_err(UbaaError::for_facade)?;
+        if self.direct_state.has_local_session() {
+            Box::pin(self.ensure_route_owner(ConnectionMode::Direct)).await?;
+            self.bhpan_scope().map_err(UbaaError::for_facade)?;
+        }
         let mut binding = self.bhpan_binding();
         if expected.is_some_and(|expected| expected != &binding) {
             return Err(bhpan_session_changed());

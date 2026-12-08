@@ -45,10 +45,13 @@ pub type DelayPair = Arc<Mutex<Option<(Arc<Notify>, Arc<Notify>)>>>;
 pub struct V2MockState {
     pub direct_valid: Arc<AtomicBool>,
     pub webvpn_valid: Arc<AtomicBool>,
+    pub webvpn_other_identity: Arc<AtomicBool>,
+    pub identity_checks: Arc<AtomicUsize>,
     pub sso_posts: Arc<AtomicUsize>,
     pub uc_userinfo_calls: Arc<AtomicUsize>,
     pub direct_zero_byte_fail: Arc<AtomicBool>,
     pub direct_69_byte_campus_page: Arc<AtomicBool>,
+    pub cgyy_cancellations: Arc<AtomicUsize>,
     pub cgyy_post_network_fail: Arc<AtomicBool>,
     pub barrier_8way: Arc<Mutex<Option<Arc<Barrier>>>>,
     pub barrier_8way_arrivals: Arc<AtomicUsize>,
@@ -207,11 +210,19 @@ impl RouteAwareMockTransport {
             return resp;
         }
         if path == "/serviceValidate" {
+            self.state.identity_checks.fetch_add(1, Ordering::SeqCst);
+            let account = if self.route == ConnectionMode::WebVpn
+                && self.state.webvpn_other_identity.load(Ordering::SeqCst)
+            {
+                "synthetic-other"
+            } else {
+                ACCOUNT
+            };
             return HttpResponse::new(
                 200,
                 request.url.clone(),
                 format!(
-                    r#"{{"user":"{ACCOUNT}","attributes":{{"employeeNumber":["{ACCOUNT}"],"name":["测试同学"]}}}}"#
+                    r#"{{"user":"{account}","attributes":{{"employeeNumber":["{account}"],"name":["测试同学"]}}}}"#
                 )
                 .into_bytes(),
             );
@@ -306,6 +317,7 @@ async fn handle_cgyy(
         ));
     }
     if path.contains("/orders/new/cancel/77") {
+        state.cgyy_cancellations.fetch_add(1, Ordering::SeqCst);
         if state.cgyy_post_network_fail.load(Ordering::SeqCst) {
             return Err(UbaaError::new(
                 ErrorCode::NetworkError,

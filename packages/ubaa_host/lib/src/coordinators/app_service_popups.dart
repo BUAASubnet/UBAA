@@ -49,6 +49,8 @@ final class HostAppServicePopups {
   bool _updateReminderLoaded = false;
   bool _popupOpen = false;
   bool _updatePromptOpen = false;
+  bool _updateRequiredReported = false;
+  (String?, String?)? _shownRequiredVersion;
   String? _snoozedUpdateVersion;
   DateTime? _updateReminderAt;
   Timer? _updateReminderTimer;
@@ -60,6 +62,10 @@ final class HostAppServicePopups {
   void _setView(AppServiceView next) {
     if (_isDisposed()) return;
     _viewEpoch++;
+    if (_view.update?.gateActive == true && next.update?.gateActive == false) {
+      _shownRequiredVersion = null;
+      _updateRequiredReported = false;
+    }
     _view = next;
     _onChanged?.call();
     sync();
@@ -197,21 +203,34 @@ final class HostAppServicePopups {
 
   /// 被版本门控阻止访问学校时提示强制更新。
   Future<void> showUpdateRequiredPrompt() async {
-    if (_isDisposed() || _updatePromptOpen || _popupOpen) return;
-    _updatePromptOpen = true;
+    _updateRequiredReported = true;
+    sync();
+  }
+
+  Future<void> _presentRequiredUpdate() async {
     try {
-      await refresh(force: false);
+      if (_updateRequiredReported && _view.update?.gateActive != true) {
+        await refresh(force: false);
+      }
       final context = _navigatorKey.currentContext;
-      if (_isDisposed() || context == null || !context.mounted) return;
-      final url = _view.update?.url;
-      final update = await uiShowUpdateRequired(
-        context,
-        canUpdate: url != null,
-      );
-      if (update && url != null) await openUrl(url);
+      if (_isDisposed() ||
+          _isBackgrounded() ||
+          context == null ||
+          !context.mounted)
+        return;
+      final update = _view.update;
+      if (!_updateRequiredReported && update?.gateActive != true) return;
+      final version = (update?.minSupportedVersion, update?.latestVersion);
+      _updateRequiredReported = false;
+      if (_shownRequiredVersion == version) return;
+      _shownRequiredVersion = version;
+      final url = update?.url;
+      if (await uiShowUpdateRequired(context, canUpdate: url != null) &&
+          url != null)
+        await openUrl(url);
     } finally {
       _updatePromptOpen = false;
-      sync();
+      if (_navigatorKey.currentContext != null) sync();
     }
   }
 
@@ -263,6 +282,18 @@ final class HostAppServicePopups {
       return;
     }
     final update = _view.update;
+    if (_updateRequiredReported || update?.gateActive == true) {
+      final version = (update?.minSupportedVersion, update?.latestVersion);
+      if (_shownRequiredVersion != version) {
+        _updatePromptOpen = true;
+        WidgetsBinding.instance.addPostFrameCallback(
+          (_) => unawaited(_presentRequiredUpdate()),
+        );
+        WidgetsBinding.instance.ensureVisualUpdate();
+        return;
+      }
+      _updateRequiredReported = false;
+    }
     final version = update?.latestVersion;
     final showUpdate =
         update != null &&

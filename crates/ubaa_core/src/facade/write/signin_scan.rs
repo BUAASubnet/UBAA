@@ -88,20 +88,14 @@ impl UbaaClient {
                 return Err(invalid().error);
             }
             let result = signin::commit_scan_signin(runtime, prepared.material, &qr).await;
-            if result.is_ok()
-                && let Ok(mutation_seq) = self.repository.invalidate(
+            if result.is_ok() {
+                self.invalidate_after_write(
                     resolution.mode,
+                    "signin",
                     &[CacheInvalidation::signin_today()],
                     &[],
                     &["signin"],
-                )
-            {
-                self.events.emit(crate::events::CoreEvent::ResourceUpdated {
-                    scope_key: None,
-                    resource: "signin".to_owned(),
-                    mutation_seq,
-                    batch_final: true,
-                });
+                );
             }
             result
         })

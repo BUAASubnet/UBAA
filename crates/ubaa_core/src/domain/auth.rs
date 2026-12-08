@@ -195,6 +195,15 @@ pub struct UserProfile {
     pub username: Option<String>,
 }
 
+impl UserProfile {
+    pub(crate) fn matches_account(&self, expected: &str) -> bool {
+        [self.school_id.as_deref(), self.username.as_deref()]
+            .into_iter()
+            .flatten()
+            .any(|value| value.trim().eq_ignore_ascii_case(expected.trim()))
+    }
+}
+
 impl fmt::Debug for UserProfile {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter

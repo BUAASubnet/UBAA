@@ -250,12 +250,21 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
             .await?;
         Self::log_cgyy_route(resolution, "sites.list");
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
             crate::features::cgyy::get_sites(&mut self.runtime_for(resolution.mode)).await
         );
-        self.finish_routed(resolution, result)
+        let routed = self.finish_routed(resolution, result)?;
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::CgyySites,
+            CachePayload::CgyySites(routed.data.clone()),
+            CacheCompleteness::Complete,
+        );
+        Ok(routed)
     }
 
     /// 查询研讨室用途类型。
@@ -264,20 +273,12 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn cgyy_purpose_types(&self) -> RoutedResult<Vec<CgyyPurposeType>> {
-        let resolution = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
-            .await?;
-        Self::log_cgyy_route(resolution, "purposes.list");
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            confirms_cgyy_purposes,
-            crate::features::cgyy::get_purpose_types_with_source(
-                &mut self.runtime_for(resolution.mode)
-            )
+        self.cgyy_purpose_types_diagnostics()
             .await
-        );
-        self.finish_routed(resolution, result.map(|(items, _)| items))
+            .map(|routed| super::super::types::Routed {
+                data: routed.data.items,
+                resolution: routed.resolution,
+            })
     }
 
     /// 查询研讨室用途并保留上游或静态回退来源诊断。
@@ -290,6 +291,7 @@ impl UbaaClient {
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
             .await?;
         Self::log_cgyy_route(resolution, "purposes.list");
+        let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
@@ -299,10 +301,23 @@ impl UbaaClient {
             )
             .await
         );
-        self.finish_routed(
+        let routed = self.finish_routed(
             resolution,
             result.map(|(items, source)| CgyyPurposeTypes { items, source }),
-        )
+        )?;
+        let completeness = if routed.data.source == CgyyPurposeSource::Upstream {
+            CacheCompleteness::Complete
+        } else {
+            CacheCompleteness::Partial
+        };
+        self.persist_read_cache(
+            fence.as_ref(),
+            routed.resolution.mode,
+            CacheQuery::CgyyPurposes,
+            CachePayload::CgyyPurposes(routed.data.clone()),
+            completeness,
+        );
+        Ok(routed)
     }
 
     /// 查询研讨室日期可用性。
@@ -351,16 +366,26 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::cgyy::get_orders(&mut self.runtime_for(resolution.mode), page, size)
-                .await
+            crate::features::cgyy::get_orders_observed(
+                &mut self.runtime_for(resolution.mode),
+                page,
+                size
+            )
+            .await
         );
-        let routed = self.finish_routed(resolution, result)?;
+        let (data, observed) = self.finish_routed(resolution, result)?.data;
+        let completeness = if observed {
+            CacheCompleteness::Complete
+        } else {
+            CacheCompleteness::Partial
+        };
+        let routed = super::super::types::Routed { data, resolution };
         self.persist_read_cache(
             fence.as_ref(),
             routed.resolution.mode,
             CacheQuery::CgyyOrders { page, size },
             CachePayload::CgyyOrders(routed.data.clone().into()),
-            CacheCompleteness::Complete,
+            completeness,
         );
         Ok(routed)
     }
@@ -662,20 +687,27 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::libbook::get_bookings(
+            crate::features::libbook::get_bookings_observed(
                 &mut self.runtime_for(resolution.mode),
                 page,
                 limit
             )
             .await
         );
-        let routed = self.finish_routed(resolution, result)?;
+        let (data, observed) = self.finish_routed(resolution, result)?.data;
+        let complete = observed && data.page == page && data.limit == limit;
+        let completeness = if complete {
+            CacheCompleteness::Complete
+        } else {
+            CacheCompleteness::Partial
+        };
+        let routed = super::super::types::Routed { data, resolution };
         self.persist_read_cache(
             fence.as_ref(),
             routed.resolution.mode,
             CacheQuery::LibBookBookings { page, limit },
             CachePayload::LibBookBookings(routed.data.clone().into()),
-            CacheCompleteness::Complete,
+            completeness,
         );
         Ok(routed)
     }
@@ -693,9 +725,16 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::ygdk::get_overview(&mut self.runtime_for(resolution.mode)).await
+            crate::features::ygdk::get_overview_observed(&mut self.runtime_for(resolution.mode))
+                .await
         );
-        let routed = self.finish_routed(resolution, result)?;
+        let (data, observed) = self.finish_routed(resolution, result)?.data;
+        let completeness = if observed {
+            CacheCompleteness::Complete
+        } else {
+            CacheCompleteness::Partial
+        };
+        let routed = super::super::types::Routed { data, resolution };
         let day = crate::time::shanghai_now(SystemTime::now()).date_naive();
         if let Some(monday) = day.checked_sub_days(chrono::Days::new(u64::from(
             day.weekday().num_days_from_monday(),
@@ -714,7 +753,7 @@ impl UbaaClient {
                         week_start: week_start.clone(),
                     },
                     CachePayload::YgdkOverview(cached),
-                    CacheCompleteness::Complete,
+                    completeness,
                 );
                 self.persist_read_cache(
                     fence.as_ref(),
@@ -724,7 +763,7 @@ impl UbaaClient {
                         classify_id,
                         term_id,
                     },
-                    CacheCompleteness::Complete,
+                    completeness,
                 );
             }
         }

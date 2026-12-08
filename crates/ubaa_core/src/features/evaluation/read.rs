@@ -10,28 +10,19 @@ use crate::runtime::ClientRuntime;
 use super::parser::{
     CourseContext, EvaluationAuthoritySnapshot, canonical_string, parse_course_rows, result_value,
 };
-use super::{CAS_URL, COURSES_URL, QUESTIONNAIRES_URL, TASKS_URL, must_propagate, upstream_error};
+use super::{CAS_URL, COURSES_URL, QUESTIONNAIRES_URL, TASKS_URL, upstream_error};
 
 pub(crate) async fn get_all(runtime: &mut ClientRuntime) -> Result<EvaluationCoursesResponse> {
-    read_authority(runtime, false)
-        .await
-        .map(EvaluationAuthoritySnapshot::into_response)
+    super::scan::Cursor::read(runtime).await
 }
 
 pub(super) async fn read_authority(
     runtime: &mut ClientRuntime,
-    strict: bool,
 ) -> Result<EvaluationAuthoritySnapshot> {
     super::super::require_session(runtime)?;
-    if let Err(error) = activate(runtime).await {
-        if !strict && !must_propagate(&error) {
-            return Ok(EvaluationAuthoritySnapshot::default());
-        }
-        return Err(error);
-    }
-
-    let tasks = fetch_result(runtime, tasks_url(runtime, None)?, strict).await?;
-    let task_rows = rows_from_page_or_array(&tasks, "评教任务列表结构无效", strict)?;
+    activate(runtime).await?;
+    let tasks = fetch_result(runtime, tasks_url(runtime, None)?).await?;
+    let task_rows = rows_from_page_or_array(&tasks, "评教任务列表结构无效", true)?;
     let mut entries = Vec::new();
 
     for task in task_rows {
@@ -41,8 +32,8 @@ pub(super) async fn read_authority(
         let Some(rwid) = canonical_string(task, "rwid") else {
             continue;
         };
-        let forms = fetch_result(runtime, questionnaires_url(runtime, &rwid)?, strict).await?;
-        let form_rows = rows_from_array(&forms, "评教问卷列表结构无效", strict)?;
+        let forms = fetch_result(runtime, questionnaires_url(runtime, &rwid)?).await?;
+        let form_rows = rows_from_array(&forms, "评教问卷列表结构无效", true)?;
         for form in form_rows {
             let Some(form) = form.as_object() else {
                 continue;
@@ -51,13 +42,8 @@ pub(super) async fn read_authority(
                 continue;
             };
             let context = course_context(form, &rwid, wjid);
-            let courses =
-                fetch_result(runtime, courses_url(runtime, &context.wjid)?, strict).await?;
-            match parse_course_rows(&courses, &context) {
-                Ok(parsed) => entries.extend(parsed),
-                Err(error) if !strict && !must_propagate(&error) => {}
-                Err(error) => return Err(error),
-            }
+            let courses = fetch_result(runtime, courses_url(runtime, &context.wjid)?).await?;
+            entries.extend(parse_course_rows(&courses, &context)?);
         }
     }
     Ok(EvaluationAuthoritySnapshot::finalize(entries))
@@ -125,28 +111,16 @@ pub(super) fn ensure_activation_terminal(response: &HttpResponse) -> Result<()> 
     Ok(())
 }
 
-pub(super) async fn fetch_result(
-    runtime: &mut ClientRuntime,
-    url: url::Url,
-    strict: bool,
-) -> Result<Value> {
+pub(super) async fn fetch_result(runtime: &mut ClientRuntime, url: url::Url) -> Result<Value> {
     let expected = url.to_string();
-    let result = async {
-        let response = runtime.request(HttpRequest::get(expected.clone())).await?;
-        super::super::check_response(&response, "评教")
-            .map_err(crate::error::UbaaError::with_main_session_invalidated)?;
-        if response.final_url != expected {
-            return Err(upstream_error("评教读取终点无效"));
-        }
-        result_value(&super::super::body(&response))
-            .map_err(|error| error.with_http_status(response.status))
+    let response = runtime.request(HttpRequest::get(expected.clone())).await?;
+    super::super::check_response(&response, "评教")
+        .map_err(crate::error::UbaaError::with_main_session_invalidated)?;
+    if response.final_url != expected {
+        return Err(upstream_error("评教读取终点无效"));
     }
-    .await;
-    match result {
-        Ok(value) => Ok(value),
-        Err(error) if !strict && !must_propagate(&error) => Ok(Value::Array(Vec::new())),
-        Err(error) => Err(error),
-    }
+    result_value(&super::super::body(&response))
+        .map_err(|error| error.with_http_status(response.status))
 }
 
 pub(super) fn parsed_runtime_url(runtime: &ClientRuntime, direct: &str) -> Result<url::Url> {

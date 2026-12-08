@@ -12,10 +12,18 @@ pub(crate) async fn auth_status(
     runtime: &mut ClientRuntime,
     clear_workflow: &mut (dyn FnMut() + Send),
 ) -> Result<AuthStatus> {
+    auth_status_for(runtime, clear_workflow, None).await
+}
+
+pub(crate) async fn auth_status_for(
+    runtime: &mut ClientRuntime,
+    clear_workflow: &mut (dyn FnMut() + Send),
+    expected: Option<&str>,
+) -> Result<AuthStatus> {
     if !runtime.has_local_session() {
         return Err(authentication_required());
     }
-    validate_status(runtime, clear_workflow).await
+    crate::auth::sso_identity::validate_status_for(runtime, clear_workflow, expected).await
 }
 
 pub(crate) async fn get_user_info(
@@ -23,6 +31,14 @@ pub(crate) async fn get_user_info(
     clear_workflow: &mut (dyn FnMut() + Send),
 ) -> Result<UserProfile> {
     let (profile, attempt) = read_user_info(runtime, clear_workflow).await?;
+    if let Some(owner) = runtime.account_name()
+        && !profile.matches_account(&owner)
+    {
+        return Err(
+            UbaaError::authentication_required("用户中心资料与执行路线身份不一致")
+                .with_auth_reason(crate::error::AuthReason::IdentityMismatch),
+        );
+    }
     attempt.confirm_profile(&profile);
     Ok(profile)
 }

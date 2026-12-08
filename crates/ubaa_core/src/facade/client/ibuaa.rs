@@ -62,37 +62,31 @@ impl UbaaClient {
                 "用户名和密码不能为空",
             ));
         }
-        let (route, current_account) = match (
+        let route = self.active_routes().into_iter().next().ok_or_else(|| {
+            crate::error::UbaaError::authentication_required("当前未登录，请先登录后重试")
+        })?;
+        Box::pin(self.ensure_route_owner(route)).await?;
+        let mut rt = self.runtime_for(route);
+        if rt.account_name().is_none() {
+            self.auth_status_route(route).await?;
+        }
+        rt.sync_authentication_generation();
+        let current_account = rt
+            .account_name()
+            .ok_or_else(|| crate::error::UbaaError::authentication_required("路线身份尚未确认"))?;
+        if [
             self.direct_state.account_name(),
             self.webvpn_state.account_name(),
-        ) {
-            (None, None) => {
-                let fallback_route = if self.direct_state.has_local_session() {
-                    Some(crate::domain::ConnectionMode::Direct)
-                } else if self.webvpn_state.has_local_session() {
-                    Some(crate::domain::ConnectionMode::WebVpn)
-                } else {
-                    None
-                };
-                match (fallback_route, self.auth_tree.known_username()) {
-                    (Some(route), Some(account)) => (route, account),
-                    _ => {
-                        return Err(crate::error::UbaaError::authentication_required(
-                            "当前未登录，请先登录后重试",
-                        ));
-                    }
-                }
-            }
-            (Some(direct), Some(webvpn)) if !direct.eq_ignore_ascii_case(&webvpn) => {
-                return Err(crate::error::UbaaError::authentication_required(
-                    "路线会话账号不一致，请重新登录",
-                )
-                .with_auth_reason(crate::error::AuthReason::IdentityMismatch));
-            }
-            (Some(account), _) => (crate::domain::ConnectionMode::Direct, account),
-            (None, Some(account)) => (crate::domain::ConnectionMode::WebVpn, account),
-        };
-        let rt = self.runtime_for(route);
+        ]
+        .into_iter()
+        .flatten()
+        .any(|name| !name.eq_ignore_ascii_case(&current_account))
+        {
+            return Err(crate::error::UbaaError::authentication_required(
+                "路线会话账号不一致，请重新登录",
+            )
+            .with_auth_reason(crate::error::AuthReason::IdentityMismatch));
+        }
         let ibuaa = Arc::clone(&self.auth_tree.ibuaa);
         ibuaa
             .reauthenticate_with_password(&rt, &current_account, &input)

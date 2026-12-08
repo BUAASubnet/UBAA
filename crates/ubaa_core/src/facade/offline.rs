@@ -471,7 +471,10 @@ impl OfflineCache {
     }
 
     pub(crate) fn attach_to_repository(&self, target: &crate::repository::Repository) {
-        target.attach_shared_sqlite(Arc::clone(&self.repository));
+        target.attach_shared_sqlite(
+            Arc::clone(&self.repository),
+            Some(Arc::clone(&self.expected_identity)),
+        );
     }
 }
 

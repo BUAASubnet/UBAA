@@ -405,6 +405,7 @@ fn response(courses: Vec<EvaluationCourse>) -> EvaluationCoursesResponse {
     let evaluated_courses =
         i32::try_from(courses.iter().filter(|course| course.is_evaluated).count()).unwrap();
     EvaluationCoursesResponse {
+        failed_scopes: Vec::new(),
         courses,
         progress: EvaluationProgress {
             total_courses,
@@ -530,7 +531,7 @@ async fn 评教结果未知和网络中断保留批次及实际错误码() {
             let (exit, value, stderr) = run_json(submit_pending_cli(), &mut backend).await;
             assert_eq!(exit, 5);
             assert_eq!(value["ok"], false);
-            assert_eq!(value["schemaVersion"], 24);
+            assert_eq!(value["schemaVersion"], 25);
             assert_eq!(value["error"]["code"], code);
             assert_eq!(value["data"]["items"][0]["outcome"], outcome);
             if count == 2 {

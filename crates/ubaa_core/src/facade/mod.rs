@@ -79,7 +79,7 @@ pub use crate::domain::{
     InteractiveLoginHandle, InteractiveLoginOutcome, InteractiveRouteResult, InteractiveRouteState,
 };
 pub use crate::events::{CoreEvent, CoreEventReceiver};
-pub use crate::repository::{BootstrapSnapshot, HomeTodoPreviewItem};
+pub use crate::repository::{BootstrapSnapshot, CachedTodaySchedule, HomeTodoPreviewItem};
 pub use client::UbaaClient;
 pub use diagnostic::RouteClient;
 mod sensitive;

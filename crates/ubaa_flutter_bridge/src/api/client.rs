@@ -22,7 +22,7 @@ pub(crate) use mappers::{
 };
 
 /// FRB 合同版本。
-pub const BRIDGE_CONTRACT_VERSION: u32 = 105;
+pub const BRIDGE_CONTRACT_VERSION: u32 = 106;
 
 /// Core 与 bridge 共用的机器错误码。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -189,10 +189,19 @@ pub struct BridgeHomeTodoPreviewItem {
     pub source: BridgeHomeTodoSource,
 }
 
+/// 请求日期对应的课表缓存记录。
+#[derive(Clone, Debug)]
+pub struct BridgeCachedTodaySchedule {
+    pub classes: Vec<super::read::BridgeTodayClass>,
+    pub date: String,
+    pub fetched_at: i64,
+    pub complete: bool,
+}
+
 /// 启动同步加载的离线基线快照（零网络调用）。
 #[derive(Clone, Debug)]
 pub struct BridgeBootstrapSnapshot {
-    pub today_schedule: Vec<super::read::BridgeTodayClass>,
+    pub today_schedule: Option<BridgeCachedTodaySchedule>,
     pub week_schedule: Option<super::read::BridgeWeeklySchedule>,
     pub home_todos: Vec<BridgeHomeTodoPreviewItem>,
     pub masked_profile: Option<BridgeUserProfile>,
@@ -220,6 +229,7 @@ pub struct BridgeOpenAccountResult {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BridgeEventKind {
     ResourceUpdated,
+    ResourceNeedsRefresh,
     RequestL0bCredential,
     AuthNeedsInteraction,
     SessionChanged,

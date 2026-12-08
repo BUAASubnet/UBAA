@@ -114,6 +114,13 @@ impl ClientRuntime {
             }
         };
         let response = result?;
+        if self.authentication_revoked() {
+            return Err(if self.has_local_session() {
+                UbaaError::replaced_session()
+            } else {
+                UbaaError::authentication_required("主会话已失效")
+            });
+        }
         let shared_account = self
             .shared
             .shared_account

@@ -739,6 +739,13 @@ async fn oauth_and_main_session_recovery_preserve_directory_handles() {
     script.steps.lock().unwrap().back_mut().unwrap().token = Some("Bearer fixture-fresh");
 
     let (mut client, _root) = client(script.clone());
+    client
+        .runtime_for(ConnectionMode::Direct)
+        .confirm_route_identity(&crate::domain::UserProfile {
+            school_id: Some("fixture-user".into()),
+            username: Some("fixture-user".into()),
+            ..Default::default()
+        });
     client.remember_account_username("fixture-user");
     client.lock_bhpan().binding = Some(client.bhpan_binding());
     let target = item(&mut client, BhpanScope::Personal);
@@ -830,6 +837,13 @@ async fn external_session_change_blocks_oauth_read_retry() {
             .runtime_for(ConnectionMode::Direct)
             .refresh_authentication(&mut || {})
             .unwrap();
+        client
+            .runtime_for(ConnectionMode::Direct)
+            .confirm_route_identity(&crate::domain::UserProfile {
+                school_id: Some("fixture-a".into()),
+                username: Some("fixture-a".into()),
+                ..Default::default()
+            });
         client.remember_account_username("fixture-a");
         let binding = client.bhpan_binding();
         client

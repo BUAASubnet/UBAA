@@ -92,6 +92,7 @@ pub struct UbaaError {
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum ErrorCause {
     NetworkChanged,
+    SessionReplaced,
     SessionConflict,
     SharedAccountConflict,
     ClientClosed,
@@ -295,6 +296,26 @@ impl UbaaError {
     #[must_use]
     pub const fn auth_diagnostic(&self) -> Option<AuthDiagnostic> {
         self.auth_diagnostic
+    }
+
+    pub(crate) fn replaced_session() -> Self {
+        Self {
+            cause: Some(ErrorCause::SessionReplaced),
+            ..Self::authentication_required("读取所属会话已被替换")
+                .with_diagnostic("session", "authentication_generation_changed")
+        }
+    }
+
+    pub(crate) fn permits_primary_reauth(&self) -> bool {
+        self.code == ErrorCode::AuthenticationRequired
+            && !self.is_identity_mismatch()
+            && self.cause != Some(ErrorCause::SessionReplaced)
+            && !self.is_business_authentication()
+            && !self.is_ibuaa_native_session_unavailable()
+    }
+
+    pub(crate) fn is_identity_mismatch(&self) -> bool {
+        self.auth_diagnostic().and_then(|value| value.reason) == Some(AuthReason::IdentityMismatch)
     }
 
     pub(crate) fn with_auth_reason(mut self, reason: AuthReason) -> Self {

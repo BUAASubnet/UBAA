@@ -88,13 +88,7 @@ impl UbaaClient {
                 .known_account_username()
                 .is_some_and(|current| current.eq_ignore_ascii_case(login.username()));
         if !in_place {
-            self.direct_state.clear_memory();
-            self.webvpn_state.clear_memory();
-            self.auth_tree.clear_all();
-            let revisions = self.sessions.clear_both()?;
-            self.business_sessions.discard_seeds();
-            self.direct_state.set_session_revision(revisions.direct);
-            self.webvpn_state.set_session_revision(revisions.webvpn);
+            self.clear_login_routes()?;
         }
 
         let mut context = InteractiveContext {
@@ -675,7 +669,7 @@ impl UbaaClient {
         profile: UserProfile,
     ) -> Result<()> {
         let username = context.login.username();
-        if !super::auth::login_profile_matches(&profile, username, true) {
+        if !profile.matches_account(username) {
             context.routes[index].diagnostics = None;
             let route = route_at(index);
             let mut runtime = self.open_call(route, false);

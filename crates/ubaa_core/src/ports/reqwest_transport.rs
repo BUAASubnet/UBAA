@@ -154,6 +154,21 @@ impl TransportClients {
         .await
     }
 
+    async fn single_attempt_client(&self, fast_connect: bool) -> Result<&reqwest::Client> {
+        if fast_connect {
+            self.slot(
+                &self.fast_single_attempt_client,
+                ClientKind::Ordinary {
+                    connect_timeout: std::time::Duration::from_millis(1500),
+                    single_attempt: true,
+                },
+            )
+            .await
+        } else {
+            self.signin_client().await
+        }
+    }
+
     pub(in crate::ports) async fn signin_client(&self) -> Result<&reqwest::Client> {
         self.slot(
             &self.signin_client,
@@ -254,19 +269,7 @@ impl ReqwestTransport {
         request: HttpRequest,
     ) -> Result<HttpResponse> {
         let client = if uses_single_attempt(request.method, &request.url) {
-            if use_fast_connect {
-                clients
-                    .slot(
-                        &clients.fast_single_attempt_client,
-                        ClientKind::Ordinary {
-                            connect_timeout: std::time::Duration::from_millis(1500),
-                            single_attempt: true,
-                        },
-                    )
-                    .await?
-            } else {
-                clients.signin_client().await?
-            }
+            clients.single_attempt_client(use_fast_connect).await?
         } else if use_fast_connect {
             clients.fast_connect_client().await?
         } else {
@@ -362,7 +365,9 @@ impl HttpTransport for ReqwestTransport {
 
     async fn execute_write(&self, request: HttpRequest) -> Result<HttpResponse> {
         let clients = self.current_clients();
-        let client = clients.signin_client().await?;
+        let client = clients
+            .single_attempt_client(crate::facade::operation_control::fast_connect())
+            .await?;
         let body_limit = response_body_limit(request.method, &request.url);
         execute_with_client(client, request, body_limit).await
     }

@@ -9,6 +9,37 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
+  test('写后失效失败先撤下旧课程操作，再只读核对一次', () async {
+    final pause = AsyncPause();
+    final client = FakeBridgeSessionClient()
+      ..corePauseFor = ((id) => id == CoreSlotId.evaluation ? pause : null);
+    final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
+    final session = AppSession(
+      configDir: '/tmp/ubaa-reconcile',
+      bridge: adapter,
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    session.store.evaluation.seed(
+      const FeatureResult.success(summary: '旧课程'),
+      updatedAt: DateTime.now(),
+    );
+    client.emitEvent(const ResourceNeedsRefreshEvent('evaluation'));
+    await pause.reached;
+    expect(session.store.evaluation.value.hasData, isFalse);
+    expect(
+      client.fetchedCoreSlots.where((id) => id == CoreSlotId.evaluation),
+      hasLength(1),
+    );
+    expect(client.writeOperations, isEmpty);
+    pause.release();
+    await Future<void>.delayed(Duration.zero);
+    expect(session.store.evaluation.value.data?.isEmpty, isTrue);
+  });
+
   test(
     'AsyncPause 并发交错：换号期间旧账号迟到的 ResourceUpdated 本地重读不得泄漏到新账号 ResourceStore',
     () async {

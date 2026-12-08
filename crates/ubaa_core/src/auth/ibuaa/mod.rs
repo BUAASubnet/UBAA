@@ -468,6 +468,16 @@ impl IbuaaCoordinator {
         } else {
             auth.login(runtime, input).await
         };
+        if result
+            .as_ref()
+            .is_ok_and(|profile| !profile.matches_account(&account))
+        {
+            runtime.clear_with(|| auth.clear())?;
+            return Ok(Err(UbaaError::authentication_required(
+                "SSO 身份与所请求账号不一致",
+            )
+            .with_auth_reason(crate::error::AuthReason::IdentityMismatch)));
+        }
         if self.enabled()
             && let Err(error) = &result
         {

@@ -18222,7 +18222,7 @@ impl SseDecode for crate::api::client::BridgeBootstrapSnapshot {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_todaySchedule =
-            <Vec<crate::api::read::BridgeTodayClass>>::sse_decode(deserializer);
+            <Option<crate::api::client::BridgeCachedTodaySchedule>>::sse_decode(deserializer);
         let mut var_weekSchedule =
             <Option<crate::api::read::BridgeWeeklySchedule>>::sse_decode(deserializer);
         let mut var_homeTodos =
@@ -19188,6 +19188,22 @@ impl SseDecode for crate::api::read::cached::BridgeCachedToday {
         return crate::api::read::cached::BridgeCachedToday {
             data: var_data,
             source_route: var_sourceRoute,
+            date: var_date,
+            fetched_at: var_fetchedAt,
+            complete: var_complete,
+        };
+    }
+}
+
+impl SseDecode for crate::api::client::BridgeCachedTodaySchedule {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_classes = <Vec<crate::api::read::BridgeTodayClass>>::sse_decode(deserializer);
+        let mut var_date = <String>::sse_decode(deserializer);
+        let mut var_fetchedAt = <i64>::sse_decode(deserializer);
+        let mut var_complete = <bool>::sse_decode(deserializer);
+        return crate::api::client::BridgeCachedTodaySchedule {
+            classes: var_classes,
             date: var_date,
             fetched_at: var_fetchedAt,
             complete: var_complete,
@@ -20498,11 +20514,13 @@ impl SseDecode for crate::api::write::BridgeEvaluationCourseResult {
 impl SseDecode for crate::api::read::BridgeEvaluationCoursesResponse {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_failedScopes = <Vec<String>>::sse_decode(deserializer);
         let mut var_courses =
             <Vec<crate::api::read::BridgeEvaluationCourse>>::sse_decode(deserializer);
         let mut var_progress =
             <crate::api::read::BridgeEvaluationProgress>::sse_decode(deserializer);
         return crate::api::read::BridgeEvaluationCoursesResponse {
+            failed_scopes: var_failedScopes,
             courses: var_courses,
             progress: var_progress,
         };
@@ -20583,10 +20601,11 @@ impl SseDecode for crate::api::client::BridgeEventKind {
         let mut inner = <i32>::sse_decode(deserializer);
         return match inner {
             0 => crate::api::client::BridgeEventKind::ResourceUpdated,
-            1 => crate::api::client::BridgeEventKind::RequestL0bCredential,
-            2 => crate::api::client::BridgeEventKind::AuthNeedsInteraction,
-            3 => crate::api::client::BridgeEventKind::SessionChanged,
-            4 => crate::api::client::BridgeEventKind::AccountInvalidated,
+            1 => crate::api::client::BridgeEventKind::ResourceNeedsRefresh,
+            2 => crate::api::client::BridgeEventKind::RequestL0bCredential,
+            3 => crate::api::client::BridgeEventKind::AuthNeedsInteraction,
+            4 => crate::api::client::BridgeEventKind::SessionChanged,
+            5 => crate::api::client::BridgeEventKind::AccountInvalidated,
             _ => unreachable!("Invalid variant for BridgeEventKind: {}", inner),
         };
     }
@@ -25660,6 +25679,19 @@ impl SseDecode for Option<crate::api::read::cached::BridgeCachedToday> {
     }
 }
 
+impl SseDecode for Option<crate::api::client::BridgeCachedTodaySchedule> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::client::BridgeCachedTodaySchedule>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::campus::BridgeCampusAmount> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -29671,6 +29703,29 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::read::cached::BridgeCachedTod
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::client::BridgeCachedTodaySchedule {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.classes.into_into_dart().into_dart(),
+            self.date.into_into_dart().into_dart(),
+            self.fetched_at.into_into_dart().into_dart(),
+            self.complete.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::client::BridgeCachedTodaySchedule
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::client::BridgeCachedTodaySchedule>
+    for crate::api::client::BridgeCachedTodaySchedule
+{
+    fn into_into_dart(self) -> crate::api::client::BridgeCachedTodaySchedule {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::read::cached::BridgeCachedYgdkItem {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -31466,6 +31521,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::write::BridgeEvaluationCourse
 impl flutter_rust_bridge::IntoDart for crate::api::read::BridgeEvaluationCoursesResponse {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.failed_scopes.into_into_dart().into_dart(),
             self.courses.into_into_dart().into_dart(),
             self.progress.into_into_dart().into_dart(),
         ]
@@ -31578,10 +31634,11 @@ impl flutter_rust_bridge::IntoDart for crate::api::client::BridgeEventKind {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
             Self::ResourceUpdated => 0.into_dart(),
-            Self::RequestL0bCredential => 1.into_dart(),
-            Self::AuthNeedsInteraction => 2.into_dart(),
-            Self::SessionChanged => 3.into_dart(),
-            Self::AccountInvalidated => 4.into_dart(),
+            Self::ResourceNeedsRefresh => 1.into_dart(),
+            Self::RequestL0bCredential => 2.into_dart(),
+            Self::AuthNeedsInteraction => 3.into_dart(),
+            Self::SessionChanged => 4.into_dart(),
+            Self::AccountInvalidated => 5.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -37566,7 +37623,10 @@ impl SseEncode for crate::api::bhpan::models::BridgeBhpanWrite {
 impl SseEncode for crate::api::client::BridgeBootstrapSnapshot {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <Vec<crate::api::read::BridgeTodayClass>>::sse_encode(self.today_schedule, serializer);
+        <Option<crate::api::client::BridgeCachedTodaySchedule>>::sse_encode(
+            self.today_schedule,
+            serializer,
+        );
         <Option<crate::api::read::BridgeWeeklySchedule>>::sse_encode(
             self.week_schedule,
             serializer,
@@ -38212,6 +38272,16 @@ impl SseEncode for crate::api::read::cached::BridgeCachedToday {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <Vec<crate::api::read::BridgeTodayClass>>::sse_encode(self.data, serializer);
         <crate::api::client::BridgeConnectionMode>::sse_encode(self.source_route, serializer);
+        <String>::sse_encode(self.date, serializer);
+        <i64>::sse_encode(self.fetched_at, serializer);
+        <bool>::sse_encode(self.complete, serializer);
+    }
+}
+
+impl SseEncode for crate::api::client::BridgeCachedTodaySchedule {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<crate::api::read::BridgeTodayClass>>::sse_encode(self.classes, serializer);
         <String>::sse_encode(self.date, serializer);
         <i64>::sse_encode(self.fetched_at, serializer);
         <bool>::sse_encode(self.complete, serializer);
@@ -39198,6 +39268,7 @@ impl SseEncode for crate::api::write::BridgeEvaluationCourseResult {
 impl SseEncode for crate::api::read::BridgeEvaluationCoursesResponse {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<String>>::sse_encode(self.failed_scopes, serializer);
         <Vec<crate::api::read::BridgeEvaluationCourse>>::sse_encode(self.courses, serializer);
         <crate::api::read::BridgeEvaluationProgress>::sse_encode(self.progress, serializer);
     }
@@ -39250,10 +39321,11 @@ impl SseEncode for crate::api::client::BridgeEventKind {
         <i32>::sse_encode(
             match self {
                 crate::api::client::BridgeEventKind::ResourceUpdated => 0,
-                crate::api::client::BridgeEventKind::RequestL0bCredential => 1,
-                crate::api::client::BridgeEventKind::AuthNeedsInteraction => 2,
-                crate::api::client::BridgeEventKind::SessionChanged => 3,
-                crate::api::client::BridgeEventKind::AccountInvalidated => 4,
+                crate::api::client::BridgeEventKind::ResourceNeedsRefresh => 1,
+                crate::api::client::BridgeEventKind::RequestL0bCredential => 2,
+                crate::api::client::BridgeEventKind::AuthNeedsInteraction => 3,
+                crate::api::client::BridgeEventKind::SessionChanged => 4,
+                crate::api::client::BridgeEventKind::AccountInvalidated => 5,
                 _ => {
                     unimplemented!("");
                 }
@@ -42943,6 +43015,16 @@ impl SseEncode for Option<crate::api::read::cached::BridgeCachedToday> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::read::cached::BridgeCachedToday>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::client::BridgeCachedTodaySchedule> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::client::BridgeCachedTodaySchedule>::sse_encode(value, serializer);
         }
     }
 }

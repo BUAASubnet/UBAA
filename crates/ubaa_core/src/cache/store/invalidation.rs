@@ -245,105 +245,84 @@ impl OfflineRepository {
         _route: ConnectionMode,
         impact: &CacheInvalidation,
     ) -> CacheResult<CacheInvalidationReport> {
+        self.invalidate_batch(std::slice::from_ref(impact), &[])
+            .map(|(_, report)| report)
+    }
+
+    pub(crate) fn invalidate_batch(
+        &mut self,
+        impacts: &[CacheInvalidation],
+        queries: &[CacheQuery],
+    ) -> CacheResult<(u64, CacheInvalidationReport)> {
         let tx = self
             .db
             .transaction_with_behavior(TransactionBehavior::Immediate)
             .map_err(CacheError::from)?;
         let mut control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
         require_active(&control)?;
-        impact.validate()?;
         control.mutation_seq = control
             .mutation_seq
             .checked_add(1)
             .ok_or(CacheError::Capacity)?;
-        super::save_control(&tx, &self.crypto, &self.account, &control)?;
         let seq = i64::try_from(control.mutation_seq).map_err(|_| CacheError::Capacity)?;
-        let mut report = CacheInvalidationReport {
-            removed_entries: 0,
-            cancelled_reads: 0,
-        };
-        if let Some(target_query) = impact.exact_entry_query() {
-            let key = self.crypto.index(&(&self.account, &target_query))?;
-            upsert_watermark(&tx, &key, seq)?;
-            if let Some(body) = super::load_body(&tx, &key)? {
+        super::save_control(&tx, &self.crypto, &self.account, &control)?;
+        let mut keys = std::collections::BTreeSet::new();
+        let mut scan = false;
+        for impact in impacts {
+            impact.validate()?;
+            if let Some(query) = impact.exact_entry_query() {
+                keys.insert(self.crypto.index(&(&self.account, query))?);
+            } else {
+                scan |= !impact.matches_no_entries();
+            }
+            for tag in impact.watermark_tags() {
+                upsert_watermark(&tx, &self.crypto.index(&(&self.account, tag))?, seq)?;
+            }
+        }
+        for query in queries {
+            keys.insert(self.crypto.index(&(&self.account, query))?);
+            for tag in query.watermark_tags() {
+                upsert_watermark(&tx, &self.crypto.index(&(&self.account, tag))?, seq)?;
+            }
+        }
+        if scan {
+            for (key, body) in read_rows(&tx, "SELECT key, body FROM entries")? {
                 #[cfg(test)]
                 TEST_ENTRY_DECRYPTS.with(|count| count.set(count.get() + 1));
                 if let Ok(record) = self.crypto.open::<StoredScope>(&body, &key)
+                    && impacts
+                        .iter()
+                        .any(|impact| impact.affects(&record.scope.query))
                     && self.crypto.index(&(&self.account, &record.scope.query))? == key
-                    && impact.affects(&record.scope.query)
                 {
-                    tx.execute("DELETE FROM entries WHERE key=?1", [&key])
-                        .map_err(CacheError::from)?;
-                    self.pending_accessed.remove(&key);
-                    report.removed_entries += 1;
-                }
-            }
-        } else if !impact.matches_no_entries() {
-            let entries = read_rows(&tx, "SELECT key, body FROM entries")?;
-            for (key, body) in entries {
-                #[cfg(test)]
-                TEST_ENTRY_DECRYPTS.with(|count| count.set(count.get() + 1));
-                let Ok(record) = self.crypto.open::<StoredScope>(&body, &key) else {
-                    continue;
-                };
-                if self.crypto.index(&(&self.account, &record.scope.query))? != key {
-                    continue;
-                }
-                if impact.affects(&record.scope.query) {
-                    tx.execute("DELETE FROM entries WHERE key=?1", [&key])
-                        .map_err(CacheError::from)?;
-                    upsert_watermark(&tx, &key, seq)?;
-                    self.pending_accessed.remove(&key);
-                    report.removed_entries += 1;
+                    keys.insert(key);
                 }
             }
         }
-        for tag in impact.watermark_tags() {
-            let tag_key = self.crypto.index(&(&self.account, tag.as_str()))?;
-            upsert_watermark(&tx, &tag_key, seq)?;
+        let mut removed = 0;
+        for key in &keys {
+            removed += tx
+                .execute("DELETE FROM entries WHERE key=?1", [key])
+                .map_err(CacheError::from)? as u64;
+            upsert_watermark(&tx, key, seq)?;
         }
         tx.commit().map_err(CacheError::from)?;
-        report.removed_entries += self
-            .memory_entries
-            .retain_matching(|record| !impact.affects(&record.scope.query));
-        Ok(report)
-    }
-
-    /// 显式按 `CacheQuery` 列表失效并推进 `mutation_seq` 与 `scope_watermarks`。
-    ///
-    /// # Errors
-    /// 已退出、旧句柄或事务失败时回滚。
-    pub(crate) fn invalidate_queries(&mut self, queries: &[CacheQuery]) -> CacheResult<u64> {
-        let tx = self
-            .db
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(CacheError::from)?;
-        let mut control = load_current_control(&tx, &self.crypto, &self.account, self.generation)?;
-        require_active(&control)?;
-        control.mutation_seq = control
-            .mutation_seq
-            .checked_add(1)
-            .ok_or(CacheError::Capacity)?;
-        super::save_control(&tx, &self.crypto, &self.account, &control)?;
-        let seq = i64::try_from(control.mutation_seq).map_err(|_| CacheError::Capacity)?;
-        let mut invalidated_keys = Vec::with_capacity(queries.len());
-        for query in queries {
-            let key = self.crypto.index(&(&self.account, query))?;
-            tx.execute("DELETE FROM entries WHERE key=?1", [&key])
-                .map_err(CacheError::from)?;
-            upsert_watermark(&tx, &key, seq)?;
-            for tag in query.watermark_tags() {
-                let tag_key = self.crypto.index(&(&self.account, tag.as_str()))?;
-                upsert_watermark(&tx, &tag_key, seq)?;
-            }
-            invalidated_keys.push(key);
-        }
-        tx.commit().map_err(CacheError::from)?;
-        for key in &invalidated_keys {
+        for key in &keys {
             self.pending_accessed.remove(key);
-            self.memory_entries.remove(key);
         }
-        Ok(control.mutation_seq)
+        removed += self.memory_entries.retain_matching(|record| {
+            !queries.contains(&record.scope.query)
+                && !impacts
+                    .iter()
+                    .any(|impact| impact.affects(&record.scope.query))
+        });
+        Ok((
+            control.mutation_seq,
+            CacheInvalidationReport {
+                removed_entries: removed,
+                cancelled_reads: 0,
+            },
+        ))
     }
 }
 

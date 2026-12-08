@@ -33,10 +33,19 @@ pub struct HomeTodoPreviewItem {
     pub source: HomeTodoSource,
 }
 
+/// 请求日期命中的课表，保留原始观测时间和完整度。
+#[derive(Clone, Debug, PartialEq)]
+pub struct CachedTodaySchedule {
+    pub classes: Vec<TodayClass>,
+    pub date: String,
+    pub fetched_at: i64,
+    pub complete: bool,
+}
+
 /// 冷启动同步加载的离线基线快照（纯 SQLite 事务读取，零网络调用）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BootstrapSnapshot {
-    pub today_schedule: Vec<TodayClass>,
+    pub today_schedule: Option<CachedTodaySchedule>,
     pub week_schedule: Option<WeeklySchedule>,
     pub home_todos: Vec<HomeTodoPreviewItem>,
     pub masked_profile: Option<CachedMaskedProfile>,
@@ -67,26 +76,29 @@ pub(crate) fn load_bootstrap_snapshot(
         mut home_todos,
     ) = repo.read_in_tx(|batch| {
         let mut imported_cache = ImportedScheduleCache::default();
-        let today = if let Some(rec) = batch.read(
-            &direct_scope(CacheQuery::ScheduleToday {
-                date: today_date.clone(),
-            }),
-            now_secs,
-        )? && let CachePayload::Today(classes) = rec.payload
-        {
-            classes
-        } else if let Some(imported) = read_imported_once(batch, &mut imported_cache, now_secs)?
-            && let Some(projected) = crate::cache::project_imported_schedule(
-                imported,
-                direct_scope(CacheQuery::ScheduleToday { date: today_date }),
-                now_secs,
-            )?
-            && let CachePayload::Today(classes) = projected.payload
-        {
-            classes
-        } else {
-            Vec::new()
+        let scope = direct_scope(CacheQuery::ScheduleToday {
+            date: today_date.clone(),
+        });
+        let record = match batch.read(&scope, now_secs)? {
+            Some(record) => Some(record),
+            None => match read_imported_once(batch, &mut imported_cache, now_secs)? {
+                Some(imported) => {
+                    crate::cache::project_imported_schedule(imported, scope, now_secs)?
+                }
+                None => None,
+            },
         };
+        let today = record.and_then(|record| {
+            let CachePayload::Today(classes) = record.payload else {
+                return None;
+            };
+            Some(CachedTodaySchedule {
+                classes,
+                date: today_date,
+                fetched_at: record.fetched_at,
+                complete: record.completeness == crate::cache::CacheCompleteness::Complete,
+            })
+        });
         let week_schedule =
             load_active_week_schedule(batch, &mut imported_cache, now, now_secs, term_override)?;
         let masked = load_masked_profile(batch, now_secs)?;
@@ -455,8 +467,11 @@ mod tests {
             .with_ymd_and_hms(2026, 9, 7, 7, 30, 0)
             .unwrap();
         let snap = load_bootstrap_snapshot(&mut repo, None, monday, None).unwrap();
-        assert_eq!(snap.today_schedule.len(), 1);
-        assert_eq!(snap.today_schedule[0].biz_name, "编译原理");
+        assert_eq!(snap.today_schedule.as_ref().unwrap().classes.len(), 1);
+        assert_eq!(
+            snap.today_schedule.as_ref().unwrap().classes[0].biz_name,
+            "编译原理"
+        );
         assert!(snap.week_schedule.is_some());
         assert_eq!(
             snap.week_schedule.unwrap().arranged_list[0].course_name,

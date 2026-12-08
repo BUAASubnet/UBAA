@@ -22,6 +22,14 @@ void main() {
     expect(r.mutationSeq, 12);
     expect(r.batchFinal, isTrue);
 
+    final reconcile = mapBridgeEvent(
+      const BridgeEvent(
+        kind: BridgeEventKind.resourceNeedsRefresh,
+        resource: 'evaluation',
+      ),
+    );
+    expect((reconcile as ResourceNeedsRefreshEvent).resource, 'evaluation');
+
     final l0b = mapBridgeEvent(
       const BridgeEvent(
         kind: BridgeEventKind.requestL0BCredential,
@@ -57,18 +65,59 @@ void main() {
     expect((invalidated as AccountInvalidatedEvent).reason, 'revoked');
   });
 
+  test('空库激活已有失效水位，今日课表仍未读取', () {
+    final snapshot = BridgeBootstrapSnapshot(
+      todaySchedule: null,
+      homeTodos: const [],
+      mutationSeq: BigInt.one,
+      accountEpoch: BigInt.one,
+      agendaChangeFingerprint: BigInt.zero,
+    );
+    expect(mapBootstrapSnapshot(snapshot).todaySchedule, isNull);
+  });
+
+  test('命中当日完整空课表与部分空课表保留各自的观测', () {
+    for (final complete in [false, true]) {
+      final snapshot = BridgeBootstrapSnapshot(
+        todaySchedule: BridgeCachedTodaySchedule(
+          classes: const [],
+          date: '2026-09-21',
+          fetchedAt: 1790000000,
+          complete: complete,
+        ),
+        homeTodos: const [],
+        mutationSeq: BigInt.zero,
+        accountEpoch: BigInt.one,
+        agendaChangeFingerprint: BigInt.zero,
+      );
+      final schedule = mapBootstrapSnapshot(snapshot).todaySchedule!;
+      expect(schedule.isEmpty, complete);
+      expect(schedule.error == null, complete);
+      expect(schedule.evidence!.scopeDate, '2026-09-21');
+      expect(
+        schedule.evidence!.fetchedAt.millisecondsSinceEpoch,
+        1790000000000,
+      );
+    }
+  });
+
   test('mapBootstrapSnapshot 同步投影今日课表、周课表、待办预览与资料', () {
     final fetchedAt = DateTime.utc(2026, 9, 21, 8, 0);
     final snapshot = BridgeBootstrapSnapshot(
       agendaChangeFingerprint: (BigInt.one << 64) - BigInt.one,
-      todaySchedule: const <BridgeTodayClass>[
-        BridgeTodayClass(
-          bizName: '计算机组成',
-          place: 'J3-101',
-          time: '08:00-09:35',
-          shortName: '计组',
-        ),
-      ],
+      todaySchedule: const BridgeCachedTodaySchedule(
+        date: "2026-09-21",
+        fetchedAt: 1790000000,
+        complete: true,
+        classes: <BridgeTodayClass>[
+          BridgeTodayClass(
+            bizName: '计算机组成',
+            place: 'J3-101',
+            time: '08:00-09:35',
+            shortName: '计组',
+          ),
+        ],
+      ),
       homeTodos: const <BridgeHomeTodoPreviewItem>[
         BridgeHomeTodoPreviewItem(
           id: 'todo-1',
@@ -111,7 +160,7 @@ void main() {
   test('_mapHomeTodoPreview 为 SPOC/希冀/评教生成可导航目标，并投影无 outcomeUnknown 的评教结果', () {
     final snapshot = BridgeBootstrapSnapshot(
       agendaChangeFingerprint: BigInt.from(9),
-      todaySchedule: const <BridgeTodayClass>[],
+      todaySchedule: null,
       homeTodos: const <BridgeHomeTodoPreviewItem>[
         BridgeHomeTodoPreviewItem(
           id: 'spoc:assign-9',

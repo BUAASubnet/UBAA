@@ -159,6 +159,12 @@ pub(super) fn assert_shared_write_route_boundary(facade_dir: &std::path::Path) -
         .expect("定位 CommandExecutor 写执行中心");
     assert_eq!(count_sequence(exec_body, &["select_initial_route", "("]), 1);
     assert_eq!(count_sequence(exec_body, &["expected_route"]), 2);
-    assert_eq!(count_sequence(exec_body, &["invalidate", "("]), 1);
+    assert_eq!(
+        count_sequence(exec_body, &["invalidate_after_write", "("]),
+        1
+    );
+    let invalidate =
+        function_body(&executor_tokens, "invalidate_after_write").expect("定位共享写后失效入口");
+    assert_eq!(count_sequence(invalidate, &["invalidate", "("]), 1);
     opt_helpers.len()
 }

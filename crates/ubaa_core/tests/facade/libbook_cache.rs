@@ -434,3 +434,18 @@ async fn 普通图书馆列表区分异常形状与显式空数组() {
     drop(client);
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn 普通读取座位返回其他页时保留此前核实的缓存() {
+    use ubaa_core::facade::CacheQuery;
+    let root = test_root("observed-read");
+    let (client, cache, transport) = setup(&root);
+    client.bind_offline_cache(&cache).unwrap();
+    client.libbook_bookings(1, 20).await.unwrap();
+    let query = CacheQuery::LibBookBookings { page: 1, limit: 20 };
+    let before = client.read_cached_query(query.clone()).unwrap().unwrap();
+    transport.mode.store(2, Ordering::SeqCst);
+    let _ = client.libbook_bookings(1, 20).await;
+    let after = client.read_cached_query(query).unwrap().unwrap();
+    assert_eq!(before.payload, after.payload);
+}

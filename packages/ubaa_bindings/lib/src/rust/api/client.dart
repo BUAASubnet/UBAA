@@ -32,7 +32,7 @@ import 'write/signin.dart';
 import 'write/spoc.dart';
 
 // These functions are ignored because they are not marked as `pub`: `current_client`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `local_cache`, `local_diagnostic`, `local`, `open_inner`, `with_diagnostic`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>>
 abstract class BridgeClient implements RustOpaqueInterface {
@@ -1054,7 +1054,7 @@ abstract class BridgeOpenAccountResult implements RustOpaqueInterface {
 
 /// 启动同步加载的离线基线快照（零网络调用）。
 class BridgeBootstrapSnapshot {
-  final List<BridgeTodayClass> todaySchedule;
+  final BridgeCachedTodaySchedule? todaySchedule;
   final BridgeWeeklySchedule? weekSchedule;
   final List<BridgeHomeTodoPreviewItem> homeTodos;
   final BridgeUserProfile? maskedProfile;
@@ -1065,7 +1065,7 @@ class BridgeBootstrapSnapshot {
   final BigInt accountEpoch;
 
   const BridgeBootstrapSnapshot({
-    required this.todaySchedule,
+    this.todaySchedule,
     this.weekSchedule,
     required this.homeTodos,
     this.maskedProfile,
@@ -1102,6 +1102,35 @@ class BridgeBootstrapSnapshot {
           mutationSeq == other.mutationSeq &&
           agendaChangeFingerprint == other.agendaChangeFingerprint &&
           accountEpoch == other.accountEpoch;
+}
+
+/// 请求日期对应的课表缓存记录。
+class BridgeCachedTodaySchedule {
+  final List<BridgeTodayClass> classes;
+  final String date;
+  final PlatformInt64 fetchedAt;
+  final bool complete;
+
+  const BridgeCachedTodaySchedule({
+    required this.classes,
+    required this.date,
+    required this.fetchedAt,
+    required this.complete,
+  });
+
+  @override
+  int get hashCode =>
+      classes.hashCode ^ date.hashCode ^ fetchedAt.hashCode ^ complete.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeCachedTodaySchedule &&
+          runtimeType == other.runtimeType &&
+          classes == other.classes &&
+          date == other.date &&
+          fetchedAt == other.fetchedAt &&
+          complete == other.complete;
 }
 
 /// 当前连接路线。
@@ -1252,6 +1281,7 @@ class BridgeEvent {
 /// Core/Bridge 单向推送事件类型。
 enum BridgeEventKind {
   resourceUpdated,
+  resourceNeedsRefresh,
   requestL0BCredential,
   authNeedsInteraction,
   sessionChanged,

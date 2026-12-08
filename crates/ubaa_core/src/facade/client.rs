@@ -295,15 +295,10 @@ impl UbaaClient {
     /// 记录当前绑定账号的用户名，供冷启动 L0b 重认证、原生会话校验与业务会话缓存恢复使用。
     pub fn remember_account_username(&self, username: &str) {
         self.auth_tree.remember_username(Some(username));
-        self.direct_state.seed_account_name_if_missing(username);
-        self.webvpn_state.seed_account_name_if_missing(username);
-        if self
-            .shared_account_guard()
-            .as_ref()
-            .is_none_or(super::SharedAccountGuard::retains_session)
-        {
-            self.direct_state.hydrate_business_sessions(username);
-            self.webvpn_state.hydrate_business_sessions(username);
+        for state in [&self.direct_state, &self.webvpn_state] {
+            if state.verified_owner_matches(username) == Some(true) {
+                self.hydrate_verified_route(state);
+            }
         }
     }
 

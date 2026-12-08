@@ -210,8 +210,20 @@ async fn open_account_loads_bootstrap_snapshot_and_rejects_bad_keys() {
     )
     .unwrap();
     assert_eq!(opened.snapshot.mutation_seq, seq);
-    assert_eq!(opened.snapshot.today_schedule.len(), 1);
-    assert_eq!(opened.snapshot.today_schedule[0].biz_name, "高等数学");
+    assert_eq!(
+        opened
+            .snapshot
+            .today_schedule
+            .as_ref()
+            .unwrap()
+            .classes
+            .len(),
+        1
+    );
+    assert_eq!(
+        opened.snapshot.today_schedule.as_ref().unwrap().classes[0].biz_name,
+        "高等数学"
+    );
     assert!(opened.snapshot.home_todos.iter().any(|item| {
         item.title == "提交实验报告" && item.source == BridgeHomeTodoSource::User
     }));

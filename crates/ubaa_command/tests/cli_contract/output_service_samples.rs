@@ -318,6 +318,7 @@ fn evaluation_samples() -> [RoutedSample; 3] {
             "all",
             &["/data/courses"],
             EvaluationCoursesResponse {
+                failed_scopes: Vec::new(),
                 courses: vec![course.clone()],
                 progress: EvaluationProgress {
                     total_courses: 1,
