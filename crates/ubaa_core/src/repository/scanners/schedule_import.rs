@@ -22,6 +22,7 @@ pub(crate) async fn run_schedule_import_scan(
     now_secs: i64,
 ) -> Result<CachedSemesterSchedule> {
     if fence.is_none() {
+        crate::features::require_session(runtime)?;
         return Err(super::session::import_error(CacheError::Unavailable));
     }
     let route_fence = ScanFence::new(runtime, fence);

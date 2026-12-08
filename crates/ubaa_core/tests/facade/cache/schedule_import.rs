@@ -181,6 +181,48 @@ fn imported(mode: ConnectionMode) -> CacheScope {
     }
 }
 
+#[tokio::test]
+async fn 缺少账号仓库时优先报告缺会话且不发送请求() {
+    for (mode, policy) in [
+        (ConnectionMode::Direct, "direct"),
+        (ConnectionMode::WebVpn, "webvpn"),
+    ] {
+        let root = crate::test_tmp::test_temp_dir("schedule-import-without-cache").unwrap();
+        for (signed_in, expected) in [
+            (false, ErrorCode::AuthenticationRequired),
+            (true, ErrorCode::InternalError),
+        ] {
+            let store = FileSessionStore::new(&root).unwrap();
+            if signed_in {
+                store
+                    .save(&SessionSnapshot {
+                        mode,
+                        cookies: Vec::new(),
+                        authenticated_at: 1000,
+                        last_activity: 1001,
+                    })
+                    .unwrap();
+            }
+            let requests = Arc::new(AtomicUsize::new(0));
+            let config = RouteConfig::parse(&format!("[route]\ndefault=\"{policy}\"\n")).unwrap();
+            let client = UbaaClient::with_routing(
+                CountingTransport(Arc::clone(&requests)),
+                CountingTransport(Arc::clone(&requests)),
+                store,
+                config,
+                NeverProbe,
+            )
+            .unwrap();
+            let error = client
+                .scan_schedule_import("2025-2026-1")
+                .await
+                .unwrap_err();
+            assert_eq!(error.error.code, expected, "{mode:?}, {signed_in}");
+            assert_eq!(requests.load(Ordering::SeqCst), 0);
+        }
+    }
+}
+
 #[test]
 fn 两路线逐元数据和单周返回_全部完成后才发布() {
     let runtime = tokio::runtime::Builder::new_current_thread()
