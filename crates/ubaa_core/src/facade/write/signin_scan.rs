@@ -29,6 +29,7 @@ impl UbaaClient {
     /// # Errors
     /// 路线不可用、未认证或原生签名材料获取失败时返回错误。
     pub async fn prepare_signin_scan(&self) -> RoutedResult<PreparedSigninScan> {
+        let route_generation = self.route_generation.load(Ordering::Acquire);
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Signin))
             .await?;
@@ -44,7 +45,7 @@ impl UbaaClient {
             material,
             resolution,
             authentication_generation,
-            route_generation: self.route_generation.load(Ordering::Acquire),
+            route_generation,
             account: self.shared_account_guard(),
         };
         Ok(Routed {
@@ -84,7 +85,9 @@ impl UbaaClient {
             resolution: Some(resolution),
         })?;
         self.execute_prepared_write(resolution, async move |runtime| {
-            if runtime.authentication_generation() != prepared.authentication_generation {
+            if self.route_generation.load(Ordering::Acquire) != prepared.route_generation
+                || runtime.authentication_generation() != prepared.authentication_generation
+            {
                 return Err(invalid().error);
             }
             let result = signin::commit_scan_signin(runtime, prepared.material, &qr).await;

@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{
     Arc, RwLock,
-    atomic::{AtomicBool, AtomicU64},
+    atomic::{AtomicBool, AtomicU64, Ordering},
 };
 #[cfg(feature = "test-contract")]
 use std::time::Duration;
@@ -148,8 +148,9 @@ impl UbaaClient {
         self.routing.probe_in_background();
     }
 
-    /// 显式重置全部网络路由状态并立即重新探测校园网关。
+    /// 撤销依赖原路由的准备结果，重置路由状态并立即重新探测校园网关。
     pub async fn reset_network_routing(&self) -> NetworkState {
+        self.route_generation.fetch_add(1, Ordering::AcqRel);
         self.transport_hub.reset_connections();
         self.auth_tree.clear_transient_l0_cooldown();
         self.routing.reset().await

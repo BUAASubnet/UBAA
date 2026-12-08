@@ -20,7 +20,7 @@ Core `RoutingEngine` 负责纯 `Auto` 软路由决策、校园网网关探测、
   1. **零字节建连失败**：`direct_fast_http` 1.5s TCP Connect Timeout、`ECONNREFUSED` 或 DNS 失败（请求负载字节尚未写出）；或
   2. **明确的 69 字节校园网拦截页**（`Direct` 2xx、`body.len() <= 1024` 且去空白等于 `<html><body><h1>请在校园网环境下访问</h1></body></html>`）。
   TCP 负载字节已写出后的读取超时**严禁**切换路线重发。成功回退 WebVPN 后将 `(domain, now + 900s)` 写入纯内存 `DomainRoutes`；15 分钟后自动过期。
-- **网络变化与手动重置。** `on_network_changed` 仅调用 `TransportHub::reset_connections()` 销毁底层连接池并发起 500ms 后台网关探测更新 `RouteHint`（探测为 `Campus` 时立即设为 `PreferDirect` 并清空 `DomainRoutes`；`OffCampus` 时设为 `PreferWebVpn`），**绝不取消健康在途请求**。用户主动下拉刷新（`userRefreshing`）若探明校园网可达即刻清空 `DomainRoutes`；诊断排障入口 `reset_network_routing()` 重置连接池、清空 `DomainRoutes`、失效探测缓存并重新探测网关。
+- **网络变化与手动重置。** `on_network_changed` 更新连接池并发起 500ms 后台网关探测，保留健康的在途请求和准备结果。探测为 `Campus` 时切到 `PreferDirect` 并清空 `DomainRoutes`，探测为 `OffCampus` 时切到 `PreferWebVpn`。用户主动下拉刷新探明校园网可达时也清空 `DomainRoutes`。诊断排障入口 `reset_network_routing()` 推进路由代次，重置连接池、清空 `DomainRoutes`、失效探测缓存并重新探测网关。绑定旧路由代次的扫码准备、门锁租约、云盘确认及日程同步确认需要重新取得。
 - **写入路线边界。** 非 `DIRECT_ONLY` 写操作仅在 `CommandExecutor` 命令入口级遇到上述零字节建连失败或 69 字节拦截页时整条命令切至 WebVPN 重建执行（含重新获取会话绑定 Token）；严禁在裸 HTTP 层改写已绑定会话 Token 的 POST URL；POST 进入传输层后固定 `retry::never()`，绝不跨路重发。业务缓存按查询内容键存储，不含 `route`。
 
 ## 错误语义

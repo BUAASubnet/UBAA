@@ -81,6 +81,40 @@ async fn 准备后切换路线或退出账号均不得提交() {
 }
 
 #[tokio::test]
+async fn 显式重置路由撤销扫码准备而普通换网通知保留准备() {
+    for reset in [false, true] {
+        let case = Case::new(
+            ConnectionMode::Direct,
+            true,
+            [],
+            Submit::Business(r#"{"STATUS":0}"#),
+        )
+        .await;
+        let client = case.client;
+        let prepared = client.prepare_signin_scan().await.unwrap().data;
+        if reset {
+            client.reset_network_routing().await;
+            let error = client.commit_signin_scan(prepared, QR).await.unwrap_err();
+            assert_eq!(error.error.code, ErrorCode::InvalidInput);
+        } else {
+            client.on_network_changed();
+            assert!(
+                client
+                    .commit_signin_scan(prepared, QR)
+                    .await
+                    .unwrap()
+                    .data
+                    .success
+            );
+        }
+        assert_eq!(
+            case.state.lock().unwrap().events.contains(&"submit"),
+            !reset
+        );
+    }
+}
+
+#[tokio::test]
 async fn 两条路线使用原生授权和业务会话签名提交() {
     for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
         let case = Case::new(route, true, [], Submit::Business(r#"{"STATUS":"success"}"#)).await;
