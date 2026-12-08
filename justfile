@@ -98,6 +98,7 @@ check-strict:
 
 # 文档、脚本与工作流使用独立轻检查，不编译 Rust 或原生宿主。
 script-check scope="all":
+    @if [ "{{scope}}" != all ] && [ "{{scope}}" != scoped ]; then echo "script-check 只接受位置参数 all 或 scoped（收到: {{scope}}）" >&2; exit 2; fi
     just shell-check-strict
     just _script-contracts
     if [ "{{scope}}" = all ]; then just _script-specialized; fi
@@ -276,7 +277,7 @@ cargokit-test:
 flutter-dependencies:
     bash ./scripts/check/flutter-workspace.sh dependencies
 
-# 普通测试快速入口，例如 just flutter-test ubaa_app test/features/grades。
+# 普通测试快速入口，例如 just flutter-test ubaa_host test/features/grades。
 [positional-arguments]
 flutter-test *args:
     @python3 scripts/lib/recipe.py flutter-test "$@"

@@ -37,7 +37,7 @@ const references = Object.fromEntries(
 );
 
 await mkdir(output, { recursive: true });
-// 将格式和比较函数打包进静态模块；Worker 无需加载 Ajv 编译器。
+// 将格式和比较函数打包进静态模块；服务端无需加载 Ajv 编译器。
 await build({
   stdin: {
     contents: standalone(ajv, references),

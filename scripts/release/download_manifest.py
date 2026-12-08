@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""读取 R2 上指定构建的公开清单，校验后原样写入文档站下载页数据。"""
+"""读取下载服务器上指定构建的公开清单，校验后原样写入文档站下载页数据。"""
 import importlib.util
 import json
 from pathlib import Path

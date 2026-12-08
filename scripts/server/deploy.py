@@ -66,14 +66,18 @@ def content(incoming):
     if previous is not None and (STATE / 'published.json').exists():
         incoming['channels']['github'] = json.loads(previous)['channels']['github']
     write_content(incoming)
-    run('systemctl', 'restart', 'ubaa-app.service')
-    if not healthy():
+    try:
+        run('systemctl', 'restart', 'ubaa-app.service')
+        restarted = healthy()
+    except subprocess.CalledProcessError:
+        restarted = False
+    if not restarted:
         if previous is None:
             path.unlink(missing_ok=True)
         else:
             path.write_text(previous)
         run('systemctl', 'restart', 'ubaa-app.service')
-        raise RuntimeError('内容发布后健康检查失败，已恢复原内容')
+        raise RuntimeError('内容发布后重启或健康检查失败，已恢复原内容')
 
 
 def download(url, destination):
@@ -142,14 +146,18 @@ def application(folder, identifier):
     if initialized:
         write_content(json.loads((destination / 'content.json').read_text()))
     point(link, destination)
-    run('systemctl', 'restart', 'ubaa-app.service')
-    if not healthy():
+    try:
+        run('systemctl', 'restart', 'ubaa-app.service')
+        restarted = healthy()
+    except subprocess.CalledProcessError:
+        restarted = False
+    if not restarted:
         if initialized:
             content_path.unlink(missing_ok=True)
         if previous:
             point(link, previous)
             run('systemctl', 'restart', 'ubaa-app.service')
-        raise RuntimeError('新服务健康检查失败，已恢复原应用版本')
+        raise RuntimeError('新服务重启或健康检查失败，已恢复原应用版本')
 
 
 def docs(folder, identifier):

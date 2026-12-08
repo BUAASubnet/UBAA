@@ -2,7 +2,7 @@ import { env, exports } from "./runtime";
 import { RateLimit } from "../src/environment";
 import { expect, it } from "vitest";
 
-it("Worker 对未知路径返回空的 404", async () => {
+it("应用服务对未知路径返回空的 404", async () => {
   const response = await exports.default.fetch(
     "https://app-service.invalid/unknown",
   );
@@ -10,7 +10,7 @@ it("Worker 对未知路径返回空的 404", async () => {
   expect(await response.text()).toBe("");
 });
 
-it("测试运行时提供本地 D1、KV 和合成密钥", async () => {
+it("测试运行时提供本地数据库、配置存储和合成密钥", async () => {
   const result = await env.DB.prepare("SELECT 1 AS value").first("value");
   expect(result).toBe(1);
 
@@ -19,7 +19,7 @@ it("测试运行时提供本地 D1、KV 和合成密钥", async () => {
   expect(typeof env.USER_KEY_SECRET).toBe("string");
 });
 
-it("启动配置提供可用的原生限流绑定", async () => {
+it("启动配置提供可用的限流器", async () => {
   expect(await env.BOOTSTRAP_LIMIT.limit({ key: crypto.randomUUID() })).toEqual(
     {
       success: true,

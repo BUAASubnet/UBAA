@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 from pathlib import Path
+import subprocess
 import tarfile
 import tempfile
 import unittest
@@ -117,6 +118,43 @@ class DeployTest(unittest.TestCase):
         with patch.object(deploy, 'healthy', return_value=False), self.assertRaises(RuntimeError):
             deploy.content(self.content())
         self.assertEqual(self.live(), previous)
+
+    def test_内容发布首次重启失败时恢复原内容(self):
+        previous = self.content(app_store={'latest_version': '2.0.2'})
+        deploy.atomic_json(deploy.STATE / 'content.json', previous)
+        restarts = []
+
+        def run_side_effect(*args, **kwargs):
+            if args == ('systemctl', 'restart', 'ubaa-app.service'):
+                restarts.append(args)
+                if len(restarts) == 1:
+                    raise subprocess.CalledProcessError(1, args)
+
+        self.run.side_effect = run_side_effect
+        with self.assertRaises(RuntimeError):
+            deploy.content(self.content(app_store={'latest_version': '2.0.3'}))
+        self.assertEqual(self.live(), previous)
+        self.assertEqual(len(restarts), 2)
+
+    def test_应用部署首次重启失败时恢复原应用指针(self):
+        previous_dir = deploy.ROOT / 'app_service/prev'
+        previous_dir.mkdir(parents=True)
+        link = deploy.ROOT / 'app_service/current'
+        deploy.point(link, previous_dir)
+        restarts = []
+
+        def run_side_effect(*args, **kwargs):
+            if args == ('systemctl', 'restart', 'ubaa-app.service'):
+                restarts.append(args)
+                if len(restarts) == 1:
+                    raise subprocess.CalledProcessError(1, args)
+
+        self.run.side_effect = run_side_effect
+        with self.assertRaises(RuntimeError):
+            deploy.application(self.package(self.content()), 'next')
+        self.assertEqual(link.resolve(), previous_dir.resolve())
+        self.assertFalse((deploy.STATE / 'content.json').exists())
+        self.assertEqual(len(restarts), 2)
 
     def test_内容发布拒绝不完整的结构且不改写线上内容(self):
         previous = self.content()

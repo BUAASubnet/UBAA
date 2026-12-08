@@ -162,7 +162,7 @@ jobs:
         with:
           rust: false
       - *setup_node
-      - name: 检查 Worker 与发布内容
+      - name: 检查应用服务与发布内容
         env:
           UBAA_TEST_TMP: ${{ runner.temp }}/ubaa_test_tmp
         run: |-

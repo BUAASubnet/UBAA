@@ -75,7 +75,7 @@ jobs:
             dist/app_service/bhpan-publish
           retention-days: 3
   app-service-deploy:
-    name: 部署应用服务并发布内容
+    name: 部署应用服务
     needs:
       - check
     if: success() && github.event_name == 'push' && github.event.deleted == false && github.repository == 'BUAASubnet/UBAA' && github.ref_name == 'main' || success() && github.event_name == 'workflow_dispatch' && github.repository == 'BUAASubnet/UBAA' && github.ref_name == 'main'
