@@ -46,7 +46,6 @@ void main() {
       );
       await pumpRecoveryUntil(tester, () => client.fetchedCoreSlots.isNotEmpty);
       expect(find.byType(UbaaMainShell), findsOneWidget);
-      final initialReads = client.fetchedCoreSlots.length;
 
       events.add(false);
       await pumpRecoveryUntil(
@@ -59,19 +58,21 @@ void main() {
             .offline,
       );
 
+      final readsBeforeRecovery = client.fetchedCoreSlots.length;
       failNetwork = false;
       events.add(true);
       await pumpRecoveryUntil(
         tester,
         () =>
             client.networkChangedCalls.contains(true) &&
-            client.fetchedCoreSlots.length > initialReads &&
+            client.fetchedCoreSlots.length > readsBeforeRecovery &&
             !tester
                 .widget<UbaaMainShell>(find.byType(UbaaMainShell))
                 .home
                 .homeStateListenable!
                 .value
                 .offline,
+        settle: false,
       );
       expect(client.networkChangedCalls, contains(true));
       expect(find.byType(UbaaMainShell), findsOneWidget);
