@@ -1,17 +1,21 @@
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:integration_test/integration_test.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/recovery.dart' show MemoryMaterials;
 
+import '../../support/rust_library.dart';
+
 const _indexKey = 'ubaa.material.v2.account-index.v1';
 
 void main() {
-  test('退出中断后启动对账，仍存活的 Core 句柄拒绝旧代次', () async {
-    await RustLib.init();
-    final evidence = Directory(Platform.environment['UBAA_UI_EVIDENCE_DIR']!);
-    final root = await evidence.createTemp('material-native-');
+  IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('退出中断后启动对账，仍存活的 Core 句柄拒绝旧代次', (tester) async {
+    await initializeRustLibrary();
+    final root = await Directory.systemTemp.createTemp('ubaa-material-');
     addTearDown(() => root.delete(recursive: true));
     final directory = Directory('${root.path}/materials');
     final transport = _InterruptBeforeRevocation();
