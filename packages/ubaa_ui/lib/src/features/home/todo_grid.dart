@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
+import '../../theme.dart';
 
 /// 向子卡片传递是否需要等高拉伸（仅多列网格需要，单列可跳过固有高度测量）。
 class HomeTodoGridScope extends InheritedWidget {
@@ -168,4 +169,45 @@ class _RenderTodoGrid extends RenderBox
   @override
   bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
       defaultHitTestChildren(result, position: position);
+}
+
+/// 首页待办底部的就地展开/收起按钮，与待办卡片保持同一圆角与描边风格。
+class HomeTodoExpandButton extends StatelessWidget {
+  const HomeTodoExpandButton({
+    super.key,
+    required this.expanded,
+    required this.hiddenCount,
+    required this.onPressed,
+  });
+
+  final bool expanded;
+  final int hiddenCount;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return SizedBox(
+      width: double.infinity,
+      child: TextButton.icon(
+        style: TextButton.styleFrom(
+          backgroundColor: scheme.surfaceContainerLow,
+          side: BorderSide(
+            color: scheme.outlineVariant.withValues(alpha: 0.65),
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(UbaaTheme.controlRadius),
+          ),
+          minimumSize: const Size(0, 42),
+        ),
+        onPressed: onPressed,
+        iconAlignment: IconAlignment.end,
+        icon: Icon(
+          expanded ? Icons.keyboard_arrow_up : Icons.keyboard_arrow_down,
+          size: 18,
+        ),
+        label: Text(expanded ? '收起' : '展开其余 $hiddenCount 项'),
+      ),
+    );
+  }
 }

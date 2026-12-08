@@ -300,7 +300,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(
       find
-          .descendant(of: find.byType(AgendaView), matching: find.text('日程'))
+          .descendant(
+            of: find.byType(AgendaView),
+            matching: find.byKey(const ValueKey('agenda-range-picker')),
+          )
           .hitTestable(),
       findsOneWidget,
     );

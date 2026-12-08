@@ -48,7 +48,10 @@ class UiSectionHeader extends StatelessWidget {
     final theme = Theme.of(context);
     Widget heading = Text(
       title,
-      style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w500),
+      style: theme.textTheme.titleMedium?.copyWith(
+        fontSize: 18,
+        fontWeight: FontWeight.w600,
+      ),
     );
     if (onTitleTap case final onTap?) {
       heading = Tooltip(

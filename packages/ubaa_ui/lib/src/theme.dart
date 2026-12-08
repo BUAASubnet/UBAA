@@ -86,6 +86,10 @@ class UbaaTheme {
   static const double pageMaxWidth = 1040;
   static const double cardRadius = 16;
   static const double controlRadius = 12;
+  static const double appBarHeightCompact = 56;
+  static const double appBarHeightWide = 60;
+  static double appBarHeight(bool wide) =>
+      wide ? appBarHeightWide : appBarHeightCompact;
 
   static BorderRadius groupedRowRadius({
     required bool first,
@@ -305,19 +309,7 @@ class UbaaTheme {
           foregroundColor: colors.onPrimaryContainer,
         ),
       ),
-      appBarTheme: AppBarTheme(
-        backgroundColor: colors.surface,
-        centerTitle: false,
-        elevation: 0,
-        scrolledUnderElevation: 0,
-        surfaceTintColor: Colors.transparent,
-        titleTextStyle: TextStyle(
-          fontFamily: debugFontFamily,
-          color: colors.onSurface,
-          fontSize: 26,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
+      appBarTheme: _appBarTheme(colors),
       inputDecorationTheme: InputDecorationTheme(
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(controlRadius),
@@ -353,6 +345,21 @@ class UbaaTheme {
       segmentedButtonTheme: _segmentedTheme(controlShape, colors),
     );
   }
+
+  static AppBarTheme _appBarTheme(ColorScheme colors) => AppBarTheme(
+    backgroundColor: colors.surface,
+    centerTitle: false,
+    elevation: 0,
+    scrolledUnderElevation: 0,
+    surfaceTintColor: Colors.transparent,
+    toolbarHeight: appBarHeightCompact,
+    titleTextStyle: TextStyle(
+      fontFamily: debugFontFamily,
+      color: colors.onSurface,
+      fontSize: 20,
+      fontWeight: FontWeight.w600,
+    ),
+  );
 
   static NavigationBarThemeData _navigationBarTheme(ColorScheme colors) =>
       NavigationBarThemeData(

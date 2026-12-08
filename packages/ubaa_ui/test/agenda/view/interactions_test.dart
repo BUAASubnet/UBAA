@@ -99,6 +99,10 @@ void main() {
       await tester.drag(scroll, const Offset(0, -700));
       await tester.pumpAndSettle();
       expect(
+        find.byKey(const ValueKey<String>('agenda-header-scrolled-divider')),
+        findsOneWidget,
+      );
+      expect(
         tester.state<ScrollableState>(scrollable).position.pixels,
         greaterThan(0),
       );
@@ -107,6 +111,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.state<ScrollableState>(scrollable).position.pixels, 0);
+      expect(
+        find.byKey(const ValueKey<String>('agenda-header-scrolled-divider')),
+        findsNothing,
+      );
       expect(find.text('$day日日程').hitTestable(), findsOneWidget);
     }
   });

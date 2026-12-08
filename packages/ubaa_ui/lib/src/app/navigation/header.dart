@@ -65,19 +65,12 @@ AppBar uiShellHeader(
   final onCompleteLogin = spec.onCompleteLogin;
   return AppBar(
     centerTitle: false,
-    toolbarHeight: wide ? 72 : 64,
-    // 分类根页用大标题；进入功能、详情等下一级后标题小一号，层级更清楚，
-    // 也给右上角的校区切换与更新状态留出空间。
-    titleTextStyle: atRoot
-        ? null
-        : Theme.of(context).appBarTheme.titleTextStyle?.copyWith(fontSize: 20),
+    toolbarHeight: UbaaTheme.appBarHeight(wide),
     automaticallyImplyLeading: false,
-    // 下一级页面的标题紧跟返回箭头。
+    // 根页标题与内容区左边界对齐，二级页标题紧跟返回箭头。
     titleSpacing: !atRoot
         ? 4
-        : wide
-        ? UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width)
-        : null,
+        : UbaaTheme.pagePadding(MediaQuery.sizeOf(context).width),
     title: ValueListenableBuilder<(FeatureSnapshot, String)?>(
       valueListenable: visiblePage,
       builder: (context, page, _) => Text(

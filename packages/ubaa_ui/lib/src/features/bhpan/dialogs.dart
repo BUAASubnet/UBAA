@@ -373,6 +373,7 @@ class _DestinationState extends State<_Destination> {
             onPressed: () => Navigator.of(context).maybePop(),
             icon: const Icon(Icons.close),
           ),
+          titleSpacing: 4,
           title: Text(
             widget.title,
             maxLines: 1,

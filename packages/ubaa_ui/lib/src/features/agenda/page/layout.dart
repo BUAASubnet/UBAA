@@ -65,7 +65,7 @@ class AgendaPageLayout extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         header,
-                        Expanded(child: content),
+                        Expanded(child: _AgendaScrolledContent(child: content)),
                       ],
                     ),
                   ),
@@ -90,4 +90,56 @@ class AgendaPageLayout extends StatelessWidget {
       ),
     ],
   );
+}
+
+/// 日程正文向下滚动时在头部与内容交界处显示 1px 发丝分隔线，与主壳顶栏一致。
+class _AgendaScrolledContent extends StatefulWidget {
+  const _AgendaScrolledContent({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_AgendaScrolledContent> createState() => _AgendaScrolledContentState();
+}
+
+class _AgendaScrolledContentState extends State<_AgendaScrolledContent> {
+  bool _scrolled = false;
+
+  bool _onScroll(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical || notification.depth != 0) {
+      return false;
+    }
+    final next = notification.metrics.pixels > 0.5;
+    if (next != _scrolled) setState(() => _scrolled = next);
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) =>
+      NotificationListener<ScrollNotification>(
+        onNotification: _onScroll,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            widget.child,
+            if (_scrolled)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: SizedBox(
+                  height: 1,
+                  child: ColoredBox(
+                    key: const ValueKey<String>(
+                      'agenda-header-scrolled-divider',
+                    ),
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.outlineVariant.withValues(alpha: 0.65),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
 }
