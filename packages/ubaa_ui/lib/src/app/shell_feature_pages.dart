@@ -36,7 +36,8 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
                 ? Future<void>.value()
                 : widget.reads.onFeatureQuery!(feature, query),
       pageBuilder: (page) => PullToRefresh(
-        onRefresh: () => _pull(() => _refreshFeature(feature)),
+        onRefresh: () =>
+            _pull(() => _refreshFeature(feature, currentQueryOnly: true)),
         enabled:
             _openedFeature == feature &&
             page.isCurrent &&

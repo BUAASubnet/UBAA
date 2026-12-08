@@ -544,26 +544,29 @@ extension UbaaShellNavigation on _UbaaMainShellState {
     (save) => _joinRefresh('agenda-semester', save),
   );
 
-  Future<void> _refreshFeature(FeatureId feature) =>
-      _joinRefresh(feature, () async {
-        final page = _readPageKeys[feature]?.currentState;
-        if (feature == FeatureId.cgyy &&
-            page?.currentFrame.query?.view == FeatureQueryView.cgyyLockCode) {
-          _refreshLockDisplay();
-        } else if (feature == FeatureId.schedule &&
-            widget.details.scheduleAccess.onSave != null &&
-            (page?.currentFrame.query?.term?.trim().isNotEmpty ?? false) &&
-            widget
-                    .details
-                    .scheduleAccess
-                    .imports[page!.currentFrame.query!.term!]
-                    ?.status ==
-                ScheduleImportStatus.saved) {
-          await widget.details.scheduleAccess.onSave!(
-            page.currentFrame.query!.term!,
-          );
-        } else {
-          await page?.refreshCurrent();
-        }
-      });
+  Future<void> _refreshFeature(
+    FeatureId feature, {
+    bool currentQueryOnly = false,
+  }) => _joinRefresh(feature, () async {
+    final page = _readPageKeys[feature]?.currentState;
+    if (feature == FeatureId.cgyy &&
+        page?.currentFrame.query?.view == FeatureQueryView.cgyyLockCode) {
+      _refreshLockDisplay();
+    } else if (feature == FeatureId.schedule &&
+        !currentQueryOnly &&
+        widget.details.scheduleAccess.onSave != null &&
+        (page?.currentFrame.query?.term?.trim().isNotEmpty ?? false) &&
+        widget
+                .details
+                .scheduleAccess
+                .imports[page!.currentFrame.query!.term!]
+                ?.status ==
+            ScheduleImportStatus.saved) {
+      await widget.details.scheduleAccess.onSave!(
+        page.currentFrame.query!.term!,
+      );
+    } else {
+      await page?.refreshCurrent();
+    }
+  });
 }

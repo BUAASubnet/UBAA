@@ -30,7 +30,19 @@ Future<void> mount(
       initialDestination: UiDestination.study,
     ),
   );
-  await tester.pumpAndSettle();
+  if (backend.weekGate != null) {
+    // 周次请求仍被挂起时，学习页的课程加载动画会持续出帧。
+    await tester.pump();
+    expect(
+      find.descendant(
+        of: find.byKey(const PageStorageKey('course-hub-landing')),
+        matching: find.byType(LinearProgressIndicator),
+      ),
+      findsOneWidget,
+    );
+  } else {
+    await tester.pumpAndSettle();
+  }
   await tester.tap(find.byKey(const ValueKey('course-hub-quick-schedule')));
   if (backend.weekGate != null) {
     await tester.pump();
@@ -55,6 +67,11 @@ void main() {
     await mount(tester, backend);
     final selected = backend.scheduleReads.last;
     final before = backend.scheduleReads.length;
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    expect(
+      shell.details.scheduleAccess.imports[selected.term]?.status,
+      ScheduleImportStatus.saved,
+    );
     await tester.dragFrom(const Offset(190, 300), const Offset(0, 330));
     await tester.pumpAndSettle();
     expect(backend.scheduleReads.length, before + 1);
