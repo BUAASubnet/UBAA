@@ -73,7 +73,9 @@ fn evaluation_cache_only_requests_readback_for_batch_with_possible_changes() {
                     readbacks += 1;
                 }
                 CoreEvent::ResourceUpdated { resource, .. } => panic!("意外缓存更新：{resource}"),
-                _ => {}
+                CoreEvent::RequestL0bCredential { .. }
+                | CoreEvent::AuthNeedsInteraction { .. }
+                | CoreEvent::SessionChanged { .. } => {}
             }
         }
         assert_eq!(readbacks, usize::from(should_reconcile));

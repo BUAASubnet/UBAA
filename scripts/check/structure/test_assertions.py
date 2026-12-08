@@ -22,16 +22,21 @@ MIRRORS = [
 POLARITY = {name: (positive, side) for positive, negative in MIRRORS
             for side, name in enumerate((positive, negative))}
 ASSERTION = re.compile(r'(?m)^\s*(assert(?:_eq|_ne)?!|expect)\s*\(([^;]*?)\)\s*;')
+NODE_ASSERTION = re.compile(r'(?<![\w.])assert(?:\.\w+)?\s*\(')
 ASSERTION_CALLS = {
-    '.dart': re.compile(r'\bexpect\s*\('),
+    '.dart': re.compile(r'\bexpect(?:Later)?\s*\('),
     '.rs': re.compile(r'\bassert(?:_eq|_ne)?\s*!\s*\('),
+    '.swift': re.compile(r'\b(?:XCTAssert\w*|XCTFail)\s*\('),
+    **{suffix: NODE_ASSERTION for suffix in ('.js', '.mjs', '.cjs', '.ts')},
 }
 MATCHER = re.compile(r'(?s)(.+),\s*(' + '|'.join(POLARITY) + r')\s*(?:,\s*(?:reason:.*)?)?')
 COVERAGE = re.compile(r'^覆盖由哪里保留[：:][ \t]*\S.*$', re.M)
 COVERAGE_SUPPLEMENT = re.compile(r'^覆盖由哪里保留（([0-9a-f]{40})）[：:][ \t]*\S.*$', re.M)
 RUST_CASE = re.compile(r'(?m)^[ \t]*((?:#\[[^\n]*\]\s*)+)(?:async\s+)?fn\s+(\w+)')
 RUST_TEST = re.compile(r'#\[\s*(?:\w+::)*test\b')
-RUST_SKIP = re.compile(r'#\[\s*(?:ignore\b|cfg_attr\(\s*test\s*,\s*ignore\b)')
+RUST_SKIP = re.compile(r'#\[\s*ignore\b')
+RUST_CONDITIONAL_ATTR = re.compile(r'#\[\s*cfg_attr\s*\(')
+RUST_CONDITIONAL_SKIP = re.compile(r',\s*ignore\b')
 SWIFT_CASE = re.compile(r'(?m)^[ \t]*func\s+(test\w+)\s*\(')
 NAMED_CASE = re.compile(r"""(?mx)^[ \t]*(testWidgets|test|it|group|describe)(\.skip)?\s*\(\s*
                            (['"\x60])((?:\\.|(?!\3)[^\n])*)\3""")
@@ -63,6 +68,7 @@ def test_path(path):
     return file.suffix in {'.rs', '.dart', '.py', '.js', '.mjs', '.cjs', '.ts', '.swift'} and (
         bool({'test', 'tests', 'integration_test', 'test_ux'}.intersection(parts[:-1]))
         or re.search(r'(?:^|[_.])(?:test|tests|spec)$', file.stem) is not None
+        or (file.suffix == '.swift' and any(part.endswith('Tests') for part in parts[:-1]))
     )
 
 
@@ -80,6 +86,20 @@ def delimiters(code):
         elif stack:
             ends[stack.pop()] = match.start()
     return ends
+
+
+def rust_skip_kind(attrs):
+    if RUST_SKIP.search(attrs):
+        return 'unconditional'
+    ends = delimiters(attrs)
+    for attribute in RUST_CONDITIONAL_ATTR.finditer(attrs):
+        opening = attribute.end() - 1
+        index = opening + 1
+        while index < ends.get(opening, opening):
+            if RUST_CONDITIONAL_SKIP.match(attrs, index):
+                return 'conditional'
+            index = ends.get(index, index) + 1
+    return 'none'
 
 
 def python_cases(source):
@@ -140,7 +160,7 @@ def cases(path, source):
             attrs, name = match.groups()
             if not RUST_TEST.search(attrs):
                 continue
-            skipped = 'unconditional' if RUST_SKIP.search(attrs) else 'none'
+            skipped = rust_skip_kind(attrs)
         else:
             name, skipped = match[1], 'none'
         opening = code.find('{', match.end())
@@ -221,6 +241,12 @@ def case_map(path, source):
 
 def assertion_count(path, source):
     suffix = Path(path).suffix
+    if suffix == '.py':
+        return sum(isinstance(node, ast.Assert) or (
+            isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and isinstance(node.func.value, ast.Name) and node.func.value.id in {'self', 'cls'}
+            and node.func.attr.startswith('assert')
+        ) for node in ast.walk(ast.parse(source)))
     pattern = ASSERTION_CALLS.get(suffix)
     return len(pattern.findall(masked(source, suffix))) if pattern else 0
 
@@ -237,7 +263,7 @@ def findings(root, before, after):
         current = git(root, 'show', f'{after}:{path}').decode() if status != 'D' else ''
         old.update(case_map(path, previous))
         new.update(case_map(path, current))
-        if status == 'M':
+        if status in {'M', 'D'}:
             losses[path] = assertion_count(path, previous) - assertion_count(path, current)
 
     def body_key(identity, case):

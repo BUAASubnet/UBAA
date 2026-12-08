@@ -206,6 +206,34 @@ test('初始状态', () {
         })
         self.assertIn(f'{DART_TEST}（断言净减少）', self.check(succeeds=False))
 
+    def test_异步断言与其他语言实际断言被删除时各自阻断(self):
+        cases = {
+            DART_TEST: ("test('异步通知', () async {\n  await expectLater(event, emitsDone);\n});\n",
+                        '  await expectLater(event, emitsDone);\n'),
+            'scripts/tests/sample_test.py': ('def test_fixture(self):\n    self.assertEqual(count, 1)\n    pass\n',
+                                             '    self.assertEqual(count, 1)\n'),
+            'scripts/tests/sample_test.mjs': ('test("信号", () => {\n  assert.equal(count, 1);\n});\n',
+                                              '  assert.equal(count, 1);\n'),
+            'apps/sample/RunnerTests/SampleTests.swift': ('func testSignal() {\n    XCTAssertEqual(count, 1)\n}\n',
+                                                          '    XCTAssertEqual(count, 1)\n'),
+        }
+        self.commit('登记各语言断言', {path: source for path, (source, _) in cases.items()})
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        self.commit('删除断言，同时在其他文件添加断言', {
+            **{path: source.replace(line, '') for path, (source, line) in cases.items()},
+            'apps/sample/test/independent_test.dart': "test('独立功能', () { expect(value, isTrue); });\n",
+        })
+        error = self.check(succeeds=False)
+        for path in cases:
+            self.assertIn(f'{path}（断言净减少）', error)
+
+    def test_删除包含共享断言的整文件时保留审计(self):
+        path = 'packages/sample/test/matchers.dart'
+        self.commit('登记共享断言', {path: 'void requireReady(bool ready) { expect(ready, isTrue); }\n'})
+        self.base = self.git('rev-parse', 'HEAD').strip()
+        self.commit('删除共享断言文件', {path: None})
+        self.assertIn(f'{path}（断言净减少）', self.check(succeeds=False))
+
     def test_删掉Rust断言宏且留下用例仍阻断(self):
         before = '#[test]\nfn available() {\n    assert!(is_ready);\n    assert_eq!(count, 1);\n    assert_ne!(count, 0);\n}\n'
         self.commit('登记三种断言宏', {RUST_TEST: before})
@@ -267,6 +295,13 @@ test('初始状态', () {
     def test_Rust新增条件跳过仍阻断(self):
         self.commit('测试编译时跳过', {
             RUST_TEST: '#[test]\n#[cfg_attr(test, ignore)]\nfn available() {\n    assert!(is_ready);\n}\n',
+        })
+        self.assertIn(f'{RUST_TEST}（新增跳过）', self.check(succeeds=False))
+
+    def test_Rust任意条件的忽略属性纳入审计(self):
+        self.commit('按目标平台跳过测试', {
+            RUST_TEST: '#[test]\n#[cfg_attr(all(unix, feature = "fixture"), allow(dead_code), ignore)]\n'
+                       'fn available() {\n    assert!(is_ready);\n}\n',
         })
         self.assertIn(f'{RUST_TEST}（新增跳过）', self.check(succeeds=False))
 
