@@ -39,6 +39,9 @@ impl HttpTransport for Pages {
             self.pause.0.notify_one();
             self.pause.1.notified().await;
         }
+        if page == 2 && flags & 16 != 0 {
+            return Ok(sso_fixture_response(503, request.url, Vec::new()));
+        }
         let id = if flags & 1 == 0 { page } else { 1 };
         let mut content = serde_json::json!({
             "pageNum": page, "pageSize": 15, "pages": 3, "hasNextPage": page < 3,
@@ -202,6 +205,88 @@ async fn spoc扫描启动后清缓存或绑定新库均不落盘也不广播() {
 }
 
 #[tokio::test]
+async fn 新学期扫描失败保留旧学期选择及其完整数据() {
+    use ubaa_core::facade::{CacheObservation, CacheWriteMode, SpocAssignments};
+
+    const PREVIOUS_TERM: &str = "2025-20261";
+    let root = test_root("spoc-term-switch");
+    let pages = Pages::new();
+    pages.flags.store(8 | 16, Ordering::SeqCst);
+    let (client, cache) = setup(&root, pages.clone());
+    client.bind_offline_cache(&cache).unwrap();
+    let mut reader = open_repo(&root);
+    let fence = reader.begin_fence().unwrap();
+    let observation = CacheObservation {
+        source_at: 1,
+        attempted_at: 1,
+    };
+    let selection = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::SpocSelection,
+    };
+    let previous = CacheScope {
+        route: ConnectionMode::Direct,
+        query: CacheQuery::SpocTerm {
+            term: PREVIOUS_TERM.into(),
+        },
+    };
+    // 当前学期先渐进发布，随后显式学期扫描补齐了该学期的数据。
+    let _ = reader
+        .commit_with_fence(
+            &fence,
+            &selection,
+            CachePayload::SpocSelection {
+                term: PREVIOUS_TERM.into(),
+            },
+            observation,
+            CacheWriteMode::StagePartial,
+        )
+        .unwrap();
+    let _ = reader
+        .commit_with_fence(
+            &fence,
+            &previous,
+            CachePayload::SpocAssignments(SpocAssignments {
+                term_code: PREVIOUS_TERM.into(),
+                term_name: None,
+                assignments: Vec::new(),
+            }),
+            observation,
+            CacheWriteMode::ReplaceComplete,
+        )
+        .unwrap();
+
+    let client = Arc::new(client);
+    let scan = tokio::spawn({
+        let client = client.clone();
+        async move { client.scan_spoc(None).await }
+    });
+    wait_for_page(&pages).await;
+    let staged = read_count(&mut reader);
+    pages.pause.1.notify_one();
+    assert!(scan.await.unwrap().is_err());
+    assert_eq!(staged, (1, CacheCompleteness::Partial));
+    let saved = cache
+        .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.completeness, CacheCompleteness::Complete);
+    assert!(
+        matches!(saved.payload, CachePayload::SpocAssignments(data) if data.term_code == PREVIOUS_TERM)
+    );
+
+    pages.page.store(0, Ordering::SeqCst);
+    pages.flags.store(0, Ordering::SeqCst);
+    client.scan_spoc(None).await.unwrap();
+    let saved = cache
+        .read_home(ConnectionMode::Direct, &HomeQuery::SpocAssignments)
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.completeness, CacheCompleteness::Complete);
+    assert!(matches!(saved.payload, CachePayload::SpocAssignments(data) if data.term_code == TERM));
+}
+
+#[tokio::test]
 async fn spoc单条详情只写入对应作业缓存() {
     let root = test_root("spoc-detail-v2");
     let pages = Pages::new();
@@ -233,4 +318,38 @@ async fn spoc单条详情只写入对应作业缓存() {
             .unwrap()
             .is_none()
     );
+}
+
+#[tokio::test]
+async fn spoc学期指针提交失败时对应聚合也回滚() {
+    let root = test_root("spoc-selection-rollback");
+    let (client, cache) = setup(&root, Pages::new());
+    client.bind_offline_cache(&cache).unwrap();
+    let reader = open_repo(&root);
+    let db = rusqlite::Connection::open(reader.path()).unwrap();
+    db.execute_batch(
+        "CREATE TRIGGER reject_selection BEFORE INSERT ON entries
+         WHEN EXISTS (SELECT 1 FROM entries WHERE key != NEW.key)
+         BEGIN SELECT RAISE(FAIL, 'synthetic'); END;",
+    )
+    .unwrap();
+
+    let mut events = client.subscribe_events();
+    assert_eq!(
+        client.scan_spoc(None).await.unwrap().data.assignments.len(),
+        3
+    );
+    assert!(
+        client
+            .read_cached_query(term_scope().query)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        client
+            .read_cached_query(CacheQuery::SpocSelection)
+            .unwrap()
+            .is_none()
+    );
+    assert!(event_batches(&mut events).is_empty());
 }

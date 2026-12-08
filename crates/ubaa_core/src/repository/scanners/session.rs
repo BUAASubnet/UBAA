@@ -16,7 +16,7 @@ pub(super) struct ScanSession<'a> {
     scope: CacheScope,
     resource: &'static str,
     scope_key: Option<String>,
-    selection: Option<(CacheScope, CachePayload)>,
+    select_current_spoc: bool,
     observation: CacheObservation,
     had_complete_cache: bool,
     last_progress: Option<Instant>,
@@ -56,7 +56,7 @@ impl<'a> ScanSession<'a> {
             scope,
             resource,
             scope_key,
-            selection: None,
+            select_current_spoc: false,
             observation: CacheObservation {
                 source_at: now_secs,
                 attempted_at: now_secs,
@@ -66,14 +66,8 @@ impl<'a> ScanSession<'a> {
         }
     }
 
-    pub(super) fn track_spoc_selection(&mut self, term: String) {
-        self.selection = Some((
-            CacheScope {
-                route: self.scope.route,
-                query: CacheQuery::SpocSelection,
-            },
-            CachePayload::SpocSelection { term },
-        ));
+    pub(super) fn track_spoc_selection(&mut self) {
+        self.select_current_spoc = true;
     }
 
     pub(super) fn observe_revision(&self) -> i64 {
@@ -114,22 +108,13 @@ impl<'a> ScanSession<'a> {
         let Some(fence) = self.fence else {
             return false;
         };
-        let result = self
-            .repo
-            .publish_or_commit(fence, &self.scope, payload, self.observation, mode.clone())
-            .and_then(|outcome| {
-                if let Some((scope, selection)) = &self.selection {
-                    self.repo.publish_or_commit(
-                        fence,
-                        scope,
-                        selection.clone(),
-                        self.observation,
-                        mode,
-                    )
-                } else {
-                    Ok(outcome)
-                }
-            });
+        let result = if self.select_current_spoc {
+            self.repo
+                .publish_current_spoc(fence, &self.scope, payload, self.observation, mode)
+        } else {
+            self.repo
+                .publish_or_commit(fence, &self.scope, payload, self.observation, mode)
+        };
         self.emit_after_commit(result, batch_final)
     }
 

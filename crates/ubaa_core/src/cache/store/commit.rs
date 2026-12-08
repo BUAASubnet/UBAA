@@ -13,6 +13,8 @@ use std::io::{ErrorKind, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
+mod spoc_selection;
+
 impl OfflineRepository {
     fn current_control(&self) -> CacheResult<Control> {
         let control = load_current_control(&self.db, &self.crypto, &self.account, self.generation)?;
@@ -35,6 +37,17 @@ impl OfflineRepository {
         self.modify_with_fence(fence, scope, observation, mode, |_| Ok(Some(payload)))
     }
 
+    pub(crate) fn commit_current_spoc_with_fence(
+        &mut self,
+        fence: &ReadFence,
+        scope: &CacheScope,
+        payload: CachePayload,
+        observation: CacheObservation,
+        mode: CacheWriteMode,
+    ) -> CacheResult<CommitOutcome> {
+        self.modify_record(fence, scope, observation, mode, true, |_| Ok(Some(payload)))
+    }
+
     /// 在同一个写事务中读取当前记录、应用修改并保存。闭包返回 `None` 时保留原记录。
     ///
     /// # Errors
@@ -45,6 +58,18 @@ impl OfflineRepository {
         scope: &CacheScope,
         observation: CacheObservation,
         mode: CacheWriteMode,
+        modify: impl FnOnce(Option<&CacheRecord>) -> CacheResult<Option<CachePayload>>,
+    ) -> CacheResult<CommitOutcome> {
+        self.modify_record(fence, scope, observation, mode, false, modify)
+    }
+
+    fn modify_record(
+        &mut self,
+        fence: &ReadFence,
+        scope: &CacheScope,
+        observation: CacheObservation,
+        mode: CacheWriteMode,
+        select_current_spoc: bool,
         modify: impl FnOnce(Option<&CacheRecord>) -> CacheResult<Option<CachePayload>>,
     ) -> CacheResult<CommitOutcome> {
         scope.validate()?;
@@ -98,6 +123,7 @@ impl OfflineRepository {
             .revision
             .checked_add(1)
             .ok_or(CacheError::Capacity)?;
+        let complete = mode == CacheWriteMode::ReplaceComplete;
         let (record, publication) = super::helpers::build_merged_record(
             scope,
             payload,
@@ -116,19 +142,21 @@ impl OfflineRepository {
                 advance_mutation(&mut control)?;
             }
             save_control(&tx, &self.crypto, &self.account, &control)?;
-            write_record(
-                &retention::Admission {
-                    db: &tx,
-                    crypto: &self.crypto,
-                    account: &self.account,
-                    limits: self.limits,
-                    now,
-                    pending_accessed: &self.pending_accessed,
-                },
-                &key,
-                &record,
-                shared_read::ReadStamp::default(),
-            )?;
+            let admission = retention::Admission {
+                db: &tx,
+                crypto: &self.crypto,
+                account: &self.account,
+                limits: self.limits,
+                now,
+                pending_accessed: &self.pending_accessed,
+            };
+            let selection = select_current_spoc
+                .then(|| spoc_selection::Selection::prepare(&admission, fence, &record, complete))
+                .transpose()?;
+            write_record(&admission, &key, &record, shared_read::ReadStamp::default())?;
+            if let Some(selection) = selection {
+                selection.finish(&admission)?;
+            }
             self.pending_accessed.remove(&key);
             flush_pending_accessed_in_tx(&tx, &mut self.pending_accessed)?;
             tx.commit().map_err(CacheError::from)?;

@@ -60,7 +60,7 @@ pub(crate) async fn run_spoc_scan(
     };
     let mut session = ScanSession::new(repo, fence, scope, "spoc", now_secs);
     if term_override.is_none() {
-        session.track_spoc_selection(term_code.clone());
+        session.track_spoc_selection();
     }
 
     let courses = spoc_scan::courses(runtime, &term_code).await?;

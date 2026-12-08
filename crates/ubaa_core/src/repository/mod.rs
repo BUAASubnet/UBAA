@@ -200,6 +200,19 @@ impl Repository {
         self.with_sqlite(|repo| repo.commit_with_fence(fence, scope, payload, observation, mode))
     }
 
+    pub(crate) fn publish_current_spoc(
+        &self,
+        fence: &ReadFence,
+        scope: &CacheScope,
+        payload: CachePayload,
+        observation: CacheObservation,
+        mode: CacheWriteMode,
+    ) -> CacheResult<CommitOutcome> {
+        self.with_sqlite(|repo| {
+            repo.commit_current_spoc_with_fence(fence, scope, payload, observation, mode)
+        })
+    }
+
     pub(crate) fn modify_with_fence(
         &self,
         fence: &ReadFence,
