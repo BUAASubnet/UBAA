@@ -115,6 +115,23 @@ class FastCheckPlanTest(unittest.TestCase):
             self.assertIn('contract-version-check', names)
             self.assertIn('bridge-contract', names)
 
+    def test_cli_contract_inputs_get_local_shape_check(self):
+        for path in ('docs/contracts/cli-json.schema.json',
+                     'crates/ubaa_command/src/io/schema.rs',
+                     'scripts/check/structure/baseline/P3-cli.json'):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as tmp:
+                steps = FAST.build_plan(Path(tmp), 'push', [path], 'origin/dev')
+                envs = {name: env for name, _, env in steps}
+                self.assertIn('contract-version-check', envs)
+                self.assertEqual(envs['cli-contract'], {'UBAA_STRUCTURE_BASE': 'origin/dev'})
+
+    def test_host_app_tests_reach_test_constructor_guard(self):
+        for directory in ('test', 'test_ux', 'integration_test'):
+            with self.subTest(directory=directory), tempfile.TemporaryDirectory() as tmp:
+                path = f'apps/ubaa_flutter/{directory}/case_test.dart'
+                steps = FAST.build_plan(Path(tmp), 'commit', [path], None)
+                self.assertIn('dart-guard', [name for name, _, _ in steps])
+
     def test_run_steps_runs_all_by_default_and_respects_fail_fast(self):
         steps = [
             ('first', ['cmd1'], {}),

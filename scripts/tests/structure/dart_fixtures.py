@@ -57,6 +57,19 @@ class DartFixtureTest(unittest.TestCase):
             'ubaa_host', 'src/ubaa_app_host.dart', 'UbaaAppHost', 'host_harness.dart',
         )
 
+    def test_应用集成测试也必须通过宿主装配构造(self):
+        manifest, source = self.write_widget(
+            'ubaa_host', 'src/ubaa_app_host.dart', 'UbaaAppHost',
+        )
+        self.commit(manifest, source)
+        case = 'apps/ubaa_flutter/integration_test/example_test.dart'
+        self.write(case, """
+import 'package:ubaa_host/src/ubaa_app_host.dart';
+Object app() => const UbaaAppHost();
+""".lstrip())
+        with self.assertRaisesRegex(ValueError, rf'{case}:2.*UbaaAppHost'):
+            self.check()
+
     def write_widget(self, package, library, widget):
         root = f'packages/{package}'
         manifest = f'{root}/pubspec.yaml'

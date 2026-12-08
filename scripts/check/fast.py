@@ -9,6 +9,7 @@ import sys
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'lib'))
 from repo import ROOT
+from source_files import dart_ui_test
 
 PROD_DART_RE = re.compile(r'^(?:apps|packages)/[^/]+/(?:lib|bin)/.*\.dart$')
 SOURCE_PREFIXES = ('crates/', 'tools/', 'apps/', 'packages/', 'services/')
@@ -75,11 +76,7 @@ def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
         or Path(path).name == 'pubspec.yaml'
         for path in paths
     )
-    dart_guard = prod_dart or any(
-        path.startswith(('packages/ubaa_ui/test/', 'packages/ubaa_host/test/'))
-        and path.endswith('.dart')
-        for path in paths
-    )
+    dart_guard = prod_dart or any(map(dart_ui_test, paths))
     shell = any(
         (path.endswith('.sh') and not path.startswith(FROZEN_PREFIX))
         or path.startswith('.githooks/')
@@ -100,6 +97,11 @@ def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
         }
         for path in paths
     )
+    cli_api = bool({
+        'docs/contracts/cli-json.schema.json',
+        'crates/ubaa_command/src/io/schema.rs',
+        'scripts/check/structure/baseline/P3-cli.json',
+    }.intersection(paths))
     cargo_lock = docs or shell or 'justfile' in paths or any(
         path.startswith('.github/workflows/') for path in paths
     )
@@ -113,6 +115,7 @@ def classify_paths(root: Path, paths: list[str]) -> dict[str, object]:
         'docs': docs,
         'source': source,
         'bridge_api': bridge_api,
+        'cli_api': cli_api,
         'cargo_lock': cargo_lock,
     }
 
@@ -158,11 +161,18 @@ def build_plan(
         steps.append(('docs-link-check', ['just', 'docs-link-check'], {}))
     if flags['cargo_lock']:
         steps.append(('cargo-lock-check', ['just', 'cargo-lock-check'], {}))
-    if flags['bridge_api']:
+    if flags['bridge_api'] or flags['cli_api']:
         steps.append(('contract-version-check', ['just', 'contract-version-check'], {}))
+    if flags['bridge_api']:
         steps.append((
             'bridge-contract',
             [sys.executable, 'scripts/check/structure/contract_shape.py', 'bridge'],
+            base_env,
+        ))
+    if flags['cli_api']:
+        steps.append((
+            'cli-contract',
+            [sys.executable, 'scripts/check/structure/contract_shape.py', 'cli'],
             base_env,
         ))
 

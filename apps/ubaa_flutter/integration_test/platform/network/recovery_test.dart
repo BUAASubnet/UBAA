@@ -8,10 +8,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
-import 'package:ubaa_host/ubaa_host.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
+
+import '../../../../../packages/ubaa_host/test/support/host_harness.dart';
 
 void main() {
   IntegrationTestWidgetsFlutterBinding.ensureInitialized();
@@ -35,7 +36,7 @@ void main() {
         };
       final adapter = FakeBridgeAdapter(accountClientFactory: (_, _) => client);
       await tester.pumpWidget(
-        UbaaAppHost(
+        buildTestHost(
           backend: adapter,
           preferenceValues: acceptedPrivacyPreferences(),
           localAccountStore: await savedAccounts(),
