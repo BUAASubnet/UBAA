@@ -65,7 +65,7 @@ schema_path='docs/contracts/cli-json.schema.json'
 if [[ ! -f "$contract_root/$schema_path" ]]; then
   report_error "缺少 ${schema_path}"
 elif [[ -n $cli_version ]]; then
-  if schema_versions=$(python3 - "$contract_root/$schema_path" <<'JSON'
+  if schema_versions=$(python3 - "$contract_root/$schema_path" "$cli_version" 2>&1 <<'JSON'
 import json
 from pathlib import Path
 import sys
@@ -86,11 +86,15 @@ def versions(value):
 
 
 try:
-    found = list(versions(json.loads(Path(sys.argv[1]).read_text())))
+    schema = json.loads(Path(sys.argv[1]).read_text())
+    expected_id = f"urn:ubaa:cli:json:schema:{sys.argv[2]}"
+    if schema.get("$id") != expected_id:
+        raise ValueError(f"根 $id 必须为 {expected_id}")
+    found = list(versions(schema))
     if not found:
         raise ValueError("缺少 schemaVersion const")
-except (OSError, ValueError):
-    sys.exit("JSON Schema 无法读取或缺少有效的 schemaVersion const")
+except (OSError, ValueError, AttributeError) as error:
+    sys.exit(str(error))
 print("\n".join(map(str, found)))
 JSON
   ); then
@@ -101,7 +105,7 @@ JSON
       fi
     done <<<"$schema_versions"
   else
-    report_error "${schema_path} 未声明有效 schemaVersion const"
+    report_error "${schema_path}：${schema_versions}"
   fi
 fi
 
