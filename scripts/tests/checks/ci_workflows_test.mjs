@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { parse } from "yaml";
 
@@ -411,9 +413,11 @@ test("完整验收在各检出候选上解析同一套结构基线", () => {
   }
 });
 
-test("非 PR 基线覆盖 dev 累积提交，并在 main 上按事件前提交或父提交比较", () => {
+test("非 PR 基线覆盖 dev 累积提交，并在 main 上按事件前提交或父提交比较", (t) => {
   const resolver = workflow("ci").jobs.scripts.steps.find(step => step.id === "structure-base");
   assert.ok(resolver);
+  const temp = mkdtempSync(join(tmpdir(), "ubaa-structure-base-"));
+  t.after(() => rmSync(temp, { recursive: true, force: true }));
   const [head, parent, fork, before, pr] = ["a", "b", "c", "d", "e"].map(c => c.repeat(40));
   const fakeGit = `
 git() {
@@ -425,23 +429,25 @@ git() {
   esac
 }
 `;
-  for (const [label, prBase, branchBase, eventBefore, expected] of [
+  const cases = [
     ["PR", pr, fork, before, pr],
     ["dev 夜间验收", "", fork, "", fork],
     ["main 有推送前提交", "", head, before, before],
     ["Release 手动验收", "", head, "", parent],
     ["main 首次推送占位值", "", head, "0".repeat(40), parent],
     ["无共同祖先", "", "", "", parent],
-  ]) {
+  ];
+  for (const [index, [label, prBase, branchBase, eventBefore, expected]] of cases.entries()) {
+    const output = join(temp, `output-${index}`);
     const result = spawnSync("bash", ["-e", "-o", "pipefail", "-c", fakeGit + resolver.run], {
       encoding: "utf8",
       env: {
         ...process.env, HEAD_SHA: head, PARENT_SHA: parent, FORK: branchBase,
-        PR_BASE_SHA: prBase, BEFORE_SHA: eventBefore, GITHUB_OUTPUT: "/dev/stdout",
+        PR_BASE_SHA: prBase, BEFORE_SHA: eventBefore, GITHUB_OUTPUT: output,
       },
     });
     assert.equal(result.status, 0, `${label} ${result.stderr}`);
-    assert.equal(result.stdout.trim(), `sha=${expected}`, label);
+    assert.equal(readFileSync(output, "utf8").trim(), `sha=${expected}`, label);
   }
 });
 

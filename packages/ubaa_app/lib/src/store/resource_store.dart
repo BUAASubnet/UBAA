@@ -1,7 +1,8 @@
 import 'dart:async';
 
 import 'package:clock/clock.dart';
-import 'package:flutter/foundation.dart' show VoidCallback;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, ValueNotifier, VoidCallback;
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../bridge/bridge_adapter.dart';
@@ -15,6 +16,9 @@ final class _DynamicSlotEntry {
   final ResourceSlot<dynamic> slot;
   Timer? evictionTimer;
 }
+
+/// 首页待办可使用启动快照，或等待本轮拉取结束后解释空结果。
+enum HomeTodosReadiness { waiting, settled, cached }
 
 /// 唯一客户端响应式资源镜像，管理 ~10 个核心常驻槽与引用计数动态槽位。
 final class ResourceStore {
@@ -56,6 +60,8 @@ final class ResourceStore {
   String? _accountId;
   YgdkReminderSettings _ygdkReminder = const YgdkReminderSettings();
   AccountScope _accountScope = AccountScope.initial;
+  final _homeTodosReadiness = ValueNotifier(HomeTodosReadiness.waiting);
+  int _homeLoadsInFlight = 0;
   final CourseHubState courseHubState = CourseHubState();
   bool _disposed = false;
 
@@ -64,6 +70,8 @@ final class ResourceStore {
   int get sessionGeneration => _sessionGeneration;
   int get activeDynamicSlotCount => _dynamicSlots.length;
   bool get isDisposed => _disposed;
+  ValueListenable<HomeTodosReadiness> get homeTodosReadiness =>
+      _homeTodosReadiness;
   BridgeSessionClient? get activeBridgeClient => _client;
   DateTime currentTimestamp() => _now();
   AccountScope get accountScopeSnapshot => _accountScope;
@@ -187,6 +195,7 @@ final class ResourceStore {
 
   void attachClient(BridgeSessionClient? client, {String? accountId}) {
     _sessionGeneration++;
+    _resetHomeLoad();
     _client = client;
     if (accountId != null) {
       _accountId = accountId;
@@ -215,6 +224,7 @@ final class ResourceStore {
     }
     if (snapshot.mutationSeq > 0 || snapshot.homeTodos.isNotEmpty) {
       homeTodos.seed(snapshot.homeTodos, updatedAt: _now(), stale: false);
+      _homeTodosReadiness.value = HomeTodosReadiness.cached;
     }
     if (snapshot.effectiveProfile case final profile?) {
       campusProfile.seed(
@@ -235,32 +245,30 @@ final class ResourceStore {
   }
 
   /// 进入首页后先从本地 SQLite 回填缓存，再触发核心首页槽位静默重验（不转圈、不闪空）。
-  Future<void> revalidateHomeOnStartup() async {
-    final client = _client;
-    if (_disposed || client == null) return;
-    final epoch = _sessionGeneration;
-    await reloadSqliteBackedFromLocalCache(kHomeLocalHydrationSlots, true);
-    if (_disposed || epoch != _sessionGeneration) return;
-    final preferSilentDaily = _lastSeenCacheMutationSeq > 0;
-    await Future.wait<void>([
-      for (final id in filterSlotsForAccountScope(
-        kHomeStartupSlots,
-        _accountScope,
-      ))
-        refreshCoreSlot(
-          id,
-          userInitiated: false,
-          forceRefresh: false,
-          preferSilentWhenEmpty:
-              preferSilentDaily &&
-              (id == CoreSlotId.signinToday || id == CoreSlotId.ygdk),
-        ),
-    ]);
-    if (_disposed || epoch != _sessionGeneration) return;
-    await _recomputeHomeTodos(client, epoch, forceMarkFresh: true);
-    if (_disposed || epoch != _sessionGeneration) return;
-    _rebuildCourseHub();
-  }
+  Future<void> revalidateHomeOnStartup() =>
+      _trackHomeLoad((client, epoch) async {
+        await reloadSqliteBackedFromLocalCache(kHomeLocalHydrationSlots, true);
+        if (_disposed || epoch != _sessionGeneration) return;
+        final preferSilentDaily = _lastSeenCacheMutationSeq > 0;
+        await Future.wait<void>([
+          for (final id in filterSlotsForAccountScope(
+            kHomeStartupSlots,
+            _accountScope,
+          ))
+            refreshCoreSlot(
+              id,
+              userInitiated: false,
+              forceRefresh: false,
+              preferSilentWhenEmpty:
+                  preferSilentDaily &&
+                  (id == CoreSlotId.signinToday || id == CoreSlotId.ygdk),
+            ),
+        ]);
+        if (_disposed || epoch != _sessionGeneration) return;
+        await _recomputeHomeTodos(client, epoch, forceMarkFresh: true);
+        if (_disposed || epoch != _sessionGeneration) return;
+        _rebuildCourseHub();
+      });
 
   /// 前台恢复或切 Tab 时仅重验可见且超过 `staleTime` 的已初始化槽位。
   Future<void> revalidateStaleVisible() async {
@@ -780,10 +788,7 @@ final class ResourceStore {
   Future<void> _refreshHomeTodos({
     required bool userInitiated,
     required bool forceRefresh,
-  }) async {
-    final client = _client;
-    if (_disposed || client == null) return;
-    final epoch = _sessionGeneration;
+  }) => _trackHomeLoad((client, epoch) async {
     await Future.wait<void>([
       for (final id in filterSlotsForAccountScope(
         kHomeTodoSourceSlots,
@@ -802,6 +807,29 @@ final class ResourceStore {
       forceMarkFresh: true,
       allowDirectCoreSlotFetch: true,
     );
+  });
+
+  Future<void> _trackHomeLoad(
+    Future<void> Function(BridgeSessionClient client, int epoch) load,
+  ) async {
+    final client = _client;
+    if (_disposed || client == null) return;
+    final epoch = _sessionGeneration;
+    _homeLoadsInFlight++;
+    if (_homeTodosReadiness.value != HomeTodosReadiness.cached) {
+      _homeTodosReadiness.value = HomeTodosReadiness.waiting;
+    }
+    try {
+      await load(client, epoch);
+    } finally {
+      if (!_disposed && epoch == _sessionGeneration) {
+        _homeLoadsInFlight--;
+        if (_homeLoadsInFlight == 0 &&
+            _homeTodosReadiness.value != HomeTodosReadiness.cached) {
+          _homeTodosReadiness.value = HomeTodosReadiness.settled;
+        }
+      }
+    }
   }
 
   Future<void> _recomputeHomeTodos(
@@ -889,6 +917,7 @@ final class ResourceStore {
   /// 清理可淘汰业务缓存槽位，保留持久化 `user_state`（如导入课表）。
   void clearBusinessSlots() {
     _sessionGeneration++;
+    _resetHomeLoad();
     for (final entry in _dynamicSlots.values) {
       entry.evictionTimer?.cancel();
       entry.evictionTimer = null;
@@ -906,6 +935,7 @@ final class ResourceStore {
   /// 清空全部槽位状态并取消所有动态槽位回收计时器（退出/切号零泄漏）。
   void resetAll() {
     _sessionGeneration++;
+    _resetHomeLoad();
     for (final entry in _dynamicSlots.values) {
       entry.evictionTimer?.cancel();
       entry.evictionTimer = null;
@@ -924,6 +954,11 @@ final class ResourceStore {
     courseHubState.reset();
   }
 
+  void _resetHomeLoad() {
+    _homeLoadsInFlight = 0;
+    _homeTodosReadiness.value = HomeTodosReadiness.waiting;
+  }
+
   void dispose() {
     if (_disposed) return;
     _disposed = true;
@@ -939,5 +974,6 @@ final class ResourceStore {
       slot.dispose();
     }
     _coreSlots.clear();
+    _homeTodosReadiness.dispose();
   }
 }

@@ -3,7 +3,19 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 
-/// 公开数据的安全边界；常规签名由消费者编译与生成零漂移检查负责。
+List<String> _fields(String source, String type) {
+  final declaration = RegExp(
+    'class $type \\{(?<body>.*?)\\n\\}',
+    dotAll: true,
+  ).firstMatch(source);
+  expect(declaration, isNotNull, reason: '缺少生成类型 $type');
+  return RegExp(r'^\s*final\s+(.+);$', multiLine: true)
+      .allMatches(declaration!.namedGroup('body')!)
+      .map((field) => field.group(1)!)
+      .toList();
+}
+
+/// 公开数据的安全边界。常规签名由消费者编译与生成零漂移检查负责。
 void main() {
   test('账号范围只公开学段和校区枚举', () {
     final source = File('lib/src/rust/api/campus.dart').readAsStringSync();
@@ -98,24 +110,56 @@ void main() {
     }
   });
 
-  test('阳光记录页使用独立时间且分类索引不冒充数据新鲜度', () {
-    final source = File('lib/src/rust/api/read/cached.dart').readAsStringSync();
-    final selector = RegExp(
-      r'class BridgeCachedYgdkSelection \{(?<body>.*?)\n\}',
-      dotAll: true,
-    ).firstMatch(source)!;
-    expect(selector.namedGroup('body'), isNot(contains('fetchedAt')));
-    expect(source, contains('class BridgeCachedYgdkRecords'));
-    expect(source, contains('classifyId'));
-    for (final forbidden in [
-      'submitTarget',
-      'submitEligibility',
-      'images',
-      'token',
-      'cookie',
-    ]) {
-      expect(source, isNot(contains(forbidden)));
-    }
+  final client = File('lib/src/rust/api/client.dart').readAsStringSync();
+  final read = File('lib/src/rust/api/read.dart').readAsStringSync();
+  final cached = File('lib/src/rust/api/read/cached.dart').readAsStringSync();
+  final cachedServices = File(
+    'lib/src/rust/api/read/cached_services.dart',
+  ).readAsStringSync();
+
+  test('阳光记录页独立读取，分类索引与记录只公开约定字段', () {
+    expect(
+      client,
+      matches(
+        r'Future<BridgeRoutedYgdkRecords> ygdkRecords\(\{[^}]*int\? classifyId,',
+      ),
+    );
+    expect(_fields(read, 'BridgeRoutedYgdkRecords'), [
+      'BridgeYgdkRecordsPage data',
+      'BridgeRouteDecision route',
+    ]);
+    expect(_fields(read, 'BridgeCallerPinnedYgdkRecords'), [
+      'BridgeYgdkRecordsPage data',
+      'BridgeConnectionMode pinnedRoute',
+    ]);
+    expect(_fields(read, 'BridgeYgdkOverview'), [
+      'BridgeYgdkTermSummary summary',
+      'int classifyId',
+      'String classifyName',
+      'int defaultItemId',
+      'String defaultItemName',
+      'List<BridgeYgdkItem> items',
+    ]);
+    expect(_fields(read, 'BridgeYgdkRecordsPage'), [
+      'List<BridgeYgdkRecord> content',
+      'int total',
+      'int page',
+      'int size',
+      'bool hasMore',
+    ]);
+    expect(_fields(read, 'BridgeYgdkRecord'), [
+      'int recordId',
+      'int? itemId',
+      'String? itemName',
+      'String? startTime',
+      'String? endTime',
+      'String? place',
+      'int imageCount',
+      'bool isOpen',
+      'int? state',
+      'String? createdAt',
+      'String? createdAtLabel',
+    ]);
   });
 
   test('评教缓存类型仅展示课程而不公开提交材料', () {
@@ -138,52 +182,148 @@ void main() {
     }
   });
 
-  test('图书馆缓存公开类型不含预约取消资格', () {
-    final source = File(
-      'lib/src/rust/api/read/cached_services.dart',
-    ).readAsStringSync();
-    for (final name in [
-      'BridgeCachedLibBookSeat',
-      'BridgeCachedLibBookBooking',
-    ]) {
-      final type = RegExp(
-        'class $name \\{(?<body>.*?)\\n\\}',
-        dotAll: true,
-      ).firstMatch(source);
-      expect(type, isNotNull);
-      for (final field in ['Eligibility', 'Target', 'token', 'cookie']) {
-        expect(type!.namedGroup('body'), isNot(contains(field)));
-      }
-    }
+  test('图书馆公开类型只含展示字段和在线预约取消所需资格', () {
+    expect(client, contains('Future<BridgeRoutedLibBookSeats> libbookSeats('));
+    expect(
+      client,
+      contains('Future<BridgeRoutedLibBookBookings> libbookBookings('),
+    );
+    expect(_fields(read, 'BridgeRoutedLibBookSeats'), [
+      'List<BridgeLibBookSeat> data',
+      'BridgeRouteDecision route',
+    ]);
+    expect(_fields(read, 'BridgeRoutedLibBookBookings'), [
+      'BridgeLibBookBookingsPage data',
+      'BridgeRouteDecision route',
+    ]);
+    expect(_fields(read, 'BridgeLibBookBookingsPage'), [
+      'List<BridgeLibBookBooking> bookings',
+      'int page',
+      'int limit',
+      'int total',
+    ]);
+    expect(_fields(read, 'BridgeLibBookSeat'), [
+      'String id',
+      'String name',
+      'String no',
+      'int? status',
+      'String statusName',
+      'BridgeActionEligibility reserveEligibility',
+      'String? reserveTarget',
+    ]);
+    expect(_fields(read, 'BridgeLibBookBooking'), [
+      'String id',
+      'String nameMerge',
+      'String areaName',
+      'String seatNo',
+      'String day',
+      'String beginTime',
+      'String endTime',
+      'int? status',
+      'String statusName',
+      'BridgeActionEligibility cancelEligibility',
+      'String? cancelTarget',
+    ]);
   });
 
   test('研讨室缓存 DTO 不跨公开边界传递资格和内部材料', () {
-    final source = File(
-      'lib/src/rust/api/read/cached_services.dart',
-    ).readAsStringSync();
+    expect(
+      client,
+      contains('Future<BridgeCachedCgyyDetailRecord?> readCgyyDetailCached('),
+    );
+    expect(
+      client,
+      contains('Future<BridgeCachedCgyyOrdersRecord?> readCgyyOrdersCached('),
+    );
+    const metadata = [
+      'BridgeConnectionMode sourceRoute',
+      'PlatformInt64 fetchedAt',
+      'bool complete',
+    ];
+    expect(_fields(cachedServices, 'BridgeCachedCgyyDetailRecord'), [
+      'BridgeCachedCgyyOrder data',
+      ...metadata,
+    ]);
+    expect(_fields(cachedServices, 'BridgeCachedCgyyOrdersRecord'), [
+      'BridgeCachedCgyyOrdersPage data',
+      ...metadata,
+    ]);
+    expect(_fields(cachedServices, 'BridgeCachedCgyyOrdersPage'), [
+      'List<BridgeCachedCgyyOrder> content',
+      'int totalElements',
+      'int totalPages',
+      'int size',
+      'int number',
+    ]);
+    const orderFields = [
+      'int id',
+      'int? venueSiteId',
+      'String? reservationDate',
+      'String? reservationDateDetail',
+      'String? venueSpaceName',
+      'String? campusName',
+      'String? venueName',
+      'String? siteName',
+      'String? reservationStartDate',
+      'String? reservationEndDate',
+      'int? orderStatus',
+      'int? checkStatus',
+      'String? theme',
+      'String? purposeTypeName',
+      'int? joinerNum',
+    ];
+    expect(_fields(cachedServices, 'BridgeCachedCgyyOrder'), orderFields);
+    expect(_fields(read, 'BridgeCgyyOrder'), [
+      ...orderFields,
+      'BridgeActionEligibility cancelEligibility',
+      'BridgeCgyyCancelOrderTarget? cancelTarget',
+      'BridgeCgyyCancelOrderTarget? cancelledTarget',
+    ]);
+    expect(_fields(read, 'BridgeCgyySlotStatus'), [
+      'int timeId',
+      'int? reservationStatus',
+      'BridgeActionEligibility reservationEligibility',
+      'BridgeCgyyReservationTarget? reservationTarget',
+      'String? startDate',
+      'String? endDate',
+      'String? adminRemark',
+      'int? freeNum',
+    ]);
+    expect(_fields(read, 'BridgeCgyyCancelOrderTarget'), ['int orderId']);
+    expect(_fields(read, 'BridgeCgyyReservationTarget'), [
+      'int venueSiteId',
+      'String reservationDate',
+      'int spaceId',
+      'int timeId',
+      'int? venueSpaceGroupId',
+      'int timeOrdinal',
+    ]);
+  });
+
+  test('已移除的六个内存缓存入口及其 DTO 不再公开', () {
+    final sources = '$client\n$read\n$cached\n$cachedServices';
     for (final name in [
-      'BridgeCachedCgyyOrder',
+      'readYgdkRecordsSelectionCached',
+      'readYgdkRecordsCached',
+      'readLibbookSeatsCached',
+      'readLibbookBookingsCached',
+      'readCgyyDayCached',
+      'readBykcCoursesCached',
+      'BridgeCachedYgdkSelection',
+      'BridgeCachedYgdkRecords',
+      'BridgeYgdkRecordsSelection',
+      'BridgeCachedLibBookSeat',
+      'BridgeCachedLibBookBooking',
+      'BridgeCachedLibBookBookingsPage',
+      'BridgeCachedLibBookBookingsRecord',
+      'BridgeCachedCgyyDayInfo',
       'BridgeCachedCgyySlotStatus',
+      'BridgeCachedCgyySpaceAvailability',
+      'BridgeCachedBykcCourse',
+      'BridgeCachedBykcCoursePage',
+      'BridgeCachedBykcSupplement',
     ]) {
-      final type = RegExp(
-        'class $name \\{(?<body>.*?)\\n\\}',
-        dotAll: true,
-      ).firstMatch(source);
-      expect(type, isNotNull);
-      final body = type!.namedGroup('body')!;
-      for (final field in [
-        'Eligibility',
-        'Target',
-        'tradeNo',
-        'phone',
-        'joiners',
-        'checkContent',
-        'handleReason',
-        'remark',
-        'takeUp',
-      ]) {
-        expect(body, isNot(contains(field)), reason: '$name 禁止透传 $field');
-      }
+      expect(sources, isNot(matches(RegExp('\\b$name\\b'))));
     }
   });
 
@@ -213,9 +353,6 @@ void main() {
       );
     }
   });
-
-  final client = File('lib/src/rust/api/client.dart').readAsStringSync();
-  final read = File('lib/src/rust/api/read.dart').readAsStringSync();
 
   test('评教不恢复已移除的局部读取入口', () {
     expect(client, isNot(contains('evaluationPending')));

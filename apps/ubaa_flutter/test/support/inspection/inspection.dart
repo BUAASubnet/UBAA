@@ -17,6 +17,13 @@ final class _InspectionBackend extends AllWritesIntegrationBackend {
   final Map<String, int> _inspectionLoads = <String, int>{};
 
   @override
+  BootstrapData bootstrapSnapshot(String accountId) => sampleBootstrapData(
+    accountId: accountId,
+    todayDetails: const [],
+    mutationSeq: 0,
+  );
+
+  @override
   Future<FeatureResult> loadFeature(FeatureId feature) =>
       loadFeatureQuery(feature, const FeatureQuery());
 

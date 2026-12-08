@@ -1,4 +1,4 @@
-use super::files::{Step, client, login, step};
+use super::files::{Step, client, login, step, url};
 use crate::common::response;
 use serde_json::{Value, json};
 use ubaa_core::facade::{ErrorCode, SpocSubmitAction, bhpan::BhpanTransfer};
@@ -249,9 +249,9 @@ async fn 分片恢复认证与最终单发后只读核对() {
             assert_eq!(prepared.summary().submission_count, Some(0));
             let result = api.confirm_spoc_submit_assignment(prepared).await;
             match case {
-                "超时匹配" | "超时不匹配" => {
+                "超时不匹配" => {
                     let error = result.unwrap_err().error;
-                    assert_eq!(error.code, ErrorCode::Timeout, "{case}");
+                    assert_eq!(error.code, ErrorCode::OutcomeUnknown, "{case}");
                     assert!(!error.retryable, "{case}");
                 }
                 "回查失败" => {
@@ -376,8 +376,23 @@ fn submit_script(case: &str, vpn: bool, script: &mut Vec<Step>) -> (bool, String
         );
         submit_url.clone_from(&entry.0);
         script.push(entry);
-        if case != "明确拒绝" && !case.starts_with("超时") {
-            script.push(step(RECORD,vpn,if case=="回查失败"{503}else{200},"application/json",&json!({"code":200,"content":{"tjzt":"1","scwjid":if case=="超时不匹配"{"old"}else{"file"},"tjsj":"2026-01-02 10:00:00"}}).to_string()));
+        if case != "明确拒绝" {
+            let file_id = if case == "超时不匹配" {
+                "old"
+            } else {
+                "file"
+            };
+            let record = json!({
+                "code": 200,
+                "content": {"tjzt": "1", "scwjid": file_id, "tjsj": "2026-01-02 10:00:00"}
+            });
+            script.push(step(
+                RECORD,
+                vpn,
+                if case == "回查失败" { 503 } else { 200 },
+                "application/json",
+                &record.to_string(),
+            ));
         }
     }
     (sent, submit_url)
@@ -390,13 +405,25 @@ fn check_requests(
     hash: &str,
     size: u64,
 ) {
-    assert_eq!(
-        requests
-            .iter()
-            .filter(|req| req.url.ends_with("/submitKcz2"))
-            .count(),
-        usize::from(sent)
-    );
+    let submissions: Vec<_> = requests
+        .iter()
+        .enumerate()
+        .filter(|(_, req)| req.url.ends_with("/submitKcz2"))
+        .collect();
+    assert_eq!(submissions.len(), usize::from(sent), "{case} vpn={vpn}");
+    if let Some(&(index, submit)) = submissions.first() {
+        assert_eq!(submit.method, HttpMethod::Post);
+        let after_submit = &requests[index + 1..];
+        assert_eq!(
+            after_submit.len(),
+            usize::from(case != "明确拒绝"),
+            "{case} vpn={vpn}"
+        );
+        if let Some(readback) = after_submit.first() {
+            assert_eq!(readback.method, HttpMethod::Get);
+            assert_eq!(readback.url, url(RECORD, vpn));
+        }
+    }
     for req in requests {
         if req.url.contains("fileManagerSystem/") {
             assert!(!req.headers.contains_key("RoleCode"));

@@ -380,9 +380,11 @@ class HomeViewState extends State<HomeView> {
               sources[feature]?.error != null ||
               sources[feature]?.status == FeatureLoadStatus.failure,
         );
-    final loading = features.any(
-      (feature) => sources[feature]?.status == FeatureLoadStatus.loading,
-    );
+    final loading =
+        !widget.state.hasCachedTodos &&
+        features.any(
+          (feature) => sources[feature]?.status == FeatureLoadStatus.loading,
+        );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [

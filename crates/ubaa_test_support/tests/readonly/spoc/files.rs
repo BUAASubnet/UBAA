@@ -15,7 +15,7 @@ impl GatewayProbe for NoProbe {
 }
 pub(super) type Step = (String, HttpResponse);
 
-fn url(path: &str, vpn: bool) -> String {
+pub(super) fn url(path: &str, vpn: bool) -> String {
     let url = format!("https://spoc.buaa.edu.cn/{path}");
     if vpn {
         to_webvpn_url(&url).unwrap()

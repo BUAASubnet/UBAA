@@ -14,6 +14,7 @@ final class HomeState {
     this.week,
     this.todos = const [],
     this.projected = false,
+    this.hasCachedTodos = false,
     this.projectionFailure,
     this.busy = false,
     this.offline = false,
@@ -25,6 +26,9 @@ final class HomeState {
   final HomeScheduleState schedule;
   final FeatureResult? week;
   final List<HomeTodo> todos;
+
+  /// 启动快照已提供待办列表，包括可直接展示的空列表。
+  final bool hasCachedTodos;
   final bool projected, busy, refining, offline;
   final Object? projectionFailure;
   final DateTime? updatedAt;

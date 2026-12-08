@@ -31,6 +31,7 @@ final class SessionHomeProjection {
       _store.scheduleToday,
       _store.scheduleWeeks,
       _store.homeTodos,
+      _store.homeTodosReadiness,
       _store.spocAssignments,
       _store.judgeSummaries,
       _store.ygdk,
@@ -112,20 +113,16 @@ final class SessionHomeProjection {
       _store.scheduleWeeks.value,
     ];
     final slots = [...todoSources, _store.scheduleToday.value, todosSlot];
-    // 本地重算可能在首轮上游读取之前写入空列表。只有适用来源都
-    // 已返回数据或错误，且待办投影已返回，才能解释空列表。
-    final sourcesResolved = todoSources.every(
-      (s) => s.hasData || s.issue != null,
-    );
+    final busy = slots.any((slot) => slot.isBusy);
     final weeks = _store.scheduleWeeks.value;
     final projectionFailure =
         todosSlot.issue ?? weeks.issue ?? weeks.data?.error;
-    final projected =
-        sourcesResolved &&
-        !todoSources.any((source) => source.isBusy) &&
-        (todosSlot.hasData ||
-            projectionFailure != null ||
-            rawSources.values.any((s) => s.error != null));
+    final readiness = _store.homeTodosReadiness.value;
+    final projected = switch (readiness) {
+      HomeTodosReadiness.cached => true,
+      HomeTodosReadiness.settled => !busy,
+      HomeTodosReadiness.waiting => false,
+    };
     DateTime? latest;
     for (final slot in slots) {
       final t = slot.updatedAt;
@@ -140,8 +137,9 @@ final class SessionHomeProjection {
       week: _store.scheduleWeeks.value.data,
       todos: todosSlot.data ?? const <HomeTodo>[],
       projected: projected,
+      hasCachedTodos: readiness == HomeTodosReadiness.cached,
       projectionFailure: projectionFailure,
-      busy: slots.any((s) => s.isBusy),
+      busy: busy,
       offline: _session.offline.value,
       refining: slots.any(
         (s) => s.activity == SyncActivity.silentRevalidating && s.hasData,

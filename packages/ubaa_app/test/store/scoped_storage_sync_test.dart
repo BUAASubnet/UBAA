@@ -5,6 +5,32 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
+  test('阳光记录页使用独立时间且分类索引不冒充数据新鲜度', () async {
+    var now = DateTime.utc(2026, 12, 7);
+    const key = YgdkRecordsKey(classifyId: 42);
+    final client = FakeBridgeSessionClient()
+      ..remoteDynamicData[key] = const FeatureResult.empty();
+    final store = ResourceStore(client: client, now: () => now);
+    addTearDown(store.dispose);
+    final records = store.dynamicSlot<FeatureResult>(key);
+
+    await store.refreshCoreSlot(CoreSlotId.ygdk);
+    final overviewTime = store.ygdk.value.updatedAt;
+    expect(overviewTime, now);
+    expect(records.value.updatedAt, isNull);
+
+    now = now.add(const Duration(minutes: 10));
+    await store.refreshDynamicSlot<FeatureResult>(key);
+    expect(client.fetchedDynamicSlots, [key]);
+    expect(records.value.updatedAt, now);
+    expect(store.ygdk.value.updatedAt, overviewTime);
+
+    now = now.add(const Duration(minutes: 10));
+    await store.refreshCoreSlot(CoreSlotId.ygdk);
+    expect(store.ygdk.value.updatedAt, now);
+    expect(records.value.updatedAt, now.subtract(const Duration(minutes: 10)));
+  });
+
   test('日程水位变动只重算待办，业务水位重载缓存且保留资料时间', () async {
     final now = DateTime.utc(2026, 12, 7);
     final cachedAt = now.subtract(const Duration(days: 1));

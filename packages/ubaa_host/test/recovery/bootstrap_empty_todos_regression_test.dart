@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
@@ -11,12 +13,86 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host_harness.dart';
 
 void main() {
+  testWidgets('冷启动待办来源失败后显示重试，网络恢复且全部返回 null 后显示空态', (tester) async {
+    final network = StreamController<bool>.broadcast();
+    addTearDown(network.close);
+    final firstExam = Completer<void>();
+    var failNetwork = true;
+    final client = FakeBridgeSessionClient()
+      ..savedSession = true
+      ..onFetchCoreSlot = (id, forceRefresh, cancellation) async {
+        if (failNetwork) {
+          if (id == CoreSlotId.exams) await firstExam.future;
+          throw const BackendException(UbaaErrorCode.networkError);
+        }
+        return null;
+      };
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(
+          accountClientFactory: (_, _) => client,
+          bootstrapByAccount: {
+            'fixture-user': sampleBootstrapData(mutationSeq: 0),
+          },
+        ),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: 'id',
+            username: 'fixture-user',
+          ),
+        ),
+        networkChanges: network.stream,
+      ),
+    );
+    await tester.pump();
+    final skeleton = find.byKey(const ValueKey('home-todos-skeleton'));
+    final empty = find.byKey(const ValueKey('home-todos-empty'));
+    final failed = find.byKey(const ValueKey('home-todos-failed'));
+    expect(client.fetchedCoreSlots, contains(CoreSlotId.exams));
+    expect(skeleton, findsOneWidget);
+    expect(empty, findsNothing);
+
+    firstExam.complete();
+    await tester.pumpAndSettle();
+    expect(failed, findsOneWidget);
+    expect(
+      find.descendant(of: failed, matching: find.text('重试')),
+      findsOneWidget,
+    );
+
+    network.add(false);
+    await tester.pumpAndSettle();
+    failNetwork = false;
+    network.add(true);
+    await tester.pumpAndSettle(
+      const Duration(milliseconds: 16),
+      EnginePhase.sendSemanticsUpdate,
+      const Duration(seconds: 1),
+    );
+
+    final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
+    final home = shell.home.homeStateListenable!.value;
+    expect(client.networkChangedCalls, contains(true));
+    expect(home.sources[FeatureId.exam]?.status, FeatureLoadStatus.idle);
+    expect(home.projected, isTrue);
+    expect(home.busy, isFalse);
+    expect(skeleton, findsNothing);
+    expect(failed, findsNothing);
+    expect(empty, findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   test('无缓存启动和清缓存后的本地空投影保持未完成', () async {
     final client = FakeBridgeSessionClient()
       ..onProjectHomeTodos = (_) async => [];
     final session = AppSession(
       configDir: '/tmp/ubaa-todos-projection',
-      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      bridge: FakeBridgeAdapter(
+        accountClientFactory: (_, _) => client,
+        bootstrapByAccount: {
+          'fixture-user': sampleBootstrapData(mutationSeq: 0),
+        },
+      ),
       localAccountStore: MemoryLocalAccountStore(
         initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
       ),
@@ -69,8 +145,10 @@ void main() {
   testWidgets('BootstrapSnapshot 含空待办列表进入首页时零帧骨架且启动重验后显示空态而非永久卡在骨架', (
     tester,
   ) async {
+    final pause = AsyncPause();
     final client = FakeBridgeSessionClient(accountId: 'empty-todo-user')
-      ..savedSession = true;
+      ..savedSession = true
+      ..corePauseFor = ((id) => id == CoreSlotId.exams ? pause : null);
     final adapter = FakeBridgeAdapter(
       openClientFactory: () => client,
       accountClientFactory: (_, _) => client,
@@ -94,8 +172,13 @@ void main() {
         preferenceValues: acceptedPrivacyPreferences(),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    expect(client.fetchedCoreSlots, contains(CoreSlotId.exams));
+    expect(find.byKey(const ValueKey('home-todos-skeleton')), findsNothing);
+    expect(find.text('当前没有待办'), findsOneWidget);
 
+    pause.release();
+    await tester.pumpAndSettle();
     expect(find.byType(UbaaMainShell), findsOneWidget);
     expect(find.byKey(const ValueKey('home-todos-skeleton')), findsNothing);
     expect(find.text('当前没有待办'), findsOneWidget);
