@@ -8,8 +8,22 @@ use crate::domain::{
     ConnectionMode, IhomeAppeal, IhomeConfig, IhomeNotice, IhomePage, IhomeQuery, IhomeReaction,
     ReadonlyFeature,
 };
+use crate::error::{Result, UbaaError};
 use crate::features::ihome;
+use crate::repository::{MemoryReadGeneration, MemoryResourceKey, SingleflightKey};
 use crate::routing::domains::RouteTarget;
+use crate::runtime::ClientRuntime;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+const DOMAIN: &str = "ihome";
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct IhomeReadScope {
+    memory: MemoryReadGeneration,
+    routing: u64,
+}
+
 impl UbaaClient {
     pub async fn ihome_page(&self, query: IhomeQuery) -> RoutedResult<IhomePage> {
         let route = self
@@ -34,62 +48,98 @@ impl UbaaClient {
         self.finish_routed(route, result)
     }
     pub async fn ihome_config(&self) -> RoutedResult<IhomeConfig> {
-        let route = self
-            .resolve_operation(Operation::Feature(ReadonlyFeature::Ihome))
-            .await?;
-        let mem_key = crate::repository::MemoryResourceKey::new("ihome", "config");
-        let (resolved_route, result) = if let Some(cached) = self
-            .repository
-            .get_memory_json::<IhomeConfig>(&mem_key, std::time::Instant::now())
-        {
-            (route, Ok(cached))
-        } else {
-            let sf_key = crate::repository::SingleflightKey::new(
-                "ihome",
-                format!("config:{:?}", route.mode),
-            );
-            let result = self
-                .repository
-                .singleflight()
-                .run(sf_key, |_cancel| async {
-                    let (next_route, outcome) = crate::facade::routing::read_with_fallback!(
-                        self,
-                        route,
-                        ihome::get_config(&mut self.runtime_for(route.mode)).await
-                    );
-                    outcome.map(|data| (data, next_route.mode))
-                })
-                .await;
-            if let Ok((ref value, _)) = result {
-                self.repository.put_memory_json(
-                    mem_key,
-                    value,
-                    std::time::Duration::from_mins(1),
-                    std::time::Instant::now(),
-                );
-            }
-            singleflight_route(route, result)
-        };
-        self.finish_routed(resolved_route, result)
+        self.ihome_shared_read("config", async |runtime, scope| {
+            self.ihome_config_on_route(runtime, scope).await
+        })
+        .await
     }
     pub async fn ihome_notices(&self) -> RoutedResult<Vec<IhomeNotice>> {
+        self.ihome_shared_read("notices", async |runtime, _| {
+            ihome::get_notices(runtime).await
+        })
+        .await
+    }
+
+    fn ihome_read_scope(&self) -> IhomeReadScope {
+        IhomeReadScope {
+            memory: self.repository.memory_generation(DOMAIN),
+            routing: self.route_generation.load(Ordering::Acquire),
+        }
+    }
+
+    async fn ihome_config_on_route(
+        &self,
+        runtime: &mut ClientRuntime,
+        scope: IhomeReadScope,
+    ) -> Result<IhomeConfig> {
+        let route = runtime.mode();
+        let auth = runtime.authentication_generation();
+        let key =
+            MemoryResourceKey::new(DOMAIN, format!("config:{route:?}:{auth}:{}", scope.routing));
+        if let Some(cached) = self
+            .repository
+            .get_memory_json(&key, scope.memory, Instant::now())
+        {
+            return Ok(cached);
+        }
+        let data = ihome::get_config(runtime).await?;
+        runtime.check_authentication_scope()?;
+        self.repository.put_memory_json(
+            key,
+            scope.memory,
+            &data,
+            Duration::from_mins(1),
+            Instant::now(),
+        );
+        Ok(data)
+    }
+
+    async fn ihome_shared_read<T>(
+        &self,
+        name: &str,
+        read: impl AsyncFn(&mut ClientRuntime, IhomeReadScope) -> Result<T>,
+    ) -> RoutedResult<T>
+    where
+        T: serde::Serialize + serde::de::DeserializeOwned,
+    {
+        let scope = self.ihome_read_scope();
         let route = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Ihome))
             .await?;
-        let sf_key =
-            crate::repository::SingleflightKey::new("ihome", format!("notices:{:?}", route.mode));
+        let initial_auth = self.state_for(route.mode).authentication_generation();
+        let key = SingleflightKey::new(
+            DOMAIN,
+            format!("{name}:{scope:?}:{:?}:{initial_auth}", route.mode),
+        );
         let result = self
             .repository
             .singleflight()
-            .run(sf_key, |_cancel| async {
+            .run(key, |_cancel| async {
                 let (next_route, outcome) = crate::facade::routing::read_with_fallback!(
                     self,
                     route,
-                    ihome::get_notices(&mut self.runtime_for(route.mode)).await
+                    async {
+                        let mut runtime = self.runtime_for(route.mode);
+                        if self.ihome_read_scope() != scope {
+                            return Err(UbaaError::replaced_session());
+                        }
+                        let auth = runtime.authentication_generation();
+                        let data = read(&mut runtime, scope).await?;
+                        Ok((data, auth))
+                    }
+                    .await
                 );
-                outcome.map(|data| (data, next_route.mode))
+                outcome.map(|(data, auth)| (data, next_route.mode, auth))
             })
             .await;
+        let result = result.and_then(|(data, mode, auth)| {
+            if self.ihome_read_scope() != scope
+                || self.state_for(mode).authentication_generation() != auth
+            {
+                return Err(UbaaError::replaced_session());
+            }
+            Ok((data, mode))
+        });
         let (resolved_route, result) = singleflight_route(route, result);
         self.finish_routed(resolved_route, result)
     }
@@ -191,6 +241,87 @@ mod tests {
         fn probe(&self, _: std::time::Duration) -> NetworkState {
             NetworkState::Campus
         }
+    }
+
+    struct Config {
+        label: &'static str,
+        requests: Arc<std::sync::atomic::AtomicUsize>,
+    }
+
+    #[async_trait::async_trait]
+    impl HttpTransport for Config {
+        async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+            let data = if request.url.contains("general_set_more") {
+                self.requests.fetch_add(1, Ordering::SeqCst);
+                serde_json::json!([{ "key": "fabulous_show", "value": self.label }])
+            } else {
+                serde_json::json!({"SQLB": []})
+            };
+            Ok(HttpResponse::new(
+                200,
+                request.url,
+                serde_json::to_vec(
+                    &serde_json::json!({"code": 20000, "success": true, "data": data}),
+                )
+                .unwrap(),
+            ))
+        }
+    }
+
+    #[tokio::test]
+    async fn config缓存只在本路线本次认证中复用() {
+        let root = crate::test_tmp::test_temp_dir("ubaa_ihome_config_route").unwrap();
+        let direct_requests = Arc::default();
+        let webvpn_requests = Arc::default();
+        let client = UbaaClient::with_routing(
+            Config {
+                label: "直连配置",
+                requests: Arc::clone(&direct_requests),
+            },
+            Config {
+                label: "网关配置",
+                requests: Arc::clone(&webvpn_requests),
+            },
+            FileSessionStore::new(&root).unwrap(),
+            RouteConfig::default(),
+            Campus,
+        )
+        .unwrap();
+        for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+            let mut runtime = client.open_call(route, false);
+            runtime.refresh_authentication(&mut || {}).unwrap();
+            let state = runtime.feature_state();
+            assert!(
+                state
+                    .ihome
+                    .store(state.ihome.snapshot().0, "fixture".into())
+            );
+        }
+        crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::Direct));
+        assert_eq!(
+            client.ihome_config().await.unwrap().data.support_label,
+            "直连配置"
+        );
+
+        crate::facade::testing::set_route_pin(&client, Some(ConnectionMode::WebVpn));
+        let webvpn = client.ihome_config().await.unwrap();
+        assert_eq!(webvpn.resolution.mode, ConnectionMode::WebVpn);
+        assert_eq!(webvpn.data.support_label, "网关配置");
+        assert_eq!(
+            client.ihome_config().await.unwrap().data.support_label,
+            "网关配置"
+        );
+        assert_eq!(webvpn_requests.load(Ordering::SeqCst), 1);
+
+        client
+            .state_for(ConnectionMode::WebVpn)
+            .renew_authentication_generation();
+        assert_eq!(
+            client.ihome_config().await.unwrap().data.support_label,
+            "网关配置"
+        );
+        assert_eq!(webvpn_requests.load(Ordering::SeqCst), 2);
+        assert_eq!(direct_requests.load(Ordering::SeqCst), 1);
     }
 
     struct Notices {

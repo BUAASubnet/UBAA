@@ -21,7 +21,7 @@ use crate::cache::{
 use crate::events::CoreEventBus;
 use crate::facade::SharedAccountGuard;
 
-pub(crate) use backing::{BackingMode, MemoryOnlyStore, MemoryResourceKey};
+pub(crate) use backing::{BackingMode, MemoryOnlyStore, MemoryReadGeneration, MemoryResourceKey};
 pub use bootstrap::{BootstrapSnapshot, CachedTodaySchedule, HomeTodoPreviewItem};
 pub(crate) use singleflight::{QuerySingleflight, SingleflightKey};
 
@@ -63,13 +63,20 @@ impl Repository {
         slot: SqliteSlot,
         expected_identity: Option<Arc<str>>,
     ) {
-        *self
+        let mut binding = self
             .sqlite
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(SqliteBinding {
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let changed = binding.as_ref().is_none_or(|current| {
+            !Arc::ptr_eq(&current.slot, &slot) || current.expected_identity != expected_identity
+        });
+        *binding = Some(SqliteBinding {
             slot,
             expected_identity,
         });
+        if changed {
+            self.clear_memory();
+        }
     }
 
     pub(crate) fn expected_identity(&self) -> Option<Arc<str>> {
@@ -110,22 +117,28 @@ impl Repository {
         &self.singleflight
     }
 
+    pub(crate) fn memory_generation(&self, domain: &str) -> MemoryReadGeneration {
+        self.memory.generation(domain)
+    }
+
     pub(crate) fn get_memory_json<T: serde::de::DeserializeOwned>(
         &self,
         key: &MemoryResourceKey,
+        generation: MemoryReadGeneration,
         now: Instant,
     ) -> Option<T> {
-        self.memory.get_json(key, now)
+        self.memory.get_json(key, generation, now)
     }
 
     pub(crate) fn put_memory_json<T: serde::Serialize>(
         &self,
         key: MemoryResourceKey,
+        generation: MemoryReadGeneration,
         value: &T,
         ttl: Duration,
         now: Instant,
     ) {
-        self.memory.put_json(key, value, ttl, now);
+        self.memory.put_json(key, generation, value, ttl, now);
     }
 
     pub(crate) fn with_sqlite<T>(
@@ -230,7 +243,7 @@ impl Repository {
         _route: crate::domain::ConnectionMode,
         impacts: &[CacheInvalidation],
         extra_queries: &[CacheQuery],
-        domains: &[&str],
+        domains: &[&'static str],
     ) -> CacheResult<u64> {
         for domain in domains {
             self.singleflight.cancel_domain(domain);

@@ -26,7 +26,7 @@ pub(crate) struct WriteCommandSpec<'a> {
     pub(crate) subsystem: Option<SubsystemKind>,
     pub(crate) impacts: Vec<CacheInvalidation>,
     pub(crate) extra_queries: Vec<CacheQuery>,
-    pub(crate) singleflight_domains: &'a [&'a str],
+    pub(crate) singleflight_domains: &'a [&'static str],
     pub(crate) resource_name: &'a str,
 }
 
@@ -219,7 +219,7 @@ impl UbaaClient {
         resource: &str,
         impacts: &[CacheInvalidation],
         extra_queries: &[CacheQuery],
-        domains: &[&str],
+        domains: &[&'static str],
     ) {
         self.invalidate_write_cache(mode, resource, impacts, extra_queries, domains, false);
     }
@@ -230,7 +230,7 @@ impl UbaaClient {
         resource: &str,
         impacts: &[CacheInvalidation],
         extra_queries: &[CacheQuery],
-        domains: &[&str],
+        domains: &[&'static str],
         reconcile: bool,
     ) {
         let event = match self
