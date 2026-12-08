@@ -48,7 +48,7 @@
 ## 快速开始
 
 1. 在 [Releases](https://github.com/BUAASubnet/UBAA/releases) 下载对应平台的安装包。
-2. 打开应用，用北航统一认证账号登录。连接方式选“自动”即可。
+2. 打开应用，用北航统一认证账号登录。应用会根据网络环境自动选择直连或学校 WebVPN，无需手动切换连接模式。
 3. 登录后进入首页，所有功能都在底部导航（手机）或侧栏（电脑）里。
 
 桌面版附带 `ubaa-cli` 命令，和图形界面共用账号与数据：
@@ -77,7 +77,7 @@ ubaa-cli --json grades list --term 2025-2026-1
 | 跨语言桥接 | [flutter_rust_bridge](https://github.com/fzyzcjy/flutter_rust_bridge) |
 | 界面 | Flutter + Dart，HarmonyOS 使用 OpenHarmony Flutter |
 | 本地存储 | SQLite、系统安全存储 |
-| 应用服务（更新、公告与匿名统计） | Node.js（TypeScript）、PostgreSQL |
+| 应用服务（更新、公告与产品改进统计） | Node.js（TypeScript）、PostgreSQL |
 | 文档站 | [VitePress](https://vitepress.dev) |
 
 ## 参与开发

@@ -30,11 +30,10 @@ body:
   - type: dropdown
     id: connection
     attributes:
-      label: 问题发生时的连接方式
+      label: 问题发生时的网络环境
       options:
-        - 直连
-        - WebVPN
-        - 自动（不清楚实际路线）
+        - 校内校园网
+        - 校外网络
         - 不适用或不确定
     validations:
       required: true

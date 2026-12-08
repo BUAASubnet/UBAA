@@ -4,7 +4,7 @@
 
 ## 不写代码也能帮忙
 
-- **报告问题**：在 [Issues](https://github.com/BUAASubnet/UBAA/issues) 写清应用版本、设备系统、连接方式（自动、直连或 WebVPN）、操作步骤和错误提示。
+- **报告问题**：在 [Issues](https://github.com/BUAASubnet/UBAA/issues) 写清应用版本、设备系统、网络环境（校内校园网或校外网络，以及是否尝试过「设置 → 诊断与排障 → 重置网络连接与路由状态」）、操作步骤和错误提示。
 - **发现安全漏洞**：不要公开发 Issue，请按[安全策略](SECURITY.md)私下报告。
 - **改进使用文档**：从[用户文档](docs/README.md#用户)找到站点源码，本地预览方法见[维护者文档](docs/README.md#维护者)中的文档站手册。
 
