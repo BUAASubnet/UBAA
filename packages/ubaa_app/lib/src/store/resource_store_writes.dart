@@ -1,8 +1,11 @@
 part of 'resource_store.dart';
 
 extension ResourceStoreWrites on ResourceStore {
-  /// 本机失效失败后撤下旧操作，关联页面只读核对学校结果。
-  Future<void> reconcileAfterWrite(String resource) async {
+  /// 撤下受影响的旧操作，并只读核对学校结果。
+  Future<void> reconcileAfterWrite(String resource, {int? mutationSeq}) async {
+    if (mutationSeq != null && mutationSeq > _lastSeenCacheMutationSeq) {
+      _lastSeenCacheMutationSeq = mutationSeq;
+    }
     final reads = <Future<void>>[];
     for (final id in coreSlotsForResource(resource)) {
       if (id == CoreSlotId.homeTodos) continue;

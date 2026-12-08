@@ -98,6 +98,7 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
           visible: _openedFeature == feature && page.isCurrent,
           readCacheEpoch: _contentEpoch,
           onSubmit: _hasWriteCommands ? _startEvaluation : null,
+          writeBusy: _writeBusy,
         ),
         FeatureId.signin => SigninDetailView.forPage(
           page,

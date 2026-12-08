@@ -9,6 +9,46 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
+  test('评教写入完成与核对事件共同触发一次只读刷新', () async {
+    final pause = AsyncPause();
+    final client = FakeBridgeSessionClient()
+      ..corePauseFor = ((id) => id == CoreSlotId.evaluation ? pause : null);
+    client.onWrite = (operation) async {
+      client.emitEvent(
+        const ResourceNeedsRefreshEvent('evaluation', mutationSeq: 7),
+      );
+      return ActionResult(operation: operation, success: true, message: '已提交');
+    };
+    final session = AppSession(
+      configDir: '/tmp/ubaa-evaluation-reconcile',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    session.store.evaluation.seed(
+      const FeatureResult.success(summary: '旧课程'),
+      updatedAt: DateTime.now(),
+    );
+    final result = await session.evaluationSubmitCourses(const [
+      EvaluationSubmitTarget(rwid: 'r', wjid: 'w', kcdm: 'k'),
+    ]);
+    expect(result.success, isTrue);
+    await pause.reached;
+    expect(session.store.evaluation.value.hasData, isFalse);
+    expect(session.store.lastSeenMutationSeq, 7);
+    expect(
+      client.fetchedCoreSlots.where((id) => id == CoreSlotId.evaluation),
+      hasLength(1),
+    );
+    expect(client.writeOperations, [WriteOperation.evaluationSubmitCourses]);
+    pause.release();
+    await Future<void>.delayed(Duration.zero);
+    expect(session.store.evaluation.value.data?.isEmpty, isTrue);
+  });
+
   test('写后失效失败先撤下旧课程操作，再只读核对一次', () async {
     final pause = AsyncPause();
     final client = FakeBridgeSessionClient()

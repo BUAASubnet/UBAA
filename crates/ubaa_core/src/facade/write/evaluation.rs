@@ -2,14 +2,14 @@
 
 use crate::cache::{CacheInvalidation, CacheQuery};
 use crate::domain::{
-    ConnectionMode, EvaluationBatchResult, EvaluationSubmitCoursesRequest,
+    ConnectionMode, EvaluationBatchResult, EvaluationCourseOutcome, EvaluationSubmitCoursesRequest,
     EvaluationSubmitPreflight, ReadonlyFeature,
 };
 use crate::facade::routing::read_with_fallback;
 use crate::routing::domains::RouteTarget;
 
 use super::super::client::UbaaClient;
-use super::super::command_executor::WriteCommandSpec;
+use super::super::command_executor::{WriteCacheEffect, WriteCommandSpec};
 use super::super::types::{Operation, RoutedError, RoutedResult};
 
 impl UbaaClient {
@@ -63,7 +63,7 @@ impl UbaaClient {
     ) -> RoutedResult<EvaluationBatchResult> {
         validate_request(&request)?;
         let req = request.clone();
-        self.execute_command_write_opt_route(
+        self.execute_command_write_classified(
             WriteCommandSpec {
                 target: RouteTarget::Feature(ReadonlyFeature::Evaluation),
                 subsystem: Some(crate::auth::tree::SubsystemKind::Evaluation),
@@ -80,8 +80,29 @@ impl UbaaClient {
                     crate::features::evaluation::submit_courses(rt, req).await
                 })
             },
+            evaluation_cache_effect,
         )
         .await
+    }
+}
+
+fn evaluation_cache_effect(
+    result: &crate::error::Result<EvaluationBatchResult>,
+    sent: bool,
+) -> WriteCacheEffect {
+    let may_have_changed = match result {
+        Ok(batch) => batch.items.iter().any(|item| {
+            matches!(
+                item.outcome,
+                EvaluationCourseOutcome::Success | EvaluationCourseOutcome::OutcomeUnknown
+            )
+        }),
+        Err(_) => sent,
+    };
+    if may_have_changed {
+        WriteCacheEffect::Reconcile
+    } else {
+        WriteCacheEffect::Preserve
     }
 }
 

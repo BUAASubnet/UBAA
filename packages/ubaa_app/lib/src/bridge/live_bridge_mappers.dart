@@ -10,6 +10,7 @@ import 'support/mapping.dart';
 AppBridgeEvent mapBridgeEvent(BridgeEvent event) => switch (event.kind) {
   BridgeEventKind.resourceNeedsRefresh => ResourceNeedsRefreshEvent(
     event.resource ?? '',
+    mutationSeq: event.mutationSeq?.toInt(),
   ),
   BridgeEventKind.resourceUpdated => ResourceUpdatedEvent(
     resource: event.resource ?? '',

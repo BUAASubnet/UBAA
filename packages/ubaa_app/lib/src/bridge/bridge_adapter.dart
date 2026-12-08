@@ -51,8 +51,9 @@ sealed class AppBridgeEvent {
 }
 
 final class ResourceNeedsRefreshEvent extends AppBridgeEvent {
-  const ResourceNeedsRefreshEvent(this.resource);
+  const ResourceNeedsRefreshEvent(this.resource, {this.mutationSeq});
   final String resource;
+  final int? mutationSeq;
 }
 
 final class ResourceUpdatedEvent extends AppBridgeEvent {

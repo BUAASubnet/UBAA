@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:ubaa_ui/src/features/evaluation/detail_list.dart';
 import 'package:ubaa_ui/src/common/detail_paging.dart';
 import 'package:flutter/material.dart';
@@ -53,6 +55,7 @@ void _registerEvaluationWriteTests() {
         ),
     };
     var submitCalls = 0;
+    final submit = Completer<ActionResult>();
     await tester.pumpWidget(
       MaterialApp(
         theme: UbaaTheme.light(),
@@ -74,11 +77,7 @@ void _registerEvaluationWriteTests() {
             expect(targets.single.wjid, 'questionnaire-1');
             expect(targets.single.kcdm, 'K1');
             expect(targets.single.bpdm, 'teacher-1');
-            return const ActionResult(
-              operation: WriteOperation.evaluationSubmitCourses,
-              success: true,
-              message: '评教结果已提交，请刷新确认',
-            );
+            return submit.future;
           },
           onLogout: () async {},
           onLogoutAndClearAccount: () async {},
@@ -117,6 +116,20 @@ void _registerEvaluationWriteTests() {
     await tester.tap(find.text('确认提交'));
     await tester.pumpAndSettle();
     expect(submitCalls, 1);
+    expect(
+      tester
+          .widget<FilledButton>(find.widgetWithText(FilledButton, '提交评教'))
+          .onPressed,
+      isNull,
+    );
+    submit.complete(
+      const ActionResult(
+        operation: WriteOperation.evaluationSubmitCourses,
+        success: true,
+        message: '评教结果已提交，请刷新确认',
+      ),
+    );
+    await tester.pumpAndSettle();
     expect(find.text('评教结果已提交，请刷新确认'), findsOneWidget);
   });
 

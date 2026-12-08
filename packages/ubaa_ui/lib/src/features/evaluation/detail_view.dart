@@ -19,6 +19,7 @@ class EvaluationDetailView extends FeatureDetailView {
     super.onSwitchView,
     super.visible,
     super.readCacheEpoch,
+    super.writeBusy,
     super.key,
     this.access = const EvaluationDetailAccess(),
     this.onSubmit,
@@ -30,6 +31,7 @@ class EvaluationDetailView extends FeatureDetailView {
     required EvaluationDetailAccess access,
     required bool visible,
     required int readCacheEpoch,
+    bool writeBusy = false,
     EvaluationSubmitStarter? onSubmit,
   }) => EvaluationDetailView(
     key: page.pageKey,
@@ -42,6 +44,7 @@ class EvaluationDetailView extends FeatureDetailView {
     onNavigate: page.onNavigate,
     onSwitchView: page.onSwitchView,
     readCacheEpoch: readCacheEpoch,
+    writeBusy: writeBusy,
     access: access,
     onSubmit: onSubmit,
     paging: page.paging,

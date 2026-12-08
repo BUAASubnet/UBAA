@@ -254,22 +254,7 @@ mixin AppSessionWrites {
 
   Future<ActionResult> evaluationSubmitCourses(
     List<EvaluationSubmitTarget> targets,
-  ) async {
-    final res = await requireActiveWriteClient().evaluationSubmitCourses(
-      targets,
-    );
-    if (res.success) {
-      markMutationCommitted();
-      unawaited(
-        writeStore.refreshCoreSlot(
-          CoreSlotId.evaluation,
-          supersedeInFlight: true,
-          userInitiated: false,
-        ),
-      );
-    }
-    return res;
-  }
+  ) => requireActiveWriteClient().evaluationSubmitCourses(targets);
 
   Future<ActionResult> spocSubmitAssignment({
     required SpocSubmitAction action,

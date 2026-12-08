@@ -213,11 +213,14 @@ fn map_core_event(event: ubaa_core::facade::CoreEvent) -> BridgeEvent {
         ubaa_core::facade::CoreEvent::AuthNeedsInteraction { reason } => {
             BridgeEvent::auth_needs_interaction((!reason.is_empty()).then_some(reason))
         }
-        ubaa_core::facade::CoreEvent::ResourceNeedsRefresh { resource } => BridgeEvent {
+        ubaa_core::facade::CoreEvent::ResourceNeedsRefresh {
+            resource,
+            mutation_seq,
+        } => BridgeEvent {
             kind: super::BridgeEventKind::ResourceNeedsRefresh,
             resource: Some(resource),
             scope_key: None,
-            mutation_seq: None,
+            mutation_seq,
             batch_final: None,
             request_id: None,
             reason: None,

@@ -30,6 +30,21 @@ pub(crate) struct WriteCommandSpec<'a> {
     pub(crate) resource_name: &'a str,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum WriteCacheEffect {
+    Preserve,
+    Invalidate,
+    Reconcile,
+}
+
+fn invalidate_on_success<T>(result: &Result<T>, _: bool) -> WriteCacheEffect {
+    if result.is_ok() {
+        WriteCacheEffect::Invalidate
+    } else {
+        WriteCacheEffect::Preserve
+    }
+}
+
 impl UbaaClient {
     /// 命令级统一写执行引擎（`&self`）。
     pub(crate) async fn execute_command_write<T, F>(
@@ -54,7 +69,7 @@ impl UbaaClient {
     where
         F: for<'a> Fn(&'a mut ClientRuntime) -> BoxFuture<'a, Result<T>> + Send + Sync,
     {
-        self.execute_command_write_inner(spec, Some(expected_route), move |_client, rt| op(rt))
+        self.execute_command_write_opt_route(spec, Some(expected_route), op)
             .await
     }
 
@@ -68,8 +83,24 @@ impl UbaaClient {
     where
         F: for<'a> Fn(&'a mut ClientRuntime) -> BoxFuture<'a, Result<T>> + Send + Sync,
     {
-        self.execute_command_write_inner(spec, expected_route, move |_client, rt| op(rt))
+        self.execute_command_write_classified(spec, expected_route, op, invalidate_on_success)
             .await
+    }
+
+    pub(crate) async fn execute_command_write_classified<T, F>(
+        &self,
+        spec: WriteCommandSpec<'_>,
+        expected_route: Option<ConnectionMode>,
+        op: F,
+        cache_effect: fn(&Result<T>, bool) -> WriteCacheEffect,
+    ) -> RoutedResult<T>
+    where
+        F: for<'a> Fn(&'a mut ClientRuntime) -> BoxFuture<'a, Result<T>> + Send + Sync,
+    {
+        self.execute_command_write_inner(spec, expected_route, cache_effect, move |_client, rt| {
+            op(rt)
+        })
+        .await
     }
 
     /// 带 `&UbaaClient` 引用的命令级统一写执行引擎（`&self`）。
@@ -83,13 +114,15 @@ impl UbaaClient {
             + Send
             + Sync,
     {
-        self.execute_command_write_inner(spec, None, op).await
+        self.execute_command_write_inner(spec, None, invalidate_on_success, op)
+            .await
     }
 
     async fn execute_command_write_inner<T, F>(
         &self,
         spec: WriteCommandSpec<'_>,
         expected_route: Option<ConnectionMode>,
+        cache_effect: fn(&Result<T>, bool) -> WriteCacheEffect,
         op: F,
     ) -> RoutedResult<T>
     where
@@ -131,8 +164,7 @@ impl UbaaClient {
             .run_write_once_with_reauth(resolution.mode, selection.use_fast_connect, &op)
             .await;
 
-        let final_res = match first_res {
-            Ok(value) => Ok(value),
+        let (final_res, final_sent) = match first_res {
             Err(error)
                 if expected_route.is_none()
                     && !first_sent
@@ -149,29 +181,31 @@ impl UbaaClient {
                 if let Err(error) = Box::pin(self.prepare_webvpn_fallback(domain)).await {
                     return Err(super::routing::routed_error(error, resolution));
                 }
-                let (vpn_res, _, _) = self
+                let (vpn_res, vpn_sent, _) = self
                     .run_write_once_with_reauth(ConnectionMode::WebVpn, false, &op)
                     .await;
-                vpn_res
+                (vpn_res, vpn_sent)
             }
-            Err(error) => Err(error),
+            result => (result, first_sent),
         };
 
+        let effect = cache_effect(&final_res, final_sent);
+        if effect != WriteCacheEffect::Preserve && self.guard_latest_session_ownership().is_ok() {
+            self.invalidate_write_cache(
+                resolution.mode,
+                spec.resource_name,
+                &spec.impacts,
+                &spec.extra_queries,
+                spec.singleflight_domains,
+                effect == WriteCacheEffect::Reconcile,
+            );
+        }
+
         match final_res {
-            Ok(value) => {
-                self.invalidate_after_write(
-                    resolution.mode,
-                    spec.resource_name,
-                    &spec.impacts,
-                    &spec.extra_queries,
-                    spec.singleflight_domains,
-                );
-                let _ = self.guard_latest_session_ownership();
-                Ok(Routed {
-                    data: value,
-                    resolution,
-                })
-            }
+            Ok(value) => Ok(Routed {
+                data: value,
+                resolution,
+            }),
             Err(error) => {
                 self.cleanup_write_failure(resolution.mode, &error);
                 Err(super::routing::routed_error(error, resolution))
@@ -187,18 +221,31 @@ impl UbaaClient {
         extra_queries: &[CacheQuery],
         domains: &[&str],
     ) {
+        self.invalidate_write_cache(mode, resource, impacts, extra_queries, domains, false);
+    }
+
+    fn invalidate_write_cache(
+        &self,
+        mode: ConnectionMode,
+        resource: &str,
+        impacts: &[CacheInvalidation],
+        extra_queries: &[CacheQuery],
+        domains: &[&str],
+        reconcile: bool,
+    ) {
         let event = match self
             .repository
             .invalidate(mode, impacts, extra_queries, domains)
         {
-            Ok(mutation_seq) => CoreEvent::ResourceUpdated {
+            Ok(mutation_seq) if !reconcile => CoreEvent::ResourceUpdated {
                 scope_key: None,
                 resource: resource.to_owned(),
                 mutation_seq,
                 batch_final: true,
             },
-            Err(_) => CoreEvent::ResourceNeedsRefresh {
+            result => CoreEvent::ResourceNeedsRefresh {
                 resource: resource.to_owned(),
+                mutation_seq: result.ok(),
             },
         };
         self.events.emit(event);
@@ -334,7 +381,8 @@ mod tests {
         assert_eq!(
             events.try_recv(),
             Some(CoreEvent::ResourceNeedsRefresh {
-                resource: "bykc".to_owned()
+                resource: "bykc".to_owned(),
+                mutation_seq: None,
             })
         );
     }

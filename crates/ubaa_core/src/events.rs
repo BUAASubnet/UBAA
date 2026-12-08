@@ -29,8 +29,12 @@ pub enum CoreEvent {
         /// 本批次扫描是否已完成。
         batch_final: bool,
     },
-    /// 学校操作已成功，本机缓存失效失败，宿主需重新读取关联业务。
-    ResourceNeedsRefresh { resource: String },
+    /// 写入可能改变了业务状态，宿主需撤下旧操作并只读核对。
+    ResourceNeedsRefresh {
+        resource: String,
+        /// 本机失效提交成功时携带新的水位。
+        mutation_seq: Option<u64>,
+    },
     /// 主会话认证或登出/冲突状态变更。
     SessionChanged {
         /// 发生变更的路线（`None` 表示全局会话变更）。

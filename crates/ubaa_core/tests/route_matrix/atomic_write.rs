@@ -69,7 +69,7 @@ pub(super) fn assert_evaluation_submit_atomic_route_boundary(
         function_body(&tokens, "evaluation_submit_courses_inner").expect("定位评教共享写执行入口");
     assert_eq!(count_sequence(inner, &["validate_request", "("]), 1);
     assert_eq!(
-        count_sequence(inner, &["execute_command_write_opt_route", "("]),
+        count_sequence(inner, &["execute_command_write_classified", "("]),
         1
     );
     assert_eq!(count_sequence(inner, &["resolve_operation", "("]), 0);
@@ -160,11 +160,11 @@ pub(super) fn assert_shared_write_route_boundary(facade_dir: &std::path::Path) -
     assert_eq!(count_sequence(exec_body, &["select_initial_route", "("]), 1);
     assert_eq!(count_sequence(exec_body, &["expected_route"]), 2);
     assert_eq!(
-        count_sequence(exec_body, &["invalidate_after_write", "("]),
+        count_sequence(exec_body, &["invalidate_write_cache", "("]),
         1
     );
     let invalidate =
-        function_body(&executor_tokens, "invalidate_after_write").expect("定位共享写后失效入口");
+        function_body(&executor_tokens, "invalidate_write_cache").expect("定位共享写后失效入口");
     assert_eq!(count_sequence(invalidate, &["invalidate", "("]), 1);
     opt_helpers.len()
 }

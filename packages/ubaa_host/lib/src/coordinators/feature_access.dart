@@ -854,6 +854,8 @@ final class HostFeatureAccess {
     onBhpanWrite: (mutation) =>
         _guardWrite(() => _session.bhpanWrite(mutation)),
     onWriteCompleted: (operation) async {
+      // 评教由 Core 核对事件统一刷新，覆盖部分成功和结果未知。
+      if (operation == WriteOperation.evaluationSubmitCourses) return;
       if (operation.feature case final feature?) {
         await _bindings.onRetryFeature(feature);
       }

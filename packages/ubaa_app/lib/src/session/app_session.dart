@@ -587,7 +587,11 @@ final class AppSession with AppSessionWrites {
     }
     switch (event) {
       case ResourceNeedsRefreshEvent():
-        await _store.reconcileAfterWrite(event.resource);
+        if (event.resource == 'evaluation') _bumpMutationEpoch();
+        await _store.reconcileAfterWrite(
+          event.resource,
+          mutationSeq: event.mutationSeq,
+        );
       case ResourceUpdatedEvent():
         await _store.onResourceUpdated(
           event.resource,

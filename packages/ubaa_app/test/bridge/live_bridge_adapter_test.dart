@@ -23,12 +23,14 @@ void main() {
     expect(r.batchFinal, isTrue);
 
     final reconcile = mapBridgeEvent(
-      const BridgeEvent(
+      BridgeEvent(
         kind: BridgeEventKind.resourceNeedsRefresh,
         resource: 'evaluation',
+        mutationSeq: BigInt.from(18),
       ),
     );
     expect((reconcile as ResourceNeedsRefreshEvent).resource, 'evaluation');
+    expect(reconcile.mutationSeq, 18);
 
     final l0b = mapBridgeEvent(
       const BridgeEvent(

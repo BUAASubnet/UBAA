@@ -29,6 +29,7 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
   - **教学评教**：完整问卷保留在 Core，按课程逐项或批量提交并返回四态结果。
   - **日程云盘同步**：`agenda_sync_run` 与 `agendaSyncPhase` 维护远端对账与阶段查询。
 - **发后不重试与写后失效。** 每项非幂等 POST 经 `retry::never()` 发送通道至多发送一次；发送前遇 `401` 或零字节/69 字节校园网拦截由 `CommandExecutor` 在命令入口级完成单飞重认或切 WebVPN，进入 POST 后严禁跨路线或重发，超时/网络错误直接返回 `Timeout` / `NetworkError`。写入成功后由 Core 立即调用 `repo.invalidate` 推进 `control.mutation_seq` 与 `scope_watermarks`，并触发相关 `ResourceUpdated` 静默刷新。
+- **评教核对事件。** 评教有已提交项、结果未知项，或已发送提交后批次返回错误时，Core 发送一次 `ResourceNeedsRefresh`。宿主撤下旧写权限并只读刷新列表。事件在本机失效成功时携带 `mutation_seq`。
 
 - **财务收入。** `BridgeFinanceIncome` 通过 `department`、`projectCode` 和 `projectName` 提供可空的部门名称、项目编号和项目名称。在线结果和离线快照使用同一种投影。
 - **宿主遥测。** Dart 崩溃只上报净化后的异常类型和可选仓库内栈帧。功能打开使用已支持的功能标识，当前借阅映射为 `library_loans`。健康云仅接受无路线的打开计数。Core 按共享隐私同意与遥测开关控制入队。
