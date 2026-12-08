@@ -79,6 +79,11 @@ final class ResourceStore {
   DateTime currentTimestamp() => _now();
   AccountScope get accountScopeSnapshot => _accountScope;
   set accountScopeSnapshot(AccountScope value) => _accountScope = value;
+  bool? get effectiveGraduate => resolveCourseHubGraduate(
+    scope: _accountScope,
+    identity: portalIdentity.value.data,
+    profile: campusProfile.value.data,
+  );
   Future<void> reloadLocalCoreSlot(
     BridgeSessionClient client,
     CoreSlotId id,
@@ -277,15 +282,17 @@ final class ResourceStore {
     if (_disposed || client == null) return;
     final epoch = _sessionGeneration;
     final current = _now();
-    final tasks = <Future<void>>[];
-    for (final entry in _coreSlots.entries) {
-      final slot = entry.value;
-      if (shouldRevalidateSlot(slot, current)) {
-        tasks.add(
+    final courseHubSources = courseHubState.visibleSources(effectiveGraduate);
+    final tasks = <Future<void>>[
+      for (final entry in _coreSlots.entries)
+        if (entry.key != CoreSlotId.courseHub &&
+            shouldRevalidateSlot(
+              entry.value,
+              current,
+              requiredByCourseHub: courseHubSources.contains(entry.key),
+            ))
           refreshCoreSlot(entry.key, userInitiated: false, forceRefresh: false),
-        );
-      }
-    }
+    ];
     for (final entry in _dynamicSlots.entries.toList()) {
       final slot = entry.value.slot;
       if (shouldRevalidateSlot(slot, current)) {

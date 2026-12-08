@@ -61,17 +61,43 @@ List<CoreSlotId> filterSlotsForAccountScope(
   ];
 }
 
+const kCourseHubIndependentSlots = {
+  CoreSlotId.spocCourses,
+  CoreSlotId.spocAssignments,
+  CoreSlotId.judgeSummaries,
+};
+
+const kCourseHubAcademicDataSlots = {
+  CoreSlotId.importedSchedule,
+  CoreSlotId.exams,
+  CoreSlotId.grades,
+};
+
 final class CourseHubState {
   bool identityLoading = false;
   bool courseHubEntered = false;
+  bool visible = false;
   Set<String> judgeOverrides = const <String>{};
   String? judgeOverridesTerm;
   bool judgeLinksAvailable = true;
   List<AgendaEntry> localTodos = const <AgendaEntry>[];
 
+  Set<CoreSlotId> visibleSources(bool? graduate) => {
+    if (visible) ...{
+      ...kCourseHubIndependentSlots,
+      if (graduate == null) CoreSlotId.portalIdentity,
+      if (graduate != true) ...{
+        CoreSlotId.scheduleTerms,
+        CoreSlotId.scheduleWeeks,
+        ...kCourseHubAcademicDataSlots,
+      },
+    },
+  };
+
   void reset() {
     identityLoading = false;
     courseHubEntered = false;
+    visible = false;
     judgeOverrides = const <String>{};
     judgeOverridesTerm = null;
     judgeLinksAvailable = true;
@@ -655,8 +681,12 @@ HomeTodosReadiness homeReadinessFromSlots(
   }
 }
 
-bool shouldRevalidateSlot(ResourceSlot<dynamic> slot, DateTime now) {
-  if (!slot.isVisible) return false;
+bool shouldRevalidateSlot(
+  ResourceSlot<dynamic> slot,
+  DateTime now, {
+  bool requiredByCourseHub = false,
+}) {
+  if (!slot.isVisible && !requiredByCourseHub) return false;
   final s = slot.value;
   final initialized =
       s.hasData || s.stale || s.updatedAt != null || s.issue != null;

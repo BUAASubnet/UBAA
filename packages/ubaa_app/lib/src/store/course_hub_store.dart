@@ -23,11 +23,7 @@ extension CourseHubResourceStore on ResourceStore {
     spocData: spocAssignments.value.data,
   );
 
-  bool? get effectiveGraduate => resolveCourseHubGraduate(
-    scope: accountScopeSnapshot,
-    identity: portalIdentity.value.data,
-    profile: campusProfile.value.data,
-  );
+  void setCourseHubVisible(bool visible) => courseHubState.visible = visible;
 
   void setAccountScope(AccountScope scope) {
     if (isDisposed) return;
@@ -88,15 +84,8 @@ extension CourseHubResourceStore on ResourceStore {
     if (isDisposed || epoch != sessionGeneration) return;
 
     final independentTasks = <Future<void>>[
-      _ensureCourseHubSlot(CoreSlotId.spocCourses, forceRefresh: forceRefresh),
-      _ensureCourseHubSlot(
-        CoreSlotId.spocAssignments,
-        forceRefresh: forceRefresh,
-      ),
-      _ensureCourseHubSlot(
-        CoreSlotId.judgeSummaries,
-        forceRefresh: forceRefresh,
-      ),
+      for (final id in kCourseHubIndependentSlots)
+        _ensureCourseHubSlot(id, forceRefresh: forceRefresh),
       if (agendaService != null) refreshCourseHubLocalTodos(agendaService),
     ];
 
@@ -127,12 +116,8 @@ extension CourseHubResourceStore on ResourceStore {
         );
       }
       academicTasks.addAll([
-        _ensureCourseHubSlot(
-          CoreSlotId.importedSchedule,
-          forceRefresh: forceRefresh,
-        ),
-        _ensureCourseHubSlot(CoreSlotId.exams, forceRefresh: forceRefresh),
-        _ensureCourseHubSlot(CoreSlotId.grades, forceRefresh: forceRefresh),
+        for (final id in kCourseHubAcademicDataSlots)
+          _ensureCourseHubSlot(id, forceRefresh: forceRefresh),
       ]);
     }
     rebuildCourseHubSnapshot();

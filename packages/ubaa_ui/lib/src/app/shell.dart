@@ -278,6 +278,9 @@ class _UbaaMainShellState extends WidgetNavigationState {
       _utilityPage == null &&
       _openedFeature == null;
 
+  VoidCallback? get _onEnterCourseHub =>
+      widget.hub.onEnterCourseHub ?? widget.hub.onNeedCourseHub;
+
   void _changeNavigation(VoidCallback change, {String? openedFeature}) {
     _navigationGeneration++;
     _widgetAgendaDate = null;
@@ -291,8 +294,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
         widget.reads.onFeatureEnter?.call(feature);
     }
     if (wasVisible != _hubVisible) {
-      (_hubVisible ? widget.hub.onNeedCourseHub : widget.hub.onLeaveCourseHub)
-          ?.call();
+      (_hubVisible ? _onEnterCourseHub : widget.hub.onLeaveCourseHub)?.call();
     }
     if (openedFeature != null) widget.home.onFeatureOpened?.call(openedFeature);
   }
@@ -312,7 +314,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
     _selectedIndex = widget.initialDestination.index;
     if (_selectedIndex == UiDestination.study.index)
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _hubVisible) widget.hub.onNeedCourseHub?.call();
+        if (mounted && _hubVisible) _onEnterCourseHub?.call();
       });
     _tabPager = PageController(keepPage: false);
     _checkYgdkSchedule();
@@ -386,7 +388,7 @@ class _UbaaMainShellState extends WidgetNavigationState {
       _visiblePage.value = null;
       if (_hubVisible)
         WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (mounted && _hubVisible) widget.hub.onNeedCourseHub?.call();
+          if (mounted && _hubVisible) _onEnterCourseHub?.call();
         });
       _recentRevision++;
       _recentFeatures = [];

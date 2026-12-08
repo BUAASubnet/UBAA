@@ -12,6 +12,62 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host_harness.dart';
 
 void main() {
+  testWidgets('复网仅在学习页可见时重验失败的课程汇总来源', (tester) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    final accounts = await fixtures.widgetAccounts(tester);
+    final events = StreamController<bool>.broadcast();
+    addTearDown(events.close);
+    var requests = 0;
+    final client = FakeBridgeSessionClient()
+      ..savedSession = true
+      ..onFetchCoreSlot = (id, _, _) async {
+        if (id != CoreSlotId.spocCourses) return null;
+        if (++requests < 3) throw StateError('合成读取失败');
+        return const <SpocCourse>[];
+      };
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+        ),
+        localAccountStore: accounts,
+        initialDestination: UiDestination.study,
+        networkChanges: events.stream,
+      ),
+    );
+    await accounts.settle(tester);
+    Future<void> pumpTab() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+    }
+
+    Future<void> reconnect() async {
+      events.add(false);
+      await tester.pump();
+      events.add(true);
+      await pumpTab();
+    }
+
+    await pumpTab();
+    expect(requests, 1);
+    await tester.tap(find.byKey(const ValueKey<String>('tab-首页')));
+    await pumpTab();
+    await reconnect();
+    expect(requests, 1);
+
+    await tester.tap(find.byKey(const ValueKey<String>('tab-学习')));
+    await pumpTab();
+    expect(requests, 2);
+    await reconnect();
+    expect(requests, 3);
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('单槽位静默重验期间保留已有课程与待办且更新后平滑刷新', (tester) async {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     final accounts = await fixtures.widgetAccounts(tester);
@@ -125,13 +181,13 @@ void main() {
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await accounts.settle(tester);
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(events.hasListener, isTrue);
     expect(client.fetchedCoreSlots, isNotEmpty);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await accounts.settle(tester);
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(client.checkMutationSeqCalls, 0);
     await tester.pumpWidget(const SizedBox());
     await events.close();
@@ -157,7 +213,7 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     opened.complete(backend);
     await accounts.settle(tester);
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(find.byType(UbaaMainShell), findsOneWidget);
     expect(client.fetchedCoreSlots, isNotEmpty);
     expect(client.checkMutationSeqCalls, 0);
@@ -183,7 +239,7 @@ void main() {
         ),
       );
       await accounts.settle(tester);
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(client.checkMutationSeqCalls, 0);
       expect(events.hasListener, isTrue);
 
@@ -193,13 +249,13 @@ void main() {
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await accounts.settle(tester);
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(events.hasListener, isTrue);
       expect(client.checkMutationSeqCalls, 1);
 
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await accounts.settle(tester);
-      await tester.pumpAndSettle();
+      await tester.pump();
       expect(client.checkMutationSeqCalls, 1);
       await tester.pumpWidget(const SizedBox());
       expect(events.hasListener, isFalse);
@@ -223,11 +279,11 @@ void main() {
       ),
     );
     await accounts.settle(tester);
-    await tester.pumpAndSettle();
+    await tester.pump();
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     await accounts.settle(tester);
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(client.checkMutationSeqCalls, 0);
 
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.hidden);
@@ -239,7 +295,7 @@ void main() {
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await accounts.settle(tester);
-    await tester.pumpAndSettle();
+    await tester.pump();
     expect(client.checkMutationSeqCalls, 2);
     await tester.pumpWidget(const SizedBox());
   });

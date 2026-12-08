@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_ui/ubaa_ui.dart' show ShellCourseHubInputs;
 
 import 'agenda_schedule_refresh.dart';
 import 'session_bindings_campus.dart';
@@ -94,6 +95,15 @@ final class HostSessionBindings {
       equals: courseHubSameContent,
     );
   }
+
+  ShellCourseHubInputs get shellCourseHub => ShellCourseHubInputs(
+    courseHub: courseHub,
+    onEnterCourseHub: onEnterCourseHub,
+    onNeedCourseHub: onNeedCourseHub,
+    onLeaveCourseHub: onLeaveCourseHub,
+    onRefreshCourseHub: refreshCourseHub,
+    onSetJudgeLink: setCourseHubJudgeLink,
+  );
 
   void _initCampus() {
     campusOverview = ComputedListenable<CampusAccountOverview>(
@@ -690,7 +700,12 @@ final class HostSessionBindings {
     unawaited(_store.ensureCourseHubLoaded(agendaService: _agendaService));
   }
 
-  void onLeaveCourseHub() {}
+  void onEnterCourseHub() {
+    _store.setCourseHubVisible(true);
+    onNeedCourseHub();
+  }
+
+  void onLeaveCourseHub() => _store.setCourseHubVisible(false);
 
   Future<void> setCourseHubJudgeLink(
     String courseKey,

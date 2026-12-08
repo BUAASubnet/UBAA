@@ -108,13 +108,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       files: _features.shellFiles,
       campus: _features.shellCampus,
       loans: _features.shellLoans,
-      hub: ShellCourseHubInputs(
-        courseHub: _bindings.courseHub,
-        onNeedCourseHub: _bindings.onNeedCourseHub,
-        onLeaveCourseHub: _bindings.onLeaveCourseHub,
-        onRefreshCourseHub: _bindings.refreshCourseHub,
-        onSetJudgeLink: _bindings.setCourseHubJudgeLink,
-      ),
+      hub: _bindings.shellCourseHub,
       app: ShellAppInputs(
         appService: _popups!.controls,
         appNotices: _popups!.notices,

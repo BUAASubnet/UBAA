@@ -186,6 +186,7 @@ final class ShellLibraryInputs {
 final class ShellCourseHubInputs {
   const ShellCourseHubInputs({
     this.courseHub,
+    this.onEnterCourseHub,
     this.onNeedCourseHub,
     this.onLeaveCourseHub,
     this.onRefreshCourseHub,
@@ -193,6 +194,7 @@ final class ShellCourseHubInputs {
   });
 
   final ValueListenable<CourseHubSnapshot>? courseHub;
+  final VoidCallback? onEnterCourseHub;
   final VoidCallback? onNeedCourseHub;
   final VoidCallback? onLeaveCourseHub;
   final Future<void> Function()? onRefreshCourseHub;

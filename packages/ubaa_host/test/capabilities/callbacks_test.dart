@@ -49,7 +49,7 @@ void _registerCallbackTests() {
     login.onRememberPasswordChanged(true);
     login.onAutoLoginChanged(true);
     login.onSubmit();
-    await tester.pumpAndSettle();
+    await tester.pump();
     var shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     expect(shell.user?.username, 'student-fixture');
 
@@ -226,7 +226,7 @@ void _registerCallbackTests() {
     final relogin = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
     relogin.onPasswordChanged('fixture-password');
     relogin.onSubmit();
-    await tester.pumpAndSettle();
+    await tester.pump();
     shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     await tester.runAsync(shell.session.onLogoutAndClearAccount);
     expect(vault.hasValue, isFalse);
@@ -247,7 +247,7 @@ void _registerCallbackTests() {
       ),
     );
     await accounts.settle(tester);
-    await tester.pumpAndSettle();
+    await tester.pump();
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     var current = true;
     expect(
@@ -273,7 +273,7 @@ void _registerCallbackTests() {
       ),
     );
     await accounts.settle(tester);
-    await tester.pumpAndSettle();
+    await tester.pump();
     final shell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));
     expect(shell.files.bhpanService, same(client.bhpan));
     expect(shell.files.onBhpanDeliveryFailure, isNotNull);
@@ -288,6 +288,7 @@ void _registerCallbackTests() {
       isEmpty,
     );
     expect(shell.hub.onNeedCourseHub, isNotNull);
+    expect(shell.hub.onEnterCourseHub, isNotNull);
     expect(shell.hub.onLeaveCourseHub, isNotNull);
     expect(shell.details.agenda.prepareSync, isNotNull);
     expect(shell.details.agenda.ensureSchedule, isNotNull);
