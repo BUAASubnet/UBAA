@@ -83,6 +83,48 @@ void main() {
     });
   });
 
+  testWidgets('关闭原地重认证表单后释放密码且重开时锁定账号', (tester) async {
+    final client = FakeBridgeSessionClient()..savedSession = true;
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: 'id',
+            username: 'fixture-user',
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    final open = find.byTooltip('完成登录');
+    Future<void> finishSheetAnimation() async {
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+    }
+
+    Future<void> openForm() async {
+      client.emitEvent(const AuthNeedsInteractionEvent(reason: '需要登录'));
+      await tester.pump();
+      await tester.tap(open);
+      await finishSheetAnimation();
+    }
+
+    await openForm();
+    await tester.enterText(find.byType(TextField).at(1), 'fixture-secret');
+    Navigator.of(tester.element(find.byType(UbaaLoginView))).pop<void>();
+    await finishSheetAnimation();
+    expect(find.byType(UbaaLoginView), findsNothing);
+
+    await openForm();
+    final account = tester.widget<TextField>(find.byType(TextField).at(0));
+    final password = tester.widget<TextField>(find.byType(TextField).at(1));
+    expect(password.controller!.text.isEmpty, isTrue);
+    expect(account.controller!.text, 'fixture-user');
+    expect(account.readOnly, isTrue);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('未确认本机账号时安全材料不可用必须显示登录页', (tester) async {
     await tester.runAsync(() async {
       final accounts = SecureLocalAccountStore(

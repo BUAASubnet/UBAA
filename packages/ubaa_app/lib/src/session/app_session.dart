@@ -99,6 +99,7 @@ final class AppSession with AppSessionWrites {
   }
 
   String? get localAccountId => _activeScope?.account.id;
+  String? get localAccountUsername => _activeScope?.account.username;
   BridgeSessionClient? get activeClient =>
       _activeScope?.client ?? _unauthenticatedClient;
 
@@ -485,6 +486,8 @@ final class AppSession with AppSessionWrites {
     if (_disposed || !_interactiveLogin.hasPending) return;
     final inPlace = _interactiveLogin.isInPlace;
     final input = _interactiveLogin.pendingInput;
+    final scope = _activeScope;
+    final snapshot = scope?.sharedSnapshot;
     final triggerStartup = _interactiveLogin.triggerStartupRevalidation;
     if (input == null) return;
     if (!inPlace) _phase.value = AppPhase.loggingIn;
@@ -525,8 +528,11 @@ final class AppSession with AppSessionWrites {
         );
       }
     } on Object catch (error) {
-      if (!_disposed) {
+      if (!_disposed && (!inPlace || identical(scope, _activeScope))) {
         _error.value = UbaaErrorMapper.fromObject(error);
+        if (inPlace && scope != null) {
+          await _clearRejectedCredential(scope, snapshot, input, error);
+        }
         if (!inPlace && _phase.value == AppPhase.loggingIn) {
           _phase.value = AppPhase.login;
         }
@@ -702,6 +708,7 @@ final class AppSession with AppSessionWrites {
     if (scope == null || scope.isDisposed) {
       throw const BackendException(UbaaErrorCode.authenticationRequired);
     }
+    final snapshot = scope.sharedSnapshot;
     final expected = scope.account.username.trim().toLowerCase();
     final incoming = input.username.trim().toLowerCase();
     if (expected.isNotEmpty && incoming.isNotEmpty && incoming != expected) {
@@ -766,11 +773,28 @@ final class AppSession with AppSessionWrites {
       if (_disposed || scope.isDisposed) return;
       await _finalizeInPlaceReauth(input: effectiveInput, outcome: outcome);
     } on Object catch (error) {
-      if (!_disposed) {
+      if (!_disposed && identical(scope, _activeScope) && !scope.isDisposed) {
         _error.value = UbaaErrorMapper.fromObject(error);
+        await _clearRejectedCredential(scope, snapshot, effectiveInput, error);
       }
       rethrow;
     }
+  }
+
+  Future<void> _clearRejectedCredential(
+    AccountSessionScope scope,
+    LocalAccountSnapshot? snapshot,
+    LoginInput input,
+    Object error,
+  ) async {
+    final removed = await _lifecycle(scope.client)
+        .clearRejectedReauthCredential(
+          input,
+          error,
+          snapshot: snapshot,
+          isCurrent: () => !_disposed && !scope.isDisposed,
+        );
+    if (removed) scope.autoLoginAllowed = false;
   }
 
   Future<void> _finalizeInPlaceReauth({

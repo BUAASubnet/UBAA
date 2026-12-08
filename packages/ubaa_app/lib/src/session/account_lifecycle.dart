@@ -26,6 +26,51 @@ final class AccountLifecycle {
   final CredentialVault? vault;
   final bool useNativeAgenda;
 
+  Future<bool> clearRejectedReauthCredential(
+    LoginInput attempt,
+    Object error, {
+    required LocalAccountSnapshot? snapshot,
+    required bool Function() isCurrent,
+  }) async {
+    final credentials = vault;
+    if (credentials == null ||
+        !credentials.isAvailable ||
+        error is! BackendException ||
+        error.code != UbaaErrorCode.invalidCredentials) {
+      return false;
+    }
+    final accounts = store;
+    Future<bool> removeMatchingCredential() async {
+      if (accounts is SecureLocalAccountStore &&
+          (snapshot == null ||
+              !await accounts.validate(
+                snapshot,
+                requireRestore: false,
+                authoritative: true,
+              ))) {
+        return false;
+      }
+      final saved = await credentials.read();
+      if (!isCurrent() ||
+          saved == null ||
+          _fold(saved.username.trim()) != _fold(attempt.username.trim()) ||
+          saved.password != attempt.password) {
+        return false;
+      }
+      await credentials.clearForAccountTransition();
+      return true;
+    }
+
+    try {
+      return accounts is SecureLocalAccountStore
+          ? await accounts.materials.coordinate(removeMatchingCredential)
+          : await removeMatchingCredential();
+    } on Object {
+      // 保留学校返回的认证错误，供用户重新输入密码。
+      return false;
+    }
+  }
+
   /// 核对学校返回的身份，再切换本机账号及恢复许可。
   Future<T> completeLoginAndActivate<T>(
     LoginInput input,

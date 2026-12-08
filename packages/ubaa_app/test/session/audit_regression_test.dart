@@ -263,6 +263,41 @@ void main() {
     );
   });
 
+  test('确认密码失效只删除与本次尝试相同的保险箱记录', () async {
+    const credential = Credential(
+      username: 'fixture-user',
+      password: 'fixture-saved',
+      autoLogin: true,
+    );
+    final vault = MemoryCredentialVault(initial: credential);
+    final client = FakeBridgeSessionClient()..savedSession = true;
+    final session = AppSession(
+      configDir: '/tmp/ubaa-rejected-credential',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+      credentialVault: vault,
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    client.loginError = const BackendException(
+      UbaaErrorCode.invalidCredentials,
+    );
+
+    Future<void> reject(String password) => expectLater(
+      session.reauthenticateInPlace(
+        LoginInput(username: credential.username, password: password),
+      ),
+      throwsA(isA<BackendException>()),
+    );
+    await reject('fixture-typo');
+    expect(await vault.read(), credential);
+    await reject(credential.password);
+    expect(await vault.read(), isNull);
+    expect(session.phase.value, AppPhase.home);
+  });
+
   test('P1-9: 清理业务库及 WAL/SHM，保留本账号日程、别名与其他账号文件', () async {
     final dir = await Directory.systemTemp.createTemp('ubaa_sqlite_cleanup_');
     addTearDown(() async {
@@ -491,6 +526,7 @@ void main() {
         accountEpoch: 1,
       ),
     );
-    expect(store.homeTodos.value.hasData, isTrue);
+    expect(store.homeTodos.value.hasData, isFalse);
+    expect(store.lastSeenMutationSeq, 1);
   });
 }

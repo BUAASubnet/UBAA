@@ -21,7 +21,7 @@ class UbaaLoginView extends StatefulWidget {
     required this.error,
     required this.isLoading,
     required this.credentialPersistenceAvailable,
-    required this.onUsernameChanged,
+    required ValueChanged<String>? onUsernameChanged,
     required this.onPasswordChanged,
     required this.onCaptchaChanged,
     required this.onRememberPasswordChanged,
@@ -34,7 +34,7 @@ class UbaaLoginView extends StatefulWidget {
     this.onOpenAppLink,
     this.verification,
     super.key,
-  });
+  }) : _onUsernameChanged = onUsernameChanged;
 
   final String username;
   final String password;
@@ -44,7 +44,7 @@ class UbaaLoginView extends StatefulWidget {
   final UiError? error;
   final bool isLoading;
   final bool credentialPersistenceAvailable;
-  final ValueChanged<String> onUsernameChanged;
+  final ValueChanged<String>? _onUsernameChanged;
   final ValueChanged<String> onPasswordChanged;
   final ValueChanged<String> onCaptchaChanged;
   final ValueChanged<bool> onRememberPasswordChanged;
@@ -56,6 +56,8 @@ class UbaaLoginView extends StatefulWidget {
   final String Function()? onReadDiagnostics;
   final Future<bool> Function(AppLink)? onOpenAppLink;
   final LoginVerificationState? verification;
+
+  void onUsernameChanged(String value) => _onUsernameChanged?.call(value);
 
   @override
   State<UbaaLoginView> createState() => _UbaaLoginViewState();
@@ -153,6 +155,16 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
     if (mounted) setState(() => _openingProject = false);
   }
 
+  Widget _buildUsernameField() => TextField(
+    controller: _usernameController,
+    readOnly: widget._onUsernameChanged == null,
+    enabled: !widget.isLoading,
+    autofillHints: const <String>[AutofillHints.username],
+    textInputAction: TextInputAction.next,
+    decoration: const InputDecoration(labelText: '学号'),
+    onChanged: widget._onUsernameChanged,
+  );
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -182,16 +194,7 @@ class _UbaaLoginViewState extends State<UbaaLoginView> {
                             ),
                           ),
                           const SizedBox(height: 32),
-                          TextField(
-                            controller: _usernameController,
-                            enabled: !widget.isLoading,
-                            autofillHints: const <String>[
-                              AutofillHints.username,
-                            ],
-                            textInputAction: TextInputAction.next,
-                            decoration: const InputDecoration(labelText: '学号'),
-                            onChanged: widget.onUsernameChanged,
-                          ),
+                          _buildUsernameField(),
                           const SizedBox(height: 16),
                           TextField(
                             controller: _passwordController,

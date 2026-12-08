@@ -76,6 +76,13 @@ final class HostLoginPresenter {
 
   void _bumpForm() => _formRevision.value++;
 
+  void _releaseFormSecrets() {
+    if (_password.isEmpty && _captcha.isEmpty) return;
+    _password = '';
+    _captcha = '';
+    if (!_isDisposed()) _bumpForm();
+  }
+
   Future<void> restoreSavedCredential() async {
     final vault = _credentialVault;
     if (vault == null || !vault.isAvailable) return;
@@ -108,12 +115,15 @@ final class HostLoginPresenter {
     final next = _session.phase.value;
     final previous = _lastPhase;
     _lastPhase = next;
+    if (next == AppPhase.home) _releaseFormSecrets();
     if (next == AppPhase.login && previous == AppPhase.home) {
       unawaited(_resetOnLogout());
     }
   }
 
   Future<void> _resetOnLogout() async {
+    _releaseFormSecrets();
+    final revision = _formRevision.value;
     final vault = _credentialVault;
     Credential? saved;
     if (vault != null && vault.isAvailable) {
@@ -123,7 +133,11 @@ final class HostLoginPresenter {
         saved = null;
       }
     }
-    if (_isDisposed()) return;
+    if (_isDisposed() ||
+        _session.phase.value != AppPhase.login ||
+        revision != _formRevision.value) {
+      return;
+    }
     _username = saved?.username ?? '';
     _password = saved?.password ?? '';
     _captcha = '';
@@ -138,6 +152,8 @@ final class HostLoginPresenter {
     if (verification == null || !verification.hasCaptcha) return;
     final context = _navigatorKey.currentContext;
     if (context == null || !context.mounted) return;
+    // AppSession 已持有此次验证码尝试所需的输入。
+    _releaseFormSecrets();
     _captchaDialogOpen = true;
     unawaited(
       showDialog<void>(
@@ -244,14 +260,12 @@ final class HostLoginPresenter {
           ? _inPlaceLoading || _captchaSubmitting
           : _session.phase.value == AppPhase.loggingIn,
       credentialPersistenceAvailable: _credentialPersistenceAvailable,
-      onUsernameChanged: (value) {
-        if (inPlace) {
-          _bumpForm();
-          return;
-        }
-        _username = value;
-        _bumpForm();
-      },
+      onUsernameChanged: inPlace
+          ? null
+          : (value) {
+              _username = value;
+              _bumpForm();
+            },
       onPasswordChanged: (value) {
         _password = value;
         _bumpForm();
@@ -322,12 +336,11 @@ final class HostLoginPresenter {
         _inPlaceLoading ||
         _captchaSubmitting)
       return;
+    final currentUser = _session.localAccountUsername;
+    if (currentUser == null || currentUser.isEmpty) return;
     _inPlaceSheetOpen = true;
-    final currentUser = _session.user.value?.username;
-    if (currentUser != null && currentUser.isNotEmpty) {
-      _username = currentUser;
-      _bumpForm();
-    }
+    _releaseFormSecrets();
+    _username = currentUser;
     unawaited(
       showModalBottomSheet<void>(
         context: context,
@@ -346,6 +359,7 @@ final class HostLoginPresenter {
       ).whenComplete(() {
         _inPlaceRoute = null;
         _inPlaceSheetOpen = false;
+        _releaseFormSecrets();
         if (!_isDisposed() && _session.loginVerification.value != null) {
           _session.cancelLoginCaptcha();
         }
@@ -354,6 +368,8 @@ final class HostLoginPresenter {
   }
 
   void dispose() {
+    _password = '';
+    _captcha = '';
     _session.phase.removeListener(_handlePhaseChange);
     _session.loginVerification.removeListener(_syncCaptchaDialog);
     _formRevision.dispose();
