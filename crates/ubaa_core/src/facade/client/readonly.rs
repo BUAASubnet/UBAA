@@ -70,7 +70,7 @@ impl UbaaClient {
         Ok(true)
     }
 
-    fn clone_shared_handle(&self) -> Self {
+    pub(in crate::facade) fn clone_shared_handle(&self) -> Self {
         Self {
             raw_diagnostics: self.raw_diagnostics.clone(),
             events: Arc::clone(&self.events),

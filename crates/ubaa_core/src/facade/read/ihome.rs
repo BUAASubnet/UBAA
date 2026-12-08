@@ -10,9 +10,10 @@ use crate::domain::{
 };
 use crate::error::{Result, UbaaError};
 use crate::features::ihome;
-use crate::repository::{MemoryReadGeneration, MemoryResourceKey, SingleflightKey};
+use crate::repository::{MemoryReadGeneration, MemoryResourceKey, Repository, SingleflightKey};
 use crate::routing::domains::RouteTarget;
 use crate::runtime::ClientRuntime;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
@@ -48,14 +49,14 @@ impl UbaaClient {
         self.finish_routed(route, result)
     }
     pub async fn ihome_config(&self) -> RoutedResult<IhomeConfig> {
-        self.ihome_shared_read("config", async |runtime, scope| {
-            self.ihome_config_on_route(runtime, scope).await
+        self.ihome_shared_read("config", |repo, mut runtime, scope| async move {
+            Self::ihome_config_on_route(&repo, &mut runtime, scope).await
         })
         .await
     }
     pub async fn ihome_notices(&self) -> RoutedResult<Vec<IhomeNotice>> {
-        self.ihome_shared_read("notices", async |runtime, _| {
-            ihome::get_notices(runtime).await
+        self.ihome_shared_read("notices", |_, mut runtime, _| async move {
+            ihome::get_notices(&mut runtime).await
         })
         .await
     }
@@ -68,7 +69,7 @@ impl UbaaClient {
     }
 
     async fn ihome_config_on_route(
-        &self,
+        repo: &Repository,
         runtime: &mut ClientRuntime,
         scope: IhomeReadScope,
     ) -> Result<IhomeConfig> {
@@ -76,15 +77,12 @@ impl UbaaClient {
         let auth = runtime.authentication_generation();
         let key =
             MemoryResourceKey::new(DOMAIN, format!("config:{route:?}:{auth}:{}", scope.routing));
-        if let Some(cached) = self
-            .repository
-            .get_memory_json(&key, scope.memory, Instant::now())
-        {
+        if let Some(cached) = repo.get_memory_json(&key, scope.memory, Instant::now()) {
             return Ok(cached);
         }
         let data = ihome::get_config(runtime).await?;
         runtime.check_authentication_scope()?;
-        self.repository.put_memory_json(
+        repo.put_memory_json(
             key,
             scope.memory,
             &data,
@@ -94,13 +92,14 @@ impl UbaaClient {
         Ok(data)
     }
 
-    async fn ihome_shared_read<T>(
+    async fn ihome_shared_read<T, F>(
         &self,
         name: &str,
-        read: impl AsyncFn(&mut ClientRuntime, IhomeReadScope) -> Result<T>,
+        read: impl Fn(Arc<Repository>, ClientRuntime, IhomeReadScope) -> F + Send + Sync + 'static,
     ) -> RoutedResult<T>
     where
-        T: serde::Serialize + serde::de::DeserializeOwned,
+        T: serde::Serialize + serde::de::DeserializeOwned + Send + Sync + 'static,
+        F: std::future::Future<Output = Result<T>> + Send + 'static,
     {
         let scope = self.ihome_read_scope();
         let route = self
@@ -114,22 +113,25 @@ impl UbaaClient {
         let result = self
             .repository
             .singleflight()
-            .run(key, |_cancel| async {
-                let (next_route, outcome) = crate::facade::routing::read_with_fallback!(
-                    self,
-                    route,
-                    async {
-                        let mut runtime = self.runtime_for(route.mode);
-                        if self.ihome_read_scope() != scope {
-                            return Err(UbaaError::replaced_session());
+            .run(key, move |_cancel| {
+                let client = self.clone_shared_handle();
+                async move {
+                    let (next_route, outcome) = crate::facade::routing::read_with_fallback!(
+                        client,
+                        route,
+                        async {
+                            let runtime = client.runtime_for(route.mode);
+                            if client.ihome_read_scope() != scope {
+                                return Err(UbaaError::replaced_session());
+                            }
+                            let auth = runtime.authentication_generation();
+                            let data = read(Arc::clone(&client.repository), runtime, scope).await?;
+                            Ok((data, auth))
                         }
-                        let auth = runtime.authentication_generation();
-                        let data = read(&mut runtime, scope).await?;
-                        Ok((data, auth))
-                    }
-                    .await
-                );
-                outcome.map(|(data, auth)| (data, next_route.mode, auth))
+                        .await
+                    );
+                    outcome.map(|(data, auth)| (data, next_route.mode, auth))
+                }
             })
             .await;
         let result = result.and_then(|(data, mode, auth)| {

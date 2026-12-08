@@ -25,52 +25,82 @@ impl SingleflightKey {
     }
 }
 
+type FlightResult = Result<Arc<[u8]>>;
+
 struct InFlightSlot {
     id: u64,
+    waiters: usize,
     cancel: CancellationToken,
-    tx: watch::Sender<Option<Result<Vec<u8>>>>,
+    tx: watch::Sender<Option<FlightResult>>,
 }
 
-/// 同查询并发合并注册表。写入失效时主动取消同域名在途查询并从表移除，
-/// 确保写后发起的新查询不会搭车旧在途响应。
-#[derive(Default)]
+/// 同查询的任务由仓储持有。每位调用者只持有自己的订阅，最后一位退出时停止任务。
+#[derive(Clone, Default)]
 pub(crate) struct QuerySingleflight {
-    inner: Mutex<SingleflightInner>,
+    inner: Arc<Mutex<SingleflightInner>>,
 }
 
 #[derive(Default)]
 struct SingleflightInner {
     next_id: u64,
-    slots: BTreeMap<SingleflightKey, Arc<InFlightSlot>>,
+    slots: BTreeMap<SingleflightKey, InFlightSlot>,
 }
 
-struct LeaderGuard<'a> {
+struct Registration<'a> {
     owner: &'a QuerySingleflight,
     key: SingleflightKey,
     id: u64,
-    slot: Arc<InFlightSlot>,
-    completed: bool,
 }
 
-impl Drop for LeaderGuard<'_> {
+impl Drop for Registration<'_> {
     fn drop(&mut self) {
-        if !self.completed {
-            let mut inner = self
-                .owner
-                .inner
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if inner.slots.get(&self.key).is_some_and(|s| s.id == self.id) {
-                inner.slots.remove(&self.key);
+        let mut inner = self.owner.lock();
+        if let Some(slot) = inner.slots.get_mut(&self.key)
+            && slot.id == self.id
+        {
+            slot.waiters -= 1;
+            if slot.waiters == 0
+                && let Some(slot) = inner.slots.remove(&self.key)
+            {
+                slot.cancel.cancel();
             }
-            let _ = self.slot.tx.send(Some(Err(UbaaError::new(
-                ErrorCode::InternalError,
-                ErrorKind::Internal,
-                false,
-                "查询已取消",
-            ))));
         }
     }
+}
+
+struct Worker {
+    owner: QuerySingleflight,
+    key: SingleflightKey,
+    id: u64,
+}
+
+impl Worker {
+    fn finish(&self, outcome: FlightResult) {
+        let mut inner = self.owner.lock();
+        if inner
+            .slots
+            .get(&self.key)
+            .is_some_and(|slot| slot.id == self.id)
+            && let Some(slot) = inner.slots.remove(&self.key)
+        {
+            slot.tx.send_replace(Some(outcome));
+        }
+    }
+}
+
+impl Drop for Worker {
+    fn drop(&mut self) {
+        self.finish(Err(cancelled()));
+    }
+}
+
+fn cancelled() -> UbaaError {
+    UbaaError::new(
+        ErrorCode::InternalError,
+        ErrorKind::Internal,
+        false,
+        "共享查询已取消",
+    )
 }
 
 impl QuerySingleflight {
@@ -79,135 +109,170 @@ impl QuerySingleflight {
         Self::default()
     }
 
-    pub(crate) fn cancel_domain(&self, domain: &str) -> usize {
-        let mut inner = self
-            .inner
+    fn lock(&self) -> std::sync::MutexGuard<'_, SingleflightInner> {
+        self.inner
             .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let matching: Vec<SingleflightKey> = inner
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    pub(crate) fn cancel_domain(&self, domain: &str) -> usize {
+        let mut inner = self.lock();
+        let matching: Vec<_> = inner
             .slots
             .keys()
-            .filter(|k| k.domain == domain)
+            .filter(|key| key.domain == domain)
             .cloned()
             .collect();
-        let count = matching.len();
-        for key in matching {
-            if let Some(slot) = inner.slots.remove(&key) {
+        for key in &matching {
+            if let Some(slot) = inner.slots.remove(key) {
                 slot.cancel.cancel();
-                let _ = slot.tx.send(Some(Err(UbaaError::new(
-                    ErrorCode::InternalError,
-                    ErrorKind::Internal,
-                    false,
-                    "查询因写入失效已取消",
-                ))));
+                slot.tx.send_replace(Some(Err(cancelled())));
             }
         }
-        count
+        matching.len()
     }
 
     pub(crate) fn cancel_all(&self) {
-        let mut inner = self
-            .inner
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut inner = self.lock();
         for (_, slot) in std::mem::take(&mut inner.slots) {
             slot.cancel.cancel();
-            let _ = slot.tx.send(Some(Err(UbaaError::new(
-                ErrorCode::InternalError,
-                ErrorKind::Internal,
-                false,
-                "查询已取消",
-            ))));
+            slot.tx.send_replace(Some(Err(cancelled())));
         }
     }
 
-    /// 合并并发完全相同的查询；若触发 `cancel_domain`，后续新查询不再命中已移除旧槽。
     pub(crate) async fn run<T, F, Fut>(&self, key: SingleflightKey, work: F) -> Result<T>
     where
-        T: serde::Serialize + serde::de::DeserializeOwned,
-        F: FnOnce(CancellationToken) -> Fut,
-        Fut: Future<Output = Result<T>>,
+        T: serde::Serialize + serde::de::DeserializeOwned + Send + 'static,
+        F: FnOnce(CancellationToken) -> Fut + Send,
+        Fut: Future<Output = Result<T>> + Send + 'static,
     {
-        enum Role {
-            Leader(u64, Arc<InFlightSlot>),
-            Follower(watch::Receiver<Option<Result<Vec<u8>>>>),
-        }
-
-        let role = {
-            let mut inner = self
-                .inner
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if let Some(existing) = inner.slots.get(&key)
-                && !existing.cancel.is_cancelled()
-            {
-                Role::Follower(existing.tx.subscribe())
+        let (id, mut rx, start) = {
+            let mut inner = self.lock();
+            if let Some(slot) = inner.slots.get_mut(&key) {
+                slot.waiters += 1;
+                (slot.id, slot.tx.subscribe(), None)
             } else {
                 inner.next_id = inner.next_id.wrapping_add(1);
                 let id = inner.next_id;
-                let (tx, _rx) = watch::channel(None);
-                let slot = Arc::new(InFlightSlot {
-                    id,
-                    cancel: CancellationToken::new(),
-                    tx,
-                });
-                inner.slots.insert(key.clone(), Arc::clone(&slot));
-                Role::Leader(id, slot)
+                let (tx, rx) = watch::channel(None);
+                let cancel = CancellationToken::new();
+                inner.slots.insert(
+                    key.clone(),
+                    InFlightSlot {
+                        id,
+                        waiters: 1,
+                        cancel: cancel.clone(),
+                        tx,
+                    },
+                );
+                (id, rx, Some(cancel))
             }
         };
-
-        match role {
-            Role::Follower(mut rx) => loop {
-                if let Some(result) = rx.borrow_and_update().clone() {
-                    let bytes = result?;
-                    return serde_json::from_slice(&bytes)
-                        .map_err(|_| UbaaError::upstream_changed("单飞共享结果解析失败"));
-                }
-                if rx.changed().await.is_err() {
-                    return Err(UbaaError::network_error("共享查询已中断"));
-                }
-            },
-            Role::Leader(id, slot) => {
-                let mut guard = LeaderGuard {
-                    owner: self,
-                    key: key.clone(),
-                    id,
-                    slot: Arc::clone(&slot),
-                    completed: false,
-                };
-                let cancel = slot.cancel.clone();
-                let outcome = tokio::select! {
+        let _registration = Registration {
+            owner: self,
+            key: key.clone(),
+            id,
+        };
+        if let Some(cancel) = start {
+            let worker = Worker {
+                owner: self.clone(),
+                key,
+                id,
+            };
+            let task = work(cancel.clone());
+            tokio::spawn(async move {
+                let result = tokio::select! {
                     biased;
-                    () = cancel.cancelled() => Err(UbaaError::new(
-                        ErrorCode::InternalError,
-                        ErrorKind::Internal,
-                        false,
-                        "查询已取消",
-                    )),
-                    res = work(cancel.clone()) => res,
+                    () = cancel.cancelled() => Err(cancelled()),
+                    result = task => result,
                 };
-                let serialized = outcome.as_ref().map(|value| {
-                    serde_json::to_vec(value)
+                worker.finish(result.and_then(|value| {
+                    serde_json::to_vec(&value)
+                        .map(Arc::from)
                         .map_err(|_| UbaaError::upstream_changed("单飞共享结果序列化失败"))
-                });
-                {
-                    let mut inner = self
-                        .inner
-                        .lock()
-                        .unwrap_or_else(std::sync::PoisonError::into_inner);
-                    if inner.slots.get(&key).is_some_and(|s| s.id == id) {
-                        inner.slots.remove(&key);
-                    }
-                }
-                let broadcast_payload = match serialized {
-                    Ok(Ok(bytes)) => Ok(bytes),
-                    Ok(Err(err)) => Err(err),
-                    Err(err) => Err(err.clone()),
-                };
-                guard.completed = true;
-                let _ = slot.tx.send(Some(broadcast_payload));
-                outcome
-            }
+                }));
+            });
         }
+        loop {
+            if let Some(result) = rx.borrow_and_update().clone() {
+                return serde_json::from_slice(&result?)
+                    .map_err(|_| UbaaError::upstream_changed("单飞共享结果解析失败"));
+            }
+            rx.changed().await.map_err(|_| cancelled())?;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::task::Poll;
+    use tokio::sync::Notify;
+
+    struct NotifyOnDrop(Arc<Notify>);
+
+    impl Drop for NotifyOnDrop {
+        fn drop(&mut self) {
+            self.0.notify_one();
+        }
+    }
+
+    #[tokio::test]
+    async fn 最后一个等待者取消后停止旧任务并允许重新查询() {
+        let flights = QuerySingleflight::new();
+        let key = SingleflightKey::new("ihome", "notices");
+        let started = Arc::new(Notify::new());
+        let stopped = Arc::new(Notify::new());
+        let mut first = Box::pin(flights.run(key.clone(), |token| {
+            let started = Arc::clone(&started);
+            let stopped = Arc::clone(&stopped);
+            async move {
+                let _notify = NotifyOnDrop(stopped);
+                started.notify_one();
+                token.cancelled().await;
+                Ok(1_u32)
+            }
+        }));
+        tokio::select! {
+            result = &mut first => panic!("任务过早结束：{result:?}"),
+            () = started.notified() => (),
+        }
+        drop(first);
+        tokio::time::timeout(std::time::Duration::from_secs(2), stopped.notified())
+            .await
+            .unwrap();
+        assert_eq!(flights.run(key, |_| async { Ok(2_u32) }).await.unwrap(), 2);
+    }
+
+    #[tokio::test]
+    async fn 首个等待者取消后其他等待者继续共享查询() {
+        let flights = QuerySingleflight::new();
+        let key = SingleflightKey::new("ihome", "notices");
+        let started = Arc::new(Notify::new());
+        let release = Arc::new(Notify::new());
+        let mut first = Box::pin(flights.run(key.clone(), {
+            let started = Arc::clone(&started);
+            let release = Arc::clone(&release);
+            move |_| async move {
+                started.notify_one();
+                release.notified().await;
+                Ok(42_u32)
+            }
+        }));
+        tokio::select! {
+            result = &mut first => panic!("首个等待者过早结束：{result:?}"),
+            () = started.notified() => (),
+        }
+        let mut second = Box::pin(flights.run::<u32, _, _>(key, |_| async {
+            panic!("第二个等待者不应启动重复查询")
+        }));
+        std::future::poll_fn(|cx| {
+            assert!(second.as_mut().poll(cx).is_pending());
+            Poll::Ready(())
+        })
+        .await;
+        drop(first);
+        release.notify_one();
+        assert_eq!(second.await.unwrap(), 42);
     }
 }

@@ -77,10 +77,10 @@ impl CancellationToken {
     }
 
     pub(crate) async fn cancelled(&self) {
-        if self.is_cancelled() {
-            return;
+        let notified = self.inner.notify.notified();
+        if !self.is_cancelled() {
+            notified.await;
         }
-        self.inner.notify.notified().await;
     }
 }
 
