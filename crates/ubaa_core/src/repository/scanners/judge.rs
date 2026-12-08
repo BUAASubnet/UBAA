@@ -14,7 +14,8 @@ use crate::cache::{
     CacheWriteMode, ReadFence, SubscopeFailure,
 };
 use crate::domain::{
-    Assignment, JudgeAssignmentDetail, JudgeAssignmentSummary, JudgeSubmissionStatus,
+    Assignment, ConnectionMode, JudgeAssignmentDetail, JudgeAssignmentSummary,
+    JudgeSubmissionStatus,
 };
 use crate::error::{ErrorCode, Result, UbaaError};
 use crate::features::judge::{BASE_URL, parse_detail, scan as judge_scan, service, to_summary};
@@ -50,6 +51,31 @@ struct JudgeScanContext<'a> {
     fence: Option<&'a ReadFence>,
     options: JudgeScanOptions,
     now_secs: i64,
+}
+
+impl JudgeScanContext<'_> {
+    fn publish_detail(&self, route: ConnectionMode, detail: &JudgeAssignmentDetail) {
+        let Some(fence) = self.fence else { return };
+        let scope = CacheScope {
+            route,
+            query: CacheQuery::JudgeDetail {
+                course_id: detail.course_id.clone(),
+                assignment_id: detail.assignment_id.clone(),
+            },
+        };
+        if let Err(error) = self.repo.publish_or_commit(
+            fence,
+            &scope,
+            CachePayload::JudgeDetail(Box::new(detail.clone())),
+            CacheObservation {
+                source_at: self.now_secs,
+                attempted_at: self.now_secs,
+            },
+            CacheWriteMode::ReplaceComplete,
+        ) {
+            tracing::debug!(%error, "希冀详情缓存未发布");
+        }
+    }
 }
 
 /// 根据作业状态与截止时间选择三段分级 TTL（`15m` / `6h` / `7d`）。
@@ -303,27 +329,7 @@ async fn collect_course_judge_summaries(
     for (assignment, detail_res) in batch_results {
         match detail_res {
             Ok(detail) => {
-                let detail_scope = CacheScope {
-                    route,
-                    query: CacheQuery::JudgeDetail {
-                        course_id: detail.course_id.clone(),
-                        assignment_id: detail.assignment_id.clone(),
-                    },
-                };
-                if let Some(fence) = ctx.fence
-                    && let Err(error) = ctx.repo.publish_or_commit(
-                        fence,
-                        &detail_scope,
-                        CachePayload::JudgeDetail(Box::new(detail.clone())),
-                        CacheObservation {
-                            source_at: ctx.now_secs,
-                            attempted_at: ctx.now_secs,
-                        },
-                        CacheWriteMode::ReplaceComplete,
-                    )
-                {
-                    tracing::debug!(%error, "希冀详情缓存未发布");
-                }
+                ctx.publish_detail(route, &detail);
                 if ctx.options.include_expired
                     || !detail.start_time.as_deref().is_some_and(|start| {
                         crate::features::judge::started_before_cutoff(start, cutoff)
