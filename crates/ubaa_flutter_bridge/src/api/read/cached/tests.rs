@@ -66,3 +66,72 @@ async fn read_home_signin_cached_uses_compact_shanghai_date() {
     opened.client.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[tokio::test]
+async fn 评教冷读保留成功条目与最近失败范围() {
+    let root = ubaa_test_support::test_temp_dir("ubaa_bridge_evaluation_cached").unwrap();
+    let account_id = "0123456789abcdef0123456789abcdef";
+    let raw_key = [0x24; 32];
+    let mut repo = core::OfflineRepository::open(
+        &root,
+        account_id,
+        core::CacheKey::new(raw_key),
+        core::CacheLimits::default(),
+    )
+    .unwrap();
+    let scope = core::CacheScope {
+        route: core::ConnectionMode::Direct,
+        query: core::CacheQuery::EvaluationCurrent,
+    };
+    let fence = repo.begin_fence().unwrap();
+    for (mode, at) in [
+        (core::CacheWriteMode::ReplaceComplete, 1000),
+        (
+            core::CacheWriteMode::MergeSubscopes(vec![core::SubscopeFailure {
+                scope: "task:synthetic".into(),
+                code: String::new(),
+                message: String::new(),
+            }]),
+            1001,
+        ),
+    ] {
+        let _ = repo
+            .commit_with_fence(
+                &fence,
+                &scope,
+                core::CachePayload::EvaluationCurrent(core::CachedEvaluationCourses {
+                    courses: vec![core::CachedEvaluationCourse {
+                        id: "course-1".into(),
+                        kcmc: "合成课程".into(),
+                        ..Default::default()
+                    }],
+                    ..Default::default()
+                }),
+                core::CacheObservation {
+                    source_at: at,
+                    attempted_at: at,
+                },
+                mode,
+            )
+            .unwrap();
+    }
+    drop(repo);
+
+    let opened = BridgeClient::open_account(
+        root.to_string_lossy().into_owned(),
+        account_id.into(),
+        "student-1".into(),
+        raw_key.to_vec(),
+    )
+    .unwrap();
+    let cached = opened
+        .client
+        .read_evaluation_cached()
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(cached.data.courses[0].id, "course-1");
+    assert_eq!(cached.data.failed_scopes, ["task:synthetic"]);
+    assert_eq!(cached.fetched_at, 1000);
+    assert!(!cached.complete);
+}

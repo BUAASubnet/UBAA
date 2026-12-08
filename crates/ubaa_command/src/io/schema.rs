@@ -495,6 +495,7 @@ pub(crate) enum CommandOutput {
         data: Value,
         route: ConnectionMode,
         feature: CliFeature,
+        incomplete: Option<Vec<String>>,
     },
     EvaluationBatch {
         data: CliEvaluationBatchResult,

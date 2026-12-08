@@ -553,3 +553,87 @@ async fn spoc_merge_zero_byte_failure_after_chunk_never_replays_command() {
     assert_eq!(vpn_calls.load(Ordering::SeqCst), 0);
     assert_eq!(error.resolution.unwrap().mode, ConnectionMode::Direct);
 }
+
+#[test]
+fn consecutive_partial_judge_scans_keep_failed_subscopes() {
+    use ubaa_core::facade::{
+        CacheCompleteness, CacheKey, CacheLimits, CacheObservation, CachePayload, CachePublication,
+        CacheQuery, CacheScope, CacheWriteMode, ConnectionMode, JudgeAssignmentSummary,
+        JudgeSubmissionStatus, OfflineRepository, SubscopeFailure,
+    };
+    for initial in [CacheCompleteness::Complete, CacheCompleteness::Partial] {
+        let root = super::test_root("consecutive_partial_judge");
+        let mut repo = OfflineRepository::open(
+            &root,
+            super::CACHE_ACCOUNT,
+            CacheKey::new([9; 32]),
+            CacheLimits::default(),
+        )
+        .unwrap();
+        let scope = CacheScope {
+            route: ConnectionMode::Direct,
+            query: CacheQuery::JudgeSummaries {
+                include_expired: true,
+            },
+        };
+        let mut commit = |ids: &[&str], failed, time| {
+            let summaries = ids
+                .iter()
+                .map(|&id| JudgeAssignmentSummary {
+                    course_id: id.into(),
+                    course_name: format!("课程{id}"),
+                    assignment_id: id.into(),
+                    title: format!("作业{id}"),
+                    start_time: None,
+                    due_time: None,
+                    max_score: None,
+                    my_score: None,
+                    total_problems: 0,
+                    submitted_count: 0,
+                    submission_status: JudgeSubmissionStatus::Unknown,
+                    submission_status_text: String::new(),
+                })
+                .collect();
+            let fence = repo.begin_fence().unwrap();
+            let outcome = repo
+                .commit_with_fence(
+                    &fence,
+                    &scope,
+                    CachePayload::JudgeSummaries(summaries),
+                    CacheObservation {
+                        source_at: time,
+                        attempted_at: time,
+                    },
+                    failed,
+                )
+                .unwrap();
+            assert_eq!(outcome.publication, CachePublication::Stored);
+            repo.read(&scope, time).unwrap().unwrap()
+        };
+        let merge = |id: &str| {
+            CacheWriteMode::MergeSubscopes(vec![SubscopeFailure {
+                scope: id.into(),
+                code: "upstream_unavailable".into(),
+                message: "合成失败".into(),
+            }])
+        };
+        let (record, expected) = if initial == CacheCompleteness::Complete {
+            commit(&["C1", "C2", "C3"], CacheWriteMode::ReplaceComplete, 100);
+            commit(&["C1", "C2"], merge("C3"), 200);
+            (
+                commit(&["C1", "C3"], merge("C2"), 300),
+                &["C1", "C2", "C3"][..],
+            )
+        } else {
+            commit(&["C1"], merge("C2"), 100);
+            (commit(&["C2"], merge("C1"), 200), &["C1", "C2"][..])
+        };
+        assert_eq!(record.completeness, CacheCompleteness::Partial);
+        let CachePayload::JudgeSummaries(summaries) = record.payload else {
+            panic!("应保存希冀作业");
+        };
+        let mut ids: Vec<_> = summaries.iter().map(|r| r.course_id.as_str()).collect();
+        ids.sort_unstable();
+        assert_eq!(ids, expected, "{initial:?}");
+    }
+}

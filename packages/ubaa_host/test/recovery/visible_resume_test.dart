@@ -80,20 +80,27 @@ void main() {
         CoreSlotId.homeTodos => todosPause,
         _ => null,
       };
-    client.remoteCoreData[CoreSlotId.scheduleToday] =
-        const FeatureResult.success(
-          summary: '1门课程',
-          details: <FeatureDetail>[
-            FeatureDetail(
-              title: '更新后课程',
-              subtitle: '10:00 学院路',
-              presentation: TodayCoursePresentation(
-                time: '10:00-11:35',
-                place: '学院路',
-              ),
-            ),
-          ],
-        );
+    client.remoteCoreData[CoreSlotId.scheduleToday] = FeatureResult.success(
+      evidence: DataEvidence(
+        accountId: 'fixture-user',
+        origin: DataOrigin.online,
+        fetchedAt: DateTime.now(),
+        complete: true,
+        savedForOffline: true,
+        scopeDate: homeDateKey(homeCampusTime(DateTime.now())),
+      ),
+      summary: '1门课程',
+      details: <FeatureDetail>[
+        FeatureDetail(
+          title: '更新后课程',
+          subtitle: '10:00 学院路',
+          presentation: TodayCoursePresentation(
+            time: '10:00-11:35',
+            place: '学院路',
+          ),
+        ),
+      ],
+    );
     var released = false;
     void releaseAll() {
       if (released) return;

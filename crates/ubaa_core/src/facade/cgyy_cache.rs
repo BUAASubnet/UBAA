@@ -120,6 +120,7 @@ fn orders_from_cache(payload: CachePayload) -> super::CacheResult<CgyyReadData> 
         return Err(super::CacheError::Corrupt);
     };
     Ok(CgyyReadData::Orders(CgyyOrdersPage {
+        complete: true,
         content: value
             .content
             .into_iter()
@@ -155,9 +156,9 @@ impl CgyyCacheQuery {
         runtime: &mut crate::runtime::ClientRuntime,
     ) -> crate::error::Result<(CgyyReadData, bool)> {
         match self {
-            CgyyCacheQuery::Sites => crate::features::cgyy::get_sites(runtime)
+            CgyyCacheQuery::Sites => crate::features::cgyy::get_sites_observed(runtime)
                 .await
-                .map(|data| (CgyyReadData::Sites(data), true)),
+                .map(|(data, complete)| (CgyyReadData::Sites(data), complete)),
             CgyyCacheQuery::Purposes => {
                 crate::features::cgyy::get_purpose_types_with_source(runtime)
                     .await

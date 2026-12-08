@@ -225,6 +225,7 @@ fn 博雅缓存按页大小筛选隔离并跨路线共享且不持久化写资�
     };
     let ticket = repository.begin_read(query.clone()).unwrap();
     let page = BykcCoursePage {
+        complete: true,
         content: vec![BykcCourse {
             id: 42,
             course_name: "合成课程".into(),

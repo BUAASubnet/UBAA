@@ -49,6 +49,7 @@ final class ShellReadInputs {
   const ShellReadInputs({
     required this.snapshots,
     this.snapshotListenables = const {},
+    this.featureMutations = const {},
     required this.onRefresh,
     required this.onRetryFeature,
     this.onFeatureQuery,
@@ -58,6 +59,7 @@ final class ShellReadInputs {
   });
 
   final Map<FeatureId, FeatureSnapshot> snapshots;
+  final Map<FeatureId, int> featureMutations;
   final Map<FeatureId, ValueListenable<FeatureSnapshot>> snapshotListenables;
   final Future<void> Function() onRefresh;
   final Future<void> Function(FeatureId feature) onRetryFeature;
@@ -155,6 +157,7 @@ final class ShellCampusInputs {
   const ShellCampusInputs({
     this.campusAccountService,
     this.campusOverview,
+    this.onVisibilityChanged,
     this.ihomeService,
     this.healthCloudRead,
     this.financeService,
@@ -162,6 +165,7 @@ final class ShellCampusInputs {
 
   final CampusAccountService? campusAccountService;
   final ValueListenable<CampusAccountOverview>? campusOverview;
+  final ValueChanged<bool>? onVisibilityChanged;
   final IhomeService? ihomeService;
   final ReadHealthCloud? healthCloudRead;
 
@@ -173,11 +177,13 @@ final class ShellCampusInputs {
 final class ShellLibraryInputs {
   const ShellLibraryInputs({
     this.readLibraryLoans,
+    this.onVisibilityChanged,
     this.onLibraryLoanRenew,
     this.libbookAccess = const LibbookDetailAccess(),
   });
 
   final LibraryLoansReader? readLibraryLoans;
+  final ValueChanged<bool>? onVisibilityChanged;
   final LibraryLoanRenewExecutor? onLibraryLoanRenew;
   final LibbookDetailAccess libbookAccess;
 }

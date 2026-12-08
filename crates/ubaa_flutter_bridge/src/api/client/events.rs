@@ -226,6 +226,7 @@ fn map_core_event(event: ubaa_core::facade::CoreEvent) -> BridgeEvent {
             reason: None,
             route: None,
             authenticated: None,
+            schedule_import: None,
         },
         ubaa_core::facade::CoreEvent::ResourceUpdated {
             scope_key,
@@ -233,6 +234,26 @@ fn map_core_event(event: ubaa_core::facade::CoreEvent) -> BridgeEvent {
             mutation_seq,
             batch_final,
         } => BridgeEvent::resource_updated(resource, scope_key, mutation_seq, batch_final),
+        ubaa_core::facade::CoreEvent::ScheduleImportProgress {
+            term,
+            completed_weeks,
+            total_weeks,
+        } => BridgeEvent {
+            kind: super::BridgeEventKind::ScheduleImportProgress,
+            resource: Some("schedule_import".into()),
+            scope_key: Some(term.clone()),
+            mutation_seq: None,
+            batch_final: None,
+            request_id: None,
+            reason: None,
+            route: None,
+            authenticated: None,
+            schedule_import: Some(super::BridgeScheduleImportProgress {
+                term,
+                completed_weeks: u32::try_from(completed_weeks).unwrap_or(u32::MAX),
+                total_weeks: u32::try_from(total_weeks).unwrap_or(u32::MAX),
+            }),
+        },
         ubaa_core::facade::CoreEvent::SessionChanged {
             route,
             authenticated,

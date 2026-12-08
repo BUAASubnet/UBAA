@@ -360,10 +360,17 @@ fn parse_bookings_with_metadata(
     let response_limit = strict_positive_alias_number(object, &["per_page", "limit"]);
     let (page, limit) = match (response_page, response_limit, fallback) {
         (Some(page), Some(limit), _) => (page, limit),
-        (_, _, Some((page, limit))) => (page.max(1), limit.max(1)),
+        (page, limit, Some((requested_page, requested_limit))) => (
+            page.unwrap_or(requested_page),
+            limit.unwrap_or(requested_limit),
+        ),
         _ => return Err(error("图书馆预约响应分页元数据无效")),
     };
     Ok(LibBookBookingsPage {
+        complete: response_page.is_some()
+            && response_limit.is_some()
+            && fallback.is_none_or(|requested| (page, limit) == requested)
+            && super::observed::list_complete(value, &["data", "bookings", "list"]),
         bookings,
         page,
         limit,

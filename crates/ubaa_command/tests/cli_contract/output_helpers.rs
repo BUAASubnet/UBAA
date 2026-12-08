@@ -370,6 +370,7 @@ fn routed_assignment_success_representatives() -> Vec<RoutedSample> {
             "diagnostics",
             &["/data/result/assignments"],
             serde_json::to_value(SpocAssignmentsDiagnostics {
+                complete: true,
                 global_page_count: 1,
                 result: spoc_assignments,
             })
@@ -622,6 +623,7 @@ fn assert_schema_rejects_invalid_profile_and_sensitive_data(
     let mut cookie = routed_envelope(
         CliFeature::Spoc,
         serde_json::to_value(SpocAssignmentsDiagnostics {
+            complete: true,
             global_page_count: 1,
             result: SpocAssignments::default(),
         })
@@ -634,6 +636,7 @@ fn assert_schema_rejects_invalid_profile_and_sensitive_data(
     let zero_page_count = routed_envelope(
         CliFeature::Spoc,
         serde_json::to_value(SpocAssignmentsDiagnostics {
+            complete: true,
             global_page_count: 0,
             result: SpocAssignments::default(),
         })

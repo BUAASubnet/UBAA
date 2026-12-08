@@ -31,7 +31,8 @@ impl HttpTransport for CacheTransport {
             "/api/Front/Clockin/Classify/getList" => serde_json::json!({"code":1,"result":{"list":[{"classify_id":classify,"name":"合成体育"}]}}).to_string(),
             "/api/Front/Clockin/Item/getList" => r#"{"code":1,"result":{"list":[{"item_id":2,"name":"合成跑步"}]}}"#.into(),
             "/api/Front/Clockin/Clockin/getCount" if mode == 8 => return Ok(HttpResponse::new(503, request.url, vec![])),
-            "/api/Front/Clockin/Clockin/getCount" => r#"{"code":1,"result":{"term_count":3}}"#.into(),
+            "/api/Front/Clockin/Clockin/getCount" if mode == 9 => r#"{"code":1,"result":{"week_count":0}}"#.into(),
+            "/api/Front/Clockin/Clockin/getCount" => r#"{"code":1,"result":{"term_count":3,"week_count":2}}"#.into(),
             "/api/Front/Clockin/Term/get" => r#"{"code":1,"result":{"term_id":7,"name":"合成学期"}}"#.into(),
             "/api/Front/Clockin/Clockin/getList" => {
                 self.records_calls.fetch_add(1, Ordering::SeqCst);
@@ -317,25 +318,27 @@ async fn 普通读取统计不可用时保留已核实的阳光次数() {
         term_id: Some(7),
         week_start,
     };
-    let before = client.read_cached_query(query.clone()).unwrap().unwrap();
     transport.mode.store(8, Ordering::SeqCst);
-    assert!(
-        client
-            .ygdk_overview()
-            .await
-            .unwrap()
-            .data
-            .summary
-            .term_count_unobserved
-    );
+    let online = client.ygdk_overview().await.unwrap().data;
+    assert!(!online.complete);
+    assert!(online.retained_counts);
+    assert_eq!(online.summary.term_count, 3);
+    assert_eq!(online.summary.week_count, Some(2));
+
+    transport.mode.store(9, Ordering::SeqCst);
+    let online = client.ygdk_overview().await.unwrap().data;
+    assert!(!online.complete);
+    assert_eq!(online.summary.term_count, 3);
+    assert_eq!(online.summary.week_count, Some(0));
+    let persisted = client.read_cached_query(query.clone()).unwrap().unwrap();
     assert_eq!(
-        client
-            .read_cached_query(query.clone())
-            .unwrap()
-            .unwrap()
-            .payload,
-        before.payload
+        persisted.completeness,
+        ubaa_core::facade::CacheCompleteness::Partial
     );
+    let CachePayload::YgdkOverview(persisted) = persisted.payload else {
+        panic!("阳光概览缓存类型不符");
+    };
+    assert_eq!(persisted.summary, online.summary);
     cache.clear().unwrap();
     client.ygdk_overview().await.unwrap();
     let partial = client.read_cached_query(query).unwrap().unwrap();

@@ -7,7 +7,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `activate_account_impl`, `attach_account_cache_impl`, `bind_account_cache_impl`, `cache_error`, `local_task`, `map_cache_usage`, `open_account_impl`, `profile_matches_identity`, `verify_profile_identity`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`
 
 /// 本地缓存故障不表示学校读取失败。
 enum BridgeCacheFailure {
@@ -60,6 +60,8 @@ class BridgeCacheUsage {
           softLimitBytes == other.softLimitBytes &&
           hardLimitBytes == other.hardLimitBytes;
 }
+
+enum BridgeGradeBaselineDegree { undergraduate, graduate }
 
 /// 成绩变化基线（持久保存在不可淘汰 `user_state`）。
 class BridgeGradeScoreBaseline {

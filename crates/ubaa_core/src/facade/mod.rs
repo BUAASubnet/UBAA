@@ -5,6 +5,7 @@ pub use crate::domain::{
     RequiredRecoveryControl, RequiredRecoveryInterruption, RequiredRecoveryOperation,
 };
 pub use crate::repository::scanners::judge::JudgeScanOutcome;
+pub use crate::repository::scanners::spoc::SpocScanOutcome;
 #[path = "auth/verified_identity.rs"]
 mod verified_identity;
 pub use verified_identity::VerifiedLoginIdentity;
@@ -27,7 +28,7 @@ pub use crate::domain::bhpan::{
     BhpanSize, BhpanTransferPhase, BhpanTransferProgress, BhpanVersionDownloadReceipt,
     BhpanVersionUploadOutcome, BhpanWriteIntent, BhpanWriteReceipt,
 };
-pub use operation_control::with_operation_control;
+pub use operation_control::{with_command_route_owner, with_operation_control};
 mod shared_account;
 pub(crate) use shared_account::SharedAccountPermit;
 pub use shared_account::{ClientCloseControl, SharedAccountGuard};
@@ -79,7 +80,7 @@ pub use crate::domain::{
     InteractiveLoginHandle, InteractiveLoginOutcome, InteractiveRouteResult, InteractiveRouteState,
 };
 pub use crate::events::{CoreEvent, CoreEventReceiver};
-pub use crate::repository::{BootstrapSnapshot, CachedTodaySchedule, HomeTodoPreviewItem};
+pub use crate::repository::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
 pub use client::UbaaClient;
 pub use diagnostic::RouteClient;
 mod sensitive;
@@ -148,8 +149,8 @@ pub use crate::cache::{
     CachedGradeScoreBaseline, CachedGradeScoreEntry, CachedLibBookBooking,
     CachedLibBookBookingsPage, CachedLibBookSeat, CachedMaskedProfile, CachedSemesterSchedule,
     CachedSigninClass, CachedYgdkItem, CachedYgdkOverview, CachedYgdkRecord, CachedYgdkRecordsPage,
-    CachedYgdkRecordsSelection, CommitOutcome, JudgeCourseReview, OfflineRepository, ReadFence,
-    StorageWatermark, SubscopeFailure,
+    CachedYgdkRecordsSelection, CommitOutcome, GradeBaselineDegree, JudgeCourseReview,
+    OfflineRepository, ReadFence, StorageWatermark, SubscopeFailure,
 };
 
 mod libbook_cache;
@@ -166,7 +167,7 @@ mod profile_cache;
 mod campus_cache;
 pub use campus_cache::{CampusCacheQuery, CampusMetricsRead, CampusReadData, CampusRefresh};
 
-mod agenda;
+pub(crate) mod agenda;
 pub use crate::agenda::{
     AgendaStore, SchoolAgendaContext, expand_agenda, project_school_agenda, teaching_week_rule,
 };

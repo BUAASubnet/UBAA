@@ -64,6 +64,34 @@ impl From<YgdkOverview> for CachedYgdkOverview {
     }
 }
 
+/// 仅从同分类、学期和观察周内的已知字段补齐缺失次数。
+pub(crate) fn retain_ygdk_counts(
+    incoming: &mut YgdkTermSummary,
+    previous: &YgdkTermSummary,
+) -> bool {
+    let mut retained = false;
+    if incoming.term_count_unobserved
+        && !previous.term_count_unobserved
+        && incoming.term_id.is_some()
+    {
+        incoming.term_count = previous.term_count;
+        incoming.term_count_unobserved = false;
+        retained = true;
+    }
+    for (field, old) in [
+        (&mut incoming.week_count, previous.week_count),
+        (&mut incoming.month_count, previous.month_count),
+        (&mut incoming.day_count, previous.day_count),
+        (&mut incoming.good_count, previous.good_count),
+    ] {
+        if field.is_none() && old.is_some() {
+            *field = old;
+            retained = true;
+        }
+    }
+    retained
+}
+
 impl CachedYgdkOverview {
     pub(crate) fn trim_to_source_date(
         &mut self,

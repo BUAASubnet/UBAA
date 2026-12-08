@@ -642,50 +642,40 @@ impl BridgeClient {
                     return Ok((outcome, Some(logout.guard.clone())));
                 }
                 let scope = client.shared_account_guard();
+                let expected = expected_identity
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty());
                 if matches!(
                     requirements.class,
                     BridgeCommandClass::Readonly | BridgeCommandClass::SchoolWrite
-                ) {
-                    let target = command
-                        .plan
-                        .as_ref()
-                        .and_then(|p| p.requirements().recovery_target)
-                        .ok_or_else(stopped)?;
-                    let verification =
-                        verify_identity(&client, target, expected_identity.as_deref()).await;
-                    if let Err(error) = verification {
-                        return Ok((command::runtime::preflight_failure(prepared, error), scope));
-                    }
+                ) && (expected.is_none()
+                    || self.expected_identity().as_deref().is_some_and(|bound| {
+                        expected.is_some_and(|name| !bound.eq_ignore_ascii_case(name))
+                    }))
+                {
+                    return Ok((
+                        command::runtime::preflight_failure(
+                            prepared,
+                            core::RoutedError {
+                                error: failure_error(BridgeCommandFailure::Authentication),
+                                resolution: None,
+                            },
+                        ),
+                        scope,
+                    ));
                 }
                 if requirements.class == BridgeCommandClass::ExplicitAuth {
                     let outcome =
                         command::execute_auth_attempt(prepared, &client, &command.control).await;
                     return Ok((outcome, scope));
                 }
-                let cache = self.local_cache()?;
-                let mut backend = backend::CommandBackend {
-                    client: self,
-                    cache,
-                    command: Some(command),
-                };
-                let outcome =
-                    command::execute_attempt(prepared, &mut backend, &command.control).await;
-                let outcome = match outcome {
-                    command::AttemptOutcome::SharedStateChanged { .. } => {
-                        if client.auth_status().await.is_ok() {
-                            command::execute_attempt(prepared, &mut backend, &command.control).await
-                        } else {
-                            outcome
-                        }
+                let run = self.run_school_command(&client, command, prepared);
+                let outcome = match expected {
+                    Some(expected) => {
+                        core::with_command_route_owner(expected.to_owned(), run).await?
                     }
-                    command::AttemptOutcome::AuthExpired { target, .. } => {
-                        if backend::recover_target(&client, target).await.is_ok() {
-                            command::execute_attempt(prepared, &mut backend, &command.control).await
-                        } else {
-                            outcome
-                        }
-                    }
-                    other @ command::AttemptOutcome::Completed(_) => other,
+                    None => run.await?,
                 };
                 Ok::<_, BridgeError>((outcome, scope))
             }))
@@ -696,43 +686,39 @@ impl BridgeClient {
         result.scope = scope;
         Ok(BridgeCommandAttempt { result })
     }
-}
 
-async fn verify_identity(
-    client: &core::UbaaClient,
-    target: command::RecoveryTarget,
-    expected: Option<&str>,
-) -> core::RoutedResult<()> {
-    let Some(expected) = expected.filter(|s| !s.trim().is_empty()) else {
-        return Err(core::RoutedError {
-            error: failure_error(BridgeCommandFailure::Authentication),
-            resolution: None,
-        });
-    };
-    if matches!(target, command::RecoveryTarget::Bhpan) {
-        client.resolve_bhpan_route()?;
+    async fn run_school_command(
+        &self,
+        client: &core::UbaaClient,
+        command: &BridgeCommand,
+        prepared: &command::PreparedCommand,
+    ) -> Result<command::AttemptOutcome, BridgeError> {
+        let cache = self.local_cache()?;
+        let mut backend = backend::CommandBackend {
+            client: self,
+            cache,
+            command: Some(command),
+        };
+        let outcome = command::execute_attempt(prepared, &mut backend, &command.control).await;
+        let outcome = match outcome {
+            command::AttemptOutcome::SharedStateChanged { .. } => {
+                if client.auth_status().await.is_ok() {
+                    command::execute_attempt(prepared, &mut backend, &command.control).await
+                } else {
+                    outcome
+                }
+            }
+            command::AttemptOutcome::AuthExpired { target, .. } => {
+                if backend::recover_target(client, target).await.is_ok() {
+                    command::execute_attempt(prepared, &mut backend, &command.control).await
+                } else {
+                    outcome
+                }
+            }
+            other @ command::AttemptOutcome::Completed(_) => other,
+        };
+        Ok::<_, BridgeError>(outcome)
     }
-    let recovered = client.get_user_info().await?;
-    let profile = &recovered.data;
-    if ![profile.username.as_deref(), profile.school_id.as_deref()]
-        .into_iter()
-        .flatten()
-        .any(|s| s.trim() == expected.trim())
-    {
-        return Err(core::RoutedError {
-            error: core::UbaaError::new(
-                ErrorCode::PermissionDenied,
-                ErrorKind::Authentication,
-                false,
-                "本机会话与已核实账号不一致",
-            ),
-            resolution: Some(recovered.resolution),
-        });
-    }
-    Ok(core::Routed {
-        data: (),
-        resolution: recovered.resolution,
-    })
 }
 
 /// 显式登录能力由 Core 签发，宿主在共享材料事务内核实并消费。

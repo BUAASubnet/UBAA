@@ -33,10 +33,10 @@ FeatureResult bridgeMapEvaluationResult(
       : '已评 ${progress.evaluatedCourses}/${progress.totalCourses} 门';
   if (data.failedScopes.isNotEmpty) {
     return FeatureResult.partial(
-      error: const UiError(
+      error: UiError(
         code: UbaaErrorCode.upstreamUnavailable,
         title: '评教课程不完整',
-        message: '部分评教课程未能核实，请刷新后查看。',
+        message: '未能核实的范围：${data.failedScopes.join('、')}。请刷新后重试。',
         retryable: true,
       ),
       details: details,

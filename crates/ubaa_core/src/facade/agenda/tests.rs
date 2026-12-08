@@ -430,7 +430,14 @@ fn missing_cached_page_and_stale_observation_are_reported_without_network() {
         .iter()
         .find(|s| s.feature == ReadonlyFeature::Cgyy)
         .unwrap();
-    assert_eq!(room.missing_scopes, Vec::new());
+    assert_eq!(
+        room.missing_scopes,
+        [CacheScope {
+            route: q.route,
+            query: CacheQuery::CgyyOrders { page: 1, size: 20 },
+        }]
+    );
+    assert_eq!(room.state, AgendaSourceState::Degraded);
     let source = &room.observations[0];
     assert_eq!(source.fetched_at, record.fetched_at);
     assert!(!source.is_fresh(q.now.datetime.timestamp(), 1));

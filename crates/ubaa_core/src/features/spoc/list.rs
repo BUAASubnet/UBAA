@@ -33,68 +33,36 @@ pub(crate) async fn get_assignments(
 pub(crate) async fn get_assignments_diagnostics(
     runtime: &mut crate::runtime::ClientRuntime,
 ) -> crate::error::Result<crate::domain::SpocAssignmentsDiagnostics> {
-    let term = current_term(runtime).await?;
-    let term_code = term.mrxq.unwrap_or_default();
-    if term_code.is_empty() {
-        return Err(crate::error::UbaaError::new(
-            crate::error::ErrorCode::UpstreamChanged,
-            crate::error::ErrorKind::Upstream,
-            false,
-            "SPOC 当前学期缺失",
-        ));
-    }
-    let courses = match course_map(runtime, &term_code).await {
+    let mut result = super::scan::term(runtime).await?;
+    let (courses, courses_complete) = match course_map(runtime, &result.term_code).await {
         Err(error) if error.code == crate::error::ErrorCode::UpdateRequired => return Err(error),
-        result => result.unwrap_or_default(),
+        Ok(map) => (super::scan::Courses(map), true),
+        Err(_) => (super::scan::Courses::default(), false),
     };
-
-    let mut assignments = Vec::new();
     let mut seen_ids = std::collections::HashSet::new();
-    let mut deduplicated_count = 0usize;
-    let mut page_num = 1;
-    let mut global_page_count = 0u32;
-    loop {
-        let page_term_code = term_code.clone();
-        let page_result = with_spoc_auth_retry(runtime, move |runtime, credential| {
-            Box::pin(fetch_assignment_page_as::<AssignmentPage>(
-                runtime,
-                page_term_code.clone(),
-                page_num,
-                credential,
-            ))
-        })
-        .await;
-        let page = resolve_required_spoc_result(runtime, page_result).await?;
-        global_page_count = global_page_count.saturating_add(1);
-        let finished = page_finished(&page, page_num);
-        for item in assignment_summaries(page.list, &courses) {
-            if seen_ids.insert(item.assignment_id.clone()) {
-                assignments.push(item);
-            } else {
-                deduplicated_count += 1;
-            }
-        }
-        if finished {
+    let mut complete = courses_complete;
+    let mut reached_end = false;
+    let mut global_page_count = 0;
+    for page_num in 1..=200 {
+        let page = super::scan::page(runtime, &result, page_num, &courses).await?;
+        global_page_count = page_num;
+        complete &= page.complete;
+        result.assignments.extend(
+            page.data
+                .assignments
+                .into_iter()
+                .filter(|item| seen_ids.insert(item.assignment_id.clone())),
+        );
+        if page.has_next != Some(true) {
+            reached_end = page.has_next == Some(false);
             break;
         }
-        page_num += 1;
     }
-    if deduplicated_count > 0 {
-        tracing::warn!(
-            target: "ubaa::spoc::list",
-            term = %term_code,
-            deduplicated_count,
-            "SPOC 列表已按 assignment_id 去重"
-        );
-    }
-    sort_assignments(&mut assignments);
+    sort_assignments(&mut result.assignments);
     Ok(crate::domain::SpocAssignmentsDiagnostics {
         global_page_count,
-        result: crate::domain::SpocAssignments {
-            term_code,
-            term_name: term.dqxq,
-            assignments,
-        },
+        result,
+        complete: complete && reached_end,
     })
 }
 

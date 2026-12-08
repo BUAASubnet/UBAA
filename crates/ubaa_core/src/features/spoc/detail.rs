@@ -18,6 +18,15 @@ pub(crate) async fn get_assignment_detail(
     runtime: &mut crate::runtime::ClientRuntime,
     assignment_id: &str,
 ) -> crate::error::Result<crate::domain::SpocAssignmentDetail> {
+    get_assignment_detail_observed(runtime, assignment_id)
+        .await
+        .map(|(detail, _)| detail)
+}
+
+pub(crate) async fn get_assignment_detail_observed(
+    runtime: &mut crate::runtime::ClientRuntime,
+    assignment_id: &str,
+) -> crate::error::Result<(crate::domain::SpocAssignmentDetail, bool)> {
     if assignment_id.trim().is_empty() {
         return Err(crate::error::UbaaError::new(
             crate::error::ErrorCode::InvalidInput,
@@ -39,9 +48,7 @@ pub(crate) async fn get_assignment_detail(
                 "未找到 SPOC 作业",
             )
         })?;
-    get_assignment_detail_for_base(runtime, &base)
-        .await
-        .map(|(detail, _)| detail)
+    get_assignment_detail_for_base(runtime, &base).await
 }
 
 /// 已核实目标的有界正文与补充读取，不再次扫描全局列表。

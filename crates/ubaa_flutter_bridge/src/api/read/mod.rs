@@ -17,7 +17,7 @@ pub use graduate::{
 };
 mod evaluation;
 mod mappers;
-pub(crate) use mappers::{map_today_classes, map_weekly_schedule};
+pub(crate) use mappers::{map_today_classes, map_week, map_weekly_schedule};
 mod methods;
 pub mod spoc_classroom;
 #[cfg(test)]
@@ -121,6 +121,7 @@ pub struct BridgeGrade {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeGradeData {
+    pub complete: bool,
     pub statistics: Option<BridgeGradeStatistics>,
     pub term_code: String,
     pub grades: Vec<BridgeGrade>,
@@ -307,6 +308,7 @@ pub struct BridgeBykcCourse {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeBykcCoursePage {
+    pub complete: bool,
     pub content: Vec<BridgeBykcCourse>,
     pub total_elements: i32,
     pub total_pages: i32,
@@ -323,6 +325,7 @@ pub struct BridgeBykcCourseCatalogItem {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeBykcCourseCatalogPage {
+    pub complete: bool,
     pub content: Vec<BridgeBykcCourseCatalogItem>,
     pub total_elements: i32,
     pub total_pages: i32,
@@ -502,6 +505,7 @@ pub struct BridgeLibBookBooking {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeLibBookBookingsPage {
+    pub complete: bool,
     pub bookings: Vec<BridgeLibBookBooking>,
     pub page: i32,
     pub limit: i32,
@@ -537,6 +541,8 @@ pub struct BridgeYgdkTermSummary {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeYgdkOverview {
+    pub complete: bool,
+    pub retained_counts: bool,
     pub summary: BridgeYgdkTermSummary,
     pub classify_id: i32,
     pub classify_name: String,
@@ -695,6 +701,7 @@ pub struct BridgeCgyyOrder {
 }
 #[derive(Clone, Debug)]
 pub struct BridgeCgyyOrdersPage {
+    pub complete: bool,
     pub content: Vec<BridgeCgyyOrder>,
     pub total_elements: i32,
     pub total_pages: i32,
@@ -762,8 +769,19 @@ routed!(BridgeRoutedGrades, BridgeGradeData);
 routed!(BridgeRoutedClassroomQuery, BridgeClassroomQuery);
 routed!(BridgeRoutedSigninClasses, Vec<BridgeSigninClass>);
 routed!(BridgeRoutedSigninQr, BridgeSigninQr);
-routed!(BridgeRoutedSpocAssignments, BridgeSpocAssignments);
-routed!(BridgeRoutedSpocAssignmentDetail, BridgeSpocAssignmentDetail);
+#[derive(Clone, Debug)]
+pub struct BridgeRoutedSpocAssignments {
+    pub data: BridgeSpocAssignments,
+    pub route: BridgeRouteDecision,
+    pub complete: bool,
+    pub selected_term: Option<String>,
+}
+#[derive(Clone, Debug)]
+pub struct BridgeRoutedSpocAssignmentDetail {
+    pub data: BridgeSpocAssignmentDetail,
+    pub route: BridgeRouteDecision,
+    pub complete: bool,
+}
 #[derive(Clone, Debug)]
 pub struct BridgeRoutedJudgeSummaries {
     pub data: Vec<BridgeJudgeAssignmentSummary>,
@@ -794,7 +812,12 @@ routed!(BridgeRoutedLibBookSeats, Vec<BridgeLibBookSeat>);
 routed!(BridgeRoutedLibBookBookings, BridgeLibBookBookingsPage);
 routed!(BridgeRoutedYgdkOverview, BridgeYgdkOverview);
 routed!(BridgeRoutedYgdkRecords, BridgeYgdkRecordsPage);
-routed!(BridgeRoutedCgyySites, Vec<BridgeCgyyVenueSite>);
+#[derive(Clone, Debug)]
+pub struct BridgeRoutedCgyySites {
+    pub data: Vec<BridgeCgyyVenueSite>,
+    pub route: BridgeRouteDecision,
+    pub complete: bool,
+}
 routed!(BridgeRoutedCgyyPurposeTypes, BridgeCgyyPurposeTypes);
 routed!(BridgeRoutedCgyyDayInfo, BridgeCgyyDayInfo);
 routed!(BridgeRoutedCgyyOrders, BridgeCgyyOrdersPage);

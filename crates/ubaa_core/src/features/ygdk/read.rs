@@ -134,8 +134,9 @@ async fn overview_with_credential(
         .await,
     )?;
     ensure_active_credential(runtime, generation, credential)?;
-    let overview = parse_overview(&classify, &items, &count, &term)?;
+    let mut overview = parse_overview(&classify, &items, &count, &term)?;
     let complete = overview_complete(count_complete, term_complete, &overview.summary);
+    overview.complete = complete;
     Ok(YgdkOverviewContext {
         overview,
         complete,

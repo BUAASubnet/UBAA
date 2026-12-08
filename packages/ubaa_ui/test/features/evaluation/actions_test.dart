@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:ubaa_ui/src/features/evaluation/detail_list.dart';
+import 'package:ubaa_ui/src/features/evaluation/detail_view.dart';
 import 'package:ubaa_ui/src/common/detail_paging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -497,6 +498,63 @@ void _registerEvaluationWriteTests() {
 }
 
 void main() {
+  testWidgets('评教资格只使用当前完整在线结果', (tester) async {
+    for (final (status, origin, complete, allowed) in [
+      (FeatureLoadStatus.stale, DataOrigin.online, true, false),
+      (FeatureLoadStatus.success, DataOrigin.persisted, true, false),
+      (FeatureLoadStatus.success, DataOrigin.online, false, false),
+      (FeatureLoadStatus.success, DataOrigin.online, true, true),
+    ]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: EvaluationDetailView(
+              snapshot: FeatureSnapshot(
+                feature: FeatureId.evaluation,
+                status: status,
+                details: const [
+                  FeatureDetail(
+                    title: '待评课程',
+                    presentation: EvaluationCoursePresentation(
+                      courseId: 'fixture',
+                      isEvaluated: false,
+                    ),
+                    actions: [
+                      EvaluationSubmitAction(
+                        eligibility: ActionEligibility.allowed,
+                        target: EvaluationSubmitTarget(
+                          rwid: 'r',
+                          wjid: 'w',
+                          kcdm: 'k',
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                evidence: DataEvidence(
+                  accountId: 'fixture',
+                  origin: origin,
+                  fetchedAt: DateTime.utc(2026, 12, 8),
+                  complete: complete,
+                  savedForOffline: true,
+                ),
+              ),
+              onBack: () {},
+              onRetry: () async {},
+              onSubmit: (_) async {},
+            ),
+          ),
+        ),
+      );
+      expect(
+        tester
+            .widget<EvaluationDetailList>(find.byType(EvaluationDetailList))
+            .writesEnabled,
+        allowed,
+      );
+    }
+  });
+
   testWidgets('评教底栏未选禁用、全选提交两门且已评分组可展开', (tester) async {
     const targets = [
       EvaluationSubmitTarget(rwid: 'a', wjid: 'qa', kcdm: 'ca'),

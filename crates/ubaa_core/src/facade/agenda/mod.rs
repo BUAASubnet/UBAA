@@ -212,6 +212,39 @@ impl OfflineCache {
         Ok((school, sources))
     }
 }
+pub(crate) fn home_sources_in_batch(
+    batch: &mut crate::cache::ReadBatch<'_>,
+    term: String,
+    now: AgendaTime,
+) -> CacheResult<(Vec<CacheRecord>, Vec<AgendaSourceAvailability>)> {
+    let today = now.datetime.date_naive();
+    let query = AgendaQuery::new(ConnectionMode::Direct, term, today, today, now);
+    let mut records = Vec::new();
+    let mut sources = Vec::new();
+    for feature in [
+        ReadonlyFeature::Bykc,
+        ReadonlyFeature::Spoc,
+        ReadonlyFeature::Judge,
+        ReadonlyFeature::Cgyy,
+        ReadonlyFeature::Signin,
+        ReadonlyFeature::Exam,
+        ReadonlyFeature::Ygdk,
+    ] {
+        let mut state = AgendaSourceAvailability {
+            feature,
+            state: AgendaSourceState::Unobserved,
+            observations: Vec::new(),
+            missing_scopes: Vec::new(),
+            semester_imported: None,
+            unprojectable_count: 0,
+        };
+        agenda_source_in_batch(batch, &query, &mut state, &mut records)?;
+        state.state = resolve_source_state(&state);
+        sources.push(state);
+    }
+    Ok((records, sources))
+}
+
 fn agenda_source_in_batch(
     batch: &mut crate::cache::ReadBatch<'_>,
     q: &AgendaQuery,
@@ -264,9 +297,7 @@ fn agenda_source_in_batch(
             collect(first, first_scope, state, records);
             for page in 1..pages {
                 let page_scope = scope(CacheQuery::CgyyOrders { page, size: 20 });
-                if let Some(record) = batch.read(&page_scope, now)? {
-                    collect(Some(record), page_scope, state, records);
-                }
+                collect(batch.read(&page_scope, now)?, page_scope, state, records);
             }
         }
         ReadonlyFeature::Bykc => {

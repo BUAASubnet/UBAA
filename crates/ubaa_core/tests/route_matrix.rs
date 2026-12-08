@@ -514,6 +514,7 @@ fn 聚合门面只保留唯一运行时选择器和路线算法() {
         + assert_evaluation_submit_atomic_route_boundary(&facade_dir)
         + assert_shared_write_route_boundary(&facade_dir)
         + assert_purpose_read_delegation(&facade_dir)
+        + assert_observed_read_delegation(&facade_dir)
         + assert_ihome_read_delegation(&facade_dir);
     assert!(observed.entry_points > 0, "必须发现 facade 业务入口");
     assert_eq!(
@@ -554,6 +555,27 @@ fn assert_purpose_read_delegation(facade_dir: &std::path::Path) -> usize {
         assert_eq!(count_sequence(read, &[operation, "("]), 1);
     }
     1
+}
+
+fn assert_observed_read_delegation(facade_dir: &std::path::Path) -> usize {
+    for (file, wrapper_name, read_name) in [
+        ("read/services.rs", "cgyy_sites", "cgyy_sites_observed"),
+        (
+            "read/assignments.rs",
+            "spoc_assignment",
+            "spoc_assignment_observed",
+        ),
+    ] {
+        let tokens = rust_tokens(&source(&facade_dir.join(file)));
+        let wrapper = function_body(&tokens, wrapper_name).expect("观察委托包装入口");
+        let read = function_body(&tokens, read_name).expect("含完整度的实际读取");
+        assert_eq!(count_sequence(wrapper, &[read_name, "("]), 1);
+        for operation in ["resolve_operation", "runtime_for", "finish_routed"] {
+            assert_eq!(count_sequence(wrapper, &[operation, "("]), 0);
+            assert_eq!(count_sequence(read, &[operation, "("]), 1);
+        }
+    }
+    2
 }
 
 fn assert_ihome_read_delegation(facade_dir: &std::path::Path) -> usize {

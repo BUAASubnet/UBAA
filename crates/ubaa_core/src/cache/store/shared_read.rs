@@ -219,7 +219,22 @@ impl OfflineRepository {
             .as_ref()
             .is_some_and(|record| record.revision > ticket.revision);
         let record = record
-            .map(|value| project_shared_record(&tx, &self.crypto, &self.account, value))
+            .map(|value| {
+                project_shared_record(value, chrono::Utc::now().timestamp(), |scope| {
+                    let key = self.crypto.index(&(&self.account, &scope.query))?;
+                    load_body(&tx, &key)?
+                        .map(|body| {
+                            let child = self.crypto.open::<CacheRecord>(&body, &key)?;
+                            if child.scope.query != scope.query
+                                || !child.payload.matches(&scope.query)
+                            {
+                                return Err(CacheError::Corrupt);
+                            }
+                            Ok(child)
+                        })
+                        .transpose()
+                })
+            })
             .transpose()?
             .flatten();
         let newer = record
@@ -318,11 +333,10 @@ fn read_imported_candidate(
 }
 
 // 选择索引和实际展示的聚合必须从同一个快照读取。
-fn project_shared_record(
-    db: &Connection,
-    crypto: &Crypto,
-    account: &str,
+pub(super) fn project_shared_record(
     index: CacheRecord,
+    now: i64,
+    read: impl FnOnce(&CacheScope) -> CacheResult<Option<CacheRecord>>,
 ) -> CacheResult<Option<CacheRecord>> {
     let query = match (&index.scope.query, &index.payload) {
         (CacheQuery::SpocSelection, CachePayload::SpocSelection { term }) => {
@@ -341,20 +355,19 @@ fn project_shared_record(
         },
         _ => return Ok(Some(index)),
     };
-    let key = crypto.index(&(account, &query))?;
-    let Some(body) = load_body(db, &key)? else {
+    let scope = CacheScope {
+        route: index.scope.route,
+        query,
+    };
+    let Some(mut child) = read(&scope)? else {
         return Ok(None);
     };
-    let mut child = crypto.open::<CacheRecord>(&body, &key)?;
-    if child.scope.query != query || !child.payload.matches(&query) {
-        return Err(CacheError::Corrupt);
-    }
     child.revision = index.revision;
     if index.completeness != CacheCompleteness::Complete {
         child.completeness = CacheCompleteness::Partial;
     }
     if let CachePayload::YgdkOverview(value) = &mut child.payload {
-        value.trim_to_source_date(child.fetched_at, chrono::Utc::now().timestamp())?;
+        value.trim_to_source_date(child.fetched_at, now)?;
     }
     Ok(Some(child))
 }

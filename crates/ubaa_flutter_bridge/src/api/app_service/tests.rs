@@ -110,7 +110,24 @@ async fn 崩溃和功能打开实际入队且关闭遥测后拒绝新增() {
     use BridgeTelemetryFeature::{App, HealthCloud, LibraryLoans};
 
     let directory = TestDirectory::new();
-    let gui = directory.open(BridgeAppServiceSurface::Gui, 1, true).await;
+    let config = core::AppServiceConfig::from_build(
+        Some("http://127.0.0.1:8787"),
+        Some("github"),
+        Some("2.1.0-rc.1+15"),
+        BridgeAppServicePlatform::Linux.into(),
+        false,
+    );
+    let service =
+        core::open_installation(&directory.0, config, BridgeAppServiceSurface::Gui.into(), 1)
+            .unwrap()
+            .with_runtime(chrono::Utc::now, false);
+    let gui = BridgeAppService {
+        inner: Arc::new(Inner {
+            core: Arc::new(service),
+            account: Mutex::default(),
+        }),
+        policy_version: 1,
+    };
     let agreed = gui.agree().await.unwrap();
     let opened = |feature| {
         gui.enqueue_counter(
@@ -142,12 +159,7 @@ async fn 崩溃和功能打开实际入队且关闭遥测后拒绝新增() {
             None,
         )
     };
-    if !agreed.telemetry_allowed {
-        assert!(!crash().await.unwrap());
-        assert!(!opened(LibraryLoans).await.unwrap());
-        assert!(gui.inner.core.freeze_next().unwrap().is_none());
-        return;
-    }
+    assert!(agreed.telemetry_allowed);
     assert!(opened(HealthCloud).await.unwrap());
     assert!(opened(LibraryLoans).await.unwrap());
     assert!(crash().await.unwrap());

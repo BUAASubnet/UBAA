@@ -922,3 +922,15 @@ fn 博雅统计拒绝缺失或损坏的必填数据() {
     assert_eq!(zero.total_valid_count, Some(0));
     assert_eq!(zero.categories.len(), 0);
 }
+
+#[test]
+fn 课程分页缺失或畸形统计时保留条目但标部分结果() {
+    let now = "2026-09-21T12:00:00".parse().unwrap();
+    let body = serde_json::json!({"status": "0", "data": {
+        "content": [{"id": 42, "courseName": "合成课程"}],
+        "size": 20, "number": 0, "totalElements": "非法统计"
+    }});
+    let page = parse_courses_at(&body.to_string(), true, now).unwrap();
+    assert_eq!(page.content.len(), 1);
+    assert!(!page.complete);
+}

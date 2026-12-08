@@ -17,7 +17,7 @@ mod schedule;
 mod schedule_tests;
 mod school;
 #[cfg(test)]
-mod school_tests;
+pub(crate) mod school_tests;
 
 #[cfg(test)]
 mod storage_tests;

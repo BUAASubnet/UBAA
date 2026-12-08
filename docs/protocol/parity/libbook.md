@@ -148,3 +148,7 @@ Direct/WebVPN `verify-live feature=libbook` 均通过 prepare/login/status、楼
 | 预约准备与提交 | 原 login/cas service | 原写入跳转规则 | 原路线内 token | 预检 map/seat；最终 POST space/confirm 的 aesjson 不变 | 原请求头和 JSON | 原日期派生 AES 与 IV | 用最新 map 的目标日期窗口及北京时间核对 | prepare、commit 均新鲜核对，写请求一次且不自动重试 | 窗口外返回 business_unavailable；UI 在窗口外整页显示“不在预约时间”及开放时间，不加载座位与地图；窗口内选座直接弹出预约面板 |
 
 无窗口信息的 code=500 只提示当前无法预约，不再推断固定营业时间。真实写入不在本次验证范围。
+
+### 预约分页观测
+
+普通预约读取分别处理页码和页宽的缺失。缺失字段用对应请求值显示，响应中明确返回的另一字段仍参与归属核对。分页缺失或与请求冲突时，该页记为部分。取消预约所需的分页证据继续使用严格解析。测试使用脱敏离线夹具，Direct 和 WebVPN 真实复核需维护者另行授权。

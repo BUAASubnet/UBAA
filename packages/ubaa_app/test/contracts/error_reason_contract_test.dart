@@ -364,6 +364,7 @@ const _genericReasons = <String>{
   'auth_hop_target',
   'auth_hops_exhausted',
   'auth_http_status',
+  'authentication_generation_changed',
   'authentication_required',
   'authority_check_failed',
   'bearer_session_required',

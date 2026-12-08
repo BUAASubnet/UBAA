@@ -7,6 +7,39 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
+  test('评教回执立即撤销旧资格，续借不改变其他功能的写代次', () async {
+    final client = FakeBridgeSessionClient();
+    final session = AppSession(
+      configDir: '/tmp/ubaa-test-write-domain',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    session.store.evaluation.seed(
+      const FeatureResult.empty(),
+      updatedAt: DateTime.now(),
+    );
+    await session.evaluationSubmitCourses(const [
+      EvaluationSubmitTarget(rwid: 'r', wjid: 'w', kcdm: 'k'),
+    ]);
+    expect(session.store.evaluation.value.stale, isTrue);
+    expect(session.featureMutations, {FeatureId.evaluation: 1});
+    await session.libraryLoanRenew(
+      LibraryLoanRenewRequest.fromLoan(
+        const LibraryLoan(
+          id: 'book',
+          title: '合成图书',
+          status: LibraryLoanStatus.normal,
+        ),
+      ),
+    );
+    expect(session.featureMutations, {FeatureId.evaluation: 1});
+    expect(client.fetchedCoreSlots, isNot(contains(CoreSlotId.campusMetrics)));
+  });
+
   test(
     '直接写操作直连 Bridge 执行并触发对应槽位轻量刷新（无 WriteIntent / OutcomeUnknown）',
     () async {

@@ -53,10 +53,23 @@ impl UbaaClient {
     }
 
     pub(in crate::facade) async fn ensure_route_owner(&self, route: ConnectionMode) -> Result<()> {
-        let Some(expected) = self.expected_route_owner() else {
+        let bound = self.expected_route_owner();
+        if let Some(owner) = crate::facade::operation_control::command_route_owner() {
+            self.ensure_route_owner_for(route, &owner).await?;
+            if bound.as_ref().is_some_and(|expected| {
+                self.state_for(route).verified_owner_matches(expected) != Some(true)
+            }) {
+                return Err(
+                    UbaaError::authentication_required("执行路线与本机账号绑定不一致")
+                        .with_auth_reason(AuthReason::IdentityMismatch),
+                );
+            }
             return Ok(());
-        };
-        self.ensure_route_owner_for(route, &expected).await
+        }
+        if let Some(expected) = bound {
+            self.ensure_route_owner_for(route, &expected).await?;
+        }
+        Ok(())
     }
 
     pub(in crate::facade) async fn ensure_route_owner_for(

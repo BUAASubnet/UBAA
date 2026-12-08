@@ -133,6 +133,8 @@ pub struct CgyyOrder {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CgyyOrdersPage {
+    #[serde(skip)]
+    pub complete: bool,
     pub content: Vec<CgyyOrder>,
     pub total_elements: i32,
     pub total_pages: i32,

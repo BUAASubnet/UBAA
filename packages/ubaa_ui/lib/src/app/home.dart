@@ -416,14 +416,19 @@ class HomeViewState extends State<HomeView> {
             hasFailed: hasFailed,
           ),
         ),
-        if (tasks.isNotEmpty && widget.state.projectionFailure != null)
-          const Padding(
-            padding: EdgeInsets.only(top: 8),
-            child: Text('完成状态暂时无法显示，请刷新'),
+        if (hasFailed && (tasks.isNotEmpty || _hasConfirmedEmptyCache))
+          Row(
+            children: [
+              const Expanded(child: Text('部分待办暂时无法刷新。')),
+              TextButton(onPressed: widget.onRefresh, child: const Text('重试')),
+            ],
           ),
       ],
     );
   }
+
+  bool get _hasConfirmedEmptyCache =>
+      widget.state.hasCachedTodos && widget.state.todos.isEmpty;
 
   Widget _buildTodoBody({
     required DateTime campusNow,
@@ -440,7 +445,7 @@ class HomeViewState extends State<HomeView> {
         compact: true,
       );
     }
-    if (hasFailed) {
+    if (hasFailed && !_hasConfirmedEmptyCache) {
       return Card(
         key: const ValueKey('home-todos-failed'),
         child: Padding(

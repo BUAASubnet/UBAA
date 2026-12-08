@@ -31,6 +31,18 @@ pub(crate) fn render_routed_result<O: Write, E: Write>(
             render_incomplete_evaluation_batch(json_mode, data, route, resolution, stdout, stderr)
         }
         Ok(Routed { data, resolution }) => {
+            if let CommandOutput::Readonly {
+                incomplete: Some(scopes),
+                ..
+            } = &data
+            {
+                let _ = writeln!(
+                    stderr,
+                    "部分读取失败（{}）：{}",
+                    feature.as_str(),
+                    scopes.join("、")
+                );
+            }
             if json_mode {
                 let value = match command_output_value(data) {
                     Ok(value) => value,
@@ -50,6 +62,7 @@ pub(crate) fn render_routed_result<O: Write, E: Write>(
                         data,
                         route,
                         feature,
+                        ..
                     } => {
                         if write_readonly(stdout, &data, feature, route).is_err() {
                             return ExitCode::Internal as i32;

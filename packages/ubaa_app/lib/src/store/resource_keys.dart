@@ -409,6 +409,9 @@ final class LibraryLoansKey extends DynamicResourceKey {
   const LibraryLoansKey();
 
   @override
+  bool get autoRefreshOnEvent => false;
+
+  @override
   bool operator ==(Object other) => other is LibraryLoansKey;
 
   @override

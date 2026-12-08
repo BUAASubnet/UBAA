@@ -9,8 +9,8 @@ use ubaa_core::facade::{
 
 use crate::backend::RoutedCliBackend;
 use crate::command::{EvaluationArgs, EvaluationCommand};
-use crate::execute::routed_readonly;
-use crate::io::input::{internal_error, invalid_input, upstream_changed};
+use crate::execute::{routed_readonly, routed_readonly_observed};
+use crate::io::input::{invalid_input, upstream_changed};
 use crate::io::schema::{CliFeature, CommandOutput};
 
 const CONFIRM_WRITE_MESSAGE: &str = "评教是写操作，必须显式指定 --confirm-write";
@@ -25,20 +25,22 @@ pub(in crate::execute) async fn run_routed_evaluation<B: RoutedCliBackend + Send
         EvaluationCommand::All => {
             routed_readonly(backend.evaluation_all().await, CliFeature::Evaluation)
         }
-        EvaluationCommand::Pending => backend.evaluation_all().await.and_then(|value| {
-            let output = pending_output(ubaa_core::facade::FeatureResult {
-                data: value.data,
-                resolved_route: value.resolution.mode,
-            })
-            .map_err(|error| RoutedError {
-                error,
-                resolution: Some(value.resolution),
-            })?;
-            Ok(Routed {
-                data: output,
-                resolution: value.resolution,
-            })
-        }),
+        EvaluationCommand::Pending => routed_readonly_observed(
+            backend
+                .evaluation_all()
+                .await
+                .map(|Routed { data, resolution }| Routed {
+                    data: (
+                        data.courses
+                            .into_iter()
+                            .filter(|course| !course.is_evaluated)
+                            .collect::<Vec<_>>(),
+                        (!data.failed_scopes.is_empty()).then_some(data.failed_scopes),
+                    ),
+                    resolution,
+                }),
+            CliFeature::Evaluation,
+        ),
         EvaluationCommand::SubmitPending { confirm_write } => {
             if !confirm_write {
                 return Err(RoutedError {
@@ -62,25 +64,6 @@ pub(in crate::execute) async fn run_routed_evaluation<B: RoutedCliBackend + Send
             })
         }
     }
-}
-
-fn pending_output(
-    result: ubaa_core::facade::FeatureResult<EvaluationCoursesResponse>,
-) -> Result<CommandOutput> {
-    if !result.data.failed_scopes.is_empty() {
-        return Err(upstream_changed("评教待评列表不完整"));
-    }
-    let pending = result
-        .data
-        .courses
-        .into_iter()
-        .filter(|course| !course.is_evaluated)
-        .collect::<Vec<_>>();
-    Ok(CommandOutput::Readonly {
-        data: serde_json::to_value(pending).map_err(|_| internal_error("无法序列化评教输出"))?,
-        route: result.resolved_route,
-        feature: CliFeature::Evaluation,
-    })
 }
 
 fn pending_request(response: EvaluationCoursesResponse) -> Result<EvaluationSubmitCoursesRequest> {

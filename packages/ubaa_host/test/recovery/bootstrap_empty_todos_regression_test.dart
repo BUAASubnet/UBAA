@@ -14,6 +14,11 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 
 import '../support/host_harness.dart';
 
+const _confirmedScope = AccountScope(
+  academic: StudentKind.undergraduate,
+  detectedCampus: CampusArea.beijing,
+);
+
 void main() {
   testWidgets('冷启动待办来源失败后显示重试，网络恢复后只在各来源明确返回空结果时显示空态', (tester) async {
     final network = StreamController<bool>.broadcast();
@@ -21,7 +26,7 @@ void main() {
     final firstExam = Completer<void>();
     var failNetwork = true;
     var observed = false;
-    final client = FakeBridgeSessionClient()
+    final client = FakeBridgeSessionClient(scope: _confirmedScope)
       ..onProjectHomeTodos = ((_) async => const <HomeTodo>[])
       ..savedSession = true
       ..onFetchCoreSlot = (id, forceRefresh, cancellation) async {
@@ -90,7 +95,7 @@ void main() {
   });
 
   test('无缓存启动和清缓存后的本地空投影保持未完成', () async {
-    final client = FakeBridgeSessionClient()
+    final client = FakeBridgeSessionClient(scope: _confirmedScope)
       ..onFetchCoreSlot = (id, force, cancellation) async {
         return kHomeTodoSourceSlots.contains(id)
             ? const FeatureResult.empty()
@@ -148,6 +153,7 @@ void main() {
     final cleared = session.store.dynamicSlot<FeatureResult>(key);
     expect(cleared.isVisible, isFalse);
     expect(snapshots.value.readContext?.hasSameQuery(query), isTrue);
+    bindings.onEnterFeature(FeatureId.exam);
     await bindings.onRetryFeature(FeatureId.exam);
     expect(cleared.isVisible, isTrue);
     expect(client.fetchedDynamicSlots.last, key);
@@ -156,10 +162,14 @@ void main() {
 
   testWidgets('启动快照没有待办记录时等待考试结果，完整核对后才显示空态', (tester) async {
     final pause = AsyncPause();
-    final client = FakeBridgeSessionClient(accountId: 'empty-todo-user')
-      ..onProjectHomeTodos = ((_) async => const <HomeTodo>[])
-      ..savedSession = true
-      ..corePauseFor = ((id) => id == CoreSlotId.exams ? pause : null);
+    final client =
+        FakeBridgeSessionClient(
+            accountId: 'empty-todo-user',
+            scope: _confirmedScope,
+          )
+          ..onProjectHomeTodos = ((_) async => const <HomeTodo>[])
+          ..savedSession = true
+          ..corePauseFor = ((id) => id == CoreSlotId.exams ? pause : null);
     final adapter = FakeBridgeAdapter(
       openClientFactory: () => client,
       accountClientFactory: (_, _) => client,

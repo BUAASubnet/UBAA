@@ -162,14 +162,21 @@ final class _LocalOnlyLogoutClient implements BridgeSessionClient {
       _delegate.readJudgeOverrides(term: term);
 
   @override
-  Future<GradeScoreBaseline?> readGradeScoreBaseline({required String term}) =>
-      _delegate.readGradeScoreBaseline(term: term);
+  Future<GradeScoreBaseline?> readGradeScoreBaseline({
+    required String term,
+    StudentKind? degree,
+  }) => _delegate.readGradeScoreBaseline(term: term, degree: degree);
 
   @override
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
     GradeScoreBaseline? legacy,
-  }) => _delegate.updateGradeScoreBaseline(latest: latest, legacy: legacy);
+    StudentKind? degree,
+  }) => _delegate.updateGradeScoreBaseline(
+    latest: latest,
+    legacy: legacy,
+    degree: degree,
+  );
 
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() =>
@@ -194,7 +201,7 @@ final class _LocalOnlyLogoutClient implements BridgeSessionClient {
       _delegate.fetchHealthCloudPage(year: year);
 
   @override
-  Future<List<HomeTodo>?> projectHomeTodos({
+  Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
   }) => _delegate.projectHomeTodos(request: request);
 

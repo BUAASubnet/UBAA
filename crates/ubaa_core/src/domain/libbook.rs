@@ -98,6 +98,8 @@ pub struct LibBookBooking {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LibBookBookingsPage {
+    #[serde(skip)]
+    pub complete: bool,
     pub bookings: Vec<LibBookBooking>,
     pub page: i32,
     pub limit: i32,

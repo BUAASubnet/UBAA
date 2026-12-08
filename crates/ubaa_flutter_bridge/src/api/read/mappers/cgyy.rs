@@ -153,6 +153,7 @@ pub(crate) fn map_cgyy_order(v: domain::CgyyOrder) -> BridgeCgyyOrder {
 
 pub(crate) fn map_cgyy_orders(v: domain::CgyyOrdersPage) -> BridgeCgyyOrdersPage {
     BridgeCgyyOrdersPage {
+        complete: v.complete,
         content: v.content.into_iter().map(map_cgyy_order).collect(),
         total_elements: v.total_elements,
         total_pages: v.total_pages,

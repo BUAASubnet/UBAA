@@ -402,3 +402,35 @@ async fn 同一学工号以sso别名重新登录保留显式校区() {
         CampusPreference::Hangzhou
     );
 }
+
+#[tokio::test]
+async fn 校外命令在实际直连路线核对账号并同代次复用() {
+    use ubaa_core::facade::testing::{RouteConfig, set_test_route_config};
+    use ubaa_core::facade::with_command_route_owner;
+
+    let root = test_root("command-direct-owner");
+    let state = V2MockState::default();
+    let (client, _, _) = make_client(&root, state.clone(), NetworkState::OffCampus);
+    client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap();
+    drop(client);
+    let (client, _, _) = make_client(&root, state.clone(), NetworkState::OffCampus);
+    set_test_route_config(
+        &client,
+        RouteConfig::parse("[route]\ndefault = \"auto\"\n[route.features]\ncgyy = \"direct\"\n")
+            .unwrap(),
+    );
+    state.identity_checks.store(0, Ordering::SeqCst);
+    with_command_route_owner(ACCOUNT.into(), async {
+        for _ in 0..2 {
+            assert_eq!(
+                client.cgyy_orders(0, 20).await.unwrap().resolution.mode,
+                ConnectionMode::Direct,
+            );
+        }
+    })
+    .await;
+    assert_eq!(state.identity_checks.load(Ordering::SeqCst), 1);
+}

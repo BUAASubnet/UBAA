@@ -39,6 +39,7 @@ pub(in crate::execute) async fn run_routed_cgyy<B: RoutedCliBackend + Send>(
                         data: safe_lock_code_value(&data),
                         route: resolution.mode,
                         feature: CliFeature::Cgyy,
+                        incomplete: None,
                     },
                     resolution,
                 })

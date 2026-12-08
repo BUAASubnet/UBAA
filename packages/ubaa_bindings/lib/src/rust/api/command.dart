@@ -12,7 +12,7 @@ import 'command/output.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'shared_account.dart';
 
-// These functions are ignored because they are not marked as `pub`: `execute_command_scoped`, `failure_error`, `lock_unpoisoned`, `read_unpoisoned`, `result`, `set_error`, `stopped`, `verify_identity`, `write_unpoisoned`
+// These functions are ignored because they are not marked as `pub`: `execute_command_scoped`, `failure_error`, `lock_unpoisoned`, `read_unpoisoned`, `result`, `run_school_command`, `set_error`, `stopped`, `write_unpoisoned`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Body`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 

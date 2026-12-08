@@ -54,6 +54,49 @@ class _LoanReader {
 }
 
 void main() {
+  for (final unknown in [false, true]) {
+    testWidgets(unknown ? '续借结果未知且核对失败时撤下旧资格' : '续借成功但核对失败时撤下旧资格', (
+      tester,
+    ) async {
+      var reads = 0;
+      await pump(
+        tester,
+        read: ({bool forceRefresh = false}) async {
+          if (++reads == 2) {
+            throw const UiError(
+              code: UbaaErrorCode.upstreamUnavailable,
+              title: '读取失败',
+              message: '暂时无法核对借阅记录',
+            );
+          }
+          return [loan()];
+        },
+        renew: (_) async {
+          if (unknown) {
+            throw const UiError(
+              code: UbaaErrorCode.outcomeUnknown,
+              title: '续借结果未知',
+              message: '请核对借阅记录',
+            );
+          }
+          return const ActionResult(
+            operation: WriteOperation.libraryLoanRenew,
+            success: true,
+            message: '续借成功',
+          );
+        },
+      );
+      final button = find.widgetWithText(FilledButton, '续借');
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(button).onPressed, isNull);
+      await tester.tap(find.text('重试'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<FilledButton>(button).onPressed, isNotNull);
+      expect(reads, 3);
+    });
+  }
+
   testWidgets('展示书名、作者、日期、续借次数和状态', (tester) async {
     await withClock(Clock.fixed(DateTime(2026, 11, 17, 9)), () async {
       await pump(tester, read: ({bool forceRefresh = false}) async => [loan()]);

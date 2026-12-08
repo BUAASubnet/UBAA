@@ -273,3 +273,57 @@ fn 希冀取消关联按账号学期加密保存且缺失损坏和清除均无�
     drop((db, next, cache, other));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn 同账号同学期的学段基线隔离并保留旧记录() {
+    use ubaa_core::facade::{GradeBaselineDegree, UbaaClient};
+    let root = super::test_root("grade-baseline-degree");
+    let cache = open(&root, ACCOUNT);
+    let client = UbaaClient::open(&root).unwrap();
+    client.bind_offline_cache(&cache).unwrap();
+    let route = ConnectionMode::Direct;
+    let old = baseline(TERM, "75");
+    cache
+        .update_grade_score_baseline(route, old.clone(), None)
+        .unwrap();
+
+    let undergraduate = Some(GradeBaselineDegree::Undergraduate);
+    let graduate = Some(GradeBaselineDegree::Graduate);
+    let first = baseline(TERM, "89");
+    let second = baseline(TERM, "95");
+    assert_eq!(
+        client
+            .update_grade_score_baseline(route, first.clone(), None, undergraduate)
+            .unwrap(),
+        Some(old.clone())
+    );
+    client
+        .update_grade_score_baseline(route, second.clone(), None, graduate)
+        .unwrap();
+    assert_eq!(
+        client
+            .read_grade_score_baseline(route, TERM, undergraduate)
+            .unwrap(),
+        Some(first)
+    );
+    assert_eq!(
+        client
+            .read_grade_score_baseline(route, TERM, graduate)
+            .unwrap(),
+        Some(second)
+    );
+    assert_eq!(
+        client.read_grade_score_baseline(route, TERM, None).unwrap(),
+        Some(old)
+    );
+    let graduate_term = baseline("20261", "98");
+    client
+        .update_grade_score_baseline(route, graduate_term.clone(), None, graduate)
+        .unwrap();
+    assert_eq!(
+        client
+            .read_grade_score_baseline(route, "20261", graduate)
+            .unwrap(),
+        Some(graduate_term)
+    );
+}

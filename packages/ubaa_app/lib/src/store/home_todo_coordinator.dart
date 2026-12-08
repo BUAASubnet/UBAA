@@ -1,0 +1,207 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
+import 'package:ubaa_domain/ubaa_domain.dart';
+
+import '../bridge/bridge_adapter.dart';
+import '../controller/error_mapper.dart';
+import 'resource_keys.dart';
+import 'resource_slot.dart';
+import 'resource_store_helpers.dart';
+
+/// 追踪首页待办来源的加载进度，合并同一轮事件并丢弃过期投影。
+final class HomeTodoCoordinator {
+  HomeTodoCoordinator(
+    this._coreSlots, {
+    required DateTime Function() now,
+    required String? Function() accountId,
+    required AccountScope Function() accountScope,
+    required ({BridgeSessionClient? client, int generation, bool disposed})
+    Function()
+    session,
+    required Future<void> Function(
+      CoreSlotId, {
+      required bool userInitiated,
+      required bool forceRefresh,
+    })
+    refreshCoreSlot,
+  }) : _now = now,
+       _accountId = accountId,
+       _accountScope = accountScope,
+       _session = session,
+       _refreshCoreSlot = refreshCoreSlot;
+
+  final Map<CoreSlotId, ResourceSlot<dynamic>> _coreSlots;
+  final DateTime Function() _now;
+  final String? Function() _accountId;
+  final AccountScope Function() _accountScope;
+  final ({BridgeSessionClient? client, int generation, bool disposed})
+  Function()
+  _session;
+  final Future<void> Function(
+    CoreSlotId, {
+    required bool userInitiated,
+    required bool forceRefresh,
+  })
+  _refreshCoreSlot;
+
+  final _readiness = ValueNotifier(HomeTodosReadiness.waiting);
+  int _loadsInFlight = 0;
+  int _projectionInput = 0;
+  Future<void>? _queuedProjection;
+  bool _homeVisible = false;
+  YgdkReminderSettings _ygdkReminder = const YgdkReminderSettings();
+
+  ResourceSlot<List<HomeTodo>> get _homeTodos =>
+      _coreSlots[CoreSlotId.homeTodos]! as ResourceSlot<List<HomeTodo>>;
+
+  ValueListenable<HomeTodosReadiness> get readiness => _readiness;
+  bool get isHomeVisible => _homeVisible;
+  void setHomeVisible(bool visible) => _homeVisible = visible;
+  void setReminderSettings(YgdkReminderSettings settings) {
+    _ygdkReminder = settings;
+  }
+
+  void invalidateInputs() => _projectionInput++;
+
+  bool _isCurrent(int epoch) {
+    final session = _session();
+    return !session.disposed && session.generation == epoch;
+  }
+
+  void seedFromBootstrap(BootstrapData snapshot, DateTime at) {
+    if (snapshot.homeOverlayFailure != null) {
+      _homeTodos.recordFailure(homeOverlayIssue);
+      updateReadiness();
+    } else if (snapshot.homeTodos.isNotEmpty) {
+      _homeTodos.seed(snapshot.homeTodos, updatedAt: at, stale: false);
+      _readiness.value = HomeTodosReadiness.cached;
+    }
+  }
+
+  Future<void> recomputeLocal() async {
+    final (:client, :generation, :disposed) = _session();
+    if (disposed || client == null) return;
+    await recompute(client, generation);
+  }
+
+  Future<void> refreshHomeTodos({
+    required bool userInitiated,
+    required bool forceRefresh,
+  }) => trackHomeLoad((client, epoch) async {
+    await Future.wait<void>([
+      for (final id in filterSlotsForAccountScope(
+        kHomeTodoSourceSlots,
+        _accountScope(),
+      ))
+        _refreshCoreSlot(
+          id,
+          userInitiated: userInitiated,
+          forceRefresh: forceRefresh,
+        ),
+    ]);
+    if (!_isCurrent(epoch)) return;
+    await recompute(client, epoch, allowDirectCoreSlotFetch: true);
+  });
+
+  Future<void> trackHomeLoad(
+    Future<void> Function(BridgeSessionClient client, int epoch) load,
+  ) async {
+    final (:client, :generation, :disposed) = _session();
+    if (disposed || client == null) return;
+    _loadsInFlight++;
+    _readiness.value = switch (_readiness.value) {
+      HomeTodosReadiness.cached ||
+      HomeTodosReadiness.settled => HomeTodosReadiness.cached,
+      HomeTodosReadiness.failed ||
+      HomeTodosReadiness.waiting => HomeTodosReadiness.waiting,
+    };
+    try {
+      await load(client, generation);
+    } finally {
+      if (_isCurrent(generation)) {
+        _loadsInFlight--;
+        if (_loadsInFlight == 0) updateReadiness();
+      }
+    }
+  }
+
+  void updateReadiness() {
+    _readiness.value = homeReadinessFromSlots(
+      _coreSlots,
+      _accountScope(),
+      _homeTodos.value,
+    );
+  }
+
+  Future<void> queueProjection(BridgeSessionClient client, int epoch) =>
+      _queuedProjection ??= Future<void>.microtask(() async {
+        if (!_isCurrent(epoch)) return;
+        _queuedProjection = null;
+        await recompute(client, epoch);
+      });
+
+  Future<void> recompute(
+    BridgeSessionClient client,
+    int epoch, {
+    bool allowDirectCoreSlotFetch = false,
+  }) async {
+    final input = ++_projectionInput;
+    bool isCurrent() => _isCurrent(epoch) && input == _projectionInput;
+    final request = buildHomeTodoRequestFromSlots(
+      _coreSlots,
+      now: _now(),
+      accountId: _accountId(),
+      accountScope: _accountScope(),
+      reminder: _ygdkReminder,
+    );
+    try {
+      final projection = await client.projectHomeTodos(request: request);
+      if (!isCurrent()) return;
+      if (projection?.overlayFailure != null) {
+        _homeTodos.recordFailure(homeOverlayIssue);
+      } else if (projection != null) {
+        final previous = _homeTodos.value;
+        final at = homeObservationTime(_coreSlots, _accountScope());
+        _homeTodos.seed(
+          projection.todos,
+          updatedAt: at ?? previous.updatedAt ?? _now(),
+        );
+      } else {
+        final fallback = allowDirectCoreSlotFetch
+            ? await client.fetchCoreSlot(
+                CoreSlotId.homeTodos,
+                forceRefresh: true,
+              )
+            : await client.readLocalCoreSlot(CoreSlotId.homeTodos);
+        if (!isCurrent()) return;
+        if (fallback is List<HomeTodo>) {
+          _homeTodos.seed(
+            fallback,
+            updatedAt: _homeTodos.value.updatedAt ?? _now(),
+          );
+        }
+      }
+    } on Object catch (error) {
+      if (!isCurrent()) return;
+      _homeTodos.recordFailure(UbaaErrorMapper.fromObject(error));
+    }
+    if (_loadsInFlight == 0) updateReadiness();
+  }
+
+  void reset() {
+    _clearPending();
+    _readiness.value = HomeTodosReadiness.waiting;
+  }
+
+  void _clearPending() {
+    _queuedProjection = null;
+    invalidateInputs();
+    _loadsInFlight = 0;
+  }
+
+  void dispose() {
+    _clearPending();
+    _readiness.dispose();
+  }
+}

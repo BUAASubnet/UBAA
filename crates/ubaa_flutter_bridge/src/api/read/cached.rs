@@ -189,6 +189,7 @@ pub struct BridgeCachedEvaluationCourse {
 
 #[derive(Clone, Debug)]
 pub struct BridgeCachedEvaluationCourses {
+    pub failed_scopes: Vec<String>,
     pub courses: Vec<BridgeCachedEvaluationCourse>,
     pub progress: BridgeEvaluationProgress,
 }
@@ -237,13 +238,15 @@ impl BridgeClient {
         let client = self.current_client()?;
         catch_panic(async move {
             let routed = client
-                .scan_spoc(term_override.as_deref())
+                .scan_spoc_observed(term_override.as_deref())
                 .await
                 .map_err(BridgeError::from_routed)?;
             client.persist_business_session(routed.resolution.mode);
             Ok(BridgeRoutedSpocAssignments {
-                data: map_spoc_assignments(routed.data),
+                data: map_spoc_assignments(routed.data.data),
                 route: map_route(routed.resolution),
+                complete: routed.data.complete,
+                selected_term: routed.data.selected_term,
             })
         })
         .await
@@ -493,7 +496,10 @@ impl BridgeClient {
                         return Err(cache_error(core::CacheError::Corrupt));
                     };
                     Ok(BridgeCachedAcademicGrades {
-                        data: map_grade_data(data),
+                        data: BridgeGradeData {
+                            complete: record.completeness == core::CacheCompleteness::Complete,
+                            ..map_grade_data(data)
+                        },
                         source_route: record.scope.route.into(),
                         fetched_at: record.fetched_at,
                         complete: record.completeness == core::CacheCompleteness::Complete,
@@ -617,14 +623,7 @@ impl BridgeClient {
     pub async fn read_home_spoc_cached(&self) -> Result<Option<BridgeCachedHomeSpoc>, BridgeError> {
         let client = self.current_client()?;
         local_task(move || {
-            let selection = read_query(&client, core::CacheQuery::SpocSelection)?;
-            let Some(selection) = selection else {
-                return Ok(None);
-            };
-            let core::CachePayload::SpocSelection { term } = selection.payload else {
-                return Err(cache_error(core::CacheError::Corrupt));
-            };
-            let record = read_query(&client, core::CacheQuery::SpocTerm { term })?;
+            let record = client.read_cached_spoc().map_err(cache_error)?;
             record
                 .map(|record| {
                     let core::CachePayload::SpocAssignments(data) = record.payload else {
@@ -830,6 +829,15 @@ impl BridgeClient {
                     };
                     Ok(BridgeCachedEvaluationRecord {
                         data: BridgeCachedEvaluationCourses {
+                            failed_scopes: if record.failed_subscopes.is_empty() {
+                                data.failed_scopes
+                            } else {
+                                record
+                                    .failed_subscopes
+                                    .into_iter()
+                                    .map(|failure| failure.scope)
+                                    .collect()
+                            },
                             courses: data
                                 .courses
                                 .into_iter()
@@ -848,7 +856,8 @@ impl BridgeClient {
                         },
                         source_route: record.scope.route.into(),
                         fetched_at: record.fetched_at,
-                        complete: record.completeness == core::CacheCompleteness::Complete,
+                        complete: record.completeness == core::CacheCompleteness::Complete
+                            && record.last_attempt_succeeded,
                     })
                 })
                 .transpose()

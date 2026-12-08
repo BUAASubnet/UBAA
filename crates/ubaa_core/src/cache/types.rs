@@ -102,6 +102,8 @@ pub enum CacheQuery {
     GradesOverview,
     GradeScoreBaseline {
         term: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        degree: Option<super::GradeBaselineDegree>,
     },
     JudgeLinkOverrides {
         term: String,
@@ -596,8 +598,11 @@ impl CacheScope {
             | CacheQuery::ScheduleWeeks { term }
             | CacheQuery::Exams { term }
             | CacheQuery::JudgeLinkOverrides { term } => id(term),
-            CacheQuery::Grades { term } | CacheQuery::GradeScoreBaseline { term } => {
+            CacheQuery::Grades { term } => {
                 id(term) && crate::features::grades::parse_term_code(term).is_ok()
+            }
+            CacheQuery::GradeScoreBaseline { term, .. } => {
+                id(term) && super::valid_grade_baseline_term(term)
             }
             CacheQuery::ScheduleWeek { term, week } => id(term) && *week > 0,
             CacheQuery::JudgeAssignments { course_id }
@@ -665,7 +670,7 @@ impl CachePayload {
                         .iter()
                         .all(|id| !id.trim().is_empty() && id.len() <= 1024)
             }
-            (Self::GradeScoreBaseline(data), CacheQuery::GradeScoreBaseline { term }) => {
+            (Self::GradeScoreBaseline(data), CacheQuery::GradeScoreBaseline { term, .. }) => {
                 &data.term_code == term && data.valid()
             }
             (Self::GradesOverview(data), CacheQuery::GradesOverview) => {

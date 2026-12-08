@@ -12,24 +12,31 @@ final class HostGradeScoreWatch {
     required GradeScoreStore store,
     required VoidCallback onChanged,
     void Function(bool persisted)? onCheckComplete,
+    bool Function()? autoCheckAllowed,
   }) : _session = session,
        _store = store,
        _onChanged = onChanged,
-       _onCheckComplete = onCheckComplete;
+       _onCheckComplete = onCheckComplete,
+       _autoCheckAllowed = autoCheckAllowed {
+    _session.user.addListener(_checkConfirmedScope);
+    _session.accountScope.addListener(_checkConfirmedScope);
+  }
 
   final AppSession _session;
   final GradeScoreStore _store;
   final VoidCallback _onChanged;
   final void Function(bool persisted)? _onCheckComplete;
+  final bool Function()? _autoCheckAllowed;
+  bool _homeReadyChecked = false;
 
-  GradeScoreNotice? _notice;
-  String? _noticeOwner;
+  final _notices = <GradeScoreNotice>[];
+  final _observed = <DynamicResourceKey, FeatureResult>{};
+  (String?, String?, StudentKind?, int)? _scope;
   int _generation = 0;
-  int? _checkedGeneration;
   Future<void>? _pending;
   bool _disposed = false;
 
-  GradeScoreNotice? get notice => _notice;
+  GradeScoreNotice? get notice => _notices.firstOrNull;
 
   String? get _currentAccount {
     if (_session.phase.value != AppPhase.home) return null;
@@ -43,28 +50,60 @@ final class HostGradeScoreWatch {
   String? get _localOwner =>
       _session.phase.value == AppPhase.home ? _session.localAccountId : null;
 
+  (String?, String?, StudentKind?, int) get _scopeKey => (
+    _localOwner,
+    _currentAccount,
+    _session.accountScope.value.academic,
+    _session.accountGeneration,
+  );
+
   void syncScope() {
-    if (_disposed || _noticeOwner == _localOwner) return;
-    _noticeOwner = _localOwner;
-    final hadNotice = _notice != null;
+    final scope = _scopeKey;
+    if (_disposed || _scope == scope) return;
+    _scope = scope;
+    final hadNotice = _notices.isNotEmpty;
     _generation++;
-    _checkedGeneration = null;
     _pending = null;
-    _notice = null;
+    _observed.clear();
+    _homeReadyChecked = false;
+    _notices.clear();
     if (hadNotice) _onChanged();
+  }
+
+  void _checkConfirmedScope() {
+    final previous = _scope;
+    syncScope();
+    if (previous != _scope) onForegroundResumed();
+  }
+
+  void onForegroundResumed() {
+    if (_autoCheckAllowed?.call() == true) unawaited(check());
+  }
+
+  void onHomeReady(HomeState home) {
+    syncScope();
+    if (_homeReadyChecked ||
+        !home.projected ||
+        home.busy ||
+        _session.offline.value ||
+        _session.accountScope.value.academic == null)
+      return;
+    _homeReadyChecked = true;
+    unawaited(check());
   }
 
   Future<void> check({bool forceRefresh = false}) {
     syncScope();
     final account = _currentAccount;
-    final sessionGeneration = _session.accountGeneration;
-    if (_disposed || account == null || _session.offline.value) {
+    final degree = _session.accountScope.value.academic;
+    if (_disposed ||
+        account == null ||
+        _localOwner == null ||
+        degree == null ||
+        _session.offline.value) {
       return Future<void>.value();
     }
     if (_pending case final pending?) return pending;
-    if (!forceRefresh && _checkedGeneration == sessionGeneration) {
-      return Future<void>.value();
-    }
     final completer = Completer<void>();
     _pending = completer.future;
     final generation = ++_generation;
@@ -72,40 +111,34 @@ final class HostGradeScoreWatch {
       _perform(
         account: account,
         generation: generation,
-        sessionGeneration: sessionGeneration,
+        degree: degree,
         forceRefresh: forceRefresh,
       ).whenComplete(completer.complete),
     );
     return completer.future;
   }
 
-  bool _isCurrent(String account, int generation, int sessionGeneration) =>
-      !_disposed &&
-      _generation == generation &&
-      _session.accountGeneration == sessionGeneration &&
-      _localOwner != null &&
-      _localOwner == _noticeOwner &&
-      _currentAccount == account;
+  bool _isCurrent(int generation) =>
+      !_disposed && _generation == generation && _scope == _scopeKey;
 
   Future<void> _perform({
     required String account,
     required int generation,
-    required int sessionGeneration,
+    required StudentKind degree,
     required bool forceRefresh,
   }) async {
     var persisted = false;
     try {
-      bool current() => _isCurrent(account, generation, sessionGeneration);
-      final reads = await _loadTerms(
-        forceRefresh: forceRefresh,
-        isCurrent: current,
-      );
+      bool current() => _isCurrent(generation);
+      final reads = degree == StudentKind.graduate
+          ? await _loadGraduateTerms(forceRefresh, current)
+          : await _loadTerms(forceRefresh: forceRefresh, isCurrent: current);
       for (final read in reads) {
         if (!current()) return;
         final result = read.result;
         final route = read.resolvedRoute;
         if (result.evidence?.origin == DataOrigin.persisted ||
-            result.evidence?.complete == false ||
+            result.evidence?.complete != true ||
             read.overview == null ||
             route == null) {
           continue;
@@ -118,21 +151,22 @@ final class HostGradeScoreWatch {
           legacy = await _store.update(account, route, latest);
         } on Object {}
         if (!current()) return;
-        final previous = await _session.updateGradeScoreBaseline(
-          latest: latest,
-          legacy: legacy,
-        );
+        GradeScoreBaseline? previous;
+        try {
+          previous = await _session.updateGradeScoreBaseline(
+            latest: latest,
+            legacy: legacy,
+            degree: degree,
+          );
+        } on Object {
+          _observed.clear();
+          continue;
+        }
         if (!current()) return;
-        _checkedGeneration = sessionGeneration;
         persisted = true;
         final next = latest.compareWith(previous, route);
         if (next != null) {
-          _notice = next;
-          _onChanged();
-        } else if (_notice != null &&
-            (_notice!.route != route ||
-                (reads.length == 1 && _notice!.termCode != read.code))) {
-          _notice = null;
+          _notices.add(next);
           _onChanged();
         }
       }
@@ -142,7 +176,7 @@ final class HostGradeScoreWatch {
       if (_generation == generation) {
         _pending = null;
       }
-      if (_isCurrent(account, generation, sessionGeneration)) {
+      if (_isCurrent(generation)) {
         try {
           _onCheckComplete?.call(persisted);
         } on Object {}
@@ -173,44 +207,59 @@ final class HostGradeScoreWatch {
             })
             .toList(growable: false);
     if (selected.length != 1) {
-      return _session.accountScope.value.academic == StudentKind.graduate
-          ? _loadGraduateTerms(forceRefresh)
-          : const [];
+      return const [];
     }
     final detail = selected.single;
     final code = (detail.presentation! as TermPresentation).code;
-    final key = GradesTermKey(code);
-    final store = _session.store;
-    final slot = store.dynamicSlot<FeatureResult>(key);
-    await store.refreshDynamicSlot<FeatureResult>(
-      key,
-      userInitiated: forceRefresh,
-      forceRefresh: forceRefresh,
+    final result = await _readGrades(
+      GradesTermKey(code),
+      forceRefresh,
+      isCurrent,
     );
-    if (!isCurrent() || slot.value.issue != null || slot.value.data == null) {
-      return const [];
-    }
     return [
-      GradeTermRead(code: code, name: detail.title, result: slot.value.data!),
+      if (result != null)
+        GradeTermRead(code: code, name: detail.title, result: result),
     ];
   }
 
-  Future<List<GradeTermRead>> _loadGraduateTerms(bool forceRefresh) async {
-    const key = GradesOverviewKey();
+  Future<FeatureResult?> _readGrades(
+    DynamicResourceKey key,
+    bool forceRefresh,
+    bool Function() isCurrent,
+  ) async {
     final store = _session.store;
     final slot = store.dynamicSlot<FeatureResult>(key);
+    if (!forceRefresh &&
+        !slot.isStale(store.currentTimestamp()) &&
+        identical(slot.value.data, _observed[key]))
+      return null;
     await store.refreshDynamicSlot<FeatureResult>(
       key,
       userInitiated: forceRefresh,
       forceRefresh: forceRefresh,
     );
     final result = slot.value.data;
-    final overview = result?.overview;
-    if (slot.isDisposed ||
+    if (!isCurrent() ||
+        slot.isDisposed ||
         slot.value.issue != null ||
-        result?.error != null ||
-        overview is! GraduateGradesOverview)
-      return const [];
+        result == null ||
+        result.error != null)
+      return null;
+    _observed[key] = result;
+    return result;
+  }
+
+  Future<List<GradeTermRead>> _loadGraduateTerms(
+    bool forceRefresh,
+    bool Function() isCurrent,
+  ) async {
+    final result = await _readGrades(
+      const GradesOverviewKey(),
+      forceRefresh,
+      isCurrent,
+    );
+    final overview = result?.overview;
+    if (result == null || overview is! GraduateGradesOverview) return const [];
     final gradesByTerm = <String, List<GradePresentation>>{};
     for (final grade in overview.grades) {
       if (grade.termCode case final term? when term.isNotEmpty) {
@@ -224,7 +273,7 @@ final class HostGradeScoreWatch {
             code: term.code,
             name: term.name,
             result: FeatureResult.success(
-              resolvedRoute: result!.resolvedRoute,
+              resolvedRoute: result.resolvedRoute,
               evidence: result.evidence,
               overview: GradesTermOverview(
                 requestTerm: term.code,
@@ -238,13 +287,15 @@ final class HostGradeScoreWatch {
   }
 
   void consumeNotice() {
-    if (_disposed || _notice == null) return;
-    _notice = null;
+    if (_disposed || _notices.isEmpty) return;
+    _notices.removeAt(0);
     _onChanged();
   }
 
   void dispose() {
     _disposed = true;
+    _session.user.removeListener(_checkConfirmedScope);
+    _session.accountScope.removeListener(_checkConfirmedScope);
     _generation++;
     _pending = null;
   }

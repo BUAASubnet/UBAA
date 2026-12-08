@@ -21,6 +21,9 @@ pub(crate) async fn run_schedule_import_scan(
     term: &str,
     now_secs: i64,
 ) -> Result<CachedSemesterSchedule> {
+    if fence.is_none() {
+        return Err(super::session::import_error(CacheError::Unavailable));
+    }
     let route_fence = ScanFence::new(runtime, fence);
     let _l2_guard = auth.subsystem_gate(SubsystemKind::Byxt).lock().await;
 
@@ -52,6 +55,17 @@ pub(crate) async fn run_schedule_import_scan(
     }
     let mut schedules = BTreeMap::new();
     let mut observations = BTreeMap::new();
+    let progress = |completed_weeks| {
+        route_fence.with_current(|| {
+            repo.events()
+                .emit(crate::events::CoreEvent::ScheduleImportProgress {
+                    term: term.to_owned(),
+                    completed_weeks,
+                    total_weeks: selected_weeks.len(),
+                });
+        })
+    };
+    progress(0)?;
     for (index, week) in selected_weeks.iter().enumerate() {
         let revision = session.observe_revision();
         let weekly = schedule::get_week_for_import(runtime, term, week.serial_number).await?;
@@ -60,6 +74,7 @@ pub(crate) async fn run_schedule_import_scan(
             week.serial_number,
             (chrono::Utc::now().timestamp(), revision),
         );
+        progress(index + 1)?;
         session.stage_partial(Instant::now(), || {
             CachedSemesterSchedule::new(
                 term.to_owned(),
@@ -82,11 +97,7 @@ pub(crate) async fn run_schedule_import_scan(
     .and_then(|semester| semester.with_observations(weeks_observation, observations))
     .and_then(|semester| semester.with_terms_observation(terms_observation))
     .map_err(|_| UbaaError::invalid_input("导入课表学期或周次数据无效"))?;
-    let imported_scope = CacheScope {
-        route,
-        query: CacheQuery::ImportedSchedules,
-    };
-    session.modify_final(&imported_scope, |current| {
+    session.modify_final(|current| {
         let mut values = if let Some(record) = current {
             let CachePayload::ImportedSchedules(values) = &record.payload else {
                 return Err(CacheError::Corrupt)?;

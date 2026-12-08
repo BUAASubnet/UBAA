@@ -177,6 +177,7 @@ impl RoutedCliBackend for FakeRoutedBackend {
         self.libbook_bookings_calls += 1;
         Ok(Routed {
             data: LibBookBookingsPage {
+                complete: true,
                 bookings: vec![
                     libbook_booking("booking-allowed", Some(1), ActionEligibility::Allowed, true),
                     libbook_booking(
@@ -317,6 +318,7 @@ impl RoutedCliBackend for FakeRoutedBackend {
     async fn spoc_assignments_diagnostics(&mut self) -> RoutedResult<SpocAssignmentsDiagnostics> {
         Ok(Routed {
             data: SpocAssignmentsDiagnostics {
+                complete: true,
                 global_page_count: 2,
                 result: SpocAssignments {
                     term_code: "2025-2026-2".into(),
@@ -477,6 +479,26 @@ impl RoutedCliBackend for FakeRoutedBackend {
         _include_expired: bool,
     ) -> RoutedResult<Vec<JudgeAssignmentSummary>> {
         Err(test_routed_unavailable())
+    }
+
+    async fn judge_assignments_observed(
+        &mut self,
+        _include_expired: bool,
+    ) -> RoutedResult<(Vec<JudgeAssignmentSummary>, Option<Vec<String>>)> {
+        if !self.partial_judge {
+            return Err(test_routed_unavailable());
+        }
+        Ok(Routed {
+            data: (
+                vec![JudgeAssignmentSummary {
+                    assignment_id: "101".into(),
+                    course_id: "201".into(),
+                    ..Default::default()
+                }],
+                Some(vec!["course:202".into()]),
+            ),
+            resolution: direct_resolution(),
+        })
     }
 
     async fn judge_assignment(

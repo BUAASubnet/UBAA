@@ -24,18 +24,37 @@ pub(in crate::execute) fn routed_readonly<T: Serialize>(
     result: RoutedResult<T>,
     feature: CliFeature,
 ) -> RoutedResult<CommandOutput> {
-    result.and_then(|Routed { data, resolution }| {
-        let data = serde_json::to_value(data).map_err(|_| RoutedError {
-            error: internal_error("无法序列化命令输出"),
-            resolution: Some(resolution),
-        })?;
-        Ok(Routed {
-            data: CommandOutput::Readonly {
-                data,
-                route: resolution.mode,
-                feature,
-            },
+    routed_readonly_observed(
+        result.map(|Routed { data, resolution }| Routed {
+            data: (data, None),
             resolution,
-        })
-    })
+        }),
+        feature,
+    )
+}
+
+pub(in crate::execute) fn routed_readonly_observed<T: Serialize>(
+    result: RoutedResult<(T, Option<Vec<String>>)>,
+    feature: CliFeature,
+) -> RoutedResult<CommandOutput> {
+    result.and_then(
+        |Routed {
+             data: (data, incomplete),
+             resolution,
+         }| {
+            let data = serde_json::to_value(data).map_err(|_| RoutedError {
+                error: internal_error("无法序列化命令输出"),
+                resolution: Some(resolution),
+            })?;
+            Ok(Routed {
+                data: CommandOutput::Readonly {
+                    data,
+                    route: resolution.mode,
+                    feature,
+                    incomplete,
+                },
+                resolution,
+            })
+        },
+    )
 }

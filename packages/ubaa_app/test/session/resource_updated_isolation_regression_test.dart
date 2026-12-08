@@ -322,13 +322,20 @@ final class _PausedLocalClient implements BridgeSessionClient {
   Future<List<String>> readJudgeOverrides({required String term}) =>
       inner.readJudgeOverrides(term: term);
   @override
-  Future<GradeScoreBaseline?> readGradeScoreBaseline({required String term}) =>
-      inner.readGradeScoreBaseline(term: term);
+  Future<GradeScoreBaseline?> readGradeScoreBaseline({
+    required String term,
+    StudentKind? degree,
+  }) => inner.readGradeScoreBaseline(term: term, degree: degree);
   @override
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
     GradeScoreBaseline? legacy,
-  }) => inner.updateGradeScoreBaseline(latest: latest, legacy: legacy);
+    StudentKind? degree,
+  }) => inner.updateGradeScoreBaseline(
+    latest: latest,
+    legacy: legacy,
+    degree: degree,
+  );
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() =>
       inner.readCachedCampusAccount();
@@ -344,7 +351,7 @@ final class _PausedLocalClient implements BridgeSessionClient {
   Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
       inner.fetchHealthCloudPage(year: year);
   @override
-  Future<List<HomeTodo>?> projectHomeTodos({
+  Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
   }) => inner.projectHomeTodos(request: request);
   @override

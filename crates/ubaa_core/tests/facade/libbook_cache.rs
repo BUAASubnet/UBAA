@@ -71,6 +71,8 @@ impl HttpTransport for CacheTransport {
             "/v4/member/seat" => match mode {
                 2 => r#"{"code":1,"data":{"data":[],"current_page":2,"per_page":20}}"#,
                 3 => r#"{"code":1,"data":{"data":[],"current_page":1,"per_page":20}}"#,
+                8 => r#"{"code":1,"data":{"data":[],"current_page":2}}"#,
+                9 => r#"{"code":1,"data":{"data":[],"per_page":10}}"#,
                 _ => {
                     r#"{"code":1,"data":{"data":[{"id":"b1","status":"1"}],"current_page":1,"per_page":20}}"#
                 }
@@ -444,8 +446,12 @@ async fn 普通读取座位返回其他页时保留此前核实的缓存() {
     client.libbook_bookings(1, 20).await.unwrap();
     let query = CacheQuery::LibBookBookings { page: 1, limit: 20 };
     let before = client.read_cached_query(query.clone()).unwrap().unwrap();
-    transport.mode.store(2, Ordering::SeqCst);
-    let _ = client.libbook_bookings(1, 20).await;
-    let after = client.read_cached_query(query).unwrap().unwrap();
-    assert_eq!(before.payload, after.payload);
+    for (mode, expected) in [(2, (2, 20)), (8, (2, 20)), (9, (1, 10))] {
+        transport.mode.store(mode, Ordering::SeqCst);
+        let read = client.libbook_bookings(1, 20).await.unwrap();
+        assert_eq!((read.data.page, read.data.limit), expected);
+        assert!(!read.data.complete);
+        let after = client.read_cached_query(query.clone()).unwrap().unwrap();
+        assert_eq!(before.payload, after.payload);
+    }
 }

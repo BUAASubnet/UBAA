@@ -1,9 +1,6 @@
 //! 用户、博雅、研讨室、评教、图书馆与阳光打卡只读入口。
 
 use crate::facade::routing::read_with_fallback;
-use std::time::SystemTime;
-
-use chrono::Datelike;
 
 use crate::cache::{
     CacheCompleteness, CacheObservation, CachePayload, CacheQuery, CacheScope, CacheWriteMode,
@@ -19,6 +16,7 @@ use crate::domain::{
 use crate::features::user;
 
 use super::super::client::UbaaClient;
+use super::super::home_cache::ygdk;
 use super::super::routing::{invalid_input, routed_error};
 use super::super::types::{CallerPinned, Operation, RoutedResult};
 
@@ -126,7 +124,11 @@ impl UbaaClient {
             routed.resolution.mode,
             CacheQuery::BykcCourses { page, size, all },
             CachePayload::BykcCourses(routed.data.clone().into()),
-            CacheCompleteness::Complete,
+            if routed.data.complete {
+                CacheCompleteness::Complete
+            } else {
+                CacheCompleteness::Partial
+            },
         );
         Ok(routed)
     }
@@ -246,6 +248,19 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn cgyy_sites(&self) -> RoutedResult<Vec<CgyyVenueSite>> {
+        self.cgyy_sites_observed()
+            .await
+            .map(|routed| super::super::types::Routed {
+                data: routed.data.0,
+                resolution: routed.resolution,
+            })
+    }
+
+    /// 返回研讨室场地及列表是否完整。
+    ///
+    /// # Errors
+    /// 路线、认证或列表结构无效时返回原读取错误。
+    pub async fn cgyy_sites_observed(&self) -> RoutedResult<(Vec<CgyyVenueSite>, bool)> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Cgyy))
             .await?;
@@ -254,17 +269,25 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::cgyy::get_sites(&mut self.runtime_for(resolution.mode)).await
+            crate::features::cgyy::get_sites_observed(&mut self.runtime_for(resolution.mode)).await
         );
-        let routed = self.finish_routed(resolution, result)?;
+        let (data, complete) = self.finish_routed(resolution, result)?.data;
+        let routed = super::super::types::Routed { data, resolution };
         self.persist_read_cache(
             fence.as_ref(),
             routed.resolution.mode,
             CacheQuery::CgyySites,
             CachePayload::CgyySites(routed.data.clone()),
-            CacheCompleteness::Complete,
+            if complete {
+                CacheCompleteness::Complete
+            } else {
+                CacheCompleteness::Partial
+            },
         );
-        Ok(routed)
+        Ok(super::super::types::Routed {
+            data: (routed.data, complete),
+            resolution,
+        })
     }
 
     /// 查询研讨室用途类型。
@@ -721,6 +744,7 @@ impl UbaaClient {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Ygdk))
             .await?;
+        let began_at = chrono::Utc::now().timestamp();
         let fence = self.repository.begin_fence().ok().flatten();
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
@@ -728,45 +752,46 @@ impl UbaaClient {
             crate::features::ygdk::get_overview_observed(&mut self.runtime_for(resolution.mode))
                 .await
         );
-        let (data, observed) = self.finish_routed(resolution, result)?.data;
-        let completeness = if observed {
-            CacheCompleteness::Complete
-        } else {
-            CacheCompleteness::Partial
-        };
-        let routed = super::super::types::Routed { data, resolution };
-        let day = crate::time::shanghai_now(SystemTime::now()).date_naive();
-        if let Some(monday) = day.checked_sub_days(chrono::Days::new(u64::from(
-            day.weekday().num_days_from_monday(),
-        ))) {
-            let week_start = monday.to_string();
-            let cached = CachedYgdkOverview::from(routed.data.clone());
-            let classify_id = cached.classify_id;
-            let term_id = cached.summary.term_id;
-            if classify_id > 0 && week_start.len() == 10 {
-                self.persist_read_cache(
-                    fence.as_ref(),
-                    routed.resolution.mode,
-                    CacheQuery::YgdkOverviewPeriod {
-                        classify_id,
-                        term_id,
-                        week_start: week_start.clone(),
-                    },
+        let (mut data, _) = self.finish_routed(resolution, result)?.data;
+        let now = chrono::Utc::now().timestamp();
+        if let Some(fence) = &fence
+            && let Ok(selection) = ygdk::selection_scope(resolution.mode, began_at)
+            && let Ok(scope) = ygdk::period_scope(&selection, &data.clone().into())
+        {
+            let _ = self.repository.with_sqlite(|repo| {
+                let previous = repo.read_with_fence(fence, &scope, now)?;
+                ygdk::merge_counts(&mut data, previous, now)?;
+                let cached = CachedYgdkOverview::from(data.clone());
+                let mode = if data.complete {
+                    CacheWriteMode::ReplaceComplete
+                } else {
+                    CacheWriteMode::PreservePreviousIfIncomplete
+                };
+                let observation = CacheObservation {
+                    source_at: now,
+                    attempted_at: now,
+                };
+                let _ = repo.commit_with_fence(
+                    fence,
+                    &scope,
                     CachePayload::YgdkOverview(cached),
-                    completeness,
-                );
-                self.persist_read_cache(
-                    fence.as_ref(),
-                    routed.resolution.mode,
-                    CacheQuery::YgdkOverviewSelection { week_start },
+                    observation,
+                    mode.clone(),
+                )?;
+                let _ = repo.commit_with_fence(
+                    fence,
+                    &selection,
                     CachePayload::YgdkOverviewSelection {
-                        classify_id,
-                        term_id,
+                        classify_id: data.classify_id,
+                        term_id: data.summary.term_id,
                     },
-                    completeness,
-                );
-            }
+                    observation,
+                    mode,
+                )?;
+                Ok(())
+            });
         }
+        let routed = super::super::types::Routed { data, resolution };
         Ok(routed)
     }
 

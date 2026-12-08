@@ -24,7 +24,7 @@ void main() {
       #readAcademicGradesCached,
       Future.value(
         const BridgeCachedAcademicGrades(
-          data: BridgeGradeData(termCode: 'T1', grades: []),
+          data: BridgeGradeData(termCode: 'T1', grades: [], complete: true),
           sourceRoute: _route,
           fetchedAt: _time,
           complete: true,

@@ -107,6 +107,22 @@ impl UbaaClient {
     ///
     /// 路线解析、会话校验、上游请求或响应解析失败时返回错误。
     pub async fn spoc_assignment(&self, assignment_id: &str) -> RoutedResult<SpocAssignmentDetail> {
+        self.spoc_assignment_observed(assignment_id)
+            .await
+            .map(|routed| super::super::types::Routed {
+                data: routed.data.0,
+                resolution: routed.resolution,
+            })
+    }
+
+    /// 返回 SPOC 作业详情和提交记录补读的完整度。
+    ///
+    /// # Errors
+    /// 路线、认证或主详情读取失败时返回原错误。
+    pub async fn spoc_assignment_observed(
+        &self,
+        assignment_id: &str,
+    ) -> RoutedResult<(SpocAssignmentDetail, bool)> {
         let resolution = self
             .resolve_operation(Operation::Feature(ReadonlyFeature::Spoc))
             .await?;
@@ -114,13 +130,14 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
-            crate::features::spoc::get_assignment_detail(
+            crate::features::spoc::get_assignment_detail_observed(
                 &mut self.runtime_for(resolution.mode),
                 assignment_id,
             )
             .await
         );
-        let routed = self.finish_routed(resolution, result)?;
+        let (data, complete) = self.finish_routed(resolution, result)?.data;
+        let routed = super::super::types::Routed { data, resolution };
         self.persist_read_cache(
             fence.as_ref(),
             routed.resolution.mode,
@@ -128,9 +145,16 @@ impl UbaaClient {
                 assignment_id: assignment_id.to_owned(),
             },
             CachePayload::SpocDetail(Box::new(routed.data.clone())),
-            CacheCompleteness::Complete,
+            if complete {
+                CacheCompleteness::Complete
+            } else {
+                CacheCompleteness::Partial
+            },
         );
-        Ok(routed)
+        Ok(super::super::types::Routed {
+            data: (routed.data, complete),
+            resolution,
+        })
     }
 
     /// 通过希冀路线策略读取作业。

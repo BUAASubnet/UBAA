@@ -22,7 +22,7 @@ pub(crate) use mappers::{
 };
 
 /// FRB 合同版本。
-pub const BRIDGE_CONTRACT_VERSION: u32 = 107;
+pub const BRIDGE_CONTRACT_VERSION: u32 = 108;
 
 /// Core 与 bridge 共用的机器错误码。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -169,26 +169,6 @@ pub struct BridgeRoutedUserProfile {
     pub route: BridgeRouteDecision,
 }
 
-/// 首页待办来源。
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum BridgeHomeTodoSource {
-    User,
-    Spoc,
-    Judge,
-    Evaluation,
-}
-
-/// 首页待办预览条目。
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct BridgeHomeTodoPreviewItem {
-    pub id: String,
-    pub title: String,
-    pub subtitle: Option<String>,
-    pub due_at: Option<String>,
-    pub completed: bool,
-    pub source: BridgeHomeTodoSource,
-}
-
 /// 请求日期对应的课表缓存记录。
 #[derive(Clone, Debug)]
 pub struct BridgeCachedTodaySchedule {
@@ -198,12 +178,24 @@ pub struct BridgeCachedTodaySchedule {
     pub complete: bool,
 }
 
+/// 本周课表及缓存观察。
+#[derive(Clone, Debug)]
+pub struct BridgeBootstrapWeekSchedule {
+    pub schedule: super::read::BridgeWeeklySchedule,
+    pub fetched_at: i64,
+    pub complete: bool,
+}
+
 /// 启动同步加载的离线基线快照（零网络调用）。
 #[derive(Clone, Debug)]
 pub struct BridgeBootstrapSnapshot {
     pub today_schedule: Option<BridgeCachedTodaySchedule>,
-    pub week_schedule: Option<super::read::BridgeWeeklySchedule>,
-    pub home_todos: Vec<BridgeHomeTodoPreviewItem>,
+    pub week_schedule: Option<BridgeBootstrapWeekSchedule>,
+    pub current_week: Option<super::read::BridgeWeek>,
+    pub home_todos: Vec<super::agenda::school::BridgeAgendaEntry>,
+    pub home_sources: Vec<super::agenda::school::BridgeAgendaSource>,
+    pub overlay_failure: Option<super::agenda::models::BridgeAgendaFailure>,
+    pub projected_at: Option<super::agenda::models::BridgeAgendaTime>,
     pub masked_profile: Option<BridgeUserProfile>,
     pub display_profile: Option<BridgeUserProfile>,
     pub campus_profile: Option<super::campus::BridgePortalProfile>,
@@ -234,6 +226,7 @@ pub enum BridgeEventKind {
     AuthNeedsInteraction,
     SessionChanged,
     AccountInvalidated,
+    ScheduleImportProgress,
 }
 
 /// Core/Bridge 单向推送事件载荷。
@@ -248,6 +241,14 @@ pub struct BridgeEvent {
     pub reason: Option<String>,
     pub route: Option<BridgeConnectionMode>,
     pub authenticated: Option<bool>,
+    pub schedule_import: Option<BridgeScheduleImportProgress>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BridgeScheduleImportProgress {
+    pub term: String,
+    pub completed_weeks: u32,
+    pub total_weeks: u32,
 }
 
 /// FRB opaque client。内部 Core、Session 和路线 runtime 不对 Dart 可见。

@@ -30,7 +30,7 @@ class FeatureReadNavigator extends StatefulWidget {
   final FeatureReadNavigation? initialHomeTarget;
   final void Function(FeatureSnapshot, String) onVisibleSnapshot;
   final FeatureSnapshot snapshot;
-  final int cacheEpoch;
+  final Object cacheEpoch;
   final int businessCacheEpoch;
   final VoidCallback onExit;
   final Future<void> Function() onRetry;

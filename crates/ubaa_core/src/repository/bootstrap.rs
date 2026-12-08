@@ -2,36 +2,16 @@
 
 use std::path::Path;
 
-use chrono::{DateTime, Datelike, Duration, FixedOffset};
+use chrono::{DateTime, FixedOffset, Timelike};
 
-use crate::agenda::AgendaStore;
+use crate::agenda::{AgendaStore, HomeAgendaRead, SchoolAgendaContext, project_home_agenda};
 use crate::cache::{
     CachePayload, CacheQuery, CacheResult, CacheScope, CachedDisplayProfile, CachedMaskedProfile,
     OfflineRepository,
 };
-use crate::domain::{
-    ConnectionMode, JudgeSubmissionStatus, PortalProfile, SpocSubmissionStatus, TodayClass,
-    WeeklySchedule,
-};
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum HomeTodoSource {
-    User,
-    Spoc,
-    Judge,
-    Evaluation,
-}
-
-/// 首页待办预览条目（融合学校缓存待办与本地日程库）。
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct HomeTodoPreviewItem {
-    pub id: String,
-    pub title: String,
-    pub subtitle: Option<String>,
-    pub due_at: Option<String>,
-    pub completed: bool,
-    pub source: HomeTodoSource,
-}
+use crate::domain::agenda::{AgendaEntry, AgendaTime, YgdkAgendaSettings};
+use crate::domain::{ConnectionMode, PortalProfile, TodayClass, Week, WeeklySchedule};
+use crate::facade::AgendaSourceAvailability;
 
 /// 请求日期命中的课表，保留原始观测时间和完整度。
 #[derive(Clone, Debug, PartialEq)]
@@ -42,12 +22,24 @@ pub struct CachedTodaySchedule {
     pub complete: bool,
 }
 
+/// 本周课表及原始缓存观察。
+#[derive(Clone, Debug, PartialEq)]
+pub struct CachedWeekSchedule {
+    pub schedule: WeeklySchedule,
+    pub fetched_at: i64,
+    pub complete: bool,
+}
+
 /// 冷启动同步加载的离线基线快照（纯 SQLite 事务读取，零网络调用）。
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BootstrapSnapshot {
     pub today_schedule: Option<CachedTodaySchedule>,
-    pub week_schedule: Option<WeeklySchedule>,
-    pub home_todos: Vec<HomeTodoPreviewItem>,
+    pub week_schedule: Option<CachedWeekSchedule>,
+    pub current_week: Option<Week>,
+    pub home_todos: Vec<AgendaEntry>,
+    pub home_sources: Vec<AgendaSourceAvailability>,
+    pub overlay_failure: Option<crate::cache::CacheError>,
+    pub projected_at: Option<AgendaTime>,
     pub masked_profile: Option<CachedMaskedProfile>,
     pub display_profile: Option<CachedDisplayProfile>,
     pub campus_profile: Option<PortalProfile>,
@@ -64,17 +56,13 @@ pub(crate) fn load_bootstrap_snapshot(
 ) -> CacheResult<BootstrapSnapshot> {
     let watermark = repo.storage_watermark()?;
     let fence = repo.begin_fence()?;
+    let now = now
+        .with_nanosecond(0)
+        .ok_or(crate::cache::CacheError::InvalidInput)?;
     let now_secs = now.timestamp();
     let today_date = now.format("%Y-%m-%d").to_string();
 
-    let (
-        today_schedule,
-        week_schedule,
-        masked_profile,
-        display_profile,
-        campus_profile,
-        mut home_todos,
-    ) = repo.read_in_tx(|batch| {
+    let (mut snapshot, reads) = repo.read_in_tx(|batch| {
         let mut imported_cache = ImportedScheduleCache::default();
         let scope = direct_scope(CacheQuery::ScheduleToday {
             date: today_date.clone(),
@@ -99,28 +87,53 @@ pub(crate) fn load_bootstrap_snapshot(
                 complete: record.completeness == crate::cache::CacheCompleteness::Complete,
             })
         });
-        let week_schedule =
+        let (term, current_week, week_schedule) =
             load_active_week_schedule(batch, &mut imported_cache, now, now_secs, term_override)?;
-        let masked = load_masked_profile(batch, now_secs)?;
-        let display = load_display_profile(batch, now_secs)?;
-        let campus = load_campus_profile(batch, now_secs)?;
-        let todos = collect_school_todos(batch, now_secs)?;
-        Ok((today, week_schedule, masked, display, campus, todos))
+        let (records, home_sources) = crate::facade::agenda::home_sources_in_batch(
+            batch,
+            term.unwrap_or_default(),
+            AgendaTime::new(now),
+        )?;
+        Ok((
+            BootstrapSnapshot {
+                today_schedule: today,
+                week_schedule,
+                current_week,
+                home_sources,
+                masked_profile: load_masked_profile(batch, now_secs)?,
+                display_profile: load_display_profile(batch, now_secs)?,
+                campus_profile: load_campus_profile(batch, now_secs)?,
+                mutation_seq: fence.started_seq,
+                agenda_change_fingerprint: watermark.agenda_change_fingerprint,
+                account_epoch: fence.account_epoch,
+                ..BootstrapSnapshot::default()
+            },
+            records,
+        ))
     })?;
 
-    append_agenda_todos(agenda_db_path, repo.account_alias(), now, &mut home_todos);
-    let _weekday = now.date_naive().weekday();
-    Ok(BootstrapSnapshot {
-        today_schedule,
-        week_schedule,
-        home_todos,
-        masked_profile,
-        display_profile,
-        campus_profile,
-        mutation_seq: fence.started_seq,
-        agenda_change_fingerprint: watermark.agenda_change_fingerprint,
-        account_epoch: fence.account_epoch,
-    })
+    let context = SchoolAgendaContext {
+        now: AgendaTime::new(now),
+        current_week: snapshot.current_week.clone(),
+        ygdk: YgdkAgendaSettings::default(),
+    };
+    let reads = reads.into_iter().filter_map(home_read).collect::<Vec<_>>();
+    if let Some(path) = agenda_db_path.filter(|path| path.exists()) {
+        match AgendaStore::open(path, repo.account_alias())
+            .and_then(|store| project_home_agenda(&reads, &context, Some(&store)))
+        {
+            Ok(rows) => snapshot.home_todos = rows,
+            Err(error) => snapshot.overlay_failure = Some(error),
+        }
+    } else {
+        snapshot.home_todos = project_home_agenda(&reads, &context, None)?;
+    }
+    snapshot.projected_at = Some(context.now);
+    let current = repo.begin_fence()?;
+    if current.account_epoch != fence.account_epoch || current.database_id != fence.database_id {
+        return Err(crate::cache::CacheError::Superseded);
+    }
+    Ok(snapshot)
 }
 
 const fn direct_scope(query: CacheQuery) -> CacheScope {
@@ -154,7 +167,7 @@ fn load_active_week_schedule(
     now: DateTime<FixedOffset>,
     now_secs: i64,
     term_override: Option<&str>,
-) -> CacheResult<Option<WeeklySchedule>> {
+) -> CacheResult<(Option<String>, Option<Week>, Option<CachedWeekSchedule>)> {
     let terms = if let Some(rec) = batch.read(&direct_scope(CacheQuery::ScheduleTerms), now_secs)?
         && let CachePayload::Terms(terms) = rec.payload
     {
@@ -178,7 +191,7 @@ fn load_active_week_schedule(
             .map(|t| t.item_code.clone())
     });
     let Some(term) = active_term else {
-        return Ok(None);
+        return Ok((None, None, None));
     };
     let weeks_rec = if let Some(rec) = batch.read(
         &direct_scope(CacheQuery::ScheduleWeeks { term: term.clone() }),
@@ -195,14 +208,14 @@ fn load_active_week_schedule(
         None
     };
     let Some(CachePayload::Weeks(weeks)) = weeks_rec.map(|rec| rec.payload) else {
-        return Ok(None);
+        return Ok((Some(term), None, None));
     };
     let Some(current_week) = weeks.iter().find(|w| {
         let start = chrono::NaiveDate::parse_from_str(&w.start_date, "%Y-%m-%d").ok();
         let end = chrono::NaiveDate::parse_from_str(&w.end_date, "%Y-%m-%d").ok();
         matches!((start, end), (Some(s), Some(e)) if now.date_naive() >= s && now.date_naive() <= e)
     }) else {
-        return Ok(None);
+        return Ok((Some(term), None, None));
     };
     let active_week_record = if let Some(rec) = batch.read(
         &direct_scope(CacheQuery::ScheduleWeek {
@@ -216,7 +229,7 @@ fn load_active_week_schedule(
         crate::cache::project_imported_schedule(
             imported,
             direct_scope(CacheQuery::ScheduleWeek {
-                term,
+                term: term.clone(),
                 week: current_week.serial_number,
             }),
             now_secs,
@@ -224,10 +237,17 @@ fn load_active_week_schedule(
     } else {
         None
     };
-    let Some(CachePayload::Week(week)) = active_week_record.map(|rec| rec.payload) else {
-        return Ok(None);
-    };
-    Ok(Some(week))
+    let week = active_week_record.and_then(|record| {
+        let CachePayload::Week(schedule) = record.payload else {
+            return None;
+        };
+        Some(CachedWeekSchedule {
+            schedule,
+            fetched_at: record.fetched_at,
+            complete: record.completeness == crate::cache::CacheCompleteness::Complete,
+        })
+    });
+    Ok((Some(term), Some(current_week.clone()), week))
 }
 
 fn load_masked_profile(
@@ -275,124 +295,26 @@ fn load_campus_profile(
         }))
 }
 
-fn is_not_overdue(due_time: Option<&str>, now_secs: i64) -> bool {
-    let Some(raw) = due_time.map(str::trim).filter(|s| !s.is_empty()) else {
-        return true;
-    };
-    let parsed = chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M:%S")
-        .or_else(|_| chrono::NaiveDateTime::parse_from_str(raw, "%Y-%m-%d %H:%M"))
-        .or_else(|_| chrono::NaiveDateTime::parse_from_str(raw, "%Y/%m/%d %H:%M:%S"))
-        .or_else(|_| chrono::NaiveDateTime::parse_from_str(raw, "%Y/%m/%d %H:%M"));
-    let Ok(dt) = parsed else {
-        return true;
-    };
-    // 学校业务截止时间为东八区（Asia/Shanghai, UTC+8）。
-    let due_utc_secs = dt.and_utc().timestamp() - 8 * 3600;
-    due_utc_secs >= now_secs
-}
-
-fn collect_school_todos(
-    batch: &mut crate::cache::ReadBatch<'_>,
-    now_secs: i64,
-) -> CacheResult<Vec<HomeTodoPreviewItem>> {
-    let mut todos = Vec::new();
-    if let Some(spoc_sel) = batch.read(&direct_scope(CacheQuery::SpocSelection), now_secs)?
-        && let CachePayload::SpocSelection { term } = spoc_sel.payload
-        && let Some(spoc_rec) =
-            batch.read(&direct_scope(CacheQuery::SpocTerm { term }), now_secs)?
-        && let CachePayload::SpocAssignments(spoc) = spoc_rec.payload
-    {
-        for item in spoc
-            .assignments
-            .into_iter()
-            .filter(|item| {
-                item.submission_status != SpocSubmissionStatus::Submitted
-                    && is_not_overdue(item.due_time.as_deref(), now_secs)
-            })
-            .take(5)
-        {
-            todos.push(HomeTodoPreviewItem {
-                id: format!("spoc:{}", item.assignment_id),
-                title: item.title,
-                subtitle: Some(item.course_name),
-                due_at: item.due_time,
-                completed: false,
-                source: HomeTodoSource::Spoc,
-            });
+fn home_read(record: crate::cache::CacheRecord) -> Option<HomeAgendaRead> {
+    Some(match (record.scope.query, record.payload) {
+        (_, CachePayload::BykcChosen(value)) => HomeAgendaRead::Bykc(value.courses),
+        (_, CachePayload::SpocAssignments(value)) => HomeAgendaRead::Spoc(value.assignments),
+        (_, CachePayload::JudgeSummaries(value)) => HomeAgendaRead::Judge(value),
+        (_, CachePayload::CgyyOrders(value)) => HomeAgendaRead::Cgyy(value.content),
+        (CacheQuery::SigninToday { date }, CachePayload::SigninToday(classes)) => {
+            HomeAgendaRead::Signin {
+                date: chrono::NaiveDate::parse_from_str(&date, "%Y%m%d").ok()?,
+                fresh: false,
+                classes,
+            }
         }
-    }
-    if let Some(judge_rec) = batch.read(
-        &direct_scope(CacheQuery::JudgeSummaries {
-            include_expired: false,
-        }),
-        now_secs,
-    )? && let CachePayload::JudgeSummaries(summaries) = judge_rec.payload
-    {
-        for item in summaries
-            .into_iter()
-            .filter(|item| {
-                item.submission_status != JudgeSubmissionStatus::Submitted
-                    && is_not_overdue(item.due_time.as_deref(), now_secs)
-            })
-            .take(5)
-        {
-            todos.push(HomeTodoPreviewItem {
-                id: format!("judge:{}:{}", item.course_id, item.assignment_id),
-                title: item.title,
-                subtitle: Some(item.course_name),
-                due_at: item.due_time,
-                completed: false,
-                source: HomeTodoSource::Judge,
-            });
-        }
-    }
-    if let Some(eval_rec) = batch.read(&direct_scope(CacheQuery::EvaluationCurrent), now_secs)?
-        && let CachePayload::EvaluationCurrent(eval) = eval_rec.payload
-    {
-        for course in eval.courses.into_iter().filter(|c| !c.is_evaluated).take(3) {
-            todos.push(HomeTodoPreviewItem {
-                id: format!("eval:{}", course.id),
-                title: course.kcmc,
-                subtitle: Some(course.bpmc),
-                due_at: None,
-                completed: false,
-                source: HomeTodoSource::Evaluation,
-            });
-        }
-    }
-    Ok(todos)
-}
-
-fn append_agenda_todos(
-    agenda_db_path: Option<&Path>,
-    account_alias: &str,
-    now: DateTime<FixedOffset>,
-    home_todos: &mut Vec<HomeTodoPreviewItem>,
-) {
-    if let Some(path) = agenda_db_path
-        && path.exists()
-        && let Ok(agenda_store) = AgendaStore::open(path, account_alias)
-        && let Ok(items) =
-            agenda_store.query(now.date_naive(), now.date_naive() + Duration::days(30))
-    {
-        for item in items.into_iter().take(10) {
-            let due_at = item
-                .content
-                .due
-                .as_ref()
-                .or(item.content.start.as_ref())
-                .map(|t| t.datetime.to_rfc3339());
-            let completed = item.completed_at.is_some();
-            home_todos.push(HomeTodoPreviewItem {
-                id: item.item_id.to_string(),
-                title: item.content.title,
-                subtitle: None,
-                due_at,
-                completed,
-                source: HomeTodoSource::User,
-            });
-        }
-    }
+        (CacheQuery::Exams { term }, CachePayload::Exams(value)) => HomeAgendaRead::Exam {
+            term,
+            exams: value.arranged,
+        },
+        (_, CachePayload::YgdkOverview(value)) => HomeAgendaRead::Ygdk(value),
+        _ => return None,
+    })
 }
 
 #[cfg(test)]
@@ -474,22 +396,149 @@ mod tests {
         );
         assert!(snap.week_schedule.is_some());
         assert_eq!(
-            snap.week_schedule.unwrap().arranged_list[0].course_name,
+            snap.week_schedule.unwrap().schedule.arranged_list[0].course_name,
             "编译原理"
         );
     }
 
+    fn setup_agenda(store: &AgendaStore, reads: &[HomeAgendaRead], context: &SchoolAgendaContext) {
+        use crate::facade::{AgendaEntryItem, SchoolAgendaOverlay};
+        let now = context.now;
+        let original = crate::agenda::project_home_agenda(reads, context, None).unwrap();
+        assert_eq!(original.len(), 7);
+        for (source, hidden) in [("spoc", true), ("judge", false)] {
+            let item = original
+                .iter()
+                .find_map(|entry| match &entry.item {
+                    AgendaEntryItem::School(item) if item.key.source == source => Some(item),
+                    AgendaEntryItem::School(_) | AgendaEntryItem::Local(_) => None,
+                })
+                .unwrap();
+            store
+                .set_overlay(
+                    SchoolAgendaOverlay {
+                        key: item.key.clone(),
+                        hidden,
+                        completed_at: (!hidden).then_some(now),
+                        completion_override: !hidden,
+                        note: None,
+                        updated_at: now,
+                        deleted_at: None,
+                        locally_modified: true,
+                    },
+                    now,
+                )
+                .unwrap();
+        }
+        let local = crate::facade::AgendaItem::new(
+            crate::facade::AgendaContent {
+                kind: crate::facade::AgendaKind::Task,
+                title: "本地待办".into(),
+                due: Some(AgendaTime::new(now.datetime + chrono::Duration::hours(2))),
+                location: None,
+                notes: None,
+                color: None,
+                start: None,
+                end: None,
+                all_day: false,
+                course_key: None,
+                course_name: None,
+            },
+            now,
+        );
+        store.create(local).unwrap();
+    }
+
     #[test]
-    fn 首页待办过滤早于当前时间的逾期作业且保留未来与无截止项() {
-        let now_shanghai = FixedOffset::east_opt(8 * 3600)
-            .unwrap()
-            .with_ymd_and_hms(2026, 9, 21, 12, 0, 0)
-            .unwrap()
-            .timestamp();
-        assert!(!is_not_overdue(Some("2026-09-20 23:59:00"), now_shanghai));
-        assert!(!is_not_overdue(Some("2026-09-21 11:59"), now_shanghai));
-        assert!(is_not_overdue(Some("2026-09-21 12:00:00"), now_shanghai));
-        assert!(is_not_overdue(Some("2026-09-25 23:59:00"), now_shanghai));
-        assert!(is_not_overdue(None, now_shanghai));
+    fn 冷启动使用七类来源及同账号日程覆盖() {
+        use crate::facade::AgendaEntryItem;
+        let dir = crate::test_tmp::test_temp_dir("ubaa_bootstrap_home_projection").unwrap();
+        let account = "0123456789abcdef0123456789abcdef";
+        let mut repo = OfflineRepository::open(
+            &dir,
+            account,
+            CacheKey::new([7; 32]),
+            CacheLimits::default(),
+        )
+        .unwrap();
+        let (records, now) = crate::agenda::test_fixture::school_fixture();
+        let term = "synthetic-term";
+        let current_week = Week {
+            term: term.into(),
+            serial_number: 11,
+            cur_week: true,
+            start_date: "2026-03-23".into(),
+            end_date: "2026-03-29".into(),
+            ..Default::default()
+        };
+        let context = SchoolAgendaContext {
+            now,
+            current_week: Some(current_week.clone()),
+            ygdk: YgdkAgendaSettings::default(),
+        };
+        let store = AgendaStore::open(&dir, account).unwrap();
+        let reads = crate::agenda::school_tests::home_reads(&records);
+        setup_agenda(&store, &reads, &context);
+        let source_at = now.datetime.timestamp() - 30;
+        for (query, payload) in records
+            .into_iter()
+            .map(|r| (r.scope.query, r.payload))
+            .chain([
+                (
+                    CacheQuery::SpocSelection,
+                    CachePayload::SpocSelection { term: term.into() },
+                ),
+                (
+                    CacheQuery::YgdkOverviewSelection {
+                        week_start: "2026-03-23".into(),
+                    },
+                    CachePayload::YgdkOverviewSelection {
+                        classify_id: 3,
+                        term_id: Some(1),
+                    },
+                ),
+                (
+                    CacheQuery::ScheduleWeeks { term: term.into() },
+                    CachePayload::Weeks(vec![current_week]),
+                ),
+            ])
+        {
+            let ticket = repo.begin_read(direct_scope(query)).unwrap();
+            let _ = repo
+                .publish(&ticket, payload, source_at, CacheCompleteness::Complete)
+                .unwrap();
+        }
+        let cold =
+            load_bootstrap_snapshot(&mut repo, Some(&dir), now.datetime, Some(term)).unwrap();
+        let online = crate::agenda::project_home_agenda(&reads, &context, Some(&store)).unwrap();
+        assert_eq!(cold.home_todos, online);
+        assert_eq!(cold.home_sources.len(), 7);
+        assert!(
+            cold.home_sources
+                .iter()
+                .all(|s| s.observations[0].fetched_at == source_at)
+        );
+        assert_eq!(cold.overlay_failure, None);
+        let signin = cold
+            .home_todos
+            .iter()
+            .find_map(|entry| match &entry.item {
+                AgendaEntryItem::School(item) if item.key.source == "signin" => Some(item),
+                AgendaEntryItem::School(_) | AgendaEntryItem::Local(_) => None,
+            })
+            .unwrap();
+        assert_eq!(signin.status_label, "状态待更新");
+        assert!(!cold.home_todos.iter().any(|entry| matches!(&entry.item,
+            AgendaEntryItem::School(item) if matches!(item.key.source.as_str(), "spoc" | "judge")
+        )));
+
+        store.deactivate().unwrap();
+        let unavailable =
+            load_bootstrap_snapshot(&mut repo, Some(&dir), now.datetime, Some(term)).unwrap();
+        assert_eq!(
+            unavailable.overlay_failure,
+            Some(crate::cache::CacheError::Inactive)
+        );
+        assert_eq!(unavailable.home_todos, []);
     }
 }

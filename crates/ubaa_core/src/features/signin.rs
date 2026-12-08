@@ -45,8 +45,7 @@ struct LoginResult {
 struct Response {
     #[serde(rename = "STATUS")]
     status: Value,
-    #[serde(default)]
-    result: Vec<Row>,
+    result: Option<Vec<Row>>,
 }
 
 #[derive(Deserialize)]
@@ -79,7 +78,8 @@ pub fn parse_today(body: &str) -> Result<Vec<SigninClass>> {
         .with_diagnostic("today_courses", "business_status_rejected")
         .with_business_response(body.as_bytes(), None, "STATUS"));
     }
-    Ok(response.result.into_iter().map(map_row).collect())
+    let rows = response.result.ok_or_else(parse_error)?;
+    Ok(rows.into_iter().map(map_row).collect())
 }
 
 /// 使用当前路线查询今日课堂签到状态。
@@ -596,6 +596,16 @@ mod tests {
         build_today_request, final_url_is_authentication, integer_value, parse_login_credential,
         parse_timestamp, signin_checkin_url,
     };
+
+    #[test]
+    fn 成功签到缺结果与协议合法空列表可区分() {
+        assert!(super::parse_today(r#"{"STATUS":200}"#).is_err());
+        assert_eq!(
+            super::parse_today(r#"{"STATUS":200,"result":[]}"#).unwrap(),
+            []
+        );
+        assert_eq!(super::parse_today(r#"{"STATUS":2}"#).unwrap(), []);
+    }
 
     #[test]
     fn 签到二维码时间戳必须是可加偏移的整数() {

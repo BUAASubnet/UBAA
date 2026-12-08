@@ -70,6 +70,16 @@ final class ResourceUpdatedEvent extends AppBridgeEvent {
   final String? scopeKey;
 }
 
+final class ScheduleImportProgressEvent extends AppBridgeEvent {
+  const ScheduleImportProgressEvent({
+    required this.term,
+    required this.completedWeeks,
+    required this.totalWeeks,
+  });
+  final String term;
+  final int completedWeeks, totalWeeks;
+}
+
 final class RequestL0bCredentialEvent extends AppBridgeEvent {
   const RequestL0bCredentialEvent({required this.requestId});
 
@@ -102,6 +112,8 @@ final class BootstrapData {
     this.todaySchedule,
     this.weekSchedule,
     required this.homeTodos,
+    this.homeOverlayFailure,
+    this.homeSources = const <AgendaSource>[],
     this.maskedProfile,
     this.displayProfile,
     this.campusProfile,
@@ -114,6 +126,8 @@ final class BootstrapData {
   final FeatureResult? todaySchedule;
   final FeatureResult? weekSchedule;
   final List<HomeTodo> homeTodos;
+  final AgendaFailure? homeOverlayFailure;
+  final List<AgendaSource> homeSources;
   final UserSummary? maskedProfile;
   final UserSummary? displayProfile;
   final PortalIdentity? campusProfile;
@@ -263,11 +277,15 @@ abstract interface class BridgeSessionClient {
 
   Future<List<String>> readJudgeOverrides({required String term});
 
-  Future<GradeScoreBaseline?> readGradeScoreBaseline({required String term});
+  Future<GradeScoreBaseline?> readGradeScoreBaseline({
+    required String term,
+    StudentKind? degree,
+  });
 
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
     GradeScoreBaseline? legacy,
+    StudentKind? degree,
   });
 
   Future<CampusAccountSnapshot> readCachedCampusAccount();
@@ -282,7 +300,9 @@ abstract interface class BridgeSessionClient {
 
   Future<HealthCloudPage> fetchHealthCloudPage({String? year});
 
-  Future<List<HomeTodo>?> projectHomeTodos({required HomeTodoRequest request});
+  Future<HomeTodoProjection?> projectHomeTodos({
+    required HomeTodoRequest request,
+  });
 
   /// 本地只读加载 `SqliteBacked` 槽位（用于 `mutation_seq` 同步或 `ResourceUpdated` 重载）。
   Future<Object?> readLocalCoreSlot(CoreSlotId id, {String? scopeKey});

@@ -7,24 +7,29 @@ Future<HomeTodoProjection> projectLiveHomeTodos(
   HomeTodoRequest request, {
   BridgeAgendaStore? agendaStore,
 }) async {
-  final values = bridgeHomeAgendaInputs(request);
-  final ctx = bridgeHomeAgendaContext(request);
-  AgendaFailure? failure;
-  List<BridgeAgendaEntry> rows;
-  if (agendaStore != null) {
-    try {
-      rows = await agendaStore.projectHome(values: values, context: ctx);
-    } on BridgeAgendaError catch (e) {
-      failure = _mapAgendaFailure(e.failure);
-      rows = await agendaProjectHome(values: values, context: ctx);
-    }
-  } else {
-    rows = await agendaProjectHome(values: values, context: ctx);
+  if (agendaStore == null) {
+    return bridgeHomeTodoProjection(
+      const [],
+      request,
+      overlayFailure: AgendaFailure.inactive,
+    );
   }
-  return bridgeHomeTodoProjection(rows, request, overlayFailure: failure);
+  try {
+    final rows = await agendaStore.projectHome(
+      values: bridgeHomeAgendaInputs(request),
+      context: bridgeHomeAgendaContext(request),
+    );
+    return bridgeHomeTodoProjection(rows, request);
+  } on BridgeAgendaError catch (error) {
+    return bridgeHomeTodoProjection(
+      const [],
+      request,
+      overlayFailure: bridgeAgendaFailure(error.failure),
+    );
+  }
 }
 
-AgendaFailure _mapAgendaFailure(BridgeAgendaFailure f) => switch (f) {
+AgendaFailure bridgeAgendaFailure(BridgeAgendaFailure f) => switch (f) {
   BridgeAgendaFailure.unavailable => AgendaFailure.unavailable,
   BridgeAgendaFailure.invalidInput => AgendaFailure.invalidInput,
   BridgeAgendaFailure.corrupt => AgendaFailure.corrupt,
@@ -281,6 +286,9 @@ HomeTodoProjection bridgeHomeTodoProjection(
   HomeTodoRequest request, {
   AgendaFailure? overlayFailure,
 }) {
+  if (overlayFailure != null) {
+    return HomeTodoProjection(const [], overlayFailure: overlayFailure);
+  }
   final now = homeCampusTime(request.now);
   final todos = <HomeTodo>[];
   for (final row in rows) {
@@ -302,7 +310,7 @@ HomeTodoProjection bridgeHomeTodoProjection(
       ),
     );
   }
-  return HomeTodoProjection(todos, overlayFailure: overlayFailure);
+  return HomeTodoProjection(todos);
 }
 
 FeatureDetail? _freshSigninDetail(

@@ -206,11 +206,16 @@ impl BridgeClient {
     pub async fn spoc_assignments(&self) -> Result<BridgeRoutedSpocAssignments, BridgeError> {
         let (data, route) = self
             .execute_read(
-                |client| Box::pin(async move { client.spoc_assignments().await }),
-                map_spoc_assignments,
+                |client| Box::pin(async move { client.spoc_assignments_diagnostics().await }),
+                |value| (map_spoc_assignments(value.result), value.complete),
             )
             .await?;
-        Ok(BridgeRoutedSpocAssignments { data, route })
+        Ok(BridgeRoutedSpocAssignments {
+            data: data.0,
+            route,
+            complete: data.1,
+            selected_term: None,
+        })
     }
     pub async fn spoc_assignment(
         &self,
@@ -218,11 +223,17 @@ impl BridgeClient {
     ) -> Result<BridgeRoutedSpocAssignmentDetail, BridgeError> {
         let (data, route) = self
             .execute_read(
-                move |client| Box::pin(async move { client.spoc_assignment(&assignment_id).await }),
-                map_spoc_detail,
+                move |client| {
+                    Box::pin(async move { client.spoc_assignment_observed(&assignment_id).await })
+                },
+                |(data, complete)| (map_spoc_detail(data), complete),
             )
             .await?;
-        Ok(BridgeRoutedSpocAssignmentDetail { data, route })
+        Ok(BridgeRoutedSpocAssignmentDetail {
+            data: data.0,
+            route,
+            complete: data.1,
+        })
     }
     pub async fn judge_assignments(
         &self,
@@ -505,11 +516,15 @@ impl BridgeClient {
     pub async fn cgyy_sites(&self) -> Result<BridgeRoutedCgyySites, BridgeError> {
         let (data, route) = self
             .execute_read(
-                |client| Box::pin(async move { client.cgyy_sites().await }),
-                map_cgyy_sites,
+                |client| Box::pin(async move { client.cgyy_sites_observed().await }),
+                |(data, complete)| (map_cgyy_sites(data), complete),
             )
             .await?;
-        Ok(BridgeRoutedCgyySites { data, route })
+        Ok(BridgeRoutedCgyySites {
+            data: data.0,
+            route,
+            complete: data.1,
+        })
     }
     pub async fn cgyy_purpose_types(&self) -> Result<BridgeRoutedCgyyPurposeTypes, BridgeError> {
         let (data, route) = self
@@ -554,7 +569,11 @@ impl BridgeClient {
                 map_cgyy_sites,
             )
             .await?;
-        Ok(BridgeRoutedCgyySites { data, route })
+        Ok(BridgeRoutedCgyySites {
+            data,
+            route,
+            complete: true,
+        })
     }
     /// 读取杭州校区空间预约某场地某日的房间与时段；暂只支持直连路线。
     pub async fn hangzhou_cgyy_day_info(

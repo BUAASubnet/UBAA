@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ubaa_app/src/bridge/home/agenda_projection.dart';
 import 'package:ubaa_app/src/bridge/live_bridge_mappers.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_bindings/ubaa_bindings.dart';
@@ -58,6 +59,23 @@ void main() {
     expect((session as SessionChangedEvent).route, ConnectionMode.webvpn);
     expect(session.authenticated, isTrue);
 
+    final progress =
+        mapBridgeEvent(
+              const BridgeEvent(
+                kind: BridgeEventKind.scheduleImportProgress,
+                scheduleImport: BridgeScheduleImportProgress(
+                  term: 'T2',
+                  completedWeeks: 1,
+                  totalWeeks: 20,
+                ),
+              ),
+            )
+            as ScheduleImportProgressEvent;
+    expect(
+      (progress.term, progress.completedWeeks, progress.totalWeeks),
+      ('T2', 1, 20),
+    );
+
     final invalidated = mapBridgeEvent(
       const BridgeEvent(
         kind: BridgeEventKind.accountInvalidated,
@@ -70,6 +88,7 @@ void main() {
   test('空库激活已有失效水位，今日课表仍未读取', () {
     final snapshot = BridgeBootstrapSnapshot(
       todaySchedule: null,
+      homeSources: const [],
       homeTodos: const [],
       mutationSeq: BigInt.one,
       accountEpoch: BigInt.one,
@@ -87,6 +106,7 @@ void main() {
           fetchedAt: 1790000000,
           complete: complete,
         ),
+        homeSources: const [],
         homeTodos: const [],
         mutationSeq: BigInt.zero,
         accountEpoch: BigInt.one,
@@ -101,6 +121,32 @@ void main() {
         1790000000000,
       );
     }
+  });
+
+  test('日程库尚未打开时不发布未核对的在线待办', () async {
+    final view = await projectLiveHomeTodos(
+      HomeTodoRequest(
+        snapshots: const {},
+        now: DateTime.utc(2026, 12, 8),
+        accountId: 'fixture-user',
+      ),
+    );
+    expect(view.overlayFailure, AgendaFailure.inactive);
+    expect(view.todos, isEmpty);
+  });
+
+  test('日程覆盖失败的冷快照不展示未经核对的学校待办', () {
+    final snapshot = BridgeBootstrapSnapshot(
+      homeSources: const [],
+      homeTodos: [schoolTodo(BridgeAgendaFeature.spoc, '未核对的学校待办', 'todo')],
+      overlayFailure: BridgeAgendaFailure.unavailable,
+      mutationSeq: BigInt.zero,
+      accountEpoch: BigInt.one,
+      agendaChangeFingerprint: BigInt.zero,
+    );
+    final view = mapBootstrapSnapshot(snapshot);
+    expect(view.homeTodos, isEmpty);
+    expect(view.homeOverlayFailure, AgendaFailure.unavailable);
   });
 
   test('mapBootstrapSnapshot 同步投影今日课表、周课表、待办预览与资料', () {
@@ -120,16 +166,8 @@ void main() {
           ),
         ],
       ),
-      homeTodos: const <BridgeHomeTodoPreviewItem>[
-        BridgeHomeTodoPreviewItem(
-          id: 'todo-1',
-          title: '作业一',
-          subtitle: '计算机组成',
-          dueAt: '2026-09-22T12:00:00+08:00',
-          completed: false,
-          source: BridgeHomeTodoSource.spoc,
-        ),
-      ],
+      homeSources: const [],
+      homeTodos: [schoolTodo(BridgeAgendaFeature.spoc, '作业一', 'todo-1')],
       maskedProfile: const BridgeUserProfile(
         username: '2020***001',
         name: '同学',
@@ -159,34 +197,34 @@ void main() {
     expect(mapped.accountEpoch, 3);
   });
 
-  test('_mapHomeTodoPreview 为 SPOC/希冀/评教生成可导航目标，并投影无 outcomeUnknown 的评教结果', () {
+  test('冷启动共用日程导航投影，评教结果保留各提交状态', () {
     final snapshot = BridgeBootstrapSnapshot(
       agendaChangeFingerprint: BigInt.from(9),
       todaySchedule: null,
-      homeTodos: const <BridgeHomeTodoPreviewItem>[
-        BridgeHomeTodoPreviewItem(
-          id: 'spoc:assign-9',
-          title: 'SPOC实验',
-          completed: false,
-          source: BridgeHomeTodoSource.spoc,
+      homeSources: const [],
+      homeTodos: [
+        schoolTodo(BridgeAgendaFeature.spoc, 'SPOC 实验', 'assign-9'),
+        schoolTodo(
+          BridgeAgendaFeature.judge,
+          '希冀作业',
+          'assign-2',
+          courseId: 'course-1',
         ),
-        BridgeHomeTodoPreviewItem(
-          id: 'judge:course-1:assign-2',
-          title: '希冀作业',
+        const BridgeAgendaEntry(
+          timing: BridgeAgendaTiming(kind: BridgeAgendaTimingKind.undated),
+          soon: false,
           completed: false,
-          source: BridgeHomeTodoSource.judge,
-        ),
-        BridgeHomeTodoPreviewItem(
-          id: 'eval:c-3',
-          title: '待评课程',
-          completed: false,
-          source: BridgeHomeTodoSource.evaluation,
-        ),
-        BridgeHomeTodoPreviewItem(
-          id: 'local-1',
-          title: '自建待办',
-          completed: false,
-          source: BridgeHomeTodoSource.user,
+          hidden: false,
+          local: BridgeAgendaOccurrence(
+            itemId: 'local-1',
+            recurrenceId: 'local-1',
+            content: BridgeAgendaContent(
+              kind: BridgeAgendaKind.task,
+              title: '自建待办',
+              allDay: false,
+            ),
+            overridden: false,
+          ),
         ),
       ],
       mutationSeq: BigInt.from(1),
@@ -208,13 +246,8 @@ void main() {
     expect(mapped.homeTodos[1].navigation?.query.courseId, 'course-1');
     expect(mapped.homeTodos[1].navigation?.query.assignmentId, 'assign-2');
 
-    expect(mapped.homeTodos[2].navigation?.feature, FeatureId.evaluation);
-    expect(
-      mapped.homeTodos[2].navigation?.query.view,
-      FeatureQueryView.evaluationPending,
-    );
-
-    expect(mapped.homeTodos[3].navigation, isNull);
+    expect(mapped.homeTodos[2].navigation, isNull);
+    expect(mapped.homeTodos[2].title, '自建待办');
 
     for (final (rawOutcome, outcome, success) in [
       (
@@ -256,4 +289,36 @@ void main() {
       expect(action.evaluationResult?.items.single.outcome, outcome);
     }
   });
+}
+
+BridgeAgendaEntry schoolTodo(
+  BridgeAgendaFeature feature,
+  String title,
+  String id, {
+  String? courseId,
+}) {
+  const timing = BridgeAgendaTiming(kind: BridgeAgendaTimingKind.undated);
+  return BridgeAgendaEntry(
+    timing: timing,
+    soon: false,
+    completed: false,
+    hidden: false,
+    school: BridgeSchoolAgendaItem(
+      key: BridgeSchoolAgendaKey(source: feature.name, upstreamId: id),
+      timing: timing,
+      title: title,
+      subtitle: '',
+      statusLabel: '待办',
+      upstreamStatus: BridgeAgendaUpstreamStatus(
+        feature: feature,
+        completed: false,
+      ),
+      navigation: BridgeAgendaNavigation(
+        feature: feature,
+        assignmentId: id,
+        courseId: courseId,
+      ),
+      homeTodo: true,
+    ),
+  );
 }

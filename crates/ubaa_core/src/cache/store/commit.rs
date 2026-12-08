@@ -15,6 +15,13 @@ use std::time::UNIX_EPOCH;
 
 mod spoc_selection;
 
+#[derive(Clone, Copy)]
+enum CommitProjection<'a> {
+    None,
+    CurrentSpoc,
+    ImportedSchedule(&'a CacheScope),
+}
+
 impl OfflineRepository {
     fn current_control(&self) -> CacheResult<Control> {
         let control = load_current_control(&self.db, &self.crypto, &self.account, self.generation)?;
@@ -45,7 +52,14 @@ impl OfflineRepository {
         observation: CacheObservation,
         mode: CacheWriteMode,
     ) -> CacheResult<CommitOutcome> {
-        self.modify_record(fence, scope, observation, mode, true, |_| Ok(Some(payload)))
+        self.modify_record(
+            fence,
+            scope,
+            observation,
+            mode,
+            CommitProjection::CurrentSpoc,
+            |_| Ok(Some(payload)),
+        )
     }
 
     /// 在同一个写事务中读取当前记录、应用修改并保存。闭包返回 `None` 时保留原记录。
@@ -60,7 +74,34 @@ impl OfflineRepository {
         mode: CacheWriteMode,
         modify: impl FnOnce(Option<&CacheRecord>) -> CacheResult<Option<CachePayload>>,
     ) -> CacheResult<CommitOutcome> {
-        self.modify_record(fence, scope, observation, mode, false, modify)
+        self.modify_record(
+            fence,
+            scope,
+            observation,
+            mode,
+            CommitProjection::None,
+            modify,
+        )
+    }
+
+    pub(crate) fn finish_schedule_import(
+        &mut self,
+        fence: &ReadFence,
+        stage: &CacheScope,
+        observation: CacheObservation,
+        modify: impl FnOnce(Option<&CacheRecord>) -> CacheResult<Option<CachePayload>>,
+    ) -> CacheResult<CommitOutcome> {
+        self.modify_record(
+            fence,
+            &CacheScope {
+                route: stage.route,
+                query: CacheQuery::ImportedSchedules,
+            },
+            observation,
+            CacheWriteMode::ReplaceComplete,
+            CommitProjection::ImportedSchedule(stage),
+            modify,
+        )
     }
 
     fn modify_record(
@@ -69,11 +110,17 @@ impl OfflineRepository {
         scope: &CacheScope,
         observation: CacheObservation,
         mode: CacheWriteMode,
-        select_current_spoc: bool,
+        projection: CommitProjection<'_>,
         modify: impl FnOnce(Option<&CacheRecord>) -> CacheResult<Option<CachePayload>>,
     ) -> CacheResult<CommitOutcome> {
         scope.validate()?;
         let key = self.crypto.index(&(&self.account, &scope.query))?;
+        let stage_key = match projection {
+            CommitProjection::ImportedSchedule(stage) => {
+                Some(self.crypto.index(&(&self.account, &stage.query))?)
+            }
+            CommitProjection::None | CommitProjection::CurrentSpoc => None,
+        };
         let now = observation.attempted_at;
         let memory_only = BackingMode::for_cache_query(&scope.query) == BackingMode::MemoryOnly;
         let behavior = if memory_only {
@@ -99,15 +146,7 @@ impl OfflineRepository {
         let previous = if memory_only {
             self.memory_entries.peek_record(&key, now)
         } else {
-            let user_state = scope.query.is_user_state();
-            let stored = load_body_for(&tx, &key, user_state)?
-                .map(|body| decrypt_and_validate_record(&self.crypto, &body, &key, scope))
-                .transpose();
-            if user_state && !matches!(scope.query, CacheQuery::JudgeLinkOverrides { .. }) {
-                stored?
-            } else {
-                stored.unwrap_or_default()
-            }
+            previous_record(&tx, &self.crypto, &key, scope)?
         };
         let Some(payload) = modify(previous.as_ref())? else {
             return Ok(CommitOutcome {
@@ -150,16 +189,25 @@ impl OfflineRepository {
                 now,
                 pending_accessed: &self.pending_accessed,
             };
-            let selection = select_current_spoc
+            let selection = matches!(projection, CommitProjection::CurrentSpoc)
                 .then(|| spoc_selection::Selection::prepare(&admission, fence, &record, complete))
                 .transpose()?;
             write_record(&admission, &key, &record, shared_read::ReadStamp::default())?;
             if let Some(selection) = selection {
                 selection.finish(&admission)?;
             }
+            if let Some(key) = &stage_key {
+                // 历史版本曾把临时导入行保存到 entries，按该学期的精确键清理。
+                tx.execute("DELETE FROM entries WHERE key=?1", [key])
+                    .map_err(CacheError::from)?;
+            }
             self.pending_accessed.remove(&key);
             flush_pending_accessed_in_tx(&tx, &mut self.pending_accessed)?;
             tx.commit().map_err(CacheError::from)?;
+            if let Some(key) = &stage_key {
+                self.memory_entries.remove(key);
+                self.pending_accessed.remove(key);
+            }
         }
         Ok(CommitOutcome {
             publication,
@@ -296,6 +344,23 @@ fn validate_fence(control: &Control, fence: &ReadFence) -> CacheResult<()> {
         return Err(CacheError::Superseded);
     }
     require_active(control)
+}
+
+fn previous_record(
+    db: &Connection,
+    crypto: &Crypto,
+    key: &[u8],
+    scope: &CacheScope,
+) -> CacheResult<Option<CacheRecord>> {
+    let user_state = scope.query.is_user_state();
+    let stored = load_body_for(db, key, user_state)?
+        .map(|body| decrypt_and_validate_record(crypto, &body, key, scope))
+        .transpose();
+    if user_state && !matches!(scope.query, CacheQuery::JudgeLinkOverrides { .. }) {
+        stored
+    } else {
+        Ok(stored.unwrap_or_default())
+    }
 }
 
 pub(super) fn bump_mutation_control(

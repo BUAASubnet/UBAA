@@ -101,16 +101,14 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     });
   }
 
+  bool _canCheckGrades() =>
+      !_disposed &&
+      !_wasBackgrounded &&
+      _homeFrameReported &&
+      _session.phase.value == AppPhase.home;
+
   void _checkHomeGrades() {
-    if (_disposed ||
-        _readySession == null ||
-        _session.phase.value != AppPhase.home ||
-        _session.offline.value) {
-      return;
-    }
-    final home = _bindings.homeState.value;
-    if (!home.projected || home.busy) return;
-    unawaited(_gradeWatch?.check() ?? Future<void>.value());
+    if (_canCheckGrades()) _gradeWatch?.onHomeReady(_bindings.homeState.value);
   }
 
   void _syncLocalPreferences() {
@@ -278,6 +276,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       session: _session,
       store: _gradeScoreStore,
       onCheckComplete: widget.onGradeCheckComplete,
+      autoCheckAllowed: _canCheckGrades,
       onChanged: () {
         if (mounted && _readySession != null) setState(() {});
       },
@@ -538,7 +537,9 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
           _runStartupBootstrap(privacyAccepted: pending.privacyAccepted),
         );
       } else {
+        _bindings.onForegroundResumed();
         unawaited(_session.onForegroundResumed());
+        _gradeWatch?.onForegroundResumed();
       }
     }
   }

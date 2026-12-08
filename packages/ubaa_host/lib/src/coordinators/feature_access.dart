@@ -11,7 +11,9 @@ import '../host_config.dart';
 import '../local_data.dart';
 import '../session_bindings.dart';
 import '../spoc_files.dart';
+import 'agenda_access_coordinator.dart';
 import 'grade_score_watch.dart';
+import 'grades_access_coordinator.dart';
 import 'host_stores.dart';
 import 'schedule_imports.dart';
 
@@ -57,7 +59,7 @@ final class HostFeatureAccess {
        _localData = localData,
        _stores = stores,
        _savePlace = savePlace,
-       _gradeWatch = gradeWatch ?? (() => null);
+       _grades = HostGradesAccess(session, cache, gradeWatch: gradeWatch);
 
   final AppSession _session;
   final HostSessionBindings _bindings;
@@ -66,57 +68,26 @@ final class HostFeatureAccess {
   final HostLocalData Function() _localData;
   final HostStores Function() _stores;
   final Future<void> Function(LocalDataOwnerScope, String, String) _savePlace;
-  final HostGradeScoreWatch? Function() _gradeWatch;
+  final HostGradesAccess _grades;
+  late final HostAgendaAccess _agenda = HostAgendaAccess(
+    _session,
+    _bindings,
+    _cache,
+    () => _inputs().agendaFileSaver,
+  );
 
-  ({
-    AgendaBackend backend,
-    String accountKey,
-    int generation,
-    AgendaService service,
-  })?
-  _agendaCache;
-  late final FinanceService _financeService = _SessionFinanceService(_session);
-  final ValueNotifier<
-    ({AgendaService? service, AgendaFailure? failure, int revision})
-  >
-  _agendaState =
-      ValueNotifier<
-        ({AgendaService? service, AgendaFailure? failure, int revision})
-      >((service: null, failure: null, revision: 0));
-  late final ComputedListenable<AgendaLiveState> _agendaLiveState =
-      ComputedListenable<AgendaLiveState>(
-        dependencies: [
-          _agendaState,
-          _bindings.agendaRevision,
-          _session.store.scheduleTerms,
-          _session.store.scheduleWeeks,
-          _session.store.importedSchedule,
-        ],
-        compute: () {
-          final agenda = _agendaState.value;
-          return AgendaLiveState(
-            service: agenda.service,
-            failure: agenda.failure,
-            term: _currentAgendaTerm(),
-            revision: agenda.revision + _bindings.agendaRevision.value,
-          );
-        },
-      );
+  late final FinanceService _financeService = _SessionFinanceService(
+    _session,
+    _session.reportSchoolError,
+  );
   final widgetReminder =
       ValueNotifier<({String? owner, YgdkReminderSettings settings})>((
         owner: null,
         settings: const YgdkReminderSettings(enabled: false),
       ));
   late final scheduleImports = HostScheduleImports(_session);
-  bool _disposed = false;
-
   void dispose() {
-    _disposed = true;
-    final cached = _agendaCache;
-    _agendaCache = null;
-    if (cached != null) unawaited(cached.service.dispose());
-    _agendaLiveState.dispose();
-    _agendaState.dispose();
+    _agenda.dispose();
     widgetReminder.dispose();
     scheduleImports.dispose();
   }
@@ -546,297 +517,10 @@ final class HostFeatureAccess {
     StackTrace stack,
   ) => UbaaErrorMapper.fromObject(error);
 
-  Future<HealthCloudPage> _readHealthCloud(String? year) async {
-    try {
-      return await _session.fetchHealthCloudPage(year: year);
-    } on BackendException catch (error) {
-      throw UbaaErrorMapper.fromException(error);
-    } on UiError {
-      rethrow;
-    } on Object {
-      throw UbaaErrorMapper.fromCode(UbaaErrorCode.internalError);
-    }
-  }
+  Future<HealthCloudPage> _readHealthCloud(String? year) =>
+      _guardWrite(() => _session.fetchHealthCloudPage(year: year));
 
-  String _currentAgendaTerm() {
-    final weeks = _session.store.scheduleWeeks.value.data?.details;
-    if (weeks != null) {
-      for (final detail in weeks) {
-        final p = detail.presentation;
-        if (p is WeekPresentation && p.responseTerm.trim().isNotEmpty) {
-          return p.responseTerm.trim();
-        }
-        if (p is WeekPresentation && p.requestTerm.trim().isNotEmpty) {
-          return p.requestTerm.trim();
-        }
-      }
-    }
-    final terms = _session.store.scheduleTerms.value.data?.details;
-    if (terms != null) {
-      for (final detail in terms) {
-        final p = detail.presentation;
-        if (p is TermPresentation && p.selected && p.code.trim().isNotEmpty) {
-          return p.code.trim();
-        }
-      }
-    }
-    return '';
-  }
-
-  AgendaService? _resolveAgendaService(LocalDataOwnerScope owner) {
-    final backend = _session.agendaBackend;
-    final generation = _session.accountGeneration;
-    final agendaAccountId = (_session.localAccountId?.isNotEmpty == true)
-        ? _session.localAccountId!
-        : owner.accountKey;
-    if (_disposed || backend == null || agendaAccountId.isEmpty) {
-      final old = _agendaCache;
-      _agendaCache = null;
-      if (old != null) {
-        unawaited(old.service.dispose());
-        Future.microtask(() {
-          if (!_disposed && _agendaCache == null) {
-            _agendaState.value = (
-              service: null,
-              failure: null,
-              revision: _agendaState.value.revision + 1,
-            );
-            _bindings.onAgendaStoreOpened(null);
-          }
-        });
-      }
-      return null;
-    }
-    final cached = _agendaCache;
-    if (cached != null &&
-        identical(cached.backend, backend) &&
-        cached.accountKey == agendaAccountId &&
-        cached.generation == generation) {
-      return cached.service;
-    }
-    if (cached != null) unawaited(cached.service.dispose());
-    final service = AgendaService(
-      backend,
-      syncDebounce: const Duration(seconds: 3),
-    );
-    service.onFailure = (_, _) {};
-    service.onRecoverAuth = (_, _, _) => _session.recoverAuthForAgendaSync();
-    _agendaCache = (
-      backend: backend,
-      accountKey: agendaAccountId,
-      generation: generation,
-      service: service,
-    );
-    unawaited(_openAgendaService(service, agendaAccountId, generation));
-    return service;
-  }
-
-  Future<void> _openAgendaService(
-    AgendaService service,
-    String accountId,
-    int generation,
-  ) async {
-    Future.microtask(() {
-      if (!_disposed &&
-          _agendaCache?.service == service &&
-          _session.accountGeneration == generation) {
-        _agendaState.value = (
-          service: service,
-          failure: null,
-          revision: _agendaState.value.revision + 1,
-        );
-      }
-    });
-    try {
-      await service.openAccount(accountId);
-      if (!_disposed &&
-          _agendaCache?.service == service &&
-          _session.accountGeneration == generation) {
-        _agendaState.value = (
-          service: service,
-          failure: null,
-          revision: _agendaState.value.revision + 1,
-        );
-        _bindings.onAgendaStoreOpened(service);
-      }
-    } on Object catch (error) {
-      if (!_disposed &&
-          _agendaCache?.service == service &&
-          _session.accountGeneration == generation) {
-        _agendaState.value = (
-          service: service,
-          failure: error is AgendaException
-              ? error.failure
-              : AgendaFailure.unavailable,
-          revision: _agendaState.value.revision + 1,
-        );
-        _bindings.onAgendaStoreOpened(null);
-      }
-    }
-  }
-
-  AgendaAccess _agendaAccess(LocalDataOwnerScope owner) {
-    _resolveAgendaService(owner);
-    return _cache.resolveAgendaAccess(
-      liveState: _agendaLiveState,
-      onChanged: _bindings.notifyAgendaChanged,
-      prepareSync: (action, now) {
-        final current = _agendaState.value.service ?? _agendaCache?.service;
-        if (current == null) {
-          throw const AgendaException(AgendaFailure.inactive);
-        }
-        return current.prepareSync(action, now);
-      },
-      ensureSchedule: _bindings.ensureAgendaSchedule,
-      saver: _inputs().agendaFileSaver,
-    );
-  }
-
-  Future<GradesAggregate> _loadGraduateGrades(bool forceRefresh) async {
-    const key = GradesOverviewKey();
-    await _session.store.refreshDynamicSlot<FeatureResult>(
-      key,
-      userInitiated: forceRefresh,
-      forceRefresh: forceRefresh,
-    );
-    final slot = _session.store.dynamicSlot<FeatureResult>(key).value;
-    final res = slot.data;
-    if (res?.overview case final GraduateGradesOverview overview) {
-      return projectGraduateAggregate(
-        overview,
-        res?.resolvedRoute,
-        evidence: res?.evidence,
-      );
-    }
-    if (slot.issue != null) throw slot.issue!;
-    return _loadFallbackGrades(forceRefresh: forceRefresh);
-  }
-
-  Future<GradesAggregate> _loadAllGrades({
-    bool forceRefresh = false,
-    void Function(GradesAggregate)? onProgress,
-  }) async {
-    if (_session.accountScope.value.academic == StudentKind.graduate) {
-      final grad = await _loadGraduateGrades(forceRefresh);
-      onProgress?.call(grad);
-      return grad;
-    }
-    await _session.store.refreshCoreSlot(
-      CoreSlotId.scheduleTerms,
-      userInitiated: forceRefresh,
-      forceRefresh: forceRefresh,
-    );
-    final termsSlot = _session.store.scheduleTerms.value;
-    final termsResult = termsSlot.data;
-    final termEntries = <(String code, String name)>[
-      if (termsResult != null && termsResult.error == null)
-        for (final detail in termsResult.details)
-          if (detail.presentation case TermPresentation(
-            :final code,
-          ) when code.trim().isNotEmpty)
-            (code.trim(), detail.title),
-    ];
-    if (termEntries.isEmpty) {
-      return _loadFallbackGrades(forceRefresh: forceRefresh);
-    }
-    final currentTermCode = gradeCurrentTermCode(termsResult!.details);
-    final reads = List<GradeTermRead?>.filled(termEntries.length, null);
-    for (var i = 0; i < termEntries.length; i++) {
-      final cached = _session.store
-          .dynamicSlot<FeatureResult>(GradesTermKey(termEntries[i].$1))
-          .value
-          .data;
-      if (cached != null) {
-        reads[i] = GradeTermRead(
-          code: termEntries[i].$1,
-          name: termEntries[i].$2,
-          result: cached,
-        );
-      }
-    }
-    GradesAggregate buildAggregate({UiError? error}) => GradesAggregate(
-      currentTermCode: currentTermCode,
-      termsEvidence: termsResult.evidence,
-      error: error,
-      terms: [
-        for (var i = 0; i < termEntries.length; i++)
-          reads[i] ??
-              GradeTermRead(
-                code: termEntries[i].$1,
-                name: termEntries[i].$2,
-                result: const FeatureResult.empty(),
-              ),
-      ],
-    );
-    if (!forceRefresh && reads.every((r) => r != null)) {
-      final ready = buildAggregate();
-      onProgress?.call(ready);
-      return ready;
-    }
-    if (reads.any((r) => r != null)) onProgress?.call(buildAggregate());
-    UiError? firstError;
-    await Future.wait([
-      for (var i = 0; i < termEntries.length; i++)
-        () async {
-          final key = GradesTermKey(termEntries[i].$1);
-          await _session.store.refreshDynamicSlot<FeatureResult>(
-            key,
-            userInitiated: true,
-            forceRefresh: forceRefresh,
-          );
-          final slot = _session.store.dynamicSlot<FeatureResult>(key).value;
-          firstError ??= slot.issue ?? slot.data?.error;
-          final res =
-              slot.data ??
-              (slot.issue != null
-                  ? FeatureResult.failure(slot.issue!)
-                  : const FeatureResult.empty());
-          reads[i] = GradeTermRead(
-            code: termEntries[i].$1,
-            name: termEntries[i].$2,
-            result: res,
-          );
-          onProgress?.call(buildAggregate());
-        }(),
-    ]);
-    return buildAggregate(error: firstError);
-  }
-
-  Future<GradesAggregate> _loadFallbackGrades({
-    required bool forceRefresh,
-  }) async {
-    await _session.store.refreshCoreSlot(
-      CoreSlotId.grades,
-      userInitiated: forceRefresh,
-      forceRefresh: forceRefresh,
-    );
-    final slot = _session.store.grades.value;
-    if (slot.issue != null) throw slot.issue!;
-    final res = slot.data;
-    if (res?.overview is GraduateGradesOverview) {
-      return projectGraduateAggregate(
-        res!.overview! as GraduateGradesOverview,
-        res.resolvedRoute,
-        evidence: res.evidence,
-      );
-    }
-    return GradesAggregate(
-      currentTermCode: null,
-      termsEvidence: res?.evidence,
-      terms: [
-        if (res != null) GradeTermRead(code: '', name: '当前学期', result: res),
-      ],
-    );
-  }
-
-  GradesDetailAccess get gradesAccess {
-    final watch = _gradeWatch();
-    return _cache.resolveGradesAccess(
-      loadAllGrades: _loadAllGrades,
-      scoreNotice: watch?.notice,
-      consumeNotice: watch?.consumeNotice,
-    );
-  }
+  GradesDetailAccess get gradesAccess => _grades.access;
 
   LibbookDetailAccess get libbookAccess => _cache.resolveLibbookAccess(
     reserve: (action) => _guardWrite(() => _session.libbookReserve(action)),
@@ -845,8 +529,15 @@ final class HostFeatureAccess {
   );
 
   EvaluationDetailAccess get evaluationAccess => _cache.resolveEvaluationAccess(
-    submit: (targets) =>
-        _guardWrite(() => _session.evaluationSubmitCourses(targets)),
+    submit: (targets) => _guardWrite(() async {
+      final result = await _session.evaluationSubmitCourses(targets);
+      if (result.evaluationResult?.stoppedForUpdate == true) {
+        _session.reportSchoolError(
+          UbaaErrorMapper.fromCode(UbaaErrorCode.updateRequired),
+        );
+      }
+      return result;
+    }),
   );
 
   ShellWriteInputs get shellWrite => ShellWriteInputs(
@@ -879,6 +570,7 @@ final class HostFeatureAccess {
   ShellCampusInputs get shellCampus => ShellCampusInputs(
     campusAccountService: _bindings.campusAccountService,
     campusOverview: _bindings.campusOverview,
+    onVisibilityChanged: _bindings.onCampusVisibilityChanged,
     ihomeService: _session.ihome,
     healthCloudRead: _readHealthCloud,
     financeService: _financeService,
@@ -886,16 +578,23 @@ final class HostFeatureAccess {
 
   ShellLibraryInputs get shellLoans => ShellLibraryInputs(
     readLibraryLoans: _bindings.readLibraryLoans,
+    onVisibilityChanged: _bindings.onLoansVisibilityChanged,
     onLibraryLoanRenew: (request) =>
         _guardWrite(() => _session.libraryLoanRenew(request)),
     libbookAccess: libbookAccess,
   );
 
+  Future<void> refreshHome() async {
+    if (_agenda.reopenIfFailed() case final reopening?) await reopening;
+    await _bindings.refreshHome();
+  }
+
   ShellReadInputs get shellReads => ShellReadInputs(
     snapshots: _bindings.initialSnapshots,
+    featureMutations: _session.featureMutations,
     snapshotListenables: _bindings.snapshotListenables,
-    agendaEpoch: _agendaState.value.revision,
-    onRefresh: _bindings.refreshHome,
+    agendaEpoch: _agenda.agendaEpoch,
+    onRefresh: refreshHome,
     onRetryFeature: _bindings.onRetryFeature,
     onFeatureQuery: _cache.resolveFeatureQuery(_bindings.onFeatureQuery),
     onFeatureEnter: _bindings.onEnterFeature,
@@ -904,7 +603,7 @@ final class HostFeatureAccess {
 
   ShellDetailInputs shellDetails(LocalDataOwnerScope owner) =>
       ShellDetailInputs(
-        agenda: _agendaAccess(owner),
+        agenda: _agenda.access(owner),
         examAccess: examAccess,
         scheduleAccess: scheduleAccess,
         gradesAccess: gradesAccess,
@@ -959,28 +658,23 @@ final class HostFeatureAccess {
 }
 
 final class _SessionFinanceService implements FinanceService {
-  const _SessionFinanceService(this._session);
+  const _SessionFinanceService(this._session, this._report);
   final AppSession _session;
+  final void Function(UiError) _report;
 
   @override
-  Future<FinanceSnapshot?> cached() async {
-    try {
-      return await _session.readCachedFinance();
-    } on BackendException catch (error) {
-      throw UbaaErrorMapper.fromException(error);
-    }
-  }
+  Future<FinanceSnapshot?> cached() => _read(_session.readCachedFinance);
 
   @override
-  Future<FinanceSnapshot> refresh() async {
+  Future<FinanceSnapshot> refresh() => _read(_session.fetchFinanceIncomes);
+
+  Future<T> _read<T>(Future<T> Function() read) async {
     try {
-      return await _session.fetchFinanceIncomes();
-    } on BackendException catch (error) {
-      throw UbaaErrorMapper.fromException(error);
-    } on UiError {
-      rethrow;
-    } on Object {
-      throw UbaaErrorMapper.fromCode(UbaaErrorCode.internalError);
+      return await read();
+    } on Object catch (error) {
+      final issue = UbaaErrorMapper.fromObject(error);
+      _report(issue);
+      throw issue;
     }
   }
 }

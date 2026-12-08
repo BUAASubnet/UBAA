@@ -15,7 +15,7 @@ use crate::{
 use std::collections::HashMap;
 
 #[derive(Default)]
-pub(crate) struct Courses(HashMap<String, CourseRaw>);
+pub(crate) struct Courses(pub(super) HashMap<String, CourseRaw>);
 pub(crate) struct Page {
     pub data: SpocAssignments,
     pub complete: bool,
@@ -97,7 +97,8 @@ pub(crate) async fn page(
         && !(empty && page > 1);
     let result = SpocAssignments {
         assignments: assignment_summaries(data.list, &courses.0).collect(),
-        ..term.clone()
+        term_code: term.term_code.clone(),
+        term_name: term.term_name.clone(),
     };
     Ok(Page {
         data: result,

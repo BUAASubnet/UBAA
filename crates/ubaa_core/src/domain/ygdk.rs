@@ -45,6 +45,10 @@ pub struct YgdkTermSummary {
 #[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct YgdkOverview {
+    #[serde(skip)]
+    pub complete: bool,
+    #[serde(skip)]
+    pub retained_counts: bool,
     pub summary: YgdkTermSummary,
     pub classify_id: i32,
     pub classify_name: String,

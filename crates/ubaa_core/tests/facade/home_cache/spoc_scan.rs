@@ -404,3 +404,54 @@ async fn 同号重登后旧spoc扫描不提交部分结果或广播终态() {
     );
     assert_eq!(event_batches(&mut events), [] as [bool; 0]);
 }
+
+#[tokio::test]
+async fn 新学期部分扫描终态保留旧完整学期的选择() {
+    let root = test_root("spoc-partial-keeps-selected");
+    let pages = Pages::new();
+    pages.flags.store(2, Ordering::SeqCst);
+    let (client, cache) = setup(&root, pages);
+    client.bind_offline_cache(&cache).unwrap();
+    let mut repo = open_repo(&root);
+    let old_term = "2024-20252";
+    for (query, payload) in [
+        (
+            CacheQuery::SpocTerm {
+                term: old_term.into(),
+            },
+            CachePayload::SpocAssignments(ubaa_core::facade::SpocAssignments {
+                term_code: old_term.into(),
+                term_name: None,
+                assignments: Vec::new(),
+            }),
+        ),
+        (
+            CacheQuery::SpocSelection,
+            CachePayload::SpocSelection {
+                term: old_term.into(),
+            },
+        ),
+    ] {
+        let ticket = repo
+            .begin_read(CacheScope {
+                route: ConnectionMode::Direct,
+                query,
+            })
+            .unwrap();
+        let _ = repo
+            .publish(&ticket, payload, 1, CacheCompleteness::Complete)
+            .unwrap();
+    }
+    let result = client.scan_spoc_observed(None).await.unwrap().data;
+    assert!(!result.complete);
+    assert_eq!(result.data.term_code, TERM);
+    assert_eq!(result.selected_term.as_deref(), Some(old_term));
+    let cached = client.read_cached_spoc().unwrap().unwrap();
+    assert_eq!(cached.completeness, CacheCompleteness::Complete);
+    assert_eq!(
+        cached.scope.query,
+        CacheQuery::SpocTerm {
+            term: old_term.into()
+        }
+    );
+}

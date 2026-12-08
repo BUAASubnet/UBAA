@@ -11,12 +11,13 @@ import 'features/campus_ihome_finance.dart';
 import 'features/cgyy/projection.dart';
 import 'features/evaluation/projection.dart';
 import 'features/schedule/projection.dart';
+import 'features/schedule/today_result.dart';
 import 'features/signin/projection.dart';
 import 'features/spoc/files.dart';
 import 'features/spoc/judge_scan_projection.dart';
 import 'features/spoc/projection.dart';
+import 'features/spoc/home_read.dart';
 import 'features/ygdk/projection.dart';
-import 'home/agenda_projection.dart';
 import 'live_bridge_mappers.dart';
 import 'support/mapping.dart';
 
@@ -25,7 +26,6 @@ Future<Object?> readLiveLocalCoreSlot(
   CoreSlotId id, {
   String? scopeKey,
   String accountId = '',
-  BridgeAgendaStore? agendaStore,
 }) {
   switch (id) {
     case CoreSlotId.scheduleToday:
@@ -58,11 +58,7 @@ Future<Object?> readLiveLocalCoreSlot(
     case CoreSlotId.courseHub:
       return Future<Object?>.value();
     case CoreSlotId.homeTodos:
-      return _readLocalHomeTodos(
-        client,
-        accountId: accountId,
-        agendaStore: agendaStore,
-      );
+      return Future<Object?>.value();
   }
 }
 
@@ -76,7 +72,7 @@ Future<Object?> _readLocalAcademicSlot(
     case CoreSlotId.scheduleToday:
       final r = await client.readTodayCached();
       if (r == null) return null;
-      return _todayResult(
+      return bridgeTodayResult(
         r.data,
         evidence: DataEvidence(
           origin: DataOrigin.persisted,
@@ -230,90 +226,6 @@ Future<Object?> _readLocalServiceSlot(
   }
 }
 
-Future<List<HomeTodo>> _readLocalHomeTodos(
-  BridgeClient client, {
-  String accountId = '',
-  BridgeAgendaStore? agendaStore,
-}) async {
-  final snapshots = <FeatureId, FeatureSnapshot>{};
-  void addSnap(FeatureId f, Object? res) {
-    if (res is FeatureResult) {
-      snapshots[f] = FeatureSnapshot(
-        feature: f,
-        status: res.isEmpty
-            ? FeatureLoadStatus.empty
-            : FeatureLoadStatus.success,
-        summary: res.summary,
-        overview: res.overview,
-        details: res.details,
-        resolvedRoute: res.resolvedRoute,
-        evidence: res.evidence,
-        readContext: FeatureReadContext(requestRevision: 0),
-      );
-    }
-  }
-
-  addSnap(
-    FeatureId.spoc,
-    await _readLocalServiceSlot(client, CoreSlotId.spocAssignments),
-  );
-  addSnap(
-    FeatureId.judge,
-    await _readLocalServiceSlot(client, CoreSlotId.judgeSummaries),
-  );
-  addSnap(FeatureId.ygdk, await _readLocalServiceSlot(client, CoreSlotId.ygdk));
-  addSnap(
-    FeatureId.signin,
-    await _readLocalServiceSlot(client, CoreSlotId.signinToday),
-  );
-  addSnap(
-    FeatureId.bykc,
-    await _readLocalServiceSlot(client, CoreSlotId.bykcChosen),
-  );
-  addSnap(
-    FeatureId.cgyy,
-    await _readLocalServiceSlot(client, CoreSlotId.cgyyOrders),
-  );
-  addSnap(
-    FeatureId.exam,
-    await _readLocalAcademicSlot(
-      client,
-      CoreSlotId.exams,
-      accountId: accountId,
-    ),
-  );
-
-  WeekPresentation? currentWeek;
-  ConnectionMode? weekRoute;
-  final weeksRes = await _readLocalAcademicSlot(
-    client,
-    CoreSlotId.scheduleWeeks,
-    accountId: accountId,
-  );
-  if (weeksRes is FeatureResult) {
-    weekRoute = weeksRes.resolvedRoute;
-    for (final d in weeksRes.details) {
-      final p = d.presentation;
-      if (p is WeekPresentation && p.current) {
-        currentWeek = p;
-        break;
-      }
-    }
-  }
-
-  final projection = await projectLiveHomeTodos(
-    HomeTodoRequest(
-      snapshots: snapshots,
-      now: DateTime.now(),
-      accountId: accountId.isEmpty ? null : accountId,
-      currentWeek: currentWeek,
-      currentWeekRoute: weekRoute,
-    ),
-    agendaStore: agendaStore,
-  );
-  return projection.todos;
-}
-
 Future<Object?> _readLocalEvaluation(
   BridgeClient client, {
   String accountId = '',
@@ -321,7 +233,7 @@ Future<Object?> _readLocalEvaluation(
   final r = await client.readEvaluationCached();
   if (r == null) return null;
   final res = BridgeEvaluationCoursesResponse(
-    failedScopes: const [],
+    failedScopes: r.data.failedScopes,
     progress: r.data.progress,
     courses: [
       for (final c in r.data.courses)
@@ -347,6 +259,8 @@ Future<Object?> _readLocalYgdk(
   final r = await client.readHomeYgdkCached();
   if (r == null) return null;
   final overview = BridgeYgdkOverview(
+    complete: r.complete,
+    retainedCounts: false,
     summary: r.data.summary,
     classifyId: r.data.classifyId,
     classifyName: r.data.classifyName,
@@ -407,7 +321,6 @@ Future<Object?> fetchLiveCoreSlot(
   RequestCancellation? cancellation,
   String? scopeKey,
   String accountId = '',
-  BridgeAgendaStore? agendaStore,
 }) async {
   if (cancellation?.isCancelled ?? false) return null;
   try {
@@ -417,7 +330,6 @@ Future<Object?> fetchLiveCoreSlot(
       forceRefresh: forceRefresh,
       scopeKey: scopeKey,
       accountId: accountId,
-      agendaStore: agendaStore,
     );
     return (cancellation?.isCancelled ?? false) ? null : result;
   } on Object {
@@ -432,7 +344,6 @@ Future<Object?> _fetchLiveCoreSlot(
   bool forceRefresh = false,
   String? scopeKey,
   String accountId = '',
-  BridgeAgendaStore? agendaStore,
 }) {
   switch (id) {
     case CoreSlotId.scheduleToday:
@@ -462,13 +373,14 @@ Future<Object?> _fetchLiveCoreSlot(
     case CoreSlotId.portalIdentity:
     case CoreSlotId.campusMetrics:
     case CoreSlotId.networkUsage:
-      return _fetchCoreServiceSlot(client, id, forceRefresh: forceRefresh);
-    case CoreSlotId.homeTodos:
-      return _readLocalHomeTodos(
+      return _fetchCoreServiceSlot(
         client,
+        id,
+        forceRefresh: forceRefresh,
         accountId: accountId,
-        agendaStore: agendaStore,
       );
+    case CoreSlotId.homeTodos:
+      return Future<Object?>.value();
     case CoreSlotId.courseHub:
       return Future<Object?>.value();
   }
@@ -481,8 +393,9 @@ Future<Object?> _fetchCoreScheduleSlot(
 }) async {
   switch (id) {
     case CoreSlotId.scheduleToday:
+      final date = homeDateKey(homeCampusTime(DateTime.now()));
       final r = await client.scheduleToday();
-      return _todayResult(
+      return bridgeTodayResult(
         r.data,
         evidence: DataEvidence(
           origin: DataOrigin.online,
@@ -490,7 +403,7 @@ Future<Object?> _fetchCoreScheduleSlot(
           complete: true,
           savedForOffline: true,
           accountId: accountId,
-          scopeDate: homeDateKey(homeCampusTime(DateTime.now())),
+          scopeDate: date,
         ),
         route: bridgeToConnectionMode(r.route.resolvedRoute),
       );
@@ -502,7 +415,7 @@ Future<Object?> _fetchCoreScheduleSlot(
       );
     case CoreSlotId.scheduleWeeks:
       final term = await _resolveCurrentTerm(client);
-      if (term == null) return const FeatureResult.empty();
+      if (term == null) throw _unresolvedTerm;
       final r = await client.scheduleWeeks(term: term);
       return bridgeWeeksResult(
         r.data,
@@ -536,16 +449,13 @@ Future<Object?> _fetchCoreServiceSlot(
   BridgeClient client,
   CoreSlotId id, {
   required bool forceRefresh,
+  required String accountId,
 }) async {
   switch (id) {
     case CoreSlotId.spocCourses:
       return (await BridgeSpocFilesService(client).courses()).data;
     case CoreSlotId.spocAssignments:
-      final r = await client.scanSpoc();
-      return bridgeMapSpocHome(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
-      );
+      return bridgeFetchHomeSpoc(client, accountId);
     case CoreSlotId.judgeSummaries:
       final r = await client.scanJudge(
         includeExpired: false,
@@ -554,15 +464,24 @@ Future<Object?> _fetchCoreServiceSlot(
       return projectJudgeScan(r, includeExpired: false);
     case CoreSlotId.evaluation:
       final r = await client.scanEvaluation();
-      return bridgeMapEvaluationResult(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
+      return bridgeOnlineRead(
+        bridgeMapEvaluationResult(
+          r.data,
+          bridgeToConnectionMode(r.route.resolvedRoute),
+        ),
+        complete: r.data.failedScopes.isEmpty,
+        accountId: accountId,
       );
     case CoreSlotId.ygdk:
       final r = await client.ygdkOverview();
-      return bridgeMapYgdkOverviewResult(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
+      return bridgeOnlineRead(
+        bridgeMapYgdkOverviewResult(
+          r.data,
+          bridgeToConnectionMode(r.route.resolvedRoute),
+        ),
+        complete: r.data.complete,
+        mixed: r.data.retainedCounts,
+        accountId: accountId,
       );
     case CoreSlotId.bykcChosen:
       final r = await client.bykcChosenCourses();
@@ -572,9 +491,13 @@ Future<Object?> _fetchCoreServiceSlot(
       );
     case CoreSlotId.cgyyOrders:
       final r = await client.cgyyOrders(page: 0, size: 20);
-      return bridgeMapCgyyOrdersResult(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
+      return bridgeOnlineRead(
+        bridgeMapCgyyOrdersResult(
+          r.data,
+          bridgeToConnectionMode(r.route.resolvedRoute),
+        ),
+        complete: r.data.complete,
+        accountId: accountId,
       );
     case CoreSlotId.signinToday:
       final r = await client.signinToday();
@@ -612,7 +535,7 @@ Future<Object?> _fetchCoreScheduleWeek(
   String accountId = '',
 }) async {
   final term = await _resolveCurrentTerm(client);
-  if (term == null) return const FeatureResult.empty();
+  if (term == null) throw _unresolvedTerm;
   final cachedWeeks = await client.readAcademicWeeksCached(term: term);
   final weeks = (cachedWeeks != null && cachedWeeks.data.isNotEmpty)
       ? cachedWeeks.data
@@ -644,7 +567,7 @@ Future<Object?> _fetchCoreAcademicSlot(
       );
     case CoreSlotId.exams:
       final term = await _resolveCurrentExamTerm(client);
-      if (term == null) return const FeatureResult.empty();
+      if (term == null) throw _unresolvedTerm;
       final r = await client.examArrangement(term: term);
       return bridgeExamsResult(
         r.data,
@@ -828,22 +751,6 @@ Future<Object?> _readLocalExams(
   );
 }
 
-FeatureResult _todayResult(
-  List<BridgeTodayClass> items, {
-  required DataEvidence evidence,
-  ConnectionMode? route,
-}) {
-  final details = [for (final item in items) bridgeTodayDetail(item)];
-  return details.isEmpty
-      ? FeatureResult.empty(evidence: evidence, resolvedRoute: route)
-      : FeatureResult.success(
-          summary: '${details.length}门今日课程',
-          details: details,
-          evidence: evidence,
-          resolvedRoute: route,
-        );
-}
-
 FeatureResult _termsResult(List<BridgeTerm> items, {ConnectionMode? route}) {
   final details = [
     for (final item in items)
@@ -959,5 +866,15 @@ FeatureResult bridgeGradesResult(
     grades: grades,
     statistics: bridgeGradeStatistics(data.statistics),
   );
-  return projectGrades(overview, FeatureQueryView.summary, route);
+  return bridgeOnlineRead(
+    projectGrades(overview, FeatureQueryView.summary, route),
+    complete: data.complete,
+  );
 }
+
+const _unresolvedTerm = UiError(
+  code: UbaaErrorCode.upstreamUnavailable,
+  title: '无法确认学期',
+  message: '暂时无法确认当前学期，请刷新后重试。',
+  retryable: true,
+);

@@ -474,6 +474,7 @@ FeatureResult bridgeProjectBykcCatalog(
   required int requestedSize,
 }) => bridgeProjectBykcCourses(
   BridgeBykcCoursePage(
+    complete: data.complete,
     content: data.content.map((item) => item.course).toList(growable: false),
     totalElements: data.totalElements,
     totalPages: data.totalPages,

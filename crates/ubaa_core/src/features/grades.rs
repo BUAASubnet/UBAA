@@ -48,8 +48,8 @@ pub fn parse_term_code(term_code: &str) -> Result<ScoreTerm> {
 struct ScoreResponse {
     #[serde(rename = "e")]
     code: i64,
-    #[serde(rename = "d", default)]
-    data: BTreeMap<String, ScoreCourse>,
+    #[serde(rename = "d")]
+    data: Option<BTreeMap<String, ScoreCourse>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -82,11 +82,11 @@ pub fn parse_scores(term_code: &str, body: &str) -> Result<GradeData> {
         .with_diagnostic("response", "business_code_nonzero")
         .with_business_response(body.as_bytes(), None, "e"));
     }
+    let scores = response.data.ok_or_else(parse_error)?;
     Ok(GradeData {
         statistics: None,
         term_code: term_code.to_string(),
-        grades: response
-            .data
+        grades: scores
             .into_values()
             .map(|course| Grade {
                 course_name: clean(course.kcmc),

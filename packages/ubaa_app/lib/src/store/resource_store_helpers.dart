@@ -360,11 +360,17 @@ HomeTodoRequest buildHomeTodoRequestFromSlots(
   required DateTime now,
   required String? accountId,
   required YgdkReminderSettings reminder,
+  required AccountScope accountScope,
 }) {
   SlotState<FeatureResult> stateOf(CoreSlotId id) =>
       (slots[id]! as ResourceSlot<FeatureResult>).value;
+  final applicable = filterSlotsForAccountScope(
+    kHomeTodoSourceSlots,
+    accountScope,
+  );
   final snapshots = <FeatureId, FeatureSnapshot>{};
   void put(FeatureId f, CoreSlotId id) {
+    if (!applicable.contains(id)) return;
     final state = stateOf(id);
     final res = state.data;
     if (res == null) return;
@@ -655,6 +661,16 @@ DateTime? latestCampusMetricsReading(CampusMetrics metrics) {
 
 enum HomeTodosReadiness { waiting, settled, cached, failed }
 
+bool homeAccountScopeResolved(AccountScope scope) =>
+    scope.academic != null &&
+    (scope.campusPreference != CampusPreference.auto ||
+        scope.detectedCampus != null);
+
+bool isCompleteHomeSource(SlotState<FeatureResult> slot) =>
+    slot.hasData &&
+    (slot.data?.evidence?.complete == true ||
+        (slot.data?.error == null && slot.data?.evidence == null));
+
 HomeTodosReadiness homeReadinessFromSlots(
   Map<CoreSlotId, ResourceSlot<dynamic>> slots,
   AccountScope accountScope,
@@ -664,31 +680,89 @@ HomeTodosReadiness homeReadinessFromSlots(
     kHomeTodoSourceSlots,
     accountScope,
   ).map((id) => (slots[id]! as ResourceSlot<FeatureResult>).value);
-  if (sources.any(
+  if (homeAccountScopeResolved(accountScope) &&
+      sources.every(isCompleteHomeSource) &&
+      todos.hasData) {
+    final cached =
+        todos.issue != null ||
+        sources.any(
+          (source) =>
+              source.issue != null ||
+              source.data?.error != null ||
+              source.data?.evidence?.origin == DataOrigin.persisted,
+        );
+    return cached ? HomeTodosReadiness.cached : HomeTodosReadiness.settled;
+  }
+  if (todos.data?.isNotEmpty == true) return HomeTodosReadiness.cached;
+  if (todos.issue != null ||
+      sources.any(
         (s) =>
             s.issue != null ||
             s.data?.error != null ||
             s.data?.evidence?.complete == false,
-      ) ||
-      todos.issue != null) {
+      )) {
     return HomeTodosReadiness.failed;
-  } else if (sources.every((s) => s.hasData) && todos.hasData) {
-    return HomeTodosReadiness.settled;
-  } else {
-    return todos.data?.isNotEmpty == true
-        ? HomeTodosReadiness.cached
-        : HomeTodosReadiness.waiting;
   }
+  return HomeTodosReadiness.waiting;
 }
 
 bool shouldRevalidateSlot(
   ResourceSlot<dynamic> slot,
   DateTime now, {
-  bool requiredByCourseHub = false,
+  bool requiredByPage = false,
 }) {
-  if (!slot.isVisible && !requiredByCourseHub) return false;
+  if (!slot.isVisible && !requiredByPage) return false;
   final s = slot.value;
   final initialized =
       s.hasData || s.stale || s.updatedAt != null || s.issue != null;
   return initialized && slot.isStale(now);
+}
+
+const homeOverlayIssue = UiError(
+  code: UbaaErrorCode.upstreamUnavailable,
+  title: '无法读取日程状态',
+  message: '暂时无法核对待办的隐藏和完成状态，请重试。',
+  retryable: true,
+);
+
+DateTime? homeObservationTime(
+  Map<CoreSlotId, ResourceSlot<dynamic>> slots,
+  AccountScope scope,
+) {
+  DateTime? latest;
+  for (final id in filterSlotsForAccountScope(kHomeTodoSourceSlots, scope)) {
+    final state = (slots[id]! as ResourceSlot<FeatureResult>).value;
+    final at = state.data?.evidence?.fetchedAt ?? state.updatedAt;
+    if (at != null && (latest == null || at.isAfter(latest))) latest = at;
+  }
+  return latest;
+}
+
+bool shouldRetainCompleteSpoc(Object? previous, Object? next) =>
+    previous is FeatureResult &&
+    next is FeatureResult &&
+    previous.evidence?.complete == true &&
+    next.error != null &&
+    (next.evidence?.complete == true ||
+        (next.evidence?.complete == false &&
+            previous.overview is SpocTermOverview &&
+            next.overview is SpocTermOverview &&
+            (previous.overview! as SpocTermOverview).termCode !=
+                (next.overview! as SpocTermOverview).termCode));
+
+void keepCompleteOnUnobservedRead(Object? previous, Object? read) {
+  if (previous is FeatureResult &&
+      previous.error == null &&
+      previous.evidence?.complete != false &&
+      read is FeatureResult &&
+      read.evidence?.complete != true &&
+      read.error != null) {
+    throw read.error!;
+  }
+}
+
+UiError? updateRequiredIssue(ResourceSlot<dynamic> slot) {
+  final data = slot.value.data;
+  final issue = slot.value.issue ?? (data is FeatureResult ? data.error : null);
+  return issue?.code == UbaaErrorCode.updateRequired ? issue : null;
 }

@@ -425,14 +425,21 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
       _inner.readJudgeOverrides(term: term);
 
   @override
-  Future<GradeScoreBaseline?> readGradeScoreBaseline({required String term}) =>
-      _inner.readGradeScoreBaseline(term: term);
+  Future<GradeScoreBaseline?> readGradeScoreBaseline({
+    required String term,
+    StudentKind? degree,
+  }) => _inner.readGradeScoreBaseline(term: term, degree: degree);
 
   @override
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
     GradeScoreBaseline? legacy,
-  }) => _inner.updateGradeScoreBaseline(latest: latest, legacy: legacy);
+    StudentKind? degree,
+  }) => _inner.updateGradeScoreBaseline(
+    latest: latest,
+    legacy: legacy,
+    degree: degree,
+  );
 
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() =>
@@ -455,7 +462,7 @@ final class _ObservedBridgeClient implements BridgeSessionClient {
       _inner.fetchHealthCloudPage(year: year);
 
   @override
-  Future<List<HomeTodo>?> projectHomeTodos({
+  Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
   }) => _inner.projectHomeTodos(request: request);
 

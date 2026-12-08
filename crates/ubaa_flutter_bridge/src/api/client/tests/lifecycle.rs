@@ -1,7 +1,5 @@
 use super::super::events::EventSink;
-use super::super::{
-    BridgeClient, BridgeErrorCode, BridgeEvent, BridgeEventKind, BridgeHomeTodoSource,
-};
+use super::super::{BridgeClient, BridgeErrorCode, BridgeEvent, BridgeEventKind};
 use crate::api::shared_account::BridgeSharedAccount;
 use chrono::Timelike;
 use std::sync::{
@@ -225,7 +223,9 @@ async fn open_account_loads_bootstrap_snapshot_and_rejects_bad_keys() {
         "高等数学"
     );
     assert!(opened.snapshot.home_todos.iter().any(|item| {
-        item.title == "提交实验报告" && item.source == BridgeHomeTodoSource::User
+        item.local
+            .as_ref()
+            .is_some_and(|entry| entry.content.title == "提交实验报告")
     }));
     assert_eq!(
         opened
@@ -598,7 +598,7 @@ async fn 共享代次变化立即阻断已激活缓存并通知宿主() {
             .await
             .unwrap_err(),
         bridge
-            .read_grade_score_baseline(term.into())
+            .read_grade_score_baseline(term.into(), None)
             .await
             .unwrap_err(),
     ] {

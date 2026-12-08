@@ -5,6 +5,7 @@
 
 import '../frb_generated.dart';
 import 'agenda/models.dart';
+import 'agenda/school.dart';
 import 'agenda/sync.dart';
 import 'app_service.dart';
 import 'bhpan.dart';
@@ -32,7 +33,7 @@ import 'write/signin.dart';
 import 'write/spoc.dart';
 
 // These functions are ignored because they are not marked as `pub`: `current_client`, `expected_identity`, `from_core_at`, `from_core`, `from_routed`, `local_cache`, `local_diagnostic`, `local`, `open_inner`, `with_diagnostic`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<BridgeClient>>
 abstract class BridgeClient implements RustOpaqueInterface {
@@ -768,6 +769,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   /// 未绑定仓储、学期非法或账号退出时返回缓存错误。
   Future<BridgeGradeScoreBaseline?> readGradeScoreBaseline({
     required String term,
+    BridgeGradeBaselineDegree? degree,
   });
 
   Future<BridgeCachedHomeSignin?> readHomeSigninCached();
@@ -1007,6 +1009,7 @@ abstract class BridgeClient implements RustOpaqueInterface {
   Future<BridgeGradeScoreBaseline?> updateGradeScoreBaseline({
     required BridgeGradeScoreBaseline latest,
     BridgeGradeScoreBaseline? legacy,
+    BridgeGradeBaselineDegree? degree,
   });
 
   /// 获取必要的用户资料。
@@ -1055,8 +1058,12 @@ abstract class BridgeOpenAccountResult implements RustOpaqueInterface {
 /// 启动同步加载的离线基线快照（零网络调用）。
 class BridgeBootstrapSnapshot {
   final BridgeCachedTodaySchedule? todaySchedule;
-  final BridgeWeeklySchedule? weekSchedule;
-  final List<BridgeHomeTodoPreviewItem> homeTodos;
+  final BridgeBootstrapWeekSchedule? weekSchedule;
+  final BridgeWeek? currentWeek;
+  final List<BridgeAgendaEntry> homeTodos;
+  final List<BridgeAgendaSource> homeSources;
+  final BridgeAgendaFailure? overlayFailure;
+  final BridgeAgendaTime? projectedAt;
   final BridgeUserProfile? maskedProfile;
   final BridgeUserProfile? displayProfile;
   final BridgePortalProfile? campusProfile;
@@ -1067,7 +1074,11 @@ class BridgeBootstrapSnapshot {
   const BridgeBootstrapSnapshot({
     this.todaySchedule,
     this.weekSchedule,
+    this.currentWeek,
     required this.homeTodos,
+    required this.homeSources,
+    this.overlayFailure,
+    this.projectedAt,
     this.maskedProfile,
     this.displayProfile,
     this.campusProfile,
@@ -1080,7 +1091,11 @@ class BridgeBootstrapSnapshot {
   int get hashCode =>
       todaySchedule.hashCode ^
       weekSchedule.hashCode ^
+      currentWeek.hashCode ^
       homeTodos.hashCode ^
+      homeSources.hashCode ^
+      overlayFailure.hashCode ^
+      projectedAt.hashCode ^
       maskedProfile.hashCode ^
       displayProfile.hashCode ^
       campusProfile.hashCode ^
@@ -1095,13 +1110,43 @@ class BridgeBootstrapSnapshot {
           runtimeType == other.runtimeType &&
           todaySchedule == other.todaySchedule &&
           weekSchedule == other.weekSchedule &&
+          currentWeek == other.currentWeek &&
           homeTodos == other.homeTodos &&
+          homeSources == other.homeSources &&
+          overlayFailure == other.overlayFailure &&
+          projectedAt == other.projectedAt &&
           maskedProfile == other.maskedProfile &&
           displayProfile == other.displayProfile &&
           campusProfile == other.campusProfile &&
           mutationSeq == other.mutationSeq &&
           agendaChangeFingerprint == other.agendaChangeFingerprint &&
           accountEpoch == other.accountEpoch;
+}
+
+/// 本周课表及缓存观察。
+class BridgeBootstrapWeekSchedule {
+  final BridgeWeeklySchedule schedule;
+  final PlatformInt64 fetchedAt;
+  final bool complete;
+
+  const BridgeBootstrapWeekSchedule({
+    required this.schedule,
+    required this.fetchedAt,
+    required this.complete,
+  });
+
+  @override
+  int get hashCode =>
+      schedule.hashCode ^ fetchedAt.hashCode ^ complete.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeBootstrapWeekSchedule &&
+          runtimeType == other.runtimeType &&
+          schedule == other.schedule &&
+          fetchedAt == other.fetchedAt &&
+          complete == other.complete;
 }
 
 /// 请求日期对应的课表缓存记录。
@@ -1237,6 +1282,7 @@ class BridgeEvent {
   final String? reason;
   final BridgeConnectionMode? route;
   final bool? authenticated;
+  final BridgeScheduleImportProgress? scheduleImport;
 
   const BridgeEvent({
     required this.kind,
@@ -1248,6 +1294,7 @@ class BridgeEvent {
     this.reason,
     this.route,
     this.authenticated,
+    this.scheduleImport,
   });
 
   @override
@@ -1260,7 +1307,8 @@ class BridgeEvent {
       requestId.hashCode ^
       reason.hashCode ^
       route.hashCode ^
-      authenticated.hashCode;
+      authenticated.hashCode ^
+      scheduleImport.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -1275,7 +1323,8 @@ class BridgeEvent {
           requestId == other.requestId &&
           reason == other.reason &&
           route == other.route &&
-          authenticated == other.authenticated;
+          authenticated == other.authenticated &&
+          scheduleImport == other.scheduleImport;
 }
 
 /// Core/Bridge 单向推送事件类型。
@@ -1286,50 +1335,8 @@ enum BridgeEventKind {
   authNeedsInteraction,
   sessionChanged,
   accountInvalidated,
+  scheduleImportProgress,
 }
-
-/// 首页待办预览条目。
-class BridgeHomeTodoPreviewItem {
-  final String id;
-  final String title;
-  final String? subtitle;
-  final String? dueAt;
-  final bool completed;
-  final BridgeHomeTodoSource source;
-
-  const BridgeHomeTodoPreviewItem({
-    required this.id,
-    required this.title,
-    this.subtitle,
-    this.dueAt,
-    required this.completed,
-    required this.source,
-  });
-
-  @override
-  int get hashCode =>
-      id.hashCode ^
-      title.hashCode ^
-      subtitle.hashCode ^
-      dueAt.hashCode ^
-      completed.hashCode ^
-      source.hashCode;
-
-  @override
-  bool operator ==(Object other) =>
-      identical(this, other) ||
-      other is BridgeHomeTodoPreviewItem &&
-          runtimeType == other.runtimeType &&
-          id == other.id &&
-          title == other.title &&
-          subtitle == other.subtitle &&
-          dueAt == other.dueAt &&
-          completed == other.completed &&
-          source == other.source;
-}
-
-/// 首页待办来源。
-enum BridgeHomeTodoSource { user, spoc, judge, evaluation }
 
 /// 聚合登录结果。
 class BridgeLoginOutcome {
@@ -1503,6 +1510,31 @@ class BridgeSafeError {
           kind == other.kind &&
           retryable == other.retryable &&
           message == other.message;
+}
+
+class BridgeScheduleImportProgress {
+  final String term;
+  final int completedWeeks;
+  final int totalWeeks;
+
+  const BridgeScheduleImportProgress({
+    required this.term,
+    required this.completedWeeks,
+    required this.totalWeeks,
+  });
+
+  @override
+  int get hashCode =>
+      term.hashCode ^ completedWeeks.hashCode ^ totalWeeks.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeScheduleImportProgress &&
+          runtimeType == other.runtimeType &&
+          term == other.term &&
+          completedWeeks == other.completedWeeks &&
+          totalWeeks == other.totalWeeks;
 }
 
 /// 业务缓存与本地日程独立变更水位。

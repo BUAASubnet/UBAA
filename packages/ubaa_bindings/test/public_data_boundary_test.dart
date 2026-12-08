@@ -52,15 +52,19 @@ void main() {
     final clientSource = File(
       'lib/src/rust/api/client.dart',
     ).readAsStringSync();
-    for (final name in <String>[
-      'BridgeBootstrapSnapshot',
-      'BridgeEvent',
-      'BridgeHomeTodoPreviewItem',
+    final agendaSource = File(
+      'lib/src/rust/api/agenda/school.dart',
+    ).readAsStringSync();
+    expect(clientSource, isNot(contains('class BridgeHomeTodoPreviewItem')));
+    for (final (name, source) in <(String, String)>[
+      ('BridgeBootstrapSnapshot', clientSource),
+      ('BridgeEvent', clientSource),
+      ('BridgeAgendaEntry', agendaSource),
     ]) {
       final declaration = RegExp(
         'class $name \\{(?<body>.*?)\\n\\}',
         dotAll: true,
-      ).firstMatch(clientSource);
+      ).firstMatch(source);
       expect(declaration, isNotNull, reason: '缺少生成类型 $name');
       final body = declaration!.namedGroup('body')!;
       for (final forbidden in ['password', 'cookie', 'token', 'cacheKey']) {
@@ -133,6 +137,8 @@ void main() {
       'BridgeConnectionMode pinnedRoute',
     ]);
     expect(_fields(read, 'BridgeYgdkOverview'), [
+      'bool complete',
+      'bool retainedCounts',
       'BridgeYgdkTermSummary summary',
       'int classifyId',
       'String classifyName',
@@ -197,6 +203,7 @@ void main() {
       'BridgeRouteDecision route',
     ]);
     expect(_fields(read, 'BridgeLibBookBookingsPage'), [
+      'bool complete',
       'List<BridgeLibBookBooking> bookings',
       'int page',
       'int limit',

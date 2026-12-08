@@ -39,12 +39,18 @@ impl BridgeCommand {
         let client = client.current_client()?;
         *write_unpoisoned(&self.close) = Some(client.close_control());
         let expected_identity = client.known_account_username();
-        let verification = Box::pin(self.control.run(Box::pin(super::verify_identity(
-            &client,
-            command::RecoveryTarget::Bhpan,
-            expected_identity.as_deref(),
-        ))))
-        .await;
+        let verification = self
+            .control
+            .run(async {
+                let expected = expected_identity
+                    .as_deref()
+                    .ok_or_else(|| core::RoutedError {
+                        error: super::failure_error(super::BridgeCommandFailure::Authentication),
+                        resolution: None,
+                    })?;
+                client.verify_bhpan_owner(expected).await
+            })
+            .await;
         match verification {
             Ok(Ok(_)) => {}
             Ok(Err(error)) => {

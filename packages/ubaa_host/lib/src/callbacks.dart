@@ -73,7 +73,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
       reads: _features.shellReads,
       write: _features.shellWrite,
       cache: ShellCacheInputs(
-        readCacheEpoch: _session.accountGeneration + _session.mutationEpoch,
+        readCacheEpoch: _session.accountGeneration,
         businessCacheEpoch:
             _session.accountGeneration + _bindings.businessCacheEpoch,
         localPreferencesRevision: _preferenceRevision,
@@ -98,7 +98,12 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         homeState: _bindings.homeState.value,
         homeStateListenable: _bindings.homeState,
         homeActivity: _bindings.homeActivity,
-        onRefreshHome: _bindings.refreshHome,
+        onRefreshHome: () async {
+          if (_gradeWatch case final watch?) {
+            unawaited(watch.check(forceRefresh: true));
+          }
+          await _features.refreshHome();
+        },
         onRetryHomeSource: _bindings.refreshHomeSource,
         onHomeVisibilityChanged: _bindings.onHomeVisibilityChanged,
         onFeatureOpened: _recordFeatureOpened,

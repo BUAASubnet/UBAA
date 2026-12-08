@@ -159,6 +159,8 @@ pub fn parse_overview(
         .unwrap_or_default();
     let term_count = observed_term_count(&count);
     Ok(YgdkOverview {
+        complete: false,
+        retained_counts: false,
         summary: YgdkTermSummary {
             term_id: integer(&term, "term_id").or_else(|| integer(&term, "id")),
             term_name: string(&term, "name"),

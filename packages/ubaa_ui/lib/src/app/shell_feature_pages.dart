@@ -17,7 +17,10 @@ extension UbaaShellFeaturePages on _UbaaMainShellState {
         }
       },
       snapshot: snapshot,
-      cacheEpoch: widget.cache.readCacheEpoch,
+      cacheEpoch: (
+        widget.cache.readCacheEpoch,
+        widget.reads.featureMutations[feature],
+      ),
       businessCacheEpoch: _contentEpoch,
       onExit: () => _changeNavigation(() => _openedFeature = null),
       onDepthChanged: (depth) {

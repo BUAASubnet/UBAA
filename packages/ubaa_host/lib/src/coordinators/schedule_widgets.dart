@@ -150,7 +150,7 @@ final class ScheduleWidgetCoordinator {
 
     final existing = matchingWeek();
     if (existing != null) return existing;
-    if (store.activeBridgeClient case final client? when !slot.value.hasData) {
+    if (store.activeBridgeClient case final client?) {
       await store.reloadLocalCoreSlot(
         client,
         CoreSlotId.scheduleWeeks,

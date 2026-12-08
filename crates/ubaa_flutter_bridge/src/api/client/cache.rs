@@ -58,6 +58,21 @@ pub(crate) fn map_cache_usage(value: core::CacheUsage) -> BridgeCacheUsage {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BridgeGradeBaselineDegree {
+    Undergraduate,
+    Graduate,
+}
+
+impl From<BridgeGradeBaselineDegree> for core::GradeBaselineDegree {
+    fn from(value: BridgeGradeBaselineDegree) -> Self {
+        match value {
+            BridgeGradeBaselineDegree::Undergraduate => Self::Undergraduate,
+            BridgeGradeBaselineDegree::Graduate => Self::Graduate,
+        }
+    }
+}
+
 /// 成绩变化基线单科条目。
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct BridgeGradeScoreEntry {
@@ -375,11 +390,16 @@ impl BridgeClient {
     pub async fn read_grade_score_baseline(
         &self,
         term: String,
+        degree: Option<BridgeGradeBaselineDegree>,
     ) -> Result<Option<BridgeGradeScoreBaseline>, BridgeError> {
         let client = self.current_client()?;
         local_task(move || {
             client
-                .read_grade_score_baseline(core::ConnectionMode::Direct, &term)
+                .read_grade_score_baseline(
+                    core::ConnectionMode::Direct,
+                    &term,
+                    degree.map(Into::into),
+                )
                 .map(|value| value.map(Into::into))
                 .map_err(cache_error)
         })
@@ -394,6 +414,7 @@ impl BridgeClient {
         &self,
         latest: BridgeGradeScoreBaseline,
         legacy: Option<BridgeGradeScoreBaseline>,
+        degree: Option<BridgeGradeBaselineDegree>,
     ) -> Result<Option<BridgeGradeScoreBaseline>, BridgeError> {
         let client = self.current_client()?;
         local_task(move || {
@@ -402,6 +423,7 @@ impl BridgeClient {
                     core::ConnectionMode::Direct,
                     latest.into(),
                     legacy.map(Into::into),
+                    degree.map(Into::into),
                 )
                 .map(|value| value.map(Into::into))
                 .map_err(cache_error)
@@ -496,7 +518,7 @@ mod tests {
         assert!(
             tokio::time::timeout(
                 crate::TEST_HANG_TIMEOUT,
-                client.update_grade_score_baseline(baseline.clone(), None),
+                client.update_grade_score_baseline(baseline.clone(), None, None),
             )
             .await
             .expect("user_state write must not wait on network write lock")
@@ -527,7 +549,7 @@ mod tests {
         assert_eq!(usage_after.entry_count, 0);
         assert_eq!(
             client
-                .read_grade_score_baseline("2026-2027-1".into())
+                .read_grade_score_baseline("2026-2027-1".into(), None)
                 .await
                 .unwrap()
                 .unwrap()

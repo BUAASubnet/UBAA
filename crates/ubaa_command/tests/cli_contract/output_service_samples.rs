@@ -102,6 +102,7 @@ fn bykc_samples() -> [RoutedSample; 3] {
             "courses",
             &["/data/content"],
             BykcCoursePage {
+                complete: true,
                 content: vec![BykcCourse::default()],
                 total_elements: 1,
                 total_pages: 1,
@@ -184,6 +185,7 @@ fn cgyy_samples() -> [RoutedSample; 6] {
             "orders",
             &["/data/content"],
             CgyyOrdersPage {
+                complete: true,
                 content: vec![CgyyOrder {
                     id: 1,
                     ..Default::default()
@@ -275,6 +277,7 @@ fn libbook_samples() -> [RoutedSample; 7] {
             "bookings",
             &["/data/bookings"],
             LibBookBookingsPage {
+                complete: true,
                 bookings: vec![booking.clone()],
                 page: 1,
                 limit: 1,

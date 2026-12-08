@@ -2,9 +2,12 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../controller/error_mapper.dart' show UbaaErrorMapper;
+import 'agenda/school.dart' show fromAgendaSource;
 import 'bridge_adapter.dart';
 import 'features/academic/projection.dart';
 import 'features/schedule/projection.dart';
+import 'features/schedule/today_result.dart';
+import 'home/agenda_projection.dart';
 import 'support/mapping.dart';
 
 AppBridgeEvent mapBridgeEvent(BridgeEvent event) => switch (event.kind) {
@@ -28,6 +31,11 @@ AppBridgeEvent mapBridgeEvent(BridgeEvent event) => switch (event.kind) {
     route: event.route == null ? null : bridgeToConnectionMode(event.route!),
     authenticated: event.authenticated ?? false,
   ),
+  BridgeEventKind.scheduleImportProgress => ScheduleImportProgressEvent(
+    term: event.scheduleImport!.term,
+    completedWeeks: event.scheduleImport!.completedWeeks,
+    totalWeeks: event.scheduleImport!.totalWeeks,
+  ),
   BridgeEventKind.accountInvalidated => AccountInvalidatedEvent(
     reason: event.reason ?? 'account_invalidated',
   ),
@@ -38,7 +46,16 @@ BootstrapData mapBootstrapSnapshot(
   DateTime? fetchedAt,
   String accountId = '',
 }) {
-  final now = fetchedAt ?? DateTime.now();
+  final now = snapshot.projectedAt == null
+      ? fetchedAt ?? DateTime.now()
+      : DateTime.parse(snapshot.projectedAt!.rfc3339);
+  final home = bridgeHomeTodoProjection(
+    snapshot.homeTodos,
+    HomeTodoRequest(snapshots: const {}, now: now, accountId: accountId),
+    overlayFailure: snapshot.overlayFailure == null
+        ? null
+        : bridgeAgendaFailure(snapshot.overlayFailure!),
+  );
   final persistedAt = fetchedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
   final today = snapshot.todaySchedule;
   FeatureResult? todayResult;
@@ -53,32 +70,12 @@ BootstrapData mapBootstrapSnapshot(
       accountId: accountId,
       scopeDate: today.date,
     );
-    final details = today.classes
-        .map(bridgeTodayDetail)
-        .toList(growable: false);
-    todayResult = !today.complete
-        ? FeatureResult.partial(
-            error: const UiError(
-              code: UbaaErrorCode.upstreamUnavailable,
-              title: "课表不完整",
-              message: "今日课表只读取到部分数据。",
-              retryable: true,
-            ),
-            details: details,
-            evidence: evidence,
-          )
-        : details.isEmpty
-        ? FeatureResult.empty(evidence: evidence)
-        : FeatureResult.success(
-            summary: '${details.length}门今日课程',
-            details: details,
-            evidence: evidence,
-          );
+    todayResult = bridgeTodayResult(today.classes, evidence: evidence);
   }
   final week = snapshot.weekSchedule;
   final weekResult = week == null
       ? null
-      : _mapWeeklySchedule(week, persistedAt, accountId: accountId);
+      : _mapWeeklySchedule(week, accountId: accountId);
   final masked = snapshot.maskedProfile == null
       ? null
       : bridgeProfileSummary(
@@ -103,9 +100,9 @@ BootstrapData mapBootstrapSnapshot(
   return BootstrapData(
     todaySchedule: todayResult,
     weekSchedule: weekResult,
-    homeTodos: List<HomeTodo>.unmodifiable(
-      snapshot.homeTodos.map((item) => _mapHomeTodoPreview(item, now)),
-    ),
+    homeTodos: home.todos,
+    homeOverlayFailure: home.overlayFailure,
+    homeSources: List.unmodifiable(snapshot.homeSources.map(fromAgendaSource)),
     maskedProfile: masked,
     displayProfile: display,
     campusProfile: campus,
@@ -119,10 +116,10 @@ BootstrapData mapBootstrapSnapshot(
 }
 
 FeatureResult _mapWeeklySchedule(
-  BridgeWeeklySchedule week,
-  DateTime now, {
+  BridgeBootstrapWeekSchedule observation, {
   String accountId = '',
 }) {
+  final week = observation.schedule;
   final details = <FeatureDetail>[
     for (final course in week.arrangedList)
       bridgeMapScheduleCourseDetail(course),
@@ -130,8 +127,10 @@ FeatureResult _mapWeeklySchedule(
   final overview = bridgeScheduleOverview(week, details);
   final evidence = DataEvidence(
     origin: DataOrigin.persisted,
-    fetchedAt: now,
-    complete: true,
+    fetchedAt: DateTime.fromMillisecondsSinceEpoch(
+      observation.fetchedAt.toInt() * 1000,
+    ),
+    complete: observation.complete,
     savedForOffline: true,
     accountId: accountId,
   );
@@ -143,88 +142,6 @@ FeatureResult _mapWeeklySchedule(
           details: details,
           evidence: evidence,
         );
-}
-
-HomeTodo _mapHomeTodoPreview(BridgeHomeTodoPreviewItem item, DateTime now) {
-  final dueTime = item.dueAt == null
-      ? null
-      : DateTime.tryParse(item.dueAt!)?.toLocal();
-  final feature = switch (item.source) {
-    BridgeHomeTodoSource.user => FeatureId.schedule,
-    BridgeHomeTodoSource.spoc => FeatureId.spoc,
-    BridgeHomeTodoSource.judge => FeatureId.judge,
-    BridgeHomeTodoSource.evaluation => FeatureId.evaluation,
-  };
-  final timeLabel = dueTime == null
-      ? (item.source == BridgeHomeTodoSource.user ? '无日期' : '')
-      : '${dueTime.month}月${dueTime.day}日 '
-            '${dueTime.hour.toString().padLeft(2, '0')}:'
-            '${dueTime.minute.toString().padLeft(2, '0')} 截止';
-  return HomeTodo(
-    id: item.id,
-    feature: feature,
-    title: item.title,
-    subtitle: item.subtitle ?? '',
-    statusLabel: item.completed
-        ? '已完成'
-        : (item.source == BridgeHomeTodoSource.user ? '待办' : ''),
-    timeLabel: timeLabel,
-    sortTime: dueTime ?? DateTime.utc(9999),
-    navigation: _homeTodoPreviewNavigation(item),
-    deadline: dueTime,
-    localKind: item.source == BridgeHomeTodoSource.user
-        ? AgendaKind.task
-        : null,
-  );
-}
-
-FeatureReadNavigation? _homeTodoPreviewNavigation(
-  BridgeHomeTodoPreviewItem item,
-) => switch (item.source) {
-  BridgeHomeTodoSource.user => null,
-  BridgeHomeTodoSource.spoc => _spocPreviewNav(item.id),
-  BridgeHomeTodoSource.judge => _judgePreviewNav(item.id),
-  BridgeHomeTodoSource.evaluation => const FeatureReadNavigation(
-    feature: FeatureId.evaluation,
-    query: FeatureQuery(view: FeatureQueryView.evaluationPending),
-  ),
-};
-
-FeatureReadNavigation _spocPreviewNav(String rawId) {
-  final id = rawId.startsWith('spoc:') ? rawId.substring(5).trim() : '';
-  return FeatureReadNavigation(
-    feature: FeatureId.spoc,
-    query: id.isEmpty
-        ? const FeatureQuery()
-        : FeatureQuery(view: FeatureQueryView.spocDetail, assignmentId: id),
-  );
-}
-
-FeatureReadNavigation _judgePreviewNav(String rawId) {
-  final rest = rawId.startsWith('judge:') ? rawId.substring(6) : '';
-  final split = rest.indexOf(':');
-  if (split <= 0 || split >= rest.length - 1) {
-    return const FeatureReadNavigation(
-      feature: FeatureId.judge,
-      query: FeatureQuery(),
-    );
-  }
-  final courseId = rest.substring(0, split).trim();
-  final assignmentId = rest.substring(split + 1).trim();
-  if (courseId.isEmpty || assignmentId.isEmpty) {
-    return const FeatureReadNavigation(
-      feature: FeatureId.judge,
-      query: FeatureQuery(),
-    );
-  }
-  return FeatureReadNavigation(
-    feature: FeatureId.judge,
-    query: FeatureQuery(
-      view: FeatureQueryView.judgeDetail,
-      courseId: courseId,
-      assignmentId: assignmentId,
-    ),
-  );
 }
 
 ActionResult mapBridgeActionResult(

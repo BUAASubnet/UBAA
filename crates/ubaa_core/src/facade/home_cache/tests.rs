@@ -112,7 +112,13 @@ fn 阳光部分结果保留完整范围_未知学期与跨日读取不能冒充�
     let full = save(&cache, route, at, &value(Some(10), 1, 2), true).0;
     assert_eq!(
         save(&cache, route, at + 1, &value(Some(10), 1, 0), false).1,
-        CachePublication::Preserved
+        CachePublication::Stored
+    );
+    let saved = cache.read(&full, at + 1).unwrap().unwrap();
+    assert_eq!(saved.completeness, CacheCompleteness::Partial);
+    assert_eq!(
+        saved.payload,
+        CachePayload::YgdkOverview(value(Some(10), 1, 0))
     );
     let _ = save(&cache, route, at + 2, &value(None, 1, 0), false);
     assert_eq!(

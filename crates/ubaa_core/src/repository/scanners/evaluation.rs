@@ -32,7 +32,17 @@ pub(crate) async fn run_evaluation_scan(
     let mode = if response.failed_scopes.is_empty() {
         CacheWriteMode::ReplaceComplete
     } else {
-        CacheWriteMode::PreservePreviousIfIncomplete
+        CacheWriteMode::MergeSubscopes(
+            response
+                .failed_scopes
+                .iter()
+                .map(|scope| crate::cache::SubscopeFailure {
+                    scope: scope.clone(),
+                    code: String::new(),
+                    message: String::new(),
+                })
+                .collect(),
+        )
     };
     session.commit_final(
         CachePayload::EvaluationCurrent(CachedEvaluationCourses::from(response.clone())),

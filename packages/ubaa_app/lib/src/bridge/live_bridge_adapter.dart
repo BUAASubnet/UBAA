@@ -7,7 +7,6 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../store/resource_keys.dart';
 import 'agenda/live_agenda_backend.dart';
 import 'bridge_adapter.dart';
-import 'bridge_exceptions.dart';
 import 'features/bhpan_cloud_print.dart';
 import 'features/campus_ihome_finance.dart';
 import 'features/cgyy/lock_display.dart';
@@ -96,13 +95,14 @@ final class LiveBridgeAdapter implements BridgeAdapter {
   }
 }
 
-final class LiveBridgeSessionClient
+final class LiveBridgeSessionClient extends LiveBridgeWriteClient
+    with LiveBridgeWrites
     implements BridgeSessionClient, InteractiveLoginSessionClient {
   LiveBridgeSessionClient(
     this._client, {
     required this.configDir,
     this.accountId,
-  });
+  }) : super(_client);
 
   final BridgeClient _client;
   final String configDir;
@@ -334,7 +334,6 @@ final class LiveBridgeSessionClient
         id,
         scopeKey: scopeKey,
         accountId: accountId ?? '',
-        agendaStore: _agendaBackend?.openStore,
       );
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
@@ -356,7 +355,6 @@ final class LiveBridgeSessionClient
         cancellation: cancellation,
         scopeKey: scopeKey,
         accountId: accountId ?? '',
-        agendaStore: _agendaBackend?.openStore,
       );
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
@@ -430,350 +428,6 @@ final class LiveBridgeSessionClient
   }
 
   @override
-  Future<ActionResult> bykcSelectCourse(int courseId) => executeLiveWrite(
-    WriteOperation.bykcSelectCourse,
-    () => _client.bykcSelectCourse(
-      request: BridgeBykcCourseRequest(courseId: courseId),
-    ),
-  );
-
-  @override
-  Future<ActionResult> bykcDeselectCourse(int courseId) => executeLiveWrite(
-    WriteOperation.bykcDeselectCourse,
-    () => _client.bykcDeselectCourse(
-      request: BridgeBykcCourseRequest(courseId: courseId),
-    ),
-  );
-
-  @override
-  Future<ActionResult> bykcSignCourse({
-    required int courseId,
-    required BykcSignKind kind,
-    double? lat,
-    double? lng,
-  }) => executeLiveWrite(
-    WriteOperation.bykcSignCourse,
-    () => _client.bykcSignCourse(
-      request: BridgeBykcSignCourseRequest(
-        courseId: courseId,
-        lat: lat,
-        lng: lng,
-        signType: kind.signType,
-      ),
-    ),
-  );
-
-  @override
-  ScannedSigninQr parseSigninScanQr(String raw) {
-    try {
-      final parsed = BridgeClient.parseSigninScanQr(raw: raw);
-      return ScannedSigninQr(
-        courseId: parsed.courseId,
-        timestamp: parsed.timestamp,
-      );
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
-
-  @override
-  Future<SigninScanHandle> prepareSigninScan() async {
-    try {
-      final prep = await _client.prepareSigninScan();
-      return LiveSigninScanHandle(_client, prep);
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
-
-  @override
-  Future<ActionResult> libbookReserve(LibbookReserveAction action) =>
-      executeLiveWrite(
-        WriteOperation.libbookReserve,
-        () => _client.libbookReserve(
-          request: BridgeLibbookReserveRequest(
-            areaId: action.areaId,
-            seatId: action.seatId,
-            day: action.day,
-            segment: action.segment,
-            startTime: action.startTime,
-            endTime: action.endTime,
-          ),
-        ),
-      );
-
-  @override
-  Future<ActionResult> libbookCancelBooking(LibbookCancelAction action) =>
-      executeLiveWrite(
-        WriteOperation.libbookCancelBooking,
-        () => _client.libbookCancelBooking(
-          request: BridgeLibbookCancelBookingRequest(
-            id: action.bookingId,
-            page: action.page,
-            limit: action.limit,
-          ),
-        ),
-      );
-
-  @override
-  Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) =>
-      executeLiveWrite(
-        WriteOperation.libraryLoanRenew,
-        () => _client.libraryLoanRenew(
-          request: BridgeLibraryLoanRenewRequest(
-            loanId: request.loanId,
-            dueDate: request.dueDate,
-            renewTimes: request.renewTimes,
-            canRenewTimes: request.canRenewTimes,
-          ),
-        ),
-      );
-
-  @override
-  Future<ActionResult> ygdkSubmit(YgdkSubmitInput input) => executeLiveWrite(
-    WriteOperation.ygdkSubmit,
-    () => _client.ygdkSubmit(request: mapYgdkSubmitRequest(input)),
-  );
-
-  @override
-  Future<ActionResult> cgyySubmitReservation(CgyySubmitInput input) =>
-      executeLiveWrite(
-        WriteOperation.cgyySubmitReservation,
-        () =>
-            _client.cgyySubmitReservation(request: mapCgyySubmitRequest(input)),
-      );
-
-  @override
-  Future<ActionResult> cgyyCancelOrder(int orderId) => executeLiveWrite(
-    WriteOperation.cgyyCancelOrder,
-    () => _client.cgyyCancelOrder(
-      request: BridgeCgyyCancelOrderRequest(orderId: orderId),
-    ),
-  );
-
-  @override
-  Future<HangzhouCgyyCaptcha> hangzhouCgyyCaptcha() async {
-    try {
-      final res = await _client.hangzhouCgyyCaptcha();
-      return HangzhouCgyyCaptcha(
-        challengeId: res.data.challengeId,
-        originalImage: res.data.originalImage,
-        jigsawImage: res.data.jigsawImage,
-      );
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
-
-  @override
-  Future<ActionResult> hangzhouCgyySubmitReservation(
-    HangzhouCgyySubmitInput input,
-  ) => executeLiveWrite(
-    WriteOperation.hangzhouCgyySubmitReservation,
-    () => _client.hangzhouCgyySubmitReservation(
-      request: mapHangzhouCgyyRequest(input),
-    ),
-  );
-
-  @override
-  Future<ActionResult> hangzhouCgyyCancelOrder({
-    required int orderId,
-    required String reason,
-  }) => executeLiveWrite(
-    WriteOperation.hangzhouCgyyCancelOrder,
-    () => _client.hangzhouCgyyCancelOrder(
-      request: BridgeHangzhouCgyyCancelRequest(
-        orderId: orderId,
-        reason: reason,
-      ),
-    ),
-  );
-
-  @override
-  Future<ActionResult> evaluationSubmitCourses(
-    List<EvaluationSubmitTarget> targets,
-  ) => executeLiveWrite(
-    WriteOperation.evaluationSubmitCourses,
-    () => _client.evaluationSubmitCourses(
-      request: BridgeEvaluationSubmitCoursesRequest(
-        targets: [
-          for (final t in targets)
-            BridgeEvaluationSubmitTarget(
-              rwid: t.rwid,
-              wjid: t.wjid,
-              kcdm: t.kcdm,
-              bpdm: t.bpdm,
-            ),
-        ],
-      ),
-    ),
-  );
-
-  @override
-  Future<ActionResult> spocSubmitAssignment({
-    required SpocSubmitAction action,
-    required String path,
-    required String name,
-  }) async {
-    final transfer = BridgeBhpanTransfer();
-    try {
-      final receipt = await _client.spocSubmitAssignment(
-        action: BridgeSpocSubmitAction(
-          assignmentId: action.assignmentId,
-          courseId: action.courseId,
-          allowedExtensions: action.allowedExtensions,
-          maxSubmissions: action.maxSubmissions,
-          dueTime: action.dueTime,
-          lateSubmissionDeadline: action.lateSubmissionDeadline,
-        ),
-        path: path,
-        name: name,
-        transfer: transfer,
-      );
-      return ActionResult(
-        operation: WriteOperation.spocSubmitAssignment,
-        success: true,
-        message: '提交成功',
-        spocReceipt: SpocSubmitReceipt(
-          fileId: receipt.fileId,
-          fileName: receipt.fileName,
-          submittedAt: receipt.submittedAt,
-        ),
-      );
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    } finally {
-      transfer.dispose();
-    }
-  }
-
-  @override
-  Future<void> ihomeSetReaction({
-    required int id,
-    required IhomeReaction reaction,
-    required bool enabled,
-  }) async {
-    try {
-      await _client.ihomeSetReaction(
-        id: id,
-        reaction: BridgeIhomeReaction.values[reaction.index],
-        enabled: enabled,
-      );
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
-
-  @override
-  Future<List<UiError?>> cloudPrintUpload({
-    required List<PrintSource> files,
-    required PrintOptions options,
-  }) async {
-    try {
-      final raw = await _client.cloudPrintUpload(
-        files: [
-          for (final f in files) BridgePrintFile(path: f.path, name: f.name),
-        ],
-        options: BridgePrintOptions(
-          color: options.color,
-          paper: BridgePrintPaper.values[options.paper.index],
-          duplex: BridgePrintDuplex.values[options.duplex.index],
-          copies: options.copies,
-          fromPage: options.from,
-          toPage: options.to,
-        ),
-      );
-      return mapCloudPrintErrors(raw);
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
-
-  @override
-  Future<List<UiError?>> cloudPrintDelete({
-    required bool scans,
-    required List<String> ids,
-  }) async {
-    try {
-      return mapCloudPrintErrors(
-        await _client.cloudPrintDelete(scans: scans, ids: ids),
-      );
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
-
-  @override
-  Future<ActionResult> bhpanWrite(BhpanMutation request) async {
-    if (request.kind == BhpanMutationKind.upload ||
-        request.kind == BhpanMutationKind.uploadFast) {
-      final source = request.source;
-      if (source == null || source.path.trim().isEmpty) {
-        throw BackendException(UbaaErrorCode.invalidInput);
-      }
-      final name = bridgeNonBlank(request.name) ?? source.name;
-      return bhpanUpload(
-        parent: request.target,
-        path: source.path,
-        name: name,
-        transfer: request.transfer,
-      );
-    }
-    try {
-      final receipt = await _client.bhpanWrite(request: mapBhpanWrite(request));
-      return mapBhpanReceiptResult(receipt);
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
-
-  @override
-  Future<ActionResult> bhpanUpload({
-    required String parent,
-    required String path,
-    required String name,
-    BhpanTransferTask? transfer,
-  }) async {
-    final existing =
-        transfer is LiveBhpanTransferTask && identical(transfer.client, _client)
-        ? transfer.control
-        : null;
-    final owned = existing ?? BridgeBhpanTransfer();
-    try {
-      final receipt = await _client.bhpanUpload(
-        parent: parent,
-        path: path,
-        name: name,
-        transfer: owned,
-      );
-      return mapBhpanReceiptResult(receipt);
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    } finally {
-      if (existing == null) {
-        owned.dispose();
-      }
-    }
-  }
-
-  @override
-  Future<void> setCourseHubLink({
-    required String term,
-    required String courseId,
-    required bool linked,
-  }) async {
-    try {
-      await _client.setJudgeLink(
-        term: term,
-        courseId: courseId,
-        linked: linked,
-      );
-    } on Object catch (error, stack) {
-      throwMappedBridgeError(error, stack);
-    }
-  }
-
-  @override
   Future<CacheUsageSummary> cacheUsage() async {
     try {
       return bridgeCacheUsageSummary(
@@ -812,9 +466,13 @@ final class LiveBridgeSessionClient
   @override
   Future<GradeScoreBaseline?> readGradeScoreBaseline({
     required String term,
+    StudentKind? degree,
   }) async {
     try {
-      final raw = await _client.readGradeScoreBaseline(term: term);
+      final raw = await _client.readGradeScoreBaseline(
+        term: term,
+        degree: _gradeDegree(degree),
+      );
       return raw == null ? null : _mapBaselineFromBridge(raw);
     } on Object catch (error, stack) {
       throwMappedBridgeError(error, stack);
@@ -825,11 +483,13 @@ final class LiveBridgeSessionClient
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
     GradeScoreBaseline? legacy,
+    StudentKind? degree,
   }) async {
     try {
       final raw = await _client.updateGradeScoreBaseline(
         latest: _mapBaselineToBridge(latest),
         legacy: legacy == null ? null : _mapBaselineToBridge(legacy),
+        degree: _gradeDegree(degree),
       );
       return raw == null ? null : _mapBaselineFromBridge(raw);
     } on Object catch (error, stack) {
@@ -872,14 +532,13 @@ final class LiveBridgeSessionClient
       bridgeFetchHealthCloudPage(_client, year: year);
 
   @override
-  Future<List<HomeTodo>?> projectHomeTodos({
+  Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
   }) async {
-    final projection = await projectLiveHomeTodos(
+    return projectLiveHomeTodos(
       request,
       agendaStore: _agendaBackend?.openStore,
     );
-    return projection.todos;
   }
 
   @override
@@ -918,6 +577,13 @@ final class LiveBridgeSessionClient
     }
   }
 }
+
+BridgeGradeBaselineDegree? _gradeDegree(StudentKind? degree) =>
+    switch (degree) {
+      StudentKind.undergraduate => BridgeGradeBaselineDegree.undergraduate,
+      StudentKind.graduate => BridgeGradeBaselineDegree.graduate,
+      null => null,
+    };
 
 BridgeGradeScoreBaseline _mapBaselineToBridge(GradeScoreBaseline v) =>
     BridgeGradeScoreBaseline(

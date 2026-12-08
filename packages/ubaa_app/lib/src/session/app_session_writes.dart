@@ -20,13 +20,13 @@ mixin AppSessionWrites {
   ResourceStore get writeStore;
 
   @protected
-  void markMutationCommitted();
+  void markMutationCommitted(FeatureId? feature);
 
   Future<ActionResult> bykcSelectCourse(BykcSelectAction action) async {
     final client = requireActiveWriteClient();
     final res = await client.bykcSelectCourse(action.courseId);
     if (res.success) {
-      markMutationCommitted();
+      markMutationCommitted(res.operation.feature);
       unawaited(
         writeStore.refreshCoreSlot(
           CoreSlotId.bykcChosen,
@@ -43,7 +43,7 @@ mixin AppSessionWrites {
     final client = requireActiveWriteClient();
     final res = await client.bykcDeselectCourse(action.courseId);
     if (res.success) {
-      markMutationCommitted();
+      markMutationCommitted(res.operation.feature);
       unawaited(
         writeStore.refreshCoreSlot(
           CoreSlotId.bykcChosen,
@@ -69,7 +69,7 @@ mixin AppSessionWrites {
       lng: lng,
     );
     if (res.success) {
-      markMutationCommitted();
+      markMutationCommitted(res.operation.feature);
       unawaited(
         writeStore.refreshCoreSlot(
           CoreSlotId.bykcChosen,
@@ -88,7 +88,7 @@ mixin AppSessionWrites {
   Future<ActionResult> libbookReserve(LibbookReserveAction action) async {
     final res = await requireActiveWriteClient().libbookReserve(action);
     if (res.success) {
-      markMutationCommitted();
+      markMutationCommitted(res.operation.feature);
       writeStore.invalidateDynamicMatching('libbook');
     }
     return res;
@@ -97,23 +97,35 @@ mixin AppSessionWrites {
   Future<ActionResult> libbookCancelBooking(LibbookCancelAction action) async {
     final res = await requireActiveWriteClient().libbookCancelBooking(action);
     if (res.success) {
-      markMutationCommitted();
+      markMutationCommitted(res.operation.feature);
       writeStore.invalidateDynamicMatching('libbook');
     }
     return res;
   }
 
   Future<ActionResult> libraryLoanRenew(LibraryLoanRenewRequest request) async {
-    final res = await requireActiveWriteClient().libraryLoanRenew(request);
-    if (res.success) {
-      markMutationCommitted();
-      unawaited(
-        writeStore.refreshCoreSlot(
-          CoreSlotId.campusMetrics,
-          supersedeInFlight: true,
-          userInitiated: false,
-        ),
-      );
+    final client = requireActiveWriteClient();
+    final ActionResult res;
+    try {
+      res = await client.libraryLoanRenew(request);
+    } on BackendException catch (error) {
+      if (error.code == UbaaErrorCode.outcomeUnknown &&
+          identical(client, writeStore.activeBridgeClient)) {
+        writeStore.invalidateDynamicMatching('library_loans');
+      }
+      rethrow;
+    }
+    if (res.success && identical(client, writeStore.activeBridgeClient)) {
+      writeStore.campusMetrics.markStale();
+      if (writeStore.campusMetrics.isVisible) {
+        unawaited(
+          writeStore.refreshCoreSlot(
+            CoreSlotId.campusMetrics,
+            supersedeInFlight: true,
+            userInitiated: false,
+          ),
+        );
+      }
       writeStore.invalidateDynamicMatching('library_loans');
     }
     return res;
@@ -166,7 +178,7 @@ mixin AppSessionWrites {
       validateYgdkSubmitInput(input),
     );
     if (res.success) {
-      markMutationCommitted();
+      markMutationCommitted(res.operation.feature);
       unawaited(
         writeStore.refreshCoreSlot(
           CoreSlotId.ygdk,
@@ -184,7 +196,7 @@ mixin AppSessionWrites {
       validateCgyySubmitInput(input),
     );
     if (res.success) {
-      markMutationCommitted();
+      markMutationCommitted(res.operation.feature);
       unawaited(
         writeStore.refreshCoreSlot(
           CoreSlotId.cgyyOrders,
@@ -205,7 +217,7 @@ mixin AppSessionWrites {
       action.targetOrderId!,
     );
     if (res.success) {
-      markMutationCommitted();
+      markMutationCommitted(res.operation.feature);
       unawaited(
         writeStore.refreshCoreSlot(
           CoreSlotId.cgyyOrders,
@@ -228,7 +240,7 @@ mixin AppSessionWrites {
       validateHangzhouCgyySubmitInput(input),
     );
     if (res.success) {
-      markMutationCommitted();
+      markMutationCommitted(res.operation.feature);
       writeStore.invalidateDynamicMatching('hangzhou_cgyy');
     }
     return res;
@@ -246,7 +258,7 @@ mixin AppSessionWrites {
       reason: validateHangzhouCgyyCancelReason(reason),
     );
     if (res.success) {
-      markMutationCommitted();
+      markMutationCommitted(res.operation.feature);
       writeStore.invalidateDynamicMatching('hangzhou_cgyy');
     }
     return res;
@@ -254,7 +266,15 @@ mixin AppSessionWrites {
 
   Future<ActionResult> evaluationSubmitCourses(
     List<EvaluationSubmitTarget> targets,
-  ) => requireActiveWriteClient().evaluationSubmitCourses(targets);
+  ) async {
+    final client = requireActiveWriteClient();
+    final result = await client.evaluationSubmitCourses(targets);
+    if (identical(client, writeStore.activeBridgeClient)) {
+      writeStore.evaluation.markStale();
+      markMutationCommitted(FeatureId.evaluation);
+    }
+    return result;
+  }
 
   Future<ActionResult> spocSubmitAssignment({
     required SpocSubmitAction action,
@@ -267,7 +287,7 @@ mixin AppSessionWrites {
       name: name,
     );
     if (res.success) {
-      markMutationCommitted();
+      markMutationCommitted(res.operation.feature);
       unawaited(
         writeStore.refreshCoreSlot(
           CoreSlotId.spocAssignments,
@@ -290,7 +310,6 @@ mixin AppSessionWrites {
       reaction: reaction,
       enabled: enabled,
     );
-    markMutationCommitted();
   }
 
   Future<List<UiError?>> cloudPrintUpload({
@@ -301,7 +320,6 @@ mixin AppSessionWrites {
       files: files,
       options: options,
     );
-    if (res.any((e) => e == null)) markMutationCommitted();
     return res;
   }
 
@@ -313,13 +331,11 @@ mixin AppSessionWrites {
       scans: scans,
       ids: ids,
     );
-    if (res.any((e) => e == null)) markMutationCommitted();
     return res;
   }
 
   Future<ActionResult> bhpanWrite(BhpanMutation request) async {
     final res = await requireActiveWriteClient().bhpanWrite(request);
-    if (res.success) markMutationCommitted();
     return res;
   }
 
@@ -333,7 +349,6 @@ mixin AppSessionWrites {
       path: path,
       name: name,
     );
-    if (res.success) markMutationCommitted();
     return res;
   }
 

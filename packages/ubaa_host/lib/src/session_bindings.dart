@@ -30,6 +30,8 @@ final class _FeatureBinding {
   FeatureQuery? activeQuery;
   int requestRevision = 0;
   VoidCallback? listener;
+  VoidCallback? releaseVisibility;
+  bool visible = false;
   VoidCallback? ygdkOverviewListener;
 }
 
@@ -492,6 +494,8 @@ final class HostSessionBindings {
     _featureOwner = owner;
     if (previous == null) return;
     _home.resetVisibility();
+    onCampusVisibilityChanged(false);
+    onLoansVisibilityChanged(false);
     for (final binding in _features.values) {
       _bindFeatureSlot(binding, binding.landingSlot);
       binding.activeCoreId = binding.landingCoreId;
@@ -504,13 +508,14 @@ final class HostSessionBindings {
 
   void onEnterFeature(FeatureId feature) {
     final binding = _features[feature];
-    final key = binding?.activeDynamicKey;
-    if (_disposed ||
-        binding == null ||
-        key == null ||
-        !identical(binding.activeSlot, binding.landingSlot))
-      return;
-    _refreshReboundSlot(binding, key);
+    if (_disposed || binding == null || binding.visible) return;
+    binding.visible = true;
+    if (binding.activeDynamicKey case final key?
+        when identical(binding.activeSlot, binding.landingSlot)) {
+      _refreshReboundSlot(binding, key);
+    } else {
+      binding.releaseVisibility = binding.activeSlot.retainVisibility();
+    }
   }
 
   void _refreshReboundSlot(_FeatureBinding binding, DynamicResourceKey key) {
@@ -527,12 +532,37 @@ final class HostSessionBindings {
   void onHomeVisibilityChanged(bool visible) =>
       _home.onVisibilityChanged(visible);
 
-  /// 离开动态页后保留查询与快照，释放动态槽的可见监听。
+  void onCampusVisibilityChanged(bool visible) {
+    if (_disposed) return;
+    for (final slot in [
+      _store.campusProfile,
+      _store.portalIdentity,
+      _store.campusMetrics,
+      _store.networkUsage,
+    ]) {
+      slot.setPinnedVisible(visible);
+    }
+  }
+
+  void onLoansVisibilityChanged(bool visible) {
+    if (_disposed) return;
+    const key = LibraryLoansKey();
+    if (visible || _store.hasDynamicSlot(key)) {
+      _store.dynamicSlot<List<LibraryLoan>>(key).setPinnedVisible(visible);
+    }
+  }
+
+  void onForegroundResumed() => _home.onForegroundResumed();
+
+  /// 离开功能页后保留查询与快照，释放可见引用。
   void onExitFeature(FeatureId feature) {
     final binding = _features[feature];
-    if (_disposed || binding == null || binding.activeDynamicKey == null)
-      return;
-    _bindFeatureSlot(binding, binding.landingSlot);
+    if (_disposed || binding == null) return;
+    binding.visible = false;
+    binding.releaseVisibility?.call();
+    binding.releaseVisibility = null;
+    if (binding.activeDynamicKey != null)
+      _bindFeatureSlot(binding, binding.landingSlot);
   }
 
   void _bindFeatureSlot(
@@ -541,6 +571,10 @@ final class HostSessionBindings {
     DynamicResourceKey? dynamicKey,
   }) {
     if (!identical(binding.activeSlot, slot)) {
+      binding.releaseVisibility?.call();
+      binding.releaseVisibility = binding.visible
+          ? slot.retainVisibility()
+          : null;
       binding.activeSlot.removeListener(binding.listener!);
       binding.activeSlot = slot;
       slot.addListener(binding.listener!);
@@ -782,6 +816,7 @@ final class HostSessionBindings {
     _session.phase.removeListener(_syncFeatureAccount);
     _home.dispose();
     for (final binding in _features.values) {
+      binding.releaseVisibility?.call();
       if (binding.listener case final listener?) {
         binding.activeSlot.removeListener(listener);
       }

@@ -30,9 +30,8 @@ void main() {
       addTearDown(session.dispose);
 
       await session.bootstrap(triggerStartupRevalidation: false);
-      void noop() {}
-      session.store.scheduleToday.addListener(noop);
-      session.store.exams.addListener(noop);
+      session.store.scheduleToday.setPinnedVisible(true);
+      session.store.exams.setPinnedVisible(true);
       // 手动将 exams 标记为新鲜（未超期），scheduleToday 保持超期状态（seed stale: true）
       session.store.exams.seed(
         const FeatureResult.empty(),
@@ -55,8 +54,8 @@ void main() {
       // scheduleToday 过期且可见 -> 重验；exams 未超 30m 且不 stale -> 不刷新
       expect(client.fetchedCoreSlots, [CoreSlotId.scheduleToday]);
 
-      session.store.scheduleToday.removeListener(noop);
-      session.store.exams.removeListener(noop);
+      session.store.scheduleToday.setPinnedVisible(false);
+      session.store.exams.setPinnedVisible(false);
     },
   );
 
@@ -122,11 +121,10 @@ void main() {
     addTearDown(session.dispose);
 
     await session.bootstrap(triggerStartupRevalidation: false);
-    void noop() {}
-    session.store.scheduleToday.addListener(noop);
+    session.store.scheduleToday.setPinnedVisible(true);
     await session.resetNetworkRouting();
     expect(client.resetNetworkRoutingCalls, 1);
     expect(client.fetchedCoreSlots, contains(CoreSlotId.scheduleToday));
-    session.store.scheduleToday.removeListener(noop);
+    session.store.scheduleToday.setPinnedVisible(false);
   });
 }

@@ -188,6 +188,7 @@ mod tests {
             (
                 CacheQuery::GradeScoreBaseline {
                     term: "2024-2025-1".into(),
+                    degree: None,
                 },
                 CachePayload::GradeScoreBaseline(crate::cache::CachedGradeScoreBaseline {
                     term_code: "2024-2025-1".into(),
@@ -203,6 +204,7 @@ mod tests {
             (
                 CacheQuery::GradeScoreBaseline {
                     term: "2025-2026-1".into(),
+                    degree: None,
                 },
                 CachePayload::GradeScoreBaseline(crate::cache::CachedGradeScoreBaseline {
                     term_code: "2025-2026-1".into(),
@@ -350,7 +352,10 @@ mod tests {
         for term in ["2024-2025-1", "2025-2026-1"] {
             let scope = CacheScope {
                 route: ConnectionMode::Direct,
-                query: CacheQuery::GradeScoreBaseline { term: term.into() },
+                query: CacheQuery::GradeScoreBaseline {
+                    term: term.into(),
+                    degree: None,
+                },
             };
             let baseline = repo.read(&scope, 2000).unwrap();
             assert!(baseline.is_some(), "term {term} GradeScoreBaseline 应存在");

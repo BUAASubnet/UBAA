@@ -650,6 +650,29 @@ impl RoutedCliBackend for CommandBackend<'_> {
         }
         client.judge_assignments(include_expired).await
     }
+    async fn judge_assignments_observed(
+        &mut self,
+        include_expired: bool,
+    ) -> RoutedResult<(Vec<JudgeAssignmentSummary>, Option<Vec<String>>)> {
+        current_core!(self, client);
+        client
+            .scan_judge(include_expired, false)
+            .await
+            .map(|routed| core::Routed {
+                data: (
+                    routed.data.summaries,
+                    (routed.data.completeness != core::CacheCompleteness::Complete).then(|| {
+                        routed
+                            .data
+                            .failed_subscopes
+                            .into_iter()
+                            .map(|failure| failure.scope)
+                            .collect()
+                    }),
+                ),
+                resolution: routed.resolution,
+            })
+    }
     async fn judge_assignments_diagnostics(
         &mut self,
         include_expired: bool,

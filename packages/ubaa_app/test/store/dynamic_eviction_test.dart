@@ -7,6 +7,25 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
 
 void main() {
+  test('借阅槽位离开 3 分钟后仍复用 4 分钟内的在线结果', () {
+    fakeAsync((async) {
+      final client = FakeBridgeSessionClient();
+      final store = ResourceStore(
+        client: client,
+        now: async.getClock(DateTime.utc(2026, 9, 21)).now,
+      );
+      const key = LibraryLoansKey();
+      final slot = store.dynamicSlot<List<LibraryLoan>>(key);
+      slot.seed(const [], updatedAt: store.currentTimestamp());
+      async.elapse(const Duration(minutes: 3));
+      expect(store.dynamicSlot<List<LibraryLoan>>(key), same(slot));
+      unawaited(store.refreshDynamicSlot<List<LibraryLoan>>(key));
+      async.flushMicrotasks();
+      expect(client.fetchedDynamicSlots, isEmpty);
+      store.dispose();
+    });
+  });
+
   test('动态槽位无监听者满 60 秒后取消在途请求并从内存驱逐，60 秒内重新挂载可取消回收', () {
     fakeAsync((async) {
       final client = FakeBridgeSessionClient();
@@ -17,6 +36,7 @@ void main() {
         onDynamicEvicted: evicted.add,
       );
       const key = CgyyDayKey(siteId: 1, date: '2026-09-21');
+      client.remoteDynamicData[key] = null;
       final slot = store.dynamicSlot<FeatureResult>(key);
       void listener() {}
 

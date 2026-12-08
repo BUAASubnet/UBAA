@@ -21,13 +21,14 @@ BootstrapData sampleBootstrapData({
   ],
   List<HomeTodo> homeTodos = const <HomeTodo>[],
 }) {
-  final ts = fetchedAt ?? DateTime.utc(2026, 9, 21, 8, 0);
+  final ts = fetchedAt ?? DateTime.now();
   final evidence = DataEvidence(
     origin: DataOrigin.persisted,
     fetchedAt: ts,
     complete: true,
     savedForOffline: true,
     accountId: accountId,
+    scopeDate: homeDateKey(homeCampusTime(ts)),
   );
   return BootstrapData(
     todaySchedule: todayDetails.isEmpty
@@ -202,6 +203,7 @@ final class FakeBridgeAdapter implements BridgeAdapter {
         bootstrapByAccount[expectedIdentity] ??
         bootstrapByAccount[accountId] ??
         sampleBootstrapData(accountId: expectedIdentity);
+    client._bootstrapHomeTodos = snapshot.homeTodos;
     return (client: client, snapshot: snapshot);
   }
 }
@@ -212,7 +214,11 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     this.contractVersion = supportedBridgeContractVersion,
     this.classroom = const DemoClassroomService(),
     this.spocFiles = const DemoClassroomService(),
-  });
+    AccountScope scope = const AccountScope(
+      academic: StudentKind.undergraduate,
+      detectedCampus: CampusArea.beijing,
+    ),
+  }) : _scope = scope;
 
   final String accountId;
   @override
@@ -294,7 +300,8 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   CampusAccountSnapshot cachedCampusAccount = const CampusAccountSnapshot();
   FinanceSnapshot? cachedFinance;
 
-  AccountScope _scope = AccountScope.initial;
+  AccountScope _scope;
+  List<HomeTodo>? _bootstrapHomeTodos;
 
   void emitEvent(AppBridgeEvent event) {
     if (!_events.isClosed) _events.add(event);
@@ -340,12 +347,15 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     required List<int> cacheKey,
   }) async {
     await activatePause?.pause();
-    return activateSnapshot ??
+    final snapshot =
+        activateSnapshot ??
         sampleBootstrapData(
           accountId: expectedIdentity,
           mutationSeq: mutationSeq,
           agendaChangeFingerprint: agendaChangeFingerprint,
         );
+    _bootstrapHomeTodos = snapshot.homeTodos;
+    return snapshot;
   }
 
   @override
@@ -417,11 +427,8 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   Future<AccountScope> setCampusPreference(CampusPreference preference) async {
     _scope = AccountScope(
-      detectedCampus: switch (preference) {
-        CampusPreference.auto => null,
-        CampusPreference.beijing => CampusArea.beijing,
-        CampusPreference.hangzhou => CampusArea.hangzhou,
-      },
+      academic: _scope.academic,
+      detectedCampus: _scope.detectedCampus,
       campusPreference: preference,
     );
     return _scope;
@@ -433,7 +440,9 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
     if (id == CoreSlotId.importedSchedule && scopeKey != null) {
       return localImportedSchedules[scopeKey];
     }
-    return localCoreData[id];
+    if (localCoreData.containsKey(id)) return localCoreData[id];
+    if (id == CoreSlotId.homeTodos) return _bootstrapHomeTodos;
+    return null;
   }
 
   @override
@@ -502,9 +511,20 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       products: const [],
       fetchedAt: DateTime.utc(2026, 9, 21),
     ),
+    CoreSlotId.scheduleToday => FeatureResult.empty(
+      resolvedRoute: ConnectionMode.direct,
+      evidence: DataEvidence(
+        accountId: accountId,
+        origin: DataOrigin.online,
+        fetchedAt: DateTime.now(),
+        complete: true,
+        savedForOffline: true,
+        scopeDate: homeDateKey(homeCampusTime(DateTime.now())),
+      ),
+    ),
     CoreSlotId.spocCourses => remoteSpocCourses ?? const <SpocCourse>[],
     CoreSlotId.importedSchedule => const <CourseHubWeek>[],
-    CoreSlotId.homeTodos => null,
+    CoreSlotId.homeTodos => _bootstrapHomeTodos ?? const <HomeTodo>[],
     _ => const FeatureResult.empty(resolvedRoute: ConnectionMode.direct),
   };
 
@@ -662,12 +682,14 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
   @override
   Future<GradeScoreBaseline?> readGradeScoreBaseline({
     required String term,
+    StudentKind? degree,
   }) async => gradeScoreBaselines[term];
 
   @override
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
     GradeScoreBaseline? legacy,
+    StudentKind? degree,
   }) async {
     final prev = gradeScoreBaselines[latest.termCode] ?? legacy;
     gradeScoreBaselines[latest.termCode] = latest;
@@ -723,11 +745,11 @@ class FakeBridgeSessionClient implements BridgeSessionClient {
       );
 
   @override
-  Future<List<HomeTodo>?> projectHomeTodos({required HomeTodoRequest request}) {
-    if (onProjectHomeTodos != null) {
-      return onProjectHomeTodos!(request);
-    }
-    return Future<List<HomeTodo>?>.value();
+  Future<HomeTodoProjection?> projectHomeTodos({
+    required HomeTodoRequest request,
+  }) async {
+    final todos = await onProjectHomeTodos?.call(request);
+    return todos == null ? null : HomeTodoProjection(todos);
   }
 
   @override

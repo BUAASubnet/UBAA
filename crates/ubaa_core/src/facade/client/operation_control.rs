@@ -6,6 +6,7 @@ pub(crate) type OperationCheck = Arc<dyn Fn() -> Result<()> + Send + Sync>;
 tokio::task_local! {
     static OPERATION: OperationCheck;
     static FAST_CONNECT: bool;
+    static COMMAND_ROUTE_OWNER: String;
 }
 
 pub(crate) async fn with_fast_connect<T>(enabled: bool, work: impl Future<Output = T>) -> T {
@@ -32,4 +33,13 @@ pub(crate) fn current() -> Option<OperationCheck> {
 }
 pub(crate) fn check() -> Result<()> {
     OPERATION.try_with(|check| check()).unwrap_or(Ok(()))
+}
+
+/// 将命令宿主已绑定的账号交给实际执行路线核验。
+pub async fn with_command_route_owner<T>(owner: String, work: impl Future<Output = T>) -> T {
+    COMMAND_ROUTE_OWNER.scope(owner, work).await
+}
+
+pub(crate) fn command_route_owner() -> Option<String> {
+    COMMAND_ROUTE_OWNER.try_with(Clone::clone).ok()
 }

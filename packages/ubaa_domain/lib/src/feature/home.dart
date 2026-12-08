@@ -229,7 +229,7 @@ HomeTodo formatHomeTodo(
     subtitle: item.subtitle,
     statusLabel: item.statusLabel,
     timeLabel: label,
-    sortTime: display(entry.sortTime!.rfc3339)!,
+    sortTime: display(entry.sortTime?.rfc3339) ?? DateTime.utc(9999),
     deadline: due,
     timeWindow: (start: start, end: end),
     soon: entry.soon,

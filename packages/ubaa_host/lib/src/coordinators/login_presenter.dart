@@ -53,6 +53,7 @@ final class HostLoginPresenter {
   bool _rememberPassword = false;
   bool _autoLogin = false;
   bool _inPlaceLoading = false;
+  int _inPlaceGeneration = 0;
   bool _captchaDialogOpen = false;
   bool _captchaPopping = false;
   bool _captchaSubmitting = false;
@@ -296,11 +297,13 @@ final class HostLoginPresenter {
         );
         if (inPlace) {
           if (_inPlaceLoading || _captchaSubmitting) return;
+          final generation = ++_inPlaceGeneration;
           _inPlaceLoading = true;
           _bumpForm();
           try {
             await _session.reauthenticateInPlace(input);
             if (!_isDisposed() &&
+                generation == _inPlaceGeneration &&
                 _session.loginVerification.value == null &&
                 _session.error.value == null) {
               onAuthenticated?.call();
@@ -308,7 +311,7 @@ final class HostLoginPresenter {
           } on Object {
             // 原地重认证失败留在表单，绝不踢回登录页或清空缓存。
           } finally {
-            if (!_isDisposed()) {
+            if (!_isDisposed() && generation == _inPlaceGeneration) {
               _inPlaceLoading = false;
               _bumpForm();
             }
@@ -359,10 +362,10 @@ final class HostLoginPresenter {
       ).whenComplete(() {
         _inPlaceRoute = null;
         _inPlaceSheetOpen = false;
+        _inPlaceGeneration++;
+        _inPlaceLoading = false;
+        if (!_isDisposed()) _session.cancelLoginCaptcha();
         _releaseFormSecrets();
-        if (!_isDisposed() && _session.loginVerification.value != null) {
-          _session.cancelLoginCaptcha();
-        }
       }),
     );
   }

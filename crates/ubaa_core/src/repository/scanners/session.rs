@@ -165,23 +165,22 @@ impl<'a> ScanSession<'a> {
 
     pub(super) fn modify_final(
         &self,
-        scope: &CacheScope,
         modify: impl FnOnce(Option<&CacheRecord>) -> CacheResult<Option<CachePayload>>,
     ) -> Result<()> {
         self.fence.with_current(|| {
-            if let Some(fence) = self.fence.storage {
-                self.emit_after_commit(
-                    self.repo.modify_with_fence(
-                        fence,
-                        scope,
-                        self.observation,
-                        CacheWriteMode::ReplaceComplete,
-                        modify,
-                    ),
-                    true,
-                );
-            }
-        })
+            let fence = self
+                .fence
+                .storage
+                .ok_or_else(|| import_error(crate::cache::CacheError::Unavailable))?;
+            let outcome = self
+                .repo
+                .with_sqlite(|repo| {
+                    repo.finish_schedule_import(fence, &self.scope, self.observation, modify)
+                })
+                .map_err(import_error)?;
+            self.emit_after_commit(Ok(outcome), true);
+            Ok(())
+        })?
     }
 
     fn emit_after_commit(&self, result: CacheResult<CommitOutcome>, batch_final: bool) -> bool {
@@ -201,4 +200,19 @@ impl<'a> ScanSession<'a> {
             }
         }
     }
+}
+
+pub(super) fn import_error(error: crate::cache::CacheError) -> UbaaError {
+    if matches!(
+        error,
+        crate::cache::CacheError::Inactive | crate::cache::CacheError::Superseded
+    ) {
+        return UbaaError::replaced_session();
+    }
+    UbaaError::new(
+        crate::error::ErrorCode::InternalError,
+        crate::error::ErrorKind::Internal,
+        error == crate::cache::CacheError::Busy,
+        format!("课表保存失败：{error}"),
+    )
 }

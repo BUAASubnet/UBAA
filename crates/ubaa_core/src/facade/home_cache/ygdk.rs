@@ -13,7 +13,10 @@ fn campus_day(now: i64) -> CacheResult<NaiveDate> {
         .ok_or(CacheError::InvalidInput)
 }
 
-pub(super) fn selection_scope(route: ConnectionMode, now: i64) -> CacheResult<CacheScope> {
+pub(in crate::facade) fn selection_scope(
+    route: ConnectionMode,
+    now: i64,
+) -> CacheResult<CacheScope> {
     let day = campus_day(now)?;
     let monday = day
         .checked_sub_days(chrono::Days::new(u64::from(
@@ -27,7 +30,7 @@ pub(super) fn selection_scope(route: ConnectionMode, now: i64) -> CacheResult<Ca
         },
     })
 }
-pub(super) fn period_scope(
+pub(in crate::facade) fn period_scope(
     parent: &CacheScope,
     data: &CachedYgdkOverview,
 ) -> CacheResult<CacheScope> {
@@ -45,6 +48,29 @@ pub(super) fn period_scope(
     scope.validate()?;
     Ok(scope)
 }
+pub(in crate::facade) fn merge_counts(
+    value: &mut crate::domain::YgdkOverview,
+    record: Option<CacheRecord>,
+    now: i64,
+) -> CacheResult<()> {
+    if let Some(CacheRecord {
+        payload: CachePayload::YgdkOverview(mut previous),
+        fetched_at,
+        ..
+    }) = record
+    {
+        previous.trim_to_source_date(fetched_at, now)?;
+        if previous.classify_id == value.classify_id
+            && previous.summary.term_id == value.summary.term_id
+        {
+            value.retained_counts =
+                crate::cache::retain_ygdk_counts(&mut value.summary, &previous.summary);
+            value.complete &= !value.retained_counts;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn publish(
     cache: &OfflineCache,
     parent: &CacheReadTicket,

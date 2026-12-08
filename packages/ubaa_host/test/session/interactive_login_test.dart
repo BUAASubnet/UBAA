@@ -96,6 +96,85 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('关闭原地登录面板会丢弃迟到的首次验证码', (tester) async {
+    final pause = AsyncPause();
+    final client = _CaptchaClient()..startPause = pause;
+    final session = AppSession(
+      configDir: '/tmp/ubaa-presenter-cancel',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    final nav = GlobalKey<NavigatorState>();
+    final presenter = HostLoginPresenter(
+      session: session,
+      navigatorKey: nav,
+      credentialPersistenceAvailable: false,
+      isDisposed: () => false,
+      privacyAccepted: () => true,
+      acceptPrivacy: () async {},
+      openAppLink: (_) async => false,
+      appServiceAvailable: () => false,
+      readDiagnostics: () => '',
+    );
+    addTearDown(presenter.dispose);
+    await tester.pumpWidget(
+      MaterialApp(navigatorKey: nav, home: const Scaffold()),
+    );
+    presenter.showInPlaceLogin(nav.currentContext!);
+    await tester.pumpAndSettle();
+    final form = tester.widget<UbaaLoginView>(find.byType(UbaaLoginView));
+    form.onPasswordChanged('合成密码');
+    form.onSubmit();
+    await pause.reached;
+    expect(session.loginVerification.value, isNull);
+    nav.currentState!.pop();
+    await tester.pumpAndSettle();
+    expect(client.cancelledAttempts, 1);
+    pause.release();
+    await tester.pumpAndSettle();
+    expect(client.cancelledAttempts, 1);
+    expect(session.loginVerification.value, isNull);
+    expect(find.byType(UbaaCaptchaDialog), findsNothing);
+    presenter.showInPlaceLogin(nav.currentContext!);
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<UbaaLoginView>(find.byType(UbaaLoginView)).password,
+      isEmpty,
+    );
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('验证码完成阶段抛错后立即清除尝试与验证码', () async {
+    final client = _CaptchaClient()
+      ..completionError = const BackendException(UbaaErrorCode.networkError);
+    final session = AppSession(
+      configDir: '/tmp/ubaa-captcha-completion',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+    );
+    addTearDown(session.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+    await session.reauthenticateInPlace(
+      const LoginInput(username: 'fixture-user', password: '合成密码'),
+    );
+    expect(session.loginVerification.value, isNotNull);
+    session.setLoginCaptchaAnswer(ConnectionMode.direct, '1234');
+    final submitting = session.submitLoginCaptcha();
+    final failed = expectLater(submitting, throwsA(isA<BackendException>()));
+    await client.pause.reached;
+    client.pause.release();
+    await failed;
+    expect(session.loginVerification.value, isNull);
+    await session.submitLoginCaptcha();
+    expect(client.submits, 1);
+  });
+
   testWidgets('登录挂起期间展示加载态，完成后进入主页且无路线 UI', (tester) async {
     await tester.binding.setSurfaceSize(const Size(950, 1300));
     addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -274,25 +353,31 @@ class _CaptchaClient extends FakeBridgeSessionClient
     implements InteractiveLoginSessionClient {
   final pause = AsyncPause();
   int submits = 0;
+  int cancelledAttempts = 0;
+  AsyncPause? startPause;
+  Object? completionError;
 
   @override
   Future<InteractiveLoginAttempt> startInteractiveLogin(
     String username,
     String password,
-  ) async => InteractiveLoginAttempt(
-    verification: LoginVerificationState(
-      routes: [
-        LoginRouteVerification(
-          route: ConnectionMode.direct,
-          status: LoginRouteVerificationStatus.captchaRequired,
-          frame: CaptchaPixelFrame(width: 1, height: 1, rgba: Uint8List(4)),
-          validFor: const Duration(minutes: 2),
-        ),
-      ],
-    ),
-    readiness: BridgeLoginReadiness.noneReady,
-    rawOutcome: 'synthetic-captcha',
-  );
+  ) async {
+    await startPause?.pause();
+    return InteractiveLoginAttempt(
+      verification: LoginVerificationState(
+        routes: [
+          LoginRouteVerification(
+            route: ConnectionMode.direct,
+            status: LoginRouteVerificationStatus.captchaRequired,
+            frame: CaptchaPixelFrame(width: 1, height: 1, rgba: Uint8List(4)),
+            validFor: const Duration(minutes: 2),
+          ),
+        ],
+      ),
+      readiness: BridgeLoginReadiness.noneReady,
+      rawOutcome: 'synthetic-captcha',
+    );
+  }
 
   @override
   Future<InteractiveLoginAttempt> submitInteractiveCaptcha(
@@ -326,13 +411,18 @@ class _CaptchaClient extends FakeBridgeSessionClient
   @override
   Future<BridgeLoginOutcome> completeInteractiveLogin(
     InteractiveLoginAttempt current,
-  ) async => const BridgeLoginOutcome(
-    readiness: BridgeLoginReadiness.allReady,
-    routes: [],
-    profile: BridgeUserProfile(username: 'fixture-user'),
-  );
+  ) async {
+    if (completionError case final error?) throw error;
+    return const BridgeLoginOutcome(
+      readiness: BridgeLoginReadiness.allReady,
+      routes: [],
+      profile: BridgeUserProfile(username: 'fixture-user'),
+    );
+  }
 
   @override
-  void cancelInteractiveLogin(InteractiveLoginAttempt? current) =>
-      current?.verification.releaseFrames();
+  void cancelInteractiveLogin(InteractiveLoginAttempt? current) {
+    cancelledAttempts++;
+    current?.verification.releaseFrames();
+  }
 }

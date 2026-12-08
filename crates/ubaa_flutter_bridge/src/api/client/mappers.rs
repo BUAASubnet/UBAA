@@ -4,17 +4,15 @@ use std::panic::AssertUnwindSafe;
 
 use futures_util::FutureExt;
 use ubaa_core::facade::{
-    BootstrapSnapshot, ConnectionMode, DualLoginPreparation, ErrorCode, ErrorKind,
-    HomeTodoPreviewItem, LoginOutcome, NetworkState, RouteLoginResult, RouteLoginState,
-    RouteResolution, SafeError, UserProfile,
+    BootstrapSnapshot, ConnectionMode, DualLoginPreparation, ErrorCode, ErrorKind, LoginOutcome,
+    NetworkState, RouteLoginResult, RouteLoginState, RouteResolution, SafeError, UserProfile,
 };
 
 use super::{
     BridgeBootstrapSnapshot, BridgeConnectionMode, BridgeError, BridgeErrorCode, BridgeErrorKind,
-    BridgeEvent, BridgeEventKind, BridgeHomeTodoPreviewItem, BridgeHomeTodoSource,
-    BridgeLoginOutcome, BridgeLoginPreparation, BridgeLoginReadiness, BridgeNetworkState,
-    BridgeRouteDecision, BridgeRouteLoginResult, BridgeRouteLoginState, BridgeSafeError,
-    BridgeUserProfile,
+    BridgeEvent, BridgeEventKind, BridgeLoginOutcome, BridgeLoginPreparation, BridgeLoginReadiness,
+    BridgeNetworkState, BridgeRouteDecision, BridgeRouteLoginResult, BridgeRouteLoginState,
+    BridgeSafeError, BridgeUserProfile,
 };
 
 impl fmt::Debug for BridgeError {
@@ -100,6 +98,7 @@ impl BridgeEvent {
             reason: None,
             route: None,
             authenticated: None,
+            schedule_import: None,
         }
     }
 
@@ -114,6 +113,7 @@ impl BridgeEvent {
             reason: None,
             route: None,
             authenticated: None,
+            schedule_import: None,
         }
     }
 
@@ -128,6 +128,7 @@ impl BridgeEvent {
             reason,
             route: None,
             authenticated: None,
+            schedule_import: None,
         }
     }
 
@@ -145,6 +146,7 @@ impl BridgeEvent {
             reason: None,
             route,
             authenticated: Some(authenticated),
+            schedule_import: None,
         }
     }
 
@@ -159,6 +161,7 @@ impl BridgeEvent {
             reason: Some(reason),
             route: None,
             authenticated: None,
+            schedule_import: None,
         }
     }
 }
@@ -268,35 +271,30 @@ pub(crate) fn map_bootstrap_snapshot(snapshot: BootstrapSnapshot) -> BridgeBoots
             }),
         week_schedule: snapshot
             .week_schedule
-            .map(super::super::read::map_weekly_schedule),
-        home_todos: snapshot
-            .home_todos
-            .into_iter()
-            .map(map_home_todo_item)
-            .collect(),
+            .map(|week| super::BridgeBootstrapWeekSchedule {
+                schedule: super::super::read::map_weekly_schedule(week.schedule),
+                fetched_at: week.fetched_at,
+                complete: week.complete,
+            }),
+        current_week: snapshot.current_week.map(super::super::read::map_week),
+        home_todos: snapshot.projected_at.map_or_else(Vec::new, |now| {
+            snapshot
+                .home_todos
+                .into_iter()
+                .map(|entry| super::super::agenda::projection::entry(entry, now))
+                .collect()
+        }),
+        home_sources: snapshot.home_sources.into_iter().map(Into::into).collect(),
+        overlay_failure: snapshot
+            .overlay_failure
+            .map(|e| super::super::agenda::convert::error(e).failure),
+        projected_at: snapshot.projected_at.map(Into::into),
         masked_profile,
         display_profile,
         campus_profile: snapshot.campus_profile.map(Into::into),
         mutation_seq: snapshot.mutation_seq,
         agenda_change_fingerprint: snapshot.agenda_change_fingerprint,
         account_epoch: snapshot.account_epoch,
-    }
-}
-
-fn map_home_todo_item(item: HomeTodoPreviewItem) -> BridgeHomeTodoPreviewItem {
-    let source = match format!("{:?}", item.source).as_str() {
-        "Spoc" => BridgeHomeTodoSource::Spoc,
-        "Judge" => BridgeHomeTodoSource::Judge,
-        "Evaluation" => BridgeHomeTodoSource::Evaluation,
-        _ => BridgeHomeTodoSource::User,
-    };
-    BridgeHomeTodoPreviewItem {
-        id: item.id,
-        title: item.title,
-        subtitle: item.subtitle,
-        due_at: item.due_at,
-        completed: item.completed,
-        source,
     }
 }
 

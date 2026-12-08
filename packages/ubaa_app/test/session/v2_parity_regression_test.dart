@@ -136,7 +136,7 @@ final class _ParityClient implements BridgeSessionClient {
   Future<AccountScope> accountScope() => _inner.accountScope();
 
   @override
-  Future<List<HomeTodo>?> projectHomeTodos({
+  Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
   }) => _inner.projectHomeTodos(request: request);
 

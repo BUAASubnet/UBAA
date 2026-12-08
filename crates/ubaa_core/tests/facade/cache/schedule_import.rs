@@ -197,6 +197,20 @@ fn 两路线逐元数据和单周返回_全部完成后才发布() {
             assert_eq!(result.resolution.mode, mode);
             assert_eq!(result.data.schedules.len(), 2);
             assert!(cache.read(&imported(mode), 1).unwrap().is_some());
+            assert!(
+                cache
+                    .read(
+                        &CacheScope {
+                            route: mode,
+                            query: CacheQuery::ScheduleImport {
+                                term: "2025-2026-1".into()
+                            },
+                        },
+                        1
+                    )
+                    .unwrap()
+                    .is_none()
+            );
             assert_eq!(
                 next_import_event(&mut events),
                 (false, "2025-2026-1".into())
@@ -351,6 +365,16 @@ async fn 不同学期导入互不替代_交错完成后均保留() {
     let mut events = client.subscribe_events();
     let scan = tokio::spawn(async move { client.scan_schedule_import("2025-2026-1").await });
     wait_for_week(&pause.0).await;
+    assert!(
+        matches!(events.try_recv(), Some(CoreEvent::ScheduleImportProgress {
+        term, completed_weeks: 0, total_weeks: 2
+    }) if term == "2025-2026-1")
+    );
+    assert!(
+        matches!(events.try_recv(), Some(CoreEvent::ScheduleImportProgress {
+        term, completed_weeks: 1, total_weeks: 2
+    }) if term == "2025-2026-1")
+    );
     assert_eq!(
         next_import_event(&mut events),
         (false, "2025-2026-1".into())
@@ -418,7 +442,7 @@ async fn 清理缓存后进行中的学期导入不再写回或广播() {
     );
     cache.clear().unwrap();
     pause.1.notify_one();
-    scan.await.unwrap().unwrap();
+    assert!(scan.await.unwrap().is_err());
     assert_no_import_events(&mut events);
     assert!(
         cache

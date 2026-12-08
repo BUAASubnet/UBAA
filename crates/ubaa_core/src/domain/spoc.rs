@@ -59,6 +59,8 @@ pub struct SpocAssignments {
 pub struct SpocAssignmentsDiagnostics {
     /// 成功解析的权威全局作业页数量。
     pub global_page_count: u32,
+    #[serde(skip)]
+    pub complete: bool,
     /// 普通稳定作业列表结果。
     pub result: SpocAssignments,
 }

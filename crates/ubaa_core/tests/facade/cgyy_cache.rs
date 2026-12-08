@@ -42,6 +42,9 @@ impl HttpTransport for CacheTransport {
         }
         let mode = self.mode.load(Ordering::SeqCst);
         let body = match path {
+            "/venue-zhjs-server/api/front/website/venues" if mode == 7 => {
+                r#"{"code":200,"data":[null,{"siteName":"合成站点"}]}"#
+            }
             "/venue-zhjs-server/api/front/website/venues" => {
                 r#"{"code":200,"data":[{"id":4,"siteName":"二层","venueName":"示例研讨室","campusName":"沙河校区","seatCount":20},{"id":5,"siteName":"三层","venueName":"另一研讨室","campusName":"学院路校区","seatCount":12}]}"#
             }
@@ -60,28 +63,10 @@ impl HttpTransport for CacheTransport {
                 }
                 include_str!("../../../../fixtures/readonly/cgyy-day.json")
             }
-            "/venue-zhjs-server/api/orders/mine" => {
-                if mode == 5 {
-                    r#"{"code":200,"data":{"content":[],"number":9,"size":20}}"#
-                } else if mode == 6 {
-                    r#"{"code":200,"data":{"number":0,"size":20}}"#
-                } else if mode == 3 {
-                    r#"{"code":200,"data":null}"#
-                } else {
-                    let page = url
-                        .query_pairs()
-                        .find(|(name, _)| name == "page")
-                        .unwrap()
-                        .1;
-                    match page.as_ref() {
-                        "0" => include_str!("../../../../fixtures/readonly/cgyy-orders.json"),
-                        "1" => {
-                            r#"{"code":200,"data":{"totalElements":21,"totalPages":2,"size":20,"number":1,"content":[{"id":10,"orderStatus":1}]}}"#
-                        }
-                        _ => panic!("夹具仅提供首屏和次页"),
-                    }
-                }
+            "/venue-zhjs-server/api/orders/mine" if mode == 8 => {
+                r#"{"code":200,"data":{"content":[],"number":0,"size":20}}"#
             }
+            "/venue-zhjs-server/api/orders/mine" => orders_fixture(&url, mode),
             "/venue-zhjs-server/api/orders/9" => {
                 if mode == 4 {
                     r#"{"code":200,"data":null}"#
@@ -106,6 +91,29 @@ impl HttpTransport for CacheTransport {
             request.url,
             body.as_bytes().to_vec(),
         ))
+    }
+}
+
+fn orders_fixture(url: &url::Url, mode: usize) -> &'static str {
+    if mode == 5 {
+        r#"{"code":200,"data":{"content":[],"number":9,"size":20}}"#
+    } else if mode == 6 {
+        r#"{"code":200,"data":{"number":0,"size":20}}"#
+    } else if mode == 3 {
+        r#"{"code":200,"data":null}"#
+    } else {
+        let page = url
+            .query_pairs()
+            .find(|(name, _)| name == "page")
+            .unwrap()
+            .1;
+        match page.as_ref() {
+            "0" => include_str!("../../../../fixtures/readonly/cgyy-orders.json"),
+            "1" => {
+                r#"{"code":200,"data":{"totalElements":21,"totalPages":2,"size":20,"number":1,"content":[{"id":10,"orderStatus":1}]}}"#
+            }
+            _ => panic!("夹具仅提供首屏和次页"),
+        }
     }
 }
 
@@ -518,4 +526,31 @@ async fn 普通读取场馆与用途后离线可读且降级用途保留来源()
             .completeness,
         CacheCompleteness::Complete
     );
+}
+
+#[tokio::test]
+async fn 普通读取部分站点和未观测空订单保留原完整缓存() {
+    use ubaa_core::facade::CacheQuery;
+
+    let root = test_root("cgyy-ordinary-observation");
+    let (client, cache, transport) = setup(&root);
+    client.bind_offline_cache(&cache).unwrap();
+    assert!(client.cgyy_sites_observed().await.unwrap().data.1);
+    assert!(client.cgyy_orders(0, 20).await.unwrap().data.complete);
+    let orders = CacheQuery::CgyyOrders { page: 0, size: 20 };
+    for (query, failed_mode) in [(CacheQuery::CgyySites, 7), (orders, 8)] {
+        let prior = client.read_cached_query(query.clone()).unwrap().unwrap();
+        transport.mode.store(failed_mode, Ordering::SeqCst);
+        if failed_mode == 7 {
+            assert!(!client.cgyy_sites_observed().await.unwrap().data.1);
+        } else {
+            let partial = client.cgyy_orders(0, 20).await.unwrap().data;
+            assert_eq!(partial.content, []);
+            assert!(!partial.complete);
+        }
+        let saved = client.read_cached_query(query).unwrap().unwrap();
+        assert_eq!(saved.payload, prior.payload);
+        assert_eq!(saved.completeness, CacheCompleteness::Complete);
+        assert!(!saved.last_attempt_succeeded);
+    }
 }

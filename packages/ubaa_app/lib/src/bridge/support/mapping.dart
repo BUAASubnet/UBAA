@@ -58,6 +58,54 @@ FeatureResult bridgeCountResult(
         resolvedRoute: resolvedRoute,
       );
 
+FeatureResult bridgeOnlineRead(
+  FeatureResult result, {
+  required bool complete,
+  bool mixed = false,
+  String accountId = '',
+}) {
+  final evidence = DataEvidence(
+    accountId: accountId,
+    origin: mixed ? DataOrigin.mixed : DataOrigin.online,
+    fetchedAt: DateTime.now(),
+    complete: complete,
+    savedForOffline: false,
+  );
+  if (!complete) {
+    return FeatureResult.partial(
+      error:
+          result.error ??
+          const UiError(
+            code: UbaaErrorCode.upstreamUnavailable,
+            title: '读取不完整',
+            message: '学校只返回了部分数据。',
+            retryable: true,
+          ),
+      summary: result.summary,
+      overview: result.overview,
+      details: result.details,
+      resolvedRoute: result.resolvedRoute,
+      pagination: result.pagination,
+      evidence: evidence,
+    );
+  }
+  return result.isEmpty
+      ? FeatureResult.empty(
+          overview: result.overview,
+          resolvedRoute: result.resolvedRoute,
+          pagination: result.pagination,
+          evidence: evidence,
+        )
+      : FeatureResult.success(
+          summary: result.summary,
+          overview: result.overview,
+          details: result.details,
+          resolvedRoute: result.resolvedRoute,
+          pagination: result.pagination,
+          evidence: evidence,
+        );
+}
+
 FeaturePagination bridgePagination({
   required int page,
   required int size,

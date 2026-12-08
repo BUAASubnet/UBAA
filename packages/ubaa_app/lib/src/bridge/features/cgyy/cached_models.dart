@@ -34,6 +34,7 @@ BridgeCgyyOrder bridgeCachedCgyyOrder(BridgeCachedCgyyOrder v) =>
 
 BridgeCgyyOrdersPage bridgeCachedCgyyOrdersPage(BridgeCachedCgyyOrdersPage v) =>
     BridgeCgyyOrdersPage(
+      complete: true,
       content: v.content.map(bridgeCachedCgyyOrder).toList(),
       totalElements: v.totalElements,
       totalPages: v.totalPages,

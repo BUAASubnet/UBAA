@@ -102,6 +102,7 @@ pub(crate) enum YgdkSubmitFixtureResult {
 pub(crate) struct FakeRoutedBackend {
     pub(crate) bhpan_client: Option<UbaaClient>,
     pub(crate) fail_schedule: bool,
+    pub(crate) partial_judge: bool,
     pub(crate) cgyy_cancel_calls: usize,
     pub(crate) cgyy_last_cancel_request: Option<CgyyCancelOrderRequest>,
     pub(crate) cgyy_cancel_result: CgyyCancelFixtureResult,

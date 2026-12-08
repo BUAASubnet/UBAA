@@ -1,13 +1,18 @@
 use super::{
     CacheError, CachePayload, CacheQuery, CacheResult, CacheScope, OfflineCache, UbaaClient,
 };
-use crate::cache::{CacheCompleteness, CachedGradeScoreBaseline, OfflineRepository};
+use crate::cache::{
+    CacheCompleteness, CachedGradeScoreBaseline, GradeBaselineDegree, OfflineRepository,
+};
 use crate::domain::ConnectionMode;
 
-fn scope(route: ConnectionMode, term: &str) -> CacheScope {
+fn scope(route: ConnectionMode, term: &str, degree: Option<GradeBaselineDegree>) -> CacheScope {
     CacheScope {
         route,
-        query: CacheQuery::GradeScoreBaseline { term: term.into() },
+        query: CacheQuery::GradeScoreBaseline {
+            term: term.into(),
+            degree,
+        },
     }
 }
 
@@ -34,9 +39,10 @@ fn save(
     repository: &mut OfflineRepository,
     route: ConnectionMode,
     value: CachedGradeScoreBaseline,
+    degree: Option<GradeBaselineDegree>,
     now: i64,
 ) -> CacheResult<()> {
-    let ticket = repository.begin_read(scope(route, &value.term_code))?;
+    let ticket = repository.begin_read(scope(route, &value.term_code, degree))?;
     repository
         .publish(
             &ticket,
@@ -60,7 +66,7 @@ impl OfflineCache {
         self.repository(|repository| {
             read(
                 repository,
-                &scope(route, term),
+                &scope(route, term, None),
                 chrono::Utc::now().timestamp(),
             )
         })
@@ -80,7 +86,7 @@ impl OfflineCache {
         if !latest.valid() || legacy.as_ref().is_some_and(|value| !value.valid()) {
             return Err(CacheError::InvalidInput);
         }
-        self.repository(|repo| update(repo, route, latest, legacy))
+        self.repository(|repo| update(repo, route, latest, legacy, None))
     }
 }
 
@@ -89,19 +95,39 @@ fn update(
     route: ConnectionMode,
     latest: CachedGradeScoreBaseline,
     legacy: Option<CachedGradeScoreBaseline>,
+    degree: Option<GradeBaselineDegree>,
 ) -> CacheResult<Option<CachedGradeScoreBaseline>> {
     if !latest.valid() || legacy.as_ref().is_some_and(|value| !value.valid()) {
         return Err(CacheError::InvalidInput);
     }
     let now = chrono::Utc::now().timestamp();
-    if let Some(value) = legacy {
-        let old_scope = scope(route, &value.term_code);
+    let current_scope = scope(route, &latest.term_code, degree);
+    let mut previous = read(repository, &current_scope, now)?;
+    if degree.is_some() {
+        if previous.is_none() {
+            let unscoped = read(repository, &scope(route, &latest.term_code, None), now)?;
+            previous = unscoped.or(legacy).filter(|old| {
+                if old.term_code != latest.term_code {
+                    return false;
+                }
+                let current_keys: std::collections::HashSet<_> =
+                    latest.scores.iter().map(|entry| &entry.key).collect();
+                old.scores
+                    .iter()
+                    .any(|entry| current_keys.contains(&entry.key))
+            });
+        }
+    } else if let Some(value) = legacy {
+        let old_scope = scope(route, &value.term_code, None);
         if read(repository, &old_scope, now)?.is_none() {
-            save(repository, route, value, now)?;
+            if value.term_code == latest.term_code {
+                previous = Some(value);
+            } else {
+                save(repository, route, value, None, now)?;
+            }
         }
     }
-    let previous = read(repository, &scope(route, &latest.term_code), now)?;
-    save(repository, route, latest, now)?;
+    save(repository, route, latest, degree, now)?;
     Ok(previous)
 }
 
@@ -114,9 +140,15 @@ impl UbaaClient {
         &self,
         route: ConnectionMode,
         term: &str,
+        degree: Option<GradeBaselineDegree>,
     ) -> CacheResult<Option<CachedGradeScoreBaseline>> {
-        self.repository
-            .with_sqlite(|repo| read(repo, &scope(route, term), chrono::Utc::now().timestamp()))
+        self.repository.with_sqlite(|repo| {
+            read(
+                repo,
+                &scope(route, term, degree),
+                chrono::Utc::now().timestamp(),
+            )
+        })
     }
 
     /// 迁入旧基线并保存新观察，返回比较所需的原值。
@@ -128,8 +160,9 @@ impl UbaaClient {
         route: ConnectionMode,
         latest: CachedGradeScoreBaseline,
         legacy: Option<CachedGradeScoreBaseline>,
+        degree: Option<GradeBaselineDegree>,
     ) -> CacheResult<Option<CachedGradeScoreBaseline>> {
         self.repository
-            .with_sqlite(|repo| update(repo, route, latest, legacy))
+            .with_sqlite(|repo| update(repo, route, latest, legacy, degree))
     }
 }

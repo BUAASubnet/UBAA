@@ -152,7 +152,7 @@ abstract class SyntheticBridgeBackend implements BridgeAdapter {
       todayDetails: const <FeatureDetail>[],
     );
     return BootstrapData(
-      todaySchedule: const FeatureResult.empty(),
+      todaySchedule: base.todaySchedule,
       weekSchedule: const FeatureResult.empty(),
       homeTodos: const <HomeTodo>[],
       maskedProfile: base.maskedProfile,
@@ -803,14 +803,21 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       _delegate.readJudgeOverrides(term: term);
 
   @override
-  Future<GradeScoreBaseline?> readGradeScoreBaseline({required String term}) =>
-      _delegate.readGradeScoreBaseline(term: term);
+  Future<GradeScoreBaseline?> readGradeScoreBaseline({
+    required String term,
+    StudentKind? degree,
+  }) => _delegate.readGradeScoreBaseline(term: term, degree: degree);
 
   @override
   Future<GradeScoreBaseline?> updateGradeScoreBaseline({
     required GradeScoreBaseline latest,
     GradeScoreBaseline? legacy,
-  }) => _delegate.updateGradeScoreBaseline(latest: latest, legacy: legacy);
+    StudentKind? degree,
+  }) => _delegate.updateGradeScoreBaseline(
+    latest: latest,
+    legacy: legacy,
+    degree: degree,
+  );
 
   @override
   Future<CampusAccountSnapshot> readCachedCampusAccount() =>
@@ -835,9 +842,9 @@ final class _SyntheticBridgeClient implements BridgeSessionClient {
       _delegate.fetchHealthCloudPage(year: year);
 
   @override
-  Future<List<HomeTodo>?> projectHomeTodos({
+  Future<HomeTodoProjection?> projectHomeTodos({
     required HomeTodoRequest request,
-  }) => _backend.projectHomeTodoList();
+  }) async => HomeTodoProjection(await _backend.projectHomeTodoList());
 
   @override
   Future<String> signinQr(String courseId, {int offsetMs = 0}) =>

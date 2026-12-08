@@ -6,9 +6,9 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 
 ## 不变量
 
-- **版本协商（v107）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 107`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 107`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。命令宿主在共享绑定前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
+- **版本协商（v108）。** Core 导出的版本（`BRIDGE_CONTRACT_VERSION = 108`）以 [`client.rs`](../../crates/ubaa_flutter_bridge/src/api/client.rs) 为准，Dart 支持的当前版本（`supportedBridgeContractVersion = 108`）定义在 [`contract_version.dart`](../../packages/ubaa_app/lib/src/bridge/contract_version.dart)，生产适配接入在 [`live_bridge_adapter.dart`](../../packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart)。命令宿主在共享绑定前核对当前版本。版本不匹配时释放新建资源并停止初始化。原生库与 Dart 绑定按同一生成链交付，不能用放宽版本判断替代重新生成。Bridge 版本与缓存格式（SQLite v9）和 CLI 输出版本（v25）独立。
 - **类型和隐私边界。** 宿主只使用 typed DTO 和不透明句柄，不重建路线、解析上游正文或取得 Cookie、会话、Token、签名。不把类型退化为任意 JSON；扫码、交互验证码、L0b 短期密码与主动导出的完整诊断仅从各自专用入口交付，不进入普通 DTO、日志和遥测。诊断的分享范围见[本地诊断手册](../runbooks/local-diagnostics.md)。
-- **v107 单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、待办预览、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
+- **v107 单槽客户端与启动快照。** 废除 `ClientPool` 与 `barrier.write()`；`BridgeClient` 仅持有 `Arc<RwLock<Option<Arc<UbaaClient>>>>`。登录前或安全存储受限时通过 `BridgeClient::open` / `open_with_app_service` 打开无库客户端；已登录账号通过同步入口 `BridgeClient::open_account` / `open_account_with_app_service`（或登录后 `activate_account`）接收 32 字节 `cache_key` 并立即清零，绑定 SQLite v9 与 `AgendaStore`，同步返回 `BridgeOpenAccountResult { client, snapshot: BridgeBootstrapSnapshot }`（含今日/本周课表、当前周次、首页待办投影及七类学校来源的缓存观测、个人资料、`mutation_seq` 、`agenda_change_fingerprint` 与 `account_epoch`），供应用层在切入主页前预填。今日课表只在指定日期命中记录时返回，携带日期、读取时间、完整度和课程列表。完整空列表表示当日无课。失效水位仅用于同步本地变化。
 - **单向事件流与正向 L0b FFI。** 彻底移除反向 `DartFn` 回调。`BridgeClient::subscribe_events(StreamSink<BridgeEvent>)` 提供单一单向事件泵，推送 `ResourceUpdated`、`RequestL0bCredential { request_id }`、`AuthNeedsInteraction { reason }`、`SessionChanged` 与 `AccountInvalidated { reason }`。宿主响应 `RequestL0bCredential` 时调用同步正向 FFI `supply_l0b_credential(request_id, password)`（密码立刻移入 `Zeroizing<String>` 并在 SSO POST 后清零）或 `decline_l0b_credential(request_id)`；超时或失败广播 `AuthNeedsInteraction`，保持已缓存页面可读。
 - **双进程水位与路由控制。** `BridgeClient::check_mutation_seq()` 读取 SQLite v9 `control.mutation_seq`，供 GUI 前台切回时同步 CLI 写入；若账号已被清理或取代则触发 `AccountInvalidated`。路由配置入口（`set_default_route_policy` 等）已移除，仅保留 `on_network_changed(online)` 与诊断排障入口 `reset_network_routing()`。
 - **杭州回读、异步诊断导出与扫描落盘。** 保留 `BridgeClient.hangzhouCgyyOrdersOnRoute` 供杭州场馆读取；`BridgeClient.exportRawDiagnostics` 异步执行以避免阻塞主隔离区；`cloudPrintScanToFile` 与 `cloudPrintScanPdfToFile` 直接写入调用方文件，避免大数组跨 FFI 复制。
@@ -19,7 +19,8 @@ Flutter 与 OHOS 宿主通过 FRB 2.13.0 的 typed 接口调用 Rust Core facade
 <a id="2-生命周期与并发"></a>
 
 - **生命周期和并发。** Core `UbaaClient` 全接口采用 `&self` 无锁共享 `TransportHub` 与 `AuthTree`，同域名/子系统由 `QuerySingleflight` 与 L2 `SubsystemGate` 协调，跨业务并行互不阻塞。`subscribe_events` 更换或 `dispose` 时通过原子标记取消旧事件泵。动态资源槽位取消或页面退出不污染全局客户端；释放句柄后后续调用统一返回 `ClientDisposed`。
-- **恢复和投影。** 首页冷启动由 `BridgeBootstrapSnapshot` 同步提供；后续扫描（SPOC、希冀、评教、20 周课表）由 Core `Repository` 自驱并通过 `BridgeEvent::ResourceUpdated` 推送。独立日程、业务缓存和网络会话各自拥有生命周期，见[日程合同](agenda.md)和[缓存合同](offline-cache-and-recovery.md)。
+- **首页投影与扫描。** 冷启动和在线首页共用 `BridgeAgendaEntry`。冷启动在一次 SQLite 读事务中加载七类来源，再应用同账号日程覆盖并复查账号代次。缓存签到只显示状态。投影同时携带原始观测时间、完整度和本地日程覆盖错误。已有日程库读取失败时，首帧暂不展示可能已隐藏的事项。SPOC 扫描返回本次完整度与当前持久化学期。课表导入通过 `ScheduleImportProgress` 推送已读周数与总周数，调用成功表示完整学期已保存。
+- **读取观测。** 阳光打卡保留同周期内未观测字段的已知次数，明确的 0 优先。研讨室、座位预约和博雅分页携带完整度，冷读评教保留失败范围。本科成绩携带完整度，基线按账号、学段和学期隔离，旧基线仍可读取。
 
 <a id="6-写-intent"></a>
 

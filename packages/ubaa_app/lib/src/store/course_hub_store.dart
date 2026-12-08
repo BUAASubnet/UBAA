@@ -25,15 +25,6 @@ extension CourseHubResourceStore on ResourceStore {
 
   void setCourseHubVisible(bool visible) => courseHubState.visible = visible;
 
-  void setAccountScope(AccountScope scope) {
-    if (isDisposed) return;
-    final changed = accountScopeSnapshot.academic != scope.academic;
-    accountScopeSnapshot = scope;
-    if (changed) {
-      rebuildCourseHubSnapshot();
-    }
-  }
-
   Future<void> refreshCourseHubLocalTodos(AgendaService? agendaService) async {
     if (isDisposed || agendaService == null) {
       courseHubState.localTodos = const <AgendaEntry>[];

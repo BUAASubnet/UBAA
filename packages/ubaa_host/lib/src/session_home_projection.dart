@@ -17,6 +17,9 @@ final class SessionHomeProjection {
     _init(features);
   }
 
+  final _dateRevision = ValueNotifier<int>(0);
+  Timer? _midnight;
+  String? _visibleDate;
   bool _visible = false;
   bool _cacheCleared = false;
   final AppSession _session;
@@ -28,6 +31,7 @@ final class SessionHomeProjection {
 
   void _init(List<Listenable> features) {
     final deps = <Listenable>[
+      _dateRevision,
       _store.scheduleToday,
       _store.scheduleWeeks,
       _store.homeTodos,
@@ -63,10 +67,7 @@ final class SessionHomeProjection {
       rawNow.minute,
     );
     final today = homeDateKey(homeCampusTime(rawNow));
-    final scheduleSnap = slotToFeatureSnapshot(
-      FeatureId.schedule,
-      _store.scheduleToday.value,
-    );
+    final scheduleSnap = _todaySnapshot(today);
     final scope = _session.accountScope.value;
     final allowYgdk = featureAudience(FeatureId.ygdk).matches(scope);
     final allowBykc = featureAudience(FeatureId.bykc).matches(scope);
@@ -112,7 +113,7 @@ final class SessionHomeProjection {
       _store.exams.value,
       _store.scheduleWeeks.value,
     ];
-    final slots = [...todoSources, _store.scheduleToday.value, todosSlot];
+    final slots = [...todoSources, todosSlot];
     final busy = slots.any((slot) => slot.isBusy);
     final weeks = _store.scheduleWeeks.value;
     final projectionFailure =
@@ -123,13 +124,6 @@ final class SessionHomeProjection {
       HomeTodosReadiness.settled || HomeTodosReadiness.failed => !busy,
       HomeTodosReadiness.waiting => false,
     };
-    DateTime? latest;
-    for (final slot in slots) {
-      final t = slot.updatedAt;
-      if (t != null && (latest == null || t.isAfter(latest))) {
-        latest = t;
-      }
-    }
     return HomeState(
       now: now,
       sources: rawSources,
@@ -139,13 +133,25 @@ final class SessionHomeProjection {
       projected: projected,
       hasCachedTodos: readiness == HomeTodosReadiness.cached,
       projectionFailure: projectionFailure ?? _sourceFailure(todoSources),
-      busy: busy,
+      busy: busy || _store.scheduleToday.value.isBusy,
       offline: _session.offline.value,
       refining: slots.any(
         (s) => s.activity == SyncActivity.silentRevalidating && s.hasData,
       ),
-      updatedAt: latest,
+      updatedAt: todosSlot.updatedAt ?? scheduleSnap.updatedAt,
     );
+  }
+
+  FeatureSnapshot _todaySnapshot(String today) {
+    final slot = _store.scheduleToday.value;
+    final scopeDate = slot.data?.evidence?.scopeDate;
+    if (slot.hasData && scopeDate != null && scopeDate != today) {
+      return slotToFeatureSnapshot(
+        FeatureId.schedule,
+        SlotState<FeatureResult>(activity: slot.activity, issue: slot.issue),
+      );
+    }
+    return slotToFeatureSnapshot(FeatureId.schedule, slot);
   }
 
   UiError? _sourceFailure(List<SlotState<FeatureResult>> sources) {
@@ -214,18 +220,58 @@ final class SessionHomeProjection {
 
   void onVisibilityChanged(bool visible) {
     _visible = visible;
-    if (!visible || !_cacheCleared) return;
-    _cacheCleared = false;
-    unawaited(refresh());
+    _store.setHomeVisible(visible);
+    _midnight?.cancel();
+    if (!visible) return;
+    if (_cacheCleared) {
+      _cacheCleared = false;
+      unawaited(refresh());
+      _scheduleMidnight();
+    } else {
+      onForegroundResumed();
+    }
+  }
+
+  void onForegroundResumed() {
+    if (!_visible) return;
+    final today = homeDateKey(homeCampusTime(_now()));
+    final state = _store.scheduleToday.value;
+    final dayChanged = _visibleDate != null && _visibleDate != today;
+    _visibleDate = today;
+    _dateRevision.value++;
+    final scopeDate = state.data?.evidence?.scopeDate;
+    if (!_session.offline.value &&
+        (dayChanged ||
+            (state.hasData && scopeDate != null && scopeDate != today))) {
+      unawaited(
+        _store.refreshCoreSlot(
+          CoreSlotId.scheduleToday,
+          userInitiated: false,
+          forceRefresh: true,
+          supersedeInFlight: true,
+        ),
+      );
+    }
+    _scheduleMidnight();
+  }
+
+  void _scheduleMidnight() {
+    _midnight?.cancel();
+    final now = _now().toUtc().add(const Duration(hours: 8));
+    final midnight = DateTime.utc(now.year, now.month, now.day + 1);
+    _midnight = Timer(midnight.difference(now), onForegroundResumed);
   }
 
   void resetVisibility() {
-    _visible = false;
+    onVisibilityChanged(false);
+    _visibleDate = null;
     _cacheCleared = false;
   }
 
   void dispose() {
+    resetVisibility();
     homeState.dispose();
+    _dateRevision.dispose();
     homeActivity.dispose();
   }
 }

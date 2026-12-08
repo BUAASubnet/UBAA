@@ -134,6 +134,7 @@ fn map_grade(v: domain::Grade) -> BridgeGrade {
 }
 pub(crate) fn map_grade_data(v: domain::GradeData) -> BridgeGradeData {
     BridgeGradeData {
+        complete: true,
         statistics: v.statistics.map(super::graduate::stats),
         term_code: v.term_code,
         grades: v.grades.into_iter().map(map_grade).collect(),
@@ -349,6 +350,7 @@ pub(crate) fn map_bykc_profile(v: domain::BykcUserProfile) -> BridgeBykcUserProf
 }
 pub(crate) fn map_bykc_course_page(v: domain::BykcCoursePage) -> BridgeBykcCoursePage {
     BridgeBykcCoursePage {
+        complete: v.complete,
         content: v.content.into_iter().map(map_bykc_course).collect(),
         total_elements: v.total_elements,
         total_pages: v.total_pages,
@@ -370,6 +372,7 @@ pub(super) fn map_bykc_catalog_item(
 }
 pub(crate) fn map_bykc_catalog(v: domain::BykcCourseCatalogPage) -> BridgeBykcCourseCatalogPage {
     BridgeBykcCourseCatalogPage {
+        complete: v.complete,
         content: v.content.into_iter().map(map_bykc_catalog_item).collect(),
         total_elements: v.total_elements,
         total_pages: v.total_pages,
@@ -590,6 +593,7 @@ fn map_libbook_booking(v: domain::LibBookBooking) -> BridgeLibBookBooking {
 }
 pub(crate) fn map_libbook_bookings(v: domain::LibBookBookingsPage) -> BridgeLibBookBookingsPage {
     BridgeLibBookBookingsPage {
+        complete: v.complete,
         bookings: v.bookings.into_iter().map(map_libbook_booking).collect(),
         page: v.page,
         limit: v.limit,
@@ -618,6 +622,8 @@ pub(crate) fn map_ygdk_overview(v: domain::YgdkOverview) -> BridgeYgdkOverview {
         *item_id_counts.entry(item.item_id).or_default() += 1;
     }
     BridgeYgdkOverview {
+        complete: v.complete,
+        retained_counts: v.retained_counts,
         summary: map_ygdk_summary(v.summary),
         classify_id,
         classify_name: v.classify_name,

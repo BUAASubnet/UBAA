@@ -8,7 +8,7 @@ import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_ui/ubaa_ui.dart';
 
 void main() {
-  testWidgets('强更门控每个版本只自动提示一次，解除后可再次提示', (tester) async {
+  testWidgets('强更按门控激活去重，补元数据不重弹，门控解除后重置', (tester) async {
     final nav = GlobalKey<NavigatorState>();
     final popups = HostAppServicePopups(
       preferences: MemoryPreferenceValues(),
@@ -21,7 +21,7 @@ void main() {
     await tester.pumpWidget(
       MaterialApp(navigatorKey: nav, home: const Scaffold()),
     );
-    AppServiceView view(bool active, String version) => AppServiceView(
+    AppServiceView view(AppUpdateView? update) => AppServiceView(
       available: true,
       telemetryAllowed: false,
       consent: AppServiceConsent.agreed,
@@ -30,28 +30,38 @@ void main() {
       telemetryEnabled: false,
       canErase: false,
       erase: AppServiceEraseStatus.idle,
-      update: AppUpdateView(
-        status: active
-            ? AppUpdateStatus.updateRequired
-            : AppUpdateStatus.upToDate,
-        latestVersion: version,
-        gateActive: active,
-        availableDismissed: false,
-      ),
+      update: update,
+    );
+    AppUpdateView gate(String? min, String? latest) => AppUpdateView(
+      status: latest == null
+          ? AppUpdateStatus.unknown
+          : AppUpdateStatus.updateRequired,
+      minSupportedVersion: min,
+      latestVersion: latest,
+      gateActive: true,
+      availableDismissed: false,
     );
     final dialog = find.byKey(const ValueKey('update-required-dialog'));
-    for (final version in ['2.9.0', '2.9.1', '2.9.1']) {
-      popups.applyView(view(true, version));
+    Future<void> dismiss() async {
       await tester.pumpAndSettle();
       expect(dialog, findsOneWidget);
       await tester.tap(find.text('返回'));
       await tester.pumpAndSettle();
-      popups.applyView(view(true, version));
+    }
+
+    await popups.showUpdateRequiredPrompt();
+    await dismiss();
+    for (final latest in ['2.9.0', '2.9.1', null]) {
+      popups.applyView(view(gate('2.8.0', latest)));
       await popups.showUpdateRequiredPrompt();
       await tester.pumpAndSettle();
       expect(dialog, findsNothing);
-      if (version == '2.9.1') popups.applyView(view(false, version));
     }
+    popups.applyView(view(gate('2.9.0', '2.9.1')));
+    await dismiss();
+    popups.applyView(view(null));
+    popups.applyView(view(gate('2.9.0', '2.9.1')));
+    await dismiss();
   });
 
   testWidgets('HostAppServicePopups 正确暴露设置开关、更新横幅并弹出新版本更新对话框', (tester) async {

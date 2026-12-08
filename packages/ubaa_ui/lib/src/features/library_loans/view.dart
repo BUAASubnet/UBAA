@@ -33,6 +33,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
   int _loadRevision = 0;
   int _readerRevision = 0;
   String? _renewing;
+  bool _needsRenewalReadback = false;
 
   @override
   void initState() {
@@ -46,6 +47,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
     if (oldWidget.read != widget.read) {
       _readerRevision++;
       _loans = null;
+      _needsRenewalReadback = false;
       _error = null;
       _renewing = null;
       unawaited(_load());
@@ -61,10 +63,12 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
       });
     }
     try {
-      final loans = await widget.read(forceRefresh: forceRefresh);
+      final fresh = forceRefresh || _needsRenewalReadback;
+      final loans = await widget.read(forceRefresh: fresh);
       if (!mounted || revision != _loadRevision) return false;
       setState(() {
         _loans = loans;
+        if (fresh) _needsRenewalReadback = false;
         _error = null;
         _loading = false;
       });
@@ -89,24 +93,27 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
 
   Future<void> _renew(LibraryLoan loan) async {
     final renew = widget.renew;
-    if (renew == null || _renewing != null) return;
+    if (renew == null || _renewing != null || _needsRenewalReadback) return;
     final readerRevision = _readerRevision;
     setState(() => _renewing = loan.id);
-    ActionResult? result;
+    bool current() => mounted && readerRevision == _readerRevision;
     try {
-      result = await renew(LibraryLoanRenewRequest.fromLoan(loan));
+      final result = await renew(LibraryLoanRenewRequest.fromLoan(loan));
+      if (!current() || result == null) return;
+      UbaaFeedback.showActionResult(context, result);
+      if (result.success) await _readBackRenewal();
+    } on UiError catch (error) {
+      if (!current()) return;
+      UbaaFeedback.showWarning(context, error.message, error);
+      if (error.code == UbaaErrorCode.outcomeUnknown) await _readBackRenewal();
     } finally {
-      if (mounted && readerRevision == _readerRevision) {
-        setState(() => _renewing = null);
-      }
+      if (current()) setState(() => _renewing = null);
     }
-    if (!mounted || readerRevision != _readerRevision || result == null) {
-      return;
-    }
-    UbaaFeedback.showActionResult(context, result);
-    if (result.success) {
-      await _refresh();
-    }
+  }
+
+  Future<void> _readBackRenewal() async {
+    setState(() => _needsRenewalReadback = true);
+    await _refresh();
   }
 
   List<Widget> _headerItems(List<LibraryLoan>? loans, UiError? error) => [
@@ -178,6 +185,8 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
                     renewEnabled:
                         widget.renew != null &&
                         _renewing == null &&
+                        !_needsRenewalReadback &&
+                        _error == null &&
                         (loan.canRenewTimes ?? 0) > 0,
                     onRenew: () => _renew(loan),
                   );

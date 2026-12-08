@@ -543,3 +543,22 @@ async fn 评教结果未知和网络中断保留批次及实际错误码() {
         }
     }
 }
+
+
+#[tokio::test]
+async fn 部分待评结果保留成功课程及失败范围_提交仍拒绝() {
+    let mut backend = EvaluationBackend {
+        courses: vec![pending_course("one", ActionEligibility::Allowed, Some(target("one", None)))],
+        failed_scopes: vec!["task:synthetic".into()],
+        ..Default::default()
+    };
+    let cli = Cli::try_parse_from(["ubaa-cli", "--json", "evaluation", "pending"]).unwrap();
+    let (exit, output, stderr) = run_json(cli, &mut backend).await;
+    assert_eq!(exit, 0);
+    assert_cli_schema(&output);
+    assert_eq!(output["data"].as_array().unwrap().len(), 1);
+    assert!(String::from_utf8_lossy(&stderr).contains("task:synthetic"));
+    let (exit, _, _) = run_json(submit_pending_cli(), &mut backend).await;
+    assert_ne!(exit, 0);
+    assert_eq!(backend.submit_calls, 0);
+}

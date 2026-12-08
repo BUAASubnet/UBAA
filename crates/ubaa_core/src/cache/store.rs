@@ -83,6 +83,17 @@ pub(crate) struct ReadBatch<'a> {
 }
 
 impl ReadBatch<'_> {
+    pub(crate) fn read_projected(
+        &mut self,
+        scope: &CacheScope,
+        now: i64,
+    ) -> CacheResult<Option<CacheRecord>> {
+        let Some(index) = self.read(scope, now)? else {
+            return Ok(None);
+        };
+        shared_read::project_shared_record(index, now, |scope| self.read(scope, now))
+    }
+
     pub(crate) fn read(
         &mut self,
         scope: &CacheScope,

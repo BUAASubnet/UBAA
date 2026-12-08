@@ -82,7 +82,7 @@ void main() {
     expect(weeks.details.single.title, '合成第3周');
     client.onFetchCoreSlot = (id, _, _) async {
       if (id == CoreSlotId.importedSchedule) {
-        throw const BackendException(UbaaErrorCode.networkError);
+        throw const BackendException(UbaaErrorCode.internalError);
       }
       return client.remoteCoreData[id];
     };
@@ -96,7 +96,37 @@ void main() {
     final failedShell = tester.widget<UbaaMainShell>(
       find.byType(UbaaMainShell),
     );
-    await failedShell.details.scheduleAccess.onSave!('selected');
+    final progressPause = AsyncPause();
+    client.corePauseFor = (id) =>
+        id == CoreSlotId.importedSchedule ? progressPause : null;
+    final saving = failedShell.details.scheduleAccess.onSave!('selected');
+    await progressPause.reached;
+    client.emitEvent(
+      const ScheduleImportProgressEvent(
+        term: 'other',
+        completedWeeks: 9,
+        totalWeeks: 9,
+      ),
+    );
+    client.emitEvent(
+      const ScheduleImportProgressEvent(
+        term: 'selected',
+        completedWeeks: 3,
+        totalWeeks: 12,
+      ),
+    );
+    await tester.pump();
+    final importingShell = tester.widget<UbaaMainShell>(
+      find.byType(UbaaMainShell),
+    );
+    final progress =
+        importingShell.details.scheduleAccess.imports['selected']?.progress;
+    expect(progress?.completedWeeks, 3);
+    expect(progress?.totalWeeks, 12);
+    expect(progress?.finished, isFalse);
+    progressPause.release();
+    await saving;
+    client.corePauseFor = null;
     await tester.pumpAndSettle();
     expect(find.text('课表刷新失败，请重试'), findsNothing);
     final savedShell = tester.widget<UbaaMainShell>(find.byType(UbaaMainShell));

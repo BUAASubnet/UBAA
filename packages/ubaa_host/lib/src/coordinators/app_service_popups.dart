@@ -50,7 +50,8 @@ final class HostAppServicePopups {
   bool _popupOpen = false;
   bool _updatePromptOpen = false;
   bool _updateRequiredReported = false;
-  (String?, String?)? _shownRequiredVersion;
+  bool _requiredPromptShown = false;
+  String? _requiredMinimumVersion;
   String? _snoozedUpdateVersion;
   DateTime? _updateReminderAt;
   Timer? _updateReminderTimer;
@@ -62,9 +63,20 @@ final class HostAppServicePopups {
   void _setView(AppServiceView next) {
     if (_isDisposed()) return;
     _viewEpoch++;
-    if (_view.update?.gateActive == true && next.update?.gateActive == false) {
-      _shownRequiredVersion = null;
+    if (_view.update?.gateActive == true && next.update?.gateActive != true) {
+      _requiredMinimumVersion = null;
+      _requiredPromptShown = false;
       _updateRequiredReported = false;
+    }
+    final minimum = next.update?.minSupportedVersion;
+    if (next.update?.gateActive == true &&
+        minimum != null &&
+        minimum.isNotEmpty) {
+      if (_requiredMinimumVersion != null &&
+          _requiredMinimumVersion != minimum) {
+        _requiredPromptShown = false;
+      }
+      _requiredMinimumVersion = minimum;
     }
     _view = next;
     _onChanged?.call();
@@ -220,10 +232,9 @@ final class HostAppServicePopups {
         return;
       final update = _view.update;
       if (!_updateRequiredReported && update?.gateActive != true) return;
-      final version = (update?.minSupportedVersion, update?.latestVersion);
       _updateRequiredReported = false;
-      if (_shownRequiredVersion == version) return;
-      _shownRequiredVersion = version;
+      if (_requiredPromptShown) return;
+      _requiredPromptShown = true;
       final url = update?.url;
       if (await uiShowUpdateRequired(context, canUpdate: url != null) &&
           url != null)
@@ -283,8 +294,7 @@ final class HostAppServicePopups {
     }
     final update = _view.update;
     if (_updateRequiredReported || update?.gateActive == true) {
-      final version = (update?.minSupportedVersion, update?.latestVersion);
-      if (_shownRequiredVersion != version) {
+      if (!_requiredPromptShown) {
         _updatePromptOpen = true;
         WidgetsBinding.instance.addPostFrameCallback(
           (_) => unawaited(_presentRequiredUpdate()),

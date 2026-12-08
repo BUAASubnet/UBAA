@@ -22,7 +22,7 @@ use crate::events::CoreEventBus;
 use crate::facade::SharedAccountGuard;
 
 pub(crate) use backing::{BackingMode, MemoryOnlyStore, MemoryReadGeneration, MemoryResourceKey};
-pub use bootstrap::{BootstrapSnapshot, CachedTodaySchedule, HomeTodoPreviewItem};
+pub use bootstrap::{BootstrapSnapshot, CachedTodaySchedule, CachedWeekSchedule};
 pub(crate) use singleflight::{QuerySingleflight, SingleflightKey};
 
 /// `Repository` 为无 `&mut self` 的共享仓储入口，安全支持并发读与写后精确失效。

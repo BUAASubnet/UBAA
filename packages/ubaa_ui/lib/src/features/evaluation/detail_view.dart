@@ -69,6 +69,9 @@ class _EvaluationDetailViewState extends FeatureDetailViewState {
     writesEnabled:
         (widget.snapshot.status != FeatureLoadStatus.loading ||
             _page.paging.loading) &&
+        widget.snapshot.status != FeatureLoadStatus.stale &&
+        widget.snapshot.evidence?.complete != false &&
+        widget.snapshot.evidence?.origin != DataOrigin.persisted &&
         !widget.writeBusy,
     onSubmit: _page.onSubmit,
   );

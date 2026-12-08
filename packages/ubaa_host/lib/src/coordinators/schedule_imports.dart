@@ -4,13 +4,16 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 /// 将导入槽和显式导入结果按学期投影给课表页。
 final class HostScheduleImports {
-  HostScheduleImports(this._session);
+  HostScheduleImports(this._session) {
+    _session.scheduleImportProgress.addListener(_updateProgress);
+  }
 
   final AppSession _session;
   final _revision = ValueNotifier<int>(0);
   final _imports = <String, ScheduleImportState>{};
   String? _owner;
   String? _runningTerm;
+  int _generation = 0;
   bool _disposed = false;
 
   ResourceStore get _store => _session.store;
@@ -31,6 +34,7 @@ final class HostScheduleImports {
     if (_owner != _session.localAccountId) {
       _owner = _session.localAccountId;
       _imports.clear();
+      _generation++;
       _runningTerm = null;
     }
     final term = _store.activeTermCode;
@@ -47,14 +51,17 @@ final class HostScheduleImports {
     _imports.addAll(_project());
     if (_runningTerm case final previous?) cancel(previous);
     final owner = _session.localAccountId;
-    final running = ScheduleImportState(status: ScheduleImportStatus.running);
+    final generation = ++_generation;
+    _session.clearScheduleImportProgress();
     _runningTerm = term;
-    _imports[term] = running;
+    _imports[term] = const ScheduleImportState(
+      status: ScheduleImportStatus.running,
+    );
     _revision.value++;
     bool isCurrent() =>
         !_disposed &&
         _session.localAccountId == owner &&
-        identical(_imports[term], running);
+        generation == _generation;
     void finish(ScheduleImportState result) {
       if (!isCurrent()) return;
       _imports[term] = result;
@@ -94,8 +101,22 @@ final class HostScheduleImports {
     }
   }
 
+  void _updateProgress() {
+    final progress = _session.scheduleImportProgress.value;
+    if (progress == null ||
+        progress.term != _runningTerm ||
+        _owner != _session.localAccountId)
+      return;
+    _imports[progress.term] = ScheduleImportState(
+      status: ScheduleImportStatus.running,
+      progress: progress,
+    );
+    _revision.value++;
+  }
+
   void cancel(String term) {
     if (_runningTerm != term) return;
+    _generation++;
     _runningTerm = null;
     _imports[term] = const ScheduleImportState(
       status: ScheduleImportStatus.cancelled,
@@ -106,6 +127,7 @@ final class HostScheduleImports {
 
   void dispose() {
     _disposed = true;
+    _session.scheduleImportProgress.removeListener(_updateProgress);
     state.dispose();
     _revision.dispose();
   }

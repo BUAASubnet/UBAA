@@ -3,6 +3,7 @@ import 'package:ubaa_bindings/ubaa_bindings.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
 
 import '../bridge/bridge_adapter.dart';
+import '../bridge/bridge_exceptions.dart';
 import '../controller/error_mapper.dart';
 
 /// 交互式图片验证码登录状态机（仅存于内存，取消或完成时释放像素帧）。
@@ -34,6 +35,52 @@ final class InteractiveLoginFlow {
     _input = input;
     _inPlace = inPlace;
     _triggerStartupRevalidation = triggerStartupRevalidation;
+  }
+
+  Future<BridgeLoginOutcome?> startInPlace({
+    required BridgeSessionClient client,
+    required LoginInput input,
+    required bool Function() isCurrent,
+  }) async {
+    if (client is! InteractiveLoginSessionClient) {
+      return client.login(input.username, input.password);
+    }
+    final interactive = client as InteractiveLoginSessionClient;
+    _client = interactive;
+    var awaitingCaptcha = false;
+    try {
+      final attempt = await interactive.startInteractiveLogin(
+        input.username,
+        input.password,
+      );
+      if (!isCurrent()) {
+        attempt.verification.releaseFrames();
+        return null;
+      }
+      if (attempt.needsCaptcha) {
+        awaitingCaptcha = true;
+        attachPending(
+          client: interactive,
+          attempt: attempt,
+          input: input,
+          inPlace: true,
+          triggerStartupRevalidation: false,
+        );
+        return null;
+      }
+      _attempt = attempt;
+      if (attempt.isReady)
+        return await interactive.completeInteractiveLogin(attempt);
+      final error = attempt.verification.routes
+          .map((route) => route.error)
+          .whereType<UiError>()
+          .firstOrNull;
+      throw BackendException.fromUi(
+        error ?? UbaaErrorMapper.fromCode(UbaaErrorCode.authenticationRequired),
+      );
+    } finally {
+      if (isCurrent() && !awaitingCaptcha) clear(cancelRemote: false);
+    }
   }
 
   void setAnswer(ConnectionMode route, String answer) {
@@ -113,7 +160,7 @@ final class InteractiveLoginFlow {
       password: input.password,
       answers: answers,
     );
-    if (_disposed) {
+    if (_disposed || !identical(_attempt, attempt)) {
       next.verification.releaseFrames();
       return (outcome: null, next: null);
     }
@@ -122,9 +169,16 @@ final class InteractiveLoginFlow {
       return (outcome: null, next: next);
     }
     if (next.isReady) {
-      final outcome = await client.completeInteractiveLogin(next);
-      clear(cancelRemote: false);
-      return (outcome: outcome, next: null);
+      _attempt = next;
+      try {
+        final outcome = await client.completeInteractiveLogin(next);
+        return (
+          outcome: identical(_attempt, next) ? outcome : null,
+          next: null,
+        );
+      } finally {
+        if (identical(_attempt, next)) clear(cancelRemote: false);
+      }
     }
     clear(cancelRemote: false);
     return (outcome: null, next: next);

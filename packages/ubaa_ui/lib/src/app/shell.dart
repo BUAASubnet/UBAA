@@ -286,6 +286,8 @@ class _UbaaMainShellState extends WidgetNavigationState {
     _widgetAgendaDate = null;
     final wasVisible = _hubVisible;
     final previousFeature = _openedFeature;
+    final meWasVisible = _onMeTab;
+    final loansWereVisible = _utilityPage == '当前借阅';
     _updateShell(change);
     if (previousFeature != _openedFeature) {
       if (previousFeature != null)
@@ -293,6 +295,11 @@ class _UbaaMainShellState extends WidgetNavigationState {
       if (_openedFeature case final feature?)
         widget.reads.onFeatureEnter?.call(feature);
     }
+    if (meWasVisible != _onMeTab)
+      widget.campus.onVisibilityChanged?.call(_onMeTab);
+    final loansVisible = _utilityPage == '当前借阅';
+    if (loansWereVisible != loansVisible)
+      widget.loans.onVisibilityChanged?.call(loansVisible);
     if (wasVisible != _hubVisible) {
       (_hubVisible ? _onEnterCourseHub : widget.hub.onLeaveCourseHub)?.call();
     }
@@ -321,7 +328,10 @@ class _UbaaMainShellState extends WidgetNavigationState {
     unawaited(_loadReminderSettings());
     unawaited(_loadBykcFilters());
     unawaited(_loadRecentFeatures());
-    if (_onMeTab) _afterCampusFrame(_ensureCampusAccountLoaded);
+    if (_onMeTab) {
+      widget.campus.onVisibilityChanged?.call(true);
+      _afterCampusFrame(_ensureCampusAccountLoaded);
+    }
   }
 
   @override
@@ -438,6 +448,10 @@ class _UbaaMainShellState extends WidgetNavigationState {
   @override
   void dispose() {
     if (_hubVisible) widget.hub.onLeaveCourseHub?.call();
+    if (_onMeTab) widget.campus.onVisibilityChanged?.call(false);
+    if (_utilityPage == '当前借阅') widget.loans.onVisibilityChanged?.call(false);
+    if (_openedFeature case final feature?)
+      widget.reads.onFeatureExit?.call(feature);
     _ygdkSchedule.dispose();
     _campusLoader.dispose();
     _bhpanModalScope.value++;

@@ -174,6 +174,17 @@ pub trait RoutedCliBackend {
         _include_expired: bool,
     ) -> RoutedResult<Vec<JudgeAssignmentSummary>>;
     /// 通过 Core 路由查询安全的希冀解析诊断。
+    async fn judge_assignments_observed(
+        &mut self,
+        include_expired: bool,
+    ) -> RoutedResult<(Vec<JudgeAssignmentSummary>, Option<Vec<String>>)> {
+        self.judge_assignments(include_expired)
+            .await
+            .map(|routed| ubaa_core::facade::Routed {
+                data: (routed.data, None),
+                resolution: routed.resolution,
+            })
+    }
     async fn judge_assignments_diagnostics(
         &mut self,
         _include_expired: bool,

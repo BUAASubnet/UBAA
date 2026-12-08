@@ -6,7 +6,6 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 import '../../controller/error_mapper.dart' show UbaaErrorMapper;
 import '../bhpan/projection.dart';
 import '../bridge_exceptions.dart';
-import '../live_bridge_writes.dart';
 import '../support/mapping.dart' show bridgeMapError;
 
 /// 北航云盘 Bridge 服务直连适配器（v105 直接 `bhpanWrite` / `bhpanUpload`）。
@@ -194,6 +193,39 @@ BhpanCapability _cap(BridgeBhpanCapability v) => switch (v) {
   BridgeBhpanCapability.unverified => BhpanCapability.unverified,
   BridgeBhpanCapability.unavailable => BhpanCapability.unavailable,
 };
+
+BridgeBhpanWrite mapBhpanWrite(BhpanMutation request) => BridgeBhpanWrite(
+  kind: switch (request.kind) {
+    BhpanMutationKind.createFolder => BridgeBhpanMutationKind.createFolder,
+    BhpanMutationKind.rename => BridgeBhpanMutationKind.rename,
+    BhpanMutationKind.move => BridgeBhpanMutationKind.move,
+    BhpanMutationKind.copy => BridgeBhpanMutationKind.copy,
+    BhpanMutationKind.recycle => BridgeBhpanMutationKind.recycle,
+    BhpanMutationKind.restore => BridgeBhpanMutationKind.restore,
+    BhpanMutationKind.deleteForever => BridgeBhpanMutationKind.deleteForever,
+    BhpanMutationKind.createShare => BridgeBhpanMutationKind.createShare,
+    BhpanMutationKind.updateShare => BridgeBhpanMutationKind.updateShare,
+    BhpanMutationKind.cancelShare => BridgeBhpanMutationKind.cancelShare,
+    BhpanMutationKind.uploadFast || BhpanMutationKind.upload =>
+      throw const BackendException(UbaaErrorCode.invalidInput),
+  },
+  target: request.target,
+  name: request.name,
+  destination: request.destination,
+  settings: request.settings == null
+      ? null
+      : BridgeBhpanShareSettings(
+          title: request.settings!.title,
+          expiresAt: request.settings!.expiresAt,
+          password: request.settings!.password,
+          keepPassword: request.settings!.keepPassword,
+          limitedTimes: request.settings!.limitedTimes,
+          permissions: [
+            for (final p in request.settings!.permissions)
+              BridgeBhpanPermission.values[p.index],
+          ],
+        ),
+);
 
 BhpanReceipt _mapReceipt(BridgeBhpanReceipt receipt) => BhpanReceipt(
   item: receipt.item == null ? null : bhpanItem(receipt.item!),

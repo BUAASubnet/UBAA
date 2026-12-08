@@ -53,6 +53,7 @@ fn seed_user_state_entries(seed_repo: &mut OfflineRepository) {
         (
             CacheQuery::GradeScoreBaseline {
                 term: "2024-2025-1".into(),
+                degree: None,
             },
             CachePayload::GradeScoreBaseline(CachedGradeScoreBaseline {
                 term_code: "2024-2025-1".into(),
@@ -68,6 +69,7 @@ fn seed_user_state_entries(seed_repo: &mut OfflineRepository) {
         (
             CacheQuery::GradeScoreBaseline {
                 term: "2025-2026-1".into(),
+                degree: None,
             },
             CachePayload::GradeScoreBaseline(CachedGradeScoreBaseline {
                 term_code: "2025-2026-1".into(),
@@ -218,7 +220,10 @@ fn probe_1a_v8_to_v9_corrupt_ciphertext_and_clear_or_rebuild_preserves_user_stat
             .read(
                 &CacheScope {
                     route: ConnectionMode::Direct,
-                    query: CacheQuery::GradeScoreBaseline { term: term.into() },
+                    query: CacheQuery::GradeScoreBaseline {
+                        term: term.into(),
+                        degree: None,
+                    },
                 },
                 2000,
             )

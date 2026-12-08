@@ -520,7 +520,7 @@ fn home_reopened_submission_keeps_local_intent() {
     ));
 }
 
-fn home_reads(records: &[CacheRecord]) -> Vec<HomeAgendaRead> {
+pub(crate) fn home_reads(records: &[CacheRecord]) -> Vec<HomeAgendaRead> {
     records
         .iter()
         .filter_map(|r| {

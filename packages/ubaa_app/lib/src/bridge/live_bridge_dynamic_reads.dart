@@ -128,15 +128,18 @@ Future<Object?> _fetchDynamicLibbook(
       );
     case LibbookBookingsKey():
       final r = await client.libbookBookings(page: key.page, limit: key.limit);
-      return bridgeProjectLibbookBookings(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
-        bridgeDateOnly(DateTime.now()),
-        FeatureQuery(
-          view: FeatureQueryView.libbookBookings,
-          page: key.page,
-          size: key.limit,
+      return bridgeOnlineRead(
+        bridgeProjectLibbookBookings(
+          r.data,
+          bridgeToConnectionMode(r.route.resolvedRoute),
+          bridgeDateOnly(DateTime.now()),
+          FeatureQuery(
+            view: FeatureQueryView.libbookBookings,
+            page: key.page,
+            size: key.limit,
+          ),
         ),
+        complete: r.data.complete,
       );
     case CgyySitesKey():
     case CgyyDayKey():
@@ -178,11 +181,15 @@ Future<Object?> _fetchDynamicCgyy(
         );
       }
       final r = await client.cgyySites();
-      return bridgeProjectCgyySites(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
-        today,
+      return bridgeOnlineRead(
+        bridgeProjectCgyySites(
+          r.data,
+          bridgeToConnectionMode(r.route.resolvedRoute),
+          today,
+        ),
+        complete: r.complete,
       );
+
     case CgyyDayKey():
       final r = key.hangzhou
           ? await client.hangzhouCgyyDayInfo(siteId: key.siteId, date: key.date)
@@ -209,9 +216,12 @@ Future<Object?> _fetchDynamicCgyy(
         );
       }
       final r = await client.cgyyOrders(page: key.page, size: key.size);
-      return bridgeMapCgyyOrdersResult(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
+      return bridgeOnlineRead(
+        bridgeMapCgyyOrdersResult(
+          r.data,
+          bridgeToConnectionMode(r.route.resolvedRoute),
+        ),
+        complete: r.data.complete,
       );
     case LibbookLibrariesKey():
     case LibbookAreasKey():
@@ -249,11 +259,14 @@ Future<Object?> _fetchDynamicLifeService(
         size: key.size,
         all: key.all,
       );
-      return bridgeProjectBykcCatalog(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
-        requestedPage: key.page,
-        requestedSize: key.size,
+      return bridgeOnlineRead(
+        bridgeProjectBykcCatalog(
+          r.data,
+          bridgeToConnectionMode(r.route.resolvedRoute),
+          requestedPage: key.page,
+          requestedSize: key.size,
+        ),
+        complete: r.data.complete,
       );
     case BykcCourseDetailKey():
       if (key.full) {
@@ -416,17 +429,17 @@ Future<Object?> _fetchDynamicStudy(
         bridgeToConnectionMode(r.route.resolvedRoute),
       );
     case GradesOverviewKey():
-      final r = await client.gradesOverview();
-      return bridgeProjectGradeOverview(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
-      );
+      return bridgeReadGraduateGrades(client);
     case SpocDetailKey():
       final r = await client.spocAssignment(assignmentId: key.assignmentId);
-      return bridgeMapSpocHomeDetail(
-        r.data,
-        bridgeToConnectionMode(r.route.resolvedRoute),
+      return bridgeOnlineRead(
+        bridgeMapSpocHomeDetail(
+          r.data,
+          bridgeToConnectionMode(r.route.resolvedRoute),
+        ),
+        complete: r.complete,
       );
+
     case JudgeSummariesKey():
       final r = await client.scanJudge(
         includeExpired: key.includeExpired,

@@ -555,6 +555,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeBhpanWrite dco_decode_box_autoadd_bridge_bhpan_write(dynamic raw);
 
   @protected
+  BridgeBootstrapWeekSchedule
+  dco_decode_box_autoadd_bridge_bootstrap_week_schedule(dynamic raw);
+
+  @protected
   BridgeBykcCourseAttendanceDisplay
   dco_decode_box_autoadd_bridge_bykc_course_attendance_display(dynamic raw);
 
@@ -743,6 +747,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_box_autoadd_bridge_evaluation_submit_target(dynamic raw);
 
   @protected
+  BridgeGradeBaselineDegree dco_decode_box_autoadd_bridge_grade_baseline_degree(
+    dynamic raw,
+  );
+
+  @protected
   BridgeGradeScoreBaseline dco_decode_box_autoadd_bridge_grade_score_baseline(
     dynamic raw,
   );
@@ -817,6 +826,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeSafeError dco_decode_box_autoadd_bridge_safe_error(dynamic raw);
 
   @protected
+  BridgeScheduleImportProgress
+  dco_decode_box_autoadd_bridge_schedule_import_progress(dynamic raw);
+
+  @protected
   BridgeSchoolAgendaItem dco_decode_box_autoadd_bridge_school_agenda_item(
     dynamic raw,
   );
@@ -863,11 +876,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeWeek dco_decode_box_autoadd_bridge_week(dynamic raw);
-
-  @protected
-  BridgeWeeklySchedule dco_decode_box_autoadd_bridge_weekly_schedule(
-    dynamic raw,
-  );
 
   @protected
   BridgeYgdkSubmitReceipt dco_decode_box_autoadd_bridge_ygdk_submit_receipt(
@@ -1114,6 +1122,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeBootstrapSnapshot dco_decode_bridge_bootstrap_snapshot(dynamic raw);
+
+  @protected
+  BridgeBootstrapWeekSchedule dco_decode_bridge_bootstrap_week_schedule(
+    dynamic raw,
+  );
 
   @protected
   BridgeBykcChosenCourse dco_decode_bridge_bykc_chosen_course(dynamic raw);
@@ -1625,6 +1638,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeGrade dco_decode_bridge_grade(dynamic raw);
 
   @protected
+  BridgeGradeBaselineDegree dco_decode_bridge_grade_baseline_degree(
+    dynamic raw,
+  );
+
+  @protected
   BridgeGradeData dco_decode_bridge_grade_data(dynamic raw);
 
   @protected
@@ -1696,14 +1714,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeHomeSpoc dco_decode_bridge_home_spoc(dynamic raw);
-
-  @protected
-  BridgeHomeTodoPreviewItem dco_decode_bridge_home_todo_preview_item(
-    dynamic raw,
-  );
-
-  @protected
-  BridgeHomeTodoSource dco_decode_bridge_home_todo_source(dynamic raw);
 
   @protected
   BridgeHomeYgdk dco_decode_bridge_home_ygdk(dynamic raw);
@@ -2139,6 +2149,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeScannedSigninQr dco_decode_bridge_scanned_signin_qr(dynamic raw);
 
   @protected
+  BridgeScheduleImportProgress dco_decode_bridge_schedule_import_progress(
+    dynamic raw,
+  );
+
+  @protected
   BridgeSchoolAgendaItem dco_decode_bridge_school_agenda_item(dynamic raw);
 
   @protected
@@ -2513,11 +2528,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<BridgeHomeSpoc> dco_decode_list_bridge_home_spoc(dynamic raw);
 
   @protected
-  List<BridgeHomeTodoPreviewItem> dco_decode_list_bridge_home_todo_preview_item(
-    dynamic raw,
-  );
-
-  @protected
   List<BridgeHomeYgdk> dco_decode_list_bridge_home_ygdk(dynamic raw);
 
   @protected
@@ -2725,6 +2735,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_bridge_bhpan_share_settings(dynamic raw);
 
   @protected
+  BridgeBootstrapWeekSchedule?
+  dco_decode_opt_box_autoadd_bridge_bootstrap_week_schedule(dynamic raw);
+
+  @protected
   BridgeBykcCourseAttendanceDisplay?
   dco_decode_opt_box_autoadd_bridge_bykc_course_attendance_display(dynamic raw);
 
@@ -2903,6 +2917,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   dco_decode_opt_box_autoadd_bridge_evaluation_submit_target(dynamic raw);
 
   @protected
+  BridgeGradeBaselineDegree?
+  dco_decode_opt_box_autoadd_bridge_grade_baseline_degree(dynamic raw);
+
+  @protected
   BridgeGradeScoreBaseline?
   dco_decode_opt_box_autoadd_bridge_grade_score_baseline(dynamic raw);
 
@@ -2940,6 +2958,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeSafeError? dco_decode_opt_box_autoadd_bridge_safe_error(dynamic raw);
 
   @protected
+  BridgeScheduleImportProgress?
+  dco_decode_opt_box_autoadd_bridge_schedule_import_progress(dynamic raw);
+
+  @protected
   BridgeSchoolAgendaItem? dco_decode_opt_box_autoadd_bridge_school_agenda_item(
     dynamic raw,
   );
@@ -2974,11 +2996,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeWeek? dco_decode_opt_box_autoadd_bridge_week(dynamic raw);
-
-  @protected
-  BridgeWeeklySchedule? dco_decode_opt_box_autoadd_bridge_weekly_schedule(
-    dynamic raw,
-  );
 
   @protected
   BridgeYgdkSubmitReceipt?
@@ -3482,6 +3499,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeBootstrapWeekSchedule
+  sse_decode_box_autoadd_bridge_bootstrap_week_schedule(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeBykcCourseAttendanceDisplay
   sse_decode_box_autoadd_bridge_bykc_course_attendance_display(
     SseDeserializer deserializer,
@@ -3730,6 +3753,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeGradeBaselineDegree sse_decode_box_autoadd_bridge_grade_baseline_degree(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeGradeScoreBaseline sse_decode_box_autoadd_bridge_grade_score_baseline(
     SseDeserializer deserializer,
   );
@@ -3826,6 +3854,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeScheduleImportProgress
+  sse_decode_box_autoadd_bridge_schedule_import_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeSchoolAgendaItem sse_decode_box_autoadd_bridge_school_agenda_item(
     SseDeserializer deserializer,
   );
@@ -3878,11 +3912,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeWeek sse_decode_box_autoadd_bridge_week(SseDeserializer deserializer);
-
-  @protected
-  BridgeWeeklySchedule sse_decode_box_autoadd_bridge_weekly_schedule(
-    SseDeserializer deserializer,
-  );
 
   @protected
   BridgeYgdkSubmitReceipt sse_decode_box_autoadd_bridge_ygdk_submit_receipt(
@@ -4229,6 +4258,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeBootstrapSnapshot sse_decode_bridge_bootstrap_snapshot(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  BridgeBootstrapWeekSchedule sse_decode_bridge_bootstrap_week_schedule(
     SseDeserializer deserializer,
   );
 
@@ -4894,6 +4928,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BridgeGrade sse_decode_bridge_grade(SseDeserializer deserializer);
 
   @protected
+  BridgeGradeBaselineDegree sse_decode_bridge_grade_baseline_degree(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeGradeData sse_decode_bridge_grade_data(SseDeserializer deserializer);
 
   @protected
@@ -4989,16 +5028,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeHomeSpoc sse_decode_bridge_home_spoc(SseDeserializer deserializer);
-
-  @protected
-  BridgeHomeTodoPreviewItem sse_decode_bridge_home_todo_preview_item(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeHomeTodoSource sse_decode_bridge_home_todo_source(
-    SseDeserializer deserializer,
-  );
 
   @protected
   BridgeHomeYgdk sse_decode_bridge_home_ygdk(SseDeserializer deserializer);
@@ -5578,6 +5607,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeScheduleImportProgress sse_decode_bridge_schedule_import_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeSchoolAgendaItem sse_decode_bridge_school_agenda_item(
     SseDeserializer deserializer,
   );
@@ -6068,11 +6102,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  List<BridgeHomeTodoPreviewItem> sse_decode_list_bridge_home_todo_preview_item(
-    SseDeserializer deserializer,
-  );
-
-  @protected
   List<BridgeHomeYgdk> sse_decode_list_bridge_home_ygdk(
     SseDeserializer deserializer,
   );
@@ -6336,6 +6365,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeBootstrapWeekSchedule?
+  sse_decode_opt_box_autoadd_bridge_bootstrap_week_schedule(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeBykcCourseAttendanceDisplay?
   sse_decode_opt_box_autoadd_bridge_bykc_course_attendance_display(
     SseDeserializer deserializer,
@@ -6566,6 +6601,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeGradeBaselineDegree?
+  sse_decode_opt_box_autoadd_bridge_grade_baseline_degree(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeGradeScoreBaseline?
   sse_decode_opt_box_autoadd_bridge_grade_score_baseline(
     SseDeserializer deserializer,
@@ -6609,6 +6650,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  BridgeScheduleImportProgress?
+  sse_decode_opt_box_autoadd_bridge_schedule_import_progress(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   BridgeSchoolAgendaItem? sse_decode_opt_box_autoadd_bridge_school_agenda_item(
     SseDeserializer deserializer,
   );
@@ -6647,11 +6694,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BridgeWeek? sse_decode_opt_box_autoadd_bridge_week(
-    SseDeserializer deserializer,
-  );
-
-  @protected
-  BridgeWeeklySchedule? sse_decode_opt_box_autoadd_bridge_weekly_schedule(
     SseDeserializer deserializer,
   );
 
@@ -7239,6 +7281,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_bootstrap_week_schedule(
+    BridgeBootstrapWeekSchedule self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_bykc_course_attendance_display(
     BridgeBykcCourseAttendanceDisplay self,
     SseSerializer serializer,
@@ -7515,6 +7563,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_grade_baseline_degree(
+    BridgeGradeBaselineDegree self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_grade_score_baseline(
     BridgeGradeScoreBaseline self,
     SseSerializer serializer,
@@ -7623,6 +7677,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_box_autoadd_bridge_schedule_import_progress(
+    BridgeScheduleImportProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_bridge_school_agenda_item(
     BridgeSchoolAgendaItem self,
     SseSerializer serializer,
@@ -7685,12 +7745,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_week(
     BridgeWeek self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_box_autoadd_bridge_weekly_schedule(
-    BridgeWeeklySchedule self,
     SseSerializer serializer,
   );
 
@@ -8135,6 +8189,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_bootstrap_snapshot(
     BridgeBootstrapSnapshot self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_bridge_bootstrap_week_schedule(
+    BridgeBootstrapWeekSchedule self,
     SseSerializer serializer,
   );
 
@@ -8943,6 +9003,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bridge_grade(BridgeGrade self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_grade_baseline_degree(
+    BridgeGradeBaselineDegree self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_grade_data(
     BridgeGradeData self,
     SseSerializer serializer,
@@ -9071,18 +9137,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_bridge_home_spoc(
     BridgeHomeSpoc self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_home_todo_preview_item(
-    BridgeHomeTodoPreviewItem self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_bridge_home_todo_source(
-    BridgeHomeTodoSource self,
     SseSerializer serializer,
   );
 
@@ -9801,6 +9855,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_bridge_schedule_import_progress(
+    BridgeScheduleImportProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_bridge_school_agenda_item(
     BridgeSchoolAgendaItem self,
     SseSerializer serializer,
@@ -10401,12 +10461,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
-  void sse_encode_list_bridge_home_todo_preview_item(
-    List<BridgeHomeTodoPreviewItem> self,
-    SseSerializer serializer,
-  );
-
-  @protected
   void sse_encode_list_bridge_home_ygdk(
     List<BridgeHomeYgdk> self,
     SseSerializer serializer,
@@ -10731,6 +10785,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_bootstrap_week_schedule(
+    BridgeBootstrapWeekSchedule? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_bykc_course_attendance_display(
     BridgeBykcCourseAttendanceDisplay? self,
     SseSerializer serializer,
@@ -10977,6 +11037,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_grade_baseline_degree(
+    BridgeGradeBaselineDegree? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_grade_score_baseline(
     BridgeGradeScoreBaseline? self,
     SseSerializer serializer,
@@ -11025,6 +11091,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   );
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_schedule_import_progress(
+    BridgeScheduleImportProgress? self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_school_agenda_item(
     BridgeSchoolAgendaItem? self,
     SseSerializer serializer,
@@ -11069,12 +11141,6 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_week(
     BridgeWeek? self,
-    SseSerializer serializer,
-  );
-
-  @protected
-  void sse_encode_opt_box_autoadd_bridge_weekly_schedule(
-    BridgeWeeklySchedule? self,
     SseSerializer serializer,
   );
 

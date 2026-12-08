@@ -104,8 +104,17 @@ impl UbaaClient {
                 .await
                 .map(|value| value.result);
         }
+        let complete = match &data {
+            BykcReadData::Courses(page) => page.complete,
+            BykcReadData::Catalog(page) => page.complete,
+            BykcReadData::Profile(_)
+            | BykcReadData::FullDetail(_)
+            | BykcReadData::Detail(_)
+            | BykcReadData::Chosen { .. }
+            | BykcReadData::Statistics(_) => true,
+        };
         refresh
-            .finish_async(data, true, BykcReadData::readonly_payload)
+            .finish_async(data, complete, BykcReadData::readonly_payload)
             .await
             .map(|value| value.result)
     }

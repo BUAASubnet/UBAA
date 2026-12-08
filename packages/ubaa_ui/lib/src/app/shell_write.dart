@@ -300,6 +300,11 @@ extension UbaaShellWriteActions on _UbaaMainShellState {
     if (!mounted || generation != _accountGeneration) {
       return null;
     }
+    if (operation == WriteOperation.libraryLoanRenew &&
+        failureDetails is UiError &&
+        failureDetails.code == UbaaErrorCode.outcomeUnknown) {
+      throw failureDetails;
+    }
     if (failure != null) {
       UbaaFeedback.showWarning(context, failure, failureDetails);
     } else if (result != null) {

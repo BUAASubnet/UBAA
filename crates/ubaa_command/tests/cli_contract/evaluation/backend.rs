@@ -27,6 +27,7 @@ enum BatchFixture {
 #[derive(Default)]
 struct EvaluationBackend {
     courses: Vec<EvaluationCourse>,
+    failed_scopes: Vec<String>,
     batch: BatchFixture,
     route: Option<ConnectionMode>,
     read_calls: usize,
@@ -43,7 +44,10 @@ impl RoutedCliBackend for EvaluationBackend {
     async fn evaluation_all(&mut self) -> RoutedResult<EvaluationCoursesResponse> {
         self.read_calls += 1;
         Ok(Routed {
-            data: response(self.courses.clone()),
+            data: EvaluationCoursesResponse {
+                failed_scopes: self.failed_scopes.clone(),
+                ..response(self.courses.clone())
+            },
             resolution: resolution(self.route.unwrap_or(ConnectionMode::Direct)),
         })
     }

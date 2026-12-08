@@ -11,19 +11,19 @@ import '../bridge/bridge_adapter.dart';
 import '../bridge/bridge_exceptions.dart';
 import '../bridge/contract_version.dart';
 import '../bridge/live_bridge_adapter.dart';
-import '../bridge/support/mapping.dart';
-import '../controller/error_mapper.dart';
 import '../store/course_hub_store.dart';
 import '../store/resource_keys.dart';
 import '../store/resource_store.dart';
+import '../store/resource_store_helpers.dart';
 import 'account_lifecycle.dart';
 import 'account_scope_state.dart';
 import 'app_session_helpers.dart';
+import 'app_session_reads.dart';
 import 'app_session_writes.dart';
-import 'interactive_login_flow.dart';
+import 'session_auth_coordinator.dart';
 
 /// 应用顶层会话协调器：持有最小核心信号量与唯一 [ResourceStore]。
-final class AppSession with AppSessionWrites {
+final class AppSession with AppSessionWrites, AppSessionReads {
   AppSession({
     required String configDir,
     BridgeAdapter? bridge,
@@ -71,7 +71,29 @@ final class AppSession with AppSessionWrites {
     AccountScope.initial,
   );
   final ValueNotifier<int> _mutationEpoch = ValueNotifier<int>(0);
-  final InteractiveLoginFlow _interactiveLogin = InteractiveLoginFlow();
+  final _featureMutations = <FeatureId, int>{};
+  final _scheduleImportProgress = ValueNotifier<ScheduleImportProgress?>(null);
+  late final _auth = SessionAuthCoordinator(
+    signals: (
+      phase: _phase,
+      error: _error,
+      needsInteraction: _needsInteraction,
+      user: _user,
+    ),
+    isDisposed: () => _disposed,
+    activeScope: () => _activeScope,
+    requireActiveClient: _requireActiveClient,
+    loginClient: () => _unauthenticatedClient,
+    setLoginClient: (client) => _unauthenticatedClient = client,
+    openClient: _openBridgeClient,
+    setAutoLoginEnabled: (enabled) => _autoLoginEnabled = enabled,
+    teardownActiveScope: _teardownActiveScope,
+    activateOpenedScope: _activateOpenedScope,
+    lifecycle: _lifecycle,
+    localAccountStore: _localAccountStore,
+    appService: _appService,
+    revalidateStaleVisible: _store.revalidateStaleVisible,
+  );
 
   ValueListenable<AppPhase> get phase => _phase;
   ValueListenable<UserSummary?> get user => _user;
@@ -81,7 +103,7 @@ final class AppSession with AppSessionWrites {
   ValueListenable<AccountScope> get accountScope => _accountScope;
   ValueListenable<int> get mutationEpochListenable => _mutationEpoch;
   ValueListenable<LoginVerificationState?> get loginVerification =>
-      _interactiveLogin.verification;
+      _auth.verification;
   ResourceStore get store => _store;
 
   AccountSessionScope? _activeScope;
@@ -93,10 +115,12 @@ final class AppSession with AppSessionWrites {
 
   bool get isDisposed => _disposed;
   int get accountGeneration => _accountGeneration;
-  int get mutationEpoch => _mutationEpoch.value;
-  void _bumpMutationEpoch() {
-    if (!_disposed) _mutationEpoch.value++;
-  }
+  Map<FeatureId, int> get featureMutations =>
+      Map.unmodifiable(_featureMutations);
+  ValueListenable<ScheduleImportProgress?> get scheduleImportProgress =>
+      _scheduleImportProgress;
+
+  void clearScheduleImportProgress() => _scheduleImportProgress.value = null;
 
   String? get localAccountId => _activeScope?.account.id;
   String? get localAccountUsername => _activeScope?.account.username;
@@ -241,27 +265,14 @@ final class AppSession with AppSessionWrites {
       (event) => unawaited(_handleBridgeEvent(scope, event)),
       onError: (Object _) {},
     );
-    _phase.value = AppPhase.home;
-    unawaited(
-      _refreshScopeThenRevalidate(
-        scope,
-        triggerStartupRevalidation: triggerStartupRevalidation,
-      ),
-    );
-  }
-
-  Future<void> _refreshScopeThenRevalidate(
-    AccountSessionScope scope, {
-    required bool triggerStartupRevalidation,
-  }) async {
     await refreshAccountScope();
-    if (_disposed ||
-        scope.isDisposed ||
-        !identical(_activeScope, scope) ||
-        !triggerStartupRevalidation) {
+    if (_disposed || scope.isDisposed || !identical(_activeScope, scope)) {
       return;
     }
-    await _store.revalidateHomeOnStartup();
+    _phase.value = AppPhase.home;
+    if (triggerStartupRevalidation) {
+      unawaited(_store.revalidateHomeOnStartup());
+    }
   }
 
   Future<void> refreshAccountScope() async {
@@ -271,8 +282,8 @@ final class AppSession with AppSessionWrites {
     try {
       final value = await scope.client.accountScope();
       if (_disposed || scope.isDisposed || gen != _accountGeneration) return;
-      _accountScope.value = value;
       _store.setAccountScope(value);
+      _accountScope.value = value;
     } on Object {
       // 账户范围获取失败时保留现有状态。
     }
@@ -291,6 +302,13 @@ final class AppSession with AppSessionWrites {
     } else if (id == CoreSlotId.portalIdentity && data is PortalIdentity) {
       _user.value = _mergeUserSummary(base: _user.value, identity: data);
       unawaited(refreshAccountScope());
+    } else if (!homeAccountScopeResolved(_accountScope.value) &&
+        (id == CoreSlotId.scheduleToday ||
+            id == CoreSlotId.scheduleWeeks ||
+            id == CoreSlotId.scheduleTerms ||
+            id == CoreSlotId.exams ||
+            id == CoreSlotId.grades)) {
+      unawaited(refreshAccountScope());
     }
   }
 
@@ -305,15 +323,15 @@ final class AppSession with AppSessionWrites {
     identity: identity,
   );
 
+  Future<BridgeSessionClient> _openBridgeClient() =>
+      _bridge.open(configDir: _configDir, appService: _appService);
+
   Future<void> _openLoginClient() async {
     if (_disposed) return;
     await _teardownActiveScope();
     if (_disposed) return;
     if (_unauthenticatedClient == null) {
-      final client = await _bridge.open(
-        configDir: _configDir,
-        appService: _appService,
-      );
+      final client = await _openBridgeClient();
       if (_disposed) {
         await client.dispose();
         return;
@@ -332,138 +350,10 @@ final class AppSession with AppSessionWrites {
   Future<void> login(
     LoginInput input, {
     bool triggerStartupRevalidation = true,
-  }) async {
-    if (_disposed) return;
-    _phase.value = AppPhase.loggingIn;
-    _error.value = null;
-    _needsInteraction.value = null;
-    _autoLoginEnabled = input.autoLogin;
-    _interactiveLogin.clear();
-
-    try {
-      await _teardownActiveScope();
-      final client =
-          _unauthenticatedClient ??
-          await _bridge.open(configDir: _configDir, appService: _appService);
-      _unauthenticatedClient = null;
-
-      final BridgeLoginOutcome outcome;
-      try {
-        if (client is InteractiveLoginSessionClient) {
-          final interactive = client as InteractiveLoginSessionClient;
-          final attempt = await interactive.startInteractiveLogin(
-            input.username,
-            input.password,
-          );
-          if (_disposed) {
-            interactive.cancelInteractiveLogin(attempt);
-            await client.dispose();
-            return;
-          }
-          if (attempt.needsCaptcha) {
-            _unauthenticatedClient = client;
-            _interactiveLogin.attachPending(
-              client: interactive,
-              attempt: attempt,
-              input: input,
-              inPlace: false,
-              triggerStartupRevalidation: triggerStartupRevalidation,
-            );
-            _phase.value = AppPhase.login;
-            return;
-          }
-          if (!attempt.isReady) {
-            _unauthenticatedClient = client;
-            _phase.value = AppPhase.login;
-            final uiErr =
-                attempt.verification.routes
-                    .map((r) => r.error)
-                    .whereType<UiError>()
-                    .firstOrNull ??
-                UbaaErrorMapper.fromCode(UbaaErrorCode.authenticationRequired);
-            attempt.verification.releaseFrames();
-            _error.value = uiErr;
-            throw BackendException.fromUi(uiErr);
-          }
-          outcome = await interactive.completeInteractiveLogin(attempt);
-        } else {
-          outcome = await client.login(input.username, input.password);
-        }
-      } on Object {
-        if (!_disposed) _unauthenticatedClient = client;
-        rethrow;
-      }
-      if (_disposed) {
-        await client.dispose();
-        return;
-      }
-      await _finalizeFreshLogin(
-        client: client,
-        input: input,
-        outcome: outcome,
-        triggerStartupRevalidation: triggerStartupRevalidation,
-      );
-    } on Object catch (error) {
-      if (!_disposed && _phase.value == AppPhase.loggingIn) {
-        _error.value = UbaaErrorMapper.fromObject(error);
-        _phase.value = AppPhase.login;
-      }
-      rethrow;
-    }
-  }
-
-  Future<void> _finalizeFreshLogin({
-    required BridgeSessionClient client,
-    required LoginInput input,
-    required BridgeLoginOutcome outcome,
-    required bool triggerStartupRevalidation,
-  }) async {
-    if (outcome.readiness == BridgeLoginReadiness.noneReady) {
-      _unauthenticatedClient = client;
-      _phase.value = AppPhase.login;
-      final uiErr = resolveLoginFailureUiError(outcome);
-      _error.value = uiErr;
-      throw BackendException.fromUi(uiErr);
-    }
-
-    final mappedProfile = outcome.profile == null
-        ? null
-        : bridgeProfileSummary(outcome.profile!, allowSchoolIdIdentity: true);
-    try {
-      await _lifecycle(client).completeLoginAndActivate(input, mappedProfile, (
-        activation,
-      ) async {
-        final (:account, :key, :binding) = activation;
-        await bindSessionSharedAccountAndIbuaa(
-          client: client,
-          binding: binding,
-          username: account.username,
-          cacheKey: _localAccountStore == null ? null : key,
-          appService: _appService,
-        );
-        final snapshot = await client.activateAccount(
-          accountId: account.id,
-          expectedIdentity: account.username,
-          cacheKey: key,
-        );
-        if (_disposed) {
-          await client.dispose();
-          return;
-        }
-        await _activateOpenedScope(
-          account: account,
-          client: client,
-          snapshot: snapshot,
-          triggerStartupRevalidation: triggerStartupRevalidation,
-          initialProfile: mappedProfile,
-          sharedSnapshot: binding?.snapshot,
-        );
-      });
-    } on Object {
-      await client.dispose();
-      rethrow;
-    }
-  }
+  }) => _auth.login(
+    input,
+    triggerStartupRevalidation: triggerStartupRevalidation,
+  );
 
   AccountLifecycle _lifecycle(BridgeSessionClient client) => AccountLifecycle(
     directory: _configDir,
@@ -473,77 +363,19 @@ final class AppSession with AppSessionWrites {
   );
 
   void setLoginCaptchaAnswer(ConnectionMode route, String answer) =>
-      _interactiveLogin.setAnswer(route, answer);
+      _auth.setLoginCaptchaAnswer(route, answer);
 
   Future<void> refreshLoginCaptcha(ConnectionMode route) =>
-      _interactiveLogin.refresh(route);
+      _auth.refreshLoginCaptcha(route);
 
-  void cancelLoginCaptcha() {
-    _interactiveLogin.clear(cancelRemote: true);
-  }
+  void cancelLoginCaptcha() => _auth.cancelLoginCaptcha();
 
-  Future<void> submitLoginCaptcha() async {
-    if (_disposed || !_interactiveLogin.hasPending) return;
-    final inPlace = _interactiveLogin.isInPlace;
-    final input = _interactiveLogin.pendingInput;
-    final scope = _activeScope;
-    final snapshot = scope?.sharedSnapshot;
-    final triggerStartup = _interactiveLogin.triggerStartupRevalidation;
-    if (input == null) return;
-    if (!inPlace) _phase.value = AppPhase.loggingIn;
-    _error.value = null;
-    try {
-      final res = await _interactiveLogin.submit();
-      if (_disposed) return;
-      if (res.next != null && res.next!.needsCaptcha) {
-        if (!inPlace) _phase.value = AppPhase.login;
-        return;
-      }
-      final outcome = res.outcome;
-      if (outcome == null) {
-        final uiErr =
-            res.next?.verification.routes
-                .map((r) => r.error)
-                .whereType<UiError>()
-                .firstOrNull ??
-            UbaaErrorMapper.fromCode(UbaaErrorCode.authenticationRequired);
-        _error.value = uiErr;
-        if (!inPlace) _phase.value = AppPhase.login;
-        throw BackendException.fromUi(uiErr);
-      }
-      if (inPlace) {
-        await _finalizeInPlaceReauth(input: input, outcome: outcome);
-      } else {
-        final client = _unauthenticatedClient;
-        _unauthenticatedClient = null;
-        if (client == null) {
-          _phase.value = AppPhase.login;
-          return;
-        }
-        await _finalizeFreshLogin(
-          client: client,
-          input: input,
-          outcome: outcome,
-          triggerStartupRevalidation: triggerStartup,
-        );
-      }
-    } on Object catch (error) {
-      if (!_disposed && (!inPlace || identical(scope, _activeScope))) {
-        _error.value = UbaaErrorMapper.fromObject(error);
-        if (inPlace && scope != null) {
-          await _clearRejectedCredential(scope, snapshot, input, error);
-        }
-        if (!inPlace && _phase.value == AppPhase.loggingIn) {
-          _phase.value = AppPhase.login;
-        }
-      }
-      rethrow;
-    }
-  }
+  Future<void> submitLoginCaptcha() => _auth.submitLoginCaptcha();
 
   /// 显式登出并彻底销毁当前账号作用域与缓存槽位（零跨账号泄漏）。
   Future<void> logout({bool clearAccount = false}) async {
     if (_disposed) return;
+    cancelLoginCaptcha();
     _accountGeneration++;
     final scope = _activeScope;
     _activeScope = null;
@@ -593,7 +425,8 @@ final class AppSession with AppSessionWrites {
     }
     switch (event) {
       case ResourceNeedsRefreshEvent():
-        if (event.resource == 'evaluation') _bumpMutationEpoch();
+        if (event.resource == 'evaluation')
+          markMutationCommitted(FeatureId.evaluation);
         await _store.reconcileAfterWrite(
           event.resource,
           mutationSeq: event.mutationSeq,
@@ -604,6 +437,14 @@ final class AppSession with AppSessionWrites {
           mutationSeq: event.mutationSeq,
           batchFinal: event.batchFinal,
           scopeKey: event.scopeKey,
+        );
+      case ScheduleImportProgressEvent():
+        _scheduleImportProgress.value = ScheduleImportProgress(
+          term: event.term,
+          completedWeeks: event.completedWeeks,
+          totalWeeks: event.totalWeeks,
+          finished: false,
+          route: null,
         );
       case RequestL0bCredentialEvent():
         await _handleL0bCredentialRequest(scope, event.requestId);
@@ -642,6 +483,7 @@ final class AppSession with AppSessionWrites {
         scope.generation != _accountGeneration) {
       return;
     }
+    cancelLoginCaptcha();
     _accountGeneration++;
     _activeScope = null;
     _appService?.clearAccount();
@@ -680,7 +522,7 @@ final class AppSession with AppSessionWrites {
     } on Object {
       // `AccountInvalidated` 事件或下次读取会处理失活态。
     }
-    if (_disposed || scope.isDisposed) return;
+    if (_disposed || scope.isDisposed || _offline.value) return;
     await _store.revalidateStaleVisible();
   }
 
@@ -697,154 +539,15 @@ final class AppSession with AppSessionWrites {
   Future<void> setCampusPreference(CampusPreference preference) async {
     final scope = _activeScope;
     if (_disposed || scope == null || scope.isDisposed) return;
-    _accountScope.value = await scope.client.setCampusPreference(preference);
-    _store.setAccountScope(_accountScope.value);
+    final value = await scope.client.setCampusPreference(preference);
+    if (_disposed || scope.isDisposed) return;
+    _store.setAccountScope(value);
+    _accountScope.value = value;
   }
 
   /// 主页在位重认证：失败不退出主页、不销毁缓存，校验账号一致并支持验证码交互。
-  Future<void> reauthenticateInPlace(LoginInput input) async {
-    final scope = _activeScope;
-    final client = _requireActiveClient();
-    if (scope == null || scope.isDisposed) {
-      throw const BackendException(UbaaErrorCode.authenticationRequired);
-    }
-    final snapshot = scope.sharedSnapshot;
-    final expected = scope.account.username.trim().toLowerCase();
-    final incoming = input.username.trim().toLowerCase();
-    if (expected.isNotEmpty && incoming.isNotEmpty && incoming != expected) {
-      final err = const UiError(
-        code: UbaaErrorCode.invalidInput,
-        title: '账号不一致',
-        message: '原地重认证只能验证当前已登录账号，如需切换账号请先退出登录。',
-      );
-      _error.value = err;
-      throw BackendException.fromUi(err);
-    }
-    _error.value = null;
-    _interactiveLogin.clear();
-    final effectiveInput = LoginInput(
-      username: scope.account.username.isNotEmpty
-          ? scope.account.username
-          : input.username,
-      password: input.password,
-      rememberPassword: input.rememberPassword,
-      autoLogin: input.autoLogin,
-    );
-    try {
-      final BridgeLoginOutcome outcome;
-      if (client is InteractiveLoginSessionClient) {
-        final interactive = client as InteractiveLoginSessionClient;
-        final attempt = await interactive.startInteractiveLogin(
-          effectiveInput.username,
-          effectiveInput.password,
-        );
-        if (_disposed || scope.isDisposed) {
-          interactive.cancelInteractiveLogin(attempt);
-          return;
-        }
-        if (attempt.needsCaptcha) {
-          _interactiveLogin.attachPending(
-            client: interactive,
-            attempt: attempt,
-            input: effectiveInput,
-            inPlace: true,
-            triggerStartupRevalidation: false,
-          );
-          return;
-        }
-        if (!attempt.isReady) {
-          final uiErr =
-              attempt.verification.routes
-                  .map((r) => r.error)
-                  .whereType<UiError>()
-                  .firstOrNull ??
-              UbaaErrorMapper.fromCode(UbaaErrorCode.authenticationRequired);
-          attempt.verification.releaseFrames();
-          _error.value = uiErr;
-          throw BackendException.fromUi(uiErr);
-        }
-        outcome = await interactive.completeInteractiveLogin(attempt);
-      } else {
-        outcome = await client.login(
-          effectiveInput.username,
-          effectiveInput.password,
-        );
-      }
-      if (_disposed || scope.isDisposed) return;
-      await _finalizeInPlaceReauth(input: effectiveInput, outcome: outcome);
-    } on Object catch (error) {
-      if (!_disposed && identical(scope, _activeScope) && !scope.isDisposed) {
-        _error.value = UbaaErrorMapper.fromObject(error);
-        await _clearRejectedCredential(scope, snapshot, effectiveInput, error);
-      }
-      rethrow;
-    }
-  }
-
-  Future<void> _clearRejectedCredential(
-    AccountSessionScope scope,
-    LocalAccountSnapshot? snapshot,
-    LoginInput input,
-    Object error,
-  ) async {
-    final removed = await _lifecycle(scope.client)
-        .clearRejectedReauthCredential(
-          input,
-          error,
-          snapshot: snapshot,
-          isCurrent: () => !_disposed && !scope.isDisposed,
-        );
-    if (removed) scope.autoLoginAllowed = false;
-  }
-
-  Future<void> _finalizeInPlaceReauth({
-    required LoginInput input,
-    required BridgeLoginOutcome outcome,
-  }) async {
-    final scope = _activeScope;
-    if (_disposed || scope == null || scope.isDisposed) return;
-    if (outcome.readiness == BridgeLoginReadiness.noneReady) {
-      final uiErr = resolveLoginFailureUiError(outcome);
-      _error.value = uiErr;
-      throw BackendException.fromUi(uiErr);
-    }
-    final mappedProfile = outcome.profile == null
-        ? null
-        : bridgeProfileSummary(outcome.profile!, allowSchoolIdIdentity: true);
-    final cacheKey = await _localAccountStore?.cacheKey(scope.account);
-    try {
-      if (_disposed || scope.isDisposed) return;
-      final binding = await _lifecycle(scope.client).completeInPlaceReauth(
-        input,
-        mappedProfile,
-        scope.account,
-        scope.sharedSnapshot,
-      );
-      if (_disposed || scope.isDisposed) return;
-      await bindSessionSharedAccountAndIbuaa(
-        client: scope.client,
-        binding: binding,
-        username: scope.account.username,
-        cacheKey: cacheKey,
-        appService: _appService,
-      );
-      if (binding != null) scope.sharedSnapshot = binding.snapshot;
-    } finally {
-      cacheKey?.fillRange(0, cacheKey.length, 0);
-    }
-    _autoLoginEnabled = input.autoLogin;
-    scope.autoLoginAllowed = input.autoLogin;
-    if (_disposed || scope.isDisposed) return;
-    if (mappedProfile != null) {
-      _user.value = _mergeUserSummary(
-        base: _user.value,
-        override: mappedProfile,
-      );
-    }
-    _needsInteraction.value = null;
-    _error.value = null;
-    unawaited(_store.revalidateStaleVisible());
-  }
+  Future<void> reauthenticateInPlace(LoginInput input) =>
+      _auth.reauthenticateInPlace(input);
 
   Future<SigninScanHandle> prepareSigninScan() {
     final scope = _activeScope;
@@ -881,7 +584,11 @@ final class AppSession with AppSessionWrites {
   ResourceStore get writeStore => _store;
 
   @override
-  void markMutationCommitted() => _bumpMutationEpoch();
+  void markMutationCommitted(FeatureId? feature) {
+    if (_disposed || feature == null) return;
+    _featureMutations.update(feature, (epoch) => epoch + 1, ifAbsent: () => 1);
+    _mutationEpoch.value++;
+  }
 
   Future<String> exportRawDiagnostics() async {
     final client = activeClient;
@@ -904,42 +611,8 @@ final class AppSession with AppSessionWrites {
     return outcome;
   }
 
-  Future<List<String>> readJudgeOverrides({required String term}) =>
-      _requireActiveClient().readJudgeOverrides(term: term);
-
-  Future<GradeScoreBaseline?> readGradeScoreBaseline({required String term}) =>
-      _requireActiveClient().readGradeScoreBaseline(term: term);
-
-  Future<GradeScoreBaseline?> updateGradeScoreBaseline({
-    required GradeScoreBaseline latest,
-    GradeScoreBaseline? legacy,
-  }) => _requireActiveClient().updateGradeScoreBaseline(
-    latest: latest,
-    legacy: legacy,
-  );
-
-  Future<CampusAccountSnapshot> readCachedCampusAccount() =>
-      _requireActiveClient().readCachedCampusAccount();
-
-  Future<PortalIdentity> fetchPortalIdentity() =>
-      _requireActiveClient().fetchPortalIdentity();
-
-  Future<NetworkUsage> fetchNetworkUsage() =>
-      _requireActiveClient().fetchNetworkUsage();
-
-  Future<FinanceSnapshot?> readCachedFinance() =>
-      _requireActiveClient().readCachedFinance();
-
-  Future<FinanceSnapshot> fetchFinanceIncomes() =>
-      _requireActiveClient().fetchFinanceIncomes();
-
-  Future<HealthCloudPage> fetchHealthCloudPage({String? year}) =>
-      _requireActiveClient().fetchHealthCloudPage(year: year);
-
-  IhomeService? get ihome => activeClient?.ihome;
-  BhpanService? get bhpan => activeClient?.bhpan;
-  CloudPrintService? get cloudPrint => activeClient?.cloudPrint;
-  AgendaBackend? get agendaBackend => _activeScope?.client.agendaBackend;
+  @override
+  AgendaBackend? get activeAgendaBackend => _activeScope?.client.agendaBackend;
 
   BridgeSessionClient _requireActiveClient() {
     final scope = _activeScope;
@@ -955,7 +628,11 @@ final class AppSession with AppSessionWrites {
   Future<void> _teardownActiveScope() async {
     final scope = _activeScope;
     _activeScope = null;
+    _featureMutations.clear();
+    _auth.invalidateAttempt(clearPending: false);
+    if (!_disposed) clearScheduleImportProgress();
     if (scope != null) {
+      if (!_disposed) _auth.clearPendingVerification();
       _accountGeneration++;
       await scope.dispose(disposeClient: true);
     } else {
@@ -985,7 +662,7 @@ final class AppSession with AppSessionWrites {
     }
     await _teardownActiveScope();
     await _disposeUnauthenticatedClient();
-    _interactiveLogin.dispose();
+    _auth.dispose();
     _store.dispose();
     _phase.dispose();
     _user.dispose();
@@ -994,5 +671,6 @@ final class AppSession with AppSessionWrites {
     _error.dispose();
     _accountScope.dispose();
     _mutationEpoch.dispose();
+    _scheduleImportProgress.dispose();
   }
 }

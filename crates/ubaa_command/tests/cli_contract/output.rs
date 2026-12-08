@@ -83,6 +83,23 @@ async fn human_user_output_masks_phone_and_identity_number() {
 }
 
 #[tokio::test]
+async fn 希冀部分作业仍输出_v25_列表与失败范围() {
+    let cli = Cli::try_parse_from(["ubaa-cli", "--json", "judge", "assignments"]).unwrap();
+    let mut backend = FakeRoutedBackend {
+        partial_judge: true,
+        ..Default::default()
+    };
+    let mut stdout = Vec::new();
+    let mut stderr = Vec::new();
+    let exit = run_command(cli, &mut backend, &mut stdout, &mut stderr).await;
+    assert_eq!(exit, 0);
+    let value: serde_json::Value = serde_json::from_slice(&stdout).unwrap();
+    assert_cli_schema(&value);
+    assert_eq!(value["data"][0]["assignmentId"], "101");
+    assert!(String::from_utf8_lossy(&stderr).contains("course:202"));
+}
+
+#[tokio::test]
 async fn hidden_judge_diagnostics_exposes_only_safe_counts_and_summaries() {
     let cli = Cli::try_parse_from([
         "ubaa-cli",

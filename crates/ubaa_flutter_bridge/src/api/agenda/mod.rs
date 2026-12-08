@@ -5,7 +5,7 @@ pub mod export;
 pub mod home;
 mod home_input;
 pub mod models;
-mod projection;
+pub(crate) mod projection;
 pub mod school;
 pub mod sync;
 mod sync_preference;

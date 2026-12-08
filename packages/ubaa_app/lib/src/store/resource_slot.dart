@@ -22,6 +22,7 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
   final Map<VoidCallback, int> _listenerRefs = <VoidCallback, int>{};
   int _listenerCount = 0;
   bool _pinnedVisible = false;
+  int _visibleReferences = 0;
   bool _disposed = false;
 
   int _generation = 0;
@@ -30,12 +31,26 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
   RequestCancellation? _cancellation;
 
   int get listenerCount => _listenerCount;
-  bool get isVisible => _listenerCount > 0 || _pinnedVisible;
+  bool get isVisible => _visibleReferences > 0 || _pinnedVisible;
   bool get isDisposed => _disposed;
   bool get hasInFlight => _inFlight != null;
 
   void setPinnedVisible(bool visible) {
+    if (_pinnedVisible == visible) return;
     _pinnedVisible = visible;
+    onListenerCountChanged?.call(_listenerCount);
+  }
+
+  VoidCallback retainVisibility() {
+    _visibleReferences++;
+    onListenerCountChanged?.call(_listenerCount);
+    var released = false;
+    return () {
+      if (released || _disposed) return;
+      released = true;
+      _visibleReferences--;
+      onListenerCountChanged?.call(_listenerCount);
+    };
   }
 
   bool isStale(DateTime now) {
@@ -145,7 +160,9 @@ final class ResourceSlot<T> extends ValueNotifier<SlotState<T>> {
         value = SlotState<T>(
           data: result,
           activity: SyncActivity.idle,
-          updatedAt: now(),
+          updatedAt: result is FeatureResult
+              ? result.evidence?.fetchedAt ?? now()
+              : now(),
           stale: false,
         );
       } else {

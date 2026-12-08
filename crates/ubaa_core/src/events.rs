@@ -29,6 +29,12 @@ pub enum CoreEvent {
         /// 本批次扫描是否已完成。
         batch_final: bool,
     },
+    /// 课表导入已读取的周次，最终落盘由扫描返回值确认。
+    ScheduleImportProgress {
+        term: String,
+        completed_weeks: usize,
+        total_weeks: usize,
+    },
     /// 写入可能改变了业务状态，宿主需撤下旧操作并只读核对。
     ResourceNeedsRefresh {
         resource: String,

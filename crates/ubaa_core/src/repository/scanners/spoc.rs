@@ -14,8 +14,10 @@ use crate::runtime::ClientRuntime;
 use super::session::{ScanFence, ScanSession};
 
 #[derive(Clone, Debug)]
-pub(crate) struct SpocScanOutcome {
-    pub(crate) data: SpocAssignments,
+pub struct SpocScanOutcome {
+    pub complete: bool,
+    pub selected_term: Option<String>,
+    pub data: SpocAssignments,
 }
 
 pub(crate) async fn run_spoc_scan(
@@ -89,7 +91,7 @@ pub(crate) async fn run_spoc_scan(
             })?;
         }
         if page.has_next != Some(true) {
-            reached_end = true;
+            reached_end = page.has_next == Some(false);
             break;
         }
     }
@@ -110,11 +112,45 @@ pub(crate) async fn run_spoc_scan(
     };
     spoc_scan::sort(&mut data);
 
-    let mode = if all_pages_complete && reached_end {
+    let complete = all_pages_complete && reached_end;
+    let mode = if complete {
         CacheWriteMode::ReplaceComplete
     } else {
         CacheWriteMode::MergeSubscopes(Vec::new())
     };
     session.commit_final(CachePayload::SpocAssignments(data.clone()), mode)?;
-    Ok(SpocScanOutcome { data })
+    let selected_term = if term_override.is_none() {
+        selected_term(repo, fence, route, now_secs)
+    } else {
+        None
+    };
+    Ok(SpocScanOutcome {
+        complete,
+        selected_term,
+        data,
+    })
+}
+
+fn selected_term(
+    repo: &Repository,
+    fence: Option<&ReadFence>,
+    route: crate::domain::ConnectionMode,
+    now_secs: i64,
+) -> Option<String> {
+    let record = repo
+        .read_cache_with_fence(
+            fence?,
+            &CacheScope {
+                route,
+                query: CacheQuery::SpocSelection,
+            },
+            now_secs,
+        )
+        .ok()
+        .flatten()?;
+    if let CachePayload::SpocSelection { term } = record.payload {
+        Some(term)
+    } else {
+        None
+    }
 }

@@ -29,7 +29,9 @@ pub(super) fn build_merged_record(
         }
         CacheWriteMode::MergeSubscopes(failed) => (CacheCompleteness::Partial, failed),
     };
+    let field_merge = matches!(&payload, CachePayload::YgdkOverview(_));
     if completeness == CacheCompleteness::Partial
+        && !field_merge
         && let Some(mut previous) = previous
         && !(merge_subscopes
             && !failed_subscopes.is_empty()
@@ -71,7 +73,8 @@ pub(super) fn build_ticket_record(
             (&payload, &saved.payload),
             (CachePayload::BykcDetail(incoming), CachePayload::BykcDetail(detail))
                 if incoming.supplement.is_none() && detail.supplement.is_some()
-        ) || completeness == CacheCompleteness::Partial)
+        ) || (completeness == CacheCompleteness::Partial
+            && !matches!(&payload, CachePayload::YgdkOverview(_))))
     {
         saved.last_attempt_at = observation.attempted_at;
         saved.last_attempt_succeeded = completeness == CacheCompleteness::Complete;

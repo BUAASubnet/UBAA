@@ -48,6 +48,17 @@ impl UbaaClient {
             resolution,
         })
     }
+    /// 在云盘的实际路线核对命令绑定的账号。
+    ///
+    /// # Errors
+    /// 路线不可用、会话失效或账号不一致时拒绝。
+    pub async fn verify_bhpan_owner(&self, expected: &str) -> super::RoutedResult<()> {
+        let routed = self.resolve_bhpan_route()?;
+        self.ensure_route_owner_for(routed.resolution.mode, expected)
+            .await
+            .map_err(|error| super::routing::routed_error(error, routed.resolution))?;
+        Ok(routed)
+    }
     /// 校验本机名称，与 GUI 和实际写入共用规则。
     /// # Errors
     /// 名称为空或包含路径分隔符时拒绝。

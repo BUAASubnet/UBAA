@@ -169,10 +169,9 @@ pub(crate) async fn get_bookings_observed(
 ) -> Result<(LibBookBookingsPage, bool)> {
     validate_bookings_page(page, limit)?;
     let body = request_bookings(runtime, page, limit).await?;
-    Ok((
-        parse_bookings_for_request(&body, page, limit)?,
-        super::observed::list_complete(&body, &["data", "bookings", "list"]),
-    ))
+    let data = parse_bookings_for_request(&body, page, limit)?;
+    let complete = data.complete;
+    Ok((data, complete))
 }
 
 fn validate_bookings_page(page: i32, limit: i32) -> Result<()> {

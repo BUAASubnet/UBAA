@@ -229,22 +229,26 @@ class BridgeCachedEvaluationCourse {
 }
 
 class BridgeCachedEvaluationCourses {
+  final List<String> failedScopes;
   final List<BridgeCachedEvaluationCourse> courses;
   final BridgeEvaluationProgress progress;
 
   const BridgeCachedEvaluationCourses({
+    required this.failedScopes,
     required this.courses,
     required this.progress,
   });
 
   @override
-  int get hashCode => courses.hashCode ^ progress.hashCode;
+  int get hashCode =>
+      failedScopes.hashCode ^ courses.hashCode ^ progress.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeCachedEvaluationCourses &&
           runtimeType == other.runtimeType &&
+          failedScopes == other.failedScopes &&
           courses == other.courses &&
           progress == other.progress;
 }

@@ -818,6 +818,10 @@
         "superseded",
         "capacity",
         "busy"
+      ],
+      "enum BridgeGradeBaselineDegree": [
+        "undergraduate",
+        "graduate"
       ]
     },
     "campus.dart": {
@@ -1016,8 +1020,8 @@
         "Future<BridgeCommandLoginIdentity> takeCommandLoginIdentity ()",
         "Future<BridgeCourseHubScheduleResult> scanScheduleImport ({required String term})",
         "Future<BridgeFinanceResult> financeIncomes ()",
-        "Future<BridgeGradeScoreBaseline?> readGradeScoreBaseline ({required String term})",
-        "Future<BridgeGradeScoreBaseline?> updateGradeScoreBaseline ({required BridgeGradeScoreBaseline latest, BridgeGradeScoreBaseline? legacy})",
+        "Future<BridgeGradeScoreBaseline?> readGradeScoreBaseline ({required String term, BridgeGradeBaselineDegree? degree})",
+        "Future<BridgeGradeScoreBaseline?> updateGradeScoreBaseline ({required BridgeGradeScoreBaseline latest, BridgeGradeScoreBaseline? legacy, BridgeGradeBaselineDegree? degree})",
         "Future<BridgeHealthCloudPage> healthCloudPage ({String? year})",
         "Future<BridgeIhomeConfigResult> ihomeConfig ()",
         "Future<BridgeIhomeDetailResult> ihomeDetail ({required PlatformInt64 id, required bool mine})",
@@ -1157,16 +1161,26 @@
         "set snapshot (BridgeBootstrapSnapshot snapshot)"
       ],
       "class BridgeBootstrapSnapshot": [
-        "const new ({this.todaySchedule, this.weekSchedule, required this.homeTodos, this.maskedProfile, this.displayProfile, this.campusProfile, required this.mutationSeq, required this.agendaChangeFingerprint, required this.accountEpoch})",
+        "const new ({this.todaySchedule, this.weekSchedule, this.currentWeek, required this.homeTodos, required this.homeSources, this.overlayFailure, this.projectedAt, this.maskedProfile, this.displayProfile, this.campusProfile, required this.mutationSeq, required this.agendaChangeFingerprint, required this.accountEpoch})",
         "final BigInt accountEpoch",
         "final BigInt agendaChangeFingerprint",
         "final BigInt mutationSeq",
+        "final BridgeAgendaFailure? overlayFailure",
+        "final BridgeAgendaTime? projectedAt",
+        "final BridgeBootstrapWeekSchedule? weekSchedule",
         "final BridgeCachedTodaySchedule? todaySchedule",
         "final BridgePortalProfile? campusProfile",
         "final BridgeUserProfile? displayProfile",
         "final BridgeUserProfile? maskedProfile",
-        "final BridgeWeeklySchedule? weekSchedule",
-        "final List<BridgeHomeTodoPreviewItem> homeTodos"
+        "final BridgeWeek? currentWeek",
+        "final List<BridgeAgendaEntry> homeTodos",
+        "final List<BridgeAgendaSource> homeSources"
+      ],
+      "class BridgeBootstrapWeekSchedule": [
+        "const new ({required this.schedule, required this.fetchedAt, required this.complete})",
+        "final BridgeWeeklySchedule schedule",
+        "final PlatformInt64 fetchedAt",
+        "final bool complete"
       ],
       "class BridgeCachedTodaySchedule": [
         "const new ({required this.classes, required this.date, required this.fetchedAt, required this.complete})",
@@ -1188,25 +1202,17 @@
         "final bool retryable"
       ],
       "class BridgeEvent": [
-        "const new ({required this.kind, this.resource, this.scopeKey, this.mutationSeq, this.batchFinal, this.requestId, this.reason, this.route, this.authenticated})",
+        "const new ({required this.kind, this.resource, this.scopeKey, this.mutationSeq, this.batchFinal, this.requestId, this.reason, this.route, this.authenticated, this.scheduleImport})",
         "final BigInt? mutationSeq",
         "final BridgeConnectionMode? route",
         "final BridgeEventKind kind",
+        "final BridgeScheduleImportProgress? scheduleImport",
         "final String? reason",
         "final String? requestId",
         "final String? resource",
         "final String? scopeKey",
         "final bool? authenticated",
         "final bool? batchFinal"
-      ],
-      "class BridgeHomeTodoPreviewItem": [
-        "const new ({required this.id, required this.title, this.subtitle, this.dueAt, required this.completed, required this.source})",
-        "final BridgeHomeTodoSource source",
-        "final String id",
-        "final String title",
-        "final String? dueAt",
-        "final String? subtitle",
-        "final bool completed"
       ],
       "class BridgeLoginOutcome": [
         "const new ({required this.readiness, required this.routes, this.profile})",
@@ -1245,6 +1251,12 @@
         "final String? authStage",
         "final String? diagnosticJson",
         "final bool retryable"
+      ],
+      "class BridgeScheduleImportProgress": [
+        "const new ({required this.term, required this.completedWeeks, required this.totalWeeks})",
+        "final String term",
+        "final int completedWeeks",
+        "final int totalWeeks"
       ],
       "class BridgeStorageWatermark": [
         "const new ({required this.cacheMutationSeq, required this.agendaChangeFingerprint})",
@@ -1299,13 +1311,8 @@
         "requestL0BCredential",
         "authNeedsInteraction",
         "sessionChanged",
-        "accountInvalidated"
-      ],
-      "enum BridgeHomeTodoSource": [
-        "user",
-        "spoc",
-        "judge",
-        "evaluation"
+        "accountInvalidated",
+        "scheduleImportProgress"
       ],
       "enum BridgeLoginReadiness": [
         "allReady",
@@ -1777,8 +1784,9 @@
         "final bool hasSignPoints"
       ],
       "class BridgeBykcCourseCatalogPage": [
-        "const new ({required this.content, required this.totalElements, required this.totalPages, required this.size, required this.number})",
+        "const new ({required this.complete, required this.content, required this.totalElements, required this.totalPages, required this.size, required this.number})",
         "final List<BridgeBykcCourseCatalogItem> content",
+        "final bool complete",
         "final int number",
         "final int size",
         "final int totalElements",
@@ -1798,8 +1806,9 @@
         "final String? organizerCollegeName"
       ],
       "class BridgeBykcCoursePage": [
-        "const new ({required this.content, required this.totalElements, required this.totalPages, required this.size, required this.number})",
+        "const new ({required this.complete, required this.content, required this.totalElements, required this.totalPages, required this.size, required this.number})",
         "final List<BridgeBykcCourse> content",
+        "final bool complete",
         "final int number",
         "final int size",
         "final int totalElements",
@@ -1912,8 +1921,9 @@
         "final int? venueSiteId"
       ],
       "class BridgeCgyyOrdersPage": [
-        "const new ({required this.content, required this.totalElements, required this.totalPages, required this.size, required this.number})",
+        "const new ({required this.complete, required this.content, required this.totalElements, required this.totalPages, required this.size, required this.number})",
         "final List<BridgeCgyyOrder> content",
+        "final bool complete",
         "final int number",
         "final int size",
         "final int totalElements",
@@ -2070,10 +2080,11 @@
         "final double? credit"
       ],
       "class BridgeGradeData": [
-        "const new ({this.statistics, required this.termCode, required this.grades})",
+        "const new ({required this.complete, this.statistics, required this.termCode, required this.grades})",
         "final BridgeGradeStatistics? statistics",
         "final List<BridgeGrade> grades",
-        "final String termCode"
+        "final String termCode",
+        "final bool complete"
       ],
       "class BridgeHangzhouCgyyCaptcha": [
         "const new ({required this.challengeId, required this.originalImage, required this.jigsawImage})",
@@ -2164,8 +2175,9 @@
         "final int? status"
       ],
       "class BridgeLibBookBookingsPage": [
-        "const new ({required this.bookings, required this.page, required this.limit, required this.total})",
+        "const new ({required this.complete, required this.bookings, required this.page, required this.limit, required this.total})",
         "final List<BridgeLibBookBooking> bookings",
+        "final bool complete",
         "final int limit",
         "final int page",
         "final int total"
@@ -2271,9 +2283,10 @@
         "final BridgeRouteDecision route"
       ],
       "class BridgeRoutedCgyySites": [
-        "const new ({required this.data, required this.route})",
+        "const new ({required this.data, required this.route, required this.complete})",
         "final BridgeRouteDecision route",
-        "final List<BridgeCgyyVenueSite> data"
+        "final List<BridgeCgyyVenueSite> data",
+        "final bool complete"
       ],
       "class BridgeRoutedClassroomQuery": [
         "const new ({required this.data, required this.route})",
@@ -2358,14 +2371,17 @@
         "final BridgeSigninQr data"
       ],
       "class BridgeRoutedSpocAssignmentDetail": [
-        "const new ({required this.data, required this.route})",
+        "const new ({required this.data, required this.route, required this.complete})",
         "final BridgeRouteDecision route",
-        "final BridgeSpocAssignmentDetail data"
+        "final BridgeSpocAssignmentDetail data",
+        "final bool complete"
       ],
       "class BridgeRoutedSpocAssignments": [
-        "const new ({required this.data, required this.route})",
+        "const new ({required this.data, required this.route, required this.complete, this.selectedTerm})",
         "final BridgeRouteDecision route",
-        "final BridgeSpocAssignments data"
+        "final BridgeSpocAssignments data",
+        "final String? selectedTerm",
+        "final bool complete"
       ],
       "class BridgeRoutedTerms": [
         "const new ({required this.data, required this.route})",
@@ -2502,11 +2518,13 @@
         "final int? sort"
       ],
       "class BridgeYgdkOverview": [
-        "const new ({required this.summary, required this.classifyId, required this.classifyName, required this.defaultItemId, required this.defaultItemName, required this.items})",
+        "const new ({required this.complete, required this.retainedCounts, required this.summary, required this.classifyId, required this.classifyName, required this.defaultItemId, required this.defaultItemName, required this.items})",
         "final BridgeYgdkTermSummary summary",
         "final List<BridgeYgdkItem> items",
         "final String classifyName",
         "final String defaultItemName",
+        "final bool complete",
+        "final bool retainedCounts",
         "final int classifyId",
         "final int defaultItemId"
       ],
@@ -2642,9 +2660,10 @@
         "final bool isEvaluated"
       ],
       "class BridgeCachedEvaluationCourses": [
-        "const new ({required this.courses, required this.progress})",
+        "const new ({required this.failedScopes, required this.courses, required this.progress})",
         "final BridgeEvaluationProgress progress",
-        "final List<BridgeCachedEvaluationCourse> courses"
+        "final List<BridgeCachedEvaluationCourse> courses",
+        "final List<String> failedScopes"
       ],
       "class BridgeCachedEvaluationRecord": [
         "const new ({required this.data, required this.sourceRoute, required this.fetchedAt, required this.complete})",
@@ -3277,5 +3296,5 @@
       ]
     }
   },
-  "version": 107
+  "version": 108
 }

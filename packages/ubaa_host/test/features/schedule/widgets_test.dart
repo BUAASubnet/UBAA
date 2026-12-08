@@ -181,7 +181,10 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(agenda.queries.last.ygdkEnabled, isFalse);
     final beforeTodos = gateway.snapshots.length;
-    store.homeTodos.seed(const [], updatedAt: today);
+    store.homeTodos.seed(
+      const [],
+      updatedAt: today.add(const Duration(seconds: 1)),
+    );
     await Future<void>.delayed(Duration.zero);
     expect(gateway.snapshots.length, greaterThan(beforeTodos));
 
@@ -277,6 +280,83 @@ void main() {
       client.fetchedCoreSlots.where((id) => id == CoreSlotId.scheduleWeeks),
       hasLength(1),
     );
+  });
+
+  testWidgets('组件日期超出内存周次时优先水合当前账号的 SQLite 周次', (tester) async {
+    const week = ScheduleWeekKey(term: '2050-1', week: 4);
+    late FakeBridgeSessionClient client;
+    _mockTake(tester, () async => null);
+    await _mountLaunchHost(
+      tester,
+      accountClient: (id) => client = FakeBridgeSessionClient(accountId: id)
+        ..savedSession = true
+        ..remoteCoreData[CoreSlotId.scheduleWeeks] =
+            const FeatureResult.success(
+              details: [
+                FeatureDetail(
+                  title: '第 1 周',
+                  presentation: WeekPresentation(
+                    number: 1,
+                    current: true,
+                    requestTerm: '2050-1',
+                    responseTerm: '2050-1',
+                    startDate: '2050-02-01',
+                    endDate: '2050-02-07',
+                  ),
+                ),
+              ],
+            ),
+    );
+    client.localReadCoreSlots.clear();
+    client.fetchedCoreSlots.clear();
+    client.fetchedDynamicSlots.clear();
+    client.localCoreData[CoreSlotId.scheduleWeeks] =
+        const FeatureResult.success(
+          details: [
+            FeatureDetail(
+              title: '第 1 周',
+              presentation: WeekPresentation(
+                number: 1,
+                current: true,
+                requestTerm: '2050-1',
+                responseTerm: '2050-1',
+                startDate: '2050-02-01',
+                endDate: '2050-02-07',
+              ),
+            ),
+            FeatureDetail(
+              title: '第 4 周',
+              presentation: WeekPresentation(
+                number: 4,
+                current: false,
+                requestTerm: '2050-1',
+                responseTerm: '2050-1',
+                startDate: '2050-02-14',
+                endDate: '2050-02-20',
+              ),
+            ),
+          ],
+        );
+    final raw = Uri(
+      scheme: 'ubaa',
+      host: 'widget',
+      path: '/open',
+      queryParameters: {
+        'owner': client.accountId,
+        'target': 'schedule',
+        'date': '2050-02-20',
+      },
+    );
+    await tester.binding.defaultBinaryMessenger.handlePlatformMessage(
+      _launchChannel.name,
+      _launchChannel.codec.encodeMethodCall(MethodCall('launch', '$raw')),
+      null,
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(client.localReadCoreSlots, contains(CoreSlotId.scheduleWeeks));
+    expect(client.fetchedCoreSlots, isNot(contains(CoreSlotId.scheduleWeeks)));
+    expect(client.fetchedDynamicSlots, contains(week));
   });
 
   testWidgets('同一宿主退出换号后，新首页首帧重新取组件链接', (tester) async {

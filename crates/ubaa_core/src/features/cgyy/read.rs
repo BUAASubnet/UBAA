@@ -13,16 +13,22 @@ use super::auth::{get, get_at};
 use super::parser::{
     CgyyDayContext, fallback_purpose_types, parse_day_context, parse_hangzhou_sites,
     parse_lock_code, parse_order_detail_at, parse_orders_at, parse_orders_for_cache,
-    parse_purpose_types_with_source, parse_sites,
+    parse_purpose_types_with_source, parse_sites_observed,
 };
 use super::site::CgyySite;
 
 pub(crate) async fn get_sites(runtime: &mut ClientRuntime) -> Result<Vec<CgyyVenueSite>> {
+    get_sites_observed(runtime).await.map(|(sites, _)| sites)
+}
+
+pub(crate) async fn get_sites_observed(
+    runtime: &mut ClientRuntime,
+) -> Result<(Vec<CgyyVenueSite>, bool)> {
     let params = [("page", "-1"), ("size", "-1"), ("reservationRoleId", "3")]
         .into_iter()
         .map(|(key, value)| (key.into(), value.into()))
         .collect();
-    parse_sites(&get(runtime, "/api/front/website/venues", params).await?)
+    parse_sites_observed(&get(runtime, "/api/front/website/venues", params).await?)
 }
 
 /// 杭州空间预约场地列表。真机上 `/api/front/website/venues` 即使 `roleLogin` 后也返回

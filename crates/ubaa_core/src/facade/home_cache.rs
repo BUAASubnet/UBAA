@@ -77,6 +77,8 @@ impl HomeReadData {
                     .collect(),
             )),
             CachePayload::YgdkOverview(value) => Ok(Self::YgdkOverview(YgdkOverview {
+                complete: true,
+                retained_counts: false,
                 summary: value.summary,
                 classify_id: value.classify_id,
                 classify_name: value.classify_name,
@@ -167,10 +169,18 @@ impl UbaaClient {
                 }
             }
         );
-        let (data, complete) = refresh
+        let (mut data, mut complete) = refresh
             .read_result_async(self.finish_routed(resolution, read))
             .await?;
         let fetched_at = chrono::Utc::now().timestamp();
+        if let HomeReadData::YgdkOverview(value) = &mut data
+            && let Ok(parent) = ygdk::selection_scope(resolution.mode, began_at)
+            && let Ok(scope) = ygdk::period_scope(&parent, &value.clone().into())
+            && let Ok(previous) = cache.read(&scope, fetched_at)
+        {
+            ygdk::merge_counts(value, previous, fetched_at).map_err(OfflineReadError::Cache)?;
+            complete = value.complete;
+        }
         let recover = true;
         refresh
             .finish_with_async(
