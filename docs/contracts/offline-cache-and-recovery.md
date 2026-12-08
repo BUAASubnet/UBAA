@@ -12,7 +12,7 @@ Core 持有统一仓储 `Repository`（SQLite v9 加密持久化 + `MemoryOnlySt
 - **SQLite v9 四表结构与双模式存储。** 业务库升级至 `CACHE_SCHEMA_VERSION = 9`，废除旧 `requests` 锁表与 `readback_hints` 表，改为职责清晰的四张表：
   1. `control(id=1, body)`：加密记录 `{ schema_version: 9, database_id, account_epoch, mutation_seq, active, generation }`；
   2. `user_state(key, body)`：**非淘汰、普通 `clear()` 不误删**的用户配置与基线（`JudgeLinkOverrides`、`GradeScoreBaseline`、`ImportedSchedules`），仅在“退出并清除账号”时删除；
-  3. `entries(key, body, accessed)`：可淘汰业务缓存，键为 `HMAC(account_alias, query_key)`（不含 `route`）；
+  3. `entries(key, body, accessed)`：可淘汰业务缓存，键为使用账号 32 字节 `CacheKey` 对序列化后的 `(account_alias, query_key)` 计算的 HMAC 索引（不含 `route`）；
   4. `scope_watermarks(key, invalidated_seq)`：记录写操作或显式清理推进后的范围失效水位。
   实时空座/空场地/教室网格、博雅浏览分页、云盘目录、云打印队列、iHome 配置与图书借阅等瞬态查询在客户端/仓储层归入 `MemoryOnly` 策略，不写入加密 SQLite。
 - **v8 → v9 原子抢救迁移。** 打开旧 v8 库时，在 `Immediate` 写事务内二次核对 `PRAGMA user_version == 8`，保留 v8 `control` 的 `active`、`epoch` 与 `database_id`（绝不重新激活已停用数据库），只读扫描 v8 `entries` 抢救全部历史学期的 `JudgeLinkOverrides`、`GradeScoreBaseline` 与 `ImportedSchedules` 写入 `user_state`，再重建四表并 `VACUUM`；明文 `agenda` 库、随机账号别名与 AES-GCM 密钥全程不动。

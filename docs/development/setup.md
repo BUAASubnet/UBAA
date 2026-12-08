@@ -14,13 +14,13 @@
 | Python 开发依赖 | `scripts/tools/requirements.txt` 中的版本及哈希 | YAML/JSON5 解析；显式 bootstrap 安装，缺少 wheel 时构建经摘要校验的源码包 |
 | ShellCheck | 精确 0.12.0 | `check-strict`；可通过 `UBAA_SHELLCHECK_BIN` 指定 |
 | cargo-deny | 精确 0.22.3 | `just dependency-audit`；版本来自 `scripts/tools/versions.env` |
-| 官方 Flutter / Dart | Flutter 3.50.1，commit `ae9b586f34a8443573f82ef57c3bf914a908cbf7`；Dart 3.14.0 | 根 Pub workspace 的七个正式包、测试辅助包和官方宿主 |
+| 官方 Flutter / Dart | Flutter 3.50.1、Dart 3.14.0（锁定提交见 `scripts/tools/versions.env`） | 根 Pub workspace 的七个正式包、测试辅助包和官方宿主 |
 | FRB codegen / cargo-expand | 精确 2.13.0 / 1.0.129 | FRB 生成检查；运行时与生成器须一致 |
 | ripgrep | 提供 `rg --files` | `just source-files` |
 | zip、unzip、file、tar、curl | 平台可用版本；tar 支持 xz | 合同夹具、归档、产物检查和显式工具下载 |
 | SHA-256 工具 | `shasum -a 256` 或 `sha256sum` | 产物、源码和发布锁文件摘要共用同一回退逻辑 |
 | Node.js、npm | Node 26，至少 26.13.1；npm 支持 `npm ci` | 根 `package.json` 用于 VitePress 文档站；应用服务使用独立的 npm 项目 |
-| OHOS Flutter | tag `3.44.9+ohos-1.0.0`，commit `fda3a43c32421c5cba9bcd5488b82903575e448d` | OHOS 独立 SDK，不能用官方 SDK 替代 |
+| OHOS Flutter | tag `3.44.9+ohos-1.0.0`（锁定提交见 `scripts/tools/versions.env`） | OHOS 独立 SDK，不能用官方 SDK 替代 |
 | DevEco / SDK | DevEco/CLI 26.0.0.821（Release）、API26；Hvigor 6.26.4、ohpm 26.0.0.630 | OHOS 检查与构建；支持 Studio `tools/` 和 CLI `tool/` 布局 |
 | JDK | 17+ | OHOS 预检；Android 使用对应 Gradle/Flutter 支持的 JDK |
 | 平台构建工具 | Apple：Xcode、Command Line Tools、CocoaPods；Android：SDK/NDK；Linux：Clang、CMake、Ninja、GTK 开发库；Windows：Visual Studio C++ 桌面工具 | 按需原生构建；用 `just flutter doctor -v` 检查当前平台 |

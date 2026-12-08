@@ -74,7 +74,7 @@
 | `crates/ubaa_command`、`tools/core_live` | 公共命令定义与执行；只读协议开发工具 |
 | `tools/bhpan_publish` | 发布到云盘的服务器端发布程序 |
 | `apps/ubaa_flutter`、`apps/ubaa_ohos` | 官方五平台宿主与 OHOS 宿主 |
-| `packages/ubaa_domain`、`ubaa_app`、`ubaa_host` | Dart 模型、应用状态与写入协调、共享宿主接线 |
+| `packages/ubaa_domain`、`ubaa_app`、`ubaa_host`、`ubaa_test_support` | Dart 模型、会话与槽位存储、共享宿主接线与测试辅助夹具 |
 | `packages/ubaa_platform`、`ubaa_ui`、`ubaa_bindings` | 平台能力、共享界面、FRB 与 Cargokit |
 | `packages/*_ohos` | OHOS 插件适配 |
 | `services/app_service` | Node.js 应用服务与 PostgreSQL |

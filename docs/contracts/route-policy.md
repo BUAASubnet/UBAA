@@ -6,7 +6,7 @@ Core `RoutingEngine` 负责纯 `Auto` 软路由决策、校园网网关探测、
 
 ## 不变量
 
-- **生产全线纯 `Auto` 软路由。** 生产 App 与常规 CLI 废除显式路线策略选择与 `domain_routes.json` 磁盘持久化；`RouteHint` 以无锁原子变量维护进程内提示（`PreferDirect | PreferWebVpn`）。仅内部诊断工具 `tools/core_live` 可通过内部 `route_pin` 固定路线。网关探测仅在 500ms 预算内对校园网关私网 TCP 地址建连探测，不发送 HTTP/TLS 或认证材料；公网地址、代理假地址和不可达结果不当作校内。
+- **生产全线纯 `Auto` 软路由。** 生产 App 与常规 CLI 废除显式路线策略选择与 `domain_routes.json` 磁盘持久化；`RouteHint` 以无锁原子变量维护进程内提示（`PreferDirect | PreferWebVpn`）。仅内部诊断工具 `tools/core_live` 与服务器端发布工具 `tools/bhpan_publish` 固定使用明确路线（前者通过内部 `route_pin` 支持固定路线，后者固定 Direct）。网关探测仅在 500ms 预算内对校园网关私网 TCP 地址建连探测，不发送 HTTP/TLS 或认证材料；公网地址、代理假地址和不可达结果不当作校内。
 
 ### 校外域名配置
 
@@ -19,7 +19,7 @@ Core `RoutingEngine` 负责纯 `Auto` 软路由决策、校园网网关探测、
 - **15 分钟纯内存 `DomainRoutes` 与零字节/69 字节切换红线。** 名单外域名在直连尝试中，仅当遇到以下两种情况之一时才允许切换至 WebVPN：
   1. **零字节建连失败**：`direct_fast_http` 1.5s TCP Connect Timeout、`ECONNREFUSED` 或 DNS 失败（请求负载字节尚未写出）；或
   2. **明确的 69 字节校园网拦截页**（`Direct` 2xx、`body.len() <= 1024` 且去空白等于 `<html><body><h1>请在校园网环境下访问</h1></body></html>`）。
-  TCP 负载字节已写出后的读取超时**严禁**切换路线重发。成功回退 WebVPN 后将 `(domain, now + 900s)` 写入纯内存 `DomainRoutes`；15 分钟后自动过期。
+  TCP 负载字节已写出后的读取超时**严禁**切换路线重发。认证或业务读取确认通过 WebVPN 回退可用后（身份就绪即可先行登记，随后读取业务），将 `(domain, now + 900s)` 写入纯内存 `DomainRoutes`；15 分钟后自动过期。
 - **网络变化与手动重置。** `on_network_changed` 更新连接池并发起 500ms 后台网关探测，保留健康的在途请求和准备结果。探测为 `Campus` 时切到 `PreferDirect` 并清空 `DomainRoutes`，探测为 `OffCampus` 时切到 `PreferWebVpn`。用户主动下拉刷新探明校园网可达时也清空 `DomainRoutes`。诊断排障入口 `reset_network_routing()` 推进路由代次，重置连接池、清空 `DomainRoutes`、失效探测缓存并重新探测网关。绑定旧路由代次的扫码准备、门锁租约、云盘确认及日程同步确认需要重新取得。
 - **写入路线边界。** 非 `DIRECT_ONLY` 写操作仅在 `CommandExecutor` 命令入口级遇到上述零字节建连失败或 69 字节拦截页时整条命令切至 WebVPN 重建执行（含重新获取会话绑定 Token）；严禁在裸 HTTP 层改写已绑定会话 Token 的 POST URL；POST 进入传输层后固定 `retry::never()`，绝不跨路重发。业务缓存按查询内容键存储，不含 `route`。
 

@@ -5,6 +5,9 @@
 取代：[ADR 0007](0007-operation-scopes-and-verification.md)、[ADR 0008](0008-internal-state-ownership.md)
 被取代：无
 
+> [!NOTE]
+> 文中出现的 Bridge v104 / CLI v23 为本 ADR 落地时的版本快照；现行合同版本以 [Bridge 合同](../contracts/flutter-bridge.md) 与 [CLI 合同](../contracts/auth-and-user.md) 为准。
+
 ## 问题与证据
 
 第一代异步架构在演进中累积了跨层摩擦与冗余机制：

@@ -1,30 +1,26 @@
-# Dart 异步任务的作用域
+# Dart 异步任务与并发失效防护
 
-本文供维护 Dart 应用层的贡献者查阅，用于确定异步任务何时可以发布结果或开始本机写入。会话和读取缓存的所有权沿用 [ADR 0007](../adr/0007-operation-scopes-and-verification.md) 与 [ADR 0008](../adr/0008-internal-state-ownership.md)。
+本文供维护 Dart 应用层和跨层写入/缓存协调的贡献者查阅，说明异步任务如何在账号切换、退出登录、页面并发刷新及双进程落盘时防止旧结果污染当前状态。底层架构以 [ADR 0011](../adr/0011-network-architecture-v2.md) 为准（已废除旧 `AsyncOperationScope.capture`、`SessionScope` 与手动路线切换代次）。
 
-## 捕获与复核
+## 现行失效防护机制
 
-`AsyncOperationScope.capture` 在任务开始时捕获已有状态。提交结果的代码统一通过 `isCurrent` 复核归属。
+| 维度 | 现行组件 | 防护方式 |
+|---|---|---|
+| 账号与单槽客户端 | `AppSession`（[`app_session.dart`](../../packages/ubaa_app/lib/src/session/app_session.dart)）与 `AccountSessionScope` | 维护会话与账号代次；切号、退出或重登推进代次，旧异步回调在提交前核对当前会话归属，防止向新账号写入或广播事件 |
+| 业务与动态槽位 | `ResourceSlot`（[`resource_slot.dart`](../../packages/ubaa_app/lib/src/store/resource_slot.dart)）与 `DynamicSlotRegistry` | 每次刷新或查询递增槽位请求令牌（generation）并取消旧请求逻辑；晚到响应或失败在令牌不匹配时丢弃，不覆盖较新结果 |
+| 交互与认证恢复 | `SessionAuthCoordinator`（[`session_auth_coordinator.dart`](../../packages/ubaa_app/lib/src/session/session_auth_coordinator.dart)） | 局部 `isCurrent()` 与状态流代次确保并发认证或登录页中途取消/退出时，旧流程不接管或推进新登录态 |
+| Core 缓存与双进程 | Rust `ReadFence` 与 SQLite `control.mutation_seq`（[`commit.rs`](../../crates/ubaa_core/src/cache/store/commit.rs)） | 在读后写盘事务内复核账号、代次和写入水位；写操作调用 `repo.invalidate` 推进 `mutation_seq`，GUI 前台通过 `check_mutation_seq()` 同步 CLI 写入 |
 
-| 维度 | 状态来源 |
-|---|---|
-| 账号 | 本机账号 ID 和控制器当前用户的用户名。登录表单等独立归属由调用者补充。 |
-| 路线 | 当前路线策略和路线切换代次。切走再切回时，旧代次仍失效。 |
-| 后端和会话 | `SessionScope` 负责后端实例、会话代次及退出、重建、销毁时的失效。 |
-| 页面或操作 | 任务确实属于某一页面或表单时，调用者捕获现有修订号，通过 `contextCurrent` 复核。 |
+## 核心约束
 
-在最后一个 `await` 之后、发布成功或错误之前检查 `isCurrent`。排队写入时，在实际开始写入的位置复核。每经过一个新的等待点且后续还有提交动作，就在该提交点重新复核。涉及跨进程持久化时，由存储所有者在既有锁或事务内核对持久代次。已开始的 I/O 仍由原有取消、事务与清理规则处理。
+- 在异步 `await` 恢复后，涉及更新 `ResourceStore` 槽位、发布 `AppSession` 状态或调用本地存储清理前，必须复核所属会话代次或槽位请求令牌仍然有效；切号或退出后，已销毁的旧会话不得修改后来账号的槽位、缓存或安全存储。
+- 生产全线采用纯 `Auto` 软路由，无手动切换路线操作，因此不再以路线切换代次隔离 UI 状态；若用户触发「重置网络连接与路由状态」，仅重置传输池与内存域名表，由槽位正常刷新机制更新数据。
+- 写入前位置、照片等平台能力异步获取期间若会话失效或页面销毁，必须取消后续写入提交；不可逆写入发后不自动重试，结果同步依赖 Core `repo.invalidate` 与 `ResourceUpdated` 事件。
 
-还要检查在途重建或并发覆盖。任务等待期间若有另一条路径重建后端、会话或缓存对象，任务只能向仍属于捕获作用域的对象交付结果。两个同类任务并发时，分别核对提交代次和在途状态，不能让较旧结果覆盖较新结果，也不能清理对方的在途任务。
+## 回归测试组织
 
-## 登录门控试点
+并发交错与跨账号隔离回归分别由应用层与 Core 覆盖：
 
-`submitLogin` 在读取更新门控前捕获作用域，并将登录表单修订号纳入复核。读取返回时，只有仍属于原表单和会话的结果才能发布登录阻止提示或继续认证。应用服务视图保留设备级生命周期。显式登录发起的后端重建及后续认证仍由各自的流程接管。学校协议与持久身份的边界沿用[内部状态所有权对照](../protocol/parity/core-engineering.md#内部状态所有权)。
-
-## 回归测试与推广
-
-在测试替身中通过 `AsyncPause.pause()` 挂起目标 `await`。测试先等待 `reached`，完成换号、退出、路线切换或后端重建，再调用 `release()`。断言实际输出和调用，例如新账号的状态、凭据存储的调用次数或继任后端收到的请求。
-
-每个入口的交错测试至少覆盖在途重建或并发覆盖，并覆盖入口实际支持的换号、退出、路线切换、后端或会话重建场景。
-
-后续按入口明确结果的所有者，保留已有的缓存、查询和页面约束，再迁移提交点并补对应的交错测试。页面草稿等内容可能跨同账号重连存续，继续使用它的账号或页面代次。Core 与 Bridge 按各自的提交边界复用现有撤销代次。
+- `packages/ubaa_app/test/session/account_isolation_test.dart` 与 `resource_updated_isolation_regression_test.dart`：覆盖退出、切号与事件隔离期间迟到异步任务的拦截。
+- `packages/ubaa_app/test/store/resource_store_test.dart` 与 `dynamic_eviction_test.dart`：覆盖槽位并发刷新、取消与动态槽位淘汰。
+- `crates/ubaa_core/src/cache/store/` 相关事务与 `ReadFence` 单测：覆盖过期读取不覆盖新写入或已失效槽位。

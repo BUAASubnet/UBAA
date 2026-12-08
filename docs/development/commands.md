@@ -135,7 +135,7 @@ live launcher 合同使用假程序和虚构凭据，不请求学校。
 | 命令 | 用途 |
 |---|---|
 | `just source-files` | 列出 Git 跟踪和未被忽略的手写源码，包括 `tools/` 与 `.mjs`。排除 FRB 生成文件和 Cargokit |
-| `just flutter-test ubaa_app test/features/grades` | 固定 SDK 的包内普通测试，不解析依赖或选择设备 |
+| `just flutter-test ubaa_host test/features/grades` | 固定 SDK 的包内普通测试，不解析依赖或选择设备 |
 | `cargo test --locked -p ubaa-command --all-targets` | 公共命令、输入、JSON/退出码与共享日程回归 |
 | `cargo test --locked -p ubaa-core-live --all-targets` | Core-live 参数、真实子进程拒绝路径与 facade 分层 |
 | `just command-build host debug` | 构建桌面命令；Linux AOT 只需 Dart、Rust 与 libsecret 开发依赖 |
@@ -230,8 +230,8 @@ Android/OHOS 构建的签名参数统一从根 `.env` 或同名进程变量读�
 
 认证、读取或写入功能变更先按[协议依据目录](../protocol/README.md)完成对照，补齐来源差异并通过失败反例和聚焦回归。之后：
 
-1. 提交前完成本页的完整确定性验收，敏感扫描和严格 Rust/CLI 检查不能省略。
-2. 取得 CLI 二进制端到端证据，它已包含在严格入口的 CLI 测试中。
+1. 本地提交与推送按 [AGENTS.md](../../AGENTS.md#验收)执行 `just check-fast` / `just check-fast push`（含敏感扫描、`flutter analyze`、`cargo clippy --locked` 与结构守卫）；完整确定性验收交给远端 CI，或仅在维护者明确要求时于本地运行 `just check-changed mode=full`。
+2. 桌面产品 CLI 二进制端到端证据由平台构建流程与桌面命令验收测试（`.github/workflows/flutter-platforms.yml`、`scripts/tests/platform/desktop_command.py`）覆盖，不包含在 `just check-strict` 内。
 3. 取得 Direct/WebVPN 两条路线的真实只读证据，按 [来源对照与真实验证](commands.md#来源对照与真实验证)执行：
 
 ```bash
@@ -269,6 +269,6 @@ just verify-live mode=webvpn
 `docs-link-check` 检查当前 Markdown 的本地文件、站内路由和标题锚点，不请求外站。
 
 - 锁定的 Cargokit 上游文档不纳入检查。
-- 协议对照中的旧来源路径和待更新的 `AGENTS.md` 来源索引保留原文。检查器跳过这些已删除的历史目标。
+- 协议对照中的旧来源路径保留原文，检查器跳过这些已删除的历史目标。
 
-带参数的项目 recipe 同时接受位置参数和 `key=value`，关键字可换序，重复或未知参数失败；例如 `just flutter-build mode=debug platform=linux`。Dart/Flutter 的自由参数仍原样透传。
+仅经 `scripts/lib/recipe.py` 规范化的带参数 recipe（如 `flutter-build`、`flutter-test`、`check-plan`、`check-changed`、`ohos-check`、`integration-test`、`release-preflight`、`version`、`docs-download-sync`）同时接受位置参数和 `key=value`（关键字可换序，重复或未知参数失败，例如 `just flutter-build mode=debug platform=linux`）。`check-fast`、`script-check` 等直接位置参数入口只接受位置参数（例如 `just check-fast push`、`just script-check scoped`）。Dart/Flutter 的自由参数仍原样透传。

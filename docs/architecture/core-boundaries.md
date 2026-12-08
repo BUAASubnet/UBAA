@@ -14,7 +14,8 @@
 - `internal/route_state`（私有）：路线内业务凭据、缓存、代次与并发状态；不反向依赖 feature 实现。
 - `auth`：逐路线 CAS 登录、交互步骤拒绝、风险/激活/注销流程和待提交 execution 状态。
 - `features/user`：User Center 状态/资料及认证响应分类；`features/*` 按领域承载认证、读取、写入、解析与测试。
-- `facade`：聚合 `UbaaClient`、配置、路线解析、两个私有 runtime、双会话协调器和稳定宿主委托；`RouteClient` 固定路线，仅供诊断、Core-live 和测试入口使用。
+- `routing`：纯 `Auto` 软路由引擎（`RoutingEngine`）、`DIRECT_ONLY` 与校外优先 WebVPN 域清单及纯内存 15 分钟域名偏好表。
+- `facade`：聚合 `UbaaClient`（组合 `TransportHub`、`RoutingEngine`、`AuthTree`、`Repository` 与 `DualSessionCoordinator`）、`CommandExecutor` 单阶段写入口及稳定宿主委托；`RouteClient` 固定路线，仅供诊断、`core_live` 和测试入口使用。
 
 ## 对外可见范围
 
@@ -24,6 +25,6 @@
 
 ## 路线与输出
 
-- `facade/routing` 统一编排业务操作的路线解析与 runtime 选择，底层策略算法由 `connection::resolve_route` 提供，业务模块不另选路线。
+- `facade/routing` 统一编排业务操作的路线解析与客户端调用，底层按需从 `RoutingEngine::select_initial_route` 选择初始路线，业务模块不另选路线。
 - 命令的 JSON/human 输出和退出码归公共命令层所有，Core 只返回结构化错误。
 - 新增模块沿同一依赖方向提供稳定 DTO，不暴露原始响应、Cookie jar、业务凭据或存储端口。

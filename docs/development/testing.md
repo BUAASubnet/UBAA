@@ -4,7 +4,7 @@
 
 ## 检查入口
 
-要运行的命令、完整确定性清单、原生专项、真实验证和 CI 范围见[开发命令](commands.md)。CLI 与 Bridge 的版本常量、JSON Schema、Dart 接受版本与合同文档由 `just contract-version-check` 同步检查，当前版本见 [CLI 合同](../contracts/auth-and-user.md)和 [Bridge 合同](../contracts/flutter-bridge.md)。
+要运行的命令、按需复现范围、原生专项、真实验证和 CI 范围见[开发命令](commands.md)。CLI、Bridge 与应用服务的版本常量、Dart 接受版本及 JSON Schema 由 `just contract-version-check` 同步检查（不解析 Markdown 正文）；合同文档按[开发约定](conventions.md)仅在 [CLI 合同](../contracts/auth-and-user.md)、[Bridge 合同](../contracts/flutter-bridge.md)和[应用服务合同](../contracts/app-service.md)各自声明当前版本。
 
 ## 各层的独立责任
 
@@ -15,7 +15,7 @@
 | App 命令调度 | packages/ubaa_app/test/command | 输入边界、恢复预算、一次完整重跑、账号变化、断管和关闭 |
 | Core-live | tools/core_live/tests | 独立开发工具的子进程与只读边界 |
 | FRB/Bindings | Rust Bridge、ubaa_bindings/test、codegen checker | typed DTO、错误、版本、句柄与生成零漂移 |
-| App/Domain/Platform | 各包 test 下的领域、session、recovery、write | 边界、账号代次、恢复和单次写入 |
+| App/Domain/Platform | 各包 `test/` 下的领域、session、store、bridge、write | 边界、账号代次、槽位并发和单阶段写入 |
 | UI | features、query、navigation、visual | 可点击入口、状态、草稿、响应式与 golden |
 | Host | ubaa_host/test | 生命周期、平台注入、能力和 callback 接线 |
 | 门禁自身 | scripts/tests、离线统计合同 | 入口完整性、账号隔离、依赖环、规模与失败退出 |
@@ -28,7 +28,7 @@
 编写规则：
 
 - 公共 API 用真实 import 与静态签名编译验证，不检查手写名字清单的长度。
-- 写入流程合同由 `WriteCoordinator` 的测试覆盖，继续检查单次提交和未知结果不重发。`WriteOperation` 原有的固定数量与首尾断言，已由 Domain 动作映射、App 写入核对矩阵及云盘 typed 准备/提交回归替代。
+- 写入流程合同由 `packages/ubaa_app/test/session/write_actions_test.dart`、`packages/ubaa_host/test/write/coordination_test.dart` 与 `packages/ubaa_ui/test/write/direct_lifecycle_test.dart` 等用例覆盖，核对前端确认、防重入、单阶段直调 `CommandExecutor` 及写后槽位刷新与未知结果不重发。
 - 行为文件独立注册，共享夹具放 `test/support`。
 - UI 点击前先滚动并确认可命中；不调用内部 State 跳过入口，也不依赖前一用例留下的大窗口。
 - golden 字节保持原基线。
@@ -51,9 +51,9 @@ Host 与 Flutter 宿主需要同时覆盖真实账号集成和虚拟业务时钟
 
 ## SSO、域名回退与共享缓存覆盖
 
-主认证的 UC 必经链用例调整为 SSO 取票验票、无 UC 请求、票据拒绝和 WebVPN 网关独立认证。UC 的 HTTP SSO 升级、嵌套 service 编码、Cookie 路径和重定向预算仍由按需资料读取用例覆盖。未知验票正文保留会话，明确 SSO 失效清理会话；UC 资料失败不能单独注销主会话。
+主认证由 SSO 取票验票、WebVPN 网关独立认证、按需 UC 激活及 `AuthTree` 单飞恢复覆盖；未知验票正文保留会话，明确 SSO 失效清理会话；UC 资料失败不单独注销主会话。
 
-原校外一律 WebVPN 的断言改为 Direct 优先、按域名网络失败回退、24 小时期限、显式路线及写入不重放。原跨路线缓存缺失断言改为共用记录、跨路线替代旧读取和共同失效；账号、日期、分页和查询隔离继续保留。日程投影共用业务内容并保留真实来源，缺失范围仍带当前请求路线。普通所需路线的验证码等待用例明确指定所需路线，另测 Auto 部分成功直接进入并释放多余图片。旧 Auto 校外云盘拒绝用例改为 Direct 可用和显式 WebVPN 未验证能力，写入确认过期、路线变化与零发送保护保留。
+纯 `Auto` 软路由覆盖 Direct 优先、校外高概率 WebVPN 域名表、`DIRECT_ONLY` 限制、零字节/69 字节切换红线、纯内存 15 分钟域名偏好与写入发后 `retry::never()` 保护；固定路线隔离与跨路线读回仅保留给 `core_live` 与云盘/杭州等专用入口。业务缓存使用账号与查询键隔离，不含 `route` 分区，账号、日期、分页和查询隔离继续保留。日程投影共用业务内容并保留真实来源。北航云盘与日程云盘同步覆盖固定 Direct 使用及失效时的未发送拒绝保护。
 
 ## 原生能力与覆盖边界
 
@@ -85,11 +85,7 @@ Host 与 Flutter 宿主需要同时覆盖真实账号集成和虚拟业务时钟
 
 Fixture、Widget 和构建成功不能代替真实原生能力或学校协议证据。
 
-日程 Widget 用例覆盖创建、编辑和删除、三种重复处理范围、完成与重新挂起、学校本地备注/隐藏、导出取消/失败，以及账号或路线变化后的迟到结果。原首页原位展开用例改为四项预览和进入日程待办，末尾事项及原详情单层返回由日程导航回归保留。课程与学业合并后的十二领域继续覆盖状态矩阵、物理点击和无障碍语义。原生缓存 probe 通过真实 FRB、SQLite 和文件写出验证重复编辑、关闭重开及范围快照，不请求学校。系统保存面板和各平台设备结果单独记录。
-
-官方宿主原首页六来源的全量展示断言改为四项预览，上课、提醒设置和作业详情仍从首页实际点击；完整来源投影由原生 home_todo_probe 保留，预览外的事项与返回路径由日程导航回归覆盖。
-
-日程视图回归覆盖选日与视图切换保留筛选、跨午夜与全天日期边界、重叠时段可分别打开、顶部截止条带、默认跨周范围、宽屏备注及刷新选择、360 像素大字体和键盘布局，以及路线变化同时撤销冲突弹窗与编辑器。共享网格的课表行为继续由原有节次、时间轴、重叠课程、滚动和 golden 覆盖。冲突保存回归检查确认前没有写入、返回修改保留输入、继续保存不改变课程，隐藏课程仍保留冲突提示，未知课程或预约的日期占位不被误判为全天冲突。手机回归检查初始焦点日期可见、等待查询返回的刷新保留横纵滚动位置，列表翻周保留全范围或单日筛选；键盘回归检查搜索框保留词语导航，按钮聚焦后可以切换周或月。
+日程与主页投影覆盖由各层分担：Core 覆盖无缓存七来源等价、输入到达顺序、本地完成/隐藏/清除/重新挂起及已退出库失败；`packages/ubaa_app/test/store/resource_store_test.dart` 与 `packages/ubaa_app/test/session/app_session_startup_test.dart` 覆盖冷启动快照预填、槽位并行刷新、动态槽位回收与 SWR 重验；`packages/ubaa_host/test/features/home/school_refresh_test.dart`、`lazy_loading_test.dart`、`midnight_test.dart` 等覆盖宿主接线；UI 测试通过 `home_shell_harness.dart` 接收已投影结果并验证首页四项预览、快捷入口、上课流程、日程编辑/冲突提示与原功能导航。课程与学业合并后的领域继续覆盖状态矩阵、物理点击和无障碍语义。原生缓存 probe 通过真实 FRB、SQLite 和文件写出验证重复编辑、关闭重开及范围快照，不请求学校。系统保存面板和各平台设备结果单独记录。
 
 桌面宿主只允许单实例：macOS 在 AppDelegate 初始化时发现同 Bundle ID 的其他进程即唤起它并退出，Windows 使用会话级命名互斥量并唤起已有窗口，Linux 由 GApplication 在会话总线上把重复启动转交主实例。该行为没有自动化测试，需在各平台手动重复启动验证。Core 会话文件锁与 resourceBusy 提示继续作为兜底，由 Rust 合同测试覆盖；跨进程启动锁原生集成测试已删除。
 
@@ -99,15 +95,9 @@ Golden 保留既有 macOS 基准，变更基准必须审阅实际差异。`ubaa_
 
 ## 首页投影覆盖的归属
 
-首页编排由 App 的 `test/home/` 覆盖缓存首屏、教学周日期选择、投影合并、账号切换与首批完成。UI 的 `home_harness.dart`、`home_shell_harness.dart` 复用生产 `HomeCoordinator`，保留既有日课表、待办、上课、错误重试与导航交互测试。原 UI“先忙后闲即完成刷新”的断言改为等待应用层明确完成信号，首批可展示后后台继续读取的覆盖迁入 `refresh_completion_test.dart`。学期与教学周旧代测试改用整页刷新建立新代，局部重试不影响其他缓存由 `home_parallel_test.dart` 保留。
+首页启动与刷新编排由 `packages/ubaa_app/test/session/app_session_startup_test.dart`、`packages/ubaa_app/test/store/resource_store_test.dart` 与 `packages/ubaa_host/test/features/home/` 覆盖缓存首屏、教学周日期选择、投影合并、账号切换与静默重验。Domain 保留课程日历、范围和模型边界测试，学校待办排序与投影由 Core `agenda` 模块拥有，UI Widget 测试只验证展示与交互接线，不重复实现学校筛选算法。
 
-单项目标恢复测试核对共享账号代次和后端绑定次数不变，主会话重绑仍重新准备旧计划。批次关闭回归覆盖客户端已关闭时的异步收尾。原生本机生命周期替身允许读取本地路线配置，仍拒绝网络入口。课表入口和选择面板、研讨室分段导航、阳光记录翻页与日程重复范围测试使用当前控件，原行为断言保留；课表窄屏大字表头基准图随单行修复更新。
-
-身份复用测试分别验证 Direct/WebVPN 的请求计数、批次结束、旧批次收尾、强制失效、重新登录、路线变化与派生读取撤销。测试计数只证明请求合并，不作为真实网络耗时。
-
-Domain 不再实现按来源筛选、排序和判断紧迫。原 `home_todo_test.dart` 的九组学校来源预期迁到原生 `synthetic/cache/home_todo_probe.dart`，通过生产 App 字段适配与真实 FFI 调用 Core。原 `home_calendar_test.dart` 的格式化和 48 小时判断中，业务边界由 Core `agenda::school_tests` 保留，格式化在原生预期中核对。Domain 继续保留课程日历测试。
-
-Core 新增无缓存七来源等价、输入逐组到达顺序、本地完成/隐藏/清除/重新挂起及已退出库失败用例。App 验证日程打开不阻塞学校投影、覆盖失败与缓存保存失败分列、迟到结果与错误撤销、实际考试学期保留及无缓存每日课程跨校园午夜拒绝。Widget 测试只接收合成的已投影结果，继续验证首页预览、展开、时间刷新触发、上课流程和原功能导航，不维护学校筛选算法。
+身份复用与网关探测测试分别验证 Direct/WebVPN 的请求计数、批次结束、旧批次收尾、强制失效、重新登录、网络变化与派生读取撤销。测试计数只证明请求合并，不作为真实网络耗时。
 
 ## 命令宿主替换后的覆盖
 
@@ -137,11 +127,10 @@ Core 新增无缓存七来源等价、输入逐组到达顺序、本地完成/�
 
 缓存续租测试保留 4,100 轮事务、回收边界与过期请求断言，仅在本测试连接使用内存回滚日志并关闭同步刷盘；磁盘持久化、重开和并发测试继续使用正常连接。详情核验期限继续覆盖正常期限、临近截止、最近截止、未知及无效截止和临近窗口内外等九种场景，使用原参数、期望请求数与独立数据库。
 
-应用服务的默认启用由 Core 状态回归和真实 Dart FFI 到本地 Node.js 与隔离 PostgreSQL 的联调覆盖。宿主回归覆盖直接进入设置关闭统计、旧版基础模式重启保持关闭并通过开关确认后重新启用，以及旧构建遇到尚未应用的政策时保留关闭选择。UI 应用服务测试保留硬关闭、删除进行中的开关禁用、保存失败重试、确认和拒绝重新启用、离线政策阅读。撤回确认、删除确认及点按重试的界面用例随入口移除；撤回的状态清理、删除结果未知与后台重试仍由 `packages/ubaa_app/test/lifecycle/app_service_test.dart`、宿主定时重试用例及 Core 与应用服务联调覆盖。
-
+应用服务的首次同意开启与重新同意保留选择由 Core 状态回归、Node.js 服务测试及真实 Dart FFI 到本地 Node.js 与隔离 PostgreSQL 的联调覆盖。宿主回归（`packages/ubaa_host/test/settings/app_service_and_agenda_regression_test.dart`、`packages/ubaa_host/test/session/privacy_agreement_test.dart`）覆盖直接进入设置关闭统计、旧版基础模式重启保持关闭并通过开关确认后重新启用，以及政策升级重新同意保留已有开关状态。UI 应用服务测试（`packages/ubaa_ui/test/app/app_service_test.dart`）覆盖硬关闭、删除进行中的开关禁用、保存失败重试、确认和拒绝重新启用、离线政策阅读与变更要点展示；内部删除状态清理与后台重试由 `packages/ubaa_app` 会话生命周期测试及 Core/应用服务联调覆盖。
 
 ## 诊断报告覆盖
 
-诊断测试使用最终可导出的安全字段判断不同失败能否区分，不能仅断言错误文案或报告长度。财务合成传输同时覆盖 Direct 与 WebVPN 的票据、登录、收入响应和分页异常；字段测试分别覆盖缺失、空值、错类型和金额格式。共享身份测试区分事务未完成与代次变化，Bridge 测试核对本地拒绝位置、待确认写入和固定路线不符。
+诊断测试使用最终可导出的安全字段判断不同失败能否区分，不能仅断言错误文案或报告长度。财务合成传输同时覆盖 Direct 与 WebVPN 的票据、登录、收入响应和分页异常；字段测试分别覆盖缺失、空值、错类型和金额格式。共享身份测试区分事务未完成与代次变化，Bridge 测试核对本地拒绝位置、单阶段写错误原因及固定路线不符。
 
 Dart 回归覆盖原始异步堆栈、跨层原因、恢复失败的关联链、历史单项导出、权限与凭据的固定原因，以及日程旧账号失败不写入当前报告。服务恢复原有的“仅最终错误一条”断言改为检查最终记录，并增加原始认证失败、关联编号和恢复次数的断言；原有不自动重试、失败路线与账号隔离覆盖继续保留。合成输入的业务值不得出现在报告中。

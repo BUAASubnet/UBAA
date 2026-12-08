@@ -7,8 +7,7 @@
 ## 固定基线
 
 - 仓库：<https://gitcode.com/CPF-Flutter/flutter_flutter.git>
-- tag：`3.44.9+ohos-1.0.0`
-- commit：`fda3a43c32421c5cba9bcd5488b82903575e448d`
+- tag：`3.44.9+ohos-1.0.0`（精确提交见 `../../scripts/tools/versions.env`）
 - Dart：`3.12.2`
 - 目标架构：`ohos-arm64`
 - 构建与目标 API：OpenHarmony API 26
@@ -32,7 +31,7 @@
 - `ubaa_ui`：旧版风格的 Material 3 页面和组件；
 - `ubaa_platform`：安全存储、遥测和安全错误投影接口。
 
-`lib/main.dart` 只是 composition root，执行 `RustLib.init` 后，生产入口使用 `createProductionBackend()` 创建 FRB backend，初始化失败时安全显示
+`lib/main.dart` 只是 composition root，执行 `RustLib.init` 后，生产入口通过 `AppSession` 与 `LiveBridgeAdapter` 接入单槽 FRB `BridgeClient`，初始化失败时安全显示
 `unsupported`，不会回退到 Demo 数据。测试替身只允许在测试代码中显式注入。
 HUKS 凭据库与遥测发送器也只在这里组合，不能把平台细节下沉到共享 UI。
 
