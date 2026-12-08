@@ -351,5 +351,5 @@ async fn spoc学期指针提交失败时对应聚合也回滚() {
             .unwrap()
             .is_none()
     );
-    assert!(event_batches(&mut events).is_empty());
+    assert_eq!(event_batches(&mut events), [] as [bool; 0]);
 }
