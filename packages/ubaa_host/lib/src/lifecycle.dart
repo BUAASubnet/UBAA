@@ -22,12 +22,10 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
 
   late final Future<bool> Function(AppLink) _openAppLink = (link) =>
       (widget.appInformation ?? SystemAppInformation()).open(link);
-  late final Future<String?> Function(String) _exportReport = (summary) async {
-    final report = _readySession != null
-        ? await _session.exportRawDiagnostics()
-        : summary;
-    return widget.diagnosticReportExporter.export(report);
-  };
+  late final Future<String?> Function(String) _exportReport = (summary) async =>
+      widget.diagnosticReportExporter.export(
+        await attachHttpDiagnostics(summary, _readySession),
+      );
 
   final _messengerKey = GlobalKey<ScaffoldMessengerState>();
   late final _navigatorKey = widget.navigatorKey ?? GlobalKey<NavigatorState>();
@@ -157,6 +155,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   bool _inHomePhase = false;
   bool _disposed = false;
   bool _wasBackgrounded = false;
+  UiError? _materialRecoveryNotice;
   ({bool privacyAccepted})? _pendingStartupBootstrap;
   DartCrashHandlers? _crashHandlers;
   late TelemetryClient _appServiceTelemetry;
@@ -191,6 +190,12 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       _ => false,
     };
     WidgetsBinding.instance.addObserver(this);
+    if (widget.materialRecovery case final recovery?) {
+      _materialRecoveryNotice = _diagnostics.recordMaterialRecovery(
+        recovery,
+        stage: DiagnosticInitializationStage.platformCapabilities,
+      );
+    }
     if (widget.startupDiagnostics == null) {
       unawaited(
         readDiagnosticVersion(
@@ -362,6 +367,10 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
       await _login?.restoreSavedCredential();
       if (_disposed) return;
       await _session.bootstrap(triggerStartupRevalidation: privacyAccepted);
+      if (_materialRecoveryNotice case final notice?) {
+        _materialRecoveryNotice = null;
+        showMaterialRecoveryNotice(_messengerKey, _session, notice);
+      }
     } on Object catch (error, stackTrace) {
       if (_disposed) return;
       _bindings.dispose();

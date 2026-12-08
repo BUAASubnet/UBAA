@@ -31,20 +31,34 @@ void main() {
         null,
       ),
     );
-    final accounts = await widgetAccounts(tester);
-    final backend = FakeBridgeAdapter();
+    final accounts = MemoryLocalAccountStore(
+      initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+    );
+    final diagnostics = LocalDiagnostics();
+    final issue = diagnostics.record(
+      operation: DiagnosticOperation.initialization,
+      error: const UiError(
+        code: UbaaErrorCode.internalError,
+        title: '测试',
+        message: '合成错误',
+      ),
+    );
+    final backend = FakeBridgeAdapter(
+      accountClientFactory: (_, _) => _DiagnosticsClient(),
+    );
     await tester.pumpWidget(
       buildTestHost(
         backend: backend,
         localAccountStore: accounts,
         preferenceValues: acceptedPrivacyPreferences(),
+        startupDiagnostics: diagnostics,
+        materialRecovery: MaterialTransactionRecovery.reconciled,
         diagnosticReportExporter: const DiagnosticReportExporter(
           operatingSystem: 'android',
         ),
       ),
     );
-    await accounts.settle(tester);
-    await tester.pumpAndSettle();
+    await tester.pump();
     await tester.tap(find.byIcon(Icons.settings_outlined));
     await tester.pumpAndSettle();
     await tester.scrollUntilVisible(
@@ -65,7 +79,20 @@ void main() {
     await tester.pumpAndSettle();
     final report =
         jsonDecode(utf8.decode((shared!['bytes'] as List).cast<int>())) as Map;
-    expect(report, <String, Object?>{});
+    expect(report['schema_version'], 5);
+    expect(report['report_type'], 'full_diagnostics');
+    final events = (report['events'] as List).cast<Map>();
+    expect(events.map((event) => event['issue_id']), contains(issue.issueId));
+    expect(
+      events.map((event) => event['local_reason']),
+      contains('material_transaction_reconciled'),
+    );
+    expect(report['raw_http'], {
+      'redacted': true,
+      'records': [
+        {'sequence': 1},
+      ],
+    });
   });
 
   testWidgets('后端创建失败可分享对应报告，保留阶段、原始原因与构建版本', (tester) async {
@@ -305,6 +332,12 @@ Future<void> _waitForShare(WidgetTester tester, Map? Function() read) async {
       await Future<void>.delayed(const Duration(milliseconds: 10));
     }
   });
+}
+
+class _DiagnosticsClient extends FakeBridgeSessionClient {
+  @override
+  Future<String> exportRawDiagnostics() async =>
+      '{"redacted":true,"records":[{"sequence":1}]}';
 }
 
 class _PendingAppInformation implements PlatformAppInformation {
