@@ -90,6 +90,7 @@ final class ScheduleWidgetCoordinator {
 
   Future<void> _takeLink({bool cold = false}) async {
     final owner = _homeOwner;
+    final generation = _session.accountGeneration;
     final channel = _launch;
     if (channel == null || owner == null || (cold && owner == _coldOwner)) {
       return;
@@ -101,7 +102,11 @@ final class ScheduleWidgetCoordinator {
     } on Object {
       return;
     }
-    if (owner == _homeOwner && raw != null) await _launchLink(raw);
+    if (owner == _homeOwner &&
+        generation == _session.accountGeneration &&
+        raw != null) {
+      await _launchLink(raw);
+    }
   }
 
   Future<void> _launchLink(String raw) async {
@@ -112,6 +117,7 @@ final class ScheduleWidgetCoordinator {
       return;
     }
     final owner = _homeOwner;
+    final generation = _session.accountGeneration;
     final legacyOwner = _session.user.value?.username;
     final target =
         parseWidgetLaunch(raw, owner: owner) ??
@@ -119,12 +125,47 @@ final class ScheduleWidgetCoordinator {
             ? parseWidgetLaunch(raw, owner: legacyOwner)
             : null);
     if (target == null) return;
-    await shell.openWidget(target, (day) async {
-      final weeks = _session.store.scheduleWeeks.value.data?.details
-          .map((d) => d.presentation)
-          .whereType<WeekPresentation>();
-      return homeWeekOn(weeks ?? const [], day);
-    }, () => owner == _homeOwner);
+    bool current() =>
+        owner == _homeOwner && generation == _session.accountGeneration;
+    await shell.openWidget(
+      target,
+      (day) => _resolveWeek(day, current),
+      current,
+    );
+  }
+
+  Future<WeekPresentation?> _resolveWeek(
+    DateTime day,
+    bool Function() current,
+  ) async {
+    final store = _session.store;
+    final slot = store.scheduleWeeks;
+    WeekPresentation? matchingWeek() => homeWeekOn(
+      slot.value.data?.details
+              .map((detail) => detail.presentation)
+              .whereType<WeekPresentation>() ??
+          const [],
+      day,
+    );
+
+    final existing = matchingWeek();
+    if (existing != null) return existing;
+    if (store.activeBridgeClient case final client? when !slot.value.hasData) {
+      await store.reloadLocalCoreSlot(
+        client,
+        CoreSlotId.scheduleWeeks,
+        store.sessionGeneration,
+      );
+      if (!current()) return null;
+    }
+    final cached = matchingWeek();
+    if (cached != null || _session.offline.value) return cached;
+    await store.refreshCoreSlot(
+      CoreSlotId.scheduleWeeks,
+      userInitiated: false,
+      forceRefresh: false,
+    );
+    return current() ? matchingWeek() : null;
   }
 
   Future<void> revoke() async {

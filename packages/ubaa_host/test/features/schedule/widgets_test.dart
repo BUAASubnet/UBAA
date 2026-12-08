@@ -223,6 +223,62 @@ void main() {
     expect(takes, 2);
   });
 
+  testWidgets('日期链接等待正在读取的周次，随后打开对应周课表', (tester) async {
+    final weekLoading = Completer<void>();
+    addTearDown(() {
+      if (!weekLoading.isCompleted) weekLoading.complete();
+    });
+    const week = ScheduleWeekKey(term: '2050-1', week: 4);
+    late FakeBridgeSessionClient client;
+    var takes = 0;
+    _mockTake(tester, () async {
+      takes++;
+      return 'ubaa://widget/open?owner=${client.accountId}'
+          '&target=schedule&date=2050-02-20';
+    });
+    await _mountLaunchHost(
+      tester,
+      accountClient: (id) => client = FakeBridgeSessionClient(accountId: id)
+        ..savedSession = true
+        ..onFetchCoreSlot = (id, _, _) async {
+          if (id != CoreSlotId.scheduleWeeks) return null;
+          await weekLoading.future;
+          return const FeatureResult.success(
+            details: [
+              FeatureDetail(
+                title: '目标周',
+                presentation: WeekPresentation(
+                  number: 4,
+                  current: false,
+                  requestTerm: '2050-1',
+                  responseTerm: '2050-1',
+                  startDate: '2050-02-14',
+                  endDate: '2050-02-20',
+                ),
+              ),
+            ],
+          );
+        },
+    );
+    expect(takes, 1);
+    expect(
+      client.fetchedCoreSlots.where((id) => id == CoreSlotId.scheduleWeeks),
+      hasLength(1),
+    );
+    expect(client.fetchedDynamicSlots, isNot(contains(week)));
+    weekLoading.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(
+      client.fetchedDynamicSlots.where((key) => key == week),
+      hasLength(1),
+    );
+    expect(
+      client.fetchedCoreSlots.where((id) => id == CoreSlotId.scheduleWeeks),
+      hasLength(1),
+    );
+  });
+
   testWidgets('同一宿主退出换号后，新首页首帧重新取组件链接', (tester) async {
     var takes = 0;
     _mockTake(tester, () async {
@@ -335,6 +391,7 @@ void _mockTake(WidgetTester tester, Future<String?> Function() take) {
 Future<(startup.WidgetAccounts, String)> _mountLaunchHost(
   WidgetTester tester, {
   bool signedIn = true,
+  FakeBridgeSessionClient Function(String)? accountClient,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = const Size(402, 874);
@@ -349,6 +406,7 @@ Future<(startup.WidgetAccounts, String)> _mountLaunchHost(
       backend: FakeBridgeAdapter(
         openClientFactory: () => FakeBridgeSessionClient(),
         accountClientFactory: (accountId, _) =>
+            accountClient?.call(accountId) ??
             FakeBridgeSessionClient(accountId: accountId),
       ),
       localAccountStore: accounts,
@@ -357,7 +415,8 @@ Future<(startup.WidgetAccounts, String)> _mountLaunchHost(
     ),
   );
   await accounts.settle(tester);
-  await tester.pumpAndSettle();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
   return (accounts, owner);
 }
 
@@ -383,7 +442,8 @@ Future<void> _login(
   view.onPasswordChanged('synthetic-password');
   view.onSubmit();
   await accounts.settle(tester);
-  await tester.pumpAndSettle();
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 300));
   expect(find.byType(UbaaMainShell), findsOneWidget);
 }
 
