@@ -374,6 +374,7 @@ async fn 不同学期导入互不替代_交错完成后均保留() {
     assert!(
         matches!(stage.payload, CachePayload::ImportedSchedules(values) if values[0].schedules.len() == 1)
     );
+    assert_eq!(other.cache_usage().unwrap().entry_count, 0);
     assert!(
         cache
             .read(&imported(ConnectionMode::Direct), 1)
@@ -391,6 +392,7 @@ async fn 不同学期导入互不替代_交错完成后均保留() {
     let CachePayload::ImportedSchedules(values) = saved.payload else {
         panic!("应保存完整导入")
     };
+    assert_eq!(other.cache_usage().unwrap().entry_count, 0);
     assert_eq!(values.len(), 2);
     for term in ["2025-2026-1", "2025-2026-2"] {
         assert!(

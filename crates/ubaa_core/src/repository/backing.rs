@@ -27,9 +27,9 @@ impl BackingMode {
             | CacheQuery::BykcCourses { .. }
             | CacheQuery::BykcDetail { .. }
             | CacheQuery::YgdkRecordsSelection
-            | CacheQuery::YgdkRecords { .. } => Self::MemoryOnly,
+            | CacheQuery::YgdkRecords { .. }
+            | CacheQuery::ScheduleImport { .. } => Self::MemoryOnly,
             CacheQuery::ImportedSchedules
-            | CacheQuery::ScheduleImport { .. }
             | CacheQuery::MaskedProfile
             | CacheQuery::DisplayProfile
             | CacheQuery::EvaluationCurrent

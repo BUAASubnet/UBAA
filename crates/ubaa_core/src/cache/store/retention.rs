@@ -97,8 +97,11 @@ fn best(values: impl Iterator<Item = Priority>) -> Priority {
     values.max().unwrap_or(Priority::Ordinary)
 }
 pub(super) fn classify(record: &CacheRecord, context: &Context, now: i64) -> Priority {
-    if matches!(&record.payload, CachePayload::ImportedSchedules(_)) {
-        return Priority::Imported;
+    match record.scope.query {
+        CacheQuery::ImportedSchedules => return Priority::Imported,
+        // 旧库曾把进度写到 entries。完整导入由 ImportedSchedules 单独保存。
+        CacheQuery::ScheduleImport { .. } => return Priority::Expired,
+        _ => {}
     }
     let Some(utc) = DateTime::<Utc>::from_timestamp(now, 0) else {
         return Priority::Recent;
