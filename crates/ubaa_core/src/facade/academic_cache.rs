@@ -101,6 +101,7 @@ impl UbaaClient {
         let (resolution, result) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
+            owner = refresh.school_id.as_str(),
             query.read(&mut self.runtime_for(resolution.mode)).await
         );
         let data = refresh

@@ -867,3 +867,34 @@ async fn external_session_change_blocks_oauth_read_retry() {
         assert_eq!(result.unwrap_err().code, ErrorCode::AuthenticationRequired);
     }
 }
+
+#[test]
+fn 云盘旧响应不能发放新账号的目录句柄() {
+    let (client, _root) = client(Script::default());
+    let binding = client.bhpan_binding();
+    let mut runtime = client.runtime_for(ConnectionMode::Direct);
+    runtime.renew_authentication_generation();
+    runtime.remember_account_name(Some("fixture-next-account"));
+    client.bhpan_scope().unwrap();
+
+    let roots = vec![parse::Item {
+        id: "gns://fixture/old-account".into(),
+        name: "旧目录".into(),
+        kind: BhpanItemKind::Folder,
+        bytes: None,
+        created: None,
+        modified: None,
+    }];
+    let error = client
+        .bhpan_page(
+            (roots, binding),
+            BhpanScope::Personal,
+            BhpanRootKind::Personal,
+            None,
+            None,
+            "",
+        )
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::AuthenticationRequired);
+    assert_eq!(client.lock_bhpan().items.len(), 0);
+}

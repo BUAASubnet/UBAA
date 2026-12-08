@@ -46,6 +46,8 @@ pub struct V2MockState {
     pub direct_valid: Arc<AtomicBool>,
     pub webvpn_valid: Arc<AtomicBool>,
     pub webvpn_other_identity: Arc<AtomicBool>,
+    pub switch_to_other_account: Arc<AtomicBool>,
+    pub same_alias: Arc<AtomicBool>,
     pub identity_checks: Arc<AtomicUsize>,
     pub sso_posts: Arc<AtomicUsize>,
     pub uc_userinfo_calls: Arc<AtomicUsize>,
@@ -79,6 +81,17 @@ impl RouteAwareMockTransport {
         match self.route {
             ConnectionMode::Direct => self.state.direct_valid.load(Ordering::SeqCst),
             ConnectionMode::WebVpn => self.state.webvpn_valid.load(Ordering::SeqCst),
+        }
+    }
+
+    fn school_id(&self) -> &'static str {
+        if self.state.switch_to_other_account.load(Ordering::SeqCst)
+            || (self.route == ConnectionMode::WebVpn
+                && self.state.webvpn_other_identity.load(Ordering::SeqCst))
+        {
+            "synthetic-other"
+        } else {
+            ACCOUNT
         }
     }
 
@@ -212,18 +225,17 @@ impl RouteAwareMockTransport {
         }
         if path == "/serviceValidate" {
             self.state.identity_checks.fetch_add(1, Ordering::SeqCst);
-            let account = if self.route == ConnectionMode::WebVpn
-                && self.state.webvpn_other_identity.load(Ordering::SeqCst)
-            {
-                "synthetic-other"
-            } else {
+            let account = self.school_id();
+            let alias = if self.state.same_alias.load(Ordering::SeqCst) {
                 ACCOUNT
+            } else {
+                account
             };
             return HttpResponse::new(
                 200,
                 request.url.clone(),
                 format!(
-                    r#"{{"user":"{account}","attributes":{{"employeeNumber":["{account}"],"name":["测试同学"]}}}}"#
+                    r#"{{"user":"{alias}","attributes":{{"employeeNumber":["{account}"],"name":["测试同学"]}}}}"#
                 )
                 .into_bytes(),
             );
@@ -262,11 +274,12 @@ impl RouteAwareMockTransport {
             if !self.is_valid() {
                 return Ok(HttpResponse::new(401, request.url.clone(), Vec::new()));
             }
+            let account = self.school_id();
             return Ok(HttpResponse::new(
                 200,
                 request.url.clone(),
                 format!(
-                    r#"{{"code":0,"data":{{"username":"{ACCOUNT}","schoolid":"{ACCOUNT}","name":"测试同学"}}}}"#
+                    r#"{{"code":0,"data":{{"username":"{account}","schoolid":"{account}","name":"测试同学"}}}}"#
                 )
                 .into_bytes(),
             ));

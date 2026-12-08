@@ -829,6 +829,19 @@ impl<T: HttpTransport> HttpTransport for RecordingTransport<T> {
         )
         .await
     }
+    async fn execute_write_checked(
+        &self,
+        request: HttpRequest,
+        permit: &super::WritePermit<'_>,
+    ) -> Result<HttpResponse> {
+        self.capture(
+            request.method,
+            request.url.clone(),
+            AddressProjection::Route,
+            self.inner.execute_write_checked(request, permit),
+        )
+        .await
+    }
     fn reset_connections(&self) {
         self.inner.reset_connections();
     }

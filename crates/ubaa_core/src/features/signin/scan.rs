@@ -42,13 +42,15 @@ pub(crate) async fn prepare_scan_signin(
     runtime.ensure_primary_client()?;
     crate::features::require_session(runtime)?;
     let code = fetch_oauth_code(runtime, ibuaa).await?;
+    let state = runtime.feature_state();
     let mut credential = current_credential(runtime).await?;
+    let mut credential_generation = state.signin.generation();
     let secret = if let Some(secret) = fetch_sign_secret(runtime, code, &credential).await? {
         secret
     } else {
-        let state = runtime.feature_state();
         state.signin.clear_credential_if_matches(&credential);
         credential = current_credential(runtime).await?;
+        credential_generation = state.signin.generation();
         let code = fetch_oauth_code(runtime, ibuaa).await?;
         let Some(secret) = fetch_sign_secret(runtime, code, &credential).await? else {
             state.signin.clear_credential_if_matches(&credential);
@@ -70,6 +72,7 @@ pub(crate) async fn prepare_scan_signin(
     let signature = scan_signature(&secret.sign_secret, &secret.taskid, &nonce);
     Ok(PreparedScan {
         credential,
+        credential_generation,
         taskid: secret.taskid,
         nonce,
         signature,
@@ -78,6 +81,7 @@ pub(crate) async fn prepare_scan_signin(
 
 pub(crate) struct PreparedScan {
     credential: SigninCredential,
+    credential_generation: u64,
     taskid: Zeroizing<String>,
     nonce: Zeroizing<String>,
     signature: Zeroizing<String>,
@@ -91,7 +95,19 @@ pub(crate) async fn commit_scan_signin(
     runtime.ensure_primary_client()?;
     crate::features::require_session(runtime)?;
     let request = signed_scan_request(runtime, &prepared, qr)?;
-    let response = runtime.request_non_idempotent(request).await?;
+    let response = runtime
+        .request_non_idempotent_with_pre_send_check(request, |runtime| {
+            let state = runtime.feature_state();
+            if state.signin.generation() != prepared.credential_generation
+                || state.signin.credential().as_ref() != Some(&prepared.credential)
+            {
+                return Err(UbaaError::invalid_input(
+                    "扫码业务会话已变化，请重新打开扫码",
+                ));
+            }
+            Ok(())
+        })
+        .await?;
     let final_url = Zeroizing::new(response.final_url);
     let body = Zeroizing::new(response.body);
     if response.status != 200 || !is_endpoint(&final_url, SIGNIN_SCAN_URL) {

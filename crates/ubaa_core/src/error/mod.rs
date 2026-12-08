@@ -87,6 +87,8 @@ pub struct UbaaError {
     private_display_message: Option<String>,
     #[serde(skip)]
     zero_byte_connect: bool,
+    #[serde(skip)]
+    invalid_session: Option<(u64, uuid::Uuid)>,
 }
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -439,6 +441,16 @@ impl UbaaError {
         self
     }
 
+    pub(crate) fn record_invalid_session(&mut self, session: (u64, uuid::Uuid)) {
+        if self.is_main_session_invalidated() && self.invalid_session.is_none() {
+            self.invalid_session = Some(session);
+        }
+    }
+
+    pub(crate) fn invalid_session(&self) -> Option<(u64, uuid::Uuid)> {
+        self.invalid_session
+    }
+
     pub(crate) fn with_business_authentication(mut self) -> Self {
         if self.code == ErrorCode::AuthenticationRequired && self.cause.is_none() {
             self.cause = Some(ErrorCause::BusinessAuthentication);
@@ -585,6 +597,7 @@ impl UbaaError {
             auth_diagnostic: None,
             private_display_message: None,
             zero_byte_connect: false,
+            invalid_session: None,
         }
     }
 

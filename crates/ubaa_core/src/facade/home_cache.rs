@@ -150,18 +150,23 @@ impl UbaaClient {
             .prepare_cached_refresh(cache, query.feature(), cache_query.clone())
             .await?;
         let resolution = refresh.resolution;
-        let (resolution, read) = crate::facade::routing::read_with_fallback!(self, resolution, {
-            let mut runtime = self.runtime_for(resolution.mode);
-            if let CacheQuery::SigninToday { date } = cache_query.clone() {
-                crate::features::signin::get_today_for_date(&mut runtime, &date)
-                    .await
-                    .map(|data| (HomeReadData::Signin(data), true))
-            } else {
-                crate::features::ygdk::get_overview_observed(&mut runtime)
-                    .await
-                    .map(|(data, complete)| (HomeReadData::YgdkOverview(data), complete))
+        let (resolution, read) = crate::facade::routing::read_with_fallback!(
+            self,
+            resolution,
+            owner = refresh.school_id.as_str(),
+            {
+                let mut runtime = self.runtime_for(resolution.mode);
+                if let CacheQuery::SigninToday { date } = cache_query.clone() {
+                    crate::features::signin::get_today_for_date(&mut runtime, &date)
+                        .await
+                        .map(|data| (HomeReadData::Signin(data), true))
+                } else {
+                    crate::features::ygdk::get_overview_observed(&mut runtime)
+                        .await
+                        .map(|(data, complete)| (HomeReadData::YgdkOverview(data), complete))
+                }
             }
-        });
+        );
         let (data, complete) = refresh
             .read_result_async(self.finish_routed(resolution, read))
             .await?;

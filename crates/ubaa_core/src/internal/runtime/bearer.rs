@@ -18,7 +18,7 @@ impl ClientRuntime {
         pre_send: F,
     ) -> Result<HttpResponse>
     where
-        F: Fn(&Self) -> Result<()>,
+        F: Fn(&Self) -> Result<()> + Sync,
     {
         if write {
             self.ensure_primary_client()?;
@@ -39,6 +39,7 @@ impl ClientRuntime {
         self.check_operation_controls()?;
         pre_send(self)?;
         self.check_school_requests_async().await?;
+        let prev_crossed = self.ctx.non_idempotent_boundary_crossed;
         if write {
             self.ctx.non_idempotent_boundary_crossed = true;
             if let Some(observer) = self
@@ -53,16 +54,23 @@ impl ClientRuntime {
             }
         }
         let transport = self.transport();
-        let pending: futures_util::future::BoxFuture<'_, Result<HttpResponse>> = if write {
-            Box::pin(transport.execute_write(request))
+        let sent = super::AtomicBool::new(false);
+        let check = || {
+            let permit = self.acquire_write_send_permit()?;
+            pre_send(self)?;
+            sent.store(true, Ordering::Relaxed);
+            Ok(permit)
+        };
+        let pending = if write {
+            transport.execute_write_checked(request, &check)
         } else {
-            Box::pin(transport.execute(request))
+            transport.execute(request)
         };
         drop(permit);
         let response = self.capture_transport(pending).await.map_err(|mut error| {
             if write {
-                if error.is_zero_byte_connect_failure() {
-                    self.ctx.non_idempotent_boundary_crossed = false;
+                if !sent.load(Ordering::Relaxed) || error.is_zero_byte_connect_failure() {
+                    self.ctx.non_idempotent_boundary_crossed = prev_crossed;
                 }
                 error.retryable = false;
             }

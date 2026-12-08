@@ -17,6 +17,7 @@ use crate::session::{
 };
 use crate::transport::TransportHub;
 
+#[derive(Clone)]
 pub(crate) struct SessionMeta {
     pub(crate) authenticated_at: Option<i64>,
     pub(crate) last_activity: Option<i64>,
@@ -31,6 +32,8 @@ pub(crate) struct SessionMeta {
 /// 所有可变状态受 `RwLock` / `Atomic*` 保护，外层只需 `&self`。
 pub(crate) struct RouteSessionState {
     pub(crate) mode: ConnectionMode,
+    pub(crate) readonly_parent: Option<ReadonlyParent>,
+    pub(crate) peer: std::sync::OnceLock<Weak<RouteSessionState>>,
     pub(crate) transport_hub: Arc<TransportHub>,
     pub(crate) diagnostics: RawDiagnostics,
     pub(crate) diagnostic_owner: RwLock<Option<ConfirmedOwner>>,
@@ -52,6 +55,23 @@ pub(crate) struct RouteSessionState {
     pub(crate) before_login_revocation: Mutex<Option<Box<dyn FnOnce() + Send + Sync>>>,
     pub(crate) write_observer: RwLock<Option<Weak<AtomicBool>>>,
     pub(crate) campus_network_write_observer: RwLock<Option<Arc<std::sync::atomic::AtomicU16>>>,
+}
+
+pub(crate) struct ReadonlyParent {
+    pub(crate) state: Weak<RouteSessionState>,
+    pub(crate) authentication: uuid::Uuid,
+    pub(crate) lifecycle: u64,
+    revision: u64,
+}
+
+impl ReadonlyParent {
+    pub(crate) fn is_current(&self) -> bool {
+        self.state.upgrade().is_some_and(|parent| {
+            parent.authentication_generation() == self.authentication
+                && parent.feature_state.lifecycle_generation() == self.lifecycle
+                && parent.current_session_revision() == self.revision
+        })
+    }
 }
 
 impl RouteSessionState {
@@ -82,6 +102,8 @@ impl RouteSessionState {
         }
         Ok(Self {
             mode,
+            readonly_parent: None,
+            peer: std::sync::OnceLock::new(),
             transport_hub,
             diagnostics: RawDiagnostics::default(),
             diagnostic_owner: RwLock::new(None),
@@ -112,6 +134,101 @@ impl RouteSessionState {
             write_observer: RwLock::new(None),
             campus_network_write_observer: RwLock::new(None),
         })
+    }
+
+    pub(crate) fn pair(direct: Self, webvpn: Self) -> (Arc<Self>, Arc<Self>) {
+        let direct = Arc::new(direct);
+        let webvpn = Arc::new(webvpn);
+        let _ = direct.peer.set(Arc::downgrade(&webvpn));
+        let _ = webvpn.peer.set(Arc::downgrade(&direct));
+        (direct, webvpn)
+    }
+
+    pub(crate) fn fork_readonly(self: &Arc<Self>, hub: Arc<TransportHub>) -> Result<Self> {
+        let meta = self
+            .meta
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let lifecycle = self.feature_state.lifecycle_generation();
+        let jar = self
+            .transport_hub
+            .jar_for(self.mode)
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        let revision = self.current_session_revision();
+        let mut child = Self::from_versioned(
+            self.mode,
+            hub,
+            self.store.clone(),
+            None,
+            VersionedSession {
+                revision,
+                snapshot: None,
+            },
+            self.clock.clone(),
+        )?;
+        child.readonly_parent = Some(ReadonlyParent {
+            state: Arc::downgrade(self),
+            authentication: meta.authentication_generation,
+            lifecycle,
+            revision,
+        });
+        *child
+            .meta
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = meta.clone();
+        *child
+            .msa
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = Arc::clone(
+            &self
+                .msa
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner),
+        );
+        *child
+            .transport_hub
+            .jar_for(self.mode)
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = jar;
+        child.campus_preference = self.campus_preference.clone();
+        child.shared_account = Arc::new(RwLock::new(
+            self.shared_account
+                .read()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone(),
+        ));
+        *child
+            .consumer_closed
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = self
+            .consumer_closed
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        child
+            .app_service
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone_from(
+                &self
+                    .app_service
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+        child
+            .business_sessions
+            .get_mut()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone_from(
+                &self
+                    .business_sessions
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner),
+            );
+        child.diagnostics = self.diagnostics.clone();
+        Ok(child)
     }
 
     #[must_use]
@@ -157,7 +274,10 @@ impl RouteSessionState {
         )
     }
 
-    pub(crate) fn hydrate_business_sessions(&self, account: &str) {
+    pub(crate) fn hydrate_verified_business_sessions(&self) {
+        let Some(account) = self.account_name() else {
+            return;
+        };
         let trimmed = account.trim();
         if trimmed.is_empty() || !self.has_local_session() {
             return;
@@ -244,6 +364,17 @@ impl RouteSessionState {
         meta.authentication_generation = uuid::Uuid::new_v4();
         meta.account_name = None;
         meta.sso_username = None;
+    }
+
+    pub(crate) fn clear_business_working_state(&self) {
+        self.feature_state.clear();
+        self.transport_hub
+            .jar_for(self.mode)
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .retain(|cookie| {
+                crate::session::business_cache::reusable_cookie_scope(self.mode, cookie).is_none()
+            });
     }
 
     pub(crate) fn clear_memory(&self) {

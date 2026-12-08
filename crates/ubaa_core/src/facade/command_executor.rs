@@ -268,7 +268,8 @@ impl UbaaClient {
     {
         let observed_gen = self.auth_tree.l1_gate(mode).current_gen();
         let mut rt = self.open_call(mode, fast_connect);
-        let (first, obs) = crate::transport::context::with_task_observation(async {
+        let session = rt.session_stamp();
+        let (mut first, obs) = crate::transport::context::with_task_observation(async {
             Box::pin(self.ensure_route_owner(mode)).await?;
             crate::facade::operation_control::with_fast_connect(fast_connect, op(self, &mut rt))
                 .await
@@ -283,7 +284,8 @@ impl UbaaClient {
             && Box::pin(self.try_l1_reauth_for_read(mode, observed_gen)).await
         {
             let mut replay_rt = self.open_call(mode, fast_connect);
-            let (replayed, obs) = crate::transport::context::with_task_observation(async {
+            let session = replay_rt.session_stamp();
+            let (mut replayed, obs) = crate::transport::context::with_task_observation(async {
                 Box::pin(self.ensure_route_owner(mode)).await?;
                 crate::facade::operation_control::with_fast_connect(
                     fast_connect,
@@ -292,15 +294,21 @@ impl UbaaClient {
                 .await
             })
             .await;
+            if let Err(error) = &mut replayed {
+                error.record_invalid_session(session);
+            }
             return (replayed, replay_rt.has_sent_write(), obs);
+        }
+        if let Err(error) = &mut first {
+            error.record_invalid_session(session);
         }
         (first, sent, obs)
     }
 
     fn cleanup_write_failure(&self, mode: ConnectionMode, error: &crate::error::UbaaError) {
-        if error.is_main_session_invalidated() {
+        if let Some(session) = error.invalid_session() {
             let mut rt = self.open_call(mode, false);
-            let _ = rt.clear_with(|| {});
+            let _ = rt.clear_with_session(session, || {});
         }
         let _ = self.guard_latest_session_ownership();
     }

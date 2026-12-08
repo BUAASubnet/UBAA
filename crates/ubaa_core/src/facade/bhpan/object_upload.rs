@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 
 pub(super) struct PendingObjectUpload {
     pub(super) source: FileSnapshot,
+    binding: super::state::Binding,
     parent: Authority,
     name: String,
     base: Option<crate::domain::bhpan::BhpanFileVersion>,
@@ -49,18 +50,7 @@ impl UbaaClient {
                 .bhpan_prepare_fast_upload(parent, source.clone(), name, transfer.clone())
                 .await;
             match fast_res {
-                Ok(prepared) => match self.bhpan_commit_write(&prepared.handle).await {
-                    Ok(receipt) => return Ok(receipt),
-                    Err(error)
-                        if error.code == crate::error::ErrorCode::UpstreamUnavailable
-                            && error.kind != crate::error::ErrorKind::Authentication
-                            && transfer.ensure_active().is_ok() =>
-                    {
-                        // `/file/dupload` 明确返回 `success: false` 拒绝秒传时，安全回退至普通/分片上传。
-                        transfer.reset_for_fallback();
-                    }
-                    Err(error) => return Err(error),
-                },
+                Ok(prepared) => return self.bhpan_commit_write(&prepared.handle).await,
                 Err(error)
                     if (matches!(
                         error.code,
@@ -125,6 +115,7 @@ impl UbaaClient {
         let description = format!("上传 {} 到 {}", name, parent.item.name);
         let upload = PendingObjectUpload {
             source,
+            binding: binding.clone(),
             parent,
             name: name.into(),
             transfer,
@@ -172,15 +163,24 @@ impl UbaaClient {
             .subsystem_gate(crate::auth::tree::SubsystemKind::Bhpan)
             .lock()
             .await;
+        let scope = self
+            .bhpan_scope()
+            .and_then(|()| self.guard_bhpan_read_binding(&upload.binding));
+        if let Err(error) = scope {
+            return (Err(error), None);
+        }
         let token = match &upload.parent.token {
             Some(token) => Ok(token.clone()),
-            None => self.bhpan_ready_unlocked().await,
+            None => self
+                .bhpan_ready_bound_unlocked(Some(&upload.binding))
+                .await
+                .map(|(token, _)| token),
         };
         let token = match token {
             Ok(token) => token,
             Err(error) => return (Err(error), None),
         };
-        let result = self.run_object_upload(&mut upload, &token).await;
+        let result = Box::pin(self.run_object_upload(&mut upload, &token)).await;
         let oauth = upload.parent.token.is_none().then_some(&token);
         let result = self.finish_bhpan_oauth_call(oauth, result);
         let version = upload.uploaded.as_ref().map(|(docid, rev)| {
@@ -373,6 +373,7 @@ impl UbaaClient {
             biased;
             error=upload.transfer.cancelled()=>return Err(error),
             result=rt.request_bearer_only_checked(request, true, |_| {
+                self.check_bhpan_binding(&upload.binding)?;
                 upload.source.verify()?;
                 upload.transfer.ensure_active()
             })=>result?,
@@ -405,6 +406,7 @@ impl UbaaClient {
         let response = self
             .runtime_for(ConnectionMode::Direct)
             .object_upload(request, Some(body), &upload.transfer, || {
+                self.check_bhpan_binding(&upload.binding)?;
                 upload.source.verify()
             })
             .await?;

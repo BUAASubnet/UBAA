@@ -120,7 +120,7 @@ fn setup(
     let rx = events.subscribe();
     let auth = AuthTree::new(events.clone(), Arc::new(IbuaaCoordinator::disabled()));
     let repo = Repository::new(events);
-    repo.bind_sqlite(open_repo(root));
+    repo.bind_sqlite(open_repo(root), None);
     (runtime, auth, repo, rx)
 }
 

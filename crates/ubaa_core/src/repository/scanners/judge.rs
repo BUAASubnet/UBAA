@@ -2,7 +2,7 @@
 //! - 课程、作业列表和每批详情分别持有 L2 `SubsystemKind::Judge` 锁，避免并发修改所选课程；
 //! - 同课程内按 `buffer_unordered(4)` 并发详情 GET，使用 `redirect::Policy::none()`；
 //! - 若批次内任一请求返回 3xx 重定向，先等 4 个并发全部落定，
-//!   再串行重认证、重新 `select_course` 并重试重定向项；401、会话冲突与校园网拦截交由外层恢复；
+//!   再串行激活希冀、重新 `select_course` 并重试重定向项；401、会话冲突与校园网拦截交由外层恢复；
 //! - 保留三段分级 TTL（15m 活跃未交 / 6h 活跃已settled / 7d 历史），手动全量或单条详情绕过缓存；
 //! - 支持部分失败子作用域合并（保留旧缓存中本次失败课程/作业摘要并记录 `failed_subscopes`）。
 
@@ -23,7 +23,7 @@ use crate::ports::HttpRequest;
 use crate::repository::Repository;
 use crate::runtime::ClientRuntime;
 
-use super::session::ScanSession;
+use super::session::{ScanFence, ScanSession};
 
 /// 活跃开放作业 TTL：15 分钟。
 pub(crate) const TTL_ACTIVE_OPEN_SECS: i64 = 15 * 60;
@@ -48,33 +48,37 @@ pub struct JudgeScanOutcome {
 struct JudgeScanContext<'a> {
     auth: &'a AuthTree,
     repo: &'a Repository,
-    fence: Option<&'a ReadFence>,
+    fence: &'a ScanFence<'a>,
     options: JudgeScanOptions,
     now_secs: i64,
 }
 
 impl JudgeScanContext<'_> {
-    fn publish_detail(&self, route: ConnectionMode, detail: &JudgeAssignmentDetail) {
-        let Some(fence) = self.fence else { return };
-        let scope = CacheScope {
-            route,
-            query: CacheQuery::JudgeDetail {
-                course_id: detail.course_id.clone(),
-                assignment_id: detail.assignment_id.clone(),
-            },
-        };
-        if let Err(error) = self.repo.publish_or_commit(
-            fence,
-            &scope,
-            CachePayload::JudgeDetail(Box::new(detail.clone())),
-            CacheObservation {
-                source_at: self.now_secs,
-                attempted_at: self.now_secs,
-            },
-            CacheWriteMode::ReplaceComplete,
-        ) {
-            tracing::debug!(%error, "希冀详情缓存未发布");
-        }
+    fn publish_detail(&self, route: ConnectionMode, detail: &JudgeAssignmentDetail) -> Result<()> {
+        self.fence.with_current(|| {
+            let Some(fence) = self.fence.storage else {
+                return;
+            };
+            let scope = CacheScope {
+                route,
+                query: CacheQuery::JudgeDetail {
+                    course_id: detail.course_id.clone(),
+                    assignment_id: detail.assignment_id.clone(),
+                },
+            };
+            if let Err(error) = self.repo.publish_or_commit(
+                fence,
+                &scope,
+                CachePayload::JudgeDetail(Box::new(detail.clone())),
+                CacheObservation {
+                    source_at: self.now_secs,
+                    attempted_at: self.now_secs,
+                },
+                CacheWriteMode::ReplaceComplete,
+            ) {
+                tracing::debug!(%error, "希冀详情缓存未发布");
+            }
+        })
     }
 }
 
@@ -158,13 +162,15 @@ pub(crate) async fn run_judge_scan(
     now_secs: i64,
 ) -> Result<JudgeScanOutcome> {
     let route = runtime.mode();
+    let route_fence = ScanFence::new(runtime, fence);
     let summary_scope = CacheScope {
         route,
         query: CacheQuery::JudgeSummaries {
             include_expired: options.include_expired,
         },
     };
-    let mut session = ScanSession::new(repo, fence, summary_scope.clone(), "judge", now_secs);
+    let mut session =
+        ScanSession::new(repo, &route_fence, summary_scope.clone(), "judge", now_secs);
 
     let mut activated = false;
     let courses_read = {
@@ -179,7 +185,7 @@ pub(crate) async fn run_judge_scan(
     let ctx = JudgeScanContext {
         auth,
         repo,
-        fence,
+        fence: &route_fence,
         options,
         now_secs,
     };
@@ -201,7 +207,7 @@ pub(crate) async fn run_judge_scan(
                 let mut partial = summaries.clone();
                 sort_judge_summaries(&mut partial);
                 Ok(CachePayload::JudgeSummaries(partial))
-            });
+            })?;
         }
     }
 
@@ -215,7 +221,7 @@ pub(crate) async fn run_judge_scan(
             CacheWriteMode::MergeSubscopes(failed_subscopes.clone()),
         )
     };
-    let published = session.commit_final(CachePayload::JudgeSummaries(summaries.clone()), mode);
+    let published = session.commit_final(CachePayload::JudgeSummaries(summaries.clone()), mode)?;
 
     // 部分失败时返回仓储合并后的摘要，并维持过滤与排序。
     let mut final_summaries = summaries;
@@ -302,7 +308,7 @@ async fn collect_course_judge_summaries(
                 assignment_id: assignment.assignment_id.clone(),
             },
         };
-        if let Some(fence) = ctx.fence
+        if let Some(fence) = ctx.fence.storage
             && let Ok(Some(cached)) =
                 ctx.repo
                     .read_cache_with_fence(fence, &detail_scope, ctx.now_secs)
@@ -329,7 +335,7 @@ async fn collect_course_judge_summaries(
     for (assignment, detail_res) in batch_results {
         match detail_res {
             Ok(detail) => {
-                ctx.publish_detail(route, &detail);
+                ctx.publish_detail(route, &detail)?;
                 if ctx.options.include_expired
                     || !detail.start_time.as_deref().is_some_and(|start| {
                         crate::features::judge::started_before_cutoff(start, cutoff)
@@ -357,7 +363,7 @@ fn is_fatal_scan_error(error: &UbaaError) -> bool {
 }
 
 /// 每批最多 4 个 `buffer_unordered(4)` 并发详情 GET；任一项遇 3xx 时，
-/// 等待全批 4 项落定后再串行重认证 + `select_course` + 串行重试失败项。
+/// 等待全批 4 项落定后再串行激活希冀 + `select_course` + 串行重试失败项。
 pub(crate) async fn fetch_course_details_in_chunks(
     runtime: &mut ClientRuntime,
     auth: &AuthTree,
@@ -405,7 +411,6 @@ pub(crate) async fn fetch_course_details_in_chunks(
             continue;
         }
 
-        let observed_gen = auth.l1_gate(runtime.mode()).current_gen();
         let responses = match runtime.request_judge_details(requests).await {
             Ok(responses) => responses,
             Err(error) if is_fatal_scan_error(&error) => return Err(error),
@@ -445,7 +450,6 @@ pub(crate) async fn fetch_course_details_in_chunks(
 
         if !redirects.is_empty() {
             runtime.set_judge_selected_course(None);
-            auth.ensure_l1_reauth(runtime, observed_gen).await?;
             let mut activated = false;
             for index in redirects {
                 let (assignment, slot) = &mut parsed[index];

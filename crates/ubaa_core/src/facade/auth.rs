@@ -140,12 +140,6 @@ impl UbaaClient {
             .await
         })
         .await;
-        if let Err(err) = &status_res
-            && err.is_main_session_invalidated()
-            && let Ok(mut workflow) = self.auth_tree.l1_gate(resolution.mode).workflow.try_lock()
-        {
-            workflow.clear();
-        }
         let result = match status_res {
             Ok(status) => Ok(status),
             Err(err) if err.permits_primary_reauth() => {
@@ -266,6 +260,12 @@ impl UbaaClient {
         }
         self.guard_latest_session_ownership()?;
         self.check_school_requests()?;
+        if self.login_changes_account(&input.username) {
+            return Err(
+                UbaaError::authentication_required("指定路线登录与当前账号不一致")
+                    .with_auth_reason(crate::error::AuthReason::IdentityMismatch),
+            );
+        }
         let mut rt = self.open_call(route, false);
         rt.set_required_recovery_scope(control.cloned());
         if let RequiredLoginKind::Explicit(Some(login)) = kind {
@@ -281,6 +281,17 @@ impl UbaaClient {
         drop(workflow);
         match outcome {
             Ok(Ok(profile)) => {
+                if self
+                    .validate_login_profile(route, &profile, &input.username)
+                    .is_none()
+                {
+                    let mut workflow = self.auth_tree.l1_gate(route).workflow.lock().await;
+                    rt.clear_with(|| workflow.clear())?;
+                    return Err(
+                        UbaaError::authentication_required("SSO 身份与当前账号不一致")
+                            .with_auth_reason(crate::error::AuthReason::IdentityMismatch),
+                    );
+                }
                 rt.confirm_diagnostic_identity(attempt, &profile, || {
                     let explicit_ok = match kind {
                         RequiredLoginKind::Explicit(Some(login)) => login.is_active(),
@@ -290,6 +301,9 @@ impl UbaaClient {
                     };
                     explicit_ok && control.is_none_or(|c| c.check().is_ok())
                 });
+                if let Some(school_id) = profile.school_id.as_deref() {
+                    self.repository.identify_bound_sqlite(school_id);
+                }
                 self.auth_tree.l1_gate(route).bump_gen();
                 self.auth_tree.clear_l0_cooldown();
                 self.auth_tree.remember_username(
@@ -393,14 +407,8 @@ impl UbaaClient {
         } else {
             self.clear_interactive_context().await;
         }
-        if self
-            .known_account_username()
-            .is_some_and(|previous| !previous.eq_ignore_ascii_case(input.username.trim()))
-            && ![&self.direct_state, &self.webvpn_state]
-                .iter()
-                .any(|state| state.verified_owner_matches(input.username.trim()) == Some(true))
-        {
-            self.clear_login_routes()?;
+        if self.login_changes_account(&input.username) {
+            self.clear_account_for_login().await?;
         }
         let mut routes = Vec::with_capacity(2);
         let mut profile = None;
@@ -417,14 +425,8 @@ impl UbaaClient {
                 .await
             {
                 Ok(user) => {
-                    let candidate =
-                        super::verified_identity::login_identity(&user, &input.username);
-                    if candidate.is_none()
-                        || verified_identity
-                            .as_ref()
-                            .zip(candidate.as_ref())
-                            .is_some_and(|(first, next)| !first.eq_ignore_ascii_case(next))
-                    {
+                    let candidate = self.validate_login_profile(route, &user, &input.username);
+                    let Some(identity) = candidate else {
                         let error = self.reject_route_identity(route).await?;
                         routes.push(RouteLoginResult {
                             route,
@@ -432,8 +434,8 @@ impl UbaaClient {
                             error: Some(safe_error(&error)),
                         });
                         continue;
-                    }
-                    verified_identity = candidate;
+                    };
+                    verified_identity = Some(identity);
                     if profile.is_none() {
                         profile = Some(user);
                     }
@@ -480,6 +482,58 @@ impl UbaaClient {
         })
     }
 
+    pub(super) fn login_changes_account(&self, username: &str) -> bool {
+        self.expected_route_owner()
+            .is_some_and(|expected| !expected.eq_ignore_ascii_case(username.trim()))
+            && ![&self.direct_state, &self.webvpn_state]
+                .into_iter()
+                .any(|state| state.verified_owner_matches(username.trim()) == Some(true))
+    }
+
+    pub(super) async fn clear_account_for_login(&self) -> Result<()> {
+        let _direct = self.auth_tree.l1_gate(ConnectionMode::Direct).lock().await;
+        let _webvpn = self.auth_tree.l1_gate(ConnectionMode::WebVpn).lock().await;
+        let _l0 = self.auth_tree.lock_l0().await;
+        self.deactivate_bound_repository()?;
+        self.auth_tree.ibuaa.clear_now()?;
+        self.clear_login_routes()?;
+        self.repository.unbind_sqlite();
+        self.route_generation.fetch_add(1, Ordering::AcqRel);
+        self.invalidate_read_recovery_batch();
+        self.reset_campus_preference();
+        self.bhpan_token.clear();
+        Ok(())
+    }
+
+    fn deactivate_bound_repository(&self) -> Result<()> {
+        self.repository.deactivate_sqlite().map_err(|error| {
+            UbaaError::new(
+                ErrorCode::InternalError,
+                ErrorKind::Internal,
+                false,
+                error.to_string(),
+            )
+        })
+    }
+
+    pub(super) fn validate_login_profile(
+        &self,
+        route: ConnectionMode,
+        profile: &UserProfile,
+        requested: &str,
+    ) -> Option<String> {
+        let other = match route {
+            ConnectionMode::Direct => ConnectionMode::WebVpn,
+            ConnectionMode::WebVpn => ConnectionMode::Direct,
+        };
+        let established = self.state_for(other).account_name();
+        super::verified_identity::compatible_login_identity(
+            profile,
+            requested,
+            established.as_deref(),
+        )
+    }
+
     pub(super) fn clear_login_routes(&self) -> Result<()> {
         let revisions = self.sessions.clear_both()?;
         self.direct_state.clear_memory();
@@ -504,6 +558,7 @@ impl UbaaClient {
         self.auth_tree.clear_l0_cooldown();
         self.auth_tree.remember_username(Some(username));
         if let Some(identity) = verified_identity {
+            self.repository.identify_bound_sqlite(&identity);
             *self
                 .verified_login_generations
                 .write()
@@ -536,7 +591,7 @@ impl UbaaClient {
         self.raw_diagnostics.end_local_session();
         self.guard_latest_session_ownership()?;
         self.invalidate_read_recovery_batch();
-        let cache_result = self.repository.deactivate_sqlite();
+        let cache_result = self.deactivate_bound_repository();
         let shared = self.shared_account_guard();
         let ticket_result = {
             let _permit = shared
@@ -588,14 +643,7 @@ impl UbaaClient {
             route: None,
             authenticated: false,
         });
-        cache_result.map_err(|error| {
-            UbaaError::new(
-                ErrorCode::InternalError,
-                ErrorKind::Internal,
-                false,
-                error.to_string(),
-            )
-        })?;
+        cache_result?;
         ticket_result
     }
 

@@ -792,3 +792,28 @@ async fn 原生重认证期间共享账号代次变化时拒绝覆盖票据() {
         original_ticket
     );
 }
+
+#[tokio::test]
+async fn 第二次扫码准备轮换凭据后旧准备零发送() {
+    let case = Case::new(
+        ConnectionMode::Direct,
+        true,
+        [SecretReply::Ok, SecretReply::Unauthorized, SecretReply::Ok],
+        Submit::Business(r#"{"STATUS":0}"#),
+    )
+    .await;
+    let old = case.client.prepare_signin_scan().await.unwrap().data;
+    let current = case.client.prepare_signin_scan().await.unwrap().data;
+    assert_eq!(case.state.lock().unwrap().logins, 2);
+    let error = case.client.commit_signin_scan(old, QR).await.unwrap_err();
+    assert_eq!(error.error.code, ErrorCode::InvalidInput);
+    assert!(!case.state.lock().unwrap().events.contains(&"submit"));
+    assert!(
+        case.client
+            .commit_signin_scan(current, QR)
+            .await
+            .unwrap()
+            .data
+            .success
+    );
+}

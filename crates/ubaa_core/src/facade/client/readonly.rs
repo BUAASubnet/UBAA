@@ -6,7 +6,7 @@ use crate::session::business_cache::Invalidation;
 use std::sync::{Arc, RwLock};
 
 impl UbaaClient {
-    /// 在新的架构下，`UbaaClient` 全程支持 `&self` 并发调用；保留派生兼容入口。
+    /// 派生复用当前账号、持有独立路线会话与业务工作态的只读实例。
     ///
     /// # Errors
     /// 主客户端会话已失效时拒绝派生。
@@ -18,13 +18,29 @@ impl UbaaClient {
         }
         self.guard_latest_session_ownership()?;
         let mut cloned = self.clone_shared_handle();
-        cloned.is_readonly_fork = true;
-        cloned.forked_state_gens = Some((
-            self.direct_state.authentication_generation(),
-            self.webvpn_state.authentication_generation(),
-            self.direct_state.feature_state.lifecycle_generation(),
-            self.webvpn_state.feature_state.lifecycle_generation(),
+        let hub = Arc::new(crate::transport::TransportHub::from_transports(
+            self.transport_hub.http_for(ConnectionMode::Direct).clone(),
+            self.transport_hub.http_for(ConnectionMode::WebVpn).clone(),
+            self.transport_hub.ibuaa_http().clone(),
         ));
+        let (direct_state, webvpn_state) = crate::runtime::session_state::RouteSessionState::pair(
+            self.direct_state.fork_readonly(hub.clone())?,
+            self.webvpn_state.fork_readonly(hub.clone())?,
+        );
+        cloned.direct_state = direct_state;
+        cloned.webvpn_state = webvpn_state;
+        cloned.transport_hub = hub;
+        cloned.auth_tree = Arc::new(crate::auth::tree::AuthTree::new(
+            self.events.clone(),
+            self.auth_tree.ibuaa.clone(),
+        ));
+        cloned
+            .auth_tree
+            .remember_username(self.known_account_username().as_deref());
+        cloned.is_readonly_fork = true;
+        cloned.direct_state.hydrate_verified_business_sessions();
+        cloned.webvpn_state.hydrate_verified_business_sessions();
+        cloned.guard_latest_session_ownership()?;
         Ok(cloned)
     }
 
@@ -34,17 +50,21 @@ impl UbaaClient {
     /// 外部会话替换或存储故障保持原错误分类。
     pub fn synchronize_parallel_readonly(&self, parent: &Self) -> Result<bool> {
         parent.guard_latest_session_ownership()?;
-        if let Some((d_auth, w_auth, d_life, w_life)) = self.forked_state_gens
-            && (d_auth != parent.direct_state.authentication_generation()
-                || w_auth != parent.webvpn_state.authentication_generation()
-                || d_life != parent.direct_state.feature_state.lifecycle_generation()
-                || w_life != parent.webvpn_state.feature_state.lifecycle_generation())
-        {
-            return Ok(false);
+        for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+            let child = self.state_for(route);
+            let current = parent.state_for(route);
+            let Some(owner) = &child.readonly_parent else {
+                return Ok(false);
+            };
+            if !owner.is_current()
+                || !std::sync::Weak::ptr_eq(&owner.state, &Arc::downgrade(current))
+                || child.current_session_revision() != current.current_session_revision()
+            {
+                return Ok(false);
+            }
         }
         self.guard_latest_session_ownership()?;
-        Ok(Arc::ptr_eq(&self.direct_state, &parent.direct_state)
-            && Arc::ptr_eq(&self.webvpn_state, &parent.webvpn_state))
+        Ok(true)
     }
 
     /// 派生独立并发通道客户端（v2 下直接共享底层 `&self` 引擎）。
@@ -107,7 +127,6 @@ impl UbaaClient {
             consumer_closed: Arc::clone(&self.consumer_closed),
             is_readonly_fork: self.is_readonly_fork,
             forked_direct_auth_gen: self.forked_direct_auth_gen,
-            forked_state_gens: self.forked_state_gens,
         }
     }
 
@@ -116,8 +135,14 @@ impl UbaaClient {
         self.runtime_for(route).persist_business_session();
     }
 
-    /// 清除主客户端共享的两条路线业务会话缓存。
+    /// 清除当前实例持有的业务会话缓存。
     pub fn clear_business_session_cache(&self) {
+        if self.is_readonly_fork {
+            for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+                self.state_for(route).clear_business_working_state();
+            }
+            return;
+        }
         if self
             .business_sessions
             .invalidate(Invalidation::RevokeAll)

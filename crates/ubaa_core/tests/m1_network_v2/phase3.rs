@@ -440,3 +440,116 @@ async fn network_change_to_campus_clears_remembered_webvpn_route() {
     .await
     .unwrap();
 }
+
+struct SpocMergeFailure {
+    parent: support::RouteAwareMockTransport,
+    chunks: Arc<AtomicUsize>,
+    merges: Arc<AtomicUsize>,
+    vpn_calls: Arc<AtomicUsize>,
+}
+
+#[async_trait::async_trait]
+impl HttpTransport for SpocMergeFailure {
+    async fn execute(&self, request: HttpRequest) -> ubaa_core::facade::Result<HttpResponse> {
+        let url = from_webvpn_url(&request.url).unwrap();
+        let Some(path) = url.strip_prefix("https://spoc.buaa.edu.cn/") else {
+            return self.parent.execute(request).await;
+        };
+        if self.parent.route == ConnectionMode::WebVpn {
+            self.vpn_calls.fetch_add(1, Ordering::SeqCst);
+        }
+        let body = match path.split('?').next().unwrap() {
+            "spocnewht/cas" => {
+                let mut response = HttpResponse::new(302, request.url, Vec::new());
+                response.headers.insert(
+                    "Location".into(),
+                    vec!["https://spoc.buaa.edu.cn/spocnew/cas?token=fixture".into()],
+                );
+                return Ok(response);
+            }
+            "spocnewht/sys/casLogin" => r#"{"code":200,"content":{"jsdm":"01"}}"#,
+            "spocnewht/inco/ht/queryOne" => r#"{"code":200,"content":{"mrxq":"term"}}"#,
+            "spocnewht/jxkj/queryKclb" => {
+                r#"{"code":200,"content":[{"kcid":"fixture-course","kcmc":"合成课","jw_kcdm":"FIX0000001"}]}"#
+            }
+            "spocnewht/inco/ht/queryListByPage" => {
+                r#"{"code":200,"content":{"list":[{"zyid":"fixture-assignment","zymc":"练习","sskcid":"fixture-course"}]}}"#
+            }
+            "spocnewht/kczy/queryKczyInfoByid" => {
+                r#"{"code":200,"content":{"id":"fixture-assignment","zymc":"练习","sskcid":"fixture-course","bhtjlx":"5","zylx":"1","xzwjlx":".txt"}}"#
+            }
+            "spocnewht/kczy/queryXsSubmitKczyInfo" => r#"{"code":200,"content":null}"#,
+            "inco-filesystem/fileManagerSystem/uploadFile" => r#"{"mc":false,"data":null}"#,
+            "inco-filesystem/fileManagerSystem/mergeFile" => {
+                self.merges.fetch_add(1, Ordering::SeqCst);
+                return Err(ubaa_core::facade::testing::zero_byte_connect_error(
+                    "合成合并建连失败",
+                ));
+            }
+            _ => panic!("意外的 SPOC 请求"),
+        };
+        Ok(HttpResponse::new(
+            200,
+            request.url,
+            body.as_bytes().to_vec(),
+        ))
+    }
+
+    async fn upload(
+        &self,
+        request: HttpRequest,
+        body: Option<ubaa_core::facade::testing::HttpFileRange>,
+        observer: Arc<dyn ubaa_core::facade::testing::HttpTransferObserver>,
+    ) -> ubaa_core::facade::Result<HttpResponse> {
+        assert!(request.url.ends_with("/uploadFile"));
+        observer.check()?;
+        observer.advance(body.unwrap().length);
+        self.chunks.fetch_add(1, Ordering::SeqCst);
+        Ok(HttpResponse::new(
+            200,
+            request.url,
+            br#"{"mc":false,"data":null}"#.to_vec(),
+        ))
+    }
+}
+
+#[tokio::test]
+async fn spoc_merge_zero_byte_failure_after_chunk_never_replays_command() {
+    let root = test_root("spoc_merge_boundary");
+    let state = V2MockState::default();
+    let chunks = Arc::new(AtomicUsize::new(0));
+    let merges = Arc::new(AtomicUsize::new(0));
+    let vpn_calls = Arc::new(AtomicUsize::new(0));
+    let transport = |route| SpocMergeFailure {
+        parent: support::RouteAwareMockTransport {
+            route,
+            state: state.clone(),
+        },
+        chunks: chunks.clone(),
+        merges: merges.clone(),
+        vpn_calls: vpn_calls.clone(),
+    };
+    let client = ubaa_core::facade::testing::with_routing_in_config_directory(
+        transport(ConnectionMode::Direct),
+        transport(ConnectionMode::WebVpn),
+        &root,
+        support::SwitchableProbe::new(NetworkState::OffCampus),
+    )
+    .unwrap();
+    for route in [ConnectionMode::Direct, ConnectionMode::WebVpn] {
+        client
+            .login_required_route(route, login_input())
+            .await
+            .unwrap();
+    }
+    let path = root.join("notes.txt");
+    std::fs::write(&path, "fixture").unwrap();
+    let error = client
+        .spoc_submit_assignment(assignment(), path, "notes.txt".into(), BhpanTransfer::new())
+        .await
+        .unwrap_err();
+    assert_eq!(merges.load(Ordering::SeqCst), 1);
+    assert_eq!(chunks.load(Ordering::SeqCst), 1);
+    assert_eq!(vpn_calls.load(Ordering::SeqCst), 0);
+    assert_eq!(error.resolution.unwrap().mode, ConnectionMode::Direct);
+}

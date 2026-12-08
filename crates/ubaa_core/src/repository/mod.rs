@@ -54,8 +54,8 @@ impl Repository {
         }
     }
 
-    pub(crate) fn bind_sqlite(&self, repo: OfflineRepository) {
-        self.attach_shared_sqlite(Arc::new(Mutex::new(Some(repo))), None);
+    pub(crate) fn bind_sqlite(&self, repo: OfflineRepository, owner: Option<Arc<str>>) {
+        self.attach_shared_sqlite(Arc::new(Mutex::new(Some(repo))), owner);
     }
 
     pub(crate) fn attach_shared_sqlite(
@@ -85,6 +85,18 @@ impl Repository {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .as_ref()
             .and_then(|binding| binding.expected_identity.clone())
+    }
+
+    pub(crate) fn identify_bound_sqlite(&self, school_id: &str) {
+        let mut binding = self
+            .sqlite
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(binding) = binding.as_mut()
+            && binding.expected_identity.is_none()
+        {
+            binding.expected_identity = Some(Arc::from(school_id));
+        }
     }
 
     pub(crate) fn unbind_sqlite(&self) {

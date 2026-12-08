@@ -438,10 +438,7 @@ impl OfflineCache {
         operation(repository.as_mut().ok_or(CacheError::Superseded)?)
     }
     pub(super) fn matches(&self, profile: &UserProfile) -> bool {
-        [profile.username.as_deref(), profile.school_id.as_deref()]
-            .into_iter()
-            .flatten()
-            .any(|value| value.trim() == self.expected_identity.as_ref())
+        profile.matches_account(&self.expected_identity)
     }
     pub(super) fn begin(&self, scope: CacheScope) -> CacheResult<CacheReadTicket> {
         self.repository(|repository| repository.begin_read(scope))
@@ -524,6 +521,7 @@ impl UbaaClient {
         let (resolution, read) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
+            owner = refresh.school_id.as_str(),
             crate::features::schedule::get_today_for_date(
                 &mut self.runtime_for(resolution.mode),
                 &campus_date,

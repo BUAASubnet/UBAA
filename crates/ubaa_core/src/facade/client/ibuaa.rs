@@ -65,11 +65,14 @@ impl UbaaClient {
         let route = self.active_routes().into_iter().next().ok_or_else(|| {
             crate::error::UbaaError::authentication_required("当前未登录，请先登录后重试")
         })?;
-        Box::pin(self.ensure_route_owner(route)).await?;
+        let expected = self
+            .expected_route_owner()
+            .or_else(|| self.runtime_for(route).verified_school_id())
+            .ok_or_else(|| {
+                crate::error::UbaaError::authentication_required("当前路线身份尚未核实")
+            })?;
+        Box::pin(self.ensure_route_owner_for(route, &expected)).await?;
         let mut rt = self.runtime_for(route);
-        if rt.account_name().is_none() {
-            self.auth_status_route(route).await?;
-        }
         rt.sync_authentication_generation();
         let current_account = rt
             .account_name()

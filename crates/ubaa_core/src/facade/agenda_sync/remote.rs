@@ -131,13 +131,15 @@ impl<'a> BhpanRemote<'a> {
         )
         .await
         {
-            Ok(result) => result.map_err(core_error)?,
+            Ok(result) => {
+                self.check_current()?;
+                result.map_err(core_error)?
+            }
             Err(_elapsed) => {
                 transfer.cancel();
                 return Ok(RemoteCommit::OutcomeUnknown(None));
             }
         };
-        self.check_current()?;
         Ok(match outcome {
             BhpanVersionUploadOutcome::Committed { version } => RemoteCommit::Committed(version),
             BhpanVersionUploadOutcome::OutcomeUnknown { version } => {

@@ -20,6 +20,7 @@ pub(crate) use crate::internal::route_state::AssignmentList;
 
 pub(crate) use batch::{
     get_assignment_detail, get_assignment_details, get_assignments, get_assignments_diagnostics,
+    get_assignments_with_workflow_cleanup,
 };
 pub(crate) use calendar::{six_month_cutoff, started_before_cutoff};
 #[allow(unused_imports)]

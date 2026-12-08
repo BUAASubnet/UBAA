@@ -276,6 +276,16 @@ impl ClientRuntime {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
+        let cache = self
+            .shared
+            .business_sessions
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        if let Some(owner) = &self.shared.readonly_parent {
+            self.persist_fork_business_session(owner, cache.as_deref(), shared_account.as_ref());
+            return;
+        }
         let feature_state = self.feature_state();
         if let Some(owner) = &self.readonly_generation
             && let Some(credential) = feature_state.signin.credential()
@@ -289,12 +299,6 @@ impl ClientRuntime {
             parent.seed_signin_if_generation(owner.generation, credential);
         }
         let mode = self.mode();
-        let cache = self
-            .shared
-            .business_sessions
-            .read()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clone();
         let (Some(cache), Some(owner)) = (cache.clone(), &self.readonly_generation) else {
             if let Some(cache) = cache {
                 self.persist_primary_business_session(&cache, shared_account.as_ref());
@@ -366,13 +370,36 @@ impl ClientRuntime {
         }
     }
 
+    fn persist_fork_business_session(
+        &self,
+        owner: &super::session_state::ReadonlyParent,
+        cache: Option<&crate::session::business_cache::BusinessSessionCache>,
+        shared_account: Option<&crate::facade::SharedAccountGuard>,
+    ) {
+        if self.ensure_session_revision().is_err() {
+            return;
+        }
+        if let Some(credential) = self.feature_state().signin.credential()
+            && let Some(parent) = owner.state.upgrade()
+            && parent.account_name() == self.account_name()
+        {
+            parent
+                .feature_state
+                .seed_signin_if_generation(owner.lifecycle, credential);
+        }
+        if let Some(cache) = cache {
+            self.persist_primary_business_session(cache, shared_account);
+        }
+    }
+
     fn persist_primary_business_session(
         &self,
         cache: &crate::session::business_cache::BusinessSessionCache,
         shared_account: Option<&crate::facade::SharedAccountGuard>,
     ) {
         if !self.has_local_session()
-            || self.check_operation_controls().is_err()
+            || self.check_authentication_scope().is_err()
+            || self.ensure_readonly_generation().is_err()
             || shared_account.is_some_and(|scope| scope.check().is_err())
         {
             return;
@@ -413,8 +440,12 @@ impl ClientRuntime {
             lifecycle_generation,
             ygdk_login_revision: None,
         };
+        let authentication_revoked = Arc::clone(&self.authentication_revoked);
         let revision_current = move || store.revision_matches_for_cache(revision).unwrap_or(false);
-        let lifecycle_current = move || parent.lifecycle_generation() == lifecycle_generation;
+        let lifecycle_current = move || {
+            parent.lifecycle_generation() == lifecycle_generation
+                && !authentication_revoked.load(std::sync::atomic::Ordering::Acquire)
+        };
         let _ = cache.write_after_revision_check(
             &account,
             stamp,
@@ -496,6 +527,15 @@ impl ClientRuntime {
     }
 
     pub(crate) fn ensure_readonly_generation(&self) -> Result<()> {
+        if self
+            .shared
+            .readonly_parent
+            .as_ref()
+            .is_some_and(|parent| !parent.is_current())
+        {
+            return Err(UbaaError::replaced_session());
+        }
+
         if self
             .readonly_generation
             .as_ref()

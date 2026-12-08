@@ -123,6 +123,7 @@ impl UbaaClient {
         let (resolution, read) = crate::facade::routing::read_with_fallback!(
             self,
             resolution,
+            owner = refresh.school_id.as_str(),
             query
                 .clone()
                 .read(&mut self.runtime_for(resolution.mode))

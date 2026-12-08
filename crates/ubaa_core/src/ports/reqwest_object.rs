@@ -57,7 +57,7 @@ impl ReqwestTransport {
                 .map_err(|_| local())?;
             let length = source.length;
             let stream = futures_util::stream::try_unfold(
-                (file, length, observer),
+                (file, length, observer.clone()),
                 |(mut file, remaining, observer)| async move {
                     observer.check()?;
                     if remaining == 0 {
@@ -87,6 +87,7 @@ impl ReqwestTransport {
             builder = builder.body(request.body);
         }
         let started = Instant::now();
+        observer.check()?;
         let mut response = builder.send().await.map_err(|error| {
             let mapped = transport_error(&error);
             if error.is_connect() {

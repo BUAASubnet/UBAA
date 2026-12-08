@@ -17,6 +17,16 @@ use crate::routing::domains::{is_allowed_domain, is_direct_only_domain};
 /// 2. 仅当非 `DIRECT_ONLY` 且 `Auto` 遇到 0 字节连接失败或明确 69 字节校园网拦截页时，
 ///    记录域名至纯内存 `DomainRoutes`（`TTL = 900s`）并回退到 `WebVPN` 执行。
 macro_rules! read_with_fallback {
+    ($client:ident, $resolution:ident, owner = $owner:expr, $read:expr) => {
+        $crate::facade::routing::read_with_fallback!(
+            $client,
+            $resolution,
+            |result: &crate::error::Result<_>| result.is_ok(),
+            true,
+            Some($owner),
+            $read
+        )
+    };
     ($client:ident, $resolution:ident, $read:expr) => {
         $crate::facade::routing::read_with_fallback!(
             $client,
@@ -43,8 +53,19 @@ macro_rules! read_with_fallback {
             $read
         )
     };
-    ($client:ident, $resolution:ident, $confirms_success:expr, $allow_fallback:expr, $read:expr) => {{
+    ($client:ident, $resolution:ident, $confirms_success:expr, $allow_fallback:expr, $read:expr) => {
+        $crate::facade::routing::read_with_fallback!(
+            $client,
+            $resolution,
+            $confirms_success,
+            $allow_fallback,
+            None,
+            $read
+        )
+    };
+    ($client:ident, $resolution:ident, $confirms_success:expr, $allow_fallback:expr, $expected:expr, $read:expr) => {{
         let confirms_success = $confirms_success;
+        let expected = $expected;
         let mut $resolution = $resolution;
         let initial_resolution = $resolution;
         let allow_fallback = $allow_fallback;
@@ -59,7 +80,9 @@ macro_rules! read_with_fallback {
             $crate::transport::context::with_task_observation(Box::pin(network.run_read(
                 $resolution.mode,
                 fast_connect,
-                Box::pin($client.read_on_verified_route($resolution.mode, async { $read })),
+                Box::pin(
+                    $client.read_on_verified_route_for($resolution.mode, expected, async { $read }),
+                ),
             )))
             .await;
 
@@ -77,7 +100,11 @@ macro_rules! read_with_fallback {
                 $crate::transport::context::with_task_observation(Box::pin(network.run_read(
                     $resolution.mode,
                     fast_connect,
-                    Box::pin($client.read_on_verified_route($resolution.mode, async { $read })),
+                    Box::pin($client.read_on_verified_route_for(
+                        $resolution.mode,
+                        expected,
+                        async { $read },
+                    )),
                 )))
                 .await;
             obs = replay_obs;
@@ -120,10 +147,11 @@ macro_rules! read_with_fallback {
                             network.run_read(
                                 $resolution.mode,
                                 false,
-                                Box::pin(
-                                    $client
-                                        .read_on_verified_route($resolution.mode, async { $read }),
-                                ),
+                                Box::pin($client.read_on_verified_route_for(
+                                    $resolution.mode,
+                                    expected,
+                                    async { $read },
+                                )),
                             ),
                         ))
                         .await;
@@ -142,11 +170,11 @@ macro_rules! read_with_fallback {
                                 network.run_read(
                                     $resolution.mode,
                                     false,
-                                    Box::pin(
-                                        $client.read_on_verified_route($resolution.mode, async {
-                                            $read
-                                        }),
-                                    ),
+                                    Box::pin($client.read_on_verified_route_for(
+                                        $resolution.mode,
+                                        expected,
+                                        async { $read },
+                                    )),
                                 ),
                             ))
                             .await;
@@ -424,11 +452,15 @@ impl UbaaClient {
     }
 
     pub(super) fn has_stale_fork(&self) -> bool {
-        if let Some((d_auth, w_auth, d_life, w_life)) = self.forked_state_gens
-            && (d_auth != self.direct_state.authentication_generation()
-                || w_auth != self.webvpn_state.authentication_generation()
-                || d_life != self.direct_state.feature_state.lifecycle_generation()
-                || w_life != self.webvpn_state.feature_state.lifecycle_generation())
+        if self.is_readonly_fork
+            && [&self.direct_state, &self.webvpn_state]
+                .into_iter()
+                .any(|state| {
+                    state
+                        .readonly_parent
+                        .as_ref()
+                        .is_none_or(|parent| !parent.is_current())
+                })
         {
             return true;
         }
@@ -500,10 +532,14 @@ impl UbaaClient {
         self.guard_caller_pinned_route(route)?;
         Box::pin(self.ensure_route_owner(route)).await?;
         let mut runtime = self.open_call(route, false);
-        let result = self
+        let session = runtime.session_stamp();
+        let mut result = self
             .network
             .run_read(route, false, read(&mut runtime))
             .await;
+        if let Err(error) = &mut result {
+            error.record_invalid_session(session);
+        }
         self.finish_caller_pinned(route, result)
     }
 
@@ -519,7 +555,11 @@ impl UbaaClient {
             .await
             .map_err(|error| routed_error(error, resolution))?;
         runtime.begin_non_idempotent_operation();
-        let result = write(&mut runtime).await;
+        let session = runtime.session_stamp();
+        let mut result = write(&mut runtime).await;
+        if let Err(error) = &mut result {
+            error.record_invalid_session(session);
+        }
         self.finish_routed_write(resolution, result)
     }
 
@@ -553,18 +593,23 @@ impl UbaaClient {
             return Err(authentication_required());
         }
         self.invalidate_recovery_on_error(result);
-        if should_clear_invalidated_route(result) {
+        if let Some(session) = result.as_ref().err().and_then(UbaaError::invalid_session) {
             let mut rt = self.open_call(route, false);
             if let Ok(mut workflow) = self.auth_tree.l1_gate(route).workflow.try_lock() {
-                rt.clear_with(|| workflow.clear())?;
+                rt.clear_with_session(session, || workflow.clear())?;
             } else {
-                rt.clear_with(|| {})?;
+                rt.clear_with_session(session, || {})?;
             }
         }
         self.guard_latest_session_ownership()
     }
 
     pub(super) fn clear_all_memory(&self) {
+        if self.is_readonly_fork {
+            self.direct_state.clear_memory();
+            self.webvpn_state.clear_memory();
+            return;
+        }
         if self
             .business_sessions
             .invalidate(Invalidation::RevokeAll)
@@ -631,3 +676,7 @@ pub(super) fn routed_error(error: UbaaError, resolution: RouteResolution) -> Rou
         resolution: Some(resolution),
     }
 }
+
+#[cfg(all(test, feature = "test-contract"))]
+#[path = "routing/tests/business_revocation.rs"]
+mod business_revocation;

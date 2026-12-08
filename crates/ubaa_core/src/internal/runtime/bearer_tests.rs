@@ -75,6 +75,7 @@ async fn stopped_while_waiting(write: bool, cancel: bool, transfer_cancel: bool)
     }));
     *runtime.shared.shared_account.write().unwrap() = Some(guard);
     let started_once = AtomicBool::new(false);
+    let wait_locked = std::sync::Mutex::new(wait_locked);
     let result = runtime
         .request_bearer_only_checked(
             HttpRequest::get("https://synthetic.invalid/bearer"),
@@ -82,7 +83,7 @@ async fn stopped_while_waiting(write: bool, cancel: bool, transfer_cancel: bool)
             |_| {
                 if !started_once.swap(true, Ordering::SeqCst) {
                     start.send(()).unwrap();
-                    wait_locked.recv().unwrap();
+                    wait_locked.lock().unwrap().recv().unwrap();
                 }
                 transfer.ensure_active()
             },

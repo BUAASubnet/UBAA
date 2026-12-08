@@ -464,11 +464,18 @@ impl UbaaClient {
     /// 发送前或发送后错误保持真实网络/超时/业务错误，不再转为 `OutcomeUnknown`。
     pub async fn bhpan_commit_write(&self, handle: &str) -> Result<BhpanWriteReceipt> {
         self.bhpan_scope()?;
-        let mut m = self
-            .lock_bhpan()
-            .pending
-            .remove(handle)
-            .ok_or_else(|| UbaaError::invalid_input("云盘确认已消费或失效，请重新选择目标"))?;
+        let (mut m, binding) = {
+            let mut bhpan = self.lock_bhpan();
+            let binding = bhpan
+                .binding
+                .clone()
+                .ok_or_else(super::bhpan_session_changed)?;
+            let mutation = bhpan
+                .pending
+                .remove(handle)
+                .ok_or_else(|| UbaaError::invalid_input("云盘确认已消费或失效，请重新选择目标"))?;
+            (mutation, binding)
+        };
         if m.created_at.elapsed() > std::time::Duration::from_mins(5) {
             return Err(UbaaError::invalid_input(
                 "云盘确认已过期，请刷新目标后重新确认",
@@ -482,11 +489,13 @@ impl UbaaClient {
             .subsystem_gate(crate::auth::tree::SubsystemKind::Bhpan)
             .lock()
             .await;
-        let token = self.bhpan_ready_unlocked().await?;
+        self.bhpan_scope()?;
+        let (token, _) = self.bhpan_ready_bound_unlocked(Some(&binding)).await?;
         let request = wire::request(&token, m.method, &m.path, m.body, m.secondary.as_ref())?;
         let mut rt = self.runtime_for(ConnectionMode::Direct);
         rt.begin_non_idempotent_operation();
         let result = wire::write_checked(&mut rt, request, |_| {
+            self.check_bhpan_binding(&binding)?;
             if let Some(upload) = &m.upload {
                 upload.source.verify()?;
                 upload.transfer.ensure_active()?;

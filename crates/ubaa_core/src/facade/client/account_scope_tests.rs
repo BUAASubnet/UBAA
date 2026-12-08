@@ -1,5 +1,5 @@
 use super::UbaaClient;
-use crate::domain::{CampusArea, CampusPreference, DualLoginInput, RoutePolicy, StudentKind};
+use crate::domain::{CampusArea, CampusPreference, DualLoginInput, StudentKind};
 use crate::error::{ErrorCode, ErrorKind, Result, UbaaError};
 use crate::ports::{HttpRequest, HttpResponse, HttpTransport};
 use crate::session::FileSessionStore;
@@ -79,7 +79,7 @@ async fn explicit_login_resets_preference_when_the_account_changes() {
     let directory = crate::test_tmp::test_temp_dir("campus_preference_login").unwrap();
     let client = offline_client(&directory);
     client
-        .state_for(crate::domain::ConnectionMode::Direct)
+        .runtime_for(crate::domain::ConnectionMode::Direct)
         .remember_account_name(Some("SY2306001"));
     client.set_campus_preference(CampusPreference::Hangzhou);
 
@@ -103,7 +103,7 @@ fn account_scope_prefers_current_route_evidence_to_the_school_id() {
     let directory = crate::test_tmp::test_temp_dir("account_scope_route").unwrap();
     let client = UbaaClient::open(&directory).unwrap();
     client
-        .state_for(crate::domain::ConnectionMode::WebVpn)
+        .runtime_for(crate::domain::ConnectionMode::WebVpn)
         .remember_account_name(Some("23060001"));
     assert_eq!(
         client.account_scope().detected_campus,
@@ -134,4 +134,38 @@ fn account_scope_prefers_current_route_evidence_to_the_school_id() {
         client.account_scope().campus_preference,
         CampusPreference::Auto
     );
+}
+
+#[test]
+fn 公开只读副本复用独立业务材料并独立清除() {
+    use crate::domain::ConnectionMode::Direct;
+    let directory = crate::test_tmp::test_temp_dir("readonly_state_isolation").unwrap();
+    let parent = offline_client(&directory);
+    let mut primary = parent.runtime_for(Direct);
+    primary.refresh_authentication(&mut || {}).unwrap();
+    primary.remember_account_name(Some("fixture-account"));
+    let features = primary.feature_state();
+    features.hz_cgyy.set("fixture-parent".into());
+    let fork = parent.fork_parallel_readonly().unwrap();
+    fork.runtime_for(Direct)
+        .feature_state()
+        .hz_cgyy
+        .set("fixture-child".into());
+    assert_eq!(
+        fork.runtime_for(Direct)
+            .feature_state()
+            .hz_cgyy
+            .token()
+            .as_deref(),
+        Some("fixture-child")
+    );
+    assert_eq!(features.hz_cgyy.token().as_deref(), Some("fixture-parent"));
+    fork.clear_business_session_cache();
+    assert_eq!(
+        fork.runtime_for(Direct).feature_state().hz_cgyy.token(),
+        None
+    );
+    assert_eq!(features.hz_cgyy.token().as_deref(), Some("fixture-parent"));
+    primary.renew_authentication_generation();
+    assert!(!fork.synchronize_parallel_readonly(&parent).unwrap());
 }

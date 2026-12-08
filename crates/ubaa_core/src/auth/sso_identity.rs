@@ -83,6 +83,7 @@ pub(super) async fn validate_ibuaa_login(
         clear_workflow,
         user.school_id.as_deref().or(user.username.as_deref()),
     )?;
+    runtime.confirm_route_identity(&user);
     Ok(AuthStatus {
         user,
         authenticated_at,
@@ -96,13 +97,14 @@ async fn validate(
     login: bool,
     expected: Option<&str>,
 ) -> Result<AuthStatus> {
+    let session = runtime.session_stamp();
     let result = identity(runtime).await;
     let isolated_login = runtime.isolated_login_username();
     let user = match result {
         Err(error)
             if isolated_login.is_none() && error.code == ErrorCode::AuthenticationRequired =>
         {
-            runtime.clear_with(clear_workflow)?;
+            runtime.clear_with_session(session, clear_workflow)?;
             return Err(error.with_main_session_invalidated());
         }
         result => result?,
@@ -120,7 +122,7 @@ async fn validate(
             );
         }
         runtime
-            .clear_with(clear_workflow)
+            .clear_with_session(session, clear_workflow)
             .map_err(|error| error.with_auth_reason(AuthReason::IdentityMismatch))?;
         return Err(
             UbaaError::authentication_required("SSO 身份已变化，请重新登录")

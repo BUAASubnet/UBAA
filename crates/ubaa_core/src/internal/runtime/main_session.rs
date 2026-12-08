@@ -200,8 +200,28 @@ impl ClientRuntime {
     }
 
     fn login_revocation(&self, verified_account: Option<&str>) -> Invalidation {
-        let current = self.account_name();
-        if current.is_some() && current.as_deref() == verified_account {
+        let current = self.account_name().or_else(|| {
+            self.shared
+                .peer
+                .get()
+                .and_then(std::sync::Weak::upgrade)?
+                .account_name()
+        });
+        let matches = current
+            .as_deref()
+            .zip(verified_account)
+            .is_some_and(|(current, next)| current.eq_ignore_ascii_case(next));
+        let matches_bound = current.is_none()
+            && verified_account.is_some_and(|account| {
+                self.shared
+                    .shared_account
+                    .read()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .as_ref()
+                    .and_then(crate::facade::SharedAccountGuard::account_identity)
+                    .is_some_and(|expected| expected.eq_ignore_ascii_case(account))
+            });
+        if matches || matches_bound {
             Invalidation::SameAccountLogin(self.mode())
         } else {
             Invalidation::AccountChanged
@@ -262,13 +282,33 @@ impl ClientRuntime {
     }
 
     pub(crate) fn clear_with(&mut self, clear_workflow: impl FnOnce()) -> Result<()> {
-        self.clear_memory();
-        clear_workflow();
+        self.clear_with_session(self.session_stamp(), clear_workflow)
+    }
+
+    pub(crate) fn session_stamp(&self) -> (u64, uuid::Uuid) {
+        (
+            self.current_session_revision(),
+            self.authentication_generation(),
+        )
+    }
+
+    pub(crate) fn clear_with_session(
+        &mut self,
+        (revision, authentication): (u64, uuid::Uuid),
+        clear_workflow: impl FnOnce(),
+    ) -> Result<()> {
         if self.readonly_generation.is_some() || self.is_primary_lane {
+            if !self.shared.store.revision_matches_for_cache(revision)? {
+                return Err(session_conflict());
+            }
+            if authentication == self.shared.authentication_generation() {
+                self.clear_memory();
+                clear_workflow();
+            }
             return Ok(());
         }
-        let shared_account = self
-            .shared
+        let shared = Arc::clone(&self.shared);
+        let shared_account = shared
             .shared_account
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -277,18 +317,20 @@ impl ClientRuntime {
             .as_ref()
             .map(crate::facade::SharedAccountGuard::acquire)
             .transpose()?;
-        let _store_guard = self
-            .shared
+        let _store_guard = shared
             .session_store_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match self
-            .shared
-            .store
-            .compare_exchange(self.current_session_revision(), None)?
+        if revision != shared.current_session_revision()
+            || authentication != shared.authentication_generation()
         {
+            return Ok(());
+        }
+        match shared.store.compare_exchange(revision, None)? {
             SessionMutation::Applied { revision } => {
-                self.shared.set_session_revision(revision);
+                shared.set_session_revision(revision);
+                self.clear_memory();
+                clear_workflow();
                 Ok(())
             }
             SessionMutation::Conflict => Err(session_conflict()),

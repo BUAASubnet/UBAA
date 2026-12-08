@@ -24,6 +24,7 @@ pub(in crate::facade) struct SharedProjection<T> {
 
 pub(in crate::facade) struct CacheRefresh<'cache> {
     cache: &'cache OfflineCache,
+    pub(in crate::facade) school_id: String,
     pub(in crate::facade) resolution: RouteResolution,
     scope: CacheScope,
     ticket: Option<CacheReadTicket>,
@@ -58,14 +59,24 @@ impl UbaaClient {
                 cache_error: cache.deactivate_async().await.err(),
             });
         }
-        Self::prepare_resolved_cached_refresh_async(cache, resolution, query).await
+        let school_id =
+            authenticated
+                .data
+                .user
+                .school_id
+                .ok_or(OfflineReadError::IdentityMismatch {
+                    resolution,
+                    cache_error: None,
+                })?;
+        Self::prepare_resolved_cached_refresh_async(cache, resolution, query, school_id).await
     }
 
     /// 调用方已持有指定路线并核验缓存身份。
-    pub(in crate::facade) async fn prepare_resolved_cached_refresh_async(
+    async fn prepare_resolved_cached_refresh_async(
         cache: &OfflineCache,
         resolution: RouteResolution,
         query: CacheQuery,
+        school_id: String,
     ) -> Result<CacheRefresh<'_>, OfflineReadError> {
         let scope = CacheScope {
             route: resolution.mode,
@@ -74,6 +85,7 @@ impl UbaaClient {
         let (ticket, save_error) = begin_refresh_async(cache, scope.clone()).await?;
         Ok(CacheRefresh {
             cache,
+            school_id,
             resolution,
             scope,
             ticket,
@@ -145,12 +157,14 @@ impl CacheRefresh<'_> {
     ) -> Result<CachedRefresh<T>, OfflineReadError> {
         let cache = self.cache.clone();
         let resolution = self.resolution;
+        let school_id = self.school_id;
         let scope = self.scope;
         let ticket = self.ticket;
         let save_error = self.save_error;
         let run = move || {
             let owned = CacheRefresh {
                 cache: &cache,
+                school_id,
                 resolution,
                 scope,
                 ticket,
@@ -184,6 +198,7 @@ impl CacheRefresh<'_> {
     ) -> Result<CachedRefresh<T>, OfflineReadError> {
         let cache = self.cache.clone();
         let resolution = self.resolution;
+        let school_id = self.school_id;
         let scope = self.scope;
         let ticket = self.ticket;
         let save_error = self.save_error;
@@ -191,6 +206,7 @@ impl CacheRefresh<'_> {
         let run = move || {
             let owned = CacheRefresh {
                 cache: &cache,
+                school_id,
                 resolution,
                 scope,
                 ticket,

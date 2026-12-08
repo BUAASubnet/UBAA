@@ -150,15 +150,21 @@ impl UbaaClient {
             .subsystem_gate(crate::auth::tree::SubsystemKind::Judge)
             .lock()
             .await;
-        let (resolution, result) = crate::facade::routing::read_with_fallback!(
-            self,
-            resolution,
-            crate::features::judge::get_assignments(
-                &mut self.runtime_for(resolution.mode),
+        let (resolution, result) = crate::facade::routing::read_with_fallback!(self, resolution, {
+            let mut runtime = self.runtime_for(resolution.mode);
+            let gate = self.auth_tree.l1_gate(resolution.mode);
+            let mut clear_workflow = || {
+                if let Ok(mut workflow) = gate.workflow.try_lock() {
+                    workflow.clear();
+                }
+            };
+            crate::features::judge::get_assignments_with_workflow_cleanup(
+                &mut runtime,
                 include_expired,
+                &mut clear_workflow,
             )
             .await
-        );
+        });
         self.finish_routed(resolution, result)
     }
 

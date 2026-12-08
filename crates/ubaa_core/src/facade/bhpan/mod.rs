@@ -156,6 +156,16 @@ impl UbaaClient {
         share_token: Option<&SecretValue>,
         read: impl Fn(crate::runtime::ClientRuntime, SecretValue) -> Fut,
     ) -> Result<T> {
+        self.bhpan_call_bound_read(share_token, read)
+            .await
+            .map(|(data, _)| data)
+    }
+
+    async fn bhpan_call_bound_read<T, Fut: std::future::Future<Output = Result<T>>>(
+        &self,
+        share_token: Option<&SecretValue>,
+        read: impl Fn(crate::runtime::ClientRuntime, SecretValue) -> Fut,
+    ) -> Result<(T, state::Binding)> {
         let (token, binding) = match share_token {
             Some(token) => (token.clone(), self.bhpan_binding()),
             None => self.bhpan_ready_bound(None).await?,
@@ -172,13 +182,17 @@ impl UbaaClient {
             let second = read(runtime, token.clone()).await;
             let second = self.finish_bhpan_oauth_call(Some(&token), second);
             self.guard_bhpan_read_binding(&binding)?;
-            return second;
+            return second.map(|data| (data, binding));
         }
-        first
+        first.map(|data| (data, binding))
     }
 
     fn guard_bhpan_read_binding(&self, binding: &state::Binding) -> Result<()> {
         self.guard_latest_session_ownership()?;
+        self.check_bhpan_binding(binding)
+    }
+
+    fn check_bhpan_binding(&self, binding: &state::Binding) -> Result<()> {
         if &self.bhpan_binding() != binding {
             return Err(bhpan_session_changed());
         }
@@ -302,14 +316,15 @@ impl UbaaClient {
     }
     fn bhpan_page(
         &self,
-        items: Vec<parse::Item>,
+        read: (Vec<parse::Item>, state::Binding),
         scope: BhpanScope,
         root_kind: BhpanRootKind,
         root_id: Option<&str>,
         token: Option<&SecretValue>,
         context: &str,
     ) -> Result<BhpanPage> {
-        self.guard_latest_session_ownership()?;
+        let (items, binding) = read;
+        self.guard_bhpan_read_binding(&binding)?;
         let fetched_at = self
             .state_for(ConnectionMode::Direct)
             .now()
@@ -319,6 +334,9 @@ impl UbaaClient {
         let fetched_at =
             i64::try_from(fetched_at).map_err(|_| UbaaError::upstream_changed("系统时钟无效"))?;
         let mut bhpan = self.lock_bhpan();
+        if bhpan.binding.as_ref() != Some(&binding) || self.bhpan_binding() != binding {
+            return Err(bhpan_session_changed());
+        }
         Ok(BhpanPage {
             items: items
                 .into_iter()
@@ -356,7 +374,7 @@ impl UbaaClient {
     /// 认证、网络或必需字段无效时失败。
     pub async fn bhpan_roots(&self, kind: BhpanRootKind) -> Result<BhpanPage> {
         let items = self
-            .bhpan_call_read(None, |mut rt, token| async move {
+            .bhpan_call_bound_read(None, |mut rt, token| async move {
                 read::roots(&mut rt, &token, kind).await
             })
             .await?;
@@ -366,13 +384,13 @@ impl UbaaClient {
     /// # Errors
     /// 返回数量不为一或认证失效时失败。
     pub async fn bhpan_personal_root(&self) -> Result<BhpanPage> {
-        let root = self
-            .bhpan_call_read(None, |mut rt, token| async move {
+        let (root, binding) = self
+            .bhpan_call_bound_read(None, |mut rt, token| async move {
                 read::personal(&mut rt, &token).await
             })
             .await?;
         self.bhpan_page(
-            vec![root],
+            (vec![root], binding),
             BhpanScope::Personal,
             BhpanRootKind::Personal,
             None,
@@ -401,7 +419,7 @@ impl UbaaClient {
         }
         let a = &a;
         let items = self
-            .bhpan_call_read(a.token.as_ref(), |mut rt, token| async move {
+            .bhpan_call_bound_read(a.token.as_ref(), |mut rt, token| async move {
                 read::list(&mut rt, &token, &a.item.id, false).await
             })
             .await?;
@@ -475,7 +493,7 @@ impl UbaaClient {
     /// 个人文档库或回收站响应无效时失败。
     pub async fn bhpan_recycle(&self) -> Result<BhpanPage> {
         let items = self
-            .bhpan_call_read(None, |mut rt, token| async move {
+            .bhpan_call_bound_read(None, |mut rt, token| async move {
                 let root = read::personal(&mut rt, &token).await?;
                 read::list(&mut rt, &token, &root.id, true).await
             })
@@ -557,10 +575,11 @@ impl UbaaClient {
         password: Option<SecretValue>,
     ) -> Result<BhpanPage> {
         self.bhpan_scope()?;
+        let binding = self.bhpan_binding();
         let mut rt = self.runtime_for(ConnectionMode::Direct);
         let (item, token) = share::open(&mut rt, link, password.as_ref()).await?;
         self.bhpan_page(
-            vec![item],
+            (vec![item], binding),
             BhpanScope::ReceivedShare,
             BhpanRootKind::All,
             None,

@@ -83,11 +83,11 @@ impl UbaaClient {
             inner.pending_diagnostics = None;
             inner.current_login = Some(login.clone());
         }
-        let in_place = self.shared_account_guard().is_some()
-            && self
-                .known_account_username()
-                .is_some_and(|current| current.eq_ignore_ascii_case(login.username()));
-        if !in_place {
+        let changing_account = self.login_changes_account(login.username());
+        let in_place = !changing_account && self.shared_account_guard().is_some();
+        if changing_account {
+            self.clear_account_for_login().await?;
+        } else if !in_place {
             self.clear_login_routes()?;
         }
 
@@ -669,7 +669,18 @@ impl UbaaClient {
         profile: UserProfile,
     ) -> Result<()> {
         let username = context.login.username();
-        if !profile.matches_account(username) {
+        let established = context
+            .routes
+            .iter()
+            .filter_map(|route| route.profile.as_ref())
+            .find_map(|profile| super::verified_identity::login_identity(profile, username));
+        if super::verified_identity::compatible_login_identity(
+            &profile,
+            username,
+            established.as_deref(),
+        )
+        .is_none()
+        {
             context.routes[index].diagnostics = None;
             let route = route_at(index);
             let mut runtime = self.open_call(route, false);

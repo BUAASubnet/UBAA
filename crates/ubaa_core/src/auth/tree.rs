@@ -341,7 +341,13 @@ impl AuthTree {
         runtime: &mut ClientRuntime,
         workflow_lock: &AsyncMutex<AuthWorkflow>,
     ) -> Result<()> {
-        let preserved_username = runtime.account_name().or_else(|| self.known_username());
+        let preserved_username = runtime.account_name().or_else(|| {
+            let known = self.known_username()?;
+            let peer = runtime.shared.peer.get().and_then(std::sync::Weak::upgrade);
+            peer.filter(|peer| peer.verified_owner_matches(&known) == Some(true))
+                .and_then(|peer| peer.account_name())
+                .or(Some(known))
+        });
         let mut workflow = workflow_lock.lock().await;
         if runtime.has_local_session() {
             let mut clear = || workflow.clear();
@@ -376,13 +382,25 @@ impl AuthTree {
             .recover_bound_ticket(runtime, &mut workflow)
             .await
         {
-            self.remember_username(
-                status
-                    .user
-                    .school_id
-                    .as_deref()
-                    .or(status.user.username.as_deref()),
-            );
+            if preserved_username
+                .as_ref()
+                .is_some_and(|expected| !status.user.matches_account(expected))
+            {
+                runtime.clear_with(|| workflow.clear())?;
+                return Err(
+                    UbaaError::authentication_required("恢复的 SSO 身份与当前账号不一致")
+                        .with_auth_reason(crate::error::AuthReason::IdentityMismatch),
+                );
+            }
+            if self.known_username().is_none() {
+                self.remember_username(
+                    status
+                        .user
+                        .school_id
+                        .as_deref()
+                        .or(status.user.username.as_deref()),
+                );
+            }
             self.clear_l0_cooldown();
             self.events.emit(CoreEvent::SessionChanged {
                 route: Some(runtime.mode()),
@@ -402,18 +420,20 @@ impl AuthTree {
         }
 
         // L0b: 单向事件驱动请求凭据（5 秒 oneshot 超时）。
-        self.try_l0b_reauth(runtime, &mut workflow).await
+        self.try_l0b_reauth(runtime, &mut workflow, preserved_username)
+            .await
     }
 
     async fn try_l0b_reauth(
         &self,
         runtime: &mut ClientRuntime,
         workflow: &mut AuthWorkflow,
+        preserved_username: Option<String>,
     ) -> Result<()> {
         if !self.interactive_l0b_enabled.load(Ordering::Acquire) {
             return Err(UbaaError::authentication_required("需要交互认证"));
         }
-        let Some(username) = runtime.account_name().or_else(|| self.known_username()) else {
+        let Some(username) = preserved_username else {
             self.enter_cooldown("l0b_missing_username");
             return Err(UbaaError::authentication_required("缺少账号标识，需要登录"));
         };
@@ -464,9 +484,18 @@ impl AuthTree {
             .and_then(std::convert::identity);
         match result {
             Ok(profile) => {
-                self.remember_username(
-                    profile.school_id.as_deref().or(profile.username.as_deref()),
-                );
+                if !profile.matches_account(&username) {
+                    runtime.clear_with(|| workflow.clear())?;
+                    return Err(UbaaError::authentication_required(
+                        "恢复的 SSO 身份与当前账号不一致",
+                    )
+                    .with_auth_reason(crate::error::AuthReason::IdentityMismatch));
+                }
+                if self.known_username().is_none() {
+                    self.remember_username(
+                        profile.school_id.as_deref().or(profile.username.as_deref()),
+                    );
+                }
                 self.clear_l0_cooldown();
                 self.events.emit(CoreEvent::SessionChanged {
                     route: Some(runtime.mode()),

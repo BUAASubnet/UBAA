@@ -40,7 +40,7 @@ impl SharedAccountGuard {
             && self.expected == other.expected
             && self.retain_session == other.retain_session
     }
-    pub(super) fn account_identity(&self) -> Option<&str> {
+    pub(crate) fn account_identity(&self) -> Option<&str> {
         self.account_identity.as_deref()
     }
 

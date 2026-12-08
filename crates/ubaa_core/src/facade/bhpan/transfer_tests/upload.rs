@@ -301,3 +301,58 @@ async fn 开始上传已有新版本时授权错误仍保留版本并停止发�
     assert_eq!(f.transport.object_calls.load(Ordering::SeqCst), 0);
     f.finish();
 }
+
+#[tokio::test]
+async fn 等待云盘业务锁时路由代次变化拒绝普通上传和日程版本提交() {
+    for version in [false, true] {
+        let fixture = Fixture::new();
+        let prepared = fixture
+            .client
+            .bhpan_prepare_upload(
+                &fixture.parent.handle,
+                fixture.source(3),
+                "notes.txt",
+                BhpanTransfer::new(),
+            )
+            .await
+            .unwrap();
+        let gate = fixture
+            .client
+            .auth_tree
+            .subsystem_gate(crate::auth::tree::SubsystemKind::Bhpan)
+            .lock()
+            .await;
+        let mut commit = std::pin::pin!(async {
+            if version {
+                fixture
+                    .client
+                    .bhpan_commit_upload_version(&prepared.handle)
+                    .await
+                    .map(|_| ())
+            } else {
+                fixture
+                    .client
+                    .bhpan_commit_write(&prepared.handle)
+                    .await
+                    .map(|_| ())
+            }
+        });
+        std::future::poll_fn(|cx| {
+            assert!(std::future::Future::poll(commit.as_mut(), cx).is_pending());
+            std::task::Poll::Ready(())
+        })
+        .await;
+        assert!(
+            !fixture
+                .client
+                .lock_bhpan()
+                .pending
+                .contains_key(&prepared.handle)
+        );
+        crate::facade::testing::set_route_pin(&fixture.client, Some(ConnectionMode::Direct));
+        drop(gate);
+        assert!(commit.await.is_err());
+        assert_eq!(fixture.transport.object_calls.load(Ordering::SeqCst), 0);
+        fixture.transport.script.done();
+    }
+}

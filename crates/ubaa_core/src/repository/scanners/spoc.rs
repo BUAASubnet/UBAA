@@ -11,7 +11,7 @@ use crate::features::spoc::scan as spoc_scan;
 use crate::repository::Repository;
 use crate::runtime::ClientRuntime;
 
-use super::session::ScanSession;
+use super::session::{ScanFence, ScanSession};
 
 #[derive(Clone, Debug)]
 pub(crate) struct SpocScanOutcome {
@@ -29,6 +29,7 @@ pub(crate) async fn run_spoc_scan(
     let _l2_guard = auth.subsystem_gate(SubsystemKind::Spoc).lock().await;
 
     let route = runtime.mode();
+    let route_fence = ScanFence::new(runtime, fence);
     let (term_code, term_name, initial_assignments) = if let Some(explicit) = term_override {
         (
             explicit.to_owned(),
@@ -58,7 +59,7 @@ pub(crate) async fn run_spoc_scan(
             term: term_code.clone(),
         },
     };
-    let mut session = ScanSession::new(repo, fence, scope, "spoc", now_secs);
+    let mut session = ScanSession::new(repo, &route_fence, scope, "spoc", now_secs);
     if term_override.is_none() {
         session.track_spoc_selection();
     }
@@ -85,7 +86,7 @@ pub(crate) async fn run_spoc_scan(
                 };
                 spoc_scan::sort(&mut partial);
                 Ok(CachePayload::SpocAssignments(partial))
-            });
+            })?;
         }
         if page.has_next != Some(true) {
             reached_end = true;
@@ -114,6 +115,6 @@ pub(crate) async fn run_spoc_scan(
     } else {
         CacheWriteMode::MergeSubscopes(Vec::new())
     };
-    session.commit_final(CachePayload::SpocAssignments(data.clone()), mode);
+    session.commit_final(CachePayload::SpocAssignments(data.clone()), mode)?;
     Ok(SpocScanOutcome { data })
 }

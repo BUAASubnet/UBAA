@@ -1,18 +1,54 @@
 //! 按读前栅栏写入扫描范围，并在写入成功后通知读方。
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::cache::{
     CacheCompleteness, CacheObservation, CachePayload, CacheQuery, CacheRecord, CacheResult,
     CacheScope, CacheWriteMode, CommitOutcome, ReadFence,
 };
+use crate::error::{Result, UbaaError};
 use crate::events::CoreEvent;
 use crate::repository::Repository;
+use crate::runtime::{ClientRuntime, RouteSessionState};
 
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(800);
 
+/// 将仓储栅栏绑定到本次实际执行路线的认证代次。
+pub(super) struct ScanFence<'a> {
+    pub(super) storage: Option<&'a ReadFence>,
+    state: Arc<RouteSessionState>,
+    authentication: uuid::Uuid,
+}
+
+impl<'a> ScanFence<'a> {
+    pub(super) fn new(runtime: &ClientRuntime, storage: Option<&'a ReadFence>) -> Self {
+        Self {
+            storage,
+            state: Arc::clone(&runtime.shared),
+            authentication: runtime.authentication_generation(),
+        }
+    }
+
+    pub(super) fn with_current<T>(&self, publish: impl FnOnce() -> T) -> Result<T> {
+        let meta = self
+            .state
+            .meta
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if meta.authentication_generation != self.authentication
+            || meta
+                .authentication_revoked
+                .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return Err(UbaaError::replaced_session());
+        }
+        Ok(publish())
+    }
+}
+
 pub(super) struct ScanSession<'a> {
     repo: &'a Repository,
-    fence: Option<&'a ReadFence>,
+    fence: &'a ScanFence<'a>,
     scope: CacheScope,
     resource: &'static str,
     scope_key: Option<String>,
@@ -25,7 +61,7 @@ pub(super) struct ScanSession<'a> {
 impl<'a> ScanSession<'a> {
     pub(super) fn new(
         repo: &'a Repository,
-        fence: Option<&'a ReadFence>,
+        fence: &'a ScanFence<'a>,
         scope: CacheScope,
         resource: &'static str,
         now_secs: i64,
@@ -42,7 +78,7 @@ impl<'a> ScanSession<'a> {
         } else {
             (scope.clone(), None)
         };
-        let had_complete_cache = fence
+        let had_complete_cache = fence.storage
             .and_then(|fence| repo.read_cache_with_fence(fence, &complete_scope, now_secs).ok().flatten())
             .is_some_and(|record| {
                 record.completeness == CacheCompleteness::Complete
@@ -72,6 +108,7 @@ impl<'a> ScanSession<'a> {
 
     pub(super) fn observe_revision(&self) -> i64 {
         self.fence
+            .storage
             .and_then(|fence| {
                 self.repo
                     .with_sqlite(|repo| repo.revision_with_fence(fence))
@@ -84,57 +121,67 @@ impl<'a> ScanSession<'a> {
         &mut self,
         now: Instant,
         payload: impl FnOnce() -> CacheResult<CachePayload>,
-    ) {
-        if self.fence.is_none()
+    ) -> Result<()> {
+        if self.fence.storage.is_none()
             || self.had_complete_cache
             || self
                 .last_progress
                 .is_some_and(|last| now.saturating_duration_since(last) < PROGRESS_INTERVAL)
         {
-            return;
+            return self.fence.with_current(|| ());
         }
         if let Ok(payload) = payload()
-            && self.commit(payload, CacheWriteMode::StagePartial, false)
+            && self.commit(payload, CacheWriteMode::StagePartial, false)?
         {
             self.last_progress = Some(now);
         }
+        Ok(())
     }
 
-    pub(super) fn commit_final(&self, payload: CachePayload, mode: CacheWriteMode) -> bool {
+    pub(super) fn commit_final(&self, payload: CachePayload, mode: CacheWriteMode) -> Result<bool> {
         self.commit(payload, mode, true)
     }
 
-    fn commit(&self, payload: CachePayload, mode: CacheWriteMode, batch_final: bool) -> bool {
-        let Some(fence) = self.fence else {
-            return false;
-        };
-        let result = if self.select_current_spoc {
-            self.repo
-                .publish_current_spoc(fence, &self.scope, payload, self.observation, mode)
-        } else {
-            self.repo
-                .publish_or_commit(fence, &self.scope, payload, self.observation, mode)
-        };
-        self.emit_after_commit(result, batch_final)
+    fn commit(
+        &self,
+        payload: CachePayload,
+        mode: CacheWriteMode,
+        batch_final: bool,
+    ) -> Result<bool> {
+        self.fence.with_current(|| {
+            let Some(fence) = self.fence.storage else {
+                return false;
+            };
+            let result = if self.select_current_spoc {
+                self.repo
+                    .publish_current_spoc(fence, &self.scope, payload, self.observation, mode)
+            } else {
+                self.repo
+                    .publish_or_commit(fence, &self.scope, payload, self.observation, mode)
+            };
+            self.emit_after_commit(result, batch_final)
+        })
     }
 
     pub(super) fn modify_final(
         &self,
         scope: &CacheScope,
         modify: impl FnOnce(Option<&CacheRecord>) -> CacheResult<Option<CachePayload>>,
-    ) {
-        if let Some(fence) = self.fence {
-            self.emit_after_commit(
-                self.repo.modify_with_fence(
-                    fence,
-                    scope,
-                    self.observation,
-                    CacheWriteMode::ReplaceComplete,
-                    modify,
-                ),
-                true,
-            );
-        }
+    ) -> Result<()> {
+        self.fence.with_current(|| {
+            if let Some(fence) = self.fence.storage {
+                self.emit_after_commit(
+                    self.repo.modify_with_fence(
+                        fence,
+                        scope,
+                        self.observation,
+                        CacheWriteMode::ReplaceComplete,
+                        modify,
+                    ),
+                    true,
+                );
+            }
+        })
     }
 
     fn emit_after_commit(&self, result: CacheResult<CommitOutcome>, batch_final: bool) -> bool {

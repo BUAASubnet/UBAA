@@ -513,7 +513,8 @@ fn 聚合门面只保留唯一运行时选择器和路线算法() {
         + assert_ygdk_submit_atomic_route_boundary(&facade_dir)
         + assert_evaluation_submit_atomic_route_boundary(&facade_dir)
         + assert_shared_write_route_boundary(&facade_dir)
-        + assert_purpose_read_delegation(&facade_dir);
+        + assert_purpose_read_delegation(&facade_dir)
+        + assert_ihome_read_delegation(&facade_dir);
     assert!(observed.entry_points > 0, "必须发现 facade 业务入口");
     assert_eq!(
         observed.entry_points,
@@ -551,6 +552,19 @@ fn assert_purpose_read_delegation(facade_dir: &std::path::Path) -> usize {
     for operation in ["resolve_operation", "runtime_for", "finish_routed"] {
         assert_eq!(count_sequence(wrapper, &[operation, "("]), 0);
         assert_eq!(count_sequence(read, &[operation, "("]), 1);
+    }
+    1
+}
+
+fn assert_ihome_read_delegation(facade_dir: &std::path::Path) -> usize {
+    let tokens = rust_tokens(&source(&facade_dir.join("read/ihome.rs")));
+    for entry in ["ihome_config", "ihome_notices"] {
+        let body = function_body(&tokens, entry).unwrap();
+        assert_eq!(count_sequence(body, &["ihome_shared_read", "("]), 1);
+    }
+    let shared = function_body(&tokens, "ihome_shared_read").unwrap();
+    for operation in ["resolve_operation", "runtime_for", "finish_routed"] {
+        assert_eq!(count_sequence(shared, &[operation, "("]), 1);
     }
     1
 }
@@ -868,7 +882,7 @@ fn 门锁专用页面仅打开时解析路线并在读取前后检查租约() {
     let read = function_body(&tokens, "read_cgyy_lock_display").unwrap();
     assert_eq!(count_sequence(read, &["resolve_operation", "("]), 0);
     assert_eq!(count_sequence(read, &["resolve_operation_sync", "("]), 0);
-    assert_eq!(count_sequence(read, &["validate_lock_display", "("]), 2);
+    assert_eq!(count_sequence(read, &["validate_lock_display", "("]), 3);
     assert_eq!(count_sequence(read, &["runtime_for", "("]), 1);
     assert_eq!(count_sequence(read, &["finish_caller_pinned", "("]), 1);
     let validate = function_body(&tokens, "validate_lock_display").unwrap();

@@ -91,12 +91,13 @@ impl UbaaClient {
             "{EFAST}/folders/{}/sub_objects?limit=1000",
             wire::segment(&authority.item.id)
         );
+        let binding = self.bhpan_binding();
         let mut marker = None;
         let mut markers = HashSet::new();
         let mut known = HashMap::<String, (Entry, BhpanItemKind)>::new();
         let mut items = Vec::new();
         loop {
-            self.bhpan_scope()?;
+            self.guard_bhpan_read_binding(&binding)?;
             let path = marker.as_ref().map_or_else(
                 || path.clone(),
                 |marker: &String| format!("{path}&marker={}", wire::segment(marker)),
@@ -135,7 +136,7 @@ impl UbaaClient {
         }
         Ok(self
             .bhpan_page(
-                items,
+                (items, binding),
                 authority.scope,
                 authority.root_kind,
                 Some(&authority.root_id),

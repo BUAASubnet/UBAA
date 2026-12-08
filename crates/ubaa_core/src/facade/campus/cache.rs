@@ -82,6 +82,7 @@ impl UbaaClient {
                 let (resolution, read) = crate::facade::routing::read_with_fallback!(
                     self,
                     resolution,
+                    owner = refresh.school_id.as_str(),
                     crate::features::campus::get_profile(&mut self.runtime_for(resolution.mode))
                         .await
                 );
@@ -101,6 +102,7 @@ impl UbaaClient {
                 let (resolution, read) = crate::facade::routing::read_with_fallback!(
                     self,
                     resolution,
+                    owner = refresh.school_id.as_str(),
                     crate::features::campus::get_usage(&mut self.runtime_for(resolution.mode))
                         .await
                 );
@@ -124,6 +126,7 @@ impl UbaaClient {
                 let (resolution, read) = crate::facade::routing::read_with_fallback!(
                     self,
                     resolution,
+                    owner = refresh.school_id.as_str(),
                     crate::features::campus::get_metrics(&mut self.runtime_for(resolution.mode))
                         .await
                 );

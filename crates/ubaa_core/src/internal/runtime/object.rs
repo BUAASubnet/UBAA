@@ -151,6 +151,7 @@ impl ClientRuntime {
         pre_send()?;
         self.check_school_requests_async().await?;
         transfer.ensure_active()?;
+        let prev_crossed = self.ctx.non_idempotent_boundary_crossed;
         self.ctx.non_idempotent_boundary_crossed = true;
         if let Some(observer) = self
             .shared
@@ -180,7 +181,12 @@ impl ClientRuntime {
             biased;
             error = transfer.cancelled() => return Err(error),
             response = self.capture_transport(Box::pin(pending)) => response,
-        }?;
+        };
+        let response = response.inspect_err(|error| {
+            if error.is_zero_byte_connect_failure() {
+                self.ctx.non_idempotent_boundary_crossed = prev_crossed;
+            }
+        })?;
         if expected
             .is_some_and(|length| transfer.progress().bytes.checked_sub(before) != Some(length))
         {

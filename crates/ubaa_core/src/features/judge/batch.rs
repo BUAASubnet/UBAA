@@ -19,17 +19,39 @@ pub(crate) async fn get_assignments(
     runtime: &mut crate::runtime::ClientRuntime,
     include_expired: bool,
 ) -> crate::error::Result<Vec<JudgeAssignmentSummary>> {
-    Ok(get_assignments_diagnostics(runtime, include_expired)
-        .await?
-        .summaries)
+    Ok(
+        get_assignments_diagnostics_with_workflow_cleanup(runtime, include_expired, &mut || {})
+            .await?
+            .summaries,
+    )
+}
+
+pub(crate) async fn get_assignments_with_workflow_cleanup(
+    runtime: &mut crate::runtime::ClientRuntime,
+    include_expired: bool,
+    clear_workflow: &mut (dyn FnMut() + Send),
+) -> crate::error::Result<Vec<JudgeAssignmentSummary>> {
+    Ok(
+        get_assignments_diagnostics_with_workflow_cleanup(runtime, include_expired, clear_workflow)
+            .await?
+            .summaries,
+    )
 }
 
 pub(crate) async fn get_assignments_diagnostics(
     runtime: &mut crate::runtime::ClientRuntime,
     include_expired: bool,
 ) -> crate::error::Result<crate::domain::JudgeAssignmentsDiagnostics> {
+    get_assignments_diagnostics_with_workflow_cleanup(runtime, include_expired, &mut || {}).await
+}
+
+async fn get_assignments_diagnostics_with_workflow_cleanup(
+    runtime: &mut crate::runtime::ClientRuntime,
+    include_expired: bool,
+    clear_workflow: &mut (dyn FnMut() + Send),
+) -> crate::error::Result<crate::domain::JudgeAssignmentsDiagnostics> {
     let result = get_assignments_diagnostics_inner(runtime, include_expired).await;
-    resolve_required_judge_result(runtime, result).await
+    resolve_required_judge_result_with_workflow_cleanup(runtime, result, clear_workflow).await
 }
 
 async fn get_assignments_diagnostics_inner(
@@ -295,9 +317,17 @@ pub(super) async fn resolve_required_judge_result<T>(
     runtime: &mut crate::runtime::ClientRuntime,
     result: crate::error::Result<T>,
 ) -> crate::error::Result<T> {
+    resolve_required_judge_result_with_workflow_cleanup(runtime, result, &mut || {}).await
+}
+
+async fn resolve_required_judge_result_with_workflow_cleanup<T>(
+    runtime: &mut crate::runtime::ClientRuntime,
+    result: crate::error::Result<T>,
+    clear_workflow: &mut (dyn FnMut() + Send),
+) -> crate::error::Result<T> {
     match result {
         Err(error) if is_authentication_error(&error) && runtime.has_local_session() => {
-            resolve_judge_business_authentication_failure(runtime).await
+            resolve_judge_business_authentication_failure(runtime, clear_workflow).await
         }
         result => result,
     }
@@ -305,9 +335,9 @@ pub(super) async fn resolve_required_judge_result<T>(
 
 async fn resolve_judge_business_authentication_failure<T>(
     runtime: &mut crate::runtime::ClientRuntime,
+    clear_workflow: &mut (dyn FnMut() + Send),
 ) -> crate::error::Result<T> {
-    let mut preserve_primary_workflow = || {};
-    match crate::features::user::validate_status(runtime, &mut preserve_primary_workflow).await {
+    match crate::features::user::validate_status(runtime, clear_workflow).await {
         Err(error) if is_authentication_error(&error) => Err(error),
         Err(error)
             if matches!(

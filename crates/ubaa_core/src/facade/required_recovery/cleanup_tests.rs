@@ -65,7 +65,7 @@ fn 并发401单飞清理只作用于目标路线且不误伤另一条路线() {
 
     let actual = (
         result.as_ref().map(|r| r.resolution.mode).ok(),
-        direct.lifecycle_generation() > initial,
+        direct.lifecycle_generation() == initial,
         webvpn.lifecycle_generation(),
         fixture
             .client

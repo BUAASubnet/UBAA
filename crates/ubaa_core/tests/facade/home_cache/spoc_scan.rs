@@ -1,7 +1,9 @@
 use super::*;
 use std::time::Duration;
 use tokio::sync::Notify;
-use ubaa_core::facade::{CacheScope, CoreEvent, CoreEventReceiver, OfflineRepository};
+use ubaa_core::facade::{
+    CacheScope, CoreEvent, CoreEventReceiver, LoginInput, OfflineRepository, SecretValue,
+};
 
 const TERM: &str = "2025-20262";
 
@@ -30,6 +32,13 @@ impl Pages {
 #[async_trait]
 impl HttpTransport for Pages {
     async fn execute(&self, request: HttpRequest) -> Result<HttpResponse> {
+        if request.url == "https://sso.buaa.edu.cn/login" {
+            let mut response = HttpResponse::new(302, request.url, vec![]);
+            response
+                .headers
+                .insert("Location".into(), vec!["https://uc.buaa.edu.cn/".into()]);
+            return Ok(response);
+        }
         if !request.url.ends_with("/queryListByPage") {
             return self.base.execute(request).await;
         }
@@ -348,6 +357,48 @@ async fn spoc学期指针提交失败时对应聚合也回滚() {
     assert!(
         client
             .read_cached_query(CacheQuery::SpocSelection)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(event_batches(&mut events), [] as [bool; 0]);
+}
+
+#[tokio::test]
+async fn 同号重登后旧spoc扫描不提交部分结果或广播终态() {
+    let root = test_root("spoc-auth-fence");
+    let pages = Pages::new();
+    pages.flags.store(4, Ordering::SeqCst);
+    let (client, cache) = setup(&root, pages.clone());
+    client.bind_offline_cache(&cache).unwrap();
+    let client = Arc::new(client);
+    let mut events = client.subscribe_events();
+    let reader = client.clone();
+    let scan = tokio::spawn(async move { reader.scan_spoc(None).await });
+    wait_for_page(&pages).await;
+    client
+        .login_required_route(
+            ConnectionMode::Direct,
+            LoginInput {
+                username: "fixture-user".into(),
+                password: SecretValue::new("fixture-password"),
+            },
+        )
+        .await
+        .unwrap();
+    pages.pause.1.notify_one();
+    assert_eq!(
+        scan.await.unwrap().unwrap_err().error.code,
+        ErrorCode::AuthenticationRequired
+    );
+    assert!(
+        client
+            .read_cached_query(CacheQuery::SpocSelection)
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        client
+            .read_cached_query(term_scope().query)
             .unwrap()
             .is_none()
     );

@@ -352,3 +352,32 @@ async fn 修复四_路线重置保留旁车不可信状态() {
     assert!(material(cache, ConnectionMode::Direct).is_none());
     std::fs::remove_dir_all(path).unwrap();
 }
+
+#[tokio::test]
+async fn 同账号补登冷启动网关保留直连持久业务材料() {
+    let path = root("same-account-second-route");
+    let store = signed_in(&path);
+    let client = client(&store, transport(ACCOUNT));
+    client
+        .login_required_route(ConnectionMode::Direct, input())
+        .await
+        .unwrap();
+    let cache = cache(&path);
+    write_route(&cache, ConnectionMode::Direct);
+    assert!(material(&cache, ConnectionMode::Direct).is_some());
+    let before = document(&path);
+    client
+        .login_required_route(ConnectionMode::WebVpn, input())
+        .await
+        .unwrap();
+    assert!(material(&cache, ConnectionMode::Direct).is_some());
+    let after = document(&path);
+    assert_eq!(
+        after["clear_nonces"]["direct"],
+        before["clear_nonces"]["direct"]
+    );
+    assert_eq!(
+        client.active_routes(),
+        [ConnectionMode::Direct, ConnectionMode::WebVpn]
+    );
+}

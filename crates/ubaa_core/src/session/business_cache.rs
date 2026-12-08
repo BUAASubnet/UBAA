@@ -282,6 +282,11 @@ impl BusinessSessionCache {
         }
     }
 
+    #[cfg(all(test, feature = "test-contract"))]
+    pub(crate) fn wait_for_pending_writes(&self) {
+        self.lock().writer.drain();
+    }
+
     pub(crate) fn next_ygdk_login_revision(&self) -> u64 {
         self.ygdk_login_revision.fetch_add(1, Ordering::Relaxed) + 1
     }

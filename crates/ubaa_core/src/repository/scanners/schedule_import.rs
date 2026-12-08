@@ -11,7 +11,7 @@ use crate::features::schedule;
 use crate::repository::Repository;
 use crate::runtime::ClientRuntime;
 
-use super::session::ScanSession;
+use super::session::{ScanFence, ScanSession};
 
 pub(crate) async fn run_schedule_import_scan(
     runtime: &mut ClientRuntime,
@@ -21,12 +21,13 @@ pub(crate) async fn run_schedule_import_scan(
     term: &str,
     now_secs: i64,
 ) -> Result<CachedSemesterSchedule> {
+    let route_fence = ScanFence::new(runtime, fence);
     let _l2_guard = auth.subsystem_gate(SubsystemKind::Byxt).lock().await;
 
     let route = runtime.mode();
     let mut session = ScanSession::new(
         repo,
-        fence,
+        &route_fence,
         CacheScope {
             route,
             query: CacheQuery::ScheduleImport {
@@ -68,7 +69,7 @@ pub(crate) async fn run_schedule_import_scan(
                 now_secs,
             )
             .map(|partial| CachePayload::ImportedSchedules(vec![partial]))
-        });
+        })?;
     }
 
     let semester = CachedSemesterSchedule::new(
@@ -88,7 +89,7 @@ pub(crate) async fn run_schedule_import_scan(
     session.modify_final(&imported_scope, |current| {
         let mut values = if let Some(record) = current {
             let CachePayload::ImportedSchedules(values) = &record.payload else {
-                return Err(CacheError::Corrupt);
+                return Err(CacheError::Corrupt)?;
             };
             values.clone()
         } else {
@@ -97,6 +98,6 @@ pub(crate) async fn run_schedule_import_scan(
         values.retain(|value| value.term_code != term);
         values.push(semester.clone());
         Ok(Some(CachePayload::ImportedSchedules(values)))
-    });
+    })?;
     Ok(semester)
 }

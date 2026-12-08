@@ -28,6 +28,7 @@ struct Binding {
     authentication: uuid::Uuid,
     route: u64,
     lifecycle: u64,
+    account: Option<String>,
 }
 
 impl Binding {
@@ -37,6 +38,7 @@ impl Binding {
             authentication: state.authentication_generation(),
             route: client.route_generation.load(Ordering::Acquire),
             lifecycle: state.feature_state.lifecycle_generation(),
+            account: state.account_name(),
         }
     }
 }
@@ -132,7 +134,7 @@ impl AgendaSyncService {
         let result = CONFIRMED_AGENDA_ROUTE
             .scope(
                 scope.mode,
-                self.run(client, AgendaSyncAction::CreateConfirmed, now),
+                Box::pin(self.run(client, AgendaSyncAction::CreateConfirmed, now)),
             )
             .await;
         match result {
@@ -181,13 +183,13 @@ impl AgendaSyncService {
             self.committed = None;
         }
         self.binding = Some(binding.clone());
-        let mut coordinator = SyncCoordinator::new(
+        let mut coordinator = Box::new(SyncCoordinator::new(
             self.store.clone(),
             remote::BhpanRemote::new(client, binding, &self.scratch_root),
-        );
+        ));
         coordinator.phase = tracker;
         coordinator.committed = self.committed.take();
-        let result = coordinator.run(action, now).await;
+        let result = Box::pin(coordinator.run(action, now)).await;
         self.committed = coordinator.committed;
         result
     }

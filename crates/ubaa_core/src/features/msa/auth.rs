@@ -176,8 +176,12 @@ pub(super) async fn credential(
         state.clear_credential();
     }
     let generation = state.generation();
-    let fresh = login(runtime).await?;
+    let fresh = login(runtime).await;
     runtime.ensure_session_revision()?;
+    if runtime.authentication_revoked() {
+        return Err(missing());
+    }
+    let fresh = fresh?;
     if runtime.authentication_revoked() || !state.store_credential(generation, Arc::clone(&fresh)) {
         return Err(missing());
     }

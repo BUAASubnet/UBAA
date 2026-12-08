@@ -36,8 +36,20 @@ impl UbaaClient {
         let mut refresh = self
             .prepare_cached_refresh(cache, ReadonlyFeature::Finance, CacheQuery::FinanceIncomes)
             .await?;
+        let _l2 = self
+            .auth_tree
+            .subsystem_gate(crate::auth::tree::SubsystemKind::Finance)
+            .lock()
+            .await;
+        let route = refresh.resolution;
+        let (route, result) = crate::facade::routing::read_with_fallback!(
+            self,
+            route,
+            owner = refresh.school_id.as_str(),
+            crate::features::finance::incomes(&mut self.runtime_for(route.mode)).await
+        );
         let data = refresh
-            .read_result_async(self.finance_incomes().await)
+            .read_result_async(self.finish_routed(route, result))
             .await?;
         refresh
             .finish_async(data, true, |v| CachePayload::FinanceIncomes(v.clone()))

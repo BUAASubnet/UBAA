@@ -35,6 +35,8 @@ use super::types::RoutedResult;
 
 #[path = "client/account_scope.rs"]
 mod account_scope;
+#[cfg(all(test, feature = "test-contract"))]
+mod account_scope_tests;
 
 #[path = "client/ibuaa.rs"]
 mod ibuaa;
@@ -76,7 +78,6 @@ pub struct UbaaClient {
     pub(super) consumer_closed: Arc<AtomicBool>,
     pub(super) is_readonly_fork: bool,
     pub(super) forked_direct_auth_gen: Option<uuid::Uuid>,
-    pub(super) forked_state_gens: Option<(uuid::Uuid, uuid::Uuid, u64, u64)>,
 }
 
 impl UbaaClient {
@@ -186,6 +187,9 @@ impl UbaaClient {
         guard: Option<super::SharedAccountGuard>,
         username: Option<String>,
     ) {
+        if self.is_readonly_fork {
+            return;
+        }
         let current = self.shared_account_guard();
         let guard = guard.map(|guard| {
             if username.is_none() && guard.account_identity().is_some() {
@@ -273,6 +277,9 @@ impl UbaaClient {
     /// # Errors
     /// 保留结果类型以兼容调用方；当前绑定不会失败。
     pub fn bind_offline_cache(&self, cache: &OfflineCache) -> CacheResult<()> {
+        if self.is_readonly_fork {
+            return Err(crate::cache::CacheError::Superseded);
+        }
         if let Some(guard) = &cache.guard {
             self.bind_shared_account_with_diagnostics(
                 Some(guard.clone()),
@@ -285,12 +292,22 @@ impl UbaaClient {
 
     /// 直接绑定 `OfflineRepository` 到 Core 统一 `Repository`。
     pub fn bind_sqlite_repository(&self, repo: OfflineRepository) {
-        self.repository.bind_sqlite(repo);
+        if self.is_readonly_fork {
+            return;
+        }
+        let owner = self
+            .direct_state
+            .account_name()
+            .or_else(|| self.webvpn_state.account_name())
+            .or_else(|| self.expected_route_owner());
+        self.repository.bind_sqlite(repo, owner.map(Arc::from));
     }
 
     /// 解绑并清除内存仓储（退出/切号时使用）。
     pub fn unbind_repository(&self) {
-        self.repository.unbind_sqlite();
+        if !self.is_readonly_fork {
+            self.repository.unbind_sqlite();
+        }
     }
 
     /// 记录当前绑定账号的用户名，供冷启动 L0b 重认证、原生会话校验与业务会话缓存恢复使用。
@@ -298,7 +315,7 @@ impl UbaaClient {
         self.auth_tree.remember_username(Some(username));
         for state in [&self.direct_state, &self.webvpn_state] {
             if state.verified_owner_matches(username) == Some(true) {
-                self.hydrate_verified_route(state);
+                state.hydrate_verified_business_sessions();
             }
         }
     }
@@ -830,6 +847,7 @@ impl UbaaClient {
         network.on_network_change(Arc::new(move || {
             hub_for_change.reset_connections();
         }));
+        let (direct_state, webvpn_state) = RouteSessionState::pair(direct_state, webvpn_state);
         Ok(Self {
             raw_diagnostics: diagnostics,
             events,
@@ -841,8 +859,8 @@ impl UbaaClient {
             read_recovery_batch: super::required_recovery::ReadRecoveryBatch::default(),
             config_dir,
             route_generation: Arc::new(AtomicU64::new(0)),
-            direct_state: Arc::new(direct_state),
-            webvpn_state: Arc::new(webvpn_state),
+            direct_state,
+            webvpn_state,
             sessions,
             session_conflict_seen: Arc::new(AtomicBool::new(false)),
             business_sessions,
@@ -860,7 +878,6 @@ impl UbaaClient {
             consumer_closed: shared_closed,
             is_readonly_fork: false,
             forked_direct_auth_gen: None,
-            forked_state_gens: None,
         })
     }
 

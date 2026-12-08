@@ -734,7 +734,7 @@ fn 一次写入的多个缓存范围在失败时全部回滚() {
     seed(&mut repo, ConnectionMode::Direct, 42);
     let before = repo.mutation_seq().unwrap();
     let repository = Repository::new(std::sync::Arc::new(CoreEventBus::new()));
-    repository.bind_sqlite(repo);
+    repository.bind_sqlite(repo, None);
     let result = repository.invalidate(
         ConnectionMode::Direct,
         &[

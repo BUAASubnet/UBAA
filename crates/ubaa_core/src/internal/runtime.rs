@@ -33,6 +33,10 @@ mod tests;
 mod shared_tests;
 
 #[cfg(test)]
+#[path = "runtime_session_tests.rs"]
+mod runtime_session_tests;
+
+#[cfg(test)]
 #[path = "runtime/bearer_tests.rs"]
 mod bearer_tests;
 
@@ -93,7 +97,7 @@ impl ClientRuntime {
             )
         };
         let readonly_generation = readonly.then(|| ReadonlyOwner::for_shared(&shared));
-        let isolated_feature_state = readonly.then(|| Arc::new(RouteFeatureState::default()));
+        let isolated_feature_state = None;
         Self {
             shared,
             ctx,
@@ -504,11 +508,13 @@ impl ClientRuntime {
             .session_store_lock
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        if !self
-            .shared
-            .store
-            .is_revision_current(self.shared.current_session_revision())?
-        {
+        let revision = self.shared.current_session_revision();
+        let current = if self.shared.readonly_parent.is_some() {
+            self.shared.store.revision_matches_for_cache(revision)?
+        } else {
+            self.shared.store.is_revision_current(revision)?
+        };
+        if !current {
             return Err(session_conflict());
         }
         Ok(permit)
@@ -570,6 +576,16 @@ impl ClientRuntime {
 
     pub(crate) fn account_name(&self) -> Option<String> {
         self.shared.account_name()
+    }
+
+    pub(crate) fn verified_school_id(&self) -> Option<String> {
+        let meta = self
+            .shared
+            .meta
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        meta.sso_username.as_ref()?;
+        meta.account_name.clone()
     }
 
     pub(crate) fn confirm_route_identity(&mut self, user: &crate::domain::UserProfile) {
@@ -650,7 +666,7 @@ impl ClientRuntime {
         pre_send_check: F,
     ) -> Result<HttpResponse>
     where
-        F: FnOnce(&Self) -> Result<()>,
+        F: Fn(&Self) -> Result<()> + Sync,
     {
         self.ensure_primary_client()?;
         let now = self.now();
@@ -673,17 +689,26 @@ impl ClientRuntime {
             observer.store(true, Ordering::SeqCst);
         }
         let transport = self.transport();
-        let pending = transport.execute_write(request);
+        let sent = AtomicBool::new(false);
+        let check = || {
+            let permit = self.acquire_write_send_permit()?;
+            pre_send_check(self)?;
+            sent.store(true, Ordering::Relaxed);
+            Ok(permit)
+        };
+        let pending = transport.execute_write_checked(request, &check);
         drop(permit);
         let response = match self.capture_transport(pending).await {
             Ok(response) => response,
             Err(mut error) => {
-                if error.is_zero_byte_connect_failure() {
+                if !sent.load(Ordering::Relaxed) || error.is_zero_byte_connect_failure() {
                     self.ctx.non_idempotent_boundary_crossed = prev_crossed;
-                    if let Some(domain) = request_batch::request_domain(&request_url) {
-                        crate::transport::context::record_task_failure_domain(&domain);
-                        self.ctx.network_failure_domain = Some(domain);
-                    }
+                }
+                if error.is_zero_byte_connect_failure()
+                    && let Some(domain) = request_batch::request_domain(&request_url)
+                {
+                    crate::transport::context::record_task_failure_domain(&domain);
+                    self.ctx.network_failure_domain = Some(domain);
                 }
                 error.retryable = false;
                 return Err(error);
@@ -715,6 +740,15 @@ impl ClientRuntime {
         Ok(response)
     }
 
+    fn acquire_write_send_permit(&self) -> Result<Option<Box<dyn Send>>> {
+        let permit = self.ensure_session_revision_with_permit()?;
+        self.check_operation_controls()?;
+        if self.authentication_revoked() {
+            return Err(UbaaError::replaced_session());
+        }
+        Ok(permit.map(|permit| Box::new(permit) as Box<dyn Send>))
+    }
+
     pub(crate) fn authentication_generation(&self) -> uuid::Uuid {
         self.authentication_generation
     }
@@ -741,6 +775,7 @@ impl ClientRuntime {
     pub(crate) fn clear_memory(&mut self) {
         if self.authentication_generation == self.shared.authentication_generation() {
             self.shared.clear_memory();
+            self.sync_authentication_generation();
         }
         self.interactive_login_scope = None;
         if let Some(jar) = &self.isolated_jar {

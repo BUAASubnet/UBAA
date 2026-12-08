@@ -54,8 +54,12 @@ fn seed_account_scope_from_info(runtime: &ClientRuntime, info: &Value) {
     }
     let department = info["depart"].as_str();
     let fallback_account = runtime.account_name();
-    let school_id = info["xgh"].as_str().or(fallback_account.as_deref());
-    state.seed_detected_campus(detect_campus(department, school_id));
+    let school_id = runtime
+        .verified_school_id()
+        .or_else(|| info["xgh"].as_str().map(str::to_owned))
+        .or(fallback_account);
+
+    state.seed_detected_campus(detect_campus(department, school_id.as_deref()));
 }
 
 pub(crate) async fn get_profile(runtime: &mut ClientRuntime) -> Result<PortalProfile> {
@@ -199,8 +203,8 @@ pub(crate) async fn get_metrics(runtime: &mut ClientRuntime) -> Result<CampusMet
             .and_then(Value::as_str)
             .map(str::to_owned)
     };
-    // 门户 `info.xgh` 为学工号；缺失时退回登录时记住的账号。
-    let school_id = text("xgh").or_else(|| runtime.account_name());
+    // 杭州网费所属账号来自实际路线核验的 SSO 身份。
+    let school_id = runtime.account_name().or_else(|| text("xgh"));
     let hangzhou = runtime.effective_campus() == crate::domain::CampusArea::Hangzhou;
     let payload = json(
         runtime,

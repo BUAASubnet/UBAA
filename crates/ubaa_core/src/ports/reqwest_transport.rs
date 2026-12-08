@@ -364,12 +364,20 @@ impl HttpTransport for ReqwestTransport {
     }
 
     async fn execute_write(&self, request: HttpRequest) -> Result<HttpResponse> {
+        self.execute_write_checked(request, &|| Ok(None)).await
+    }
+
+    async fn execute_write_checked(
+        &self,
+        request: HttpRequest,
+        permit: &super::WritePermit<'_>,
+    ) -> Result<HttpResponse> {
         let clients = self.current_clients();
         let client = clients
             .single_attempt_client(crate::facade::operation_control::fast_connect())
             .await?;
         let body_limit = response_body_limit(request.method, &request.url);
-        execute_with_client(client, request, body_limit).await
+        super::start_checked_write(execute_with_client(client, request, body_limit), permit).await?
     }
 
     fn reset_connections(&self) {

@@ -117,6 +117,17 @@ pub(super) fn login_identity(profile: &UserProfile, requested: &str) -> Option<S
     }
     Some(identity.to_owned())
 }
+pub(super) fn compatible_login_identity(
+    profile: &UserProfile,
+    requested: &str,
+    established: Option<&str>,
+) -> Option<String> {
+    let candidate = login_identity(profile, requested)?;
+    established
+        .is_none_or(|identity| candidate.eq_ignore_ascii_case(identity))
+        .then_some(candidate)
+}
+
 #[track_caller]
 fn unverified() -> UbaaError {
     UbaaError::new(
