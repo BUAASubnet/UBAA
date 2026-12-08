@@ -66,8 +66,7 @@ class _CacheSettingsState extends State<CacheSettings> {
     final confirmed = await uiConfirmIrreversible(
       context,
       title: '清理本机缓存？',
-      message:
-          '将清除本机保存的课表、学校待办、查询内容和未确认的提交提醒，保留登录状态、账号和本机日程。查询内容之后可重新获取，未确认的提交提醒无法恢复。',
+      message: '将清除本机保存的课表、学校待办和查询内容，保留登录状态、账号和本机日程。查询内容之后可重新获取。',
       action: '确认清理',
       danger: true,
     );

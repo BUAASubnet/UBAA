@@ -4,7 +4,7 @@ import '../bridge/bridge_exceptions.dart';
 
 /// 校验并规范化研讨室预约输入。
 ///
-/// AppController 与生产 BridgeBackend 共用这一边界，避免绕过 controller 时
+/// AppSession 与生产 LiveBridgeAdapter 共用这一边界，避免绕过会话层时
 /// 把不完整或彼此冲突的 typed action 降级为 primitive 请求。
 CgyySubmitInput validateCgyySubmitInput(CgyySubmitInput input) {
   if (input.purposeType <= 0 ||

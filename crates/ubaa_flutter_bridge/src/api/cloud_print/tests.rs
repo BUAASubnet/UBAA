@@ -461,7 +461,7 @@ async fn 云打印批量上传停发排队任务并保留输入顺序() {
     );
     assert_eq!(
         unattempted.message,
-        "未发送：该服务当前仅限校园网访问，可切换到 WebVPN 后重试"
+        "未发送：该服务当前仅限校园网访问，请连接校园网或在可用网络环境下重试"
     );
     bridge.dispose().await.unwrap();
     std::fs::remove_dir_all(root).unwrap();

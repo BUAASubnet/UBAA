@@ -149,7 +149,7 @@ impl UbaaError {
             ErrorCode::NetworkError,
             ErrorKind::Network,
             false,
-            "该服务当前仅限校园网访问，可切换到 WebVPN 后重试",
+            "该服务当前仅限校园网访问，请连接校园网或在可用网络环境下重试",
         )
         .with_diagnostic("network", "campus_network_required")
         .with_http_status(status)
@@ -160,7 +160,7 @@ impl UbaaError {
             ErrorCode::NetworkError,
             ErrorKind::Network,
             false,
-            "未发送：该服务当前仅限校园网访问，可切换到 WebVPN 后重试",
+            "未发送：该服务当前仅限校园网访问，请连接校园网或在可用网络环境下重试",
         )
         .with_diagnostic("network", "campus_network_required")
         .with_http_status(status)

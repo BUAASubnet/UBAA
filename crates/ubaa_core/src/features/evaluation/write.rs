@@ -113,7 +113,7 @@ pub(crate) async fn submit_courses(
                 };
                 let mut item = course_result(target, Some(course_name), outcome);
                 item.message = if outcome == EvaluationCourseOutcome::Unattempted {
-                    "未尝试：该服务当前仅限校园网访问，可切换到 WebVPN 后重试".into()
+                    "未尝试：该服务当前仅限校园网访问，请连接校园网或在可用网络环境下重试".into()
                 } else {
                     error.message
                 };

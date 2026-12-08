@@ -68,7 +68,9 @@ class _PrivacyAgreementDialogState extends State<_PrivacyAgreementDialog> {
         const Text('请阅读并同意《隐私政策》后使用 UBAA。'),
         if (widget.appServiceAvailable) ...[
           const SizedBox(height: 8),
-          const Text('同意后将开启产品改进统计，按天汇总功能使用情况与错误类别，不包含密码、成绩、课表等内容，可随时在设置中关闭。'),
+          const Text(
+            '首次同意后将开启产品改进统计，按天汇总功能使用情况与错误类别，不包含密码、成绩、课表等内容，可随时在设置中关闭；此前已关闭统计的设备在重新同意后保持关闭。',
+          ),
         ],
         const SizedBox(height: 8),
         TextButton.icon(
@@ -194,7 +196,7 @@ class _PrivacyConsentDialogState extends State<PrivacyConsentDialog> {
     final points = _updated
         ? [
             for (final change in widget.policy.changes) change,
-            '同意后将按本次选择开启产品改进统计，可以随时在设置中关闭。',
+            '重新同意后将保留你此前的产品改进统计开关选择（首次同意默认开启，随时可在设置中关闭）。',
           ]
         : const [
             '同意后默认开启「产品改进统计」：按天汇总功能使用次数、错误类别和加载耗时，并按分钟汇总登录与功能加载次数，不包含密码、成绩、课表等内容。可以随时在设置中关闭。',

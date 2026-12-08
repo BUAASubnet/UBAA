@@ -36,7 +36,7 @@ class AppServiceSettings extends StatelessWidget {
       key: const ValueKey('settings-product-telemetry'),
       secondary: const Icon(Icons.insights_outlined),
       title: const Text('产品改进统计'),
-      subtitle: const Text('是否参与匿名统计以帮助改进产品'),
+      subtitle: const Text('上传功能使用与错误统计以帮助改进产品（详见隐私政策）'),
       // 旧版基础模式仍显示为关闭，用户可以通过开关主动重新启用。
       value: _agreed && _view.telemetryAllowed && _view.telemetryEnabled,
       onChanged: _view.telemetryAllowed && !erasing

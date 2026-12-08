@@ -207,6 +207,7 @@ void main() {
         onDecline: () async {},
       );
       expect(find.text('合成变更要点'), findsOneWidget);
+      expect(find.textContaining('保留你此前的产品改进统计开关选择'), findsOneWidget);
     });
 
     testWidgets('从弹窗查看离线政策全文后回到选择', (tester) async {
@@ -242,6 +243,7 @@ void main() {
         expect(tile.onChanged, isNull);
       }
       expect(calls.log, isEmpty);
+      expect(find.textContaining('匿名统计'), findsNothing);
     });
 
     testWidgets('关闭统计失败时提示重试', (tester) async {
@@ -297,6 +299,7 @@ void main() {
       );
       expect(tile.onChanged, isNull);
       expect(calls.log, isEmpty);
+      expect(find.textContaining('匿名统计'), findsNothing);
     });
   });
 

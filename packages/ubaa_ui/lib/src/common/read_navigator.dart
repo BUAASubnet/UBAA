@@ -10,7 +10,7 @@ import 'paged_results.dart';
 import 'read_frame.dart';
 export 'read_frame.dart' show FeatureReadPage;
 
-/// 父页只保存展示快照，不回写 AppController 或作为写入核对依据。
+/// 父页只保存展示快照，不回写 AppSession / ResourceStore 或作为写入核对依据。
 class FeatureReadNavigator extends StatefulWidget {
   const FeatureReadNavigator({
     required this.snapshot,

@@ -294,7 +294,8 @@ void main() {
     );
 
     expect(error.retryable, isFalse);
-    expect(find.text('请切换到 WebVPN 后重试'), findsOneWidget);
+    expect(find.text('请连接校园网或在可用网络环境下重试'), findsOneWidget);
+    expect(find.text('请切换到 WebVPN 后重试'), findsNothing);
     queries.clear();
     await tester.tap(find.widgetWithText(FilledButton, '重试'));
     await tester.pumpAndSettle();

@@ -10,7 +10,7 @@ pub enum ConnectionMode {
     WebVpn,
 }
 
-/// 用户可选择的路线策略。`Auto` 在 Core 内部解析，宿主无需选择具体连接模式。
+/// 内部使用的路线策略。GUI 全线使用 `Auto` 在 Core 内部解析，固定路线仅用于内部与专用命令行工具。
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum RoutePolicy {
