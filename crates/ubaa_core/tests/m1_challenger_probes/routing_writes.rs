@@ -527,11 +527,19 @@ impl HttpTransport for WriteInvalidationTransport {
         let parsed = url::Url::parse(&request.url).unwrap();
         let host = parsed.host_str().unwrap_or_default();
         let path = parsed.path();
+        if path == "/serviceValidate" {
+            return Ok(HttpResponse::new(
+                200,
+                request.url,
+                br#"{"user":"fixture-user","attributes":{"employeeNumber":["TEST-0001"]}}"#
+                    .to_vec(),
+            ));
+        }
         if host == "sso.buaa.edu.cn" {
             let location = if request.url.contains("service=hz") {
                 "http://hzsso.buaa.edu.cn/public/api/authenticate/plugin_cas/idaasplugin_cas/receive_ticket?ticket=ST-fixture"
             } else {
-                "https://uc.buaa.edu.cn/"
+                "https://byxt.buaa.edu.cn/jwapp/sys/homeapp/index.do?contextPath=/jwapp&ticket=ST-fixture"
             };
             let mut resp = HttpResponse::new(302, request.url, Vec::new());
             resp.headers
