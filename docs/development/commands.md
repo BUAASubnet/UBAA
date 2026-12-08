@@ -145,7 +145,8 @@ live launcher 合同使用假程序和虚构凭据，不请求学校。
 | `just integration-check` / `just integration-list` | 校验并查看保留的原生能力和宿主 smoke 入口 |
 | `just integration-test` | 默认 macOS：宿主 smoke、网络恢复、插件、FFI 缓存、共享账号生命周期、命令输入边界。按清单生成一个临时聚合入口，一次构建、一次启动依次运行，`suite=ci-isolated` 改为逐文件运行以便定位 |
 | `just integration-test suite=synthetic/cache/bridge_test.dart platform=macos` | 按精确路径与平台执行；device 未填时回退为平台 |
-| `just script-test` | Python 门禁及离线分析的合成合同 |
+| `just script-test` | 运行 `scripts/tests/` 中以 `_test.py` 结尾的 Python 测试，以及离线启动分析测试 |
+| `just cargokit-test` | 使用独立锁文件运行 Cargokit 构建工具测试 |
 
 集成清单 `scripts/integration-tests.json` 的字段：
 

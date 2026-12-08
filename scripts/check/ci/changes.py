@@ -50,6 +50,8 @@ def dart_inputs(packages):
 SHARED_DART_INPUTS = dart_inputs(('ubaa_app', 'ubaa_domain', 'ubaa_platform', 'ubaa_bindings'))
 GUI_INPUTS = (*SHARED_DART_INPUTS, *dart_inputs(('ubaa_host', 'ubaa_ui')))
 PLUGIN_BUILD_INPUTS = ('packages/ubaa_bindings/cargokit/',)
+CARGOKIT_INPUTS = (*PLUGIN_BUILD_INPUTS, 'crates/ubaa_flutter_bridge/cargokit.yaml',
+                  'rust-toolchain.toml', 'scripts/tools/versions.env')
 OFFICIAL_GUI_INPUTS = (
     *COMMON_BUILD_INPUTS, *OFFICIAL_TOOLCHAIN_INPUTS, *GUI_INPUTS,
     *dart_inputs(('ubaa_flutter',)), 'apps/ubaa_flutter/.metadata',
@@ -130,18 +132,20 @@ def flutter_packages(paths, shared):
 def select(paths):
     if paths is None:
         return {'rust': True, 'flutter': True, 'flutter_packages': list(PACKAGES), 'worker': True,
-                'build_targets': build_targets(None), 'codegen': True}
+                'build_targets': build_targets(None), 'codegen': True, 'cargokit': True}
     shared = any(path.startswith(('.github/', 'scripts/')) or path == 'justfile' for path in paths)
     packages = flutter_packages(paths, shared)
+    cargokit = shared or any(path.startswith(CARGOKIT_INPUTS) for path in paths)
     return {
         'rust': shared or any(path.startswith(('crates/', 'tools/', 'fixtures/', '.cargo/')) or
                              path in {'Cargo.toml', 'Cargo.lock', 'rust-toolchain.toml',
                                       'rustfmt.toml', 'deny.toml',
                                       'docs/contracts/cli-json.schema.json'} for path in paths),
-        'flutter': bool(packages) or any(path.startswith(('apps/', 'packages/')) for path in paths),
+        'flutter': cargokit or bool(packages) or any(path.startswith(('apps/', 'packages/')) for path in paths),
         'flutter_packages': packages,
         'build_targets': build_targets(paths),
         'codegen': codegen_required(paths),
+        'cargokit': cargokit,
         'worker': shared or any(path.startswith(('services/app_service/', 'docs/contracts/app-service',
                                                  'docs/site/announcements/')) or
                                path in {'package.json', 'package-lock.json'} for path in paths),

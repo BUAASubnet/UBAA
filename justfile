@@ -267,6 +267,11 @@ flutter-codegen-check:
 flutter-check:
     bash ./scripts/check/flutter-workspace.sh
 
+# Cargokit 独立于 Pub workspace，使用自己的锁文件运行构建工具回归。
+cargokit-test:
+    cd packages/ubaa_bindings/cargokit/build_tool && just dart pub get --enforce-lockfile
+    cd packages/ubaa_bindings/cargokit/build_tool && just dart test
+
 # 显式准备根 Pub workspace 的正式包和测试辅助包锁定依赖，供离线材料收集使用；不运行测试。
 flutter-dependencies:
     bash ./scripts/check/flutter-workspace.sh dependencies

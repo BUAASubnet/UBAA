@@ -73,7 +73,7 @@ Cargokit 使用 `crates/ubaa_flutter_bridge/cargokit.yaml` 中各构建模式的
 - 该文件采用 JSON 兼容的 YAML。`just tool-version-check` 逐模式核对 `rust-toolchain.toml`，修改 Rust 锁定版本时必须同步此配置。
 - 工具链主机遵循 `rustup show` 的 `Default host`，与 Cargo 的 `--target` 编译目标分别处理。安装检测、安装后重查和目标组件操作都使用补全后的完整工具链名称。
 - vendored Cargokit 在上游通道配置的基础上增加了精确版本支持，改动范围登记在 `packages/ubaa_bindings/cargokit/UPSTREAM.json`。
-- Cargokit 回归可在其 `build_tool` 目录通过根 justfile 的 `dart test/toolchain_test.dart` 入口直接运行。
+- `just cargokit-test` 使用 Cargokit 自己的锁文件，运行 `build_tool/test/` 中的构建工具回归。
 
 ### Windows
 

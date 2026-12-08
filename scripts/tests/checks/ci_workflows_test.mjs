@@ -129,6 +129,18 @@ test("dev Flutter 在静态分析后把选中的包传给非 golden 测试入口
   assert.ok(flutter.steps.indexOf(check) < flutter.steps.indexOf(tests));
   assert.equal(tests.env.FLUTTER_PACKAGES, "${{ needs.changes.outputs.flutter_packages }}");
 });
+test("开发和完整验收在官方 Dart 工具链下运行 Cargokit 回归", () => {
+  const { changes, flutter } = workflow("dev").jobs;
+  const full = workflow("ci").jobs["flutter-analysis"];
+  const development = stepRunning(flutter.steps, "just cargokit-test");
+  assert.equal(changes.outputs.cargokit, "${{ steps.paths.outputs.cargokit }}");
+  assert.equal(development.if, "needs.changes.outputs.cargokit == 'true'");
+  for (const { steps } of [flutter, full]) {
+    const sdk = steps.find(step => step.uses === "./.github/actions/flutter");
+    assert.ok(sdk);
+    assert.ok(steps.indexOf(stepRunning(steps, "just cargokit-test")) > steps.indexOf(sdk));
+  }
+});
 test("Flutter 在根依赖解析后运行 Dart AST 守卫并传递比较基线", () => {
   for (const [workflowName, jobName, baseline] of [
     ["dev", "flutter", devStructureBase],

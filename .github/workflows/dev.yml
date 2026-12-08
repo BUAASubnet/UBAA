@@ -22,6 +22,7 @@ jobs:
       worker: ${{ steps.paths.outputs.worker }}
       build_targets: ${{ steps.paths.outputs.build_targets }}
       codegen: ${{ steps.paths.outputs.codegen }}
+      cargokit: ${{ steps.paths.outputs.cargokit }}
       structure_base: ${{ steps.structure-base.outputs.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -117,6 +118,9 @@ jobs:
           rust: false
       - name: 安装固定 Flutter
         uses: ./.github/actions/flutter
+      - name: 测试 Cargokit 构建工具
+        if: needs.changes.outputs.cargokit == 'true'
+        run: just cargokit-test
       - name: 检查 Dart 格式和静态分析
         run: bash scripts/check/flutter-workspace.sh analyze
       - name: 检查 Dart AST 结构额度
