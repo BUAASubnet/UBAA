@@ -52,7 +52,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
     }
   }
 
-  Future<bool> _load() async {
+  Future<bool> _load({bool forceRefresh = false}) async {
     final revision = ++_loadRevision;
     if (mounted) {
       setState(() {
@@ -61,7 +61,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
       });
     }
     try {
-      final loans = await widget.read();
+      final loans = await widget.read(forceRefresh: forceRefresh);
       if (!mounted || revision != _loadRevision) return false;
       setState(() {
         _loans = loans;
@@ -85,9 +85,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
     }
   }
 
-  Future<void> _refresh() async {
-    await _load();
-  }
+  Future<bool> _refresh() => _load(forceRefresh: true);
 
   Future<void> _renew(LibraryLoan loan) async {
     final renew = widget.renew;
@@ -107,14 +105,14 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
     }
     UbaaFeedback.showActionResult(context, result);
     if (result.success) {
-      await _load();
+      await _refresh();
     }
   }
 
   List<Widget> _headerItems(List<LibraryLoan>? loans, UiError? error) => [
     if (loans != null)
-      _Header(total: loans.length, loading: _loading, onRefresh: _load),
-    if (error != null) _ErrorBanner(error: error, onRetry: _load),
+      _Header(total: loans.length, loading: _loading, onRefresh: _refresh),
+    if (error != null) _ErrorBanner(error: error, onRetry: _refresh),
     if (loans != null && loans.isEmpty)
       const SizedBox(
         height: 280,
@@ -143,7 +141,7 @@ class _LibraryLoansViewState extends State<LibraryLoansView> {
                   detail: _error!.message,
                   action: '重试',
                   actionIcon: Icons.refresh,
-                  onAction: _load,
+                  onAction: _refresh,
                   error: _error,
                 )
               : const LoadingPlaceholder(),

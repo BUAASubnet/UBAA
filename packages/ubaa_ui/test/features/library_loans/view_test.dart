@@ -47,7 +47,7 @@ Future<void> pump(
 class _LoanReader {
   int calls = 0;
 
-  Future<List<LibraryLoan>> read() async {
+  Future<List<LibraryLoan>> read({bool forceRefresh = false}) async {
     calls++;
     return [loan()];
   }
@@ -56,7 +56,7 @@ class _LoanReader {
 void main() {
   testWidgets('展示书名、作者、日期、续借次数和状态', (tester) async {
     await withClock(Clock.fixed(DateTime(2026, 11, 17, 9)), () async {
-      await pump(tester, read: () async => [loan()]);
+      await pump(tester, read: ({bool forceRefresh = false}) async => [loan()]);
       expect(find.text('合成书目'), findsOneWidget);
       expect(find.text('合成作者'), findsOneWidget);
       expect(find.text('即将到期'), findsOneWidget);
@@ -69,7 +69,7 @@ void main() {
   });
 
   testWidgets('空列表显示固定空状态', (tester) async {
-    await pump(tester, read: () async => const []);
+    await pump(tester, read: ({bool forceRefresh = false}) async => const []);
     expect(find.text('暂无待还图书'), findsOneWidget);
   });
 
@@ -77,7 +77,7 @@ void main() {
     var calls = 0;
     await pump(
       tester,
-      read: () async {
+      read: ({bool forceRefresh = false}) async {
         calls++;
         if (calls == 1) {
           throw const UiError(
@@ -100,9 +100,13 @@ void main() {
     await withClock(Clock.fixed(DateTime(2026, 11, 17, 9)), () async {
       var current = loan();
       LibraryLoanRenewRequest? renewed;
+      final requests = <bool>[];
       await pump(
         tester,
-        read: () async => [current],
+        read: ({bool forceRefresh = false}) async {
+          requests.add(forceRefresh);
+          return [current];
+        },
         renew: (selected) async {
           renewed = selected;
           current = loan(
@@ -127,6 +131,7 @@ void main() {
       expect(find.text('续借 2 次'), findsOneWidget);
       expect(find.text('可续借 1 次'), findsOneWidget);
       expect(find.textContaining('续借成功'), findsWidgets);
+      expect(requests, [false, true]);
     });
   });
 
@@ -135,7 +140,7 @@ void main() {
     var renews = 0;
     await pump(
       tester,
-      read: () async {
+      read: ({bool forceRefresh = false}) async {
         reads++;
         return [loan()];
       },
@@ -164,7 +169,7 @@ void main() {
     var renews = 0;
     await pump(
       tester,
-      read: () async => switch (++reads) {
+      read: ({bool forceRefresh = false}) async => switch (++reads) {
         1 => [current],
         2 => await stale.future,
         _ => await fresh.future,
@@ -209,7 +214,9 @@ void main() {
     var calls = 0;
     await pump(
       tester,
-      read: () async => [loan(renewTimes: calls == 0 ? 1 : 2)],
+      read: ({bool forceRefresh = false}) async => [
+        loan(renewTimes: calls == 0 ? 1 : 2),
+      ],
       renew: (_) {
         calls++;
         return pendingRenewal.future;
@@ -234,7 +241,9 @@ void main() {
   testWidgets('不可续借时按钮禁用', (tester) async {
     await pump(
       tester,
-      read: () async => [loan(renewTimes: 3, canRenewTimes: 0)],
+      read: ({bool forceRefresh = false}) async => [
+        loan(renewTimes: 3, canRenewTimes: 0),
+      ],
     );
     final button = tester.widget<FilledButton>(
       find.widgetWithText(FilledButton, '续借'),

@@ -201,7 +201,7 @@ void main() {
       _app(
         _FakeCampusService(),
         onFeatureOpened: opened.add,
-        readLibraryLoans: () async => const [
+        readLibraryLoans: ({bool forceRefresh = false}) async => const [
           LibraryLoan(
             id: 'loan-1',
             title: '合成书目',
@@ -242,7 +242,7 @@ void main() {
     await tester.pumpWidget(
       _app(
         _FakeCampusService(),
-        readLibraryLoans: () async => loans,
+        readLibraryLoans: ({bool forceRefresh = false}) async => loans,
         onLibraryLoanRenew: (request) async {
           expect(request.loanId, 'loan-1');
           renewed++;
@@ -289,7 +289,7 @@ void main() {
     await tester.pumpWidget(
       _app(
         _FakeCampusService(),
-        readLibraryLoans: () async => const [
+        readLibraryLoans: ({bool forceRefresh = false}) async => const [
           LibraryLoan(id: 'loan-1', title: '合成书目', canRenewTimes: 1),
         ],
         onLibraryLoanRenew: (_) async => throw mapCoreErrorJson({
@@ -330,7 +330,7 @@ void main() {
     await tester.pumpWidget(
       _app(
         _FakeCampusService(),
-        readLibraryLoans: () async {
+        readLibraryLoans: ({bool forceRefresh = false}) async {
           readCalls++;
           return const [
             LibraryLoan(
@@ -650,7 +650,7 @@ void main() {
           initialDestination: UiDestination.me,
           snapshots: resolvedHomeSnapshots(),
           campusAccountService: _FakeCampusService(),
-          readLibraryLoans: ({bool force = false}) async =>
+          readLibraryLoans: ({bool forceRefresh = false}) async =>
               throw UnimplementedError(),
         ).build(),
       ),

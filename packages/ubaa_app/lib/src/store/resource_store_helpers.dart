@@ -167,15 +167,6 @@ void applyTypedDynamicSlotData(
       preserveNewer: true,
       allowDuringInFlight: allowDuringInFlight,
     );
-  } else if (slot is ResourceSlot<List<PrintDocument>> &&
-      data is List<PrintDocument>) {
-    slot.seed(
-      data,
-      updatedAt: at,
-      stale: stale,
-      preserveNewer: true,
-      allowDuringInFlight: allowDuringInFlight,
-    );
   }
 }
 

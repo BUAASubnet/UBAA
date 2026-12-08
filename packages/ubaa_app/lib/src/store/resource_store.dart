@@ -730,8 +730,6 @@ final class ResourceStore {
       await loadTyped<BhpanPage>();
     } else if (slot is ResourceSlot<List<LibraryLoan>>) {
       await loadTyped<List<LibraryLoan>>();
-    } else if (slot is ResourceSlot<List<PrintDocument>>) {
-      await loadTyped<List<PrintDocument>>();
     }
     if (!_disposed && epoch == _sessionGeneration) _reportUpdateRequired(slot);
   }

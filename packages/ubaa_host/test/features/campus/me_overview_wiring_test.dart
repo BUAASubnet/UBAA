@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ubaa_app/ubaa_app.dart';
 import 'package:ubaa_domain/ubaa_domain.dart';
+import 'package:ubaa_host/src/session_bindings.dart';
 import 'package:ubaa_platform/ubaa_platform.dart';
 import 'package:ubaa_test_support/privacy.dart';
 import 'package:ubaa_test_support/ubaa_test_support.dart';
@@ -10,6 +11,34 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../../support/host_harness.dart';
 
 void main() {
+  test('重新进入借阅页复用未过期的借阅列表', () async {
+    const book = LibraryLoan(id: 'loan-1', title: '合成书目');
+    final client = FakeBridgeSessionClient()
+      ..remoteDynamicData[const LibraryLoansKey()] = const [book];
+    final session = AppSession(
+      configDir: '/tmp/ubaa-loan-wiring',
+      bridge: FakeBridgeAdapter(accountClientFactory: (_, _) => client),
+      localAccountStore: MemoryLocalAccountStore(
+        initialAccount: const LocalAccount(id: 'id', username: 'fixture-user'),
+      ),
+    );
+    addTearDown(session.dispose);
+    final bindings = HostSessionBindings(session: session);
+    addTearDown(bindings.dispose);
+    await session.bootstrap(triggerStartupRevalidation: false);
+
+    expect(await bindings.readLibraryLoans(), [book]);
+    expect(await bindings.readLibraryLoans(), [book]);
+    expect(client.fetchedDynamicSlots, [const LibraryLoansKey()]);
+    const renewed = LibraryLoan(id: 'loan-1', title: '合成书目', renewTimes: 2);
+    client.remoteDynamicData[const LibraryLoansKey()] = const [renewed];
+    expect(await bindings.readLibraryLoans(forceRefresh: true), [renewed]);
+    expect(client.fetchedDynamicSlots, [
+      const LibraryLoansKey(),
+      const LibraryLoansKey(),
+    ]);
+  });
+
   testWidgets('我的页面绑定 portalIdentity、networkUsage 并随 campusProfile 到位更新姓名学院', (
     tester,
   ) async {

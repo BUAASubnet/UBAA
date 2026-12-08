@@ -741,12 +741,14 @@ final class HostSessionBindings {
     }
   }
 
-  Future<List<LibraryLoan>> readLibraryLoans() async {
+  Future<List<LibraryLoan>> readLibraryLoans({
+    bool forceRefresh = false,
+  }) async {
     const key = LibraryLoansKey();
     await _store.refreshDynamicSlot<List<LibraryLoan>>(
       key,
       userInitiated: true,
-      forceRefresh: true,
+      forceRefresh: forceRefresh,
     );
     final slot = _store.dynamicSlot<List<LibraryLoan>>(key).value;
     if (slot.issue != null) throw slot.issue!;

@@ -29,7 +29,8 @@ class LibraryLoan {
   final String? location;
 }
 
-typedef LibraryLoansReader = Future<List<LibraryLoan>> Function();
+typedef LibraryLoansReader =
+    Future<List<LibraryLoan>> Function({bool forceRefresh});
 
 /// 续借请求携带用户查看借阅记录时的应还日期和续借次数。
 @immutable
