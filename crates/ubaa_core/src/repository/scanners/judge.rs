@@ -243,7 +243,7 @@ async fn collect_course_judge_summaries(
         let _guard = ctx.auth.subsystem_gate(SubsystemKind::Judge).lock().await;
         judge_scan::assignments(runtime, course, activated, ctx.options.force_refresh).await
     };
-    let page = match assignments_read.result {
+    let mut page = match assignments_read.result {
         Ok(page) => page,
         Err(error) if assignments_read.fatal || is_fatal_scan_error(&error) => return Err(error),
         Err(error) => {
@@ -257,7 +257,18 @@ async fn collect_course_judge_summaries(
     };
 
     let mut to_fetch = Vec::new();
+    let mut batch_results = Vec::new();
     for assignment in &page.list.assignments {
+        if page.detail.as_ref().is_some_and(|detail| {
+            detail.course_id == assignment.course_id
+                && detail.assignment_id == assignment.assignment_id
+                && detail.course_name == assignment.course_name
+                && detail.title == assignment.title
+        }) && let Some(detail) = page.detail.take()
+        {
+            batch_results.push((assignment.clone(), Ok(detail)));
+            continue;
+        }
         let detail_scope = CacheScope {
             route,
             query: CacheQuery::JudgeDetail {
@@ -286,8 +297,9 @@ async fn collect_course_judge_summaries(
         to_fetch.push(assignment.clone());
     }
 
-    let batch_results =
-        fetch_course_details_in_chunks(runtime, ctx.auth, &course.course_id, &to_fetch).await?;
+    batch_results.extend(
+        fetch_course_details_in_chunks(runtime, ctx.auth, &course.course_id, &to_fetch).await?,
+    );
     for (assignment, detail_res) in batch_results {
         match detail_res {
             Ok(detail) => {

@@ -63,6 +63,7 @@ pub struct V2MockState {
     pub judge_select_course_calls: Arc<AtomicUsize>,
     pub judge_detail_fetches: Arc<AtomicUsize>,
     pub judge_assignment_count: Arc<AtomicUsize>,
+    pub judge_inline_detail: Arc<AtomicBool>,
     pub judge_first_detail_delay: DelayPair,
     pub judge_last_detail_delay: DelayPair,
 }
@@ -444,7 +445,12 @@ async fn handle_judge(
     }
     if path == "/assignment/index.jsp" {
         let mut body = String::from("<html><body>");
-        for i in 1..=state.judge_assignment_count.load(Ordering::SeqCst).max(4) {
+        let inline_detail = state.judge_inline_detail.load(Ordering::SeqCst);
+        if inline_detail {
+            body.push_str(r#"<a class="list-group-item-primary" href="/assignment/index.jsp?assignID=1">作业1</a><div>作业时间：2088-01-01 00:00 至 2088-12-31 23:59</div><div>作业满分：90</div>"#);
+        }
+        let first = if inline_detail { 2 } else { 1 };
+        for i in first..=state.judge_assignment_count.load(Ordering::SeqCst).max(4) {
             let _ = write!(
                 body,
                 r#"<a href="/assignment/index.jsp?assignID={i}">作业{i}</a>"#

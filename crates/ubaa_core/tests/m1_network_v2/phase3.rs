@@ -310,6 +310,34 @@ async fn off_campus_preflight_can_recover_through_webvpn() {
 }
 
 #[tokio::test]
+async fn judge_scan_reuses_detail_from_current_index_even_on_forced_refresh() {
+    let root = test_root("judge_inline_detail");
+    let state = V2MockState::default();
+    state.judge_inline_detail.store(true, Ordering::SeqCst);
+    let (client, _probe, _store) = make_client(&root, state.clone(), NetworkState::Campus);
+    let _cache = open_bound_cache(&root, &client);
+    client
+        .login_required_route(ConnectionMode::Direct, login_input())
+        .await
+        .unwrap();
+
+    let result = client.scan_judge(true, true).await.unwrap();
+    assert_eq!(result.data.summaries.len(), 4);
+    assert_eq!(state.judge_detail_fetches.load(Ordering::SeqCst), 3);
+    let first = result
+        .data
+        .summaries
+        .iter()
+        .find(|item| item.assignment_id == "1")
+        .unwrap();
+    assert_eq!(first.start_time.as_deref(), Some("2088-01-01 00:00:00"));
+
+    let cached = client.scan_judge(true, false).await.unwrap();
+    assert_eq!(cached.data.summaries, result.data.summaries);
+    assert_eq!(state.judge_detail_fetches.load(Ordering::SeqCst), 3);
+}
+
+#[tokio::test]
 async fn judge_detail_finishes_between_scan_chunks() {
     let root = test_root("judge_chunk_lock");
     let state = V2MockState::default();
