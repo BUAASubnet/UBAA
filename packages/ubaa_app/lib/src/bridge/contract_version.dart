@@ -1,6 +1,6 @@
 import 'package:ubaa_bindings/ubaa_bindings.dart';
 
-const supportedBridgeContractVersion = 106;
+const supportedBridgeContractVersion = 107;
 
 bool isCurrentBridgeContractVersion(int version) =>
     version == supportedBridgeContractVersion;

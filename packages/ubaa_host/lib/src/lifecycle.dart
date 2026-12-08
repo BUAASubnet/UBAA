@@ -159,6 +159,7 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
   bool _wasBackgrounded = false;
   ({bool privacyAccepted})? _pendingStartupBootstrap;
   DartCrashHandlers? _crashHandlers;
+  late TelemetryClient _appServiceTelemetry;
   LocalNetworkMonitor? _networkMonitor;
   Stream<bool>? _networkChanges;
   StreamSubscription<bool>? _networkSubscription;
@@ -282,21 +283,12 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
     _session.accountScope.addListener(_syncAccountScopeControls);
     _installCoordinators(appService: appService);
     if (!_wasBackgrounded) _listenNetworkChanges();
-    if (!_usesSyntheticBackend) {
-      _crashHandlers = DartCrashHandlers.install((error, trace) async {
-        if (appService == null || _disposed) return;
-        try {
-          await appService.recordAppService(
-            TelemetryRecord(
-              name: 'dart_unhandled_error',
-              properties: <String, Object?>{
-                'error_type': error.runtimeType.toString(),
-                'has_stack': trace != null,
-              },
-            ),
-          );
-        } on Object {}
-      });
+    _appServiceTelemetry = TelemetryClient(
+      enabled: appService != null,
+      sink: appService?.recordAppService,
+    );
+    if (appService != null || widget.telemetry != null) {
+      _crashHandlers = DartCrashHandlers.install(_recordCrash);
     }
     if (appService != null) {
       _appSync!.startPeriodic();
@@ -327,6 +319,41 @@ class _UbaaAppHostState extends State<UbaaAppHost> with WidgetsBindingObserver {
         },
       ),
     );
+  }
+
+  Future<void> _recordCrash(Object error, StackTrace? trace) =>
+      _trackTelemetry(TelemetryEvents.crash, {
+        'feature': 'app',
+        'route': 'none',
+        'error_code': dartCrashCode(error),
+        'error_kind': 'internal',
+        'retryable': false,
+        if (telemetrySource(trace) case final source?) 'source': source,
+      });
+
+  void _recordFeatureOpened(String feature) {
+    unawaited(
+      _trackTelemetry(TelemetryEvents.featureOpened, {'feature': feature}),
+    );
+  }
+
+  Future<void> _trackTelemetry(
+    String event,
+    Map<String, Object?> fields,
+  ) async {
+    if (_disposed || _appSync?.privacyAccepted != true) return;
+    if (widget.telemetry case final injected?) {
+      final view = _popups?.view;
+      if (_appSync?.appServiceAvailable == true &&
+          (view?.consent != AppServiceConsent.agreed ||
+              view?.telemetryAllowed != true ||
+              view?.telemetryEnabled != true)) {
+        return;
+      }
+      await injected.track(event, properties: fields);
+      return;
+    }
+    await _appServiceTelemetry.track(event, properties: fields);
   }
 
   Future<void> _runStartupBootstrap({required bool privacyAccepted}) async {

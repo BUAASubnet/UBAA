@@ -22,7 +22,7 @@ pub(crate) use mappers::{
 };
 
 /// FRB 合同版本。
-pub const BRIDGE_CONTRACT_VERSION: u32 = 106;
+pub const BRIDGE_CONTRACT_VERSION: u32 = 107;
 
 /// Core 与 bridge 共用的机器错误码。
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PlatformDispatcher;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -15,6 +16,81 @@ import 'package:ubaa_ui/ubaa_ui.dart';
 import '../support/host_harness.dart';
 
 void main() {
+  testWidgets('宿主用同一白名单出口记录功能打开和净化后的崩溃', (tester) async {
+    final client = FakeBridgeSessionClient()
+      ..savedSession = true
+      ..onFetchCoreSlot = (id, _, _) async => switch (id) {
+        CoreSlotId.campusProfile ||
+        CoreSlotId.portalIdentity ||
+        CoreSlotId.campusMetrics ||
+        CoreSlotId.networkUsage => null,
+        _ => const FeatureResult.empty(),
+      };
+    final telemetry = InMemoryTelemetryClient(enabled: true);
+    final dispatcher = PlatformDispatcher.instance;
+    final previousHandler = dispatcher.onError;
+    var delegated = false;
+    dispatcher.onError = (error, trace) {
+      delegated = true;
+      return true;
+    };
+    addTearDown(() => dispatcher.onError = previousHandler);
+    await tester.pumpWidget(
+      buildTestHost(
+        backend: FakeBridgeAdapter(
+          openClientFactory: () => client,
+          accountClientFactory: (_, _) => client,
+          bootstrapByAccount: {'fixture-user': sampleBootstrapData()},
+        ),
+        localAccountStore: MemoryLocalAccountStore(
+          initialAccount: const LocalAccount(
+            id: 'fixture-user',
+            username: 'fixture-user',
+          ),
+        ),
+        telemetry: telemetry,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+
+    final shell = shellAfterOrBefore(tester);
+    shell.home.onFeatureOpened?.call('health_cloud');
+    shell.home.onFeatureOpened?.call('library_loans');
+    dispatcher.onError!(
+      StateError('合成异常正文'),
+      StackTrace.fromString(
+        '#0 test (package:ubaa_host/src/lifecycle.dart:42:3)',
+      ),
+    );
+    await tester.pump();
+    expect(delegated, isTrue);
+    expect(telemetry.records.map((event) => event.toJson()), [
+      {
+        'event': 'feature_opened',
+        'feature': 'health_cloud',
+        'route': 'none',
+        'result': 'success',
+      },
+      {
+        'event': 'feature_opened',
+        'feature': 'library_loans',
+        'route': 'none',
+        'result': 'success',
+      },
+      {
+        'event': 'crash',
+        'feature': 'app',
+        'route': 'none',
+        'error_code': 'StateError',
+        'error_kind': 'internal',
+        'retryable': false,
+        'source': 'package:ubaa_host/src/lifecycle.dart:42',
+      },
+    ]);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+
   testWidgets('后台刷新与主题切换时，宿主保留已挂载的主壳与诊断回调身份', (tester) async {
     final accounts = await widgetAccounts(tester);
     Completer<void>? gate;

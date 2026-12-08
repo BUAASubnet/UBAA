@@ -6,7 +6,7 @@ import 'package:ubaa_domain/ubaa_domain.dart';
 
 void main() {
   test('核心状态层与 Bridge 边界可从公共入口导入并组合使用', () {
-    expect(supportedBridgeContractVersion, 106);
+    expect(supportedBridgeContractVersion, 107);
 
     final store = ResourceStore();
     expect(store.scheduleToday.value, const SlotState<FeatureResult>.initial());

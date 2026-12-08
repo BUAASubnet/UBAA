@@ -101,6 +101,7 @@ extension _UbaaAppHostCallbacks on _UbaaAppHostState {
         onRefreshHome: _bindings.refreshHome,
         onRetryHomeSource: _bindings.refreshHomeSource,
         onHomeVisibilityChanged: _bindings.onHomeVisibilityChanged,
+        onFeatureOpened: _recordFeatureOpened,
         onLoadRecentFeatures: ownerBundle.onLoadRecentFeatures,
         onSaveRecentFeatures: ownerBundle.onSaveRecentFeatures,
       ),

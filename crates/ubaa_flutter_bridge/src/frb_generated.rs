@@ -23476,6 +23476,7 @@ impl SseDecode for crate::api::app_service::models::BridgeTelemetryFeature {
             19 => crate::api::app_service::models::BridgeTelemetryFeature::Network,
             20 => crate::api::app_service::models::BridgeTelemetryFeature::Finance,
             21 => crate::api::app_service::models::BridgeTelemetryFeature::HealthCloud,
+            22 => crate::api::app_service::models::BridgeTelemetryFeature::LibraryLoans,
             _ => unreachable!("Invalid variant for BridgeTelemetryFeature: {}", inner),
         };
     }
@@ -35709,6 +35710,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::app_service::models::BridgeTe
             Self::Network => 19.into_dart(),
             Self::Finance => 20.into_dart(),
             Self::HealthCloud => 21.into_dart(),
+            Self::LibraryLoans => 22.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -41364,6 +41366,7 @@ impl SseEncode for crate::api::app_service::models::BridgeTelemetryFeature {
                 crate::api::app_service::models::BridgeTelemetryFeature::Network => 19,
                 crate::api::app_service::models::BridgeTelemetryFeature::Finance => 20,
                 crate::api::app_service::models::BridgeTelemetryFeature::HealthCloud => 21,
+                crate::api::app_service::models::BridgeTelemetryFeature::LibraryLoans => 22,
                 _ => {
                     unimplemented!("");
                 }

@@ -104,3 +104,61 @@ async fn 共享状态投影包含实际同意版本和独立开关() {
         BridgeAppServiceConsent::Basic
     );
 }
+
+#[tokio::test]
+async fn 崩溃和功能打开实际入队且关闭遥测后拒绝新增() {
+    use BridgeTelemetryFeature::{App, HealthCloud, LibraryLoans};
+
+    let directory = TestDirectory::new();
+    let gui = directory.open(BridgeAppServiceSurface::Gui, 1, true).await;
+    let agreed = gui.agree().await.unwrap();
+    let opened = |feature| {
+        gui.enqueue_counter(
+            BridgeTelemetryCounter::FeatureOpened,
+            feature,
+            BridgeTelemetryRoute::None,
+            BridgeTelemetryResult::Success,
+        )
+    };
+    assert!(
+        !gui.enqueue_counter(
+            BridgeTelemetryCounter::FeatureLoaded,
+            HealthCloud,
+            BridgeTelemetryRoute::None,
+            BridgeTelemetryResult::Success,
+        )
+        .await
+        .unwrap()
+    );
+    let crash = || {
+        gui.enqueue_error(
+            BridgeTelemetryError::Crash,
+            App,
+            BridgeTelemetryRoute::None,
+            "StateError".into(),
+            BridgeErrorKind::Internal,
+            false,
+            Some("package:ubaa_host/src/lifecycle.dart:42".into()),
+            None,
+        )
+    };
+    if !agreed.telemetry_allowed {
+        assert!(!crash().await.unwrap());
+        assert!(!opened(LibraryLoans).await.unwrap());
+        assert!(gui.inner.core.freeze_next().unwrap().is_none());
+        return;
+    }
+    assert!(opened(HealthCloud).await.unwrap());
+    assert!(opened(LibraryLoans).await.unwrap());
+    assert!(crash().await.unwrap());
+    let batch = gui.inner.core.freeze_next().unwrap().unwrap();
+    let payload = std::str::from_utf8(batch.body()).unwrap();
+    assert!(payload.contains("\"error_code\":\"StateError\""));
+    assert!(payload.contains("\"feature\":\"health_cloud\""));
+    assert!(payload.contains("\"feature\":\"library_loans\""));
+
+    gui.set_telemetry(false).await.unwrap();
+    assert!(!crash().await.unwrap());
+    assert!(!opened(LibraryLoans).await.unwrap());
+    assert!(gui.inner.core.freeze_next().unwrap().is_none());
+}

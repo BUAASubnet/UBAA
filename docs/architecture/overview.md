@@ -15,7 +15,7 @@ flowchart TD
   Session --> Platform
   Session --> Adapter[LiveBridgeAdapter<br/>BootstrapSnapshot + StreamSink]
   Adapter --> Bindings[FRB 2.13.0 生成绑定<br/>ubaa_bindings]
-  Bindings --> Bridge[单槽 BridgeClient v106<br/>ubaa_flutter_bridge]
+  Bindings --> Bridge[单槽 BridgeClient v107<br/>ubaa_flutter_bridge]
   Bridge --> Commands[公共命令与 JSON v25<br/>ubaa_command]
   Bridge --> Facade[Core facade &UbaaClient]
   Commands --> Facade
@@ -31,7 +31,7 @@ flowchart TD
 图中的规则：
 
 - 所有生产调用都经过 `&self` 并发安全的 Core facade。Dart 和平台宿主不读取 Core 内部状态，不拼接学校 URL，不维护路线策略，也不处理原始响应。
-- GUI 和桌面命令模式复用同一套 Bridge（v106）与 Core 能力；两者通过双槽 `session.json` CAS 与 SQLite v9 `control.mutation_seq` 协调账号与写后缓存同步，设计见[桌面共享状态](../design/desktop-shared-state.md)。
+- GUI 和桌面命令模式复用同一套 Bridge（v107）与 Core 能力；两者通过双槽 `session.json` CAS 与 SQLite v9 `control.mutation_seq` 协调账号与写后缓存同步，设计见[桌面共享状态](../design/desktop-shared-state.md)。
 - 应用服务（遥测、更新、公告）由独立的 Node.js 服务提供，未在图中列出，它与学校服务无关，见[应用服务合同](../contracts/app-service.md)。
 
 ## 各层职责
@@ -40,7 +40,7 @@ flowchart TD
 |---|---|---|---|
 | Core | `crates/ubaa_core` | `&self` `TransportHub` 与栈上 `RequestContext`、纯 `Auto` 软路由（15m 内存 `DomainRoutes`）、`AuthTree`（L0a/L0b/L1/L2）、SQLite v9 仓储（`user_state` + `ReadFence` + `scope_watermarks` + 子作用域合并 + `QuerySingleflight`）、自驱动扫描器、`CommandExecutor` 直接写入（`retry::never()`）与独立 `agenda` 存储 | 进程输出、界面状态 |
 | 公共命令 | `crates/ubaa_command` | 命令参数、执行、human/JSON v25 输出与退出码（纯 `Auto`，无 `--mode`） | 协议细节 |
-| Bridge | `crates/ubaa_flutter_bridge`、`packages/ubaa_bindings` | v106 单槽 `BridgeClient`（无 `ClientPool`）、`open_account` 同步返回 `BridgeBootstrapSnapshot`、`subscribe_events(StreamSink<BridgeEvent>)` 单向推流、正向 L0b FFI 与直接写投影 | 重定向、Cookie、加密、重试 |
+| Bridge | `crates/ubaa_flutter_bridge`、`packages/ubaa_bindings` | v107 单槽 `BridgeClient`（无 `ClientPool`）、`open_account` 同步返回 `BridgeBootstrapSnapshot`、`subscribe_events(StreamSink<BridgeEvent>)` 单向推流、正向 L0b FFI 与直接写投影 | 重定向、Cookie、加密、重试 |
 | 应用服务与状态 | `packages/ubaa_app`、`packages/ubaa_domain` | `AppSession`（账号生命周期、L0b 响应、`needsInteraction`）、唯一 `ResourceStore`（常驻核心槽 + 60s 动态槽位回收 + SWR `staleTime` + `mutation_seq` 前台同步）、`ComputedListenable<T>` 与纯 Dart `CommandRuntime` | 路线选择、两阶段写协调、上游字段推断 |
 | 宿主与平台 | `apps/*`、`packages/ubaa_host`、`packages/ubaa_platform` | `HostPhaseHome` 顶层阶段接线、`LocalNetworkMonitor`（全平台去重、0ms 断网收敛、800ms 防抖）、安全存储、路径、文件与照片选择 | 业务状态机、全树业务重建 |
 | 界面 | `packages/ubaa_ui` | 消费原生 `ValueListenable<T>` 的局部订阅组件、`UiSyncStatus`（600ms/500ms）、零闪动骨架、`AnimatedSize`、确认弹窗 + `_submitting` 防重入与诊断路由重置按钮 | 路线开关、从文案推断写资格 |
@@ -80,7 +80,7 @@ Core 的基础选型见 [Serde 与传输接口](../adr/0002-serde-and-injectable
 | 桌面命令模式 | `apps/ubaa_flutter/lib/command_main.dart`、`packages/ubaa_app/lib/src/services/command/runtime.dart`、`crates/ubaa_command` |
 | 会话协调与资源槽位 | `packages/ubaa_app/lib/src/session/app_session.dart`、`store/resource_store.dart`、`store/computed_listenable.dart` |
 | 断网 0ms 收敛与防抖 | `packages/ubaa_platform/lib/src/infrastructure/network_monitor.dart` |
-| Dart 如何调用 Bridge v106 | `packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart`、`crates/ubaa_flutter_bridge/src/api/client.rs` |
+| Dart 如何调用 Bridge v107 | `packages/ubaa_app/lib/src/bridge/live_bridge_adapter.dart`、`crates/ubaa_flutter_bridge/src/api/client.rs` |
 | Core 传输、软路由与认证树 | `crates/ubaa_core/src/transport/`、`routing/`、`auth/tree.rs` |
 | Core 统一仓储、v9 缓存与扫描 | `crates/ubaa_core/src/repository/`、`cache/store/` |
 | Core 直写执行器与 facade | `crates/ubaa_core/src/facade/command_executor.rs`、`facade/client.rs` |
