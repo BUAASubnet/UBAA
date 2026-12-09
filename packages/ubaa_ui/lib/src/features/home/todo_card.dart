@@ -52,11 +52,13 @@ class HomeTodoCard extends StatelessWidget {
     final theme = Theme.of(context);
     final isSignin = item.feature == FeatureId.signin;
     final course = item.signin;
+    final cachedCompleted =
+        isSignin && course == null && item.statusLabel == '已签到';
     final phase = course == null
-        ? SigninPhase.unknown
+        ? (cachedCompleted ? SigninPhase.completed : SigninPhase.unknown)
         : signinPhase(course, now);
     final trailing = _trailing(isSignin, phase, theme.colorScheme);
-    final signinTap = phase == SigninPhase.unknown ? onRefreshSignin : null;
+    final signinTap = course == null ? onRefreshSignin : null;
     final status = refreshingSignin
         ? '正在刷新'
         : switch (phase) {
@@ -116,28 +118,7 @@ class HomeTodoCard extends StatelessWidget {
                         const SizedBox(height: 2),
                       ],
                     ),
-                    Text.rich(
-                      TextSpan(
-                        text: item.timeLabel,
-                        children: [
-                          if (remaining != null)
-                            TextSpan(
-                              text: ' · $remaining',
-                              style: TextStyle(
-                                color: urgent
-                                    ? null
-                                    : theme.colorScheme.onSurfaceVariant,
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                        ],
-                      ),
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: urgent
-                            ? UbaaTheme.warning(theme.colorScheme)
-                            : theme.colorScheme.onPrimaryContainer,
-                      ),
-                    ),
+                    _buildTimeText(theme, remaining, urgent),
                   ],
                 ),
               ),
@@ -148,6 +129,28 @@ class HomeTodoCard extends StatelessWidget {
       ),
     );
   }
+
+  Widget _buildTimeText(ThemeData theme, String? remaining, bool urgent) =>
+      Text.rich(
+        TextSpan(
+          text: item.timeLabel,
+          children: [
+            if (remaining != null)
+              TextSpan(
+                text: ' · $remaining',
+                style: TextStyle(
+                  color: urgent ? null : theme.colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w400,
+                ),
+              ),
+          ],
+        ),
+        style: theme.textTheme.labelLarge?.copyWith(
+          color: urgent
+              ? UbaaTheme.warning(theme.colorScheme)
+              : theme.colorScheme.onPrimaryContainer,
+        ),
+      );
 
   Widget _buildMetaRow(
     ThemeData theme,
@@ -189,7 +192,7 @@ class HomeTodoCard extends StatelessWidget {
         UiTag('另有 $moreCount 项'),
       ],
       // “待××”与时间信息重复，不显示。
-      if (!phase.isCompleted &&
+      if ((!phase.isCompleted || refreshingSignin) &&
           status.isNotEmpty &&
           !status.startsWith('待')) ...[
         const SizedBox(width: 6),

@@ -157,14 +157,17 @@ fn bykc_room_boundaries_and_raw_cancellation_states_match_home() {
 fn signin_today_and_ten_minute_window_never_restore_write_authority() {
     let (mut records, ctx) = fixture();
     let original = records[4].clone();
-    for (start, end, status, visible) in [
-        ("12:10", "13:00", Some(0), true),
-        ("12:11", "13:00", Some(0), false),
-        ("11:00", "12:00", Some(0), true),
-        ("11:00", "11:59", Some(0), false),
-        ("11:00", "12:00", Some(1), false),
-        ("12:05", "13:00", None, false),
-        ("25:00", "26:00", Some(0), false),
+    for (start, end, status, visible, expected_label) in [
+        ("12:10", "13:00", Some(0), true, Some("状态待更新")),
+        ("12:11", "13:00", Some(0), false, None),
+        ("11:00", "12:00", Some(0), true, Some("状态待更新")),
+        ("11:00", "11:59", Some(0), false, None),
+        ("11:00", "12:00", Some(1), true, Some("已签到")),
+        ("12:10", "13:00", Some(1), true, Some("已签到")),
+        ("12:11", "13:00", Some(1), false, None),
+        ("11:00", "11:59", Some(1), false, None),
+        ("12:05", "13:00", None, false, None),
+        ("25:00", "26:00", Some(0), false, None),
     ] {
         records[4] = original.clone();
         if let CachePayload::SigninToday(v) = &mut records[4].payload {
@@ -186,7 +189,7 @@ fn signin_today_and_ten_minute_window_never_restore_write_authority() {
         });
         assert_eq!(
             signin.map(|item| item.status_label.as_str()),
-            visible.then_some("状态待更新"),
+            expected_label,
             "{start}–{end}，状态 {status:?}"
         );
     }

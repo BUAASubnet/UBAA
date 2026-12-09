@@ -174,7 +174,8 @@ class UiShellLayers extends StatelessWidget {
   Widget _buildLayerBody(
     BuildContext context, {
     required MediaQueryData outerMedia,
-    required Widget rootLayer,
+    required Widget rootPane,
+    required bool showBottomBar,
     required Widget? ephemeralPane,
   }) {
     final gate = _edgeBackGate();
@@ -185,10 +186,28 @@ class UiShellLayers extends StatelessWidget {
           0.0,
           outerMedia.padding.bottom - outerMedia.viewInsets.bottom,
         );
+        final restoredMedia = bodyMedia.copyWith(
+          padding: bodyMedia.padding.copyWith(bottom: restoredBottom),
+        );
+        final rootLayer = Column(
+          children: [
+            Expanded(
+              child: MediaQuery(
+                data: restoredMedia.removePadding(removeBottom: showBottomBar),
+                child: TickerMode(enabled: !secondaryOpen, child: rootPane),
+              ),
+            ),
+            if (showBottomBar)
+              MediaQuery(
+                data: restoredMedia.removePadding(removeTop: true),
+                child: bottomBar!,
+              )
+            else
+              const SizedBox.shrink(),
+          ],
+        );
         return MediaQuery(
-          data: bodyMedia.copyWith(
-            padding: bodyMedia.padding.copyWith(bottom: restoredBottom),
-          ),
+          data: restoredMedia,
           child: Row(
             children: <Widget>[
               if (wide) rail else const SizedBox.shrink(),
@@ -248,25 +267,14 @@ class UiShellLayers extends StatelessWidget {
           );
     final outerMedia = MediaQuery.of(context);
     final showBottomBar = !wide && bottomBar != null;
-    final rootLayer = Column(
-      children: [
-        Expanded(
-          child: MediaQuery.removePadding(
-            context: context,
-            removeBottom: showBottomBar,
-            child: TickerMode(enabled: !secondaryOpen, child: rootPane),
-          ),
-        ),
-        if (showBottomBar) bottomBar! else const SizedBox.shrink(),
-      ],
-    );
     return Scaffold(
       extendBody: true,
       floatingActionButton: createButton,
       body: _buildLayerBody(
         context,
         outerMedia: outerMedia,
-        rootLayer: rootLayer,
+        rootPane: rootPane,
+        showBottomBar: showBottomBar,
         ephemeralPane: ephemeralPane,
       ),
       bottomNavigationBar: !wide && !secondaryOpen && bottomBar != null

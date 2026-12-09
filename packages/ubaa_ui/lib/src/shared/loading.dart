@@ -80,8 +80,9 @@ class LoadingGlyph extends StatelessWidget {
 
 /// 首次读取的线性进度条占位。
 class LoadingPlaceholder extends StatefulWidget {
-  const LoadingPlaceholder({this.compact = false, super.key});
+  const LoadingPlaceholder({this.compact = false, this.padding, super.key});
   final bool compact;
+  final EdgeInsetsGeometry? padding;
 
   @override
   State<LoadingPlaceholder> createState() => _LoadingPlaceholderState();
@@ -137,9 +138,11 @@ class _LoadingPlaceholderState extends State<LoadingPlaceholder> {
         alignment: Alignment.topCenter,
         heightFactor: 1,
         child: Padding(
-          padding: widget.compact
-              ? const EdgeInsets.symmetric(vertical: 12)
-              : UbaaTheme.pageInsets(context, top: 8, bottom: 16),
+          padding:
+              widget.padding ??
+              (widget.compact
+                  ? const EdgeInsets.symmetric(vertical: 12)
+                  : UbaaTheme.pageInsets(context, top: 8, bottom: 16)),
           child: bar,
         ),
       ),

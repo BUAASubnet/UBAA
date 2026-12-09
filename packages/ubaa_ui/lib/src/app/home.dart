@@ -395,44 +395,49 @@ class HomeViewState extends State<HomeView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        // 与课表同一分节标题；刷新状态统一显示在标题栏右侧。
-        UiSectionHeader(
-          title: '待办',
-          subtitle: tasks.isEmpty ? '近期截止与提醒' : null,
-          trailing: widget.onViewAllTodos != null && tasks.isNotEmpty
-              ? TextButton.icon(
-                  key: const ValueKey('home-todos-agenda'),
-                  style: TextButton.styleFrom(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    minimumSize: const Size(0, 36),
-                  ),
-                  onPressed: widget.onViewAllTodos,
-                  iconAlignment: IconAlignment.end,
-                  icon: const Icon(Icons.chevron_right, size: 18),
-                  label: const Text('去日程'),
-                )
-              : null,
+        // 与课表同一分节标题；刷新状态统一显示在标题栏右侧，渐进更新条叠入底部留白不推移待办。
+        Stack(
+          children: [
+            UiSectionHeader(
+              title: '待办',
+              subtitle: tasks.isEmpty ? '近期截止与提醒' : null,
+              trailing: widget.onViewAllTodos != null && tasks.isNotEmpty
+                  ? TextButton.icon(
+                      key: const ValueKey('home-todos-agenda'),
+                      style: TextButton.styleFrom(
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        minimumSize: const Size(0, 36),
+                      ),
+                      onPressed: widget.onViewAllTodos,
+                      iconAlignment: IconAlignment.end,
+                      icon: const Icon(Icons.chevron_right, size: 18),
+                      label: const Text('去日程'),
+                    )
+                  : null,
+            ),
+            if (showJudgeRefiningBar)
+              const Positioned(
+                left: 0,
+                right: 0,
+                bottom: 4,
+                child: LoadingPlaceholder(
+                  key: ValueKey('home-todos-refining'),
+                  compact: true,
+                  padding: EdgeInsets.zero,
+                ),
+              ),
+          ],
         ),
         AnimatedSize(
           duration: const Duration(milliseconds: 200),
           alignment: Alignment.topCenter,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (showJudgeRefiningBar)
-                const LoadingPlaceholder(
-                  key: ValueKey('home-todos-refining'),
-                  compact: true,
-                ),
-              _buildTodoBody(
-                campusNow: campusNow,
-                tasks: tasks,
-                preview: preview,
-                limit: limit,
-                loading: loading,
-                hasFailed: hasFailed,
-              ),
-            ],
+          child: _buildTodoBody(
+            campusNow: campusNow,
+            tasks: tasks,
+            preview: preview,
+            limit: limit,
+            loading: loading,
+            hasFailed: hasFailed,
           ),
         ),
         if (hasFailed && (tasks.isNotEmpty || _hasConfirmedEmptyCache))

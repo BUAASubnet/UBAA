@@ -310,7 +310,12 @@ Future<Object?> _readLocalSignin(
       bridgeToConnectionMode(r.sourceRoute),
       persisted: true,
     ),
-    _persistedEvidence(r.fetchedAt.toInt(), r.complete, accountId),
+    _persistedEvidence(
+      r.fetchedAt.toInt(),
+      r.complete,
+      accountId,
+      scopeDate: bridgeSigninCacheDate(r.date),
+    ),
   );
 }
 
@@ -658,13 +663,15 @@ Future<String?> _resolveCurrentTerm(BridgeClient client) async {
 DataEvidence _persistedEvidence(
   int fetchedAtSeconds,
   bool complete,
-  String accountId,
-) => DataEvidence(
+  String accountId, {
+  String? scopeDate,
+}) => DataEvidence(
   origin: DataOrigin.persisted,
   fetchedAt: bridgeCacheTime(fetchedAtSeconds),
   complete: complete,
   savedForOffline: true,
   accountId: accountId,
+  scopeDate: scopeDate,
 );
 
 FeatureResult _withEvidence(FeatureResult res, DataEvidence evidence) {

@@ -95,6 +95,79 @@ void main() {
     );
     expect(find.text('更新中'), findsNothing);
   });
+
+  testWidgets('首页希冀作业渐进更新时滚动条不导致待办列表上下跳动', (tester) async {
+    final now = DateTime(2026, 11, 14, 9);
+    Future<void> mountRefining(bool refining) async {
+      final homeState = HomeState(
+        now: now,
+        busy: refining,
+        refining: refining,
+        projected: true,
+        sources: {
+          FeatureId.judge: FeatureSnapshot(
+            feature: FeatureId.judge,
+            status: refining
+                ? FeatureLoadStatus.loading
+                : FeatureLoadStatus.success,
+            refining: refining,
+          ),
+        },
+        schedule: const HomeScheduleState(
+          date: '2026-11-14',
+          remote: true,
+          snapshot: FeatureSnapshot(
+            feature: FeatureId.schedule,
+            status: FeatureLoadStatus.empty,
+          ),
+        ),
+        todos: [
+          HomeTodo(
+            id: 't1',
+            feature: FeatureId.spoc,
+            title: '已有待办',
+            subtitle: '课程甲',
+            statusLabel: '未提交',
+            timeLabel: '明天',
+            sortTime: now.add(const Duration(days: 1)),
+          ),
+        ],
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ShellFixture(
+            user: null,
+            snapshots: homeState.sources,
+            homeState: homeState,
+          ).build(),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 500));
+    }
+
+    await mountRefining(false);
+    final beforeTop = tester
+        .getRect(find.byKey(const ValueKey('home-todos')))
+        .top;
+
+    await mountRefining(true);
+    final refiningBar = find.byKey(const ValueKey('home-todos-refining'));
+    expect(refiningBar, findsOneWidget);
+    expect(tester.getSize(refiningBar).height, lessThanOrEqualTo(4.5));
+    expect(
+      tester.getRect(find.byKey(const ValueKey('home-todos'))).top,
+      beforeTop,
+    );
+    expect(find.text('正在更新希冀作业'), findsNothing);
+    expect(find.text('更新中'), findsNothing);
+
+    await mountRefining(false);
+    expect(refiningBar, findsNothing);
+    expect(
+      tester.getRect(find.byKey(const ValueKey('home-todos'))).top,
+      beforeTop,
+    );
+  });
   testWidgets('首页分别显示缓存、失败和恢复状态，刷新期间显示更新中', (tester) async {
     tester.view.physicalSize = const Size(360, 800);
     tester.view.devicePixelRatio = 1;

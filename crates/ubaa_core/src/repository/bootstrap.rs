@@ -541,4 +541,48 @@ mod tests {
         );
         assert_eq!(unavailable.home_todos, []);
     }
+
+    #[test]
+    fn 冷启动保留窗口内已签到的每日课程待办() {
+        use crate::facade::AgendaEntryItem;
+        let dir = crate::test_tmp::test_temp_dir("ubaa_bootstrap_signed_in_signin").unwrap();
+        let account = "0123456789abcdef0123456789abcdef";
+        let mut repo = OfflineRepository::open(
+            &dir,
+            account,
+            CacheKey::new([7; 32]),
+            CacheLimits::default(),
+        )
+        .unwrap();
+        let (mut records, now) = crate::agenda::test_fixture::school_fixture();
+        for record in &mut records {
+            if let CachePayload::SigninToday(classes) = &mut record.payload {
+                for item in classes.iter_mut() {
+                    item.sign_status = Some(1);
+                }
+            }
+        }
+        let source_at = now.datetime.timestamp() - 30;
+        for record in records {
+            let ticket = repo.begin_read(direct_scope(record.scope.query)).unwrap();
+            let _ = repo
+                .publish(
+                    &ticket,
+                    record.payload,
+                    source_at,
+                    CacheCompleteness::Complete,
+                )
+                .unwrap();
+        }
+        let cold = load_bootstrap_snapshot(&mut repo, None, now.datetime, None).unwrap();
+        let signin = cold
+            .home_todos
+            .iter()
+            .find_map(|entry| match &entry.item {
+                AgendaEntryItem::School(item) if item.key.source == "signin" => Some(item),
+                AgendaEntryItem::School(_) | AgendaEntryItem::Local(_) => None,
+            })
+            .expect("冷启动应保留时间窗内已签到的每日课程");
+        assert_eq!(signin.status_label, "已签到");
+    }
 }

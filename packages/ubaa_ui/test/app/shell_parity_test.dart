@@ -18,6 +18,8 @@ import 'package:ubaa_ui/src/features/agenda/view.dart';
 import 'package:ubaa_ui/src/features/grades/detail_view.dart'
     show GradesDetailView;
 import 'package:ubaa_ui/src/shared/dialogs/sheet.dart' show UiSheetBody;
+import 'package:ubaa_ui/src/shared/tab_navigation.dart'
+    show CompactNavigationBar;
 
 import '../support/navigation.dart' show openUtility;
 
@@ -229,13 +231,14 @@ void main() {
     expect(agenda.todos, false);
   });
   for (final inset in [24.0, 34.0, 48.0]) {
-    testWidgets('底栏完整避开 $inset 像素系统导航区', (tester) async {
-      tester.view.padding = FakeViewPadding(bottom: inset);
-      tester.view.viewPadding = FakeViewPadding(bottom: inset);
+    testWidgets('底栏完整避开 $inset 像素系统导航区且不叠加顶部状态栏高度', (tester) async {
+      tester.view.padding = FakeViewPadding(top: 48, bottom: inset);
+      tester.view.viewPadding = FakeViewPadding(top: 48, bottom: inset);
       addTearDown(tester.view.resetPadding);
       addTearDown(tester.view.resetViewPadding);
       await mount(tester);
       final bar = find.byType(NavigationBar);
+      final compact = find.byType(CompactNavigationBar);
       final safeBottom = 874 - inset;
       for (final destination in find.byType(NavigationDestination).evaluate()) {
         expect(
@@ -244,15 +247,16 @@ void main() {
         );
       }
       expect(tester.getSize(bar).height, 56 + inset);
+      expect(tester.getSize(compact).height, 8 + 56 + inset);
     });
   }
   // Home 指示条只占屏幕底部约 13 像素，底栏不必让出整个 34 像素安全区。
   testWidgets(
-    'iOS 底栏避开 Home 指示条但不让出整个安全区',
+    'iOS 底栏避开 Home 指示条但不让出整个安全区且不叠加顶部状态栏高度',
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
     (tester) async {
-      tester.view.padding = const FakeViewPadding(bottom: 34);
-      tester.view.viewPadding = const FakeViewPadding(bottom: 34);
+      tester.view.padding = const FakeViewPadding(top: 59, bottom: 34);
+      tester.view.viewPadding = const FakeViewPadding(top: 59, bottom: 34);
       addTearDown(tester.view.resetPadding);
       addTearDown(tester.view.resetViewPadding);
       await mount(tester);
@@ -263,6 +267,10 @@ void main() {
         );
       }
       expect(tester.getSize(find.byType(NavigationBar)).height, 56 + 20);
+      expect(
+        tester.getSize(find.byType(CompactNavigationBar)).height,
+        8 + 56 + 20,
+      );
     },
   );
   testWidgets('已登录但日程服务未启用时提示存储条件并禁用新建', (tester) async {
